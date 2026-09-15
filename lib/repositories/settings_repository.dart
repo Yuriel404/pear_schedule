@@ -1,0 +1,175 @@
+import 'repository.dart';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import '../services/preferences_service.dart';
+import '../services/image_picker_service.dart';
+
+abstract class SettingsRepository extends Repository {
+  DateTime? get semesterStartDate;
+  double get scheduleBackgroundOpacity;
+  Uint8List? get scheduleBackgroundBytes;
+  bool get hasAcceptedUserAgreement;
+  bool get isDarkTheme;
+  bool get hasScheduleBackground;
+  bool get hasSemesterStartDate;
+  Future<void> restore();
+  Future<void> acceptUserAgreement();
+  Future<void> pickScheduleBackground();
+  Future<void> toggleTheme();
+  Future<void> clearScheduleBackground();
+  Future<void> setScheduleBackgroundOpacity(double value);
+  Future<void> setSemesterStartDate(DateTime date);
+  Future<void> clearSemesterStartDate();
+}
+
+class LocalSettingsRepository extends SettingsRepository {
+  @override
+  DateTime? get semesterStartDate => _semesterStartDate;
+
+  @override
+  double get scheduleBackgroundOpacity => _scheduleBackgroundOpacity;
+
+  @override
+  Uint8List? get scheduleBackgroundBytes => _scheduleBackgroundBytes;
+
+  @override
+  bool get hasAcceptedUserAgreement => _hasAcceptedUserAgreement;
+
+  @override
+  bool get isDarkTheme => _isDarkTheme;
+
+  LocalSettingsRepository(this._storage, this._images);
+  final PreferencesService _storage;
+  final ImagePickerService _images;
+  bool _isDarkTheme = false;
+  bool _hasAcceptedUserAgreement = false;
+  Uint8List? _scheduleBackgroundBytes;
+  double _scheduleBackgroundOpacity = 0.32;
+  DateTime? _semesterStartDate;
+  @override
+  bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
+  @override
+  bool get hasSemesterStartDate => _semesterStartDate != null;
+  @override
+  Future<void> restore() async {
+    final prefs = await _storage.open();
+    _isDarkTheme = prefs.getBool(_themeModeKey) ?? false;
+    _hasAcceptedUserAgreement =
+        prefs.getBool(_userAgreementAcceptedKey) ?? false;
+    // Respect agreement before restoring personal settings.
+    if (_hasAcceptedUserAgreement) {
+      final raw = prefs.getString(_scheduleBackgroundKey);
+      try {
+        _scheduleBackgroundBytes = raw == null ? null : base64Decode(raw);
+      } catch (_) {
+        _scheduleBackgroundBytes = null;
+      }
+      _scheduleBackgroundOpacity =
+          (prefs.getDouble(_scheduleBackgroundOpacityKey) ?? 0.32).clamp(
+            0.0,
+            1.0,
+          );
+      _semesterStartDate = _decodeDate(prefs.getString(_semesterStartDateKey));
+    }
+    notifyListeners();
+  }
+
+  @override
+  Future<void> acceptUserAgreement() async {
+    final prefs = await _storage.open();
+    await prefs.setBool(_userAgreementAcceptedKey, true);
+    await restore();
+  }
+
+  @override
+  Future<void> pickScheduleBackground() async {
+    final bytes = await _images.pickBackground();
+    if (bytes == null) return;
+    final prefs = await _storage.open();
+    await prefs.setString(_scheduleBackgroundKey, base64Encode(bytes));
+    _scheduleBackgroundBytes = bytes;
+    notifyListeners();
+  }
+
+  static const _themeModeKey = 'is_dark_theme';
+  static const _userAgreementAcceptedKey = 'user_agreement_accepted';
+  static const _scheduleBackgroundKey = 'schedule_background_base64';
+  static const _scheduleBackgroundOpacityKey = 'schedule_background_opacity';
+  static const _semesterStartDateKey = 'semester_start_date';
+  @override
+  Future<void> toggleTheme() async {
+    _isDarkTheme = !_isDarkTheme;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_themeModeKey, _isDarkTheme);
+  }
+
+  @override
+  Future<void> clearScheduleBackground() async {
+    _scheduleBackgroundBytes = null;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.remove(_scheduleBackgroundKey);
+  }
+
+  @override
+  Future<void> setScheduleBackgroundOpacity(double value) async {
+    _scheduleBackgroundOpacity = value.clamp(0.0, 1.0).toDouble();
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setDouble(
+      _scheduleBackgroundOpacityKey,
+      _scheduleBackgroundOpacity,
+    );
+  }
+
+  @override
+  Future<void> setSemesterStartDate(DateTime date) async {
+    _semesterStartDate = DateTime(date.year, date.month, date.day);
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(
+      _semesterStartDateKey,
+      _encodeDate(_semesterStartDate!),
+    );
+  }
+
+  @override
+  Future<void> clearSemesterStartDate() async {
+    _semesterStartDate = null;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.remove(_semesterStartDateKey);
+  }
+
+  DateTime? _decodeDate(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(raw.trim());
+    if (match == null) {
+      return null;
+    }
+    final year = int.tryParse(match.group(1)!);
+    final month = int.tryParse(match.group(2)!);
+    final day = int.tryParse(match.group(3)!);
+    if (year == null || month == null || day == null) {
+      return null;
+    }
+    final date = DateTime(year, month, day);
+    return date.year == year && date.month == month && date.day == day
+        ? date
+        : null;
+  }
+
+  String _encodeDate(DateTime value) {
+    final month = value.month.toString().padLeft(2, '0');
+    final day = value.day.toString().padLeft(2, '0');
+    return '${value.year}-$month-$day';
+  }
+}

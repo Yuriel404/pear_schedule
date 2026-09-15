@@ -1,0 +1,1677 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:encrypt/encrypt.dart' as encrypt;
+import 'package:flutter/material.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
+import 'package:http/http.dart' as http;
+
+import '../data/course_color_palette.dart';
+import '../models/cet_score_entry.dart';
+import '../models/course_block_data.dart';
+import '../models/exam_entry.dart';
+import '../models/free_classroom_entry.dart';
+import '../models/schedule_result.dart';
+import '../models/score_entry.dart';
+import 'njust_session.dart';
+
+class NjustJwcService {
+  NjustJwcService({NjustSession Function()? sessionFactory})
+    : _sessionFactory = sessionFactory ?? NjustSession.new;
+  final NjustSession Function() _sessionFactory;
+
+  static const _undergraduateSsoUrl =
+      'http://bkjw.njust.edu.cn/njlgdx/indexsso.jsp';
+  static const _scoreUrl = 'http://bkjw.njust.edu.cn/njlgdx/kscj/cjcx_list';
+  static const _cetScoreUrl =
+      'http://bkjw.njust.edu.cn/njlgdx/kscj/djkscj_list';
+  static const _examUrl = 'http://bkjw.njust.edu.cn/njlgdx/xsks/xsksap_list';
+  static const _freeClassroomUrl =
+      'http://bkjw.njust.edu.cn/njlgdx/kbxx/jsjy_query2';
+  static const _courseUrl =
+      'http://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL';
+  static const _idsLoginUrl =
+      'https://ids.njust.edu.cn/authserver/login?service=https%3A%2F%2Fehall2.njust.edu.cn%2Flogin';
+  static const _graduateServiceShowUrl =
+      'https://ehall2.njust.edu.cn/serviceShow?isMobile=0&serviceId=854314156332171264';
+  static const _graduateMenuBaseUrl = 'https://yjs.njust.edu.cn/Gstudent/';
+  static const _graduateCourseEntryName = '学期课表信息查询';
+  static const _graduateScoreEntryName = '课程成绩信息查询';
+
+  NjustSession? _session;
+  _PortalType? _portalType;
+  _IdsAuthContext? _pendingIdsAuth;
+  int _authGeneration = 0;
+  String? _graduateCourseQueryUrl;
+  String? _graduateScoreQueryUrl;
+  String? _activeUsername;
+
+  static const _headers = {
+    'Accept':
+        'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+    'Connection': 'keep-alive',
+    'Accept-Language': 'zh-CN,zh;q=0.8',
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/57.0.2987.133 Safari/537.36',
+  };
+
+  bool get isLoggedIn => _session != null;
+  bool get isGraduatePortal => _portalType == _PortalType.graduate;
+  Uint8List? get pendingCaptchaImageBytes => _pendingIdsAuth?.captchaImageBytes;
+
+  Future<bool> login({
+    required String username,
+    required String password,
+    String captcha = '',
+    required bool isGraduateAccount,
+  }) async {
+    final normalizedUsername = username.trim();
+    final accountType = isGraduateAccount
+        ? _PortalType.graduate
+        : _PortalType.undergraduate;
+    _activeUsername = normalizedUsername;
+
+    return _loginIds(
+      username: normalizedUsername,
+      password: password,
+      captcha: captcha.trim(),
+      accountType: accountType,
+    );
+  }
+
+  Future<List<ScoreEntry>> fetchScores() async {
+    if (isGraduatePortal) {
+      return _fetchGraduateScores();
+    }
+    final response = await _post(_scoreUrl, fields: {'xsfs': 'max'});
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body);
+
+    final document = html_parser.parse(body);
+    final table = document.querySelector('#dataList');
+    if (table == null) {
+      return const [];
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.length <= 1) {
+      return const [];
+    }
+
+    final entries = <ScoreEntry>[];
+    final seenCourseCodes = <String>{};
+
+    for (final row in rows.skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 11) {
+        continue;
+      }
+      final courseCode = _extractCourseCode(cells[2]);
+      if (courseCode.isNotEmpty && !seenCourseCodes.add(courseCode)) {
+        continue;
+      }
+      entries.add(
+        ScoreEntry(
+          semester: _cellText(cells, 1),
+          courseCode: courseCode,
+          courseName: _cellText(cells, 3),
+          score: _cellText(cells, 4),
+          scoreFlag: _cellText(cells, 5),
+          credit: _cellText(cells, 6),
+          totalHours: _cellText(cells, 7),
+          assessmentMethod: _cellText(cells, 8),
+          courseAttribute: _cellText(cells, 9),
+          courseNature: _cellText(cells, 10),
+        ),
+      );
+    }
+
+    return entries;
+  }
+
+  Future<CetScoreEntry?> fetchBestCetScore() async {
+    if (isGraduatePortal) {
+      return null;
+    }
+
+    final response = await _get(_cetScoreUrl, referer: _scoreUrl);
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body);
+
+    final document = html_parser.parse(body);
+    final table = document.querySelector('#dataList');
+    if (table == null) {
+      return null;
+    }
+
+    CetScoreEntry? bestEntry;
+    for (final row in table.querySelectorAll('tr')) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 9) {
+        continue;
+      }
+      final examName = _cellText(cells, 1);
+      final examLevel = _extractCetLevel(examName);
+      if (examLevel == null) {
+        continue;
+      }
+      final totalScore = int.tryParse(_cellText(cells, 4)) ?? 0;
+      if (totalScore <= 0) {
+        continue;
+      }
+      final entry = CetScoreEntry(
+        examName: examName,
+        examLevel: examLevel,
+        totalScore: totalScore,
+        examDate: _cellText(cells, 8),
+      );
+      if (bestEntry == null || entry.totalScore > bestEntry.totalScore) {
+        bestEntry = entry;
+      }
+    }
+
+    return bestEntry;
+  }
+
+  Future<ScheduleResult> fetchSchedule({String? semesterName}) async {
+    if (isGraduatePortal) {
+      return _fetchGraduateSchedule(semesterName: semesterName);
+    }
+    final response = (semesterName?.isNotEmpty ?? false)
+        ? await _post(
+            _courseUrl,
+            referer: _courseUrl,
+            fields: {"xnxq01id": semesterName ?? ""},
+          )
+        : await _get(_courseUrl, referer: _courseUrl);
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body);
+
+    final document = html_parser.parse(body);
+    final studentName =
+        document.querySelector('.Nsb_top_menu_nc')?.text.trim() ?? '未知';
+    final selectedSemester =
+        document
+            .querySelector(
+              'select[name="xnxq01id"] option[selected="selected"]',
+            )
+            ?.attributes['value']
+            ?.trim() ??
+        document
+            .querySelector(
+              'select[name="xnxq01id"] option[selected="selected"]',
+            )
+            ?.text
+            .trim() ??
+        '未知';
+    final semesterNames = document
+        .querySelectorAll('select[name="xnxq01id"] option')
+        .map(
+          (option) => option.attributes['value']?.trim().isNotEmpty == true
+              ? option.attributes['value']!.trim()
+              : option.text.trim(),
+        )
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .toList();
+
+    final dataList = document.querySelector('#dataList');
+    if (dataList == null) {
+      throw Exception('未找到课表数据表格');
+    }
+
+    final colorAssignments = <String, Color>{};
+    final usedColorValues = <int>{};
+    final kbItems = _parseKbTable(document.outerHtml);
+    final sectionRangesByKey = _parseDataListSectionMap(dataList);
+    final blocks = <CourseBlockData>[];
+    for (final item in kbItems) {
+      final itemKey = _scheduleKey(item.name, item.day, item.bigSection);
+      final sectionRanges =
+          sectionRangesByKey[itemKey] ??
+          (() {
+            final range = _sectionRangeForBigSection(item.bigSection);
+            return range == null ? <(int, int)>[] : <(int, int)>[range];
+          })();
+      for (final sectionRange in sectionRanges) {
+        blocks.add(
+          CourseBlockData(
+            title: item.name,
+            note: '',
+            location: item.classroom.isEmpty ? '未知' : item.classroom,
+            teacher: item.teacher.isEmpty ? '未知' : item.teacher,
+            dayIndex: _dayIndex(item.day),
+            startSection: sectionRange.$1 - 1,
+            sectionCount: sectionRange.$2 - sectionRange.$1 + 1,
+            color: allocateCourseColor(
+              item.name,
+              assignedColors: colorAssignments,
+              usedColorValues: usedColorValues,
+            ),
+            activeWeeks: _parseWeeks(item.weeks),
+          ),
+        );
+      }
+    }
+
+    for (final entry in sectionRangesByKey.entries) {
+      if (kbItems.any(
+        (item) =>
+            _scheduleKey(item.name, item.day, item.bigSection) == entry.key,
+      )) {
+        continue;
+      }
+      final parts = entry.key.split('|');
+      if (parts.length != 3) {
+        continue;
+      }
+      final name = parts[0];
+      final day = parts[1];
+      final hasSameCourseSameDayInKb = kbItems.any(
+        (item) => _normalizeCourseName(item.name) == name && item.day == day,
+      );
+      if (hasSameCourseSameDayInKb) {
+        continue;
+      }
+      for (final sectionRange in entry.value) {
+        blocks.add(
+          CourseBlockData(
+            title: name,
+            note: '',
+            location: '未知',
+            teacher: '未知',
+            dayIndex: _dayIndex(day),
+            startSection: sectionRange.$1 - 1,
+            sectionCount: sectionRange.$2 - sectionRange.$1 + 1,
+            color: allocateCourseColor(
+              name,
+              assignedColors: colorAssignments,
+              usedColorValues: usedColorValues,
+            ),
+            activeWeeks: _unknownWeeks(),
+          ),
+        );
+      }
+    }
+
+    return ScheduleResult(
+      studentName: studentName,
+      semesterName: selectedSemester,
+      courses: _dedupeCourses(_mergeContiguousCourses(blocks)),
+      semesterNames: semesterNames,
+    );
+  }
+
+  Future<List<ExamEntry>> fetchExams({required String semesterName}) async {
+    if (isGraduatePortal) {
+      return const [];
+    }
+    if (semesterName.trim().isEmpty) {
+      return const [];
+    }
+
+    final response = await _postForm(
+      _examUrl,
+      referer: _examUrl,
+      fields: {'xnxqid': semesterName},
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body);
+
+    final document = html_parser.parse(body);
+    final table = document.querySelector('#dataList');
+    if (table == null) {
+      return const [];
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.length <= 1) {
+      return const [];
+    }
+
+    final entries = <ExamEntry>[];
+    for (final row in rows.skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 7) {
+        continue;
+      }
+      entries.add(
+        ExamEntry(
+          semester: semesterName,
+          courseCode: _cellText(cells, 2),
+          courseName: _cellText(cells, 3),
+          examTime: _cellText(cells, 4),
+          examRoom: _cellText(cells, 5),
+          seatNumber: _cellText(cells, 6),
+        ),
+      );
+    }
+
+    entries.sort((left, right) => left.examTime.compareTo(right.examTime));
+    return entries;
+  }
+
+  Future<String> fetchFreeClassroomsRawHtml({
+    required String semesterName,
+    required String campusCode,
+    required int week,
+    required int weekday,
+  }) async {
+    if (isGraduatePortal) {
+      throw Exception('研究生暂不支持空闲教室查询');
+    }
+    if (semesterName.trim().isEmpty) {
+      throw Exception('当前学期信息缺失，请先同步课表');
+    }
+
+    final response = await _postForm(
+      _freeClassroomUrl,
+      referer: _freeClassroomUrl,
+      fields: {
+        'typewhere': 'jszq',
+        'xnxqh': semesterName,
+        'xqbh': campusCode,
+        'jxqbh': '',
+        'jxlbh': '',
+        'jsbh': '',
+        'jszt': '',
+        'jc': '',
+        'jc2': '',
+        'bjfh': '>',
+        'rnrs': '0',
+        'zc': week.toString(),
+        'zc2': week.toString(),
+        'xq': weekday.toString(),
+        'xq2': weekday.toString(),
+      },
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body);
+    return body;
+  }
+
+  Future<List<FreeClassroomEntry>> fetchFreeClassrooms({
+    required String semesterName,
+    required String campusCode,
+    required int week,
+    required int weekday,
+  }) async {
+    final body = await fetchFreeClassroomsRawHtml(
+      semesterName: semesterName,
+      campusCode: campusCode,
+      week: week,
+      weekday: weekday,
+    );
+    return parseFreeClassroomsHtml(body);
+  }
+
+  List<FreeClassroomEntry> parseFreeClassroomsHtml(String html) {
+    final document = html_parser.parse(html);
+    final table = document.querySelector('#dataList');
+    if (table == null) {
+      return const [];
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.length < 3) {
+      return const [];
+    }
+
+    final sectionHeaders = rows[1]
+        .querySelectorAll('td, th')
+        .skip(1)
+        .map((cell) => _normalizeWhitespace(cell.text))
+        .where((text) => text.isNotEmpty)
+        .toList();
+    if (sectionHeaders.isEmpty) {
+      return const [];
+    }
+
+    final entries = <FreeClassroomEntry>[];
+    for (final row in rows.skip(2)) {
+      if (!row.attributes.containsKey('jsbh')) {
+        continue;
+      }
+      final cells = row.querySelectorAll('td');
+      if (cells.length < sectionHeaders.length + 1) {
+        continue;
+      }
+
+      final roomText = _normalizeWhitespace(cells.first.text);
+      if (roomText.isEmpty) {
+        continue;
+      }
+
+      final roomMatch = RegExp(
+        r'^(.*?)(?:\((\d+)\s*/\s*(\d+)\))?$',
+      ).firstMatch(roomText);
+      final roomName = _normalizeWhitespace(roomMatch?.group(1) ?? roomText);
+      if (roomName.isEmpty) {
+        continue;
+      }
+
+      final freeSections = <String>[];
+      for (var index = 0; index < sectionHeaders.length; index++) {
+        final cellText = _normalizeWhitespace(cells[index + 1].text);
+        if (cellText.isEmpty) {
+          freeSections.add(sectionHeaders[index]);
+        }
+      }
+
+      entries.add(
+        FreeClassroomEntry(
+          roomId: row.attributes['jsbh']?.trim() ?? '',
+          roomName: roomName,
+          freeSections: freeSections,
+          capacity: int.tryParse(roomMatch?.group(2) ?? ''),
+          borrowedCount: int.tryParse(roomMatch?.group(3) ?? ''),
+        ),
+      );
+    }
+
+    return entries;
+  }
+
+  Future<http.Response> _get(String url, {String? referer}) async {
+    return _requireSession().get(
+      Uri.parse(url),
+      headers: _buildHeaders(referer: referer),
+    );
+  }
+
+  Future<http.Response> _post(
+    String url, {
+    String? referer,
+    Map<String, String> fields = const {},
+  }) async {
+    return _postForm(url, referer: referer, fields: fields);
+  }
+
+  Future<http.Response> _postForm(
+    String url, {
+    String? referer,
+    required Map<String, String> fields,
+  }) async {
+    return _requireSession().postForm(
+      Uri.parse(url),
+      headers: _buildHeaders(referer: referer),
+      fields: fields,
+    );
+  }
+
+  void clearSession() {
+    _session?.close();
+    _session = null;
+    _portalType = null;
+    _graduateCourseQueryUrl = null;
+    _graduateScoreQueryUrl = null;
+    _activeUsername = null;
+    _clearPendingIdsAuth();
+  }
+
+  Map<String, String> _buildHeaders({String? referer}) {
+    final headers = Map<String, String>.from(_headers);
+    if (referer != null) {
+      headers['Referer'] = referer;
+    }
+    return headers;
+  }
+
+  void _ensureLoggedIn(String body) {
+    if (body.contains('请先登录系统') ||
+        body.contains('登录个人中心') ||
+        body.contains('pwdEncryptSalt') ||
+        body.contains('authserver/login')) {
+      clearSession();
+      throw Exception('会话已失效，请重新登录');
+    }
+  }
+
+  NjustSession _requireSession() {
+    final session = _session;
+    if (session == null) {
+      throw Exception('当前未登录，请重新登录');
+    }
+    return session;
+  }
+
+  Future<void> refreshIdsCaptcha(
+    String username, {
+    required bool isGraduateAccount,
+  }) async {
+    final normalizedUsername = username.trim();
+    if (normalizedUsername.isEmpty) return;
+    await _prepareIdsAuth(
+      normalizedUsername,
+      forceRefresh: true,
+      requireCaptcha: true,
+    );
+  }
+
+  Future<Uint8List?> checkIdsCaptchaRequirement(
+    String username, {
+    required bool isGraduateAccount,
+  }) async {
+    final normalizedUsername = username.trim();
+    if (normalizedUsername.isEmpty) return null;
+    final authContext = await _prepareIdsAuth(
+      normalizedUsername,
+      forceRefresh: true,
+    );
+    return authContext.captchaImageBytes;
+  }
+
+  void clearPendingIdsAuth() {
+    _clearPendingIdsAuth();
+  }
+
+  Future<bool> _loginIds({
+    required String username,
+    required String password,
+    required String captcha,
+    required _PortalType accountType,
+  }) async {
+    final hasPreparedContext = _pendingIdsAuth?.username == username;
+    final authContext = await _prepareIdsAuth(username, forceRefresh: false);
+    if (authContext.captchaImageBytes != null &&
+        (!hasPreparedContext || captcha.isEmpty)) {
+      throw Exception('统一身份认证需要验证码');
+    }
+    late final http.Response response;
+    try {
+      response = await authContext.session.postForm(
+        Uri.parse(_idsLoginUrl),
+        headers: {
+          ..._buildIdsHeaders(referer: _idsLoginUrl),
+          'Origin': 'https://ids.njust.edu.cn',
+        },
+        fields: {
+          'username': username,
+          'password': _encryptIdsPassword(password, authContext.passwordSalt),
+          'execution': authContext.execution,
+          '_eventId': 'submit',
+          'captcha': captcha,
+          'lt': '',
+          'cllt': 'userNameLogin',
+          'dllt': 'generalLogin',
+        },
+        followRedirects: false,
+      );
+    } catch (_) {
+      _clearPendingIdsAuth();
+      rethrow;
+    }
+    // Web 直连由浏览器自动跟随跳转，可能直接返回大厅最终页面。
+    final responseBody = _decodeResponseBody(response.bodyBytes);
+    final reachedPortal =
+        response.statusCode == 200 &&
+        responseBody.contains('网上办事服务大厅') &&
+        !responseBody.contains('pwdEncryptSalt');
+    if (!_isRedirectStatusCode(response.statusCode) && !reachedPortal) {
+      final message = _idsLoginErrorMessage(responseBody);
+      // 本次 execution 已消费；仅由用户再次提交触发新一轮认证。
+      _clearPendingIdsAuth();
+      throw Exception(message);
+    }
+    try {
+      final portalResponse = await _followIdsRedirectChain(
+        authContext.session,
+        initialResponse: response,
+        referer: _idsLoginUrl,
+      );
+      if (portalResponse.statusCode != 200 ||
+          _decodeResponseBody(
+            portalResponse.bodyBytes,
+          ).contains('pwdEncryptSalt')) {
+        throw Exception('统一身份认证未完成，请重新登录');
+      }
+      if (accountType == _PortalType.undergraduate) {
+        final entry = await authContext.session.get(
+          Uri.parse(_undergraduateSsoUrl),
+          headers: _buildIdsHeaders(),
+          followRedirects: false,
+        );
+        final main = await _followIdsRedirectChain(
+          authContext.session,
+          initialResponse: entry,
+          referer: _undergraduateSsoUrl,
+        );
+        final body = _decodeResponseBody(main.bodyBytes);
+        if (main.statusCode != 200 ||
+            !(body.contains('Top1_divLoginName') || body.contains('学生个人中心'))) {
+          throw Exception('本科教务系统登录未完成，请重新登录');
+        }
+      }
+      _session?.close();
+      _session = authContext.session;
+      _portalType = accountType;
+      _graduateCourseQueryUrl = null;
+      _graduateScoreQueryUrl = null;
+      _pendingIdsAuth = null;
+      if (accountType == _PortalType.graduate) {
+        try {
+          await _initializeGraduatePortal(username);
+        } catch (_) {
+          clearSession();
+          rethrow;
+        }
+      }
+      return true;
+    } catch (_) {
+      if (identical(_pendingIdsAuth, authContext)) _clearPendingIdsAuth();
+      rethrow;
+    }
+  }
+
+  bool _isRedirectStatusCode(int statusCode) {
+    return statusCode == 301 ||
+        statusCode == 302 ||
+        statusCode == 303 ||
+        statusCode == 307 ||
+        statusCode == 308;
+  }
+
+  Future<http.Response> _followIdsRedirectChain(
+    NjustSession session, {
+    required http.Response initialResponse,
+    required String referer,
+  }) async {
+    var response = initialResponse;
+    var currentUri = Uri.parse(referer);
+    for (var count = 0; _isRedirectStatusCode(response.statusCode); count++) {
+      if (count >= 15) throw Exception('登录跳转次数过多，请稍后重试');
+      final location =
+          response.headers['location'] ?? response.headers['Location'];
+      if (location == null || location.isEmpty) throw Exception('登录跳转地址缺失');
+      final nextUri = currentUri.resolve(location);
+      response = await session.get(
+        nextUri,
+        headers: _buildIdsHeaders(referer: currentUri.toString()),
+        followRedirects: false,
+      );
+      currentUri = nextUri;
+    }
+    return response;
+  }
+
+  Future<_IdsAuthContext> _prepareIdsAuth(
+    String username, {
+    required bool forceRefresh,
+    bool requireCaptcha = false,
+  }) async {
+    if (!forceRefresh &&
+        _pendingIdsAuth != null &&
+        _pendingIdsAuth!.username == username) {
+      return _pendingIdsAuth!;
+    }
+
+    _clearPendingIdsAuth();
+    final generation = _authGeneration;
+    final session = _sessionFactory();
+    try {
+      final loginUri = Uri.parse(_idsLoginUrl);
+      var response = await session.get(loginUri, headers: _buildIdsHeaders());
+      var body = _decodeResponseBody(response.bodyBytes);
+      if (!body.contains('execution') || !body.contains('pwdEncryptSalt')) {
+        response = await session.get(loginUri, headers: _buildIdsHeaders());
+        body = _decodeResponseBody(response.bodyBytes);
+      }
+
+      final document = html_parser.parse(body);
+      final execution =
+          document
+              .querySelector('input[name="execution"]')
+              ?.attributes['value']
+              ?.trim() ??
+          '';
+      final passwordSalt =
+          document
+              .querySelector('#pwdEncryptSalt')
+              ?.attributes['value']
+              ?.trim() ??
+          '';
+      if (execution.isEmpty || passwordSalt.isEmpty) {
+        session.close();
+        throw Exception('统一身份认证登录页解析失败');
+      }
+
+      Uint8List? captchaImageBytes;
+      final needsCaptcha =
+          requireCaptcha || await _idsLoginNeedsCaptcha(session, username);
+      if (needsCaptcha) {
+        captchaImageBytes = await _fetchIdsCaptchaImage(session);
+      }
+
+      final authContext = _IdsAuthContext(
+        username: username,
+        session: session,
+        execution: execution,
+        passwordSalt: passwordSalt,
+        captchaImageBytes: captchaImageBytes,
+      );
+      if (generation != _authGeneration) throw Exception('登录输入已变更，请重新提交');
+      _pendingIdsAuth = authContext;
+      return authContext;
+    } catch (_) {
+      session.close();
+      rethrow;
+    }
+  }
+
+  Future<bool> _idsLoginNeedsCaptcha(
+    NjustSession session,
+    String username,
+  ) async {
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final response = await session.get(
+      Uri.parse(
+        'https://ids.njust.edu.cn/authserver/checkNeedCaptcha.htl?username=${Uri.encodeQueryComponent(username)}&_=$timestamp',
+      ),
+      headers: _buildIdsHeaders(referer: _idsLoginUrl),
+    );
+    try {
+      if (response.statusCode != 200) throw const FormatException();
+      final data =
+          jsonDecode(_decodeResponseBody(response.bodyBytes))
+              as Map<String, dynamic>;
+      if (data['isNeed'] is! bool) throw const FormatException();
+      return data['isNeed'] == true;
+    } catch (_) {
+      throw Exception('验证码状态查询失败，请稍后重试');
+    }
+  }
+
+  Future<Uint8List> _fetchIdsCaptchaImage(NjustSession session) async {
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final captchaResponse = await session.get(
+      Uri.parse(
+        'https://ids.njust.edu.cn/authserver/getCaptcha.htl?$timestamp',
+      ),
+      headers: _buildIdsHeaders(referer: _idsLoginUrl),
+    );
+    if (captchaResponse.statusCode != 200 ||
+        captchaResponse.bodyBytes.isEmpty) {
+      throw Exception('验证码图片加载失败，请重试');
+    }
+    return Uint8List.fromList(captchaResponse.bodyBytes);
+  }
+
+  String _encryptIdsPassword(String password, String passwordSalt) {
+    final key = encrypt.Key.fromUtf8(passwordSalt);
+    final iv = encrypt.IV.fromUtf8(_randomIdsPadding(16));
+    final plaintext = '${_randomIdsPadding(64)}$password';
+    final encrypter = encrypt.Encrypter(
+      encrypt.AES(key, mode: encrypt.AESMode.cbc, padding: 'PKCS7'),
+    );
+    return encrypter.encrypt(plaintext, iv: iv).base64;
+  }
+
+  String _randomIdsPadding(int length) {
+    const alphabet = 'ABCDEFGHJKMNPQRSTWXYZabcdefhijkmnprstwxyz2345678';
+    final random = math.Random.secure();
+    return List.generate(
+      length,
+      (_) => alphabet[random.nextInt(alphabet.length)],
+    ).join();
+  }
+
+  Future<void> _initializeGraduatePortal(String username) async {
+    final serviceResponse = await _get(
+      '$_graduateServiceShowUrl&_t=${math.Random().nextDouble()}',
+      referer: _idsLoginUrl,
+    );
+    final serviceBody = _decodeResponseBody(serviceResponse.bodyBytes);
+    final serviceJson = jsonDecode(serviceBody) as Map<String, dynamic>;
+    final grantData =
+        ((serviceJson['data'] as Map<String, dynamic>?)?['grantData']
+            as List<dynamic>?) ??
+        const [];
+    final serviceUrl = grantData.isEmpty
+        ? ''
+        : (grantData.first as Map<String, dynamic>)['serviceUrl']?.toString() ??
+              '';
+    if (serviceUrl.isEmpty) {
+      throw Exception('研究生服务授权失败');
+    }
+
+    final serviceReferer = await _enterGraduateServiceUrl(serviceUrl);
+    final leftMenuResponse = await _get(
+      'https://yjs.njust.edu.cn/Gstudent/leftmenu.aspx?UID=$username',
+      referer: serviceReferer,
+    );
+    final leftMenuBody = _decodeResponseBody(leftMenuResponse.bodyBytes);
+    final courseQueryUrl = _findGraduateMenuAbsoluteUrl(
+      leftMenuBody,
+      targetName: _graduateCourseEntryName,
+      baseUrl: _graduateMenuBaseUrl,
+    );
+    final scoreQueryUrl = _findGraduateMenuAbsoluteUrl(
+      leftMenuBody,
+      targetName: _graduateScoreEntryName,
+      baseUrl: _graduateMenuBaseUrl,
+    );
+    if (courseQueryUrl == null || courseQueryUrl.isEmpty) {
+      throw Exception('未找到研究生课表入口');
+    }
+    _graduateCourseQueryUrl = courseQueryUrl;
+    _graduateScoreQueryUrl = scoreQueryUrl;
+  }
+
+  Future<String> _enterGraduateServiceUrl(String serviceUrl) async {
+    final session = _requireSession();
+    var currentUri = Uri.parse(serviceUrl);
+    var currentReferer = _idsLoginUrl;
+
+    var response = await session.get(
+      currentUri,
+      headers: _buildIdsHeaders(referer: currentReferer),
+      followRedirects: false,
+    );
+
+    for (var redirectCount = 0; redirectCount < 8; redirectCount++) {
+      if (!_isRedirectStatusCode(response.statusCode)) {
+        return currentUri.toString();
+      }
+
+      final location =
+          response.headers['location'] ?? response.headers['Location'] ?? '';
+      if (location.isEmpty) {
+        return currentUri.toString();
+      }
+
+      final nextUri = currentUri.resolve(location);
+      currentReferer = currentUri.toString();
+      currentUri = nextUri;
+      response = await session.get(
+        currentUri,
+        headers: _buildIdsHeaders(referer: currentReferer),
+        followRedirects: false,
+      );
+    }
+
+    return currentUri.toString();
+  }
+
+  Future<ScheduleResult> _fetchGraduateSchedule({String? semesterName}) async {
+    final courseQueryUrl = _graduateCourseQueryUrl;
+    if (courseQueryUrl == null || courseQueryUrl.isEmpty) {
+      throw Exception('研究生课表入口未初始化');
+    }
+
+    var response = await _get(courseQueryUrl, referer: courseQueryUrl);
+    var body = _decodeResponseBody(response.bodyBytes);
+    _ensureGraduateLoggedIn(body);
+    var document = html_parser.parse(body);
+
+    if (semesterName?.isNotEmpty ?? false) {
+      final selectedText = _graduateSelectedSemesterText(document);
+      final optionValue = _graduateSemesterValueByLabel(
+        document,
+        semesterName!,
+      );
+      if (optionValue != null &&
+          semesterName != selectedText &&
+          optionValue != _graduateSelectedSemesterValue(document)) {
+        response = await _postForm(
+          courseQueryUrl,
+          referer: courseQueryUrl,
+          fields: _buildGraduateSemesterPostFields(document, optionValue),
+        );
+        body = _decodeResponseBody(response.bodyBytes);
+        _ensureGraduateLoggedIn(body);
+        document = html_parser.parse(body);
+      }
+    }
+
+    final semesterNames = document
+        .querySelectorAll('#ctl00_contentParent_drpXq option')
+        .map((option) => option.text.trim())
+        .where((value) => value.isNotEmpty)
+        .toList();
+    final selectedSemester = _graduateSelectedSemesterText(document) ?? '未知学期';
+    final studentName = _activeUsername ?? '未知';
+    final courses = _parseGraduateScheduleTable(document);
+
+    return ScheduleResult(
+      studentName: studentName,
+      semesterName: selectedSemester,
+      courses: _dedupeCourses(_mergeContiguousCourses(courses)),
+      semesterNames: semesterNames,
+    );
+  }
+
+  Future<List<ScoreEntry>> _fetchGraduateScores() async {
+    final scoreQueryUrl = _graduateScoreQueryUrl;
+    if (scoreQueryUrl == null || scoreQueryUrl.isEmpty) {
+      return const [];
+    }
+
+    final response = await _get(scoreQueryUrl, referer: scoreQueryUrl);
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureGraduateLoggedIn(body);
+    final document = html_parser.parse(body);
+    final table = document.querySelector('#ctl00_contentParent_dgData');
+    if (table == null) {
+      return const [];
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.length <= 1) {
+      return const [];
+    }
+
+    final entries = <ScoreEntry>[];
+    for (final row in rows.skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 12) {
+        continue;
+      }
+      entries.add(
+        ScoreEntry(
+          semester: _graduateScoreSemesterLabel(_cellText(cells, 3)),
+          courseCode: '',
+          courseName: _cellText(cells, 0),
+          score: _cellText(cells, 7),
+          scoreFlag: _cellText(cells, 8),
+          credit: _cellText(cells, 2),
+          totalHours: _cellText(cells, 1),
+          assessmentMethod: _cellText(cells, 6),
+          courseAttribute: _cellText(cells, 9),
+          courseNature: _cellText(cells, 10),
+        ),
+      );
+    }
+
+    return entries;
+  }
+
+  void _ensureGraduateLoggedIn(String body) {
+    if (body.contains('统一身份认证') ||
+        body.contains('用户登录') ||
+        body.contains('authserver/login')) {
+      clearSession();
+      throw Exception('研究生会话已失效，请重新登录');
+    }
+  }
+
+  void _clearPendingIdsAuth() {
+    ++_authGeneration;
+    _pendingIdsAuth?.session.close();
+    _pendingIdsAuth = null;
+  }
+
+  Map<String, String> _buildIdsHeaders({String? referer}) {
+    return {
+      'Accept':
+          'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+      'Accept-Language': 'zh-CN,zh;q=0.9',
+      'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36',
+      'Referer': ?referer,
+    };
+  }
+
+  String _idsLoginErrorMessage(String body) {
+    final document = html_parser.parse(body);
+    final tip = document.querySelector('#formErrorTip')?.text.trim();
+    if (tip != null && tip.isNotEmpty) return tip;
+    return '登录失败，请检查账号、密码或验证码';
+  }
+
+  String _graduateScoreSemesterLabel(String rawValue) {
+    final trimmed = rawValue.trim();
+    if (trimmed.isEmpty) {
+      return '未分类学期';
+    }
+    final numeric = int.tryParse(trimmed);
+    if (numeric == null) {
+      return trimmed;
+    }
+    return '第 $numeric 学期';
+  }
+
+  String? _findGraduateMenuAbsoluteUrl(
+    String html, {
+    required String targetName,
+    required String baseUrl,
+  }) {
+    final blockPattern = RegExp(
+      r"var\s+(nodes\d+)\s*=\s*\[(.*?)\];",
+      dotAll: true,
+    );
+    final itemPattern = RegExp(
+      r"\{[^{}]*?name:\s*'([^']*)'[^{}]*?url:\s*'([^']*)'[^{}]*?\}",
+      dotAll: true,
+    );
+
+    for (final block in blockPattern.allMatches(html)) {
+      final blockBody = block.group(2) ?? '';
+      for (final item in itemPattern.allMatches(blockBody)) {
+        final name = item.group(1)?.trim() ?? '';
+        if (name != targetName) {
+          continue;
+        }
+        final relativeUrl = item.group(2)?.trim() ?? '';
+        if (relativeUrl.isEmpty) {
+          return null;
+        }
+        return Uri.parse(baseUrl).resolve(relativeUrl).toString();
+      }
+    }
+    return null;
+  }
+
+  String? _graduateSelectedSemesterText(dom.Document document) {
+    return document
+        .querySelector('#ctl00_contentParent_drpXq option[selected="selected"]')
+        ?.text
+        .trim();
+  }
+
+  String? _graduateSelectedSemesterValue(dom.Document document) {
+    return document
+        .querySelector('#ctl00_contentParent_drpXq option[selected="selected"]')
+        ?.attributes['value']
+        ?.trim();
+  }
+
+  String? _graduateSemesterValueByLabel(
+    dom.Document document,
+    String semesterName,
+  ) {
+    for (final option in document.querySelectorAll(
+      '#ctl00_contentParent_drpXq option',
+    )) {
+      final label = option.text.trim();
+      final value = option.attributes['value']?.trim() ?? '';
+      if (semesterName == label || semesterName == value) {
+        return value;
+      }
+    }
+    return null;
+  }
+
+  Map<String, String> _buildGraduateSemesterPostFields(
+    dom.Document document,
+    String semesterValue,
+  ) {
+    String valueOf(String selector) =>
+        document.querySelector(selector)?.attributes['value']?.trim() ?? '';
+
+    return {
+      '__EVENTTARGET': 'ctl00\$contentParent\$drpXq',
+      '__EVENTARGUMENT': '',
+      '__LASTFOCUS': '',
+      '__VIEWSTATE': valueOf('#__VIEWSTATE'),
+      '__VIEWSTATEGENERATOR': valueOf('#__VIEWSTATEGENERATOR'),
+      '__EVENTVALIDATION': valueOf('#__EVENTVALIDATION'),
+      '__VIEWSTATEENCRYPTED': valueOf('#__VIEWSTATEENCRYPTED'),
+      'ctl00\$contentParent\$drpXq': semesterValue,
+    };
+  }
+
+  List<CourseBlockData> _parseGraduateScheduleTable(dom.Document document) {
+    final table = document.querySelector('#ctl00_contentParent_dgData');
+    if (table == null) {
+      throw Exception('未找到研究生课表数据表格');
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.length <= 1) {
+      return const [];
+    }
+
+    final colorAssignments = <String, Color>{};
+    final usedColorValues = <int>{};
+    final occupiedRows = List<int>.filled(7, 0);
+    final result = <CourseBlockData>[];
+
+    for (final row in rows.skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.isEmpty) {
+        continue;
+      }
+
+      final sectionCellIndex = cells.indexWhere(
+        (cell) => RegExp(r'^\d+$').hasMatch(cell.text.trim()),
+      );
+      if (sectionCellIndex < 0) {
+        continue;
+      }
+      final startSection =
+          (int.tryParse(cells[sectionCellIndex].text.trim()) ?? 1) - 1;
+      final dayCells = cells.skip(sectionCellIndex + 1).toList();
+      var dayIndex = 0;
+
+      for (final cell in dayCells) {
+        while (dayIndex < 7 && occupiedRows[dayIndex] > 0) {
+          occupiedRows[dayIndex]--;
+          dayIndex++;
+        }
+        if (dayIndex >= 7) {
+          break;
+        }
+
+        final sectionCount =
+            int.tryParse(cell.attributes['rowspan'] ?? '1') ?? 1;
+        final text = _normalizeWhitespace(cell.text.replaceAll('\u00a0', ' '));
+        if (text.isNotEmpty) {
+          result.addAll(
+            _parseGraduateCourseEntries(
+              text,
+              colorAssignments: colorAssignments,
+              dayIndex: dayIndex,
+              startSection: startSection,
+              sectionCount: sectionCount,
+              usedColorValues: usedColorValues,
+            ),
+          );
+        }
+
+        if (sectionCount > 1) {
+          occupiedRows[dayIndex] = sectionCount - 1;
+        }
+        dayIndex++;
+      }
+
+      while (dayIndex < 7) {
+        if (occupiedRows[dayIndex] > 0) {
+          occupiedRows[dayIndex]--;
+        }
+        dayIndex++;
+      }
+    }
+
+    return result;
+  }
+
+  List<CourseBlockData> _parseGraduateCourseEntries(
+    String text, {
+    required Map<String, Color> colorAssignments,
+    required int dayIndex,
+    required int startSection,
+    required int sectionCount,
+    required Set<int> usedColorValues,
+  }) {
+    final parts = text
+        .split('；')
+        .map(_normalizeWhitespace)
+        .where((item) => item.isNotEmpty)
+        .toList();
+    final courses = <CourseBlockData>[];
+
+    for (final part in parts) {
+      final match = RegExp(
+        r'^(.*?)｛(.*?)(?:\[教师:(.*?),地点:(.*?)\])?｝$',
+      ).firstMatch(part);
+      if (match == null) {
+        courses.add(
+          CourseBlockData(
+            title: part,
+            note: '',
+            location: '未知',
+            teacher: '未知',
+            dayIndex: dayIndex,
+            startSection: startSection,
+            sectionCount: sectionCount,
+            color: allocateCourseColor(
+              part,
+              assignedColors: colorAssignments,
+              usedColorValues: usedColorValues,
+            ),
+            activeWeeks: _unknownWeeks(),
+          ),
+        );
+        continue;
+      }
+
+      final title = _normalizeWhitespace(match.group(1) ?? '');
+      final weeks = _normalizeWhitespace(match.group(2) ?? '');
+      final teacher = _normalizeWhitespace(match.group(3) ?? '未知');
+      final location = _normalizeWhitespace(match.group(4) ?? '未知');
+      courses.add(
+        CourseBlockData(
+          title: title.isEmpty ? '未命名课程' : title,
+          note: '',
+          location: location.isEmpty ? '未知' : location,
+          teacher: teacher.isEmpty ? '未知' : teacher,
+          dayIndex: dayIndex,
+          startSection: startSection,
+          sectionCount: sectionCount,
+          color: allocateCourseColor(
+            title.isEmpty ? part : title,
+            assignedColors: colorAssignments,
+            usedColorValues: usedColorValues,
+          ),
+          activeWeeks: _parseWeeks(weeks),
+        ),
+      );
+    }
+
+    return courses;
+  }
+
+  List<_KbScheduleItem> _parseKbTable(String html) {
+    final document = html_parser.parse(html);
+    final table = document.querySelector('#kbtable');
+    if (table == null) {
+      return const [];
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.isEmpty) {
+      return const [];
+    }
+
+    final weekdays = rows.first
+        .querySelectorAll('th')
+        .skip(1)
+        .map((cell) => cell.text.trim())
+        .toList();
+    final result = <_KbScheduleItem>[];
+
+    for (final row in rows.skip(1)) {
+      final header = row.querySelector('th');
+      if (header == null) {
+        continue;
+      }
+      final bigSection = header.text.replaceAll('\u00a0', '').trim();
+      final cells = row.querySelectorAll('td');
+      for (var col = 0; col < cells.length && col < weekdays.length; col++) {
+        final day = weekdays[col];
+        final div = cells[col].querySelector('.kbcontent');
+        if (div == null) {
+          continue;
+        }
+        final parts = div.innerHtml.split(
+          RegExp(r'---------------------|-{10,}'),
+        );
+        for (final part in parts) {
+          final fragment = html_parser.parseFragment(part);
+          final lines = (fragment.text ?? '')
+              .split('\n')
+              .map((line) => line.trim())
+              .where((line) => line.isNotEmpty)
+              .toList();
+          if (lines.isEmpty) {
+            continue;
+          }
+          final name = part
+              .split("<br>")
+              .map((line) => line.trim())
+              .where((line) => line.isNotEmpty)
+              .toList()[0];
+          final weeks =
+              fragment.querySelector('font[title="周次(节次)"]')?.text.trim() ?? '';
+          final classroom =
+              fragment.querySelector('font[title="教室"]')?.text.trim() ?? '';
+          final teacher =
+              fragment.querySelector('font[title="老师"]')?.text.trim() ?? '';
+          result.add(
+            _KbScheduleItem(
+              name: name,
+              day: day,
+              bigSection: bigSection,
+              weeks: weeks,
+              classroom: classroom,
+              teacher: teacher,
+            ),
+          );
+        }
+      }
+    }
+
+    return result;
+  }
+
+  Map<String, List<(int, int)>> _parseDataListSectionMap(dom.Element dataList) {
+    final result = <String, List<(int, int)>>{};
+    final rows = dataList.querySelectorAll('tr').skip(1);
+    for (final row in rows) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 9) {
+        continue;
+      }
+      final name = cells[3].text.trim();
+      if (name.isEmpty) {
+        continue;
+      }
+      final timeLines = _extractLines(cells[5].innerHtml);
+      for (final line in timeLines) {
+        final match = RegExp(r'(星期[一二三四五六日])\(([^)]*)\)').firstMatch(line);
+        if (match == null) {
+          continue;
+        }
+        final day = match.group(1)!;
+        final smallSection = match.group(2)!;
+        final bigSection = _getBigSection(smallSection);
+        if (bigSection.isEmpty) {
+          continue;
+        }
+        final key = _scheduleKey(name, day, bigSection);
+        final ranges = _parseSectionRanges(smallSection);
+        if (ranges.isEmpty) {
+          continue;
+        }
+        final target = result.putIfAbsent(key, () => []);
+        for (final range in ranges) {
+          if (!target.contains(range)) {
+            target.add(range);
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  List<String> _extractLines(String innerHtml) {
+    final normalized = innerHtml.replaceAll(
+      RegExp(r'<br\s*/?>', caseSensitive: false),
+      '\n',
+    );
+    return (html_parser.parseFragment(normalized).text ?? '')
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+  }
+
+  String _getBigSection(String smallSection) {
+    final match = RegExp(r'(\d+)').firstMatch(smallSection);
+    if (match == null) {
+      return '';
+    }
+    final start = int.parse(match.group(1)!);
+    if (start >= 1 && start <= 3) return '第一大节';
+    if (start >= 4 && start <= 5) return '第二大节';
+    if (start >= 6 && start <= 7) return '第三大节';
+    if (start >= 8 && start <= 10) return '第四大节';
+    if (start >= 11 && start <= 13) return '第五大节';
+    if (start == 14) return '中午';
+    return '';
+  }
+
+  List<(int, int)> _parseSectionRanges(String raw) {
+    return RegExp(r'(\d+)(?:-(\d+))?').allMatches(raw).map((match) {
+      final start = int.parse(match.group(1)!);
+      final end = int.parse(match.group(2) ?? match.group(1)!);
+      return (start, end);
+    }).toList();
+  }
+
+  (int, int)? _sectionRangeForBigSection(String bigSection) {
+    switch (bigSection) {
+      case '第一大节':
+        return (1, 3);
+      case '第二大节':
+        return (4, 5);
+      case '第三大节':
+        return (6, 7);
+      case '第四大节':
+        return (8, 10);
+      case '第五大节':
+        return (11, 13);
+      case '中午':
+        return (14, 14);
+      default:
+        return null;
+    }
+  }
+
+  int _dayIndex(String day) {
+    const mapping = {
+      '星期一': 0,
+      '星期二': 1,
+      '星期三': 2,
+      '星期四': 3,
+      '星期五': 4,
+      '星期六': 5,
+      '星期日': 6,
+    };
+    return mapping[day] ?? 0;
+  }
+
+  List<int> _parseWeeks(String raw) {
+    if (raw.trim().isEmpty || raw.contains('未知')) {
+      return _unknownWeeks();
+    }
+    final text = raw
+        .replaceAll('（', '(')
+        .replaceAll('）', ')')
+        .replaceAll('，', ',')
+        .replaceAll('、', ',')
+        .replaceAll('周次', '')
+        .replaceAll('周', '');
+    final isOdd = text.contains('单');
+    final isEven = text.contains('双');
+    final values = <int>{};
+    final matches = RegExp(r'(\d+)(?:-(\d+))?').allMatches(text);
+    for (final match in matches) {
+      final start = int.parse(match.group(1)!);
+      final end = int.parse(match.group(2) ?? match.group(1)!);
+      final step = (isOdd || isEven) ? 2 : 1;
+      var current = start;
+      if (isOdd && current.isEven) current++;
+      if (isEven && current.isOdd) current++;
+      for (; current <= end; current += step) {
+        if (current >= 1 && current <= 25) {
+          values.add(current);
+        }
+      }
+    }
+    if (values.isEmpty) {
+      return _unknownWeeks();
+    }
+    return values.toList()..sort();
+  }
+
+  List<int> _unknownWeeks() {
+    return const [1];
+  }
+
+  List<CourseBlockData> _dedupeCourses(List<CourseBlockData> courses) {
+    final seen = <String>{};
+    final result = <CourseBlockData>[];
+    for (final course in courses) {
+      final key = jsonEncode([
+        course.title,
+        course.location,
+        course.teacher,
+        course.dayIndex,
+        course.startSection,
+        course.sectionCount,
+        course.activeWeeks,
+      ]);
+      if (seen.add(key)) {
+        result.add(course);
+      }
+    }
+    return result;
+  }
+
+  List<CourseBlockData> _mergeContiguousCourses(List<CourseBlockData> courses) {
+    final sorted = [...courses]
+      ..sort((left, right) {
+        final sourceCompare = left.source.index.compareTo(right.source.index);
+        if (sourceCompare != 0) {
+          return sourceCompare;
+        }
+        final titleCompare = left.title.compareTo(right.title);
+        if (titleCompare != 0) {
+          return titleCompare;
+        }
+        final teacherCompare = left.teacher.compareTo(right.teacher);
+        if (teacherCompare != 0) {
+          return teacherCompare;
+        }
+        final locationCompare = left.location.compareTo(right.location);
+        if (locationCompare != 0) {
+          return locationCompare;
+        }
+        final noteCompare = left.note.compareTo(right.note);
+        if (noteCompare != 0) {
+          return noteCompare;
+        }
+        final dayCompare = left.dayIndex.compareTo(right.dayIndex);
+        if (dayCompare != 0) {
+          return dayCompare;
+        }
+        final weeksCompare = jsonEncode(
+          left.activeWeeks,
+        ).compareTo(jsonEncode(right.activeWeeks));
+        if (weeksCompare != 0) {
+          return weeksCompare;
+        }
+        return left.startSection.compareTo(right.startSection);
+      });
+
+    final merged = <CourseBlockData>[];
+    for (final course in sorted) {
+      if (merged.isEmpty) {
+        merged.add(course);
+        continue;
+      }
+      final previous = merged.last;
+      if (_canMergeCourses(previous, course)) {
+        final mergedEnd = math.max(previous.endSection, course.endSection);
+        merged[merged.length - 1] = previous.copyWith(
+          startSection: math.min(previous.startSection, course.startSection),
+          sectionCount:
+              mergedEnd - math.min(previous.startSection, course.startSection),
+        );
+        continue;
+      }
+      merged.add(course);
+    }
+    return merged;
+  }
+
+  bool _canMergeCourses(CourseBlockData left, CourseBlockData right) {
+    if (left.source != right.source ||
+        left.title != right.title ||
+        left.note != right.note ||
+        left.location != right.location ||
+        left.teacher != right.teacher ||
+        left.dayIndex != right.dayIndex) {
+      return false;
+    }
+    if (!_sameWeeks(left.activeWeeks, right.activeWeeks)) {
+      return false;
+    }
+    return right.startSection <= left.endSection;
+  }
+
+  bool _sameWeeks(List<int> left, List<int> right) {
+    if (left.length != right.length) {
+      return false;
+    }
+    for (var index = 0; index < left.length; index++) {
+      if (left[index] != right[index]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  String _cellText(List<dom.Element> cells, int index) {
+    if (index < 0 || index >= cells.length) {
+      return '';
+    }
+    return _normalizeWhitespace(cells[index].text);
+  }
+
+  String _extractCourseCode(dom.Element cell) {
+    final ownText = cell.nodes
+        .whereType<dom.Text>()
+        .map((node) => node.text)
+        .join(' ')
+        .trim();
+    if (ownText.isNotEmpty) {
+      return _normalizeWhitespace(ownText);
+    }
+
+    final fullText = _normalizeWhitespace(cell.text);
+    final match = RegExp(r'[A-Za-z0-9]+').firstMatch(fullText);
+    return match?.group(0) ?? fullText;
+  }
+
+  String _normalizeWhitespace(String value) {
+    return value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  String _decodeResponseBody(List<int> bytes) {
+    if (bytes.isEmpty) {
+      return '';
+    }
+    try {
+      return utf8.decode(bytes);
+    } on FormatException {
+      return utf8.decode(bytes, allowMalformed: true);
+    }
+  }
+
+  String _scheduleKey(String name, String day, String bigSection) {
+    final normalizedName = _normalizeCourseName(name);
+    return '$normalizedName|$day|$bigSection';
+  }
+
+  String _normalizeCourseName(String name) {
+    final normalized = _normalizeWhitespace(
+      name.replaceAll('（', '(').replaceAll('）', ')').replaceAll('\u00a0', ' '),
+    );
+
+    const aliases = {'思想道德与法制': '思想道德与法治'};
+
+    return aliases[normalized] ?? normalized;
+  }
+
+  String? _extractCetLevel(String examName) {
+    final upperName = examName.toUpperCase();
+    if (upperName.contains('CET4')) {
+      return 'CET4';
+    }
+    if (upperName.contains('CET6')) {
+      return 'CET6';
+    }
+    return null;
+  }
+}
+
+class _KbScheduleItem {
+  const _KbScheduleItem({
+    required this.name,
+    required this.day,
+    required this.bigSection,
+    required this.weeks,
+    required this.classroom,
+    required this.teacher,
+  });
+
+  final String name;
+  final String day;
+  final String bigSection;
+  final String weeks;
+  final String classroom;
+  final String teacher;
+}
+
+enum _PortalType { undergraduate, graduate }
+
+class _IdsAuthContext {
+  const _IdsAuthContext({
+    required this.username,
+    required this.session,
+    required this.execution,
+    required this.passwordSalt,
+    required this.captchaImageBytes,
+  });
+
+  final String username;
+  final NjustSession session;
+  final String execution;
+  final String passwordSalt;
+  final Uint8List? captchaImageBytes;
+}

@@ -1,0 +1,1100 @@
+import 'package:flutter/material.dart';
+
+import '../app/app_colors.dart';
+import '../app/app_scope.dart';
+import '../viewmodels/login_view_model.dart';
+import '../widgets/semester_selector.dart';
+import 'scores_page.dart';
+
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
+  @override
+  State<LoginPage> createState() => _LoginPageState();
+}
+
+class _LoginPageState extends State<LoginPage> {
+  late final LoginViewModel viewModel = AppScope.of(context).login;
+
+  static const _sponsorCardImageUrl = 'assets/images/sponsor_card.jpg';
+  static const _sponsorCardTitle = '赞助支持';
+  static const _sponsorCardDescription = '觉得好用的话，可以扫码请作者喝杯咖啡';
+
+  Future<void> _showAboutDialog(BuildContext context) async {
+    final textPrimary = AppColors.textPrimary(context);
+    final textSecondary = AppColors.textSecondary(context);
+    final about = AppScope.of(context).about;
+    final localVersion = await about.localVersion();
+    if (!context.mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return ListenableBuilder(
+          listenable: about,
+          builder: (dialogContext, child) {
+            return AlertDialog(
+              backgroundColor: AppColors.card(dialogContext),
+              titlePadding: const EdgeInsets.fromLTRB(24, 22, 12, 0),
+              contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+              actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '关于',
+                      style: TextStyle(
+                        color: textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '关闭',
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    icon: Icon(Icons.close_rounded, color: textSecondary),
+                  ),
+                ],
+              ),
+              content: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 420,
+                  maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.58,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _AboutSponsorCard(
+                        title: _sponsorCardTitle,
+                        description: _sponsorCardDescription,
+                        imageUrl: _sponsorCardImageUrl,
+                      ),
+                      const SizedBox(height: 12),
+                      _AboutSection(title: '当前版本', items: [localVersion]),
+                      if (about.shouldShowApkUpdate) ...[
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed:
+                              about.isCheckingUpdate ||
+                                  about.isDownloadingUpdate
+                              ? null
+                              : () => about.checkAndInstall(localVersion),
+                          icon:
+                              about.isCheckingUpdate ||
+                                  about.isDownloadingUpdate
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.system_update_alt_rounded),
+                          label: Text(
+                            about.isCheckingUpdate
+                                ? '检测中...'
+                                : about.isDownloadingUpdate
+                                ? '下载中...'
+                                : '检测版本更新',
+                          ),
+                        ),
+                      ],
+                      if (about.updateMessage?.isNotEmpty ?? false) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          about.updateMessage!,
+                          style: TextStyle(color: textSecondary, height: 1.45),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      Text(
+                        '软件日志',
+                        style: TextStyle(
+                          color: textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
+                        title: 'v1.1.3',
+                        items: const ['⭐添加了空闲教室查询功能(仅限本科生)'],
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
+                        title: 'v1.1.2',
+                        items: const [
+                          '⭐现在长按课程表空白区域可以快捷添加自定义课程了。',
+                          '⭐现在考试信息会展示在课表中了。',
+                          '更新登录界面，修复了JY开头学号不能登录的BUG。',
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
+                        title: 'v1.1.1',
+                        items: const [
+                          '支持博士生登录。',
+                          '修改本科成绩自动选择逻辑（去除了通用英语）。',
+                          '修改部分文本。',
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
+                        title: 'v1.1.0',
+                        items: const [
+                          '⭐现在软件支持研究生账号登录了。',
+                          '现在支持在课表页面隐藏自己的学号了。',
+                          '添加了常用链接入口。',
+                          '添加了校历和校园地图图片入口。',
+                          '添加了学期课程总览的功能。',
+                          '修复了重修成绩被原先成绩覆盖的BUG。',
+                          '优化显示逻辑，现在课程卡片颜色不容易重复了。',
+                          '优化显示逻辑，现在每张课程卡片拥有自己的边框了。',
+                          '优化显示逻辑，现在时间上重叠的课程会显示角标了。',
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
+                        title: 'v1.0.2+rc1',
+                        items: const [
+                          '修复ImagePicker权限的BUG。',
+                          '修复透明度相关逻辑的BUG。',
+                          '修复有些课程小节错位的BUG。',
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
+                        title: 'v1.0.2',
+                        items: const [
+                          '⭐支持缓存，离线仍可查看课表成绩考试信息。',
+                          '⭐添加校历设置，设置学期起始时间即可自动跳转周次和显示周次日历。',
+                          '添加背景图片透明度调整。',
+                          '现在所有课程都支持添加备注了。',
+                          '修复了成绩中会有重复课程的BUG。',
+                          '修复了课表在调课后显示错误的BUG。',
+                          '优化显示逻辑，现在课程卡片在详情页之外也会显示课程地点了。',
+                          '优化显示逻辑，现在课程卡片会更完整地显示课程名称。',
+                          '优化显示逻辑，现在课程卡片会随着暗色模式切换颜色。',
+                          '优化显示逻辑，现在当日课程会得到高亮。',
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
+                        title: 'v1.0.1',
+                        items: const [
+                          '⭐添加考试时间地点查询功能。',
+                          '⭐添加不同学期课程查询功能。',
+                          '添加自定义背景功能。',
+                          '添加自定义课程添加功能。',
+                          '添加关于按钮。',
+                          '优化显示逻辑，提供明暗主题切换。',
+                          '优化显示逻辑，同一学期成绩现在会合并。',
+                          '优化显示逻辑，现在未登录会自动跳转到个人界面',
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
+                        title: 'v1.0.0',
+                        items: const ['添加课表查询功能。', '添加成绩查询功能。'],
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        '感谢列表(排名不分先后)',
+                        style: TextStyle(
+                          color: textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
+                        title: '技术支持',
+                        items: const ['404 Not Found', '时雨', 'GINKA', 'Light'],
+                      ),
+                      const SizedBox(height: 14),
+                      _AboutSection(
+                        title: '开发赞助',
+                        items: const [
+                          'Zealous',
+                          '长河落日',
+                          '秋日私语',
+                          '猫猫虫喵',
+                          '金枪鱼船',
+                          'MoLeiii',
+                          'doma',
+                          'kafuyuno',
+                          'Thanatos',
+                          '杜言她',
+                          '汤圆圆儿',
+                          '仿生硝基会梦到电子苯环吗',
+                          'lyee',
+                          '超级喜欢玉米粥',
+                          'K-Vainglory',
+                          'Giraaaffe',
+                          '鼎',
+                          '成枝',
+                          '草东街上的万能青年',
+                          '垚落',
+                          '叮叮当',
+                          '朔',
+                          '绘屿浮',
+                          '나는 당신을 영원히 사랑합니다',
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      _AboutSection(
+                        title: '软件测试',
+                        items: const [
+                          '404 Not Found',
+                          'GINKA',
+                          'Light',
+                          'Null',
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      _AboutSection(
+                        title: '测试数据提供',
+                        items: const [
+                          '404 Not Found',
+                          'KAM1',
+                          '11',
+                          '鼎',
+                          'wlt',
+                          '虫讴',
+                          '冉星',
+                          'LaurenceLiry',
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      _AboutSection(title: '软件图标', items: const ['吱吱']),
+                      const SizedBox(height: 14),
+                      _AboutSection(
+                        title: '宣传推广',
+                        items: const [
+                          '404 Not Found',
+                          '长河落日',
+                          'Light',
+                          'Hiryuu Concordea Tei',
+                          'Giraaaffe',
+                          '我是冷少你记住',
+                          '简单就好',
+                          '渝',
+                          '微热冷水茶',
+                          '安瑜瑾',
+                          '皇帝',
+                          'No1sette',
+                          '星星说',
+                          '商成钰',
+                          '秋日私语',
+                          '薄情',
+                          'ommo',
+                          '春夏秋冬',
+                          '残月的余响',
+                          '梦千，等一回',
+                          '尼古丁·真·刘二',
+                          'っ',
+                          '《銀槍》～Cries, beyondTheWRECK',
+                          '杜言她',
+                          '梁译儒',
+                          '汤圆圆儿',
+                          '山野都有雾灯',
+                          '秦小雨',
+                          'Z',
+                          '...',
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primaryDeep,
+                  ),
+                  child: const Text('知道了'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, child) {
+        final headerColor = Theme.of(context).colorScheme.onSurface;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      viewModel.isLoggedIn ? '账号' : '登录',
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: headerColor,
+                          ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '关于',
+                    onPressed: () => _showAboutDialog(context),
+                    icon: Icon(Icons.info_outline_rounded, color: headerColor),
+                  ),
+                  IconButton(
+                    tooltip: viewModel.isDarkTheme ? '切换到亮色主题' : '切换到暗色主题',
+                    onPressed: viewModel.toggleTheme,
+                    icon: Icon(
+                      viewModel.isDarkTheme
+                          ? Icons.light_mode_rounded
+                          : Icons.dark_mode_rounded,
+                      color: headerColor,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                viewModel.isLoggedIn
+                    ? '教务账号已连接，可在这里重新同步或退出登录。'
+                    : '登录教务系统以同步课表。',
+              ),
+              const SizedBox(height: 20),
+              const LoginCard(),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AboutSection extends StatelessWidget {
+  const _AboutSection({required this.title, required this.items});
+
+  final String title;
+  final List<String> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: AppColors.textPrimary(context),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final item in items) ...[
+            Text(
+              item,
+              style: TextStyle(
+                color: AppColors.textSecondary(context),
+                height: 1.45,
+                fontSize: 10,
+              ),
+            ),
+            if (item != items.last) const SizedBox(height: 4),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AboutSponsorCard extends StatelessWidget {
+  const _AboutSponsorCard({
+    required this.title,
+    required this.description,
+    required this.imageUrl,
+  });
+
+  final String title;
+  final String description;
+  final String imageUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalizedImageUrl = imageUrl.trim();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: AppColors.textPrimary(context),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            description,
+            style: TextStyle(
+              color: AppColors.textSecondary(context),
+              height: 1.45,
+              fontSize: 11,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (normalizedImageUrl.isEmpty)
+            _AboutSponsorImageFrame(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  '在代码中填写赞助图片路径后会显示在这里。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.textSecondary(context),
+                    fontSize: 11,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+            )
+          else
+            _AboutSponsorImageFrame(
+              child: normalizedImageUrl.startsWith('http')
+                  ? Image.network(
+                      normalizedImageUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) {
+                        return const _AboutSponsorImageError(
+                          message: '赞助图片加载失败，请检查图片链接。',
+                        );
+                      },
+                    )
+                  : Image.asset(
+                      normalizedImageUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) {
+                        return const _AboutSponsorImageError(
+                          message: '赞助图片加载失败，请检查资源路径。',
+                        );
+                      },
+                    ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AboutSponsorImageFrame extends StatelessWidget {
+  const _AboutSponsorImageFrame({required this.child});
+
+  static const _sponsorImageAspectRatio = 1.0;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.maxFinite,
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.divider(context)),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: AspectRatio(
+          aspectRatio: _sponsorImageAspectRatio,
+          child: Center(child: child),
+        ),
+      ),
+    );
+  }
+}
+
+class _AboutSponsorImageError extends StatelessWidget {
+  const _AboutSponsorImageError({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Text(
+        message,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: AppColors.textSecondary(context),
+          fontSize: 11,
+          height: 1.45,
+        ),
+      ),
+    );
+  }
+}
+
+class LoginCard extends StatefulWidget {
+  const LoginCard({super.key});
+
+  @override
+  State<LoginCard> createState() => _LoginCardState();
+}
+
+class _LoginCardState extends State<LoginCard> {
+  late final LoginViewModel viewModel = AppScope.of(context).login;
+
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _captchaController = TextEditingController();
+  bool _didRestoreInputs = false;
+  String? _restoredIdentity;
+  bool _isRestoringInputs = false;
+  bool _restoreInputsScheduled = false;
+  bool get _isGraduateInput =>
+      viewModel.isGraduateStudent(_usernameController.text);
+
+  String get _usernameHintText => '请使用统一身份认证（IDS）密码登录。学号以 9 开头为本科生，其余为研究生。';
+
+  String get _usernameLabel => '学号';
+
+  @override
+  void initState() {
+    super.initState();
+    _usernameController.addListener(_handleUsernameChanged);
+  }
+
+  @override
+  void dispose() {
+    viewModel.cancelInputChecks();
+    _usernameController.removeListener(_handleUsernameChanged);
+    _usernameController.dispose();
+    _passwordController.dispose();
+    _captchaController.dispose();
+    super.dispose();
+  }
+
+  void _handleUsernameChanged() {
+    if (_isRestoringInputs) return;
+    _captchaController.clear();
+    viewModel.loginInputChanged(_usernameController.text);
+  }
+
+  void _scheduleRestoreInputsFromStore() {
+    final savedUsername = viewModel.savedUsername ?? '';
+    final savedPassword = viewModel.savedPassword ?? '';
+    final identity =
+        '$savedUsername|$savedPassword|${viewModel.savedIsGraduateAccount}';
+    final needsRestore = viewModel.hasSavedCredentials
+        ? !_didRestoreInputs || _restoredIdentity != identity
+        : _didRestoreInputs && !viewModel.isLoggedIn;
+    if (_restoreInputsScheduled || !needsRestore) {
+      return;
+    }
+    _restoreInputsScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _restoreInputsScheduled = false;
+      if (!mounted) {
+        return;
+      }
+      _restoreInputsFromStore();
+    });
+  }
+
+  void _restoreInputsFromStore() {
+    if (!viewModel.hasSavedCredentials) {
+      if (_didRestoreInputs && !viewModel.isLoggedIn) {
+        _isRestoringInputs = true;
+        _usernameController.clear();
+        _passwordController.clear();
+        _captchaController.clear();
+        _isRestoringInputs = false;
+        _didRestoreInputs = false;
+        _restoredIdentity = null;
+        setState(() {});
+      }
+      return;
+    }
+    final savedUsername = viewModel.savedUsername ?? '';
+    final savedPassword = viewModel.savedPassword ?? '';
+    final identity =
+        '$savedUsername|$savedPassword|${viewModel.savedIsGraduateAccount}';
+    if (_didRestoreInputs && _restoredIdentity == identity) {
+      return;
+    }
+    _isRestoringInputs = true;
+    _usernameController.text = savedUsername;
+    _passwordController.text = savedPassword;
+    _isRestoringInputs = false;
+    _didRestoreInputs = true;
+    _restoredIdentity = identity;
+    setState(() {});
+  }
+
+  Future<void> _submit() async {
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    final ok = await viewModel.loginAndSync(
+      username: username,
+      password: password,
+      captcha: _captchaController.text.trim(),
+    );
+    if (!mounted) {
+      return;
+    }
+
+    _captchaController.clear();
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? (_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩')
+                : (viewModel.lastError ?? '登录失败'),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _openScoresPage() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const ScoresPage()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, child) {
+        _scheduleRestoreInputsFromStore();
+
+        return Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: AppColors.card(context),
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.shadow(context),
+                blurRadius: 18,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (viewModel.isLoggedIn)
+                _LoggedInPanel(
+                  username: viewModel.savedUsername ?? '',
+                  studentName: viewModel.studentName,
+                  semesterName: viewModel.semesterName,
+                  semesterNames: viewModel.semesterNames,
+                  scoreCount: viewModel.scores.length,
+                  isGraduateAccount: viewModel.isGraduateAccount,
+                  isLoading: viewModel.isLoading,
+                  onRefresh: viewModel.resync,
+                  onSelectSemester: viewModel.selectSemester,
+                  onOpenScores: _openScoresPage,
+                  onLogout: viewModel.logout,
+                )
+              else ...[
+                _InputField(
+                  label: _usernameLabel,
+                  controller: _usernameController,
+                ),
+                const SizedBox(height: 16),
+                _InputField(
+                  label: '统一身份认证密码',
+                  obscure: true,
+                  controller: _passwordController,
+                ),
+                if (viewModel.needsLoginCaptcha) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.cardSoft(context),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _InputField(
+                            label: '验证码',
+                            controller: _captchaController,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: viewModel.isLoading
+                                ? null
+                                : () {
+                                    _captchaController.clear();
+                                    viewModel.refreshLoginCaptcha(
+                                      _usernameController.text,
+                                    );
+                                  },
+                            child: SizedBox(
+                              width: 132,
+                              height: 56,
+                              child: Image.memory(
+                                viewModel.loginCaptchaImageBytes!,
+                                fit: BoxFit.contain,
+                                alignment: Alignment.centerRight,
+                                filterQuality: FilterQuality.medium,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: viewModel.isLoading ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primaryDeep,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                    ),
+                    child: Text(
+                      viewModel.isLoading
+                          ? (viewModel.hasSavedCredentials
+                                ? '恢复中...'
+                                : '同步中...')
+                          : '登录',
+                    ),
+                  ),
+                ),
+                if (_usernameHintText.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _usernameHintText,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ],
+              ],
+              if (viewModel.lastError?.isNotEmpty ?? false) ...[
+                const SizedBox(height: 12),
+                Text(
+                  viewModel.lastError!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFFB42318),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _LoggedInPanel extends StatelessWidget {
+  const _LoggedInPanel({
+    required this.username,
+    required this.studentName,
+    required this.semesterName,
+    required this.semesterNames,
+    required this.scoreCount,
+    required this.isGraduateAccount,
+    required this.isLoading,
+    required this.onRefresh,
+    required this.onSelectSemester,
+    required this.onOpenScores,
+    required this.onLogout,
+  });
+
+  final String username;
+  final String? studentName;
+  final String? semesterName;
+  final List<String> semesterNames;
+  final int scoreCount;
+  final bool isGraduateAccount;
+  final bool isLoading;
+  final Future<void> Function() onRefresh;
+  final Future<void> Function(String semesterName) onSelectSemester;
+  final Future<void> Function() onOpenScores;
+  final Future<void> Function() onLogout;
+
+  @override
+  Widget build(BuildContext context) {
+    final textPrimary = AppColors.textPrimary(context);
+    final textSecondary = AppColors.textSecondary(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: AppColors.primaryTint,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Icon(
+                Icons.verified_user_rounded,
+                color: AppColors.primaryDeep,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '已登录',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    studentName?.isNotEmpty == true ? studentName! : username,
+                    style: TextStyle(fontSize: 14, color: textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _InfoTile(label: '账号', value: username),
+        _InfoTile(label: '类型', value: isGraduateAccount ? '研究生' : '本科生'),
+        if (!isGraduateAccount)
+          _SelectInfoTile(
+            label: '当前学期',
+            values: semesterNames,
+            selected: semesterName,
+            enabled: !isLoading,
+            onChanged: onSelectSemester,
+          ),
+        _InfoTile(label: '成绩数量', value: '$scoreCount 条'),
+        const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: isLoading ? null : onRefresh,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.primaryDeep,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+            ),
+            child: Text(
+              isLoading
+                  ? '同步中...'
+                  : (isGraduateAccount ? '重新同步课表' : '重新同步课表与成绩'),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: onOpenScores,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: const Text('查看成绩'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: isLoading ? null : onLogout,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  foregroundColor: const Color(0xFFB42318),
+                ),
+                child: const Text('退出登录'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _InfoTile extends StatelessWidget {
+  const _InfoTile({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: AppColors.textSecondary(context),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: AppColors.textPrimary(context),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SelectInfoTile extends StatelessWidget {
+  const _SelectInfoTile({
+    required this.label,
+    required this.values,
+    required this.selected,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final String label;
+  final List<String> values;
+  final String? selected;
+  final bool enabled;
+  final Future<void> Function(String value) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveSelected = values.contains(selected) ? selected : null;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: AppColors.textSecondary(context),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Expanded(
+            child: SizedBox(
+              height: 22,
+              child: values.isEmpty
+                  ? Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        '暂无学期列表',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          color: AppColors.textSecondary(context),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    )
+                  : SemesterSelector(
+                      value: values,
+                      selected: effectiveSelected,
+                      onChanged: enabled
+                          ? (semesterName) {
+                              onChanged(semesterName);
+                            }
+                          : null,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InputField extends StatelessWidget {
+  const _InputField({
+    required this.label,
+    required this.controller,
+    this.obscure = false,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final bool obscure;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      obscureText: obscure,
+      decoration: InputDecoration(
+        labelText: label,
+        filled: true,
+        fillColor: AppColors.cardSoft(context),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+  }
+}

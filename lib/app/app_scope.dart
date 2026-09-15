@@ -1,0 +1,153 @@
+import '../repositories/update_repository.dart';
+import '../repositories/links_repository.dart';
+import '../services/app_metadata_service.dart';
+import '../services/app_update_service.dart';
+import '../services/external_link_service.dart';
+import '../viewmodels/about_view_model.dart';
+import '../viewmodels/links_view_model.dart';
+import 'package:flutter/widgets.dart';
+import '../services/njust_jwc_service.dart';
+import '../services/preferences_service.dart';
+import '../services/image_picker_service.dart';
+import '../repositories/account_repository.dart';
+import '../repositories/schedule_repository.dart';
+import '../repositories/scores_repository.dart';
+import '../repositories/exams_repository.dart';
+import '../repositories/settings_repository.dart';
+import '../repositories/classroom_repository.dart';
+import '../viewmodels/session_actions.dart';
+import '../viewmodels/root_view_model.dart';
+import '../viewmodels/login_view_model.dart';
+import '../viewmodels/schedule_view_model.dart';
+import '../viewmodels/scores_view_model.dart';
+import '../viewmodels/exams_view_model.dart';
+import '../viewmodels/custom_courses_view_model.dart';
+import '../viewmodels/settings_view_model.dart';
+import '../viewmodels/background_settings_view_model.dart';
+import '../viewmodels/apps_view_model.dart';
+import '../viewmodels/free_classrooms_view_model.dart';
+
+/// Composition root. No process-global mutable application state.
+class AppDependencies {
+  AppDependencies({
+    PreferencesService? storage,
+    NjustJwcService? api,
+    ImagePickerService? images,
+  }) {
+    final preferences = storage ?? SharedPreferencesService();
+    _api = api ?? NjustJwcService();
+    account = LocalAccountRepository(_api, preferences);
+    scheduleRepository = LocalScheduleRepository(_api, preferences);
+    scoresRepository = LocalScoresRepository(_api, preferences);
+    examsRepository = LocalExamsRepository(_api, preferences);
+    settingsRepository = LocalSettingsRepository(
+      preferences,
+      images ?? ImagePickerService(),
+    );
+    classrooms = ClassroomRepository(_api);
+    session = SessionActions(
+      account,
+      scheduleRepository,
+      scoresRepository,
+      examsRepository,
+    );
+    about = AboutViewModel(
+      UpdateRepository(AppMetadataService(), AppUpdateService()),
+    );
+    links = LinksViewModel(LinksRepository(ExternalLinkService()));
+    root = AppViewModel(
+      account,
+      scheduleRepository,
+      settingsRepository,
+      session,
+    );
+    login = LoginViewModel(
+      account,
+      scheduleRepository,
+      scoresRepository,
+      settingsRepository,
+      session,
+    );
+    schedule = ScheduleViewModel(
+      account,
+      scheduleRepository,
+      examsRepository,
+      settingsRepository,
+    );
+    scores = ScoresViewModel(account, scoresRepository, session);
+    exams = ExamsViewModel(
+      account,
+      scheduleRepository,
+      examsRepository,
+      session,
+    );
+    customCourses = CustomCoursesViewModel(scheduleRepository);
+    settings = SettingsViewModel(settingsRepository);
+    backgroundSettings = BackgroundSettingsViewModel(settingsRepository);
+    apps = AppsViewModel(
+      account,
+      scheduleRepository,
+      scoresRepository,
+      examsRepository,
+      settingsRepository,
+    );
+    freeClassrooms = FreeClassroomsViewModel(
+      account,
+      scheduleRepository,
+      settingsRepository,
+      classrooms,
+    );
+  }
+  late final AboutViewModel about;
+  late final LinksViewModel links;
+  late final NjustJwcService _api;
+  late final AccountRepository account;
+  late final ScheduleRepository scheduleRepository;
+  late final ScoresRepository scoresRepository;
+  late final ExamsRepository examsRepository;
+  late final SessionActions session;
+  late final SettingsRepository settingsRepository;
+  late final ClassroomRepository classrooms;
+  late final AppViewModel root;
+  late final LoginViewModel login;
+  late final ScheduleViewModel schedule;
+  late final ScoresViewModel scores;
+  late final ExamsViewModel exams;
+  late final CustomCoursesViewModel customCourses;
+  late final SettingsViewModel settings;
+  late final BackgroundSettingsViewModel backgroundSettings;
+  late final AppsViewModel apps;
+  late final FreeClassroomsViewModel freeClassrooms;
+  void dispose() {
+    root.dispose();
+    login.dispose();
+    schedule.dispose();
+    scores.dispose();
+    exams.dispose();
+    customCourses.dispose();
+    settings.dispose();
+    backgroundSettings.dispose();
+    apps.dispose();
+    freeClassrooms.dispose();
+    about.dispose();
+    session.dispose();
+    account.dispose();
+    scheduleRepository.dispose();
+    scoresRepository.dispose();
+    examsRepository.dispose();
+    settingsRepository.dispose();
+    _api.clearSession();
+  }
+}
+
+class AppScope extends InheritedWidget {
+  const AppScope({super.key, required this.dependencies, required super.child});
+  final AppDependencies dependencies;
+
+  static AppDependencies of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppScope>()!.dependencies;
+
+  @override
+  bool updateShouldNotify(AppScope oldWidget) =>
+      dependencies != oldWidget.dependencies;
+}

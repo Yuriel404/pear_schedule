@@ -1,0 +1,360 @@
+import '../repositories/exams_repository.dart';
+import '../repositories/schedule_repository.dart';
+import 'package:flutter/material.dart' show Color;
+import '../data/schedule_data.dart';
+import '../models/exam_entry.dart';
+import '../models/course_block_data.dart';
+import 'dart:typed_data';
+import 'view_model.dart';
+import '../repositories/account_repository.dart';
+import '../repositories/settings_repository.dart';
+
+class ScheduleViewModel extends ViewModel {
+  final DateTime Function() _now;
+  final ExamsRepository _exams;
+  final ScheduleRepository _schedule;
+  ScheduleViewModel(
+    this._account,
+    this._schedule,
+    this._exams,
+    this._settings, {
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now,
+       super([_account, _schedule, _exams, _settings]) {
+    _syncWeekWithSemesterStartDate();
+  }
+  final AccountRepository _account;
+  final SettingsRepository _settings;
+  List<ExamEntry> get exams => _exams.exams;
+  bool get hasLiveData => _schedule.hasLiveData;
+  bool get hasSemesterStartDate => _settings.hasSemesterStartDate;
+  bool get isGraduateAccount => _account.isGraduateAccount;
+  bool get isLoggedIn => _account.isLoggedIn;
+  Uint8List? get scheduleBackgroundBytes => _settings.scheduleBackgroundBytes;
+  double get scheduleBackgroundOpacity => _settings.scheduleBackgroundOpacity;
+  List<CourseBlockData> get scheduleCourses => _schedule.scheduleCourses;
+  String? get semesterName => _schedule.semesterName;
+  DateTime? get semesterStartDate => _settings.semesterStartDate;
+  String? get studentName => _schedule.studentName;
+  Future<CourseBlockData> Function(CourseBlockData, {required String note})
+  get updateCourseNote => _schedule.updateCourseNote;
+  static const int minWeek = 1;
+  static const int maxWeek = 25;
+  static const Color _examCardColor = Color(0xFFF6B38A);
+
+  int selectedWeek = 1;
+  int weekTransitionDirection = 1;
+  String? _lastAppliedSemesterStartDateKey;
+  bool _hideStudentName = false;
+  bool get hideStudentName => _hideStudentName;
+  set hideStudentName(bool value) {
+    if (_hideStudentName == value) return;
+    _hideStudentName = value;
+    notifyListeners();
+  }
+
+  bool _showWholeSemester = false;
+  bool get showWholeSemester => _showWholeSemester;
+  set showWholeSemester(bool value) {
+    if (_showWholeSemester == value) return;
+    _showWholeSemester = value;
+    notifyListeners();
+  }
+
+  List<CourseBlockData> visibleCourses(List<CourseBlockData> courses) {
+    if (showWholeSemester) {
+      return courses;
+    }
+    return courses
+        .where((course) => course.activeWeeks.contains(selectedWeek))
+        .toList();
+  }
+
+  List<CourseBlockData> examCourses() {
+    if (isGraduateAccount) {
+      return const [];
+    }
+    final startDate = semesterStartDate;
+    if (startDate == null || exams.isEmpty) {
+      return const [];
+    }
+
+    final normalizedStart = DateTime(
+      startDate.year,
+      startDate.month,
+      startDate.day,
+    );
+    final examCourses = <CourseBlockData>[];
+
+    for (final exam in exams) {
+      final parsed = _parseExamSchedule(exam.examTime);
+      if (parsed == null) {
+        continue;
+      }
+      final examDate = DateTime(
+        parsed.date.year,
+        parsed.date.month,
+        parsed.date.day,
+      );
+      final dayOffset = examDate.difference(normalizedStart).inDays;
+      if (dayOffset < 0) {
+        continue;
+      }
+      final week = dayOffset ~/ 7 + 1;
+      final dayIndex = dayOffset % 7;
+      if (week < minWeek ||
+          week > maxWeek ||
+          dayIndex < 0 ||
+          dayIndex >= scheduleDays.length) {
+        continue;
+      }
+
+      final startSection = _sectionIndexForTime(
+        parsed.startHour,
+        parsed.startMinute,
+      );
+      final endSection = _sectionIndexForEndTime(
+        parsed.endHour,
+        parsed.endMinute,
+      );
+      if (startSection == null ||
+          endSection == null ||
+          endSection < startSection) {
+        continue;
+      }
+
+      final noteParts = <String>[
+        '考试时间 ${parsed.rawTimeRange}',
+        if (exam.seatNumber.isNotEmpty) '座位 ${exam.seatNumber}',
+      ];
+      examCourses.add(
+        CourseBlockData(
+          id: 'exam|${exam.courseCode}|${exam.examTime}',
+          source: CourseDataSource.exam,
+          title: '${exam.title}（考试）',
+          note: noteParts.join(' · '),
+          location: exam.examRoom.isEmpty ? '考试地点待定' : exam.examRoom,
+          teacher: '考试安排',
+          dayIndex: dayIndex,
+          startSection: startSection,
+          sectionCount: endSection - startSection + 1,
+          color: _examCardColor,
+          activeWeeks: [week],
+        ),
+      );
+    }
+
+    examCourses.sort((left, right) {
+      final dayCompare = left.dayIndex.compareTo(right.dayIndex);
+      if (dayCompare != 0) {
+        return dayCompare;
+      }
+      final startCompare = left.startSection.compareTo(right.startSection);
+      if (startCompare != 0) {
+        return startCompare;
+      }
+      final durationCompare = right.sectionCount.compareTo(left.sectionCount);
+      if (durationCompare != 0) {
+        return durationCompare;
+      }
+      return left.title.compareTo(right.title);
+    });
+
+    return examCourses;
+  }
+
+  _ParsedExamSchedule? _parseExamSchedule(String value) {
+    final normalized = value
+        .replaceAll('：', ':')
+        .replaceAll('～', '~')
+        .replaceAll('—', '-')
+        .replaceAll('－', '-')
+        .trim();
+    final match = RegExp(
+      r'^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})\s*[~-]\s*(\d{1,2}):(\d{2})$',
+    ).firstMatch(normalized);
+    if (match == null) {
+      return null;
+    }
+
+    final year = int.tryParse(match.group(1)!);
+    final month = int.tryParse(match.group(2)!);
+    final day = int.tryParse(match.group(3)!);
+    final startHour = int.tryParse(match.group(4)!);
+    final startMinute = int.tryParse(match.group(5)!);
+    final endHour = int.tryParse(match.group(6)!);
+    final endMinute = int.tryParse(match.group(7)!);
+    if (year == null ||
+        month == null ||
+        day == null ||
+        startHour == null ||
+        startMinute == null ||
+        endHour == null ||
+        endMinute == null) {
+      return null;
+    }
+
+    return _ParsedExamSchedule(
+      date: DateTime(year, month, day),
+      startHour: startHour,
+      startMinute: startMinute,
+      endHour: endHour,
+      endMinute: endMinute,
+      rawTimeRange:
+          '${match.group(4)!.padLeft(2, '0')}:${match.group(5)}-${match.group(6)!.padLeft(2, '0')}:${match.group(7)}',
+    );
+  }
+
+  int? _sectionIndexForTime(int hour, int minute) {
+    final target = hour * 60 + minute;
+    for (var index = 0; index < scheduleTimes.length - 1; index++) {
+      final sectionEnd = _timeToMinutes(scheduleEndTimes[index]);
+      if (sectionEnd == null) {
+        continue;
+      }
+      if (target <= sectionEnd) {
+        return index;
+      }
+    }
+    return scheduleTimes.length >= 2 ? scheduleTimes.length - 2 : null;
+  }
+
+  int? _sectionIndexForEndTime(int hour, int minute) {
+    final target = hour * 60 + minute;
+    for (var index = scheduleEndTimes.length - 2; index >= 0; index--) {
+      final sectionStart = _timeToMinutes(scheduleTimes[index]);
+      if (sectionStart == null) {
+        continue;
+      }
+      if (target >= sectionStart) {
+        return index;
+      }
+    }
+    return 0;
+  }
+
+  int? _timeToMinutes(String value) {
+    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(value.trim());
+    if (match == null) {
+      return null;
+    }
+    final hour = int.tryParse(match.group(1)!);
+    final minute = int.tryParse(match.group(2)!);
+    if (hour == null || minute == null) {
+      return null;
+    }
+    return hour * 60 + minute;
+  }
+
+  void _syncWeekWithSemesterStartDate() {
+    final startDate = semesterStartDate;
+    final key = startDate == null ? null : _dateKey(startDate);
+    if (_lastAppliedSemesterStartDateKey == key) {
+      return;
+    }
+
+    _lastAppliedSemesterStartDateKey = key;
+    if (startDate == null) {
+      return;
+    }
+
+    final today = _now();
+    final normalizedToday = DateTime(today.year, today.month, today.day);
+    final normalizedStart = DateTime(
+      startDate.year,
+      startDate.month,
+      startDate.day,
+    );
+    final dayOffset = normalizedToday.difference(normalizedStart).inDays;
+    final autoWeek = (dayOffset ~/ 7 + 1).clamp(minWeek, maxWeek).toInt();
+
+    updateState(() {
+      selectedWeek = autoWeek;
+      weekTransitionDirection = 1;
+    });
+  }
+
+  List<String>? headerDates() {
+    final startDate = semesterStartDate;
+    if (startDate == null) {
+      return null;
+    }
+    final weekStart = DateTime(
+      startDate.year,
+      startDate.month,
+      startDate.day,
+    ).add(Duration(days: (selectedWeek - 1) * 7));
+    return [
+      for (var index = 0; index < scheduleDays.length; index++)
+        _formatHeaderDate(weekStart.add(Duration(days: index))),
+    ];
+  }
+
+  int? highlightedDayIndex() {
+    final startDate = semesterStartDate;
+    if (startDate == null) {
+      return null;
+    }
+    final today = _now();
+    final normalizedToday = DateTime(today.year, today.month, today.day);
+    final normalizedStart = DateTime(
+      startDate.year,
+      startDate.month,
+      startDate.day,
+    );
+    final dayOffset = normalizedToday.difference(normalizedStart).inDays;
+    final autoWeek = (dayOffset ~/ 7 + 1);
+    if (autoWeek != selectedWeek) {
+      return null;
+    }
+    final dayIndex = dayOffset % 7;
+    if (dayIndex < 0 || dayIndex >= scheduleDays.length) {
+      return null;
+    }
+    return dayIndex;
+  }
+
+  String _formatHeaderDate(DateTime date) {
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '$month/$day';
+  }
+
+  String _dateKey(DateTime date) {
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '${date.year}-$month-$day';
+  }
+
+  @override
+  void onDataChanged() {
+    _syncWeekWithSemesterStartDate();
+    super.onDataChanged();
+  }
+
+  void changeWeek(int delta) {
+    final next = (selectedWeek + delta).clamp(minWeek, maxWeek);
+    updateState(() {
+      weekTransitionDirection = delta.isNegative ? -1 : 1;
+      selectedWeek = next;
+    });
+  }
+}
+
+class _ParsedExamSchedule {
+  const _ParsedExamSchedule({
+    required this.date,
+    required this.startHour,
+    required this.startMinute,
+    required this.endHour,
+    required this.endMinute,
+    required this.rawTimeRange,
+  });
+
+  final DateTime date;
+  final int startHour;
+  final int startMinute;
+  final int endHour;
+  final int endMinute;
+  final String rawTimeRange;
+}

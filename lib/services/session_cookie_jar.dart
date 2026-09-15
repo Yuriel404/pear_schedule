@@ -1,0 +1,82 @@
+import 'dart:io';
+
+/// 每个 HTTP 会话独立保存 Cookie，按域名、路径、HTTPS 和有效期发送。
+class SessionCookieJar {
+  final Map<String, _ScopedCookie> _cookies = {};
+
+  void store(Uri origin, Iterable<Cookie> cookies) {
+    for (final cookie in cookies) {
+      final hostOnly = cookie.domain == null || cookie.domain!.isEmpty;
+      final domain = hostOnly
+          ? origin.host.toLowerCase()
+          : cookie.domain!.replaceFirst(RegExp(r'^\.'), '').toLowerCase();
+      if (origin.host != domain && !origin.host.endsWith('.$domain')) continue;
+      final lastSlash = origin.path.lastIndexOf('/');
+      final defaultPath = lastSlash <= 0
+          ? '/'
+          : origin.path.substring(0, lastSlash);
+      final path = cookie.path?.startsWith('/') == true
+          ? cookie.path!
+          : defaultPath;
+      final expires = cookie.maxAge == null
+          ? cookie.expires
+          : DateTime.now().add(Duration(seconds: cookie.maxAge!));
+      _cookies['$domain|$path|${cookie.name}'] = _ScopedCookie(
+        cookie,
+        domain,
+        path,
+        hostOnly,
+        expires,
+      );
+    }
+  }
+
+  List<Cookie> forUri(Uri uri) {
+    final now = DateTime.now();
+    _cookies.removeWhere(
+      (_, c) => c.expires != null && !c.expires!.isAfter(now),
+    );
+    final path = uri.path.isEmpty ? '/' : uri.path;
+    final matching =
+        _cookies.values
+            .where(
+              (c) =>
+                  (uri.host == c.domain ||
+                      (!c.hostOnly && uri.host.endsWith('.${c.domain}'))) &&
+                  (path == c.path ||
+                      (path.startsWith(c.path) &&
+                          (c.path.endsWith('/') ||
+                              path
+                                  .substring(c.path.length)
+                                  .startsWith('/')))) &&
+                  (!c.cookie.secure || uri.scheme == 'https'),
+            )
+            .toList()
+          ..sort((a, b) => b.path.length.compareTo(a.path.length));
+    return matching.map((c) => c.cookie).toList();
+  }
+
+  bool get hasSession => _cookies.values.any(
+    (c) =>
+        c.cookie.name == 'JSESSIONID' &&
+        c.cookie.value.isNotEmpty &&
+        (c.expires == null || c.expires!.isAfter(DateTime.now())),
+  );
+
+  void clear() => _cookies.clear();
+}
+
+class _ScopedCookie {
+  _ScopedCookie(
+    this.cookie,
+    this.domain,
+    this.path,
+    this.hostOnly,
+    this.expires,
+  );
+  final Cookie cookie;
+  final String domain;
+  final String path;
+  final bool hostOnly;
+  final DateTime? expires;
+}

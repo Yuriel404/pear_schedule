@@ -1,0 +1,15 @@
+import 'view_model.dart';
+import '../repositories/settings_repository.dart';
+
+class SettingsViewModel extends ViewModel {
+  SettingsViewModel(this._settings) : super([_settings]);
+  final SettingsRepository _settings;
+  Future<void> Function() get clearSemesterStartDate =>
+      _settings.clearSemesterStartDate;
+  double get scheduleBackgroundOpacity => _settings.scheduleBackgroundOpacity;
+  DateTime? get semesterStartDate => _settings.semesterStartDate;
+  Future<void> Function(double) get setScheduleBackgroundOpacity =>
+      _settings.setScheduleBackgroundOpacity;
+  Future<void> Function(DateTime) get setSemesterStartDate =>
+      _settings.setSemesterStartDate;
+}

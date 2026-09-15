@@ -1,0 +1,33 @@
+import '../repositories/exams_repository.dart';
+import '../repositories/scores_repository.dart';
+import '../repositories/schedule_repository.dart';
+import '../models/exam_entry.dart';
+import '../models/score_entry.dart';
+import '../models/course_block_data.dart';
+import 'view_model.dart';
+import '../repositories/account_repository.dart';
+import '../repositories/settings_repository.dart';
+
+class AppsViewModel extends ViewModel {
+  final ExamsRepository _exams;
+  final ScoresRepository _scores;
+  final ScheduleRepository _schedule;
+  AppsViewModel(
+    this._account,
+    this._schedule,
+    this._scores,
+    this._exams,
+    this._settings,
+  ) : super([_account, _schedule, _scores, _exams, _settings]);
+  final AccountRepository _account;
+  final SettingsRepository _settings;
+  List<CourseBlockData> get customCourses => _schedule.customCourses;
+  List<ExamEntry> get exams => _exams.exams;
+  bool get hasExamsCache => _exams.hasExamsCache;
+  bool get hasScheduleBackground => _settings.hasScheduleBackground;
+  bool get hasScoresCache => _scores.hasScoresCache;
+  bool get hasSemesterStartDate => _settings.hasSemesterStartDate;
+  bool get isGraduateAccount => _account.isGraduateAccount;
+  bool get isLoggedIn => _account.isLoggedIn;
+  List<ScoreEntry> get scores => _scores.scores;
+}

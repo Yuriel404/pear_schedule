@@ -1,0 +1,117 @@
+import 'repository.dart';
+import 'dart:convert';
+import '../services/preferences_service.dart';
+import '../services/njust_jwc_service.dart';
+import '../models/score_entry.dart';
+import '../models/cet_score_entry.dart';
+
+abstract class ScoresRepository extends Repository {
+  String? get lastError;
+  bool get isRefreshing;
+  CetScoreEntry? get cetScore;
+  List<ScoreEntry> get scores;
+  bool get hasScoresCache;
+  Future<void> restore();
+  Future<void> refresh({required bool isGraduateAccount});
+  Future<void> clearRemoteState();
+}
+
+class LocalScoresRepository extends ScoresRepository {
+  @override
+  String? get lastError => _lastError;
+
+  @override
+  bool get isRefreshing => _isRefreshing;
+
+  @override
+  CetScoreEntry? get cetScore => _cetScore;
+
+  @override
+  List<ScoreEntry> get scores => List.unmodifiable(_scores);
+
+  LocalScoresRepository(this._service, this._storage);
+  final NjustJwcService _service;
+  final PreferencesService _storage;
+  List<ScoreEntry> _scores = const [];
+  CetScoreEntry? _cetScore;
+  bool _isRefreshing = false;
+  String? _lastError;
+  @override
+  bool get hasScoresCache => _scores.isNotEmpty;
+  @override
+  Future<void> restore() async {
+    final prefs = await _storage.open();
+    _scores = _decodeScores(prefs.getString('score_entries'));
+    _cetScore = _decodeCetScore(prefs.getString('cet_score_entry'));
+    notifyListeners();
+  }
+
+  @override
+  Future<void> refresh({required bool isGraduateAccount}) async {
+    if (_isRefreshing) return;
+    _isRefreshing = true;
+    _lastError = null;
+    notifyListeners();
+    try {
+      _scores = await _service.fetchScores();
+      _cetScore = isGraduateAccount ? null : await _service.fetchBestCetScore();
+      await _persist();
+    } catch (error) {
+      _lastError = error.toString().replaceFirst('Exception: ', '');
+    } finally {
+      _isRefreshing = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<void> clearRemoteState() async {
+    _scores = const [];
+    _cetScore = null;
+    _lastError = null;
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> _persist() async {
+    final prefs = await _storage.open();
+    await prefs.setString(
+      'score_entries',
+      jsonEncode(_scores.map((entry) => entry.toJson()).toList()),
+    );
+    if (_cetScore == null) {
+      await prefs.remove('cet_score_entry');
+    } else {
+      await prefs.setString('cet_score_entry', jsonEncode(_cetScore!.toJson()));
+    }
+  }
+
+  List<ScoreEntry> _decodeScores(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return const [];
+    }
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .map(
+            (item) =>
+                ScoreEntry.fromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  CetScoreEntry? _decodeCetScore(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    try {
+      final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      return CetScoreEntry.fromJson(map);
+    } catch (_) {
+      return null;
+    }
+  }
+}

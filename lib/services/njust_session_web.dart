@@ -1,0 +1,165 @@
+import 'dart:convert';
+
+import 'package:http/browser_client.dart';
+import 'package:http/http.dart' as http;
+
+import 'web_proxy_config.dart';
+import 'web_network_options.dart';
+
+class NjustSession {
+  NjustSession({BrowserClient? client}) : _client = client ?? BrowserClient() {
+    _client.withCredentials = true;
+  }
+
+  final BrowserClient _client;
+  bool _hasActiveLogin = false;
+  bool _didInitializeProxySession = false;
+
+  bool get hasActiveLogin => _hasActiveLogin;
+
+  Future<http.Response> get(
+    Uri uri, {
+    Map<String, String> headers = const {},
+    bool followRedirects = true,
+  }) {
+    return _send(
+      'GET',
+      uri,
+      headers: headers,
+      followRedirects: followRedirects,
+    );
+  }
+
+  Future<http.Response> postForm(
+    Uri uri, {
+    Map<String, String> headers = const {},
+    Map<String, String> fields = const {},
+    bool followRedirects = true,
+  }) {
+    return _send(
+      'POST',
+      uri,
+      headers: {
+        ...headers,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: Uri(queryParameters: fields).query,
+      followRedirects: followRedirects,
+    );
+  }
+
+  Future<http.Response> _send(
+    String method,
+    Uri uri, {
+    required Map<String, String> headers,
+    String? body,
+    required bool followRedirects,
+  }) async {
+    // 暂停代理转发，直接访问原始学校 URL；原代理实现保留供恢复。
+    if (!useWebProxy) {
+      return _sendDirect(method, uri, headers: headers, body: body);
+    }
+    await _ensureProxySession();
+    final proxyConfig = await getWebProxyConfig();
+
+    final response = await _client.post(
+      proxyConfig.requestUri,
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'method': method,
+        'url': uri.toString(),
+        'headers': headers,
+        'bodyBase64': body == null ? null : base64Encode(utf8.encode(body)),
+        'followRedirects': followRedirects,
+      }),
+    );
+
+    if (response.statusCode != 200) {
+      final message = _extractProxyErrorMessage(response.body);
+      throw Exception(message);
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final statusCode = (data['statusCode'] as num?)?.toInt() ?? 500;
+    final reasonPhrase = data['reasonPhrase']?.toString();
+    final responseHeaders = <String, String>{
+      for (final entry
+          in (data['headers'] as Map<String, dynamic>? ?? const {}).entries)
+        entry.key: entry.value.toString(),
+    };
+    final bodyBase64 = data['bodyBase64']?.toString() ?? '';
+    _hasActiveLogin = data['hasActiveLogin'] == true;
+
+    return http.Response.bytes(
+      bodyBase64.isEmpty ? const [] : base64Decode(bodyBase64),
+      statusCode,
+      headers: responseHeaders,
+      reasonPhrase: reasonPhrase,
+    );
+  }
+
+  Future<http.Response> _sendDirect(
+    String method,
+    Uri uri, {
+    required Map<String, String> headers,
+    String? body,
+  }) async {
+    // Cookie、Origin、Referer 等交给浏览器；避免手动设置受限请求头。
+    const browserManagedHeaders = {
+      'host',
+      'connection',
+      'cookie',
+      'origin',
+      'referer',
+      'user-agent',
+      'content-length',
+      'accept-encoding',
+    };
+    final request = http.Request(method, uri)
+      ..headers.addEntries(
+        headers.entries.where(
+          (entry) => !browserManagedHeaders.contains(entry.key.toLowerCase()),
+        ),
+      )
+      // BrowserClient 无法手动读取跨域 302；让浏览器完成跳转。
+      ..followRedirects = true;
+    if (body != null) request.body = body;
+    return http.Response.fromStream(await _client.send(request));
+  }
+
+  Future<void> _ensureProxySession() async {
+    if (_didInitializeProxySession) {
+      return;
+    }
+    final proxyConfig = await getWebProxyConfig();
+    final response = await _client.post(
+      proxyConfig.sessionUri,
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'reset': true}),
+    );
+    if (response.statusCode != 200) {
+      final message = _extractProxyErrorMessage(response.body);
+      throw Exception(message);
+    }
+    _didInitializeProxySession = true;
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    _hasActiveLogin = data['hasActiveLogin'] == true;
+  }
+
+  String _extractProxyErrorMessage(String rawBody) {
+    try {
+      final data = jsonDecode(rawBody) as Map<String, dynamic>;
+      final error = data['error']?.toString().trim() ?? '';
+      if (error.isNotEmpty) {
+        return error;
+      }
+    } catch (_) {}
+    return '网页代理请求失败';
+  }
+
+  void close() {
+    _hasActiveLogin = false;
+    _didInitializeProxySession = false;
+    _client.close();
+  }
+}
