@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../widgets/cached_network_image.dart';
 
 // TODO: 在这里填写校园日历和校园地图的图片链接。
 const _campusCalendarUrl =
@@ -67,17 +68,12 @@ class _CampusToolImageCard extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(color: AppColors.cardSoft(context)),
           child: hasUrl
-              ? Image.network(
-                  url,
+              ? CachedNetworkImage(
+                  url: url,
                   fit: BoxFit.contain,
                   alignment: Alignment.center,
-                  loadingBuilder: (context, child, loadingProgress) {
-                    if (loadingProgress == null) {
-                      return child;
-                    }
-                    return const Center(child: CircularProgressIndicator());
-                  },
-                  errorBuilder: (context, error, stackTrace) {
+                  placeholder: const Center(child: CircularProgressIndicator()),
+                  errorBuilder: (context, error) {
                     return const _ImageMessage(message: '图片加载失败');
                   },
                 )
@@ -154,17 +150,14 @@ class _CampusImagePreviewPage extends StatelessWidget {
           minScale: 1,
           maxScale: 4,
           child: Center(
-            child: Image.network(
-              imageUrl,
+            child: CachedNetworkImage(
+              url: imageUrl,
               fit: BoxFit.contain,
               alignment: Alignment.center,
-              loadingBuilder: (context, child, loadingProgress) {
-                if (loadingProgress == null) {
-                  return child;
-                }
-                return const Center(child: CircularProgressIndicator());
-              },
-              errorBuilder: (context, error, stackTrace) {
+              // 该页面可放大到 4 倍，解码时多留一倍像素，在清晰度与内存之间取平衡。
+              decodedScale: 2,
+              placeholder: const Center(child: CircularProgressIndicator()),
+              errorBuilder: (context, error) {
                 return const _ImageMessage(message: '图片加载失败');
               },
             ),
