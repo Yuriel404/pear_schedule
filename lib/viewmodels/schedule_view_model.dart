@@ -35,6 +35,9 @@ class ScheduleViewModel extends ViewModel {
   bool get isSyncing => _account.isLoading || _schedule.isRefreshing;
 
   bool get hasSemesterStartDate => _settings.hasSemesterStartDate;
+  bool get showSectionStartTime => _settings.showSectionStartTime;
+  bool get showSectionEndTime => _settings.showSectionEndTime;
+  bool get overlapOffsetEnabled => _settings.overlapOffsetEnabled;
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
   Uint8List? get scheduleBackgroundBytes => _settings.scheduleBackgroundBytes;
@@ -43,7 +46,12 @@ class ScheduleViewModel extends ViewModel {
   String? get semesterName => _schedule.semesterName;
   DateTime? get semesterStartDate => _settings.semesterStartDate;
   String? get studentName => _schedule.studentName;
-  Future<CourseBlockData> Function(CourseBlockData, {required String note})
+  Future<CourseBlockData> Function(
+    CourseBlockData, {
+    required String note,
+    Set<int>? weeks,
+    Set<int>? clearWeeks,
+  })
   get updateCourseNote => _schedule.updateCourseNote;
   static const int minWeek = 1;
   static const int maxWeek = 25;

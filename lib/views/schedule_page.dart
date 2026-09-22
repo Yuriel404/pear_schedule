@@ -384,6 +384,10 @@ class _SchedulePageState extends State<SchedulePage> {
                                   times: scheduleTimes,
                                   endTimes: scheduleEndTimes,
                                   courses: visibleCourses,
+                                  // 整学期视图没有单一周次，此时备注按“全部周次”处理。
+                                  currentWeek: viewModel.showWholeSemester
+                                      ? null
+                                      : viewModel.selectedWeek,
                                   onEmptySlotLongPress:
                                       _openCustomCourseEditorAtSlot,
                                   backgroundImageBytes: scheduleBackgroundBytes,

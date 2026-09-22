@@ -8,6 +8,7 @@ class CourseBlockData {
     this.source = CourseDataSource.remote,
     required this.title,
     this.note = '',
+    this.weekNotes = const {},
     required this.location,
     required this.teacher,
     this.courseCode = '',
@@ -22,7 +23,13 @@ class CourseBlockData {
   final String id;
   final CourseDataSource source;
   final String title;
+
+  /// 全部周次共用的备注（老数据保留在此；自定义课程编辑的也是它）。
   final String note;
+
+  /// 按周次独立的备注：key 为周次，value 为该周的备注。
+  /// 有对应周次时用这里的备注，没有时退回 [note]。
+  final Map<int, String> weekNotes;
   final String location;
   final String teacher;
   /// 教务课程号，例如 21420102；自定义课程/考试为空。
@@ -36,6 +43,33 @@ class CourseBlockData {
   final List<int> activeWeeks;
 
   int get endSection => startSection + sectionCount;
+
+  /// 指定周次下应显示的备注；[week] 为 null（如整学期视图）时用共用备注。
+  ///
+  /// 该周次没有单独填写时退回 [note]，因此老数据表现不变。
+  String noteForWeek(int? week) {
+    if (week == null) return note;
+    return weekNotes[week] ?? note;
+  }
+
+  bool hasNoteForWeek(int? week) => noteForWeek(week).trim().isNotEmpty;
+
+  /// 已单独设置、且内容与 [note] 相同的周次。
+  ///
+  /// 用于回显备注的适用范围：把「哪些周用了这条备注」还原成周次表达式。
+  Set<int> weeksWithNote(String note) {
+    if (note.isEmpty) return const {};
+    return {
+      for (final entry in weekNotes.entries)
+        if (entry.value == note) entry.key,
+    };
+  }
+
+  /// 周次备注的指纹，用于比较两门课的备注是否一致。
+  String get weekNotesSignature {
+    final keys = weekNotes.keys.toList()..sort();
+    return keys.map((key) => '$key=${weekNotes[key]}').join('|');
+  }
 
   String get sourceLabel {
     switch (source) {
@@ -60,6 +94,7 @@ class CourseBlockData {
     CourseDataSource? source,
     String? title,
     String? note,
+    Map<int, String>? weekNotes,
     String? location,
     String? teacher,
     String? courseCode,
@@ -75,6 +110,7 @@ class CourseBlockData {
       source: source ?? this.source,
       title: title ?? this.title,
       note: note ?? this.note,
+      weekNotes: weekNotes ?? this.weekNotes,
       location: location ?? this.location,
       teacher: teacher ?? this.teacher,
       courseCode: courseCode ?? this.courseCode,
@@ -93,6 +129,10 @@ class CourseBlockData {
       'source': source.name,
       'title': title,
       'note': note,
+      if (weekNotes.isNotEmpty)
+        'weekNotes': {
+          for (final entry in weekNotes.entries) entry.key.toString(): entry.value,
+        },
       'location': location,
       'teacher': teacher,
       'courseCode': courseCode,
@@ -114,6 +154,7 @@ class CourseBlockData {
       ),
       title: json['title']?.toString() ?? '',
       note: json['note']?.toString() ?? '',
+      weekNotes: _decodeWeekNotes(json['weekNotes']),
       location: json['location']?.toString() ?? '',
       teacher: json['teacher']?.toString() ?? '',
       courseCode: json['courseCode']?.toString() ?? '',
@@ -126,5 +167,18 @@ class CourseBlockData {
           .map((value) => (value as num).toInt())
           .toList(),
     );
+  }
+
+  /// JSON 的 key 只能是字符串，读回时还原成 int 周次。
+  static Map<int, String> _decodeWeekNotes(Object? raw) {
+    if (raw is! Map) return const {};
+    final result = <int, String>{};
+    for (final entry in raw.entries) {
+      final week = int.tryParse(entry.key.toString());
+      final value = entry.value?.toString() ?? '';
+      if (week == null) continue;
+      result[week] = value;
+    }
+    return result;
   }
 }

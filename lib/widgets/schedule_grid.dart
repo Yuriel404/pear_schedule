@@ -8,6 +8,7 @@ import '../app/app_scope.dart';
 import '../viewmodels/schedule_view_model.dart';
 import '../app/app_colors.dart';
 import '../models/course_block_data.dart';
+import '../models/week_spec.dart';
 import 'detail_row.dart';
 
 class ScheduleGrid extends StatefulWidget {
@@ -19,6 +20,7 @@ class ScheduleGrid extends StatefulWidget {
     required this.times,
     required this.endTimes,
     required this.courses,
+    this.currentWeek,
     this.backgroundImageBytes,
     this.backgroundImageOpacity = 0.32,
     this.transitionKey = 0,
@@ -32,6 +34,9 @@ class ScheduleGrid extends StatefulWidget {
   final List<String> times;
   final List<String> endTimes;
   final List<CourseBlockData> courses;
+
+  /// 当前显示的周次；为空表示整学期视图（此时用全部周次共用的备注）。
+  final int? currentWeek;
   final Uint8List? backgroundImageBytes;
   final double backgroundImageOpacity;
   final int transitionKey;
@@ -193,16 +198,17 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           const SizedBox(height: 10),
           if (item.courseCode.isNotEmpty)
             DetailRow(label: '课程号', value: item.courseCode),
-          if (item.credit.isNotEmpty) DetailRow(label: '学分', value: item.credit),
-          DetailRow(
-            label: isExamItem ? '考试地点' : '上课地点',
-            value: item.location,
-          ),
-          DetailRow(
-            label: isExamItem ? '安排类型' : '上课老师',
-            value: item.teacher,
-          ),
-          if (item.note.isNotEmpty) DetailRow(label: '备注', value: item.note),
+          if (item.credit.isNotEmpty)
+            DetailRow(label: '学分', value: item.credit),
+          DetailRow(label: isExamItem ? '考试地点' : '上课地点', value: item.location),
+          DetailRow(label: isExamItem ? '安排类型' : '上课老师', value: item.teacher),
+          if (item.hasNoteForWeek(widget.currentWeek))
+            DetailRow(
+              label: widget.currentWeek == null
+                  ? '备注'
+                  : '第 ${widget.currentWeek} 周备注',
+              value: item.noteForWeek(widget.currentWeek),
+            ),
           DetailRow(
             label: isExamItem ? '考试时间' : '上课时间',
             value:
@@ -230,12 +236,14 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                   onNoteUpdated(updatedCourse);
                 },
                 icon: Icon(
-                  item.note.isEmpty
-                      ? Icons.note_add_outlined
-                      : Icons.edit_note_rounded,
+                  item.hasNoteForWeek(widget.currentWeek)
+                      ? Icons.edit_note_rounded
+                      : Icons.note_add_outlined,
                   color: AppColors.primaryDeep,
                 ),
-                label: Text(item.note.isEmpty ? '添加备注' : '修改备注'),
+                label: Text(
+                  item.hasNoteForWeek(widget.currentWeek) ? '修改备注' : '添加备注',
+                ),
               ),
             ),
           ],
@@ -245,19 +253,33 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   }
 
   Future<CourseBlockData?> _editCourseNote(CourseBlockData course) async {
-    final note = await showDialog<String>(
+    final week = widget.currentWeek;
+    final currentNote = course.noteForWeek(week);
+    // 这条备注原来覆盖的周次，回显成「3-5」这样的表达式。
+    final initialWeeks = course.weeksWithNote(currentNote);
+    final weekText = week == null ? '当前未选择' : '当前第$week周';
+    final result = await showDialog<_CourseNoteResult>(
       context: context,
       builder: (context) {
+        final existingWeeks = course.weekNotes.keys.toList()..sort();
         return _CourseNoteDialog(
-          initialNote: course.note,
-          title: course.note.isEmpty ? '添加备注' : '修改备注',
+          initialNote: currentNote,
+          title: currentNote.isEmpty ? '添加备注' : '修改备注',
+          weekHint: '$weekText。请输入想要对该课程添加备注的周次号。例如：1,3-5,7-12 ，留空则为全学期',
+          initialWeeks: initialWeeks,
+          existingWeeks: existingWeeks,
         );
       },
     );
-    if (note == null) {
+    if (result == null) {
       return null;
     }
-    return viewModel.updateCourseNote(course, note: note);
+    return viewModel.updateCourseNote(
+      course,
+      note: result.note,
+      weeks: result.weeks,
+      clearWeeks: result.clearWeeks,
+    );
   }
 
   List<CourseBlockData> _relatedCourses(CourseBlockData target) {
@@ -329,11 +351,22 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     );
   }
 
-  String _allowWrapAnywhere(String text) {
-    if (text.isEmpty) {
-      return text;
+  /// 为每个课程计算重叠层号：与它重叠且在它之前的课程数量。
+  ///
+  /// 互相重叠的课程一定拿到不同层号，逐层错开后下层卡片不会被完全盖住。
+  List<int> _overlapLayers() {
+    final layers = List<int>.filled(widget.courses.length, 0);
+    for (var index = 0; index < widget.courses.length; index++) {
+      final course = widget.courses[index];
+      var layer = 0;
+      for (var previous = 0; previous < index; previous++) {
+        if (widget.courses[previous].overlapsWith(course)) {
+          layer++;
+        }
+      }
+      layers[index] = layer;
     }
-    return text.split('').join('\u200B');
+    return layers;
   }
 
   bool _hasOverlappingCourse(CourseBlockData target) {
@@ -454,7 +487,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final viewportHeight = constraints.maxHeight.isFinite
             ? constraints.maxHeight
             : 940.0;
-        final timeColumnWidth = math.min(40.0, viewportWidth);
+        // 时间栏按视口比例收窄（28~34），把省下的宽度让给课程列；
+        // 列内文字用 FittedBox 缩放，窄一点也不会被截断。
+        final timeColumnWidth = math.min(
+          viewportWidth,
+          (viewportWidth * 0.08).clamp(28.0, 34.0),
+        );
         final dayColumnWidth =
             (viewportWidth - timeColumnWidth) / widget.days.length;
         // Keep the whole week visible; adapt text to its actual column width
@@ -537,6 +575,14 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final highlightEdgeColor = AppColors.isDark(context)
             ? const Color(0xAA7EC8FF)
             : const Color(0x908F7BFF);
+        // 重叠课程逐层错开几像素，保证下层卡片始终露出一角可点可见。
+        // 设置里关掉后回到原始的完全重叠排布。
+        final overlapLayers = _overlapLayers();
+        final overlapStep = viewModel.overlapOffsetEnabled
+            ? (compactMode ? 4.0 : 6.0)
+            : 0.0;
+        final showStartTime = viewModel.showSectionStartTime;
+        final showEndTime = viewModel.showSectionEndTime;
 
         return Scrollbar(
           controller: _verticalController,
@@ -648,6 +694,21 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    // 开始时间放在小节号上方，结束时间放在下方，
+                                    // 两者都可在设置里单独关掉。
+                                    if (showStartTime) ...[
+                                      Text(
+                                        widget.times[index],
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: TextStyle(
+                                          fontSize: timeFontSize,
+                                          color: secondaryTextColor,
+                                          height: 1,
+                                        ),
+                                      ),
+                                      SizedBox(height: rowHeight * 0.03),
+                                    ],
                                     Text(
                                       '${index + 1}',
                                       maxLines: 1,
@@ -658,17 +719,27 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                         height: 1,
                                       ),
                                     ),
-                                    SizedBox(height: rowHeight * 0.03),
-                                    Text(
-                                      widget.times[index],
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      style: TextStyle(
-                                        fontSize: timeFontSize,
-                                        color: secondaryTextColor,
-                                        height: 1,
+                                    // 本节结束时间（开始时间 + 45 分钟）；
+                                    // 「网课」这类无区间的行不显示。
+                                    if (showEndTime &&
+                                        index < widget.endTimes.length &&
+                                        widget.endTimes[index].isNotEmpty &&
+                                        widget.endTimes[index] !=
+                                            widget.times[index]) ...[
+                                      SizedBox(height: rowHeight * 0.03),
+                                      Text(
+                                        widget.endTimes[index],
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: TextStyle(
+                                          fontSize: timeFontSize,
+                                          color: secondaryTextColor.withValues(
+                                            alpha: 0.72,
+                                          ),
+                                          height: 1,
+                                        ),
                                       ),
-                                    ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -857,24 +928,43 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                     ),
                                   ),
                                 ),
-                              for (final course in widget.courses)
+                              for (
+                                var courseIndex = 0;
+                                courseIndex < widget.courses.length;
+                                courseIndex++
+                              )
                                 Positioned(
                                   left:
                                       timeColumnWidth +
-                                      course.dayIndex * dayColumnWidth +
-                                      courseInset,
+                                      widget.courses[courseIndex].dayIndex *
+                                          dayColumnWidth +
+                                      courseInset +
+                                      math.min(overlapLayers[courseIndex], 3) *
+                                          overlapStep,
                                   top:
-                                      sectionTop(course.startSection) +
-                                      courseInset,
+                                      sectionTop(
+                                        widget
+                                            .courses[courseIndex]
+                                            .startSection,
+                                      ) +
+                                      courseInset +
+                                      math.min(overlapLayers[courseIndex], 3) *
+                                          overlapStep,
                                   width: dayColumnWidth - courseInset * 2,
                                   height:
                                       sectionHeight(
-                                        course.startSection,
-                                        course.sectionCount,
+                                        widget
+                                            .courses[courseIndex]
+                                            .startSection,
+                                        widget
+                                            .courses[courseIndex]
+                                            .sectionCount,
                                       ) -
                                       courseInset * 2,
                                   child: Builder(
                                     builder: (context) {
+                                      final course =
+                                          widget.courses[courseIndex];
                                       final hasOverlap = _hasOverlappingCourse(
                                         course,
                                       );
@@ -991,8 +1081,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                     titleSize,
                                                                 height:
                                                                     compactMode
-                                                                    ? 0.98
-                                                                    : 1.1,
+                                                                    ? 1.08
+                                                                    : 1.28,
                                                               );
                                                               // Account for the actual font and accessibility scale.
                                                               final painter = TextPainter(
@@ -1057,45 +1147,17 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                             maxLines:
                                                                                 compactMode
                                                                                 ? compactTitleLines
-                                                                                : 2,
+                                                                                : 3,
                                                                             overflow:
                                                                                 TextOverflow.ellipsis,
                                                                             style:
                                                                                 titleStyle,
                                                                           ),
                                                                         ),
-                                                                        SizedBox(
-                                                                          height:
-                                                                              courseInset *
-                                                                              (compactMode
-                                                                                  ? 0.2
-                                                                                  : 0.28),
-                                                                        ),
-                                                                        Flexible(
-                                                                          child: Text(
-                                                                            _allowWrapAnywhere(
-                                                                              course.location,
-                                                                            ),
-                                                                            maxLines:
-                                                                                compactMode
-                                                                                ? 2
-                                                                                : 3,
-                                                                            overflow:
-                                                                                TextOverflow.ellipsis,
-                                                                            style: TextStyle(
-                                                                              fontSize: compactMode
-                                                                                  ? bodyFontSize -
-                                                                                        0.3
-                                                                                  : bodyFontSize,
-                                                                              color: secondaryTextColor,
-                                                                              height: compactMode
-                                                                                  ? 1.0
-                                                                                  : 1.1,
-                                                                            ),
-                                                                          ),
-                                                                        ),
                                                                         if (!compactMode &&
-                                                                            course.note.isNotEmpty) ...[
+                                                                            course.hasNoteForWeek(
+                                                                              widget.currentWeek,
+                                                                            )) ...[
                                                                           SizedBox(
                                                                             height:
                                                                                 courseInset *
@@ -1103,7 +1165,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                           ),
                                                                           Flexible(
                                                                             child: Text(
-                                                                              course.note,
+                                                                              course.noteForWeek(
+                                                                                widget.currentWeek,
+                                                                              ),
                                                                               maxLines: 1,
                                                                               overflow: TextOverflow.ellipsis,
                                                                               style: TextStyle(
@@ -1116,12 +1180,36 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                       ],
                                                                     ),
                                                                   ),
+                                                                  // 教室固定单行，紧贴「1-2节」上方，
+                                                                  // 中间腾出的高度全部留给课程名。
+                                                                  if (course
+                                                                      .location
+                                                                      .isNotEmpty) ...[
+                                                                    SizedBox(
+                                                                      height:
+                                                                          courseInset *
+                                                                          (compactMode
+                                                                              ? 0.2
+                                                                              : 0.35),
+                                                                    ),
+                                                                    _buildScaleDownLine(
+                                                                      text: course
+                                                                          .location,
+                                                                      fontSize:
+                                                                          compactMode
+                                                                          ? bodyFontSize -
+                                                                                0.3
+                                                                          : bodyFontSize,
+                                                                      color:
+                                                                          secondaryTextColor,
+                                                                    ),
+                                                                  ],
                                                                   SizedBox(
                                                                     height:
                                                                         courseInset *
                                                                         (compactMode
-                                                                            ? 0.3
-                                                                            : 0.6),
+                                                                            ? 0.2
+                                                                            : 0.4),
                                                                   ),
                                                                   _buildScaleDownLine(
                                                                     text:
@@ -1189,55 +1277,154 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   }
 }
 
+/// 备注编辑的结果。
+///
+/// [weeks] 为空表示作用于全学期；[clearWeeks] 是这组备注原来覆盖的周次，
+/// 保存后需要清掉，避免把范围改小后仍有残留。
+class _CourseNoteResult {
+  const _CourseNoteResult({required this.note, this.weeks, this.clearWeeks});
+
+  final String note;
+  final Set<int>? weeks;
+  final Set<int>? clearWeeks;
+}
+
 class _CourseNoteDialog extends StatefulWidget {
-  const _CourseNoteDialog({required this.initialNote, required this.title});
+  const _CourseNoteDialog({
+    required this.initialNote,
+    required this.title,
+    required this.weekHint,
+    this.initialWeeks = const {},
+    this.existingWeeks = const [],
+  });
 
   final String initialNote;
   final String title;
+
+  /// 周次输入框的提示语（含当前周次）。
+  final String weekHint;
+
+  /// 预填的周次范围：当前这条备注原来覆盖的周次，没有则留空（全学期）。
+  final Set<int> initialWeeks;
+
+  /// 该课程已单独设置备注的周次，用于提示。
+  final List<int> existingWeeks;
 
   @override
   State<_CourseNoteDialog> createState() => _CourseNoteDialogState();
 }
 
 class _CourseNoteDialogState extends State<_CourseNoteDialog> {
-  late final TextEditingController _controller;
+  late final TextEditingController _noteController;
+  late final TextEditingController _weekController;
+  String? _weekError;
+  String _noteHint = '';
 
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.initialNote);
+    _noteController = TextEditingController(text: widget.initialNote);
+    _weekController = TextEditingController(
+      text: WeekSpec.format(widget.initialWeeks),
+    );
+    // 边输入边解析，备注框的提示语跟着变。
+    _weekController.addListener(_handleWeekChanged);
+    _updateNoteHint();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _weekController.removeListener(_handleWeekChanged);
+    _noteController.dispose();
+    _weekController.dispose();
     super.dispose();
+  }
+
+  WeekSpecParse _parseWeeks() => WeekSpec.parse(
+    _weekController.text,
+    minWeek: ScheduleViewModel.minWeek,
+    maxWeek: ScheduleViewModel.maxWeek,
+  );
+
+  void _handleWeekChanged() {
+    setState(() {
+      _weekError = null;
+      _updateNoteHint();
+    });
+  }
+
+  void _updateNoteHint() {
+    final parsed = _parseWeeks();
+    _noteHint = switch (parsed) {
+      WeekSpecParse(isValid: false) => '周次无法识别，请检查',
+      WeekSpecParse(weeks: final weeks) when weeks.isEmpty => '为全学期创建备注',
+      WeekSpecParse(weeks: final weeks) => '为第${WeekSpec.format(weeks)}周创建备注',
+    };
+  }
+
+  void _submit() {
+    final parsed = _parseWeeks();
+    if (!parsed.isValid) {
+      setState(() => _weekError = parsed.error);
+      return;
+    }
+    Navigator.of(context).pop(
+      _CourseNoteResult(
+        note: _noteController.text,
+        // 留空 = 全学期。
+        weeks: parsed.weeks.isEmpty ? null : parsed.weeks,
+        clearWeeks: widget.initialWeeks.isEmpty ? null : widget.initialWeeks,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
     return AlertDialog(
       backgroundColor: AppColors.card(context),
       title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        maxLines: 4,
-        minLines: 2,
-        autofocus: true,
-        decoration: const InputDecoration(
-          hintText: '输入课程备注',
-          border: OutlineInputBorder(),
-        ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _weekController,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: '周次',
+              border: const OutlineInputBorder(),
+              helperText: widget.weekHint,
+              helperMaxLines: 3,
+              errorText: _weekError,
+              errorMaxLines: 2,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _noteController,
+            maxLines: 4,
+            minLines: 2,
+            decoration: InputDecoration(
+              hintText: _noteHint,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          if (widget.existingWeeks.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              '已单独设置备注的周次：${widget.existingWeeks.join('、')}',
+              style: TextStyle(fontSize: 12, color: secondary),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: const Text('保存'),
-        ),
+        FilledButton(onPressed: _submit, child: const Text('保存')),
       ],
     );
   }

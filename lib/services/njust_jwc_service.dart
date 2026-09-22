@@ -1969,6 +1969,8 @@ class NjustJwcService {
     if (left.source != right.source ||
         left.title != right.title ||
         left.note != right.note ||
+        // 周次备注不同的课不合并，避免备注被覆盖。
+        left.weekNotesSignature != right.weekNotesSignature ||
         left.location != right.location ||
         left.teacher != right.teacher ||
         left.dayIndex != right.dayIndex) {

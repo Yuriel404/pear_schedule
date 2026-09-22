@@ -24,6 +24,8 @@ abstract class ScheduleRepository extends Repository {
   Future<CourseBlockData> updateCourseNote(
     CourseBlockData course, {
     required String note,
+    Set<int>? weeks,
+    Set<int>? clearWeeks,
   });
   Future<void> deleteCustomCourse(String id);
 }
@@ -138,33 +140,48 @@ class LocalScheduleRepository extends ScheduleRepository {
   Future<CourseBlockData> updateCourseNote(
     CourseBlockData course, {
     required String note,
+    Set<int>? weeks,
+    Set<int>? clearWeeks,
   }) async {
     final trimmedNote = note.trim();
-    final updatedCourse = course.copyWith(note: trimmedNote);
 
+    // weeks 为空表示「全学期」：写入共用备注；
+    // 有 weeks 时只把这些周次设成该备注，其它周次不受影响。
+    // clearWeeks 用于清掉这组备注原来覆盖的周次，避免改小范围后残留。
+    CourseBlockData apply(CourseBlockData stored) {
+      final next = Map<int, String>.from(stored.weekNotes);
+      for (final week in clearWeeks ?? const <int>{}) {
+        next.remove(week);
+      }
+      if (weeks == null) {
+        return stored.copyWith(note: trimmedNote, weekNotes: next);
+      }
+      for (final week in weeks) {
+        if (trimmedNote.isEmpty) {
+          next.remove(week);
+        } else {
+          next[week] = trimmedNote;
+        }
+      }
+      return stored.copyWith(weekNotes: next);
+    }
+
+    late CourseBlockData updatedCourse;
     if (course.source == CourseDataSource.custom) {
-      _customCourses = _customCourses
-          .map(
-            (item) => _sameCourseIdentity(item, course)
-                ? item.copyWith(
-                    note: trimmedNote,
-                    source: CourseDataSource.custom,
-                  )
-                : item,
-          )
-          .toList();
+      updatedCourse = course;
+      _customCourses = _customCourses.map((item) {
+        if (item.id != course.id) return item;
+        updatedCourse = apply(item);
+        return updatedCourse;
+      }).toList();
       await _persistCustomCourses();
     } else {
-      _onlineCourses = _onlineCourses
-          .map(
-            (item) => _sameCourseIdentity(item, course)
-                ? item.copyWith(
-                    note: trimmedNote,
-                    source: CourseDataSource.remote,
-                  )
-                : item,
-          )
-          .toList();
+      updatedCourse = course;
+      _onlineCourses = _onlineCourses.map((item) {
+        if (!_sameCourseIdentity(item, course)) return item;
+        updatedCourse = apply(item);
+        return updatedCourse;
+      }).toList();
       await _persistOnlineState();
     }
 
@@ -187,6 +204,10 @@ class LocalScheduleRepository extends ScheduleRepository {
         for (final course in _onlineCourses)
           _courseIdentityKey(course): course.note,
       };
+      final existingWeekNotes = <String, Map<int, String>>{
+        for (final course in _onlineCourses)
+          _courseIdentityKey(course): course.weekNotes,
+      };
       final result = await _service.fetchSchedule(
         semesterName: requestedSemester,
       );
@@ -199,6 +220,8 @@ class LocalScheduleRepository extends ScheduleRepository {
           id: identityKey,
           source: CourseDataSource.remote,
           note: existingNotes[identityKey] ?? course.note,
+          // 按周次的备注同样要保留，否则每次同步都会丢掉。
+          weekNotes: existingWeekNotes[identityKey] ?? course.weekNotes,
         );
       }).toList();
       await _persistOnlineState();
