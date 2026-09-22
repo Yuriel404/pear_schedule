@@ -16,7 +16,7 @@ class UpdateRepository {
     } catch (_) {
       /* Package metadata is unavailable in some test/platform hosts. */
     }
-    return 'v1.1.3';
+    return 'v1.1.5';
   }
 
   Future<VersionCheckResult> checkVersionUpdate(String localVersion) async {

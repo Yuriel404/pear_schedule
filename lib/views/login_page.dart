@@ -159,6 +159,22 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 16),
                       _AboutSection(
+                        title: 'v1.1.5',
+                        items: const [
+                          '⭐校园工具里的校历与地图支持下拉刷新、长按保存到相册，并缓存到本地，重复查看不再重复下载。',
+                          '⭐新增诊断日志：登录或同步失败时，可在关于页导出日志文件直接发给作者。',
+                          '修复了学期切换的问题。',
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
+                        title: 'v1.1.4',
+                        items: const [
+                          '⭐本科生与研究生统一改用统一身份认证系统登录，本科教务同步改用 HTTPS 连接。',
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
                         title: 'v1.1.3',
                         items: const ['⭐添加了空闲教室查询功能(仅限本科生)'],
                       ),
