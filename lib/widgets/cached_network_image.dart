@@ -9,9 +9,9 @@ typedef CachedImageBytesLoader = Future<Uint8List> Function(String url);
 
 /// 带磁盘缓存、并按布局尺寸解码的网络图片。
 ///
-/// 与 [Image.network] 相比有两点关键差异：
+/// 与 [Image.network] 相比有几点关键差异：
 ///
-/// 1. 字节优先从磁盘缓存读取，冷启动不再重复下载同一张图；
+/// 1. 字节优先从磁盘缓存读取，并在需要时主动向服务端校验内容是否已更新；
 /// 2. 解码尺寸被限制在布局范围内，避免超大图（例如 7500×4710，解码后约
 ///    135 MiB）挤爆 [ImageCache] 并带来高额解码开销。
 ///
@@ -24,6 +24,7 @@ class CachedNetworkImage extends StatefulWidget {
     this.fit = BoxFit.contain,
     this.alignment = Alignment.center,
     this.decodedScale = 1.0,
+    this.reloadToken = 0,
     this.placeholder,
     this.errorBuilder,
     this.loader,
@@ -38,6 +39,11 @@ class CachedNetworkImage extends StatefulWidget {
   /// 大于 1 可以为放大查看保留更多细节（例如可缩放的图片预览页），
   /// 代价是解码后的内存占用按倍数平方增长。
   final double decodedScale;
+
+  /// 递增该值会让组件重新读取图片。
+  ///
+  /// 用于下拉刷新这类场景：外部已把新内容写入缓存，这里只需重新读一次。
+  final int reloadToken;
 
   /// 字节尚未就绪时显示的内容。
   final Widget? placeholder;
@@ -64,7 +70,9 @@ class _CachedNetworkImageState extends State<CachedNetworkImage> {
   @override
   void didUpdateWidget(CachedNetworkImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url || oldWidget.loader != widget.loader) {
+    if (oldWidget.url != widget.url ||
+        oldWidget.loader != widget.loader ||
+        oldWidget.reloadToken != widget.reloadToken) {
       _bytesFuture = _loadBytes();
     }
   }
