@@ -22,7 +22,8 @@ class NjustJwcService {
   NjustJwcService({
     NjustSession Function()? sessionFactory,
     DiagnosticLog? diagnostics,
-  }) : _sessionFactory = sessionFactory ?? NjustSession.new,
+  }) : _sessionFactory =
+           sessionFactory ?? (() => NjustSession(diagnostics: diagnostics)),
        _diagnostics = diagnostics;
   final NjustSession Function() _sessionFactory;
   final DiagnosticLog? _diagnostics;
@@ -93,16 +94,16 @@ class NjustJwcService {
     if (isGraduatePortal) {
       return _fetchGraduateScores();
     }
-    final response = await _post(_scoreUrl, fields: {'xsfs': 'max'});
+    final response = await _post(
+      _scoreUrl,
+      fields: {'xsfs': 'max'},
+      label: '成绩',
+    );
     final body = _decodeResponseBody(response.bodyBytes);
     _ensureLoggedIn(body, response: response);
 
     final document = html_parser.parse(body);
     final table = document.querySelector('#dataList');
-    _diagnostics?.add(
-      step: '获取成绩',
-      detail: _describePage(response, body, document: document),
-    );
     if (table == null) {
       return const [];
     }
@@ -140,6 +141,11 @@ class NjustJwcService {
       );
     }
 
+    _recordParsed(
+      '解析成绩',
+      '${entries.length} 条：'
+          '${_joinTitles(_uniqueTitles(entries.map((entry) => entry.score.isEmpty ? entry.title : '${entry.title}(${entry.score})')))}',
+    );
     return entries;
   }
 
@@ -184,6 +190,13 @@ class NjustJwcService {
       }
     }
 
+    if (bestEntry != null) {
+      _recordParsed(
+        '解析四六级成绩',
+        '${bestEntry.examLevel} · ${bestEntry.totalScore} 分'
+            '${bestEntry.examDate.isEmpty ? '' : ' · ${bestEntry.examDate}'}',
+      );
+    }
     return bestEntry;
   }
 
@@ -193,22 +206,14 @@ class NjustJwcService {
     }
     final requestedSemester = semesterName?.trim() ?? '';
     final response = requestedSemester.isEmpty
-        ? await _get(_courseUrl, referer: _courseUrl)
+        ? await _get(_courseUrl, referer: _courseUrl, label: '课表页（默认学期）')
         : await _switchUndergraduateSemester(requestedSemester);
     final body = _decodeResponseBody(response.bodyBytes);
     _ensureLoggedIn(body, response: response);
 
     final document = html_parser.parse(body);
-    final pageSummary = _describePage(response, body, document: document);
-    final recordedStep = requestedSemester.isEmpty
-        ? '获取课表（默认学期）'
-        : '切换学期 → $requestedSemester';
     final dataList = document.querySelector('#dataList');
-    _diagnostics?.add(
-      step: recordedStep,
-      detail: pageSummary,
-      isError: dataList == null,
-    );
+    final summary = _responseSummary(response, body);
 
     final studentName =
         document.querySelector('.Nsb_top_menu_nc')?.text.trim() ?? '未知';
@@ -220,14 +225,17 @@ class NjustJwcService {
     if (requestedSemester.isNotEmpty &&
         markedSemester != null &&
         markedSemester != requestedSemester) {
-      throw Exception('教务系统未切换到所选学期（当前仍为 $markedSemester），请稍后重试\n$pageSummary');
+      throw Exception(
+        '教务系统未切换到所选学期（当前仍为 $markedSemester，$summary），请稍后重试\n'
+        '$_diagnosticHint',
+      );
     }
     final selectedSemester =
         markedSemester ??
         (requestedSemester.isNotEmpty ? requestedSemester : '未知');
 
     if (dataList == null) {
-      throw Exception('未找到课表数据表格\n$pageSummary');
+      throw Exception('未找到课表数据表格（$summary）\n$_diagnosticHint');
     }
 
     final colorAssignments = <String, Color>{};
@@ -304,10 +312,19 @@ class NjustJwcService {
       }
     }
 
+    final courses = _dedupeCourses(_mergeContiguousCourses(blocks));
+    final courseTitles = _uniqueTitles(courses.map((course) => course.title));
+    _recordParsed(
+      '解析课表',
+      '学期 $selectedSemester（可选 ${semesterNames.length} 个）· '
+          '${courseTitles.length} 门课程（原始 ${blocks.length} 个课块）：'
+          '${_joinTitles(courseTitles)}',
+    );
+
     return ScheduleResult(
       studentName: studentName,
       semesterName: selectedSemester,
-      courses: _dedupeCourses(_mergeContiguousCourses(blocks)),
+      courses: courses,
       semesterNames: semesterNames,
     );
   }
@@ -367,9 +384,13 @@ class NjustJwcService {
   /// `pageIndex` 等字段，只提交学期字段会被教务系统当作不完整请求处理，
   /// 表现为“点了没反应”。这里先取一次表单结构，再按浏览器的方式整体提交。
   Future<http.Response> _switchUndergraduateSemester(String semester) async {
-    final baseResponse = await _get(_courseUrl, referer: _courseUrl);
+    final baseResponse = await _get(
+      _courseUrl,
+      referer: _courseUrl,
+      label: '课表页（读取表单）',
+    );
     final baseBody = _decodeResponseBody(baseResponse.bodyBytes);
-    _ensureLoggedIn(baseBody);
+    _ensureLoggedIn(baseBody, response: baseResponse);
     final fields =
         _buildUndergraduateScheduleFormFields(baseBody, semester) ??
         <String, String>{'xnxq01id': semester};
@@ -378,6 +399,7 @@ class NjustJwcService {
       _withQueryParameter(_courseUrl, 'xnxq01id', semester),
       referer: _courseUrl,
       fields: fields,
+      label: '切换学期 → $semester',
     );
   }
 
@@ -479,16 +501,13 @@ class NjustJwcService {
       _examUrl,
       referer: _examUrl,
       fields: {'xnxqid': semesterName},
+      label: '考试安排（$semesterName）',
     );
     final body = _decodeResponseBody(response.bodyBytes);
     _ensureLoggedIn(body, response: response);
 
     final document = html_parser.parse(body);
     final table = document.querySelector('#dataList');
-    _diagnostics?.add(
-      step: '获取考试安排（$semesterName）',
-      detail: _describePage(response, body, document: document),
-    );
     if (table == null) {
       return const [];
     }
@@ -517,6 +536,11 @@ class NjustJwcService {
     }
 
     entries.sort((left, right) => left.examTime.compareTo(right.examTime));
+    _recordParsed(
+      '解析考试安排',
+      '学期 $semesterName · ${entries.length} 条：'
+          '${_joinTitles(_uniqueTitles(entries.map((entry) => entry.examTime.isEmpty ? entry.title : '${entry.title}(${entry.examTime})')))}',
+    );
     return entries;
   }
 
@@ -641,10 +665,15 @@ class NjustJwcService {
     return entries;
   }
 
-  Future<http.Response> _get(String url, {String? referer}) async {
+  Future<http.Response> _get(
+    String url, {
+    String? referer,
+    String label = '',
+  }) async {
     return _requireSession().get(
       Uri.parse(url),
       headers: _buildHeaders(referer: referer),
+      label: label,
     );
   }
 
@@ -652,19 +681,22 @@ class NjustJwcService {
     String url, {
     String? referer,
     Map<String, String> fields = const {},
+    String label = '',
   }) async {
-    return _postForm(url, referer: referer, fields: fields);
+    return _postForm(url, referer: referer, fields: fields, label: label);
   }
 
   Future<http.Response> _postForm(
     String url, {
     String? referer,
     required Map<String, String> fields,
+    String label = '',
   }) async {
     return _requireSession().postForm(
       Uri.parse(url),
       headers: _buildHeaders(referer: referer),
       fields: fields,
+      label: label,
     );
   }
 
@@ -695,45 +727,48 @@ class NjustJwcService {
       throw Exception(
         response == null
             ? '会话已失效，请重新登录'
-            : '会话已失效，请重新登录\n${_describePage(response, body)}',
+            : '会话已失效，请重新登录（${_responseSummary(response, body)}）',
       );
     }
   }
 
-  /// 用一句话概括教务系统返回的页面结构，便于用户直接复制反馈问题。
-  String _describePage(
-    http.Response response,
-    String body, {
-    dom.Document? document,
-  }) {
-    final parsed = document ?? html_parser.parse(body);
+  /// 错误信息里的一句结论（状态码 + 体积 + 猜测），完整报文见诊断日志。
+  String _responseSummary(http.Response response, String body) {
     final sizeLabel = body.isEmpty
         ? '空响应'
         : '${(body.length / 1024).toStringAsFixed(1)}KB';
-    final hasSemesterSelect =
-        parsed.querySelector('select[name="xnxq01id"]') != null;
-    final hasKbTable = parsed.querySelector('#kbtable') != null;
-    final hasDataList = parsed.querySelector('#dataList') != null;
-    final title = parsed.querySelector('title')?.text.trim() ?? '';
-    final hints = <String>[
-      if (response.statusCode != 200) '疑似服务异常',
-      if (!hasKbTable && !hasDataList) '疑似页面已改版',
-    ];
     return [
       'HTTP ${response.statusCode}',
       sizeLabel,
-      '学期下拉${hasSemesterSelect ? '有' : '无'}',
-      'kbtable${hasKbTable ? '有' : '无'}',
-      'dataList${hasDataList ? '有' : '无'}',
-      if (title.isNotEmpty) '标题「${_clipText(title, 24)}」',
-      ...hints,
+      if (response.statusCode != 200) '服务异常',
+      if (body.contains('authserver/login') || body.contains('pwdEncryptSalt'))
+        '登录失效',
+      if (!body.contains('#kbtable') && !body.contains('#dataList'))
+        '页面可能已改版',
     ].join(' · ');
   }
 
-  String _clipText(String value, int maxLength) {
-    return value.length <= maxLength
-        ? value
-        : '${value.substring(0, maxLength)}…';
+  static const _diagnosticHint = '原始请求与响应见「关于 → 诊断日志」';
+
+  /// 记录 App 侧解析结果，例如“12 门课程：高等数学、大学英语…”。
+  void _recordParsed(String step, String detail) {
+    _diagnostics?.add(step: step, detail: detail, isResult: true);
+  }
+
+  List<String> _uniqueTitles(Iterable<String> titles) {
+    final unique = <String>[];
+    for (final title in titles) {
+      final trimmed = title.trim();
+      if (trimmed.isEmpty || unique.contains(trimmed)) continue;
+      unique.add(trimmed);
+    }
+    return unique;
+  }
+
+  String _joinTitles(List<String> titles, {int maxItems = 8}) {
+    if (titles.isEmpty) return '无';
+    if (titles.length <= maxItems) return titles.join('、');
+    return '${titles.take(maxItems).join('、')} …等 ${titles.length} 项';
   }
 
   NjustSession _requireSession() {
@@ -1140,12 +1175,20 @@ class NjustJwcService {
         .toList();
     final selectedSemester = _graduateSelectedSemesterText(document) ?? '未知学期';
     final studentName = _activeUsername ?? '未知';
-    final courses = _parseGraduateScheduleTable(document);
+    final courses = _dedupeCourses(
+      _mergeContiguousCourses(_parseGraduateScheduleTable(document)),
+    );
+    final courseTitles = _uniqueTitles(courses.map((course) => course.title));
+    _recordParsed(
+      '解析课表（研究生）',
+      '学期 $selectedSemester（可选 ${semesterNames.length} 个）· '
+          '${courseTitles.length} 门课程：${_joinTitles(courseTitles)}',
+    );
 
     return ScheduleResult(
       studentName: studentName,
       semesterName: selectedSemester,
-      courses: _dedupeCourses(_mergeContiguousCourses(courses)),
+      courses: courses,
       semesterNames: semesterNames,
     );
   }
@@ -1192,6 +1235,11 @@ class NjustJwcService {
       );
     }
 
+    _recordParsed(
+      '解析成绩（研究生）',
+      '${entries.length} 条：'
+          '${_joinTitles(_uniqueTitles(entries.map((entry) => entry.score.isEmpty ? entry.title : '${entry.title}(${entry.score})')))}',
+    );
     return entries;
   }
 

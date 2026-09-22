@@ -221,13 +221,22 @@ class _AppsPageState extends State<AppsPage> {
   }
 
   void _handleTap(BuildContext context, String label) {
+    // 每次点击只记一条：进入页面记为操作，被拦截则把原因一起记下来，
+    // 这样“点了没反应”的反馈能直接从日志里看出来。
+    final diagnostics = AppScope.of(context).diagnostics;
+    void opened() => diagnostics.addAction('打开 $label');
+    void blocked(String reason) =>
+        diagnostics.addAction('打开 $label', detail: reason, isError: true);
+
     if (label == '成绩查询') {
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
+        blocked('未登录且无缓存，已提示先登录');
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
         return;
       }
+      opened();
       Navigator.of(
         context,
       ).push(MaterialPageRoute<void>(builder: (_) => const ScoresPage()));
@@ -235,6 +244,7 @@ class _AppsPageState extends State<AppsPage> {
     }
 
     if (label == '课表背景') {
+      opened();
       Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => const BackgroundSettingsPage()),
       );
@@ -242,6 +252,7 @@ class _AppsPageState extends State<AppsPage> {
     }
 
     if (label == '自定义课程') {
+      opened();
       Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => const CustomCoursesPage()),
       );
@@ -249,6 +260,7 @@ class _AppsPageState extends State<AppsPage> {
     }
 
     if (label == '校园工具') {
+      opened();
       Navigator.of(
         context,
       ).push(MaterialPageRoute<void>(builder: (_) => const CampusToolsPage()));
@@ -256,6 +268,7 @@ class _AppsPageState extends State<AppsPage> {
     }
 
     if (label == '常用链接') {
+      opened();
       Navigator.of(
         context,
       ).push(MaterialPageRoute<void>(builder: (_) => const CommonLinksPage()));
@@ -264,17 +277,20 @@ class _AppsPageState extends State<AppsPage> {
 
     if (label == '考试安排') {
       if (viewModel.isGraduateAccount) {
+        blocked('研究生账号暂未接入');
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入考试安排')));
         return;
       }
       if (!viewModel.isLoggedIn && !viewModel.hasExamsCache) {
+        blocked('未登录且无缓存，已提示先登录');
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
         return;
       }
+      opened();
       Navigator.of(
         context,
       ).push(MaterialPageRoute<void>(builder: (_) => const ExamsPage()));
@@ -282,6 +298,7 @@ class _AppsPageState extends State<AppsPage> {
     }
 
     if (label == '设置') {
+      opened();
       Navigator.of(
         context,
       ).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
@@ -290,23 +307,27 @@ class _AppsPageState extends State<AppsPage> {
 
     if (label == '空闲教室') {
       if (!viewModel.isLoggedIn) {
+        blocked('未登录，已提示先登录');
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
         return;
       }
       if (!viewModel.hasSemesterStartDate) {
+        blocked('未设置开学日期，已提示先设置');
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('请先设置开学日期')));
         return;
       }
+      opened();
       Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => const FreeClassroomsPage()),
       );
       return;
     }
 
+    blocked('入口未接入');
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text('$label 入口已预留')));

@@ -3,13 +3,17 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'diagnostic_log.dart';
 import 'session_cookie_jar.dart';
 
 class NjustSession {
-  NjustSession({HttpClient? client}) : _client = client ?? HttpClient();
+  NjustSession({HttpClient? client, DiagnosticLog? diagnostics})
+    : _client = client ?? HttpClient(),
+      _diagnostics = diagnostics;
 
   final HttpClient _client;
   final SessionCookieJar _cookies = SessionCookieJar();
+  final DiagnosticLog? _diagnostics;
 
   bool get hasActiveLogin => _cookies.hasSession;
 
@@ -17,12 +21,14 @@ class NjustSession {
     Uri uri, {
     Map<String, String> headers = const {},
     bool followRedirects = true,
+    String label = '',
   }) {
     return sendBytes(
       'GET',
       uri,
       headers: headers,
       followRedirects: followRedirects,
+      label: label,
     );
   }
 
@@ -31,6 +37,7 @@ class NjustSession {
     Map<String, String> headers = const {},
     Map<String, String> fields = const {},
     bool followRedirects = true,
+    String label = '',
   }) {
     final requestHeaders = <String, String>{
       ...headers,
@@ -43,6 +50,7 @@ class NjustSession {
       headers: requestHeaders,
       bodyBytes: utf8.encode(Uri(queryParameters: fields).query),
       followRedirects: followRedirects,
+      label: label,
     );
   }
 
@@ -53,7 +61,9 @@ class NjustSession {
     List<int>? bodyBytes,
     int redirectCount = 0,
     required bool followRedirects,
+    String label = '',
   }) async {
+    final stopwatch = Stopwatch()..start();
     final request = await _client.openUrl(method, uri);
     request.followRedirects = false;
     request.maxRedirects = 5;
@@ -74,6 +84,22 @@ class NjustSession {
     response.headers.forEach((name, values) {
       responseHeaders[name] = values.join(',');
     });
+
+    // 逐跳记录，跳转的 Location 与状态码都会留在日志里。
+    _diagnostics?.addHttp(
+      method: method,
+      url: uri.toString(),
+      requestHeaders: headers,
+      requestBody: bodyBytes == null
+          ? ''
+          : utf8.decode(bodyBytes, allowMalformed: true),
+      responseHeaders: responseHeaders,
+      responseBytes: bytes,
+      statusCode: response.statusCode,
+      reasonPhrase: response.reasonPhrase,
+      durationMs: stopwatch.elapsedMilliseconds,
+      label: label,
+    );
 
     final location = response.headers.value(HttpHeaders.locationHeader);
     if (followRedirects &&
@@ -98,6 +124,7 @@ class NjustSession {
         bodyBytes: toGet ? null : bodyBytes,
         followRedirects: true,
         redirectCount: redirectCount + 1,
+        label: label,
       );
     }
 

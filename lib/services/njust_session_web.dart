@@ -3,15 +3,19 @@ import 'dart:convert';
 import 'package:http/browser_client.dart';
 import 'package:http/http.dart' as http;
 
+import 'diagnostic_log.dart';
 import 'web_proxy_config.dart';
 import 'web_network_options.dart';
 
 class NjustSession {
-  NjustSession({BrowserClient? client}) : _client = client ?? BrowserClient() {
+  NjustSession({BrowserClient? client, DiagnosticLog? diagnostics})
+    : _client = client ?? BrowserClient(),
+      _diagnostics = diagnostics {
     _client.withCredentials = true;
   }
 
   final BrowserClient _client;
+  final DiagnosticLog? _diagnostics;
   bool _hasActiveLogin = false;
   bool _didInitializeProxySession = false;
 
@@ -21,12 +25,14 @@ class NjustSession {
     Uri uri, {
     Map<String, String> headers = const {},
     bool followRedirects = true,
+    String label = '',
   }) {
     return _send(
       'GET',
       uri,
       headers: headers,
       followRedirects: followRedirects,
+      label: label,
     );
   }
 
@@ -35,6 +41,7 @@ class NjustSession {
     Map<String, String> headers = const {},
     Map<String, String> fields = const {},
     bool followRedirects = true,
+    String label = '',
   }) {
     return _send(
       'POST',
@@ -45,6 +52,7 @@ class NjustSession {
       },
       body: Uri(queryParameters: fields).query,
       followRedirects: followRedirects,
+      label: label,
     );
   }
 
@@ -54,10 +62,27 @@ class NjustSession {
     required Map<String, String> headers,
     String? body,
     required bool followRedirects,
+    String label = '',
   }) async {
+    final stopwatch = Stopwatch()..start();
     // 暂停代理转发，直接访问原始学校 URL；原代理实现保留供恢复。
     if (!useWebProxy) {
-      return _sendDirect(method, uri, headers: headers, body: body);
+      final response = await _sendDirect(
+        method,
+        uri,
+        headers: headers,
+        body: body,
+      );
+      _record(
+        method: method,
+        uri: uri,
+        headers: headers,
+        body: body,
+        response: response,
+        stopwatch: stopwatch,
+        label: label,
+      );
+      return response;
     }
     await _ensureProxySession();
     final proxyConfig = await getWebProxyConfig();
@@ -90,11 +115,44 @@ class NjustSession {
     final bodyBase64 = data['bodyBase64']?.toString() ?? '';
     _hasActiveLogin = data['hasActiveLogin'] == true;
 
-    return http.Response.bytes(
+    final targetResponse = http.Response.bytes(
       bodyBase64.isEmpty ? const [] : base64Decode(bodyBase64),
       statusCode,
       headers: responseHeaders,
       reasonPhrase: reasonPhrase,
+    );
+    _record(
+      method: method,
+      uri: uri,
+      headers: headers,
+      body: body,
+      response: targetResponse,
+      stopwatch: stopwatch,
+      label: label,
+    );
+    return targetResponse;
+  }
+
+  void _record({
+    required String method,
+    required Uri uri,
+    required Map<String, String> headers,
+    required String? body,
+    required http.Response response,
+    required Stopwatch stopwatch,
+    required String label,
+  }) {
+    _diagnostics?.addHttp(
+      method: method,
+      url: uri.toString(),
+      requestHeaders: headers,
+      requestBody: body ?? '',
+      responseHeaders: response.headers,
+      responseBytes: response.bodyBytes,
+      statusCode: response.statusCode,
+      reasonPhrase: response.reasonPhrase,
+      durationMs: stopwatch.elapsedMilliseconds,
+      label: label,
     );
   }
 

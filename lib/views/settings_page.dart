@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -166,8 +165,6 @@ class SettingsPage extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    _buildDiagnosticsCard(context),
                   ],
                 ),
               ),
@@ -176,98 +173,6 @@ class SettingsPage extends StatelessWidget {
         );
       },
     );
-  }
-
-  Widget _buildDiagnosticsCard(BuildContext context) {
-    final diagnostics = AppScope.of(context).diagnostics;
-    return ListenableBuilder(
-      listenable: diagnostics,
-      builder: (context, child) {
-        final entries = diagnostics.entries;
-        final recent = entries.length > 4
-            ? entries.sublist(entries.length - 4)
-            : entries;
-        final textSecondary = AppColors.textSecondary(context);
-        return _buildSettingCard(
-          context,
-          title: '诊断与反馈',
-          description: '同步、登录或切换学期失败时，复制这段日志发给作者即可定位问题。',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (recent.isEmpty)
-                Text(
-                  '暂无记录，请先复现一次问题再来复制。',
-                  style: TextStyle(fontSize: 13, color: textSecondary),
-                )
-              else
-                for (final entry in recent)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Text(
-                      entry.toLine(),
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: entry.isError
-                            ? const Color(0xFFB42318)
-                            : textSecondary,
-                      ),
-                    ),
-                  ),
-              const SizedBox(height: 4),
-              Text(
-                '日志只包含操作步骤与页面结构摘要，不含密码、成绩和课表内容。',
-                style: TextStyle(fontSize: 11, height: 1.4, color: textSecondary),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => _copyDiagnostics(context),
-                      icon: const Icon(Icons.copy_rounded, size: 18),
-                      label: const Text('复制诊断日志'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primaryDeep,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  OutlinedButton(
-                    onPressed: entries.isEmpty
-                        ? null
-                        : () => diagnostics.clear(),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                    ),
-                    child: const Text('清空'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _copyDiagnostics(BuildContext context) async {
-    final dependencies = AppScope.of(context);
-    final report = dependencies.diagnostics.buildReport(
-      appVersion: await dependencies.about.localVersion(),
-    );
-    await Clipboard.setData(ClipboardData(text: report));
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(content: Text('诊断日志已复制，可直接粘贴发送')),
-      );
   }
 
   Future<void> _pickStartDate(

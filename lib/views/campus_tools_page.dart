@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_scope.dart';
 import '../services/cached_image_store.dart';
 import '../services/image_save_service.dart';
 import '../widgets/cached_network_image.dart';
@@ -59,19 +60,31 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
   /// 重新读取走的是刚写入的缓存，因此不会重复下载。
   Future<void> _handleRefresh() async {
     final messenger = ScaffoldMessenger.of(context);
+    final diagnostics = AppScope.of(context).diagnostics;
     final urls = _images
         .map((image) => image.url)
-        .where((url) => url.trim().isNotEmpty);
+        .where((url) => url.trim().isNotEmpty)
+        .toList();
     final succeeded = await Future.wait(urls.map(_refreshOne));
     if (!mounted) {
       return;
     }
     setState(() => _reloadToken++);
 
-    final failed = succeeded.where((ok) => !ok).length;
-    if (failed > 0) {
+    final failedUrls = [
+      for (var index = 0; index < urls.length; index++)
+        if (!succeeded[index]) urls[index],
+    ];
+    diagnostics.addAction(
+      '下拉刷新校园工具图片',
+      detail: failedUrls.isEmpty
+          ? '${urls.length} 张全部刷新成功'
+          : '${failedUrls.length}/${urls.length} 张失败：${failedUrls.join('、')}',
+      isError: failedUrls.isNotEmpty,
+    );
+    if (failedUrls.isNotEmpty) {
       messenger.showSnackBar(
-        SnackBar(content: Text('有 $failed 张图片未刷新成功，请检查网络后重试')),
+        SnackBar(content: Text('有 ${failedUrls.length} 张图片未刷新成功，请检查网络后重试')),
       );
     }
   }
@@ -93,6 +106,8 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
     _saving = true;
 
     final messenger = ScaffoldMessenger.of(context);
+    final diagnostics = AppScope.of(context).diagnostics;
+    diagnostics.addAction('保存图片到相册', detail: image.title);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
@@ -115,6 +130,10 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
       if (!mounted) {
         return;
       }
+      diagnostics.addAction(
+        '保存图片到相册 · 完成',
+        detail: '${image.title}：${result.message}',
+      );
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
         SnackBar(
@@ -132,6 +151,11 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
       if (!mounted) {
         return;
       }
+      diagnostics.addAction(
+        '保存图片到相册 · 失败',
+        detail: '${image.title}：${error.toString().replaceFirst('Exception: ', '')}',
+        isError: true,
+      );
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(SnackBar(content: Text('保存失败：$error')));
     } finally {
@@ -246,6 +270,10 @@ class _CampusToolImageCard extends StatelessWidget {
         child: InkWell(
           onTap: hasUrl
               ? () {
+                  AppScope.of(context).diagnostics.addAction(
+                    '打开图片预览',
+                    detail: entry.title,
+                  );
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => _CampusImagePreviewPage(

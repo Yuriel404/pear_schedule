@@ -171,7 +171,14 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                         child: FilledButton(
                           onPressed: viewModel.isRefreshing
                               ? null
-                              : viewModel.refreshFreeClassrooms,
+                              : () {
+                                  AppScope.of(context).diagnostics.addAction(
+                                    '查询空闲教室',
+                                    detail:
+                                        '${viewModel.selectedCampus} · ${viewModel.selectedBuilding}',
+                                  );
+                                  viewModel.refreshFreeClassrooms();
+                                },
                           style: FilledButton.styleFrom(
                             backgroundColor: AppColors.primaryDeep,
                             disabledBackgroundColor: AppColors.divider(context),

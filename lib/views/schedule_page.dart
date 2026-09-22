@@ -43,12 +43,20 @@ class _SchedulePageState extends State<SchedulePage> {
       return;
     }
     viewModel.changeWeek(delta);
+    AppScope.of(context).diagnostics.addAction(
+      '切换周次',
+      detail: '第 ${viewModel.selectedWeek} 周',
+    );
   }
 
   Future<void> _openCustomCourseEditorAtSlot(
     int dayIndex,
     int startSection,
   ) async {
+    AppScope.of(context).diagnostics.addAction(
+      '长按课表空白处',
+      detail: '添加自定义课程（星期${dayIndex + 1} · 第${startSection + 1}节起）',
+    );
     await openCustomCourseEditor(
       context,
       initialDayIndex: dayIndex,
@@ -59,6 +67,7 @@ class _SchedulePageState extends State<SchedulePage> {
   }
 
   Future<void> _openSemesterStartDateSettings() async {
+    AppScope.of(context).diagnostics.addAction('打开设置', detail: '设置学期开始日期');
     await Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
@@ -150,6 +159,12 @@ class _SchedulePageState extends State<SchedulePage> {
                                                 viewModel.hideStudentName =
                                                     !viewModel.hideStudentName;
                                               });
+                                              AppScope.of(context).diagnostics
+                                                  .addAction(
+                                                    viewModel.hideStudentName
+                                                        ? '隐藏学号姓名'
+                                                        : '显示学号姓名',
+                                                  );
                                             },
                                             radius: compact ? 14 : 16,
                                             containedInkWell: false,
@@ -213,6 +228,12 @@ class _SchedulePageState extends State<SchedulePage> {
                                               viewModel.showWholeSemester =
                                                   !viewModel.showWholeSemester;
                                             });
+                                            AppScope.of(context).diagnostics
+                                                .addAction(
+                                                  viewModel.showWholeSemester
+                                                      ? '切换为整学期课表'
+                                                      : '切换为单周课表',
+                                                );
                                           },
                                     tooltip: viewModel.showWholeSemester
                                         ? '切换到单周课表'

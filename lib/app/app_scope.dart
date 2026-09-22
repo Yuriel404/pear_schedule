@@ -3,6 +3,7 @@ import '../repositories/links_repository.dart';
 import '../services/app_metadata_service.dart';
 import '../services/app_update_service.dart';
 import '../services/diagnostic_log.dart';
+import '../services/diagnostic_store.dart';
 import '../services/external_link_service.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
@@ -36,7 +37,10 @@ class AppDependencies {
     ImagePickerService? images,
   }) {
     final preferences = storage ?? SharedPreferencesService();
-    diagnostics = DiagnosticLog(preferences);
+    diagnostics = DiagnosticLog(
+      preferences,
+      createDiagnosticStore(preferences),
+    );
     _api = api ?? NjustJwcService(diagnostics: diagnostics);
     account = LocalAccountRepository(_api, preferences);
     scheduleRepository = LocalScheduleRepository(_api, preferences);

@@ -5,6 +5,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../viewmodels/login_view_model.dart';
 import '../widgets/semester_selector.dart';
+import 'diagnostic_page.dart';
 import 'scores_page.dart';
 
 class LoginPage extends StatefulWidget {
@@ -19,6 +20,8 @@ class _LoginPageState extends State<LoginPage> {
   static const _sponsorCardImageUrl = 'assets/images/sponsor_card.jpg';
   static const _sponsorCardTitle = '赞助支持';
   static const _sponsorCardDescription = '觉得好用的话，可以扫码请作者喝杯咖啡';
+  static const _feedbackUrl = 'https://m.njust.edu.cn';
+  static const _feedbackText = '进入官网查看更多信息及加入反馈群：';
 
   Future<void> _showAboutDialog(BuildContext context) async {
     final textPrimary = AppColors.textPrimary(context);
@@ -72,35 +75,67 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 12),
                       _AboutSection(title: '当前版本', items: [localVersion]),
-                      if (about.shouldShowApkUpdate) ...[
-                        const SizedBox(height: 12),
-                        FilledButton.icon(
-                          onPressed:
-                              about.isCheckingUpdate ||
-                                  about.isDownloadingUpdate
-                              ? null
-                              : () => about.checkAndInstall(localVersion),
-                          icon:
-                              about.isCheckingUpdate ||
-                                  about.isDownloadingUpdate
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.system_update_alt_rounded),
-                          label: Text(
-                            about.isCheckingUpdate
-                                ? '检测中...'
-                                : about.isDownloadingUpdate
-                                ? '下载中...'
-                                : '检测版本更新',
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (about.shouldShowApkUpdate)
+                            FilledButton.icon(
+                              onPressed:
+                                  about.isCheckingUpdate ||
+                                      about.isDownloadingUpdate
+                                  ? null
+                                  : () {
+                                      AppScope.of(
+                                        dialogContext,
+                                      ).diagnostics.addAction(
+                                        '检测版本更新',
+                                        detail: localVersion,
+                                      );
+                                      about.checkAndInstall(localVersion);
+                                    },
+                              icon:
+                                  about.isCheckingUpdate ||
+                                      about.isDownloadingUpdate
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.system_update_alt_rounded),
+                              label: Text(
+                                about.isCheckingUpdate
+                                    ? '检测中...'
+                                    : about.isDownloadingUpdate
+                                    ? '下载中...'
+                                    : '检测版本更新',
+                              ),
+                            ),
+                          // 诊断日志不常显，入口放在「关于」里，需要时再查看/导出。
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              AppScope.of(
+                                dialogContext,
+                              ).diagnostics.addAction('打开诊断日志');
+                              Navigator.of(dialogContext).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const DiagnosticPage(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.bug_report_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('诊断日志'),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                       if (about.updateMessage?.isNotEmpty ?? false) ...[
                         const SizedBox(height: 10),
                         Text(
@@ -108,6 +143,11 @@ class _LoginPageState extends State<LoginPage> {
                           style: TextStyle(color: textSecondary, height: 1.45),
                         ),
                       ],
+                      const SizedBox(height: 12),
+                      const _AboutFeedbackLink(
+                        text: _feedbackText,
+                        url: _feedbackUrl,
+                      ),
                       const SizedBox(height: 20),
                       Text(
                         '软件日志',
@@ -424,6 +464,82 @@ class _AboutSection extends StatelessWidget {
   }
 }
 
+/// 「关于」里的官网 / 反馈群入口，整行可点击。
+class _AboutFeedbackLink extends StatelessWidget {
+  const _AboutFeedbackLink({required this.text, required this.url});
+
+  final String text;
+  final String url;
+
+  Future<void> _open(BuildContext context) async {
+    final dependencies = AppScope.of(context);
+    dependencies.diagnostics.addAction('打开官网/反馈群链接', detail: url);
+    final ok = await dependencies.links.open(url);
+    if (!context.mounted || ok) return;
+    dependencies.diagnostics.addAction(
+      '打开官网/反馈群链接 · 失败',
+      detail: url,
+      isError: true,
+    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('链接打开失败：$url')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final linkColor = AppColors.isDark(context)
+        ? AppColors.primary
+        : AppColors.primaryDeep;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _open(context),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.cardSoft(context),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: linkColor.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.open_in_new_rounded, size: 16, color: linkColor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.5,
+                      color: AppColors.textSecondary(context),
+                    ),
+                    children: [
+                      TextSpan(text: text),
+                      TextSpan(
+                        text: url,
+                        style: TextStyle(
+                          color: linkColor,
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.underline,
+                          decorationColor: linkColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AboutSponsorCard extends StatelessWidget {
   const _AboutSponsorCard({
     required this.title,
@@ -577,7 +693,9 @@ class _LoginCardState extends State<LoginCard> {
   bool get _isGraduateInput =>
       viewModel.isGraduateStudent(_usernameController.text);
 
-  String get _usernameHintText => '请使用统一身份认证（IDS）密码登录。学号以 9 开头为本科生，其余为研究生。';
+  String get _usernameHintText =>
+      '请使用统一身份认证（https://ids.njust.edu.cn）的账号密码。'
+      '学号以 9 开头为本科生，其余为研究生。';
 
   String get _usernameLabel => '学号';
 
@@ -682,6 +800,7 @@ class _LoginCardState extends State<LoginCard> {
   }
 
   Future<void> _openScoresPage() async {
+    AppScope.of(context).diagnostics.addAction('打开成绩页');
     await Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const ScoresPage()));
@@ -954,7 +1073,7 @@ class _LoggedInPanel extends StatelessWidget {
             ],
           ),
           Text(
-            '可在「设置 → 诊断与反馈」复制完整日志',
+            '日志默认关闭：在「关于 → 诊断日志」打开记录后复现问题，即可导出完整请求与响应',
             style: TextStyle(
               fontSize: 11,
               color: AppColors.textSecondary(context),
@@ -992,7 +1111,12 @@ class _LoggedInPanel extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: OutlinedButton(
-                onPressed: isLoading ? null : onLogout,
+                onPressed: isLoading
+                    ? null
+                    : () {
+                        AppScope.of(context).diagnostics.addAction('退出登录');
+                        onLogout();
+                      },
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   foregroundColor: const Color(0xFFB42318),
