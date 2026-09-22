@@ -701,6 +701,7 @@ class _LoginCardState extends State<LoginCard> {
   late final LoginViewModel viewModel = AppScope.of(context).login;
 
   final _usernameController = TextEditingController();
+  final _usernameFocusNode = FocusNode();
   final _passwordController = TextEditingController();
   final _captchaController = TextEditingController();
   bool _didRestoreInputs = false;
@@ -719,16 +720,27 @@ class _LoginCardState extends State<LoginCard> {
   void initState() {
     super.initState();
     _usernameController.addListener(_handleUsernameChanged);
+    _usernameFocusNode.addListener(_handleUsernameFocusChanged);
   }
 
   @override
   void dispose() {
     viewModel.cancelInputChecks();
     _usernameController.removeListener(_handleUsernameChanged);
+    _usernameFocusNode.removeListener(_handleUsernameFocusChanged);
     _usernameController.dispose();
+    _usernameFocusNode.dispose();
     _passwordController.dispose();
     _captchaController.dispose();
     super.dispose();
+  }
+
+  /// 学号框失焦时兜底查一次：有些键盘收起不触发输入事件，
+  /// 这里保证“满 12 位但还没查过”的学号不会漏掉验证码判断。
+  void _handleUsernameFocusChanged() {
+    if (!_usernameFocusNode.hasFocus) {
+      viewModel.checkLoginCaptchaIfComplete(_usernameController.text);
+    }
   }
 
   void _handleUsernameChanged() {
@@ -879,6 +891,7 @@ class _LoginCardState extends State<LoginCard> {
                 _InputField(
                   label: _usernameLabel,
                   controller: _usernameController,
+                  focusNode: _usernameFocusNode,
                 ),
                 if (viewModel.isStudentIdIncomplete) ...[
                   const SizedBox(height: 6),
@@ -1288,11 +1301,13 @@ class _InputField extends StatefulWidget {
     required this.label,
     required this.controller,
     this.obscure = false,
+    this.focusNode,
   });
 
   final String label;
   final TextEditingController controller;
   final bool obscure;
+  final FocusNode? focusNode;
 
   @override
   State<_InputField> createState() => _InputFieldState();
@@ -1305,6 +1320,7 @@ class _InputFieldState extends State<_InputField> {
   Widget build(BuildContext context) {
     return TextField(
       controller: widget.controller,
+      focusNode: widget.focusNode,
       obscureText: widget.obscure && _obscured,
       decoration: InputDecoration(
         labelText: widget.label,

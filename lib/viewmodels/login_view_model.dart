@@ -88,6 +88,7 @@ class LoginViewModel extends ViewModel {
     cancelInputChecks();
     final trimmed = username.trim();
     // 先更新提示状态，登录进行中也让界面保持一致。
+    final previousStatus = _studentIdStatus;
     _applyStudentIdStatus(trimmed);
     if (isLoading) return;
 
@@ -96,21 +97,34 @@ class LoginViewModel extends ViewModel {
       _account.clearPendingLoginCaptcha();
       return;
     }
-    // 学号还没输完就查询，学校会把不完整的账号判成“需要验证码”，
-    // 于是边打字边弹出/消失。这里等位数够了再问一次。
     if (_studentIdStatus != StudentIdStatus.complete) return;
+    // 刚敲满规定位数：立刻查询，不等停手。
+    if (previousStatus != StudentIdStatus.complete) {
+      checkLoginCaptchaIfComplete(trimmed);
+      return;
+    }
+    // 已经完整后又编辑（如改错一位）：短暂防抖后查询，避免逐字符连发。
+    _captchaDebounce = Timer(const Duration(milliseconds: 600), () {
+      checkLoginCaptchaIfComplete(trimmed);
+    });
+  }
+
+  /// 立即查询「是否需要验证码」（带去重）。
+  ///
+  /// 学号敲满规定位数、或输入框失去焦点时调用；未达位数时不发请求。
+  void checkLoginCaptchaIfComplete(String username) {
+    cancelInputChecks();
+    if (isLoading) return;
+    final trimmed = username.trim();
+    if (StudentId.status(trimmed) != StudentIdStatus.complete) return;
     // 同一个学号只查一次：既省请求，也避免验证码框反复重建。
     if (_checkedUsername == trimmed) return;
-    _captchaDebounce = Timer(const Duration(milliseconds: 800), () {
-      if (!isDisposed) {
-        _checkedUsername = trimmed;
-        // 查询结果自己决定验证码是否显示，这里不预先清除，避免闪烁。
-        _account.checkLoginCaptchaRequirement(
-          trimmed,
-          isGraduateAccount: isGraduateStudent(trimmed),
-        );
-      }
-    });
+    _checkedUsername = trimmed;
+    // 查询结果自己决定验证码是否显示，这里不预先清除，避免闪烁。
+    _account.checkLoginCaptchaRequirement(
+      trimmed,
+      isGraduateAccount: isGraduateStudent(trimmed),
+    );
   }
 
   /// 只在状态跨档时刷新界面，避免每次按键都重建整张卡片。
