@@ -30,7 +30,9 @@ class AppViewModel extends ViewModel {
   int currentIndex = 2;
   bool _lastLoggedIn = false;
   bool _choseStartupTab = false;
+  bool _syncingAtStartup = false;
   void selectTab(int index) {
+    _choseStartupTab = true;
     currentIndex = index;
     notifyListeners();
   }
@@ -42,7 +44,8 @@ class AppViewModel extends ViewModel {
       _choseStartupTab = true;
     }
     if (_lastLoggedIn != isLoggedIn) {
-      currentIndex = isLoggedIn ? 1 : 2;
+      // 后台自动登录或会话失效时，保留用户当前查看的页面。
+      if (!_syncingAtStartup) currentIndex = isLoggedIn ? 1 : 2;
       _lastLoggedIn = isLoggedIn;
     }
     super.onDataChanged();

@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 
 import 'app/app.dart';
-import 'services/web_proxy_bootstrap.dart';
 
 export 'app/app.dart' show MyApp;
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await ensureWebProxyReady();
+  // Web 代理由网络层在首次请求时初始化，不阻塞本地页面。
   runApp(const MyApp());
 }
