@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import '../models/account_type.dart';
 import '../repositories/account_repository.dart';
@@ -41,9 +43,12 @@ class SessionActions extends ChangeNotifier {
   }
 
   Future<void> restoreCaches() async {
-    await _schedule.restore();
-    await _scores.restore();
-    await _exams.restore();
+    // 三份缓存互不依赖，并行读取可以少等两个往返。
+    await Future.wait([
+      _schedule.restore(),
+      _scores.restore(),
+      _exams.restore(),
+    ]);
   }
 
   Future<bool> _refresh({String? semester, bool refreshScores = true}) async {
@@ -54,13 +59,15 @@ class SessionActions extends ChangeNotifier {
       _account.invalidateSession(_error);
       return false;
     }
-    await _exams.refresh(
-      semesterName: _schedule.semesterName ?? '',
-      isGraduateAccount: _account.isGraduateAccount,
-    );
-    if (refreshScores) {
-      await _scores.refresh(isGraduateAccount: _account.isGraduateAccount);
-    }
+    // 考试与成绩都只依赖课表给出的学期，彼此无关：并行拉取可少一次串行往返。
+    await Future.wait([
+      _exams.refresh(
+        semesterName: _schedule.semesterName ?? '',
+        isGraduateAccount: _account.isGraduateAccount,
+      ),
+      if (refreshScores)
+        _scores.refresh(isGraduateAccount: _account.isGraduateAccount),
+    ]);
     _error = _exams.lastError ?? (refreshScores ? _scores.lastError : null);
     _recordFailure('同步考试安排', _exams.lastError);
     _account.invalidateSession(_exams.lastError);
@@ -84,6 +91,7 @@ class SessionActions extends ChangeNotifier {
     required String password,
     String captcha = '',
     bool persistCredentials = true,
+    bool refreshScores = true,
   }) async {
     final isGraduateAccount =
         AccountType.fromStudentId(username) == AccountType.graduate;
@@ -116,7 +124,7 @@ class SessionActions extends ChangeNotifier {
         await _scores.clearRemoteState();
         await _exams.clearRemoteState();
       }
-      final succeeded = await _refresh();
+      final succeeded = await _refresh(refreshScores: refreshScores);
       if (succeeded) {
         _diagnostics?.add(
           step: '登录并同步（$_accountKindLabel）',
@@ -133,6 +141,10 @@ class SessionActions extends ChangeNotifier {
     }
   }
 
+  /// 自动同步（冷启动、下拉刷新、点刷新都会走这里）。
+  ///
+  /// 只等课表与考试——它们决定用户打开 App 后第一眼看到的内容；
+  /// 成绩与课表无关，放到最后静默补拉，不占用“同步中”状态。
   Future<void> resync() async {
     if (_running) return;
     if (!_account.hasSavedCredentials) {
@@ -144,7 +156,7 @@ class SessionActions extends ChangeNotifier {
       _error = null;
       _setRunning(true);
       try {
-        await _refresh(semester: _schedule.semesterName);
+        await _refresh(semester: _schedule.semesterName, refreshScores: false);
       } finally {
         _setRunning(false);
       }
@@ -153,7 +165,21 @@ class SessionActions extends ChangeNotifier {
         username: _account.savedUsername!,
         password: _account.savedPassword!,
         persistCredentials: false,
+        refreshScores: false,
       );
+    }
+    unawaited(_refreshScoresQuietly());
+  }
+
+  /// 后台静默补拉成绩：不计入 running，也不改变启动同步的结果。
+  Future<void> _refreshScoresQuietly() async {
+    if (!_account.isLoggedIn) return;
+    try {
+      await _scores.refresh(isGraduateAccount: _account.isGraduateAccount);
+      _recordFailure('同步成绩', _scores.lastError);
+      _account.invalidateSession(_scores.lastError);
+    } catch (_) {
+      // 后台补拉失败不影响已经拿到的课表与考试数据。
     }
   }
 

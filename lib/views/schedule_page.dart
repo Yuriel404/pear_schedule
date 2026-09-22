@@ -281,12 +281,35 @@ class _SchedulePageState extends State<SchedulePage> {
                           ),
                         ] else if (hasCachedOnlineSchedule) ...[
                           const SizedBox(height: 10),
-                          Text(
-                            '❗当前展示的是本地缓存课表。',
-                            style: TextStyle(
-                              color: AppColors.placeholderTint(context),
+                          if (viewModel.isSyncing)
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.8,
+                                    color: AppColors.placeholderTint(context),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '正在尝试从远程获取最新课表…',
+                                    style: TextStyle(
+                                      color: AppColors.placeholderTint(context),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            Text(
+                              '账号未登录，显示缓存内容',
+                              style: TextStyle(
+                                color: AppColors.placeholderTint(context),
+                              ),
                             ),
-                          ),
                         ],
                       ],
                     ),

@@ -64,6 +64,51 @@ class SessionCookieJar {
   );
 
   void clear() => _cookies.clear();
+
+  /// 导出 Cookie（含作用域信息），用于跨启动复用会话。
+  List<Map<String, dynamic>> toJson() => [
+    for (final scoped in _cookies.values)
+      {
+        'name': scoped.cookie.name,
+        'value': scoped.cookie.value,
+        'domain': scoped.domain,
+        'path': scoped.path,
+        'hostOnly': scoped.hostOnly,
+        'secure': scoped.cookie.secure,
+        'httpOnly': scoped.cookie.httpOnly,
+        'expires': scoped.expires?.millisecondsSinceEpoch,
+      },
+  ];
+
+  /// 从 [toJson] 的结果恢复，返回是否恢复了可用的登录会话。
+  bool loadFrom(List<Map<String, dynamic>> raw) {
+    _cookies.clear();
+    for (final item in raw) {
+      final name = item['name']?.toString() ?? '';
+      final value = item['value']?.toString() ?? '';
+      final domain = item['domain']?.toString().replaceFirst(RegExp(r'^\.'), '')
+          .toLowerCase() ?? '';
+      if (name.isEmpty || domain.isEmpty) continue;
+      final path = item['path']?.toString() ?? '/';
+      final cookie = Cookie(name, value)
+        ..domain = domain
+        ..path = path
+        ..secure = item['secure'] == true
+        ..httpOnly = item['httpOnly'] == true;
+      final expiresMillis = (item['expires'] as num?)?.toInt();
+      if (expiresMillis != null) {
+        cookie.expires = DateTime.fromMillisecondsSinceEpoch(expiresMillis);
+      }
+      _cookies['$domain|$path|$name'] = _ScopedCookie(
+        cookie,
+        domain,
+        path,
+        item['hostOnly'] == true,
+        cookie.expires,
+      );
+    }
+    return hasSession;
+  }
 }
 
 class _ScopedCookie {

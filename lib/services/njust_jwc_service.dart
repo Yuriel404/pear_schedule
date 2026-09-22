@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -17,16 +18,28 @@ import '../models/schedule_result.dart';
 import '../models/score_entry.dart';
 import 'diagnostic_log.dart';
 import 'njust_session.dart';
+import 'session_persistence.dart';
 
 class NjustJwcService {
   NjustJwcService({
     NjustSession Function()? sessionFactory,
     DiagnosticLog? diagnostics,
+    SessionPersistence? sessionPersistence,
   }) : _sessionFactory =
            sessionFactory ?? (() => NjustSession(diagnostics: diagnostics)),
-       _diagnostics = diagnostics;
+       _diagnostics = diagnostics,
+       _sessionPersistence = sessionPersistence;
   final NjustSession Function() _sessionFactory;
   final DiagnosticLog? _diagnostics;
+
+  /// 会话持久化；为空时不做跨启动免登录。
+  final SessionPersistence? _sessionPersistence;
+
+  /// 保存下来的会话最多可复用的时长。
+  ///
+  /// 教务的 JSP 会话会因空闲而过期，这里给一个保守上限：过期后不再试探，
+  /// 直接走账号密码登录，避免白白多一次请求。
+  static const _sessionReuseMaxAge = Duration(hours: 6);
 
   // 本科教务已启用 HTTPS。若仍用 http 访问，服务端会 301/302 跳转到 https，
   // 而跳转时 POST 会按规范降级为 GET 并丢弃请求体，导致切换学期等提交失效。
@@ -82,12 +95,111 @@ class NjustJwcService {
         : _PortalType.undergraduate;
     _activeUsername = normalizedUsername;
 
+    // 先尝试复用上次保存的会话。命中就跳过整段统一身份认证（通常省数秒）；
+    // 用户这次带了验证码，说明是明确要求重新登录，则不试探。
+    if (captcha.trim().isEmpty &&
+        await _tryReuseSession(
+          username: normalizedUsername,
+          accountType: accountType,
+        )) {
+      return true;
+    }
+
     return _loginIds(
       username: normalizedUsername,
       password: password,
       captcha: captcha.trim(),
       accountType: accountType,
     );
+  }
+
+  /// 尝试用本地保存的会话直接登录。
+  ///
+  /// 只有确认会话仍然有效才返回 true；任何一步不成立都当作“没有保存过”，
+  /// 由调用方继续走正常的账号密码登录，不改变原有行为。
+  Future<bool> _tryReuseSession({
+    required String username,
+    required _PortalType accountType,
+  }) async {
+    final persistence = _sessionPersistence;
+    if (persistence == null) return false;
+
+    final saved = await persistence.read();
+    if (saved == null || !saved.isFresh(_sessionReuseMaxAge)) {
+      if (saved != null) await persistence.clear();
+      return false;
+    }
+
+    final session = _sessionFactory();
+    if (!session.importSessionCookies(saved.cookies)) {
+      session.close();
+      await persistence.clear();
+      return false;
+    }
+
+    try {
+      // 研究生门户没有轻量探测页，直接走门户初始化来验证（失败即视为失效）。
+      final alive = accountType == _PortalType.graduate
+          ? true
+          : await _verifyUndergraduateSession(session);
+      if (!alive) {
+        session.close();
+        await persistence.clear();
+        _recordSessionReuse('本科教务会话已失效，改走账号密码登录');
+        return false;
+      }
+
+      _session?.close();
+      _session = session;
+      _portalType = accountType;
+      _graduateCourseQueryUrl = null;
+      _graduateScoreQueryUrl = null;
+      _pendingIdsAuth = null;
+
+      if (accountType == _PortalType.graduate) {
+        await _initializeGraduatePortal(username);
+      }
+
+      // 复用成功：刷新保存时间，延长可复用窗口。
+      await _persistSession();
+      _recordSessionReuse('复用本地会话成功，跳过统一身份认证');
+      return true;
+    } catch (error) {
+      clearSession();
+      await persistence.clear();
+      _recordSessionReuse(
+        '复用本地会话失败（${error.toString().replaceFirst('Exception: ', '')}），'
+        '改走账号密码登录',
+      );
+      return false;
+    }
+  }
+
+  /// 用一次课表页请求确认本科会话是否还有效。
+  Future<bool> _verifyUndergraduateSession(NjustSession session) async {
+    final response = await session.get(
+      Uri.parse(_courseUrl),
+      headers: _buildHeaders(referer: _courseUrl),
+      label: '校验会话',
+    );
+    if (response.statusCode != 200) return false;
+    final body = _decodeResponseBody(response.bodyBytes);
+    return !body.contains('请先登录系统') &&
+        !body.contains('登录个人中心') &&
+        !body.contains('pwdEncryptSalt') &&
+        !body.contains('authserver/login');
+  }
+
+  void _recordSessionReuse(String detail) {
+    _diagnostics?.add(step: '复用登录会话', detail: detail);
+  }
+
+  Future<void> _persistSession() async {
+    final persistence = _sessionPersistence;
+    if (persistence == null) return;
+    final cookies = _session?.exportSessionCookies() ?? const [];
+    if (cookies.isEmpty) return;
+    await persistence.write(cookies);
   }
 
   Future<List<ScoreEntry>> fetchScores() async {
@@ -700,7 +812,11 @@ class NjustJwcService {
     );
   }
 
-  void clearSession() {
+  /// 清空内存中的登录态。
+  ///
+  /// [clearPersisted] 为 true 时连本地保存的会话一起删除（退出登录、会话失效），
+  /// 避免下次启动继续试探一个已经无效的会话；只有 App 退出这类场景才传 false。
+  void clearSession({bool clearPersisted = true}) {
     _session?.close();
     _session = null;
     _portalType = null;
@@ -708,6 +824,11 @@ class NjustJwcService {
     _graduateScoreQueryUrl = null;
     _activeUsername = null;
     _clearPendingIdsAuth();
+    if (clearPersisted) unawaited(_clearPersistedSession());
+  }
+
+  Future<void> _clearPersistedSession() async {
+    await _sessionPersistence?.clear();
   }
 
   Map<String, String> _buildHeaders({String? referer}) {
@@ -900,6 +1021,8 @@ class NjustJwcService {
           rethrow;
         }
       }
+      // 保存会话，下次冷启动可直接复用，省掉整段统一身份认证。
+      await _persistSession();
       return true;
     } catch (_) {
       if (identical(_pendingIdsAuth, authContext)) _clearPendingIdsAuth();

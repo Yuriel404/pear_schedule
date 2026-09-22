@@ -88,7 +88,7 @@ class _ScoresPageState extends State<ScoresPage> {
               borderRadius: BorderRadius.circular(16),
             ),
             child: Text(
-              '❗当前展示的为本地缓存成绩数据',
+              '当前展示的为本地缓存成绩数据',
               style: TextStyle(
                 color: AppColors.textSecondary(context),
                 fontSize: 13,

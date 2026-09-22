@@ -710,9 +710,8 @@ class _LoginCardState extends State<LoginCard> {
   bool get _isGraduateInput =>
       viewModel.isGraduateStudent(_usernameController.text);
 
-  String get _usernameHintText =>
-      '请使用统一身份认证（https://ids.njust.edu.cn）的账号密码。'
-      '学号以 9 开头为本科生，其余为研究生。';
+  /// 统一身份认证入口，说明文字里可点击直接打开。
+  static const _idsPortalUrl = 'https://ids.njust.edu.cn';
 
   String get _usernameLabel => '学号';
 
@@ -736,6 +735,21 @@ class _LoginCardState extends State<LoginCard> {
     if (_isRestoringInputs) return;
     _captchaController.clear();
     viewModel.loginInputChanged(_usernameController.text);
+  }
+
+  Future<void> _openIdsPortal() async {
+    final dependencies = AppScope.of(context);
+    dependencies.diagnostics.addAction('打开统一身份认证', detail: _idsPortalUrl);
+    final ok = await dependencies.links.open(_idsPortalUrl);
+    if (!mounted || ok) return;
+    dependencies.diagnostics.addAction(
+      '打开统一身份认证 · 失败',
+      detail: _idsPortalUrl,
+      isError: true,
+    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
   }
 
   void _scheduleRestoreInputsFromStore() {
@@ -866,6 +880,16 @@ class _LoginCardState extends State<LoginCard> {
                   label: _usernameLabel,
                   controller: _usernameController,
                 ),
+                if (viewModel.isStudentIdIncomplete) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '学号可能不完整',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 _InputField(
                   label: '统一身份认证密码',
@@ -935,16 +959,8 @@ class _LoginCardState extends State<LoginCard> {
                     ),
                   ),
                 ),
-                if (_usernameHintText.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _usernameHintText,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                ],
+                const SizedBox(height: 8),
+                _IdsPortalHint(url: _idsPortalUrl, onOpen: _openIdsPortal),
               ],
               if (viewModel.lastError?.isNotEmpty ?? false) ...[
                 const SizedBox(height: 12),
@@ -1267,7 +1283,7 @@ class _SelectInfoTile extends StatelessWidget {
   }
 }
 
-class _InputField extends StatelessWidget {
+class _InputField extends StatefulWidget {
   const _InputField({
     required this.label,
     required this.controller,
@@ -1279,18 +1295,90 @@ class _InputField extends StatelessWidget {
   final bool obscure;
 
   @override
+  State<_InputField> createState() => _InputFieldState();
+}
+
+class _InputFieldState extends State<_InputField> {
+  bool _obscured = true;
+
+  @override
   Widget build(BuildContext context) {
     return TextField(
-      controller: controller,
-      obscureText: obscure,
+      controller: widget.controller,
+      obscureText: widget.obscure && _obscured,
       decoration: InputDecoration(
-        labelText: label,
+        labelText: widget.label,
         filled: true,
         fillColor: AppColors.cardSoft(context),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide.none,
         ),
+        suffixIcon: widget.obscure
+            ? IconButton(
+                tooltip: _obscured ? '显示密码' : '隐藏密码',
+                onPressed: () {
+                  setState(() {
+                    _obscured = !_obscured;
+                  });
+                  AppScope.of(context).diagnostics.addAction(
+                    _obscured ? '隐藏密码' : '显示密码',
+                  );
+                },
+                color: AppColors.textSecondary(context),
+                icon: Icon(
+                  _obscured
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  size: 20,
+                ),
+              )
+            : null,
+      ),
+    );
+  }
+}
+
+/// 登录说明：统一身份认证的网址可点击直接打开。
+class _IdsPortalHint extends StatelessWidget {
+  const _IdsPortalHint({required this.url, required this.onOpen});
+
+  final String url;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final linkColor = AppColors.isDark(context)
+        ? AppColors.primary
+        : AppColors.primaryDeep;
+    return Text.rich(
+      TextSpan(
+        style: TextStyle(
+          fontSize: 12,
+          height: 1.5,
+          color: AppColors.textSecondary(context),
+        ),
+        children: [
+          const TextSpan(text: '请使用统一身份认证（'),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: GestureDetector(
+              onTap: onOpen,
+              child: Text(
+                url,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: linkColor,
+                  fontWeight: FontWeight.w700,
+                  decoration: TextDecoration.underline,
+                  decorationColor: linkColor,
+                ),
+              ),
+            ),
+          ),
+          const TextSpan(text: '）的账号密码。学号以 9 开头为本科生，其余为研究生。'),
+        ],
       ),
     );
   }

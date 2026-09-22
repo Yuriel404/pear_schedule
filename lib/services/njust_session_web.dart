@@ -21,6 +21,12 @@ class NjustSession {
 
   bool get hasActiveLogin => _hasActiveLogin;
 
+  /// Web 端 Cookie 由浏览器维护，应用侧无法导出，冷启动复用不适用。
+  List<Map<String, dynamic>> exportSessionCookies() => const [];
+
+  /// 同上：Web 端不支持导入会话。
+  bool importSessionCookies(List<Map<String, dynamic>> cookies) => false;
+
   Future<http.Response> get(
     Uri uri, {
     Map<String, String> headers = const {},

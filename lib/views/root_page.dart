@@ -62,7 +62,7 @@ class _RootPageState extends State<RootPage> {
                   child: Text(
                     '请在使用本应用前仔细阅读以下内容：\n\n'
                     '1. 本应用为非官方课程表工具，仅用于个人学习信息查询、整理与展示，不代表学校或任何官方机构。\n\n'
-                    '2. 为实现登录、课表、成绩、考试安排等功能，本应用可能在本地处理和保存你主动输入的账号、密码，以及学校系统返回的姓名、学号、课表、成绩、考试安排等信息。\n\n'
+                    '2. 为实现登录、课表、成绩、考试安排等功能，本应用可能在本地处理和保存你主动输入的账号、密码与登录会话凭据（用于下次启动免重复登录），以及学校系统返回的姓名、学号、课表、成绩、考试安排等信息。\n\n'
                     '3. 上述数据默认仅用于本应用内的登录验证、信息展示、缓存和个性化设置，不会主动上传至开发者服务器；但版本检测、图片加载及学校系统访问等功能会产生必要的网络请求。\n\n'
                     '4. 本应用展示的数据来源于学校相关系统或用户自行输入内容，开发者不保证数据始终实时、完整或绝对准确，请以学校官方通知和系统信息为准。\n\n'
                     '5. 因学校系统调整、统一认证策略变化、接口失效、网络异常、验证码机制、第三方资源问题或不可抗力导致的功能异常、登录失败或数据缺失，本应用不承担责任。\n\n'
@@ -166,9 +166,22 @@ class _RootPageState extends State<RootPage> {
         return Scaffold(
           body: SafeArea(
             bottom: false,
-            child: KeyedSubtree(
-              key: ValueKey(viewModel.currentIndex),
-              child: _currentPage(),
+            child: Column(
+              children: [
+                // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
+                SizedBox(
+                  height: 2,
+                  child: viewModel.isAutoSyncing
+                      ? const LinearProgressIndicator(minHeight: 2)
+                      : null,
+                ),
+                Expanded(
+                  child: KeyedSubtree(
+                    key: ValueKey(viewModel.currentIndex),
+                    child: _currentPage(),
+                  ),
+                ),
+              ],
             ),
           ),
           bottomNavigationBar: SafeArea(

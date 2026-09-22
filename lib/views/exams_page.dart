@@ -66,7 +66,7 @@ class _ExamsPageState extends State<ExamsPage> {
               borderRadius: BorderRadius.circular(16),
             ),
             child: Text(
-              '❗当前展示的为本地缓存考试安排',
+              '当前展示的为本地缓存考试安排',
               style: TextStyle(
                 color: AppColors.textSecondary(context),
                 fontSize: 13,

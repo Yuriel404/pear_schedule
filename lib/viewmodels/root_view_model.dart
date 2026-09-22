@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../repositories/schedule_repository.dart';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
@@ -48,26 +50,55 @@ class AppViewModel extends ViewModel {
 
   Future<void>? _initialization;
   Future<void> initialize() => _initialization ??= _initialize();
+
+  bool _autoSyncing = false;
+
+  /// 首帧之后正在进行的自动同步，用于界面顶部的细进度条。
+  bool get isAutoSyncing => _autoSyncing;
+
+  /// 冷启动初始化。
+  ///
+  /// 只等本地状态（设置、缓存、账号），网络同步放到首帧之后，
+  /// 这样启动过程不会因为网络慢而一直转圈。
   Future<void> _initialize() async {
     try {
-      await _diagnostics?.restore();
-      await _settings.restore();
-      if (_settings.hasAcceptedUserAgreement) await _restoreSession();
+      // 诊断日志与设置互不依赖，并行读取。
+      await Future.wait([
+        _diagnostics?.restore() ?? Future<void>.value(),
+        _settings.restore(),
+      ]);
+      if (_settings.hasAcceptedUserAgreement) await _restoreLocalState();
     } finally {
       hasCheckedStartup = true;
       notifyListeners();
     }
+    unawaited(_syncAfterStartup());
   }
 
-  Future<void> _restoreSession() async {
-    await _session.restoreCaches();
-    await _account.restore();
-    if (_account.hasSavedCredentials) await _session.resync();
+  /// 恢复本地状态：缓存与账号信息，不涉及网络。
+  Future<void> _restoreLocalState() async {
+    await Future.wait([_session.restoreCaches(), _account.restore()]);
+  }
+
+  /// 首帧之后再连网同步。失败只影响提示，不影响界面可用性。
+  Future<void> _syncAfterStartup() async {
+    if (!_account.hasSavedCredentials) return;
+    _autoSyncing = true;
+    notifyListeners();
+    try {
+      await _session.resync();
+    } catch (_) {
+      // resync 内部已记录失败原因，这里只保证启动流程不中断。
+    } finally {
+      _autoSyncing = false;
+      notifyListeners();
+    }
   }
 
   Future<void> acceptUserAgreement() async {
     await _settings.acceptUserAgreement();
-    await _restoreSession();
+    await _restoreLocalState();
     notifyListeners();
+    unawaited(_syncAfterStartup());
   }
 }

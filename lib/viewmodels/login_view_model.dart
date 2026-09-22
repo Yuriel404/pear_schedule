@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../models/account_type.dart';
+import '../models/student_id.dart';
 import '../repositories/scores_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../models/score_entry.dart';
@@ -42,6 +43,8 @@ class LoginViewModel extends ViewModel {
     bool persistCredentials = true,
   }) {
     cancelInputChecks();
+    // 登录过一次后可能需要重新判断验证码，清掉记忆以便下次再查。
+    _checkedUsername = null;
     return _session.loginAndSync(
       username: username,
       password: password,
@@ -72,19 +75,50 @@ class LoginViewModel extends ViewModel {
   String? get lastError => _session.error ?? _account.lastError;
 
   Timer? _captchaDebounce;
+  String? _checkedUsername;
+  StudentIdStatus _studentIdStatus = StudentIdStatus.empty;
+
+  /// 学号是否“可能不完整”（有输入但未达到学校规定的位数）。
+  ///
+  /// 用于界面提示：此阶段不会向学校发起任何请求。
+  bool get isStudentIdIncomplete =>
+      _studentIdStatus == StudentIdStatus.incomplete;
+
   void loginInputChanged(String username) {
     cancelInputChecks();
+    final trimmed = username.trim();
+    // 先更新提示状态，登录进行中也让界面保持一致。
+    _applyStudentIdStatus(trimmed);
     if (isLoading) return;
-    _account.clearPendingLoginCaptcha();
-    if (username.trim().isEmpty) return;
-    _captchaDebounce = Timer(const Duration(milliseconds: 350), () {
+
+    if (_studentIdStatus == StudentIdStatus.empty) {
+      _checkedUsername = null;
+      _account.clearPendingLoginCaptcha();
+      return;
+    }
+    // 学号还没输完就查询，学校会把不完整的账号判成“需要验证码”，
+    // 于是边打字边弹出/消失。这里等位数够了再问一次。
+    if (_studentIdStatus != StudentIdStatus.complete) return;
+    // 同一个学号只查一次：既省请求，也避免验证码框反复重建。
+    if (_checkedUsername == trimmed) return;
+    _captchaDebounce = Timer(const Duration(milliseconds: 800), () {
       if (!isDisposed) {
+        _checkedUsername = trimmed;
+        // 查询结果自己决定验证码是否显示，这里不预先清除，避免闪烁。
         _account.checkLoginCaptchaRequirement(
-          username,
-          isGraduateAccount: isGraduateStudent(username),
+          trimmed,
+          isGraduateAccount: isGraduateStudent(trimmed),
         );
       }
     });
+  }
+
+  /// 只在状态跨档时刷新界面，避免每次按键都重建整张卡片。
+  void _applyStudentIdStatus(String username) {
+    final status = StudentId.status(username);
+    if (status == _studentIdStatus) return;
+    _studentIdStatus = status;
+    notifyListeners();
   }
 
   void cancelInputChecks() {

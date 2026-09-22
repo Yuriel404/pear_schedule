@@ -17,6 +17,13 @@ class NjustSession {
 
   bool get hasActiveLogin => _cookies.hasSession;
 
+  /// 导出当前会话 Cookie，供下次启动免重复登录（见 [NjustJwcService]）。
+  List<Map<String, dynamic>> exportSessionCookies() => _cookies.toJson();
+
+  /// 恢复会话 Cookie；返回是否恢复了可用登录态。
+  bool importSessionCookies(List<Map<String, dynamic>> cookies) =>
+      cookies.isEmpty ? false : _cookies.loadFrom(cookies);
+
   Future<http.Response> get(
     Uri uri, {
     Map<String, String> headers = const {},

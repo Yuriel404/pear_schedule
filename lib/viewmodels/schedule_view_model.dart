@@ -27,6 +27,13 @@ class ScheduleViewModel extends ViewModel {
   final SettingsRepository _settings;
   List<ExamEntry> get exams => _exams.exams;
   bool get hasLiveData => _schedule.hasLiveData;
+
+  /// 是否正在从远程取数据（登录/拉取期间为 true）。
+  ///
+  /// 冷启动时先展示缓存，此时用它提示“正在尝试从远程获取”，
+  /// 让用户知道看到的不是最终结果。
+  bool get isSyncing => _account.isLoading || _schedule.isRefreshing;
+
   bool get hasSemesterStartDate => _settings.hasSemesterStartDate;
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;

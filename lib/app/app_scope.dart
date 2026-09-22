@@ -5,6 +5,7 @@ import '../services/app_update_service.dart';
 import '../services/diagnostic_log.dart';
 import '../services/diagnostic_store.dart';
 import '../services/external_link_service.dart';
+import '../services/session_persistence.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
 import 'package:flutter/widgets.dart';
@@ -41,7 +42,12 @@ class AppDependencies {
       preferences,
       createDiagnosticStore(preferences),
     );
-    _api = api ?? NjustJwcService(diagnostics: diagnostics);
+    _api =
+        api ??
+        NjustJwcService(
+          diagnostics: diagnostics,
+          sessionPersistence: PreferencesSessionPersistence(preferences),
+        );
     account = LocalAccountRepository(_api, preferences);
     scheduleRepository = LocalScheduleRepository(_api, preferences);
     scoresRepository = LocalScoresRepository(_api, preferences);
@@ -146,7 +152,8 @@ class AppDependencies {
     examsRepository.dispose();
     settingsRepository.dispose();
     diagnostics.dispose();
-    _api.clearSession();
+    // 只是退出进程，保留本地会话以便下次冷启动免登录。
+    _api.clearSession(clearPersisted: false);
   }
 }
 
