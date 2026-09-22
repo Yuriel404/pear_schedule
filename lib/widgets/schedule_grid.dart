@@ -68,8 +68,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         var courses = _relatedCourses(course);
         return StatefulBuilder(
           builder: (context, setSheetState) {
-            return FractionallySizedBox(
-              heightFactor: courses.length > 1 ? 0.62 : 0.46,
+            // 高度随内容自适应，最多占屏 88%，内容不多时不再留大片空白，
+            // 只有真正放不下时才允许滚动。
+            final maxSheetHeight = MediaQuery.of(context).size.height * 0.88;
+            return ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxSheetHeight),
               child: Container(
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
@@ -77,169 +80,50 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 ),
                 child: SafeArea(
                   top: false,
-                  child: Padding(
+                  child: ListView(
+                    shrinkWrap: true,
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Center(
-                          child: Container(
-                            width: 44,
-                            height: 5,
-                            decoration: BoxDecoration(
-                              color: AppColors.divider(context),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 44,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: AppColors.divider(context),
+                            borderRadius: BorderRadius.circular(999),
                           ),
                         ),
-                        const SizedBox(height: 18),
-                        if (courses.length == 1) ...[
-                          Text(
-                            '课程详情',
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(
-                                  color: AppColors.textPrimary(context),
-                                  fontWeight: FontWeight.w700,
-                                ),
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-                        Expanded(
-                          child: ListView.separated(
-                            itemCount: courses.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 12),
-                            itemBuilder: (context, index) {
-                              final item = courses[index];
-                              final courseAccentColor =
-                                  AppColors.courseCardColor(
-                                    context,
-                                    item.color,
-                                  );
-                              final isExamItem =
-                                  item.source == CourseDataSource.exam;
-                              return Container(
-                                padding: const EdgeInsets.all(16),
-                                decoration: BoxDecoration(
-                                  color: AppColors.cardSoft(context),
-                                  borderRadius: BorderRadius.circular(22),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Container(
-                                          width: 14,
-                                          height: 14,
-                                          decoration: BoxDecoration(
-                                            color: courseAccentColor,
-                                            borderRadius: BorderRadius.circular(
-                                              4,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Text(
-                                            item.title,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .titleMedium
-                                                ?.copyWith(
-                                                  color: AppColors.textPrimary(
-                                                    context,
-                                                  ),
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                          ),
-                                        ),
-                                        if (item.sourceLabel.isNotEmpty)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 6,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.card(context),
-                                              borderRadius:
-                                                  BorderRadius.circular(999),
-                                            ),
-                                            child: Text(
-                                              item.sourceLabel,
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w700,
-                                                color: AppColors.primaryDeep,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 14),
-                                    DetailRow(
-                                      label: isExamItem ? '考试地点' : '上课地点',
-                                      value: item.location,
-                                    ),
-                                    DetailRow(
-                                      label: isExamItem ? '安排类型' : '上课老师',
-                                      value: item.teacher,
-                                    ),
-                                    if (item.note.isNotEmpty)
-                                      DetailRow(label: '备注', value: item.note),
-                                    DetailRow(
-                                      label: isExamItem ? '考试时间' : '上课时间',
-                                      value:
-                                          '${widget.days[item.dayIndex]}  ${_formatSectionRange(item)}\n${_formatClockRange(item)}',
-                                    ),
-                                    DetailRow(
-                                      label: isExamItem ? '考试周次' : '上课周次',
-                                      value: _formatWeeks(item.activeWeeks),
-                                    ),
-                                    if (!isExamItem) ...[
-                                      const SizedBox(height: 12),
-                                      Align(
-                                        alignment: Alignment.centerRight,
-                                        child: TextButton.icon(
-                                          onPressed: () async {
-                                            final updatedCourse =
-                                                await _editCourseNote(item);
-                                            if (!mounted ||
-                                                updatedCourse == null) {
-                                              return;
-                                            }
-                                            setSheetState(() {
-                                              courses = [
-                                                for (final current in courses)
-                                                  _sameCourseIdentity(
-                                                        current,
-                                                        item,
-                                                      )
-                                                      ? updatedCourse
-                                                      : current,
-                                              ];
-                                            });
-                                          },
-                                          icon: Icon(
-                                            item.note.isEmpty
-                                                ? Icons.note_add_outlined
-                                                : Icons.edit_note_rounded,
-                                            color: AppColors.primaryDeep,
-                                          ),
-                                          label: Text(
-                                            item.note.isEmpty ? '添加备注' : '修改备注',
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
+                      ),
+                      const SizedBox(height: 12),
+                      if (courses.length == 1) ...[
+                        Text(
+                          '课程详情',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(
+                                color: AppColors.textPrimary(context),
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      for (var index = 0; index < courses.length; index++) ...[
+                        if (index > 0) const SizedBox(height: 10),
+                        _buildCourseDetailCard(
+                          context,
+                          item: courses[index],
+                          onNoteUpdated: (updatedCourse) {
+                            setSheetState(() {
+                              courses = [
+                                for (final current in courses)
+                                  _sameCourseIdentity(current, courses[index])
+                                      ? updatedCourse
+                                      : current,
+                              ];
+                            });
+                          },
                         ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
               ),
@@ -247,6 +131,116 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           },
         );
       },
+    );
+  }
+
+  Widget _buildCourseDetailCard(
+    BuildContext context, {
+    required CourseBlockData item,
+    required ValueChanged<CourseBlockData> onNoteUpdated,
+  }) {
+    final isExamItem = item.source == CourseDataSource.exam;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: AppColors.courseCardColor(context, item.color),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  item.title,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: AppColors.textPrimary(context),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (item.sourceLabel.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.card(context),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    item.sourceLabel,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryDeep,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (item.courseCode.isNotEmpty)
+            DetailRow(label: '课程号', value: item.courseCode),
+          if (item.credit.isNotEmpty) DetailRow(label: '学分', value: item.credit),
+          DetailRow(
+            label: isExamItem ? '考试地点' : '上课地点',
+            value: item.location,
+          ),
+          DetailRow(
+            label: isExamItem ? '安排类型' : '上课老师',
+            value: item.teacher,
+          ),
+          if (item.note.isNotEmpty) DetailRow(label: '备注', value: item.note),
+          DetailRow(
+            label: isExamItem ? '考试时间' : '上课时间',
+            value:
+                '${widget.days[item.dayIndex]}  ${_formatSectionRange(item)}\n${_formatClockRange(item)}',
+          ),
+          DetailRow(
+            label: isExamItem ? '考试周次' : '上课周次',
+            value: _formatWeeks(item.activeWeeks),
+          ),
+          if (!isExamItem) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () async {
+                  final updatedCourse = await _editCourseNote(item);
+                  if (!mounted || updatedCourse == null) {
+                    return;
+                  }
+                  onNoteUpdated(updatedCourse);
+                },
+                icon: Icon(
+                  item.note.isEmpty
+                      ? Icons.note_add_outlined
+                      : Icons.edit_note_rounded,
+                  color: AppColors.primaryDeep,
+                ),
+                label: Text(item.note.isEmpty ? '添加备注' : '修改备注'),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

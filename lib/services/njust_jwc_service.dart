@@ -354,9 +354,11 @@ class NjustJwcService {
     final usedColorValues = <int>{};
     final kbItems = _parseKbTable(document.outerHtml);
     final sectionRangesByKey = _parseDataListSectionMap(dataList);
+    final courseInfoByName = _parseDataListCourseInfo(dataList);
     final blocks = <CourseBlockData>[];
     for (final item in kbItems) {
       final itemKey = _scheduleKey(item.name, item.day, item.bigSection);
+      final info = courseInfoByName[_normalizeCourseName(item.name)];
       final sectionRanges =
           sectionRangesByKey[itemKey] ??
           (() {
@@ -370,6 +372,8 @@ class NjustJwcService {
             note: '',
             location: item.classroom.isEmpty ? '未知' : item.classroom,
             teacher: item.teacher.isEmpty ? '未知' : item.teacher,
+            courseCode: info?.courseCode ?? '',
+            credit: info?.credit ?? '',
             dayIndex: _dayIndex(item.day),
             startSection: sectionRange.$1 - 1,
             sectionCount: sectionRange.$2 - sectionRange.$1 + 1,
@@ -403,6 +407,7 @@ class NjustJwcService {
       if (hasSameCourseSameDayInKb) {
         continue;
       }
+      final info = courseInfoByName[name];
       for (final sectionRange in entry.value) {
         blocks.add(
           CourseBlockData(
@@ -410,6 +415,8 @@ class NjustJwcService {
             note: '',
             location: '未知',
             teacher: '未知',
+            courseCode: info?.courseCode ?? '',
+            credit: info?.credit ?? '',
             dayIndex: _dayIndex(day),
             startSection: sectionRange.$1 - 1,
             sectionCount: sectionRange.$2 - sectionRange.$1 + 1,
@@ -1751,6 +1758,31 @@ class NjustJwcService {
     return result;
   }
 
+  /// 从「列表」表格取每门课的课程号与学分，键为规范化后的课程名。
+  /// 列顺序：序号 / 课程号 / 课序号 / 课程名称 / 教师 / 时间 / 学分 / 地点 / …
+  Map<String, _CourseListInfo> _parseDataListCourseInfo(dom.Element dataList) {
+    final result = <String, _CourseListInfo>{};
+    for (final row in dataList.querySelectorAll('tr').skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 9) {
+        continue;
+      }
+      final name = cells[3].text.trim();
+      if (name.isEmpty) {
+        continue;
+      }
+      final key = _normalizeCourseName(name);
+      if (result.containsKey(key)) {
+        continue;
+      }
+      result[key] = _CourseListInfo(
+        courseCode: _normalizeWhitespace(cells[1].text),
+        credit: _normalizeWhitespace(cells[6].text),
+      );
+    }
+    return result;
+  }
+
   List<String> _extractLines(String innerHtml) {
     final normalized = innerHtml.replaceAll(
       RegExp(r'<br\s*/?>', caseSensitive: false),
@@ -2022,6 +2054,13 @@ class NjustJwcService {
     }
     return null;
   }
+}
+
+class _CourseListInfo {
+  const _CourseListInfo({this.courseCode = '', this.credit = ''});
+
+  final String courseCode;
+  final String credit;
 }
 
 class _KbScheduleItem {

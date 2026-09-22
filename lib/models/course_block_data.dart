@@ -10,6 +10,8 @@ class CourseBlockData {
     this.note = '',
     required this.location,
     required this.teacher,
+    this.courseCode = '',
+    this.credit = '',
     required this.dayIndex,
     required this.startSection,
     required this.sectionCount,
@@ -23,6 +25,10 @@ class CourseBlockData {
   final String note;
   final String location;
   final String teacher;
+  /// 教务课程号，例如 21420102；自定义课程/考试为空。
+  final String courseCode;
+  /// 学分，例如 0.5；自定义课程/考试为空。
+  final String credit;
   final int dayIndex;
   final int startSection;
   final int sectionCount;
@@ -56,6 +62,8 @@ class CourseBlockData {
     String? note,
     String? location,
     String? teacher,
+    String? courseCode,
+    String? credit,
     int? dayIndex,
     int? startSection,
     int? sectionCount,
@@ -69,6 +77,8 @@ class CourseBlockData {
       note: note ?? this.note,
       location: location ?? this.location,
       teacher: teacher ?? this.teacher,
+      courseCode: courseCode ?? this.courseCode,
+      credit: credit ?? this.credit,
       dayIndex: dayIndex ?? this.dayIndex,
       startSection: startSection ?? this.startSection,
       sectionCount: sectionCount ?? this.sectionCount,
@@ -85,6 +95,8 @@ class CourseBlockData {
       'note': note,
       'location': location,
       'teacher': teacher,
+      'courseCode': courseCode,
+      'credit': credit,
       'dayIndex': dayIndex,
       'startSection': startSection,
       'sectionCount': sectionCount,
@@ -104,6 +116,8 @@ class CourseBlockData {
       note: json['note']?.toString() ?? '',
       location: json['location']?.toString() ?? '',
       teacher: json['teacher']?.toString() ?? '',
+      courseCode: json['courseCode']?.toString() ?? '',
+      credit: json['credit']?.toString() ?? '',
       dayIndex: (json['dayIndex'] as num?)?.toInt() ?? 0,
       startSection: (json['startSection'] as num?)?.toInt() ?? 0,
       sectionCount: (json['sectionCount'] as num?)?.toInt() ?? 1,
