@@ -4,13 +4,21 @@ import '../repositories/account_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
 import '../repositories/exams_repository.dart';
+import '../services/diagnostic_log.dart';
 
 class SessionActions extends ChangeNotifier {
-  SessionActions(this._account, this._schedule, this._scores, this._exams);
+  SessionActions(
+    this._account,
+    this._schedule,
+    this._scores,
+    this._exams, {
+    DiagnosticLog? diagnostics,
+  }) : _diagnostics = diagnostics;
   final AccountRepository _account;
   final ScheduleRepository _schedule;
   final ScoresRepository _scores;
   final ExamsRepository _exams;
+  final DiagnosticLog? _diagnostics;
   bool _running = false;
   bool get running => _running;
   String? _error;
@@ -42,6 +50,7 @@ class SessionActions extends ChangeNotifier {
     await _schedule.refresh(semesterName: semester);
     if (_schedule.lastError != null) {
       _error = _schedule.lastError;
+      _recordFailure('同步课表', _schedule.lastError);
       _account.invalidateSession(_error);
       return false;
     }
@@ -53,10 +62,22 @@ class SessionActions extends ChangeNotifier {
       await _scores.refresh(isGraduateAccount: _account.isGraduateAccount);
     }
     _error = _exams.lastError ?? (refreshScores ? _scores.lastError : null);
+    _recordFailure('同步考试安排', _exams.lastError);
     _account.invalidateSession(_exams.lastError);
-    if (refreshScores) _account.invalidateSession(_scores.lastError);
+    if (refreshScores) {
+      _recordFailure('同步成绩', _scores.lastError);
+      _account.invalidateSession(_scores.lastError);
+    }
     return _error == null;
   }
+
+  void _recordFailure(String step, String? message) {
+    if (message == null || message.isEmpty) return;
+    _diagnostics?.add(step: step, detail: message, isError: true);
+  }
+
+  String get _accountKindLabel =>
+      _account.isGraduateAccount ? '研究生' : '本科生';
 
   Future<bool> loginAndSync({
     required String username,
@@ -87,6 +108,7 @@ class SessionActions extends ChangeNotifier {
       );
       if (!ok) {
         _error = _account.lastError;
+        _recordFailure('登录（$_accountKindLabel）', _error);
         return false;
       }
       if (changed) {
@@ -94,9 +116,17 @@ class SessionActions extends ChangeNotifier {
         await _scores.clearRemoteState();
         await _exams.clearRemoteState();
       }
-      return await _refresh();
+      final succeeded = await _refresh();
+      if (succeeded) {
+        _diagnostics?.add(
+          step: '登录并同步（$_accountKindLabel）',
+          detail: '成功，当前学期 ${_schedule.semesterName ?? '未知'}',
+        );
+      }
+      return succeeded;
     } catch (error) {
       _error = error.toString().replaceFirst('Exception: ', '');
+      _recordFailure('登录（$_accountKindLabel）', _error);
       return false;
     } finally {
       _setRunning(false);
@@ -128,7 +158,13 @@ class SessionActions extends ChangeNotifier {
   }
 
   Future<void> selectSemester(String value) async {
-    if (_running || !_account.isLoggedIn) return;
+    if (_running) return;
+    if (!_account.isLoggedIn) {
+      _error = '登录状态已失效，请重新登录';
+      _recordFailure('切换学期 → $value', _error);
+      notifyListeners();
+      return;
+    }
     if (value == _schedule.semesterName && _schedule.hasLiveData) return;
     _error = null;
     _setRunning(true);
@@ -138,6 +174,12 @@ class SessionActions extends ChangeNotifier {
       await _refresh(semester: value, refreshScores: false);
     } finally {
       _setRunning(false);
+    }
+    if (_error == null) {
+      _diagnostics?.add(
+        step: '切换学期 → $value',
+        detail: '成功，当前学期 ${_schedule.semesterName ?? '未知'}',
+      );
     }
   }
 

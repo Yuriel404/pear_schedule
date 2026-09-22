@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -718,6 +719,7 @@ class _LoginCardState extends State<LoginCard> {
                   scoreCount: viewModel.scores.length,
                   isGraduateAccount: viewModel.isGraduateAccount,
                   isLoading: viewModel.isLoading,
+                  errorText: viewModel.lastError,
                   onRefresh: viewModel.resync,
                   onSelectSemester: viewModel.selectSemester,
                   onOpenScores: _openScoresPage,
@@ -810,10 +812,11 @@ class _LoginCardState extends State<LoginCard> {
               ],
               if (viewModel.lastError?.isNotEmpty ?? false) ...[
                 const SizedBox(height: 12),
-                Text(
+                SelectableText(
                   viewModel.lastError!,
                   style: const TextStyle(
                     fontSize: 12,
+                    height: 1.4,
                     color: Color(0xFFB42318),
                     fontWeight: FontWeight.w600,
                   ),
@@ -836,6 +839,7 @@ class _LoggedInPanel extends StatelessWidget {
     required this.scoreCount,
     required this.isGraduateAccount,
     required this.isLoading,
+    required this.errorText,
     required this.onRefresh,
     required this.onSelectSemester,
     required this.onOpenScores,
@@ -849,6 +853,7 @@ class _LoggedInPanel extends StatelessWidget {
   final int scoreCount;
   final bool isGraduateAccount;
   final bool isLoading;
+  final String? errorText;
   final Future<void> Function() onRefresh;
   final Future<void> Function(String semesterName) onSelectSemester;
   final Future<void> Function() onOpenScores;
@@ -911,6 +916,51 @@ class _LoggedInPanel extends StatelessWidget {
             onChanged: onSelectSemester,
           ),
         _InfoTile(label: '成绩数量', value: '$scoreCount 条'),
+        if (errorText?.isNotEmpty ?? false) ...[
+          const SizedBox(height: 4),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: SelectableText(
+                  errorText!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: Color(0xFFB42318),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: errorText!));
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      const SnackBar(content: Text('错误信息已复制')),
+                    );
+                },
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: const Text('复制'),
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFFB42318),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ],
+          ),
+          Text(
+            '可在「设置 → 诊断与反馈」复制完整日志',
+            style: TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,
@@ -1017,7 +1067,13 @@ class _SelectInfoTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveSelected = values.contains(selected) ? selected : null;
+    // 当前生效学期可能来自缓存或服务端回退值，未必出现在列表中，
+    // 补齐后才能正确回显，避免下拉框显示为空。
+    final options = <String>[...values];
+    final current = selected?.trim() ?? '';
+    if (current.isNotEmpty && !options.contains(current)) {
+      options.insert(0, current);
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -1041,7 +1097,7 @@ class _SelectInfoTile extends StatelessWidget {
           Expanded(
             child: SizedBox(
               height: 22,
-              child: values.isEmpty
+              child: options.isEmpty
                   ? Align(
                       alignment: Alignment.centerRight,
                       child: Text(
@@ -1054,8 +1110,8 @@ class _SelectInfoTile extends StatelessWidget {
                       ),
                     )
                   : SemesterSelector(
-                      value: values,
-                      selected: effectiveSelected,
+                      value: options,
+                      selected: current.isEmpty ? null : current,
                       onChanged: enabled
                           ? (semesterName) {
                               onChanged(semesterName);

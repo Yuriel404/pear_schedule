@@ -15,23 +15,30 @@ import '../models/exam_entry.dart';
 import '../models/free_classroom_entry.dart';
 import '../models/schedule_result.dart';
 import '../models/score_entry.dart';
+import 'diagnostic_log.dart';
 import 'njust_session.dart';
 
 class NjustJwcService {
-  NjustJwcService({NjustSession Function()? sessionFactory})
-    : _sessionFactory = sessionFactory ?? NjustSession.new;
+  NjustJwcService({
+    NjustSession Function()? sessionFactory,
+    DiagnosticLog? diagnostics,
+  }) : _sessionFactory = sessionFactory ?? NjustSession.new,
+       _diagnostics = diagnostics;
   final NjustSession Function() _sessionFactory;
+  final DiagnosticLog? _diagnostics;
 
+  // 本科教务已启用 HTTPS。若仍用 http 访问，服务端会 301/302 跳转到 https，
+  // 而跳转时 POST 会按规范降级为 GET 并丢弃请求体，导致切换学期等提交失效。
   static const _undergraduateSsoUrl =
-      'http://bkjw.njust.edu.cn/njlgdx/indexsso.jsp';
-  static const _scoreUrl = 'http://bkjw.njust.edu.cn/njlgdx/kscj/cjcx_list';
+      'https://bkjw.njust.edu.cn/njlgdx/indexsso.jsp';
+  static const _scoreUrl = 'https://bkjw.njust.edu.cn/njlgdx/kscj/cjcx_list';
   static const _cetScoreUrl =
-      'http://bkjw.njust.edu.cn/njlgdx/kscj/djkscj_list';
-  static const _examUrl = 'http://bkjw.njust.edu.cn/njlgdx/xsks/xsksap_list';
+      'https://bkjw.njust.edu.cn/njlgdx/kscj/djkscj_list';
+  static const _examUrl = 'https://bkjw.njust.edu.cn/njlgdx/xsks/xsksap_list';
   static const _freeClassroomUrl =
-      'http://bkjw.njust.edu.cn/njlgdx/kbxx/jsjy_query2';
+      'https://bkjw.njust.edu.cn/njlgdx/kbxx/jsjy_query2';
   static const _courseUrl =
-      'http://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL';
+      'https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL';
   static const _idsLoginUrl =
       'https://ids.njust.edu.cn/authserver/login?service=https%3A%2F%2Fehall2.njust.edu.cn%2Flogin';
   static const _graduateServiceShowUrl =
@@ -88,10 +95,14 @@ class NjustJwcService {
     }
     final response = await _post(_scoreUrl, fields: {'xsfs': 'max'});
     final body = _decodeResponseBody(response.bodyBytes);
-    _ensureLoggedIn(body);
+    _ensureLoggedIn(body, response: response);
 
     final document = html_parser.parse(body);
     final table = document.querySelector('#dataList');
+    _diagnostics?.add(
+      step: '获取成绩',
+      detail: _describePage(response, body, document: document),
+    );
     if (table == null) {
       return const [];
     }
@@ -180,47 +191,43 @@ class NjustJwcService {
     if (isGraduatePortal) {
       return _fetchGraduateSchedule(semesterName: semesterName);
     }
-    final response = (semesterName?.isNotEmpty ?? false)
-        ? await _post(
-            _courseUrl,
-            referer: _courseUrl,
-            fields: {"xnxq01id": semesterName ?? ""},
-          )
-        : await _get(_courseUrl, referer: _courseUrl);
+    final requestedSemester = semesterName?.trim() ?? '';
+    final response = requestedSemester.isEmpty
+        ? await _get(_courseUrl, referer: _courseUrl)
+        : await _switchUndergraduateSemester(requestedSemester);
     final body = _decodeResponseBody(response.bodyBytes);
-    _ensureLoggedIn(body);
+    _ensureLoggedIn(body, response: response);
 
     final document = html_parser.parse(body);
+    final pageSummary = _describePage(response, body, document: document);
+    final recordedStep = requestedSemester.isEmpty
+        ? '获取课表（默认学期）'
+        : '切换学期 → $requestedSemester';
+    final dataList = document.querySelector('#dataList');
+    _diagnostics?.add(
+      step: recordedStep,
+      detail: pageSummary,
+      isError: dataList == null,
+    );
+
     final studentName =
         document.querySelector('.Nsb_top_menu_nc')?.text.trim() ?? '未知';
+    final semesterNames = _parseUndergraduateSemesterNames(document);
+    final markedSemester = _parseUndergraduateSelectedSemester(
+      document,
+      preferred: requestedSemester.isEmpty ? null : requestedSemester,
+    );
+    if (requestedSemester.isNotEmpty &&
+        markedSemester != null &&
+        markedSemester != requestedSemester) {
+      throw Exception('教务系统未切换到所选学期（当前仍为 $markedSemester），请稍后重试\n$pageSummary');
+    }
     final selectedSemester =
-        document
-            .querySelector(
-              'select[name="xnxq01id"] option[selected="selected"]',
-            )
-            ?.attributes['value']
-            ?.trim() ??
-        document
-            .querySelector(
-              'select[name="xnxq01id"] option[selected="selected"]',
-            )
-            ?.text
-            .trim() ??
-        '未知';
-    final semesterNames = document
-        .querySelectorAll('select[name="xnxq01id"] option')
-        .map(
-          (option) => option.attributes['value']?.trim().isNotEmpty == true
-              ? option.attributes['value']!.trim()
-              : option.text.trim(),
-        )
-        .where((value) => value.isNotEmpty)
-        .toSet()
-        .toList();
+        markedSemester ??
+        (requestedSemester.isNotEmpty ? requestedSemester : '未知');
 
-    final dataList = document.querySelector('#dataList');
     if (dataList == null) {
-      throw Exception('未找到课表数据表格');
+      throw Exception('未找到课表数据表格\n$pageSummary');
     }
 
     final colorAssignments = <String, Color>{};
@@ -305,6 +312,161 @@ class NjustJwcService {
     );
   }
 
+  static const _semesterSelectSelector = 'select[name="xnxq01id"] option';
+
+  /// 解析课表页可选学期。有 value 属性时以 value 为准（空 value 视为占位项丢弃），
+  /// 没有 value 属性时退回选项文本。
+  List<String> _parseUndergraduateSemesterNames(dom.Document document) {
+    final options = document.querySelectorAll(_semesterSelectSelector);
+    final values = <String>[];
+    final texts = <String>[];
+    final seenValues = <String>{};
+    final seenTexts = <String>{};
+    for (final option in options) {
+      final attribute = option.attributes['value'];
+      if (attribute != null) {
+        final value = attribute.trim();
+        if (value.isEmpty) continue;
+        if (seenValues.add(value)) values.add(value);
+        continue;
+      }
+      final text = option.text.trim();
+      if (text.isEmpty) continue;
+      if (seenTexts.add(text)) texts.add(text);
+    }
+    if (values.isEmpty) return texts;
+    return values;
+  }
+
+  /// 解析课表页当前生效学期。兼容 `selected`、`selected="selected"` 等写法，
+  /// 找不到标记时返回 null，由调用方退回请求的学期。页面若标记了多个选项，
+  /// 优先采用 [preferred] 指定的学期，避免误判成“切换未生效”。
+  String? _parseUndergraduateSelectedSemester(
+    dom.Document document, {
+    String? preferred,
+  }) {
+    final options = document.querySelectorAll(_semesterSelectSelector);
+    String? fallback;
+    for (final option in options) {
+      final selected = option.attributes['selected'];
+      if (selected == null || selected.toLowerCase() == 'false') continue;
+      // 带空 value 的占位项（如“请选择”）不代表任何学期。
+      final value = _optionValue(option);
+      if (value.isEmpty) continue;
+      if (preferred != null && value == preferred) {
+        return value;
+      }
+      fallback ??= value;
+    }
+    return fallback;
+  }
+
+  /// 切换本科课表学期。
+  ///
+  /// 课表页的 `Form1` 除 `xnxq01id` 外还有 `zc`（周次）、`demo`、`cj0701id`、
+  /// `pageIndex` 等字段，只提交学期字段会被教务系统当作不完整请求处理，
+  /// 表现为“点了没反应”。这里先取一次表单结构，再按浏览器的方式整体提交。
+  Future<http.Response> _switchUndergraduateSemester(String semester) async {
+    final baseResponse = await _get(_courseUrl, referer: _courseUrl);
+    final baseBody = _decodeResponseBody(baseResponse.bodyBytes);
+    _ensureLoggedIn(baseBody);
+    final fields =
+        _buildUndergraduateScheduleFormFields(baseBody, semester) ??
+        <String, String>{'xnxq01id': semester};
+    // 学期同时放进查询串，兼容服务端从 URL 取参数的实现。
+    return _post(
+      _withQueryParameter(_courseUrl, 'xnxq01id', semester),
+      referer: _courseUrl,
+      fields: fields,
+    );
+  }
+
+  /// 提取课表页表单字段。返回 null 表示页面结构不符合预期。
+  Map<String, String>? _buildUndergraduateScheduleFormFields(
+    String body,
+    String semester,
+  ) {
+    if (body.trim().isEmpty) {
+      return null;
+    }
+    final document = html_parser.parse(body);
+    dom.Element? form;
+    for (final candidate in document.querySelectorAll('form')) {
+      if (candidate.querySelector('select[name="xnxq01id"]') != null) {
+        form = candidate;
+        break;
+      }
+    }
+    if (form == null) {
+      return null;
+    }
+
+    final fields = <String, String>{};
+    for (final input in form.querySelectorAll('input')) {
+      final name = input.attributes['name']?.trim() ?? '';
+      if (name.isEmpty) {
+        continue;
+      }
+      final type = (input.attributes['type'] ?? 'text').toLowerCase();
+      if (const {'submit', 'button', 'reset', 'file', 'image'}.contains(type)) {
+        continue;
+      }
+      if (type == 'checkbox' || type == 'radio') {
+        if (!input.attributes.containsKey('checked')) {
+          continue;
+        }
+        fields[name] = input.attributes['value'] ?? 'on';
+        continue;
+      }
+      fields[name] = input.attributes['value'] ?? '';
+    }
+    for (final select in form.querySelectorAll('select')) {
+      final name = select.attributes['name']?.trim() ?? '';
+      if (name.isEmpty) {
+        continue;
+      }
+      final options = select.querySelectorAll('option');
+      String? selected;
+      for (final option in options) {
+        if (option.attributes.containsKey('selected')) {
+          selected = _optionValue(option);
+          break;
+        }
+      }
+      fields[name] =
+          selected ?? (options.isEmpty ? '' : _optionValue(options.first));
+    }
+    for (final textarea in form.querySelectorAll('textarea')) {
+      final name = textarea.attributes['name']?.trim() ?? '';
+      if (name.isEmpty) {
+        continue;
+      }
+      fields[name] = textarea.text;
+    }
+
+    // 客户端自己按周次筛选，始终请求整学期课表。
+    if (fields.containsKey('zc')) {
+      fields['zc'] = '';
+    }
+    fields['xnxq01id'] = semester;
+    return fields;
+  }
+
+  String _optionValue(dom.Element option) {
+    final attribute = option.attributes['value'];
+    if (attribute != null) {
+      return attribute.trim();
+    }
+    return option.text.trim();
+  }
+
+  String _withQueryParameter(String url, String key, String value) {
+    final uri = Uri.parse(url);
+    return uri
+        .replace(queryParameters: {...uri.queryParameters, key: value})
+        .toString();
+  }
+
   Future<List<ExamEntry>> fetchExams({required String semesterName}) async {
     if (isGraduatePortal) {
       return const [];
@@ -319,10 +481,14 @@ class NjustJwcService {
       fields: {'xnxqid': semesterName},
     );
     final body = _decodeResponseBody(response.bodyBytes);
-    _ensureLoggedIn(body);
+    _ensureLoggedIn(body, response: response);
 
     final document = html_parser.parse(body);
     final table = document.querySelector('#dataList');
+    _diagnostics?.add(
+      step: '获取考试安排（$semesterName）',
+      detail: _describePage(response, body, document: document),
+    );
     if (table == null) {
       return const [];
     }
@@ -520,14 +686,54 @@ class NjustJwcService {
     return headers;
   }
 
-  void _ensureLoggedIn(String body) {
+  void _ensureLoggedIn(String body, {http.Response? response}) {
     if (body.contains('请先登录系统') ||
         body.contains('登录个人中心') ||
         body.contains('pwdEncryptSalt') ||
         body.contains('authserver/login')) {
       clearSession();
-      throw Exception('会话已失效，请重新登录');
+      throw Exception(
+        response == null
+            ? '会话已失效，请重新登录'
+            : '会话已失效，请重新登录\n${_describePage(response, body)}',
+      );
     }
+  }
+
+  /// 用一句话概括教务系统返回的页面结构，便于用户直接复制反馈问题。
+  String _describePage(
+    http.Response response,
+    String body, {
+    dom.Document? document,
+  }) {
+    final parsed = document ?? html_parser.parse(body);
+    final sizeLabel = body.isEmpty
+        ? '空响应'
+        : '${(body.length / 1024).toStringAsFixed(1)}KB';
+    final hasSemesterSelect =
+        parsed.querySelector('select[name="xnxq01id"]') != null;
+    final hasKbTable = parsed.querySelector('#kbtable') != null;
+    final hasDataList = parsed.querySelector('#dataList') != null;
+    final title = parsed.querySelector('title')?.text.trim() ?? '';
+    final hints = <String>[
+      if (response.statusCode != 200) '疑似服务异常',
+      if (!hasKbTable && !hasDataList) '疑似页面已改版',
+    ];
+    return [
+      'HTTP ${response.statusCode}',
+      sizeLabel,
+      '学期下拉${hasSemesterSelect ? '有' : '无'}',
+      'kbtable${hasKbTable ? '有' : '无'}',
+      'dataList${hasDataList ? '有' : '无'}',
+      if (title.isNotEmpty) '标题「${_clipText(title, 24)}」',
+      ...hints,
+    ].join(' · ');
+  }
+
+  String _clipText(String value, int maxLength) {
+    return value.length <= maxLength
+        ? value
+        : '${value.substring(0, maxLength)}…';
   }
 
   NjustSession _requireSession() {
@@ -930,6 +1136,7 @@ class NjustJwcService {
         .querySelectorAll('#ctl00_contentParent_drpXq option')
         .map((option) => option.text.trim())
         .where((value) => value.isNotEmpty)
+        .toSet()
         .toList();
     final selectedSemester = _graduateSelectedSemesterText(document) ?? '未知学期';
     final studentName = _activeUsername ?? '未知';

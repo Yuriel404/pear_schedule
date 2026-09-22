@@ -2,15 +2,23 @@ import '../repositories/schedule_repository.dart';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
+import '../services/diagnostic_log.dart';
 import 'session_actions.dart';
 
 class AppViewModel extends ViewModel {
   final ScheduleRepository _schedule;
-  AppViewModel(this._account, this._schedule, this._settings, this._session)
-    : super([_session, _account, _schedule, _settings]);
+  AppViewModel(
+    this._account,
+    this._schedule,
+    this._settings,
+    this._session, {
+    DiagnosticLog? diagnostics,
+  }) : _diagnostics = diagnostics,
+       super([_session, _account, _schedule, _settings]);
   final AccountRepository _account;
   final SettingsRepository _settings;
   final SessionActions _session;
+  final DiagnosticLog? _diagnostics;
   bool get hasAcceptedUserAgreement => _settings.hasAcceptedUserAgreement;
   bool get hasScheduleCache => _schedule.hasScheduleCache;
   bool get isDarkTheme => _settings.isDarkTheme;
@@ -42,6 +50,7 @@ class AppViewModel extends ViewModel {
   Future<void> initialize() => _initialization ??= _initialize();
   Future<void> _initialize() async {
     try {
+      await _diagnostics?.restore();
       await _settings.restore();
       if (_settings.hasAcceptedUserAgreement) await _restoreSession();
     } finally {

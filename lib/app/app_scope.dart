@@ -2,6 +2,7 @@ import '../repositories/update_repository.dart';
 import '../repositories/links_repository.dart';
 import '../services/app_metadata_service.dart';
 import '../services/app_update_service.dart';
+import '../services/diagnostic_log.dart';
 import '../services/external_link_service.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
@@ -35,7 +36,8 @@ class AppDependencies {
     ImagePickerService? images,
   }) {
     final preferences = storage ?? SharedPreferencesService();
-    _api = api ?? NjustJwcService();
+    diagnostics = DiagnosticLog(preferences);
+    _api = api ?? NjustJwcService(diagnostics: diagnostics);
     account = LocalAccountRepository(_api, preferences);
     scheduleRepository = LocalScheduleRepository(_api, preferences);
     scoresRepository = LocalScoresRepository(_api, preferences);
@@ -50,6 +52,7 @@ class AppDependencies {
       scheduleRepository,
       scoresRepository,
       examsRepository,
+      diagnostics: diagnostics,
     );
     about = AboutViewModel(
       UpdateRepository(AppMetadataService(), AppUpdateService()),
@@ -60,6 +63,7 @@ class AppDependencies {
       scheduleRepository,
       settingsRepository,
       session,
+      diagnostics: diagnostics,
     );
     login = LoginViewModel(
       account,
@@ -100,6 +104,7 @@ class AppDependencies {
   }
   late final AboutViewModel about;
   late final LinksViewModel links;
+  late final DiagnosticLog diagnostics;
   late final NjustJwcService _api;
   late final AccountRepository account;
   late final ScheduleRepository scheduleRepository;
@@ -136,6 +141,7 @@ class AppDependencies {
     scoresRepository.dispose();
     examsRepository.dispose();
     settingsRepository.dispose();
+    diagnostics.dispose();
     _api.clearSession();
   }
 }
