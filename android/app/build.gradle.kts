@@ -1,8 +1,37 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// 发布签名从 android/key.properties 读取（该文件不入库）。
+// 密钥必须长期保持不变：更换密钥会让已安装用户无法直接升级。
+//
+// 预期签名证书指纹，构建后可用下面这条命令核对是否被换掉：
+//   apksigner verify --print-certs build/app/outputs/flutter-apk/app-release.apk
+//   SHA-256: 64:C3:4F:46:CD:C5:30:22:36:2C:F1:C7:70:D2:67:FB:66:74:49:B5:ED:A9:4E:D2:CF:15:39:FE:BC:42:5A:7F
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        FileInputStream(keystorePropertiesFile).use { load(it) }
+    }
+}
+val hasReleaseKeystore = keystorePropertiesFile.exists()
+
+// 缺少密钥时让 release 构建直接失败，而不是静默退回 debug 签名：
+// debug 签名的包与已发布版本签名不一致，用户安装会报「应用签名不一致」。
+if (!hasReleaseKeystore &&
+    gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+) {
+    throw GradleException(
+        "缺少 android/key.properties，无法为 release 构建签名。\n" +
+            "请从密钥备份恢复该文件（storeFile / storePassword / keyAlias / keyPassword）。\n" +
+            "不要改用 debug 签名：签名变化会导致已安装用户无法升级。",
+    )
 }
 
 android {
@@ -34,11 +63,23 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // 使用固定的发布签名，不再退回 debug 签名（原因见文件开头说明）。
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 }

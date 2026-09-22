@@ -45,3 +45,10 @@ app.*.map.json
 /android/app/release
 /test/
 /deploy/
+
+# Android 签名材料：密钥是应用的签名身份，入库等于任何人都能伪造可被
+# 已安装用户接受的更新包。key.properties 内含口令，同样不入库。
+/android/key.properties
+/android/keystore/
+*.jks
+*.keystore
