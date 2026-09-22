@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../repositories/schedule_repository.dart';
 import '../models/free_classroom_entry.dart';
 import 'view_model.dart';
@@ -56,6 +58,26 @@ class FreeClassroomsViewModel extends ViewModel {
   int _refreshRequestId = 0;
   String? _lastObservedSemesterName;
   bool? _lastObservedLoginState;
+  bool _restoredLastSelection = false;
+
+  /// 进入页面时恢复上次查询选择的校区/教学楼。
+  ///
+  /// 缓存不存在、校区已不在列表里、或教学楼不属于该校区时，
+  /// 回退到默认值（第一个校区的第一栋楼）。
+  void restoreLastSelection() {
+    if (_restoredLastSelection) return;
+    _restoredLastSelection = true;
+    final campus = _settings.lastFreeClassroomCampus;
+    final building = _settings.lastFreeClassroomBuilding;
+    if (campus == null || !campusBuildings.containsKey(campus)) return;
+    final buildings = campusBuildings[campus]!;
+    selectedCampus = campus;
+    selectedBuilding = building != null && buildings.contains(building)
+        ? building
+        : buildings.first;
+    _refreshPreview();
+    notifyListeners();
+  }
 
   void _refreshPreview() {
     final selectionSummary =
@@ -116,12 +138,20 @@ class FreeClassroomsViewModel extends ViewModel {
         isRefreshing = false;
         hasQueried = true;
         results = const [];
-        refreshError = '请至少选择一个时间段';
+        refreshError = '请选择需要空闲的时间';
         lastRefreshedAt = null;
         _refreshPreview();
       });
       return;
     }
+
+    // 记住这次查询的选择，下次进入页面时默认回显。
+    unawaited(
+      _settings.saveLastFreeClassroomSelection(
+        campus: selectedCampus,
+        building: selectedBuilding,
+      ),
+    );
 
     updateState(() {
       isRefreshing = true;
@@ -199,9 +229,10 @@ class FreeClassroomsViewModel extends ViewModel {
     return null;
   }
 
+  /// 展示名 → 教务接口的校区编号（编号来自教务系统，保持不变）。
   String _campusCodeForLabel(String campusLabel) {
     switch (campusLabel) {
-      case '孝陵卫校区':
+      case '钟山校区':
         return '01';
       case '江阴校区':
         return '4y';
@@ -262,8 +293,10 @@ class FreeClassroomsViewModel extends ViewModel {
   }
 }
 
+/// 校区与教学楼（展示名）。孝陵卫校区已更名为钟山校区，
+/// 教务接口仍用编号（见 [_campusCodeForLabel]），这里只改展示值。
 const campusBuildings = {
-  '孝陵卫校区': ['第一教学楼', '第二教学楼', '第三教学楼', '第四教学楼'],
+  '钟山校区': ['第一教学楼', '第二教学楼', '第三教学楼', '第四教学楼'],
   '江阴校区': ['格物楼', '至善楼', '致道楼', '致理楼', '致新楼', '致源楼', '致远楼', '致真楼', '致知楼'],
 };
 

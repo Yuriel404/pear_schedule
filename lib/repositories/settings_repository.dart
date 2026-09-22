@@ -20,6 +20,14 @@ abstract class SettingsRepository extends Repository {
   Future<void> setScheduleBackgroundOpacity(double value);
   Future<void> setSemesterStartDate(DateTime date);
   Future<void> clearSemesterStartDate();
+
+  /// 空闲教室查询：用户上次查询选择的校区与教学楼，用于下次回显。
+  String? get lastFreeClassroomCampus;
+  String? get lastFreeClassroomBuilding;
+  Future<void> saveLastFreeClassroomSelection({
+    required String campus,
+    required String building,
+  });
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -56,6 +64,8 @@ class LocalSettingsRepository extends SettingsRepository {
     _isDarkTheme = prefs.getBool(_themeModeKey) ?? false;
     _hasAcceptedUserAgreement =
         prefs.getBool(_userAgreementAcceptedKey) ?? false;
+    _lastFreeClassroomCampus = prefs.getString(_freeClassroomCampusKey);
+    _lastFreeClassroomBuilding = prefs.getString(_freeClassroomBuildingKey);
     // Respect agreement before restoring personal settings.
     if (_hasAcceptedUserAgreement) {
       final raw = prefs.getString(_scheduleBackgroundKey);
@@ -72,6 +82,24 @@ class LocalSettingsRepository extends SettingsRepository {
       _semesterStartDate = _decodeDate(prefs.getString(_semesterStartDateKey));
     }
     notifyListeners();
+  }
+
+  @override
+  String? get lastFreeClassroomCampus => _lastFreeClassroomCampus;
+
+  @override
+  String? get lastFreeClassroomBuilding => _lastFreeClassroomBuilding;
+
+  @override
+  Future<void> saveLastFreeClassroomSelection({
+    required String campus,
+    required String building,
+  }) async {
+    _lastFreeClassroomCampus = campus;
+    _lastFreeClassroomBuilding = building;
+    final prefs = await _storage.open();
+    await prefs.setString(_freeClassroomCampusKey, campus);
+    await prefs.setString(_freeClassroomBuildingKey, building);
   }
 
   @override
@@ -96,6 +124,11 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _scheduleBackgroundKey = 'schedule_background_base64';
   static const _scheduleBackgroundOpacityKey = 'schedule_background_opacity';
   static const _semesterStartDateKey = 'semester_start_date';
+  static const _freeClassroomCampusKey = 'free_classrooms_campus';
+  static const _freeClassroomBuildingKey = 'free_classrooms_building';
+
+  String? _lastFreeClassroomCampus;
+  String? _lastFreeClassroomBuilding;
   @override
   Future<void> toggleTheme() async {
     _isDarkTheme = !_isDarkTheme;

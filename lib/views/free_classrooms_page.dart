@@ -18,6 +18,13 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
   ).freeClassrooms;
 
   @override
+  void initState() {
+    super.initState();
+    // 回显上次查询的校区/教学楼；没有缓存或已失效时保持默认值。
+    viewModel.restoreLastSelection();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: viewModel,
@@ -163,6 +170,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                           entries: viewModel.results,
                           hasQueried: viewModel.hasQueried,
                           isRefreshing: viewModel.isRefreshing,
+                          hintMessage: viewModel.refreshError,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -290,11 +298,15 @@ class _ResultsPanel extends StatelessWidget {
     required this.entries,
     required this.hasQueried,
     required this.isRefreshing,
+    this.hintMessage,
   });
 
   final List<FreeClassroomEntry> entries;
   final bool hasQueried;
   final bool isRefreshing;
+
+  /// 查询被拦截时的提示（例如未选择时间段），优先于其余文案显示。
+  final String? hintMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -315,9 +327,11 @@ class _ResultsPanel extends StatelessWidget {
                 child: Text(
                   isRefreshing
                       ? '正在查询...'
+                      : hintMessage?.trim().isNotEmpty == true
+                      ? hintMessage!.trim()
                       : hasQueried
-                      ? '当前没有符合条件的空闲教室'
-                      : '点击下方查询按钮获取空闲教室',
+                      ? '没有符合查询条件的空教室'
+                      : '只能查询当天的空闲教室',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 14,
