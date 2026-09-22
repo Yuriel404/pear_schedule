@@ -354,6 +354,28 @@ class ScheduleViewModel extends ViewModel {
       selectedWeek = next;
     });
   }
+
+  /// 跳转到开学日期推算出的“当前周”（单周视图）。双击底部「课表」时调用。
+  void jumpToCurrentWeek() {
+    final startDate = semesterStartDate;
+    if (startDate == null) {
+      return;
+    }
+    final today = _now();
+    final normalizedToday = DateTime(today.year, today.month, today.day);
+    final normalizedStart = DateTime(
+      startDate.year,
+      startDate.month,
+      startDate.day,
+    );
+    final dayOffset = normalizedToday.difference(normalizedStart).inDays;
+    final autoWeek = (dayOffset ~/ 7 + 1).clamp(minWeek, maxWeek).toInt();
+    updateState(() {
+      _showWholeSemester = false;
+      selectedWeek = autoWeek;
+      weekTransitionDirection = 1;
+    });
+  }
 }
 
 class _ParsedExamSchedule {

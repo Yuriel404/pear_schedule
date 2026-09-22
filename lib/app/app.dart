@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'app_colors.dart';
 import '../views/root_page.dart';
@@ -52,6 +53,16 @@ class _MyAppState extends State<MyApp> {
             child: MaterialApp(
               debugShowCheckedModeBanner: false,
               title: '梨课程',
+              locale: const Locale('zh', 'CN'),
+              localizationsDelegates: const [
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              supportedLocales: const [
+                Locale('zh', 'CN'),
+                Locale('en'),
+              ],
               themeMode: darkTheme ? ThemeMode.dark : ThemeMode.light,
               theme: ThemeData(
                 colorScheme: ColorScheme.fromSeed(

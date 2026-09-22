@@ -21,6 +21,9 @@ class _RootPageState extends State<RootPage> {
   bool _agreementDialogVisible = false;
   bool _agreementDeclined = false;
 
+  /// 记录上次点击底部「课表」的时间，用于检测双击。
+  DateTime? _lastScheduleTap;
+
   @override
   void initState() {
     super.initState();
@@ -197,7 +200,27 @@ class _RootPageState extends State<RootPage> {
                 unselectedItemColor: AppColors.textSecondary(context),
                 selectedFontSize: 12,
                 unselectedFontSize: 12,
-                onTap: viewModel.selectTab,
+                onTap: (index) {
+                  // 双击底部「课表」标签：快速回到开学日期推算的当前周。
+                  if (index == 1) {
+                    final now = DateTime.now();
+                    final isDoubleTap = _lastScheduleTap != null &&
+                        viewModel.currentIndex == 1 &&
+                        now.difference(_lastScheduleTap!).inMilliseconds < 300;
+                    _lastScheduleTap = now;
+                    if (isDoubleTap) {
+                      AppScope.of(context).schedule.jumpToCurrentWeek();
+                      AppScope.of(context)
+                          .diagnostics
+                          .addAction('双击「课表」', detail: '回到当前周');
+                      _lastScheduleTap = null;
+                      return;
+                    }
+                  } else {
+                    _lastScheduleTap = null;
+                  }
+                  viewModel.selectTab(index);
+                },
                 items: const [
                   BottomNavigationBarItem(
                     icon: Icon(Icons.apps_outlined),

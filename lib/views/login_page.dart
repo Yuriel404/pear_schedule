@@ -161,10 +161,16 @@ class _LoginPageState extends State<LoginPage> {
                       _AboutSection(
                         title: 'v1.1.5',
                         items: const [
+                          '⭐课程备注升级：现在可为指定周次（支持 1,3-5,7-12 范围写法）单独设置备注；有备注的课程卡片右上角显示星标，课程详情中清晰标注「第 x 周备注」；设置备注时新增覆盖提示，避免同周次重复设置被覆盖。',
+                          '⭐设置页新增「课表显示」分组：可开关小节起止时间、重叠课程错位、备注星标等。',
+                          '⭐课程详情新增课程号、学分信息，弹窗改为高度自适应。',
+                          '⭐空闲教室查询：校区更名为「钟山校区」，并自动记住上次选择的校区与教学楼。',
+                          '⭐状态栏样式跟随主题，浅色主题使用深色状态栏图标。',
+                          '⭐体育课等带分组名课程显示「课程名-分组名」；学号输入满 12 位或失焦时自动查询验证码，登录与冷启动体验整体优化。',
                           '关于页的版本号现在会同时显示版本名与构建号（例如 v1.1.5-10105）。',
-                          '⚠️本次更换了应用签名：从 1.1.3 及更早版本升级，请先卸载旧版再安装本版；1.1.4 可直接更新。',
-                          '⭐校园工具里的校历与地图支持下拉刷新、长按保存到相册，并缓存到本地，重复查看不再重复下载。',
-                          '⭐新增诊断日志：登录或同步失败时，可在关于页导出日志文件直接发给作者。',
+                          '⚠️更换了应用签名：从 1.1.3 及更早版本升级，请先卸载旧版再安装本版；1.1.4 可直接更新。',
+                          '⭐校园工具（校历、地图）优化：支持下拉刷新重新加载；长按图片可保存到系统相册；图片会缓存到本地，重复查看不再重复下载，并按显示尺寸解码以降低内存占用。',
+                          '⭐新增诊断功能：登录或同步出错时，可在关于页一键导出包含操作记录与网络报文的诊断日志文件，通过系统分享直接发给作者排障。',
                           '修复了学期切换的问题。',
                         ],
                       ),
@@ -1105,9 +1111,7 @@ class _LoggedInPanel extends StatelessWidget {
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context)
                     ..hideCurrentSnackBar()
-                    ..showSnackBar(
-                      const SnackBar(content: Text('错误信息已复制')),
-                    );
+                    ..showSnackBar(const SnackBar(content: Text('错误信息已复制')));
                 },
                 icon: const Icon(Icons.copy_rounded, size: 16),
                 label: const Text('复制'),
@@ -1338,9 +1342,9 @@ class _InputFieldState extends State<_InputField> {
                   setState(() {
                     _obscured = !_obscured;
                   });
-                  AppScope.of(context).diagnostics.addAction(
-                    _obscured ? '隐藏密码' : '显示密码',
-                  );
+                  AppScope.of(
+                    context,
+                  ).diagnostics.addAction(_obscured ? '隐藏密码' : '显示密码');
                 },
                 color: AppColors.textSecondary(context),
                 icon: Icon(
