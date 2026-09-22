@@ -16,7 +16,12 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.1.5
+#
+# build-number 就是 Android 的 versionCode，必须逐次递增，否则已安装用户无法正常
+# 升级（此前一直是 1）。这里直接由版本号推导，避免忘记手工递增：
+#   versionCode = major * 10000 + minor * 100 + patch
+# 例如 1.1.5 -> 10105，1.2.0 -> 10200。以后改版本号即可，无需单独维护该数字。
+version: 1.1.5+10105
 
 environment:
   sdk: ^3.11.4
