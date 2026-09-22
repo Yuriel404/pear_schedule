@@ -16,9 +16,12 @@ class DetailRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 72,
+            width: 88,
             child: Text(
               label,
+              softWrap: false,
+              maxLines: 1,
+              overflow: TextOverflow.visible,
               style: TextStyle(
                 color: AppColors.textSecondary(context),
                 fontSize: 14,

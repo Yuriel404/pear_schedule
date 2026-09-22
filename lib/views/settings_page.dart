@@ -224,6 +224,16 @@ class SettingsPage extends StatelessWidget {
                         context,
                       ).settings.setOverlapOffsetEnabled,
                     ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '备注星标',
+                      description: '有备注的课程在卡片右上角显示星标提示，方便快速识别。',
+                      value: AppScope.of(context).settings.showNoteStar,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowNoteStar,
+                    ),
                   ],
                 ),
               ),

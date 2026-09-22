@@ -15,6 +15,9 @@ class SettingsViewModel extends ViewModel {
   bool get showSectionStartTime => _settings.showSectionStartTime;
   bool get showSectionEndTime => _settings.showSectionEndTime;
   bool get overlapOffsetEnabled => _settings.overlapOffsetEnabled;
+  bool get showNoteStar => _settings.showNoteStar;
+  Future<void> Function(bool) get setShowNoteStar =>
+      _settings.setShowNoteStar;
   Future<void> Function(bool) get setShowSectionStartTime =>
       _settings.setShowSectionStartTime;
   Future<void> Function(bool) get setShowSectionEndTime =>

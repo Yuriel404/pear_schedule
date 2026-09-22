@@ -21,6 +21,9 @@ abstract class SettingsRepository extends Repository {
 
   /// 时间重叠的课程是否自动错位显示，避免互相完全遮挡。
   bool get overlapOffsetEnabled;
+
+  /// 有备注的课程是否在卡片右上角显示星标提示。
+  bool get showNoteStar;
   Future<void> restore();
   Future<void> acceptUserAgreement();
   Future<void> pickScheduleBackground();
@@ -32,6 +35,7 @@ abstract class SettingsRepository extends Repository {
   Future<void> setShowSectionStartTime(bool value);
   Future<void> setShowSectionEndTime(bool value);
   Future<void> setOverlapOffsetEnabled(bool value);
+  Future<void> setShowNoteStar(bool value);
 
   /// 空闲教室查询：用户上次查询选择的校区与教学楼，用于下次回显。
   String? get lastFreeClassroomCampus;
@@ -67,6 +71,9 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   bool get overlapOffsetEnabled => _overlapOffsetEnabled;
 
+  @override
+  bool get showNoteStar => _showNoteStar;
+
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
   final ImagePickerService _images;
@@ -78,6 +85,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _showSectionStartTime = true;
   bool _showSectionEndTime = true;
   bool _overlapOffsetEnabled = true;
+  bool _showNoteStar = true;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
   @override
@@ -94,6 +102,7 @@ class LocalSettingsRepository extends SettingsRepository {
     _showSectionStartTime = prefs.getBool(_showSectionStartTimeKey) ?? true;
     _showSectionEndTime = prefs.getBool(_showSectionEndTimeKey) ?? true;
     _overlapOffsetEnabled = prefs.getBool(_overlapOffsetEnabledKey) ?? true;
+    _showNoteStar = prefs.getBool(_showNoteStarKey) ?? true;
     // Respect agreement before restoring personal settings.
     if (_hasAcceptedUserAgreement) {
       final raw = prefs.getString(_scheduleBackgroundKey);
@@ -157,6 +166,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _showSectionStartTimeKey = 'show_section_start_time';
   static const _showSectionEndTimeKey = 'show_section_end_time';
   static const _overlapOffsetEnabledKey = 'overlap_offset_enabled';
+  static const _showNoteStarKey = 'show_note_star';
 
   String? _lastFreeClassroomCampus;
   String? _lastFreeClassroomBuilding;
@@ -239,6 +249,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_overlapOffsetEnabledKey, value);
+  }
+
+  @override
+  Future<void> setShowNoteStar(bool value) async {
+    if (_showNoteStar == value) return;
+    _showNoteStar = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showNoteStarKey, value);
   }
 
   DateTime? _decodeDate(String? raw) {

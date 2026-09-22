@@ -3,8 +3,10 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
 class AppMetadataService {
-  Future<String> localVersion() async =>
-      (await PackageInfo.fromPlatform()).version;
+  Future<String> localVersion() async {
+    final info = await PackageInfo.fromPlatform();
+    return '${info.version}-${info.buildNumber}';
+  }
   Future<String> remoteVersion() async {
     final response = await http
         .get(
