@@ -366,7 +366,7 @@ class NjustJwcService {
       for (final sectionRange in sectionRanges) {
         blocks.add(
           CourseBlockData(
-            title: item.name,
+            title: item.displayName,
             note: '',
             location: item.classroom.isEmpty ? '未知' : item.classroom,
             teacher: item.teacher.isEmpty ? '未知' : item.teacher,
@@ -879,7 +879,8 @@ class NjustJwcService {
   List<String> _uniqueTitles(Iterable<String> titles) {
     final unique = <String>[];
     for (final title in titles) {
-      final trimmed = title.trim();
+      // 课程名可能含分组后缀（如“体育（Ⅳ）-足球2”），日志里统一压平成单行。
+      final trimmed = title.replaceAll(RegExp(r'\s+'), ' ').trim();
       if (trimmed.isEmpty || unique.contains(trimmed)) continue;
       unique.add(trimmed);
     }
@@ -1688,9 +1689,14 @@ class NjustJwcService {
               fragment.querySelector('font[title="教室"]')?.text.trim() ?? '';
           final teacher =
               fragment.querySelector('font[title="老师"]')?.text.trim() ?? '';
+          // 体育课等会带“分组名”（如足球2、篮球1），是区分上课项目的关键信息，
+          // 需拼到课程名后展示；课程名本身仍保留原值用于与下方课程清单匹配。
+          final groupName =
+              fragment.querySelector('font[title="分组名"]')?.text.trim() ?? '';
           result.add(
             _KbScheduleItem(
               name: name,
+              groupName: groupName,
               day: day,
               bigSection: bigSection,
               weeks: weeks,
@@ -2021,6 +2027,7 @@ class NjustJwcService {
 class _KbScheduleItem {
   const _KbScheduleItem({
     required this.name,
+    this.groupName = '',
     required this.day,
     required this.bigSection,
     required this.weeks,
@@ -2029,11 +2036,22 @@ class _KbScheduleItem {
   });
 
   final String name;
+  final String groupName;
   final String day;
   final String bigSection;
   final String weeks;
   final String classroom;
   final String teacher;
+
+  /// 课表上实际展示的课程名：体育课等带分组时拼成“体育（Ⅳ）-足球2”。
+  String get displayName {
+    final courseName = name.trim();
+    final group = groupName.trim();
+    if (group.isEmpty || group == courseName) {
+      return courseName;
+    }
+    return '$courseName-$group';
+  }
 }
 
 enum _PortalType { undergraduate, graduate }
