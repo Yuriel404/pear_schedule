@@ -1,0 +1,16 @@
+{
+  "start": 10105,
+  "step": 1,
+  "codes": {
+    "1.1.5": 10105
+  },
+  "history": [
+    {
+      "versionName": "1.1.5",
+      "versionCode": 10105,
+      "action": "首版分配起始值",
+      "at": "2026-09-22T23:39:29.408486",
+      "commit": "7fe51eb"
+    }
+  ]
+}

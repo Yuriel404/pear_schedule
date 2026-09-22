@@ -18,11 +18,12 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # of the product and file versions while build-number is used as the build suffix.
 #
 # build-number 就是 Android 的 versionCode，必须逐次递增，否则已安装用户无法正常
-# 升级（此前一直是 1）。这里直接由版本号推导，避免忘记手工递增：
-#   versionCode = major * 10000 + minor * 100 + patch
-# 例如 1.1.5 -> 10105，1.2.0 -> 10200。以后改版本号即可，无需单独维护该数字。
+# 升级（此前一直是 1）。不要手工修改它，改用发布脚本自动分配：
+#   dart run tool/release.dart           构建 release，并按需分配 versionCode
+#   dart run tool/release.dart --help    查看全部选项
+# 同一版本重复构建会复用已有编号，只有新版本号或 --bump 才会递增；
+# 编号与历史记录保存在 tool/release_version.json。
 version: 1.1.5+10105
-
 environment:
   sdk: ^3.11.4
 
