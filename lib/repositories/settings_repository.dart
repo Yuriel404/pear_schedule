@@ -12,6 +12,15 @@ abstract class SettingsRepository extends Repository {
   bool get isDarkTheme;
   bool get hasScheduleBackground;
   bool get hasSemesterStartDate;
+
+  /// 课表时间轴是否显示每个小节的开始时间。
+  bool get showSectionStartTime;
+
+  /// 课表时间轴是否显示每个小节的结束时间。
+  bool get showSectionEndTime;
+
+  /// 时间重叠的课程是否自动错位显示，避免互相完全遮挡。
+  bool get overlapOffsetEnabled;
   Future<void> restore();
   Future<void> acceptUserAgreement();
   Future<void> pickScheduleBackground();
@@ -20,6 +29,9 @@ abstract class SettingsRepository extends Repository {
   Future<void> setScheduleBackgroundOpacity(double value);
   Future<void> setSemesterStartDate(DateTime date);
   Future<void> clearSemesterStartDate();
+  Future<void> setShowSectionStartTime(bool value);
+  Future<void> setShowSectionEndTime(bool value);
+  Future<void> setOverlapOffsetEnabled(bool value);
 
   /// 空闲教室查询：用户上次查询选择的校区与教学楼，用于下次回显。
   String? get lastFreeClassroomCampus;
@@ -46,6 +58,15 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   bool get isDarkTheme => _isDarkTheme;
 
+  @override
+  bool get showSectionStartTime => _showSectionStartTime;
+
+  @override
+  bool get showSectionEndTime => _showSectionEndTime;
+
+  @override
+  bool get overlapOffsetEnabled => _overlapOffsetEnabled;
+
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
   final ImagePickerService _images;
@@ -54,6 +75,9 @@ class LocalSettingsRepository extends SettingsRepository {
   Uint8List? _scheduleBackgroundBytes;
   double _scheduleBackgroundOpacity = 0.32;
   DateTime? _semesterStartDate;
+  bool _showSectionStartTime = true;
+  bool _showSectionEndTime = true;
+  bool _overlapOffsetEnabled = true;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
   @override
@@ -66,6 +90,10 @@ class LocalSettingsRepository extends SettingsRepository {
         prefs.getBool(_userAgreementAcceptedKey) ?? false;
     _lastFreeClassroomCampus = prefs.getString(_freeClassroomCampusKey);
     _lastFreeClassroomBuilding = prefs.getString(_freeClassroomBuildingKey);
+    // 课表显示偏好与主题一样，未同意协议时也照常恢复。
+    _showSectionStartTime = prefs.getBool(_showSectionStartTimeKey) ?? true;
+    _showSectionEndTime = prefs.getBool(_showSectionEndTimeKey) ?? true;
+    _overlapOffsetEnabled = prefs.getBool(_overlapOffsetEnabledKey) ?? true;
     // Respect agreement before restoring personal settings.
     if (_hasAcceptedUserAgreement) {
       final raw = prefs.getString(_scheduleBackgroundKey);
@@ -126,6 +154,9 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _semesterStartDateKey = 'semester_start_date';
   static const _freeClassroomCampusKey = 'free_classrooms_campus';
   static const _freeClassroomBuildingKey = 'free_classrooms_building';
+  static const _showSectionStartTimeKey = 'show_section_start_time';
+  static const _showSectionEndTimeKey = 'show_section_end_time';
+  static const _overlapOffsetEnabledKey = 'overlap_offset_enabled';
 
   String? _lastFreeClassroomCampus;
   String? _lastFreeClassroomBuilding;
@@ -178,6 +209,36 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.remove(_semesterStartDateKey);
+  }
+
+  @override
+  Future<void> setShowSectionStartTime(bool value) async {
+    if (_showSectionStartTime == value) return;
+    _showSectionStartTime = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showSectionStartTimeKey, value);
+  }
+
+  @override
+  Future<void> setShowSectionEndTime(bool value) async {
+    if (_showSectionEndTime == value) return;
+    _showSectionEndTime = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showSectionEndTimeKey, value);
+  }
+
+  @override
+  Future<void> setOverlapOffsetEnabled(bool value) async {
+    if (_overlapOffsetEnabled == value) return;
+    _overlapOffsetEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_overlapOffsetEnabledKey, value);
   }
 
   DateTime? _decodeDate(String? raw) {

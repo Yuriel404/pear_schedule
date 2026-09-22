@@ -168,6 +168,65 @@ class SettingsPage extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '课表显示',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _buildSwitchCard(
+                      context,
+                      title: '显示小节开始时间',
+                      description: '在时间轴每小节的上方显示上课时间，例如 08:00。',
+                      value: AppScope.of(context).settings.showSectionStartTime,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowSectionStartTime,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '显示小节末尾时间',
+                      description: '在时间轴每小节的下方显示下课时间，例如 08:45。',
+                      value: AppScope.of(context).settings.showSectionEndTime,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowSectionEndTime,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '重叠课程偏移',
+                      description: '多门课时间重叠时错位几像素，避免下层课程被完全遮挡。',
+                      value: AppScope.of(context).settings.overlapOffsetEnabled,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setOverlapOffsetEnabled,
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         );
@@ -200,6 +259,57 @@ class SettingsPage extends StatelessWidget {
     final month = date.month.toString().padLeft(2, '0');
     final day = date.day.toString().padLeft(2, '0');
     return '${date.year}-$month-$day';
+  }
+
+  Widget _buildSwitchCard(
+    BuildContext context, {
+    required String title,
+    required String description,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: AppColors.textPrimary(context),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  description,
+                  style: TextStyle(
+                    color: AppColors.textSecondary(context),
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch(
+            value: value,
+            onChanged: onChanged,
+            activeThumbColor: AppColors.primaryDeep,
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildSettingCard(

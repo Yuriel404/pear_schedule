@@ -12,4 +12,13 @@ class SettingsViewModel extends ViewModel {
       _settings.setScheduleBackgroundOpacity;
   Future<void> Function(DateTime) get setSemesterStartDate =>
       _settings.setSemesterStartDate;
+  bool get showSectionStartTime => _settings.showSectionStartTime;
+  bool get showSectionEndTime => _settings.showSectionEndTime;
+  bool get overlapOffsetEnabled => _settings.overlapOffsetEnabled;
+  Future<void> Function(bool) get setShowSectionStartTime =>
+      _settings.setShowSectionStartTime;
+  Future<void> Function(bool) get setShowSectionEndTime =>
+      _settings.setShowSectionEndTime;
+  Future<void> Function(bool) get setOverlapOffsetEnabled =>
+      _settings.setOverlapOffsetEnabled;
 }
