@@ -20,7 +20,9 @@ class AppViewModel extends ViewModel {
   int currentIndex = 2;
   bool _lastLoggedIn = false;
   bool _choseStartupTab = false;
+  bool _syncingAtStartup = false;
   void selectTab(int index) {
+    _choseStartupTab = true;
     currentIndex = index;
     notifyListeners();
   }
@@ -32,7 +34,8 @@ class AppViewModel extends ViewModel {
       _choseStartupTab = true;
     }
     if (_lastLoggedIn != isLoggedIn) {
-      currentIndex = isLoggedIn ? 1 : 2;
+      // 后台自动登录或会话失效时，保留用户当前查看的页面。
+      if (!_syncingAtStartup) currentIndex = isLoggedIn ? 1 : 2;
       _lastLoggedIn = isLoggedIn;
     }
     super.onDataChanged();
@@ -53,7 +56,19 @@ class AppViewModel extends ViewModel {
   Future<void> _restoreSession() async {
     await _session.restoreCaches();
     await _account.restore();
-    if (_account.hasSavedCredentials) await _session.resync();
+    if (isDisposed) return;
+
+    // 首屏只等待本地恢复；initialize 的 Future 仍涵盖后续同步。
+    hasCheckedStartup = true;
+    notifyListeners();
+    if (!_account.hasSavedCredentials || isDisposed) return;
+
+    _syncingAtStartup = true;
+    try {
+      await _session.resync();
+    } finally {
+      _syncingAtStartup = false;
+    }
   }
 
   Future<void> acceptUserAgreement() async {

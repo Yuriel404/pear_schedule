@@ -4,6 +4,12 @@
 
 按照 [Flutter 官方架构指南](https://docs.flutter.dev/app-architecture/guide) 将应用分为 View、ViewModel、Repository、Services 四层。保留原有业务功能；按用户要求统一 IDS 登录，并修复课表卡片文字溢出及横向滚动。左侧小节与时间始终一起布局，高度不足时整体缩放。
 
+## 启动与本地缓存
+
+已同意使用协议时，应用先恢复本地课表、自定义课程、成绩、考试和设置；有课表缓存便立即展示课表。保存了账号时继续后台登录与同步，成功后更新数据，失败时仍保留缓存，后台认证状态变化不会打断用户正在查看的页面。没有缓存时先展示个人页面，首次同步取得课表后进入课表；如果用户已经主动切换页面，则保留其选择。
+
+Web 代理配置及会话在首次网络请求时按需初始化，不再阻塞应用首屏。上述行为以应用已加载且本地存储可用为前提；首次访问网页仍需要加载应用资源。
+
 ## Web 代理与直连测试结论
 
 用户在 `https://course.simpleclover.top` 实测直连 IDS 登录页，浏览器报告学校响应缺少 `Access-Control-Allow-Origin`，请求被 CORS 策略拦截。因此已恢复默认 Web 代理，`assets/runtime_config.json` 中的代理配置重新生效。
@@ -44,7 +50,7 @@ dart run tool/web_server.dart --host=127.0.0.1 --port=8080
 
 ```text
 lib/
-  main.dart                    启动与 Web 代理初始化
+  main.dart                    启动应用（不等待网络）
   app/app.dart                 应用主题与根界面
   app/app_scope.dart           构造、注入、释放依赖
   views/                       页面、路由、弹窗、输入控制器
