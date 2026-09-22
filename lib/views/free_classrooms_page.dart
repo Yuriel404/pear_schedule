@@ -330,8 +330,8 @@ class _ResultsPanel extends StatelessWidget {
                       : hintMessage?.trim().isNotEmpty == true
                       ? hintMessage!.trim()
                       : hasQueried
-                      ? '没有符合查询条件的空教室'
-                      : '只能查询当天的空闲教室',
+                      ? '没有符合查询条件的空闲教室'
+                      : '只能查询当天的空闲教室 请点击查询按钮',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 14,

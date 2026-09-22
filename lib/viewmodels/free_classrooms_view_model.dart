@@ -48,7 +48,8 @@ class FreeClassroomsViewModel extends ViewModel {
 
   String selectedCampus = campusBuildings.keys.first;
   String selectedBuilding = campusBuildings.values.first.first;
-  final Set<String> selectedSections = {'第一大节'};
+  // 默认不预选任何一节：让用户自己决定要查哪个时间段。
+  final Set<String> selectedSections = {};
   String querySummary = '';
   bool isRefreshing = false;
   String? refreshError;
@@ -138,7 +139,7 @@ class FreeClassroomsViewModel extends ViewModel {
         isRefreshing = false;
         hasQueried = true;
         results = const [];
-        refreshError = '请选择需要空闲的时间';
+        refreshError = '请选择需要空闲教室的时间';
         lastRefreshedAt = null;
         _refreshPreview();
       });
