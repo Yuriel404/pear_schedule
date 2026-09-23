@@ -80,7 +80,10 @@ class AppViewModel extends ViewModel {
 
   /// 恢复本地状态：缓存与账号信息，不涉及网络。
   Future<void> _restoreLocalState() async {
-    await Future.wait([_session.restoreCaches(), _account.restore()]);
+    // 先恢复账号：课表仓库要按“上次登录的学号”定位数据分档，顺序不能颠倒，
+    // 否则会先读到尚未归属的全局键。
+    await _account.restore();
+    await _session.restoreCaches();
   }
 
   /// 首帧之后再连网同步。失败只影响提示，不影响界面可用性。

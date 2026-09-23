@@ -49,7 +49,25 @@ class AppDependencies {
           sessionPersistence: PreferencesSessionPersistence(preferences),
         );
     account = LocalAccountRepository(_api, preferences);
-    scheduleRepository = LocalScheduleRepository(_api, preferences);
+    // 会话中途失效时，只要用户没有手动退出（本地仍保存着账号密码），就由服务层
+    // 用这份凭据静默重登并重放请求，避免打扰用户；退出登录后凭据被清除，
+    // 这里自然取不到值，退回到“提示重新登录”。
+    _api.silentReloginCredentialsProvider = () {
+      if (!account.hasSavedCredentials) return null;
+      return SilentReloginCredentials(
+        username: account.savedUsername!,
+        password: account.savedPassword!,
+        isGraduateAccount: account.savedIsGraduateAccount,
+      );
+    };
+    _api.onSilentReloginSucceeded = account.markSessionRestored;
+    scheduleRepository = LocalScheduleRepository(
+      _api,
+      preferences,
+      // 备注存档与自定义课程按学号分档；学号由账号仓库持有，
+      // 且只在登录成功后更新，界面无法指定。
+      accountKeyProvider: () => account.lastLoginStudentId,
+    );
     scoresRepository = LocalScoresRepository(_api, preferences);
     examsRepository = LocalExamsRepository(_api, preferences);
     settingsRepository = LocalSettingsRepository(

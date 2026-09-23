@@ -26,6 +26,17 @@ class SessionActions extends ChangeNotifier {
   String? _error;
   String? get error => _error;
   bool _disposed = false;
+
+  /// 回到前台自动刷新的最小间隔（TTL）：距上次同步尝试超过该值才刷新。
+  ///
+  /// 只在“用户未手动退出（本地仍保存账号密码）”时生效；会话失效由请求层的
+  /// 静默重登兜底，重登也无法完成（验证码/账密失效）时与手动刷新一致地落到提示。
+  Duration autoRefreshTtl = const Duration(minutes: 10);
+
+  DateTime? _lastSyncAttemptAt;
+
+  /// 上次发起同步的时间（含失败），用于回到前台时判断是否已过 [autoRefreshTtl]。
+  DateTime? get lastSyncAttemptAt => _lastSyncAttemptAt;
   @override
   void notifyListeners() {
     if (!_disposed) super.notifyListeners();
@@ -52,6 +63,8 @@ class SessionActions extends ChangeNotifier {
   }
 
   Future<bool> _refresh({String? semester, bool refreshScores = true}) async {
+    // 以“尝试时间”而非“成功时间”作为 TTL 闸门：失败后也不会被反复拉起。
+    _lastSyncAttemptAt = DateTime.now();
     await _schedule.refresh(semesterName: semester);
     if (_schedule.lastError != null) {
       _error = _schedule.lastError;
@@ -104,9 +117,19 @@ class SessionActions extends ChangeNotifier {
     _error = null;
     _setRunning(true);
     try {
-      final changed =
-          _account.savedUsername != username.trim() ||
-          _account.isGraduateAccount != isGraduateAccount;
+      // 只有“真的换了学号”时才清远程缓存。
+      //
+      // 退出登录会清掉账号密码，但会保留 lastLoginStudentId；因此同一学号重新登录
+      // 不会被误判为换号，课表缓存（含自定义备注）与学期（校历）缓存都会保留。
+      // 若本地有缓存却不知道归属（老数据没有学号标识），按换号处理：宁可重拉，
+      // 也不要让上一个账号的课表串到新账号名下。
+      final studentId = AccountRepository.studentIdOf(username);
+      final previousStudentId = _account.lastLoginStudentId;
+      final changed = previousStudentId == null
+          ? _schedule.hasLiveData ||
+                _scores.hasScoresCache ||
+                _exams.hasExamsCache
+          : previousStudentId != studentId;
       final ok = await _account.login(
         username: username,
         password: password,
@@ -119,6 +142,9 @@ class SessionActions extends ChangeNotifier {
         _recordFailure('登录（$_accountKindLabel）', _error);
         return false;
       }
+      // 登录成功后把本地存档对齐到该学号：备注与自定义课程各归各的，
+      // 不同学号之间不会互相读到对方的数据。同号重登时是空操作。
+      await _schedule.useAccount(studentId);
       if (changed) {
         await _schedule.clearRemoteState();
         await _scores.clearRemoteState();
@@ -169,6 +195,27 @@ class SessionActions extends ChangeNotifier {
       );
     }
     unawaited(_refreshScoresQuietly());
+  }
+
+  /// 回到前台时按 TTL 决定是否静默刷新。
+  ///
+  /// 直接复用 [resync]：内部会先用本地账号密码完成登录，因此会话过期时由请求层
+  /// 静默重登兜底、对用户无感；只有凭据失效或需要验证码这类无法自动完成的情况，
+  /// 才与手动刷新一致地提示重新登录。用“上次尝试时间”做闸门，避免失败后被反复重试。
+  Future<void> refreshIfStale() async {
+    if (_running) return;
+    // 未保存账号密码（含用户已手动退出）时不打扰，等用户自己操作。
+    if (!_account.hasSavedCredentials) return;
+    final last = _lastSyncAttemptAt;
+    // 从未同步过（如首启由 initialize 负责）时交给启动流程，避免并发重复拉取。
+    if (last == null) return;
+    final elapsed = DateTime.now().difference(last);
+    if (elapsed < autoRefreshTtl) return;
+    _diagnostics?.add(
+      step: '回到前台自动刷新',
+      detail: '距上次同步 ${elapsed.inMinutes} 分钟（TTL ${autoRefreshTtl.inMinutes} 分钟），开始静默刷新',
+    );
+    await resync();
   }
 
   /// 后台静默补拉成绩：不计入 running，也不改变启动同步的结果。
