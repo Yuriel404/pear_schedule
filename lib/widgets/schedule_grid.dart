@@ -1115,7 +1115,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                               if (!roomForMeta) {
                                                                 return ClipRect(
                                                                   child: Text(
-                                                                    course.title,
+                                                                    course
+                                                                        .title,
                                                                     maxLines: math.max(
                                                                       1,
                                                                       (textConstraints.maxHeight /
@@ -1252,25 +1253,39 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                         ),
                                                       ),
                                                     if (course.hasNoteForWeek(
-                                                      widget.currentWeek,
-                                                    ) &&
+                                                          widget.currentWeek,
+                                                        ) &&
                                                         AppScope.of(
                                                           context,
                                                         ).settings.showNoteStar)
                                                       Positioned(
-                                                        top: compactMode ? -7.5 : -9,
-                                                        right: compactMode ? -7.5 : -9,
+                                                        top: compactMode
+                                                            ? -7.5
+                                                            : -9,
+                                                        right: compactMode
+                                                            ? -7.5
+                                                            : -9,
                                                         child: IgnorePointer(
                                                           child: Container(
-                                                            padding: const EdgeInsets.all(2),
-                                                            decoration: const BoxDecoration(
-                                                              color: Colors.white,
-                                                              shape: BoxShape.circle,
-                                                            ),
+                                                            padding:
+                                                                const EdgeInsets.all(
+                                                                  2,
+                                                                ),
+                                                            decoration:
+                                                                const BoxDecoration(
+                                                                  color: Colors
+                                                                      .white,
+                                                                  shape: BoxShape
+                                                                      .circle,
+                                                                ),
                                                             child: Icon(
-                                                              Icons.star_rounded,
-                                                              size: compactMode ? 11 : 14,
-                                                              color: Colors.amber,
+                                                              Icons
+                                                                  .star_rounded,
+                                                              size: compactMode
+                                                                  ? 11
+                                                                  : 14,
+                                                              color:
+                                                                  Colors.amber,
                                                             ),
                                                           ),
                                                         ),
@@ -1408,70 +1423,77 @@ class _CourseNoteDialogState extends State<_CourseNoteDialog> {
     return AlertDialog(
       backgroundColor: AppColors.card(context),
       title: Text(widget.title),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.orange.shade50,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.orange.shade200),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.warning_amber_rounded,
-                    color: Colors.orange.shade700, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '提醒：同一课程的同一周次若重复设置备注，将以最新设置的备注为准，'
-                    '原备注会被覆盖。\n'
-                    '例如：先设置第 1-9 周备注，再单独设置第 7 周备注，'
-                    '则第 7 周原有备注会被新备注覆盖。',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: Colors.orange.shade900,
-                      height: 1.4,
+      // 键盘弹起后对话框的可用高度会明显变小，内容必须可滚动；
+      // 否则内容按自身高度撑开时会触发 Bottom Overflowed。
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.orange.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.orange.shade200),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    color: Colors.orange.shade700,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '提醒：同一课程的同一周次若重复设置备注，将以最新设置的备注为准，'
+                      '原备注会被覆盖。\n'
+                      '例如：先设置第 1-9 周备注，再单独设置第 7 周备注，'
+                      '则第 7 周原有备注会被新备注覆盖。',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.orange.shade900,
+                        height: 1.4,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _weekController,
-            autofocus: true,
-            decoration: InputDecoration(
-              labelText: '周次',
-              border: const OutlineInputBorder(),
-              helperText: widget.weekHint,
-              helperMaxLines: 3,
-              errorText: _weekError,
-              errorMaxLines: 2,
+            const SizedBox(height: 14),
+            TextField(
+              controller: _weekController,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: '周次',
+                border: const OutlineInputBorder(),
+                helperText: widget.weekHint,
+                helperMaxLines: 3,
+                errorText: _weekError,
+                errorMaxLines: 2,
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _noteController,
-            maxLines: 4,
-            minLines: 2,
-            decoration: InputDecoration(
-              hintText: _noteHint,
-              border: const OutlineInputBorder(),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _noteController,
+              maxLines: 4,
+              minLines: 2,
+              decoration: InputDecoration(
+                hintText: _noteHint,
+                border: const OutlineInputBorder(),
+              ),
             ),
-          ),
-          if (widget.existingWeeks.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              '已单独设置备注的周次：${widget.existingWeeks.join('、')}',
-              style: TextStyle(fontSize: 12, color: secondary),
-            ),
+            if (widget.existingWeeks.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                '已单独设置备注的周次：${widget.existingWeeks.join('、')}',
+                style: TextStyle(fontSize: 12, color: secondary),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
       actions: [
         TextButton(
