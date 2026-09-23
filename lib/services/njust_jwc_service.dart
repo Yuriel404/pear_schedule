@@ -69,6 +69,26 @@ class NjustJwcService {
   String? _graduateScoreQueryUrl;
   String? _activeUsername;
 
+  /// 静默重登所需凭据的来源，由账号仓库注入。
+  ///
+  /// 只要用户没有手动退出登录（本地仍保存着账号密码），会话中途失效时就用这里的
+  /// 凭据自动重登，而不是打扰用户；返回 null 表示没有可用凭据（如用户已退出登录）。
+  SilentReloginCredentials? Function()? silentReloginCredentialsProvider;
+
+  /// 静默重登成功后的通知（用于把账号状态恢复为“已登录”，避免界面停留在登录页）。
+  void Function()? onSilentReloginSucceeded;
+
+  /// 单次业务请求内，会话失效后最多“重登并重放”的轮数。
+  static const _maxSessionRecoveryAttempts = 2;
+
+  /// 每轮静默重登内部最多尝试的登录次数（用于覆盖网络抖动等瞬时失败）。
+  static const _maxSilentReloginAttempts = 3;
+
+  /// 静默重登失败后的重试间隔。
+  static const _silentReloginRetryDelay = Duration(milliseconds: 600);
+
+  Future<bool>? _silentReloginInFlight;
+
   static const _headers = {
     'Accept':
         'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
@@ -184,10 +204,7 @@ class NjustJwcService {
     );
     if (response.statusCode != 200) return false;
     final body = _decodeResponseBody(response.bodyBytes);
-    return !body.contains('请先登录系统') &&
-        !body.contains('登录个人中心') &&
-        !body.contains('pwdEncryptSalt') &&
-        !body.contains('authserver/login');
+    return !_isLoginPageBody(body);
   }
 
   void _recordSessionReuse(String detail) {
@@ -202,7 +219,11 @@ class NjustJwcService {
     await persistence.write(cookies);
   }
 
-  Future<List<ScoreEntry>> fetchScores() async {
+  Future<List<ScoreEntry>> fetchScores() {
+    return _withSessionRecovery(_fetchScores, label: '成绩');
+  }
+
+  Future<List<ScoreEntry>> _fetchScores() async {
     if (isGraduatePortal) {
       return _fetchGraduateScores();
     }
@@ -261,7 +282,11 @@ class NjustJwcService {
     return entries;
   }
 
-  Future<CetScoreEntry?> fetchBestCetScore() async {
+  Future<CetScoreEntry?> fetchBestCetScore() {
+    return _withSessionRecovery(_fetchBestCetScore, label: '四六级成绩');
+  }
+
+  Future<CetScoreEntry?> _fetchBestCetScore() async {
     if (isGraduatePortal) {
       return null;
     }
@@ -312,7 +337,14 @@ class NjustJwcService {
     return bestEntry;
   }
 
-  Future<ScheduleResult> fetchSchedule({String? semesterName}) async {
+  Future<ScheduleResult> fetchSchedule({String? semesterName}) {
+    return _withSessionRecovery(
+      () => _fetchSchedule(semesterName: semesterName),
+      label: '课表',
+    );
+  }
+
+  Future<ScheduleResult> _fetchSchedule({String? semesterName}) async {
     if (isGraduatePortal) {
       return _fetchGraduateSchedule(semesterName: semesterName);
     }
@@ -608,7 +640,14 @@ class NjustJwcService {
         .toString();
   }
 
-  Future<List<ExamEntry>> fetchExams({required String semesterName}) async {
+  Future<List<ExamEntry>> fetchExams({required String semesterName}) {
+    return _withSessionRecovery(
+      () => _fetchExams(semesterName: semesterName),
+      label: '考试安排',
+    );
+  }
+
+  Future<List<ExamEntry>> _fetchExams({required String semesterName}) async {
     if (isGraduatePortal) {
       return const [];
     }
@@ -664,6 +703,23 @@ class NjustJwcService {
   }
 
   Future<String> fetchFreeClassroomsRawHtml({
+    required String semesterName,
+    required String campusCode,
+    required int week,
+    required int weekday,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchFreeClassroomsRawHtml(
+        semesterName: semesterName,
+        campusCode: campusCode,
+        week: week,
+        weekday: weekday,
+      ),
+      label: '空闲教室',
+    );
+  }
+
+  Future<String> _fetchFreeClassroomsRawHtml({
     required String semesterName,
     required String campusCode,
     required int week,
@@ -847,17 +903,122 @@ class NjustJwcService {
   }
 
   void _ensureLoggedIn(String body, {http.Response? response}) {
-    if (body.contains('请先登录系统') ||
-        body.contains('登录个人中心') ||
-        body.contains('pwdEncryptSalt') ||
-        body.contains('authserver/login')) {
+    if (_isLoginPageBody(body)) {
       clearSession();
-      throw Exception(
+      throw SessionExpiredException(
         response == null
             ? '会话已失效，请重新登录'
             : '会话已失效，请重新登录（${_responseSummary(response, body)}）',
       );
     }
+  }
+
+  /// 执行一次业务请求；若期间检测到会话失效，则用本地保存的账号密码静默重登后重放。
+  ///
+  /// 只要用户没有手动退出（[silentReloginCredentialsProvider] 能提供凭据），
+  /// 就会尝试重登若干次，成功则对用户完全无感；只有缺少凭据或重登仍失败时，
+  /// 才把 [SessionExpiredException] 抛给上层，由界面提示重新登录。
+  Future<T> _withSessionRecovery<T>(
+    Future<T> Function() action, {
+    String label = '',
+  }) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await action();
+      } on SessionExpiredException {
+        if (attempt >= _maxSessionRecoveryAttempts) rethrow;
+        final recovered = await _attemptSilentRelogin();
+        if (!recovered) rethrow;
+        _recordSessionReuse(
+          '${label.isEmpty ? '业务请求' : label}：会话失效，已静默重登并重放（第 ${attempt + 1} 次）',
+        );
+      }
+    }
+  }
+
+  /// 单飞执行静默重登：并发的失效请求只会触发一次登录。
+  Future<bool> _attemptSilentRelogin() {
+    final existing = _silentReloginInFlight;
+    if (existing != null) return existing;
+    final future = _performSilentRelogin();
+    _silentReloginInFlight = future;
+    future.whenComplete(() {
+      if (identical(_silentReloginInFlight, future)) {
+        _silentReloginInFlight = null;
+      }
+    });
+    return future;
+  }
+
+  Future<bool> _performSilentRelogin() async {
+    final credentials = silentReloginCredentialsProvider?.call();
+    if (credentials == null) {
+      _recordSessionReuse('会话失效，但本地未保存账号密码，无法静默重登');
+      return false;
+    }
+
+    for (var attempt = 1; attempt <= _maxSilentReloginAttempts; attempt++) {
+      try {
+        final ok = await login(
+          username: credentials.username,
+          password: credentials.password,
+          isGraduateAccount: credentials.isGraduateAccount,
+        );
+        if (ok) {
+          _recordSessionReuse('会话失效，静默重登成功（第 $attempt 次）');
+          onSilentReloginSucceeded?.call();
+          return true;
+        }
+      } catch (error) {
+        if (!_isRetryableReloginFailure(error)) {
+          // 账号、密码、验证码等确定性失败重试无意义，且可能触发风控锁定，直接放弃。
+          _recordSessionReuse(
+            '会话失效，静默重登终止（第 $attempt 次）：${_reloginErrorMessage(error)}',
+          );
+          return false;
+        }
+        _recordSessionReuse(
+          '会话失效，静默重登遇瞬时异常（第 $attempt 次）：${_reloginErrorMessage(error)}',
+        );
+      }
+      if (attempt < _maxSilentReloginAttempts) {
+        await Future<void>.delayed(_silentReloginRetryDelay);
+      }
+    }
+    return false;
+  }
+
+  /// 是否值得重试的瞬时失败（网络类）；确定性失败（账密/验证码）返回 false。
+  bool _isRetryableReloginFailure(Object error) {
+    final message = error.toString();
+    const retryableMarkers = [
+      'SocketException',
+      'HttpException',
+      'TimeoutException',
+      'HandshakeException',
+      'ClientException',
+      'Connection',
+    ];
+    return retryableMarkers.any(message.contains);
+  }
+
+  String _reloginErrorMessage(Object error) =>
+      error.toString().replaceFirst('Exception: ', '');
+
+  /// 判断响应体是不是“会话失效被踢回登录页”的页面。
+  ///
+  /// 本科教务存在两种登录页：新的统一身份认证（IDS，含 `pwdEncryptSalt` /
+  /// `authserver/login`）和旧的强智教务登录页（GBK 编码，表单指向 `Verifyservlet`、
+  /// 验证码 `verifycode.servlet`）。旧页体被 [ _decodeResponseBody ] 按 UTF-8 解码后
+  /// 中文文案全是乱码，原本依赖中文（如“请先登录系统”）的判据会失效；因此这里补上
+  /// 编码无关的 ASCII 标记，确保会话过期返回旧登录页时也能被识别，而不是被当成空课表。
+  bool _isLoginPageBody(String body) {
+    return body.contains('请先登录系统') ||
+        body.contains('登录个人中心') ||
+        body.contains('pwdEncryptSalt') ||
+        body.contains('authserver/login') ||
+        body.contains('Verifyservlet') ||
+        body.contains('verifycode.servlet');
   }
 
   /// 错误信息里的一句结论（状态码 + 体积 + 猜测），完整报文见诊断日志。
@@ -869,7 +1030,10 @@ class NjustJwcService {
       'HTTP ${response.statusCode}',
       sizeLabel,
       if (response.statusCode != 200) '服务异常',
-      if (body.contains('authserver/login') || body.contains('pwdEncryptSalt'))
+      if (body.contains('authserver/login') ||
+          body.contains('pwdEncryptSalt') ||
+          body.contains('Verifyservlet') ||
+          body.contains('verifycode.servlet'))
         '登录失效',
       if (!body.contains('#kbtable') && !body.contains('#dataList'))
         '页面可能已改版',
@@ -903,7 +1067,7 @@ class NjustJwcService {
   NjustSession _requireSession() {
     final session = _session;
     if (session == null) {
-      throw Exception('当前未登录，请重新登录');
+      throw SessionExpiredException('当前未登录，请重新登录');
     }
     return session;
   }
@@ -1379,7 +1543,7 @@ class NjustJwcService {
         body.contains('用户登录') ||
         body.contains('authserver/login')) {
       clearSession();
-      throw Exception('研究生会话已失效，请重新登录');
+      throw SessionExpiredException('研究生会话已失效，请重新登录');
     }
   }
 
@@ -2111,4 +2275,30 @@ class _IdsAuthContext {
   final String execution;
   final String passwordSalt;
   final Uint8List? captchaImageBytes;
+}
+
+/// 会话已失效：服务端把业务请求踢回了登录页（或本地会话已被清空）。
+///
+/// 带上独立的类型，是为了让 [NjustJwcService] 能区分“会话问题”与普通业务错误，
+/// 从而先静默重登再重放，而不是直接报错给用户。
+class SessionExpiredException implements Exception {
+  SessionExpiredException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'Exception: $message';
+}
+
+/// 静默重登所需的凭据（用户未手动退出登录时才可用）。
+class SilentReloginCredentials {
+  const SilentReloginCredentials({
+    required this.username,
+    required this.password,
+    required this.isGraduateAccount,
+  });
+
+  final String username;
+  final String password;
+  final bool isGraduateAccount;
 }
