@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -14,12 +16,13 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final AppDependencies dependencies =
       widget.dependencies ?? AppDependencies();
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (widget.dependencies == null) dependencies.dispose();
     super.dispose();
   }
@@ -27,7 +30,18 @@ class _MyAppState extends State<MyApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     dependencies.root.initialize();
+  }
+
+  /// 回到前台时按 TTL 决定是否静默刷新数据（课程/成绩更新）。
+  ///
+  /// 是否真正刷新由 [SessionActions.refreshIfStale] 判断：未保存账号密码或
+  /// 距上次同步未超过 TTL 都会跳过；会话失效由请求层静默重登兜底。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(dependencies.session.refreshIfStale());
   }
 
   @override
