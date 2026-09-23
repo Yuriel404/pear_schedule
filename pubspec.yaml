@@ -46,6 +46,8 @@ dependencies:
   http: ^1.5.0
   html: ^0.15.6
   encrypt: ^5.0.3
+  # 诊断日志的摘要与脱敏需要 sha256 / HMAC，显式声明避免依赖传递引入。
+  crypto: ^3.0.7
   shared_preferences: ^2.5.3
   image_picker: ^1.1.2
   url_launcher: ^6.3.1
