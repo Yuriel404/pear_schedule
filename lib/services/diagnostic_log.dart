@@ -3,55 +3,37 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'diagnostic/body_summary.dart';
+import 'diagnostic/redactor.dart';
 import 'diagnostic_store.dart';
 import 'preferences_service.dart';
 
 /// 界面内存窗口条数。磁盘上的历史由 [DiagnosticPolicy] 控制。
 ///
-/// 这里不做任何条数之外的裁剪：响应体按学校返回的完整原文保存，
-/// 便于用日志核对页面结构（例如下拉框、隐藏字段的取值）。
+/// 磁盘上不再保存响应体全文：默认只存结构摘要、sha256 与截断样本，
+/// 凭证类内容在写入前就按 [redactorVersion] 的规则脱敏。
 const _maxEntries = 200;
 
-const _sensitiveHeaderNames = {
-  'cookie',
-  'set-cookie',
-  'authorization',
-  'proxy-authorization',
-};
-
-/// 表单里以凭据类字段名提交的值一律脱敏。
-const _sensitiveFieldNames = {
-  'password',
-  'pwd',
-  'passwd',
-  'pass',
-  'pl',
-  'username',
-  'user',
-  'ul',
-  'j_username',
-  'ticket',
-  'captcha',
-  'validatecode',
-  'yzm',
-};
-
-const _redacted = '******';
-
-/// 一次 HTTP 交互的原始报文。
+/// 一次 HTTP 交互的摘要记录。
+///
+/// 刻意不再保存响应体全文：正文只留 [BodySummary]（结构 + sha256 + 截断样本），
+/// 凭证类内容在写入前就被 [redactHeaders] / [redactFormBody] / [redactUrl] 清掉。
 class DiagnosticHttpRecord {
   const DiagnosticHttpRecord({
     required this.method,
     required this.url,
-    required this.requestHeaders,
-    required this.requestBody,
-    required this.responseHeaders,
-    required this.responseBody,
-    required this.responseByteLength,
+    this.requestHeaders = const {},
+    this.requestBody = '',
+    this.responseHeaders = const {},
     this.statusCode,
     this.reasonPhrase,
     this.requestBodyHidden = false,
     this.durationMs,
+    this.ttfbMs,
+    this.downloadMs,
+    this.redirectCount = 0,
+    this.timingSource = 'http',
+    this.response,
   });
 
   factory DiagnosticHttpRecord.fromJson(Map<String, dynamic> json) {
@@ -59,19 +41,30 @@ class DiagnosticHttpRecord {
       for (final entry in (raw as Map?)?.entries ?? const <MapEntry>[])
         entry.key.toString(): entry.value.toString(),
     };
+    final rawResponse = json['response'];
+    final response = rawResponse is Map
+        ? BodySummary.fromJson(Map<String, Object?>.from(rawResponse))
+        // 兼容旧段落：旧日志存的是完整响应体，这里降级为"截断 + 脱敏"的样本，
+        // 避免历史全文被继续保留或导出。
+        : BodySummary.fromLegacyBody(
+            json['responseBody']?.toString() ?? '',
+            (json['responseByteLength'] as num?)?.toInt() ?? 0,
+          );
     return DiagnosticHttpRecord(
       method: json['method']?.toString() ?? '',
       url: json['url']?.toString() ?? '',
       requestHeaders: readMap(json['requestHeaders']),
       requestBody: json['requestBody']?.toString() ?? '',
       responseHeaders: readMap(json['responseHeaders']),
-      responseBody: json['responseBody']?.toString() ?? '',
-      responseByteLength:
-          (json['responseByteLength'] as num?)?.toInt() ?? 0,
       statusCode: (json['statusCode'] as num?)?.toInt(),
       reasonPhrase: json['reasonPhrase']?.toString(),
       requestBodyHidden: json['requestBodyHidden'] == true,
       durationMs: (json['durationMs'] as num?)?.toInt(),
+      ttfbMs: (json['ttfbMs'] as num?)?.toInt(),
+      downloadMs: (json['downloadMs'] as num?)?.toInt(),
+      redirectCount: (json['redirectCount'] as num?)?.toInt() ?? 0,
+      timingSource: json['timingSource']?.toString() ?? 'http',
+      response: response,
     );
   }
 
@@ -80,14 +73,27 @@ class DiagnosticHttpRecord {
   final Map<String, String> requestHeaders;
   final String requestBody;
   final Map<String, String> responseHeaders;
-
-  /// 学校返回的完整响应体原文，不做任何截断。
-  final String responseBody;
-  final int responseByteLength;
   final int? statusCode;
   final String? reasonPhrase;
   final bool requestBodyHidden;
+
+  /// 整条请求（含重定向）的墙钟耗时。
   final int? durationMs;
+
+  /// 首字节耗时：请求发出 → 响应头到达。
+  final int? ttfbMs;
+
+  /// 响应头到达 → 正文字节读完的耗时。
+  final int? downloadMs;
+  final int redirectCount;
+
+  /// 耗时来源：`http` 为本次请求实测；`probe` 为独立探针（不等价于本请求）。
+  final String timingSource;
+
+  /// 响应体摘要（结构 + sha256 + 截断样本）。
+  final BodySummary? response;
+
+  int get responseByteLength => response?.byteLength ?? 0;
 
   Map<String, dynamic> toJson() => {
     'method': method,
@@ -95,12 +101,15 @@ class DiagnosticHttpRecord {
     'requestHeaders': requestHeaders,
     'requestBody': requestBody,
     'responseHeaders': responseHeaders,
-    'responseBody': responseBody,
-    'responseByteLength': responseByteLength,
     'statusCode': statusCode,
     'reasonPhrase': reasonPhrase,
     'requestBodyHidden': requestBodyHidden,
     'durationMs': durationMs,
+    'ttfbMs': ttfbMs,
+    'downloadMs': downloadMs,
+    'redirectCount': redirectCount,
+    'timingSource': timingSource,
+    if (response != null) 'response': response!.toJson(),
   };
 
   String get statusLine {
@@ -114,6 +123,17 @@ class DiagnosticHttpRecord {
     if (responseByteLength <= 0) return '';
     final kiloBytes = responseByteLength / 1024;
     return ' · ${kiloBytes < 10 ? kiloBytes.toStringAsFixed(1) : kiloBytes.round()}KB';
+  }
+
+  /// 展示用的耗时摘要：总耗时 / 首字节 / 下载 / 跳转次数。
+  String get timingLabel {
+    final parts = <String>[
+      if (durationMs != null) '${durationMs}ms',
+      if (ttfbMs != null) 'TTFB ${ttfbMs}ms',
+      if (downloadMs != null) '下载 ${downloadMs}ms',
+      if (redirectCount > 0) '跳转 $redirectCount 次',
+    ];
+    return parts.isEmpty ? '' : ' · ${parts.join(' · ')}';
   }
 }
 
@@ -139,9 +159,7 @@ class DiagnosticEntry {
       isResult: json['result'] == true,
       isAction: json['action'] == true,
       http: rawHttp is Map
-          ? DiagnosticHttpRecord.fromJson(
-              Map<String, dynamic>.from(rawHttp),
-            )
+          ? DiagnosticHttpRecord.fromJson(Map<String, dynamic>.from(rawHttp))
           : null,
     );
   }
@@ -197,16 +215,13 @@ class DiagnosticEntry {
     if (record == null) {
       final prefix = '${formatDiagnosticTime(at)}  $tag';
       final body = detail.isEmpty ? step : '$step  $detail';
-      return [
-        '$prefix$body'.replaceAll('\n', '\n    '),
-      ];
+      return ['$prefix$body'.replaceAll('\n', '\n    ')];
     }
 
     final lines = <String>[
       '${formatDiagnosticTime(at)}  [HTTP]${step.isEmpty ? '' : '  $step'}',
       '  ${record.method} ${record.url}',
-      '  → ${record.statusLine}${record.sizeLabel}'
-          '${record.durationMs == null ? '' : ' · ${record.durationMs}ms'}',
+      '  → ${record.statusLine}${record.sizeLabel}${record.timingLabel}',
     ];
     if (record.requestHeaders.isNotEmpty) {
       lines.add('  请求头: ${_headerLine(record.requestHeaders)}');
@@ -219,23 +234,32 @@ class DiagnosticEntry {
     if (record.responseHeaders.isNotEmpty) {
       lines.add('  响应头: ${_headerLine(record.responseHeaders)}');
     }
-    if (record.responseBody.isEmpty) {
+    final response = record.response;
+    if (response == null || response.kind == 'empty') {
       lines.add('  响应体: [空]');
     } else {
-      lines
-        ..add('  响应体:')
-        ..addAll(
-          record.responseBody
-              .split('\n')
-              .map((line) => '    $line'),
-        );
+      lines.add(
+        '  响应体摘要: kind=${response.kind} · ${response.byteLength}B'
+        ' · sha256=${response.sha256.length >= 12 ? response.sha256.substring(0, 12) : response.sha256}'
+        '${response.sampleTruncated ? ' · 样本已截断' : ''}',
+      );
+      if (response.fields.isNotEmpty) {
+        lines.add('  结构: ${jsonEncode(response.fields)}');
+      }
+      if (response.sample.isNotEmpty) {
+        lines
+          ..add('  样本:')
+          ..addAll(response.sample.split('\n').map((line) => '    $line'));
+      }
     }
     return lines;
   }
 }
 
 String _headerLine(Map<String, String> headers) {
-  return headers.entries.map((entry) => '${entry.key}=${entry.value}').join(' · ');
+  return headers.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join(' · ');
 }
 
 String formatDiagnosticTime(DateTime time) {
@@ -359,10 +383,8 @@ class DiagnosticLog extends ChangeNotifier {
     return recent.map(_decodeEntry).whereType<DiagnosticEntry>().toList();
   }
 
-  static List<String> _nonEmptyLines(String content) => content
-      .split('\n')
-      .where((line) => line.trim().isNotEmpty)
-      .toList();
+  static List<String> _nonEmptyLines(String content) =>
+      content.split('\n').where((line) => line.trim().isNotEmpty).toList();
 
   DiagnosticEntry? _decodeEntry(String line) {
     try {
@@ -413,22 +435,36 @@ class DiagnosticLog extends ChangeNotifier {
     int? statusCode,
     String? reasonPhrase,
     int? durationMs,
+    int? ttfbMs,
+    int? downloadMs,
+    int redirectCount = 0,
+    String timingSource = 'http',
     String label = '',
   }) {
     if (!_enabled) return;
     final record = DiagnosticHttpRecord(
       method: method.toUpperCase(),
-      url: url,
-      requestHeaders: _maskHeaders(requestHeaders),
-      requestBody: _maskRequestBody(url, requestBody),
+      url: redactUrl(url),
+      requestHeaders: redactHeaders(requestHeaders),
+      // 登录类请求体整体丢弃；其余先按字段名脱敏，再用兜底规则打掉学号等。
+      requestBody: _needsHiddenRequestBody(url)
+          ? ''
+          : redactText(redactFormBody(requestBody)),
       requestBodyHidden: _needsHiddenRequestBody(url) && requestBody.isNotEmpty,
-      responseHeaders: _maskHeaders(responseHeaders),
-      // 完整保存学校返回的原文，便于直接用日志核对页面结构与字段取值。
-      responseBody: _decodeBody(responseBytes),
-      responseByteLength: responseBytes.length,
+      responseHeaders: redactHeaders(responseHeaders),
+      // 只存摘要：结构 + sha256 + 截断样本，写入前已脱敏。
+      response: summarizeBody(
+        responseBytes,
+        contentType:
+            responseHeaders['content-type'] ?? responseHeaders['Content-Type'],
+      ),
       statusCode: statusCode,
       reasonPhrase: reasonPhrase,
       durationMs: durationMs,
+      ttfbMs: ttfbMs,
+      downloadMs: downloadMs,
+      redirectCount: redirectCount,
+      timingSource: timingSource,
     );
     _push(
       DiagnosticEntry(
@@ -463,15 +499,21 @@ class DiagnosticLog extends ChangeNotifier {
 
   /// 生成可导出的文本报告：磁盘上保留的全部日志，磁盘为空时退回内存缓存。
   ///
-  /// 响应体按学校返回的完整原文写入，不做截断。
+  /// 响应体只输出结构摘要、sha256 与脱敏样本；凭证类内容在写入时就已清除。
   Future<String> buildReport({String? appVersion}) async {
     final buffer = StringBuffer()
       ..writeln('== 梨课程诊断报告 ==')
-      ..writeln('版本：${appVersion?.trim().isNotEmpty == true ? appVersion!.trim() : '未知'}')
+      ..writeln(
+        '版本：${appVersion?.trim().isNotEmpty == true ? appVersion!.trim() : '未知'}',
+      )
       ..writeln('平台：${diagnosticPlatformLabel()}')
       ..writeln('导出时间：${formatDiagnosticTime(DateTime.now())}')
       ..writeln('说明：[操作] 为用户操作，[HTTP] 为网络报文，[结果] 为 App 解析出的数据概览，[失败] 为错误。')
-      ..writeln('      请求体中的账号/密码等凭据已隐藏；响应体为学校返回的完整原文，未做截断。')
+      ..writeln('      请求头/请求体中的账号、密码、Cookie、Token 已按规则脱敏；')
+      ..writeln(
+        '      响应体只保留结构摘要、sha256 与截断样本，不保存全文'
+        '（脱敏规则版本 $redactorVersion）。',
+      )
       ..writeln('日志记录开关：${_enabled ? '已打开' : '已关闭（默认关闭）'}');
 
     final stored = await _storedEntries();
@@ -539,40 +581,11 @@ class DiagnosticLog extends ChangeNotifier {
     return next;
   }
 
-  String _decodeBody(List<int> bytes) {
-    if (bytes.isEmpty) return '';
-    return utf8.decode(bytes, allowMalformed: true);
-  }
-
-  Map<String, String> _maskHeaders(Map<String, String> headers) {
-    return {
-      for (final entry in headers.entries)
-        entry.key: _sensitiveHeaderNames.contains(entry.key.toLowerCase())
-            ? _redacted
-            : entry.value,
-    };
-  }
-
   bool _needsHiddenRequestBody(String url) {
     final lower = url.toLowerCase();
     return lower.contains('login') ||
         lower.contains('authserver') ||
         lower.contains('logintoxk');
-  }
-
-  String _maskRequestBody(String url, String body) {
-    if (body.isEmpty) return '';
-    if (_needsHiddenRequestBody(url)) return '';
-    return body
-        .split('&')
-        .map((segment) {
-          final separator = segment.indexOf('=');
-          if (separator <= 0) return segment;
-          final name = segment.substring(0, separator).toLowerCase();
-          if (!_sensitiveFieldNames.contains(name)) return segment;
-          return '${segment.substring(0, separator)}=$_redacted';
-        })
-        .join('&');
   }
 }
 

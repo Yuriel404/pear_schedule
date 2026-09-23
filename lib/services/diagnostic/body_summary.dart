@@ -50,6 +50,24 @@ class BodySummary {
     if (sample.isNotEmpty) 'sample': sample,
   };
 
+  /// 旧日志里的完整响应体 → 摘要。仅用于读取历史段落。
+  ///
+  /// 目的是让"曾经落过盘的全文明文"在再次读写时降级掉，而不是继续被保留或导出。
+  static BodySummary? fromLegacyBody(String body, int byteLength) {
+    if (body.isEmpty && byteLength == 0) return null;
+    final truncated = body.length > defaultSampleChars;
+    return BodySummary(
+      kind: 'text',
+      sha256: sha256Hex(body),
+      byteLength: byteLength > 0 ? byteLength : body.length,
+      fields: const {'legacy_full_body_dropped': true},
+      sample: redactText(
+        truncated ? body.substring(0, defaultSampleChars) : body,
+      ),
+      sampleTruncated: truncated,
+    );
+  }
+
   static BodySummary fromJson(Map<String, Object?> json) => BodySummary(
     kind: json['kind']?.toString() ?? 'text',
     sha256: json['sha256']?.toString() ?? '',
@@ -96,9 +114,7 @@ BodySummary summarizeBody(
 
   final truncated = text.length > sampleChars;
   // 样本先截断再脱敏：避免把一个超长令牌从中间截断后反而躲过规则。
-  final sample = redactText(
-    truncated ? text.substring(0, sampleChars) : text,
-  );
+  final sample = redactText(truncated ? text.substring(0, sampleChars) : text);
 
   return BodySummary(
     kind: kind,
@@ -113,9 +129,7 @@ BodySummary summarizeBody(
 String _detectKind(String text, String? contentType) {
   final lower = (contentType ?? '').toLowerCase();
   final head = text.trimLeft();
-  if (lower.contains('json') ||
-      head.startsWith('{') ||
-      head.startsWith('[')) {
+  if (lower.contains('json') || head.startsWith('{') || head.startsWith('[')) {
     // 再确认一次能否解析，避免把普通文本误判成 JSON。
     if (_tryDecodeJson(text) != null) return 'json';
   }
@@ -175,13 +189,13 @@ Map<String, Object?> _summarizeHtml(String html) {
         // 只记字段名与类型，不记取值。
         'fields': inputs
             .take(_maxItems)
-            .map((input) => {
-                  'name': input.attributes['name'] ?? '',
-                  'type': input.attributes['type'] ??
-                      input.localName ??
-                      'text',
-                  'has_value': (input.attributes['value'] ?? '').isNotEmpty,
-                })
+            .map(
+              (input) => {
+                'name': input.attributes['name'] ?? '',
+                'type': input.attributes['type'] ?? input.localName ?? 'text',
+                'has_value': (input.attributes['value'] ?? '').isNotEmpty,
+              },
+            )
             .toList(),
       });
     }
@@ -234,7 +248,9 @@ Map<String, Object?> _summarizeJson(String text) {
     fields['length'] = decoded.length;
     fields['keys'] = decoded.keys
         .take(_maxItems)
-        .map((key) => {'key': key.toString(), 'type': _describeType(decoded[key])})
+        .map(
+          (key) => {'key': key.toString(), 'type': _describeType(decoded[key])},
+        )
         .toList();
     return fields;
   }

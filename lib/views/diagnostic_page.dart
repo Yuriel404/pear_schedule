@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,6 +7,23 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/diagnostic_export_service.dart';
 import '../services/diagnostic_log.dart';
+
+/// 把响应体摘要渲染成详情页可读文本。
+String _responseSummary(DiagnosticHttpRecord record) {
+  final response = record.response;
+  if (response == null || response.kind == 'empty') return '[空]';
+  final buffer = StringBuffer()
+    ..writeln('类型: ${response.kind}')
+    ..writeln('大小: ${response.byteLength} B')
+    ..writeln('sha256: ${response.sha256}')
+    ..writeln('样本: ${response.sampleTruncated ? '已截断' : '完整'}');
+  if (response.fields.isNotEmpty) {
+    buffer
+      ..writeln('结构:')
+      ..write(const JsonEncoder.withIndent('  ').convert(response.fields));
+  }
+  return buffer.toString();
+}
 
 /// 诊断日志详情页：按时间倒序列出每次请求的完整报文，可单条或整体复制。
 class DiagnosticPage extends StatefulWidget {
@@ -385,7 +404,11 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
                   ? entry.detail.replaceAll('\n', '  ')
                   : '${record.method} ${record.url.split('?').first}\n'
                         '→ ${record.statusLine}${record.sizeLabel}',
-              style: TextStyle(fontSize: 11.5, height: 1.45, color: textSecondary),
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.45,
+                color: textSecondary,
+              ),
             ),
           ),
           children: [
@@ -399,18 +422,18 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
               _block(context, '响应头', _headers(record.responseHeaders)),
               _block(
                 context,
-                '响应体',
-                record.responseBody.isEmpty ? '[空]' : record.responseBody,
-                onOpen: record.responseBody.isEmpty
-                    ? null
-                    : () => Navigator.of(context).push(
+                '响应体摘要',
+                _responseSummary(record),
+                onOpen: (record.response?.sample.isNotEmpty ?? false)
+                    ? () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => _DiagnosticTextPage(
-                            title: '响应体',
-                            text: record.responseBody,
+                            title: '响应体样本（已脱敏）',
+                            text: record.response!.sample,
                           ),
                         ),
-                      ),
+                      )
+                    : null,
               ),
             ] else
               _block(context, '详情', entry.detail),
@@ -446,7 +469,9 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
 
   String _headers(Map<String, String> headers) {
     if (headers.isEmpty) return '';
-    return headers.entries.map((entry) => '${entry.key}: ${entry.value}').join('\n');
+    return headers.entries
+        .map((entry) => '${entry.key}: ${entry.value}')
+        .join('\n');
   }
 
   Widget _block(
