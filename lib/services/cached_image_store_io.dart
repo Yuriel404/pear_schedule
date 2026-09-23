@@ -184,8 +184,13 @@ Future<void> _store(
   await _writeMeta(metaFile, meta);
 }
 
+/// 图片（校历 / 地图）缓存的落盘目录。
+///
+/// 刻意放在“应用支持目录”而非临时目录：临时目录会被系统在存储紧张时回收，
+/// 导致用户下次打开又要重新下载校历与地图。该目录不会被退出登录清理，也不
+/// 随远程课表缓存一起失效。
 Future<Directory> _resolveCacheDirectory() async {
-  final base = await getTemporaryDirectory();
+  final base = await getApplicationSupportDirectory();
   return Directory('${base.path}${Platform.pathSeparator}$_cacheDirectoryName');
 }
 
