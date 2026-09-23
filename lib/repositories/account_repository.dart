@@ -17,6 +17,9 @@ abstract class AccountRepository extends Repository {
   bool get isGraduateAccount;
   Future<void> restore();
   void invalidateSession(String? error);
+
+  /// 静默重登成功后把账号恢复为“已登录”，避免界面仍停留在登录页。
+  void markSessionRestored();
   Future<bool> login({
     required String username,
     required String password,
@@ -25,6 +28,26 @@ abstract class AccountRepository extends Repository {
     bool persistCredentials = true,
   });
   Future<void> logout();
+
+  /// 上一次成功登录的学号，**不随退出登录清除**。
+  ///
+  /// [savedUsername] / [savedPassword] 是可用于自动登录的凭据，退出登录时必须清掉；
+  /// 而这里只保存学号本身（不含密码、令牌或会话），它承担两件事：
+  /// 1. 判断本次登录是否换了账号——避免退出后同一学号重新登录被误判为“换号”，
+  ///    进而连带清空课表、备注与校历等本地缓存；
+  /// 2. 作为本地数据“按学号分档”的命名空间（备注存档、自定义课程），
+  ///    保证不同学号之间互不串用。
+  ///
+  /// 账号类型（本科 / 研究生）由学号唯一决定（[AccountType.fromStudentId]），
+  /// 因此只存学号即可唯一标识一个账号。
+  String? get lastLoginStudentId;
+
+  /// 把用户输入的账号规范成用于分档与归属判定的学号。
+  ///
+  /// 只做去空格：学号本身就是分档与界面回显所需的原始值，
+  /// 既不做脱敏也不做哈希，避免破坏身份的可比性。
+  static String studentIdOf(String username) => username.trim();
+
   Future<void> refreshLoginCaptcha(
     String username, {
     required bool isGraduateAccount,
@@ -50,6 +73,9 @@ class LocalAccountRepository extends AccountRepository {
   String? get savedUsername => _savedUsername;
 
   @override
+  String? get lastLoginStudentId => _lastLoginStudentId;
+
+  @override
   String? get lastError => _lastError;
 
   @override
@@ -67,6 +93,9 @@ class LocalAccountRepository extends AccountRepository {
   String? _lastError;
   String? _savedUsername;
   String? _savedPassword;
+
+  /// 见 [lastLoginStudentId]：退出登录不清，作为本地数据分档的归属标识。
+  String? _lastLoginStudentId;
   bool _savedIsGraduateAccount = false;
   Uint8List? _loginCaptchaImageBytes;
   @override
@@ -85,6 +114,20 @@ class LocalAccountRepository extends AccountRepository {
     _savedIsGraduateAccount =
         (_savedUsername?.isNotEmpty ?? false) &&
         AccountType.fromStudentId(_savedUsername!) == AccountType.graduate;
+    final storedStudentId = _nonEmpty(prefs.getString(_studentIdKey));
+    final legacyIdentity = prefs.getString(_legacyIdentityKey);
+    _lastLoginStudentId =
+        storedStudentId ??
+        _studentIdFromLegacyIdentity(legacyIdentity) ??
+        _nonEmpty(_savedUsername);
+    // 升级路径：把补出来的学号落盘，并清掉上一个版本的键，之后的归属判定
+    // 就有据可依，不会在第一次登录时被误判为换号而清空本地缓存。
+    if (_lastLoginStudentId != storedStudentId) {
+      await _persistLastLoginStudentId();
+    }
+    if (legacyIdentity != null) {
+      await prefs.remove(_legacyIdentityKey);
+    }
     notifyListeners();
   }
 
@@ -98,9 +141,25 @@ class LocalAccountRepository extends AccountRepository {
     }
   }
 
+  @override
+  void markSessionRestored() {
+    if (_isLoggedIn && _lastError == null) return;
+    _isLoggedIn = true;
+    _lastError = null;
+    notifyListeners();
+  }
+
   static const _usernameKey = 'saved_username';
   static const _passwordKey = 'saved_password';
   static const _accountPortalKey = 'saved_account_portal';
+
+  /// 非敏感：仅记录“上一次登录的学号”，退出登录时刻意保留。
+  ///
+  /// 同时充当本地数据“按学号分档”的命名空间（备注存档、自定义课程）。
+  static const _studentIdKey = 'last_login_student_id';
+
+  /// 上一个版本使用过的键（内容为 `学号|账号类型`），仅用于一次性迁移。
+  static const _legacyIdentityKey = 'last_login_identity';
   @override
   Future<bool> login({
     required String username,
@@ -134,6 +193,10 @@ class LocalAccountRepository extends AccountRepository {
       _savedPassword = password;
       _savedIsGraduateAccount = isGraduateAccount;
       _loginCaptchaImageBytes = null;
+      // 无论是否保存密码，都记下这次的学号（不含密码）：它既是下次登录判断是否
+      // 换号的依据，也是本地数据按学号分档的命名空间。
+      _lastLoginStudentId = AccountRepository.studentIdOf(normalizedUsername);
+      await _persistLastLoginStudentId();
       if (persistCredentials) {
         await _saveCredentials(
           username: normalizedUsername,
@@ -153,22 +216,33 @@ class LocalAccountRepository extends AccountRepository {
     }
   }
 
+  /// 退出登录：只清除与本账号身份强相关的敏感数据。
+  ///
+  /// 清掉：内存中的登录态、账号密码与账号类型、持久化会话 Cookie。
+  /// 保留：课程备注、自定义课程、课表/学期（校历）/成绩/考试缓存、设置与图片
+  /// 缓存——它们都不含凭据，重新登录同一学号后应原样可用；其中 [_studentIdKey]
+  /// 也刻意保留：它既是区分“同一学号重登”与“真的换了账号”的依据，
+  /// 也是按学号分档读取备注与自定义课程的命名空间。
   @override
   Future<void> logout() async {
     ++_captchaRequest;
     _isLoggedIn = false;
     _isLoading = false;
     _lastError = null;
+    // 凭据（学号 / 密码 / 账号类型）必须清除，避免退出后还能自动登录。
     _savedUsername = null;
     _savedPassword = null;
     _savedIsGraduateAccount = false;
     _loginCaptchaImageBytes = null;
+    // 清掉会话 Cookie，防止退出后旧会话仍被复用。
     _service.clearSession();
 
     final prefs = await _storage.open();
     await prefs.remove(_usernameKey);
     await prefs.remove(_passwordKey);
     await prefs.remove(_accountPortalKey);
+    // 注意：不要移除 _studentIdKey、也不要在内存中清空 _lastLoginStudentId，
+    // 否则既会丢失数据分档，又会让下次登录同一学号被当成换号而清空本地缓存。
     notifyListeners();
   }
 
@@ -230,6 +304,33 @@ class LocalAccountRepository extends AccountRepository {
     if (notify) {
       notifyListeners();
     }
+  }
+
+  /// 持久化“上一次登录的学号”。
+  ///
+  /// 仅由登录成功与启动迁移调用；[logout] 刻意不调用它，以便退出后仍能定位到
+  /// 该学号的数据分档，并由同一学号重新登录时复用缓存。
+  Future<void> _persistLastLoginStudentId() async {
+    final studentId = _lastLoginStudentId;
+    final prefs = await _storage.open();
+    if (studentId == null || studentId.isEmpty) {
+      await prefs.remove(_studentIdKey);
+    } else {
+      await prefs.setString(_studentIdKey, studentId);
+    }
+  }
+
+  static String? _nonEmpty(String? value) {
+    final trimmed = value?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
+
+  /// 旧键内容为 `学号|账号类型`，这里只取学号部分。
+  static String? _studentIdFromLegacyIdentity(String? raw) {
+    final value = _nonEmpty(raw);
+    if (value == null) return null;
+    final separator = value.indexOf('|');
+    return _nonEmpty(separator < 0 ? value : value.substring(0, separator));
   }
 
   Future<void> _saveCredentials({
