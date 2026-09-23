@@ -23,7 +23,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 #   dart run tool/release.dart --help    查看全部选项
 # 同一版本重复构建会复用已有编号，只有新版本号或 --bump 才会递增；
 # 编号与历史记录保存在 tool/release_version.json。
-version: 1.1.5+10105
+version: 1.1.5+10106
 environment:
   sdk: ^3.11.4
 

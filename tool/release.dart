@@ -6,9 +6,9 @@ import 'dart:io';
 /// versionCode 取自 pubspec.yaml 的 `version: <名称>+<编号>`，由 Flutter 写入
 /// APK / AAB。本脚本负责：
 ///
-/// - 为新版本分配 versionCode（起始值 + 步长，默认步长 1）
-/// - 同一版本重复构建时复用已有编号，避免重复构建导致编号意外增加
-/// - 只在明确用于正式发布时递增（默认构建 release 时分配；`--no-bump` 可关闭）
+/// - 为新版本分配 versionCode：取 pubspec.yaml 中当前编号 + 步长（默认 1）
+/// - 每次正式构建默认递增 1，保证每次出包 versionCode 唯一递增
+/// - `--no-bump` 可保持当前编号（用于同版本重新打包 / 重签名）
 /// - 把每次发布写入版本历史，便于追溯
 /// - 构建后校验产物中的 versionCode 是否与分配值一致
 ///
@@ -23,8 +23,8 @@ const String _usage = '''
   dart run tool/release.dart [选项]
 
 选项：
-  --bump              强制递增（同一版本需要重新打包时使用）
-  --no-bump           不递增，仅使用已有编号（新版本尚无编号时报错）
+  --bump              递增 versionCode（默认行为：当前值 + 步长）
+  --no-bump           不递增，保持 pubspec.yaml 当前编号（同版本重打包/重签名）
   --no-build          只更新版本号，不执行构建
   --format=<格式>     apk（默认）| appbundle | both
   --start=<N>         设置 versionCode 起始值（用于初始化）
@@ -72,27 +72,21 @@ Future<void> main(List<String> args) async {
     return;
   }
 
-  final existing = codes[versionName];
+  final int? currentCode = _versionCodeFromPubspec(pubspecFile);
   final int target;
   final String action;
-  if (existing != null && options.bump != true) {
-    target = existing;
-    action = '复用已有编号';
-  } else if (existing != null) {
-    target = _nextCode(codes.values, start, step);
-    action = '强制递增';
-  } else if (codes.isEmpty) {
+  if (currentCode == null) {
+    // pubspec.yaml 尚未带 +编号，按起始值初始化。
     target = start;
     action = '首版分配起始值';
   } else if (options.bump == false) {
-    stderr.writeln(
-      '版本 $versionName 尚未分配 versionCode，而 --no-bump 禁止分配新编号。\n'
-      '请去掉 --no-bump，或先用 --start=<N> 设定起始值。',
-    );
-    exit(64);
+    // 保持当前编号：同版本重新打包 / 重签名时使用。
+    target = currentCode;
+    action = '保持当前编号';
   } else {
-    target = _nextCode(codes.values, start, step);
-    action = '新版本分配';
+    // 默认：当前编号 + 步长（默认 1）。
+    target = currentCode + step;
+    action = '当前值 +$step';
   }
 
   stdout.writeln('版本           : $versionName');
@@ -238,15 +232,6 @@ void _runVerify(
     exit(1);
   }
   stdout.writeln('一致 ✓');
-}
-
-/// 下一个编号：取已有最大值加步长，且不小于起始值。
-int _nextCode(Iterable<int> values, int start, int step) {
-  var max = start;
-  for (final value in values) {
-    if (value > max) max = value;
-  }
-  return max + step;
 }
 
 String _versionNameFromPubspec(File pubspecFile) {
