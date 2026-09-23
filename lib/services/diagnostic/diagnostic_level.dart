@@ -33,6 +33,7 @@ const Map<String, LogLevel> diagnosticEventLevels = {
   'parse_failed': LogLevel.error,
   // 网络与重试
   'network_failed': LogLevel.error,
+  'sync_failed': LogLevel.error,
   'retry_succeeded': LogLevel.warn,
   'timeout_succeeded': LogLevel.warn,
   'redirect_loop': LogLevel.warn,
@@ -56,6 +57,7 @@ const Map<String, String> diagnosticEventTitles = {
   'parse_incomplete': '解析不完整',
   'parse_failed': '解析失败',
   'network_failed': '网络失败',
+  'sync_failed': '同步失败',
   'retry_succeeded': '重试后成功',
   'timeout_succeeded': '超时后成功',
   'redirect_loop': '重定向异常',

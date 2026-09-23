@@ -16,6 +16,7 @@ import '../models/exam_entry.dart';
 import '../models/free_classroom_entry.dart';
 import '../models/schedule_result.dart';
 import '../models/score_entry.dart';
+import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic_log.dart';
 import 'njust_session.dart';
 import 'session_persistence.dart';
@@ -166,6 +167,12 @@ class NjustJwcService {
         session.close();
         await persistence.clear();
         _recordSessionReuse('本科教务会话已失效，改走账号密码登录');
+        _recordEvent(
+          module: LogModule.http,
+          eventType: 'session_reuse_anomaly',
+          step: '复用本地会话失败，改走账号密码登录',
+          detail: '本科教务会话已失效',
+        );
         return false;
       }
 
@@ -191,6 +198,12 @@ class NjustJwcService {
         '复用本地会话失败（${error.toString().replaceFirst('Exception: ', '')}），'
         '改走账号密码登录',
       );
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'session_reuse_anomaly',
+        step: '复用本地会话异常，改走账号密码登录',
+        detail: error.toString().replaceFirst('Exception: ', ''),
+      );
       return false;
     }
   }
@@ -209,6 +222,21 @@ class NjustJwcService {
 
   void _recordSessionReuse(String detail) {
     _diagnostics?.add(step: '复用登录会话', detail: detail);
+  }
+
+  /// 记录结构化事件；级别由 [diagnosticEventLevels] 决定，WARN / ERROR 会进告警流。
+  void _recordEvent({
+    required LogModule module,
+    required String eventType,
+    required String step,
+    String detail = '',
+  }) {
+    _diagnostics?.addEvent(
+      module: module,
+      eventType: eventType,
+      step: step,
+      detail: detail,
+    );
   }
 
   Future<void> _persistSession() async {
@@ -904,6 +932,12 @@ class NjustJwcService {
 
   void _ensureLoggedIn(String body, {http.Response? response}) {
     if (_isLoginPageBody(body)) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'session_expired',
+        step: '会话失效，被踢回登录页',
+        detail: response == null ? '' : _responseSummary(response, body),
+      );
       clearSession();
       throw SessionExpiredException(
         response == null
@@ -931,6 +965,13 @@ class NjustJwcService {
         if (!recovered) rethrow;
         _recordSessionReuse(
           '${label.isEmpty ? '业务请求' : label}：会话失效，已静默重登并重放（第 ${attempt + 1} 次）',
+        );
+        // 对用户无感也要留痕：否则"偶尔要多等一会儿"永远查不出原因。
+        _recordEvent(
+          module: LogModule.http,
+          eventType: 'retry_succeeded',
+          step: '${label.isEmpty ? '业务请求' : label}：会话失效后重登重放成功',
+          detail: '第 ${attempt + 1} 轮恢复',
         );
       }
     }
@@ -966,6 +1007,15 @@ class NjustJwcService {
         );
         if (ok) {
           _recordSessionReuse('会话失效，静默重登成功（第 $attempt 次）');
+          if (attempt > 1) {
+            // 瞬时异常后重试才成功：必须留痕，否则"网络抖了一下"永远看不见。
+            _recordEvent(
+              module: LogModule.http,
+              eventType: 'retry_succeeded',
+              step: '静默重登重试后成功',
+              detail: '第 $attempt 次尝试',
+            );
+          }
           onSilentReloginSucceeded?.call();
           return true;
         }
@@ -1035,8 +1085,7 @@ class NjustJwcService {
           body.contains('Verifyservlet') ||
           body.contains('verifycode.servlet'))
         '登录失效',
-      if (!body.contains('#kbtable') && !body.contains('#dataList'))
-        '页面可能已改版',
+      if (!body.contains('#kbtable') && !body.contains('#dataList')) '页面可能已改版',
     ].join(' · ');
   }
 

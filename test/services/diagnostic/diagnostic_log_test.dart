@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:njust_schedule/services/diagnostic/alert_center.dart';
+import 'package:njust_schedule/services/diagnostic/diagnostic_level.dart';
 import 'package:njust_schedule/services/diagnostic_log.dart';
 import 'package:njust_schedule/services/diagnostic_store_types.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
@@ -191,6 +193,110 @@ void main() {
       expect(record.responseByteLength, 0);
       expect(record.timingLabel, contains('TTFB 60ms'));
       expect(record.timingLabel, contains('跳转 1 次'));
+    });
+  });
+
+  group('告警接线', () {
+    late _MemoryStore store;
+    late DiagnosticAlertCenter alertCenter;
+    late DiagnosticLog log;
+
+    setUp(() async {
+      store = _MemoryStore();
+      alertCenter = DiagnosticAlertCenter();
+      log = DiagnosticLog(_FakeStorage(), store, alerts: alertCenter);
+      await log.setEnabled(true);
+    });
+
+    test('WARN 事件进告警流，条目带级别与模块', () {
+      final fresh = log.addEvent(
+        module: LogModule.parse,
+        eventType: 'parse_incomplete',
+        step: '解析不完整',
+        detail: '47 个课块只解析出 41 门',
+      );
+      expect(fresh, isTrue);
+      expect(log.hasAlerts, isTrue);
+      expect(log.alerts, hasLength(1));
+
+      final entry = log.recentFirst.first;
+      expect(entry.effectiveLevel, LogLevel.warn);
+      expect(entry.module, 'parse');
+      expect(entry.eventType, 'parse_incomplete');
+      expect(entry.tag, '[告警] ');
+    });
+
+    test('同一问题重复只算一条告警，计数累加', () {
+      log.addEvent(
+        module: LogModule.parse,
+        eventType: 'parse_incomplete',
+        step: 'a',
+      );
+      final fresh = log.addEvent(
+        module: LogModule.parse,
+        eventType: 'parse_incomplete',
+        step: 'b',
+      );
+      expect(fresh, isFalse);
+      expect(log.alerts, hasLength(1));
+      expect(log.alerts.first.count, 2);
+    });
+
+    test('INFO 事件不产生告警', () {
+      final fresh = log.addEvent(
+        module: LogModule.parse,
+        eventType: 'empty_result',
+        step: '接口返回空结果',
+      );
+      expect(fresh, isFalse);
+      expect(log.hasAlerts, isFalse);
+      expect(log.recentFirst.first.effectiveLevel, LogLevel.info);
+    });
+
+    test('ERROR 事件标记为错误', () {
+      log.addEvent(
+        module: LogModule.http,
+        eventType: 'network_failed',
+        step: '网络失败',
+      );
+      expect(log.alerts.first.isError, isTrue);
+      expect(log.recentFirst.first.tag, '[失败] ');
+    });
+
+    test('报告包含告警汇总', () async {
+      log.addEvent(
+        module: LogModule.sync,
+        eventType: 'cache_fallback',
+        step: '同步失败，继续展示本地缓存',
+      );
+      final report = await log.buildReport(appVersion: '1.1.5');
+      expect(report, contains('== 告警汇总（1）=='));
+      expect(report, contains('退回缓存'));
+    });
+
+    test('清空日志时一并清空告警', () async {
+      log.addEvent(
+        module: LogModule.http,
+        eventType: 'network_failed',
+        step: 'x',
+      );
+      await log.clear();
+      expect(log.hasAlerts, isFalse);
+    });
+
+    test('日志关闭时不产生事件与告警', () async {
+      final disabled = DiagnosticLog(
+        _FakeStorage(),
+        _MemoryStore(),
+        alerts: DiagnosticAlertCenter(),
+      );
+      final fresh = disabled.addEvent(
+        module: LogModule.http,
+        eventType: 'network_failed',
+        step: 'x',
+      );
+      expect(fresh, isFalse);
+      expect(disabled.hasAlerts, isFalse);
     });
   });
 }

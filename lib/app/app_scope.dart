@@ -2,6 +2,7 @@ import '../repositories/update_repository.dart';
 import '../repositories/links_repository.dart';
 import '../services/app_metadata_service.dart';
 import '../services/app_update_service.dart';
+import '../services/diagnostic/alert_center.dart';
 import '../services/diagnostic_log.dart';
 import '../services/diagnostic_store.dart';
 import '../services/external_link_service.dart';
@@ -38,9 +39,12 @@ class AppDependencies {
     ImagePickerService? images,
   }) {
     final preferences = storage ?? SharedPreferencesService();
+    // 告警中心与日志实例在这里装配：日志负责落盘，告警负责"要不要打扰用户"。
+    alertCenter = DiagnosticAlertCenter();
     diagnostics = DiagnosticLog(
       preferences,
       createDiagnosticStore(preferences),
+      alerts: alertCenter,
     );
     _api =
         api ??
@@ -133,6 +137,7 @@ class AppDependencies {
   late final AboutViewModel about;
   late final LinksViewModel links;
   late final DiagnosticLog diagnostics;
+  late final DiagnosticAlertCenter alertCenter;
   late final NjustJwcService _api;
   late final AccountRepository account;
   late final ScheduleRepository scheduleRepository;
@@ -170,6 +175,7 @@ class AppDependencies {
     examsRepository.dispose();
     settingsRepository.dispose();
     diagnostics.dispose();
+    alertCenter.dispose();
     // 只是退出进程，保留本地会话以便下次冷启动免登录。
     _api.clearSession(clearPersisted: false);
   }

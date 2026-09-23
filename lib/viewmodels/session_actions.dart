@@ -6,6 +6,7 @@ import '../repositories/account_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
 import '../repositories/exams_repository.dart';
+import '../services/diagnostic/diagnostic_level.dart';
 import '../services/diagnostic_log.dart';
 
 class SessionActions extends ChangeNotifier {
@@ -69,6 +70,16 @@ class SessionActions extends ChangeNotifier {
     if (_schedule.lastError != null) {
       _error = _schedule.lastError;
       _recordFailure('同步课表', _schedule.lastError);
+      // 同步失败但本地还有课表时会继续展示缓存：这条"退回缓存"必须留痕，
+      // 否则用户看到的界面与"同步成功"没有区别。
+      if (_schedule.hasScheduleCache) {
+        _diagnostics?.addEvent(
+          module: LogModule.sync,
+          eventType: 'cache_fallback',
+          step: '同步失败，继续展示本地缓存',
+          detail: _schedule.lastError ?? '',
+        );
+      }
       _account.invalidateSession(_error);
       return false;
     }
@@ -93,11 +104,32 @@ class SessionActions extends ChangeNotifier {
 
   void _recordFailure(String step, String? message) {
     if (message == null || message.isEmpty) return;
-    _diagnostics?.add(step: step, detail: message, isError: true);
+    _diagnostics?.addEvent(
+      module: LogModule.sync,
+      eventType: _looksLikeNetworkFailure(message)
+          ? 'network_failed'
+          : 'sync_failed',
+      step: step,
+      detail: message,
+    );
   }
 
-  String get _accountKindLabel =>
-      _account.isGraduateAccount ? '研究生' : '本科生';
+  /// 粗分类：把「连不上/超时」与「连上了但拿到的内容处理不了」区分开，
+  /// 前者往往是网络问题，后者通常要去看响应摘要。
+  static bool _looksLikeNetworkFailure(String message) {
+    const markers = [
+      'SocketException',
+      'TimeoutException',
+      'HandshakeException',
+      'ClientException',
+      'Connection',
+      '网络',
+      '超时',
+    ];
+    return markers.any(message.contains);
+  }
+
+  String get _accountKindLabel => _account.isGraduateAccount ? '研究生' : '本科生';
 
   Future<bool> loginAndSync({
     required String username,
@@ -213,7 +245,8 @@ class SessionActions extends ChangeNotifier {
     if (elapsed < autoRefreshTtl) return;
     _diagnostics?.add(
       step: '回到前台自动刷新',
-      detail: '距上次同步 ${elapsed.inMinutes} 分钟（TTL ${autoRefreshTtl.inMinutes} 分钟），开始静默刷新',
+      detail:
+          '距上次同步 ${elapsed.inMinutes} 分钟（TTL ${autoRefreshTtl.inMinutes} 分钟），开始静默刷新',
     );
     await resync();
   }

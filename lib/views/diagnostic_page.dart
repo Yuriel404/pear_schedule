@@ -144,7 +144,9 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         title: const Text('分享诊断日志'),
         content: const Text(
           '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
-          '文件包含你与学校系统之间的请求与响应原文，可能含有姓名、学号等个人信息（账号密码已隐藏）。',
+          '内容已按规则脱敏：账号、密码、Cookie 与 Token 已清除，学号与姓名已打码，'
+          '响应体只保留结构摘要、sha256 与截断样本。\n\n'
+          '但仍可能包含课程、教师等业务信息，请谨慎分享。',
         ),
         actions: [
           TextButton(
@@ -187,12 +189,22 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           // 用 builder 惰性构建：内存窗口较大时也不会一次性建出所有卡片。
           body: ListView.builder(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-            itemCount: entries.isEmpty ? 2 : entries.length + 1,
+            itemCount:
+                (entries.isEmpty ? 2 : entries.length + 1) +
+                (_log.hasAlerts ? 1 : 0),
             itemBuilder: (context, index) {
+              final alertOffset = _log.hasAlerts ? 1 : 0;
+              // 有告警时置顶：它回答的是"现在出了什么问题"。
+              if (alertOffset == 1 && index == 0) {
+                return _buildAlertBanner(context);
+              }
+              final itemIndex = index - alertOffset;
               // 开关与存储信息始终可见，便于关闭记录或查看占用。
-              if (index == 0) return _buildExportBar(context, entries.length);
+              if (itemIndex == 0) {
+                return _buildExportBar(context, entries.length);
+              }
               if (entries.isEmpty) return _buildEmptyState(context);
-              final entry = entries[index - 1];
+              final entry = entries[itemIndex - 1];
               return Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: _DiagnosticCard(
@@ -207,6 +219,57 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           ),
         );
       },
+    );
+  }
+
+  /// 置顶告警条：把「现在出了什么问题」放在最显眼的位置。
+  Widget _buildAlertBanner(BuildContext context) {
+    final alerts = _log.alerts;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.orange.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                size: 18,
+                color: Colors.orange.shade800,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '需要留意（${alerts.length}）',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.orange.shade900,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final alert in alerts)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                '· ${alert.displayTitle}'
+                '${alert.message.isEmpty ? '' : '：${alert.message}'}',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: Colors.orange.shade900,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 

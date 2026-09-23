@@ -3,7 +3,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'diagnostic/alert_center.dart';
 import 'diagnostic/body_summary.dart';
+import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic/redactor.dart';
 import 'diagnostic_store.dart';
 import 'preferences_service.dart';
@@ -147,6 +149,9 @@ class DiagnosticEntry {
     this.isResult = false,
     this.isAction = false,
     this.http,
+    this.level,
+    this.module = '',
+    this.eventType = '',
   });
 
   factory DiagnosticEntry.fromJson(Map<String, dynamic> json) {
@@ -158,6 +163,9 @@ class DiagnosticEntry {
       isError: json['error'] == true,
       isResult: json['result'] == true,
       isAction: json['action'] == true,
+      level: _readLevel(json['level']),
+      module: json['module']?.toString() ?? '',
+      eventType: json['eventType']?.toString() ?? '',
       http: rawHttp is Map
           ? DiagnosticHttpRecord.fromJson(Map<String, dynamic>.from(rawHttp))
           : null,
@@ -176,6 +184,18 @@ class DiagnosticEntry {
   final bool isAction;
   final DiagnosticHttpRecord? http;
 
+  /// 事件级别。null 表示旧数据，按 [isError] 推导，保证历史日志照常展示。
+  final LogLevel? level;
+
+  /// 产生该事件的模块（`http` / `parse` / `sync` / `db` / `ui`）。
+  final String module;
+
+  /// 事件类型，例如 `retry_succeeded`，与告警规则表一一对应。
+  final String eventType;
+
+  LogLevel get effectiveLevel =>
+      level ?? (isError ? LogLevel.error : LogLevel.info);
+
   bool get isNetwork => http != null;
 
   Map<String, dynamic> toJson() => {
@@ -185,11 +205,22 @@ class DiagnosticEntry {
     'error': isError,
     'result': isResult,
     'action': isAction,
+    if (level != null) 'level': level!.name,
+    if (module.isNotEmpty) 'module': module,
+    if (eventType.isNotEmpty) 'eventType': eventType,
     if (http != null) 'http': http!.toJson(),
   };
 
   /// 展示用标签：`[失败] ` / `[操作] ` / `[结果] ` / 空。
   String get tag {
+    if (level != null) {
+      return switch (level!) {
+        LogLevel.error => '[失败] ',
+        LogLevel.warn => '[告警] ',
+        LogLevel.debug => '[调试] ',
+        LogLevel.info => '',
+      };
+    }
     if (isError) return '[失败] ';
     if (isAction) return '[操作] ';
     if (isResult) return '[结果] ';
@@ -256,6 +287,15 @@ class DiagnosticEntry {
   }
 }
 
+LogLevel? _readLevel(Object? raw) {
+  final name = raw?.toString();
+  if (name == null || name.isEmpty) return null;
+  for (final level in LogLevel.values) {
+    if (level.name == name) return level;
+  }
+  return null;
+}
+
 String _headerLine(Map<String, String> headers) {
   return headers.entries
       .map((entry) => '${entry.key}=${entry.value}')
@@ -274,7 +314,11 @@ class DiagnosticLog extends ChangeNotifier {
     this._storage,
     this._store, {
     this.policy = const DiagnosticPolicy(),
-  });
+    DiagnosticAlertCenter? alerts,
+  }) : _alerts = alerts {
+    // 告警变化要驱动界面刷新；让界面只订阅日志本身，订阅点越少越不容易漏刷。
+    _alerts?.addListener(notifyListeners);
+  }
 
   static const _enabledStorageKey = 'diagnostic_enabled';
 
@@ -283,6 +327,9 @@ class DiagnosticLog extends ChangeNotifier {
 
   /// 分割与保留策略：单段大小、段数上限、保留时长。
   final DiagnosticPolicy policy;
+
+  /// 告警中心；为空时不产生告警（例如只关心落盘内容的测试场景）。
+  final DiagnosticAlertCenter? _alerts;
 
   final List<DiagnosticEntry> _entries = [];
   // 默认关闭：只有用户在「诊断日志」页主动打开后才开始记录。
@@ -315,6 +362,7 @@ class DiagnosticLog extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _alerts?.removeListener(notifyListeners);
     super.dispose();
   }
 
@@ -424,6 +472,45 @@ class DiagnosticLog extends ChangeNotifier {
     add(step: action, detail: detail, isError: isError, isAction: true);
   }
 
+  /// 记录一条结构化事件：级别由 [diagnosticEventLevels] 决定，WARN / ERROR 会
+  /// 进入告警流。
+  ///
+  /// 返回 true 表示产生了**新**告警（界面据此决定是否提示用户）；同一问题在
+  /// 窗口内重复出现只累加计数，不反复打扰。
+  bool addEvent({
+    required LogModule module,
+    required String eventType,
+    required String step,
+    String detail = '',
+    String? traceId,
+  }) {
+    if (!_enabled) return false;
+    final level = levelForEvent(eventType);
+    _push(
+      DiagnosticEntry(
+        at: DateTime.now(),
+        step: step,
+        detail: detail,
+        isError: level == LogLevel.error,
+        level: level,
+        module: module.name,
+        eventType: eventType,
+      ),
+    );
+    return _alerts?.record(
+          module: module,
+          eventType: eventType,
+          message: detail.isEmpty ? step : '$step：$detail',
+          traceId: traceId,
+        ) ??
+        false;
+  }
+
+  /// 当前活跃告警（WARN / ERROR），按最近发生时间倒序。
+  List<DiagnosticAlert> get alerts => _alerts?.active ?? const [];
+
+  bool get hasAlerts => alerts.isNotEmpty;
+
   /// 记录一次完整的 HTTP 交互，包含请求与响应原文。
   void addHttp({
     required String method,
@@ -478,6 +565,7 @@ class DiagnosticLog extends ChangeNotifier {
 
   Future<void> clear() async {
     _entries.clear();
+    _alerts?.clear();
     _restored = true;
     notifyListeners();
     // 排在写队列末尾，避免清空时仍在进行的追加把内容又写回来。
@@ -508,13 +596,30 @@ class DiagnosticLog extends ChangeNotifier {
       )
       ..writeln('平台：${diagnosticPlatformLabel()}')
       ..writeln('导出时间：${formatDiagnosticTime(DateTime.now())}')
-      ..writeln('说明：[操作] 为用户操作，[HTTP] 为网络报文，[结果] 为 App 解析出的数据概览，[失败] 为错误。')
+      ..writeln(
+        '说明：[操作] 为用户操作，[HTTP] 为网络报文，[结果] 为 App 解析出的数据概览，[告警] 为需留意的问题，[失败] 为错误。',
+      )
       ..writeln('      请求头/请求体中的账号、密码、Cookie、Token 已按规则脱敏；')
       ..writeln(
         '      响应体只保留结构摘要、sha256 与截断样本，不保存全文'
         '（脱敏规则版本 $redactorVersion）。',
       )
       ..writeln('日志记录开关：${_enabled ? '已打开' : '已关闭（默认关闭）'}');
+
+    // 告警汇总放在最前面：报告首先是用来回答"现在出了什么问题"的。
+    final activeAlerts = alerts;
+    buffer.writeln('');
+    buffer.writeln('== 告警汇总（${activeAlerts.length}）==');
+    if (activeAlerts.isEmpty) {
+      buffer.writeln('无告警。');
+    } else {
+      for (final alert in activeAlerts) {
+        buffer.writeln(
+          '${alert.isError ? '[错误]' : '[告警]'} ${alert.module.name}/'
+          '${alert.eventType}  ${alert.displayTitle}  ${alert.message}',
+        );
+      }
+    }
 
     final stored = await _storedEntries();
     final entries = stored.isEmpty ? _entries : stored;
