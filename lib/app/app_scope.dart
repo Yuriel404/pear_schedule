@@ -188,6 +188,14 @@ class AppScope extends InheritedWidget {
   static AppDependencies of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<AppScope>()!.dependencies;
 
+  /// 同 [of]，但树中没有 [AppScope] 时返回 null。
+  ///
+  /// 用于「记一条诊断日志」这类**副作用**：诊断只是旁路信息，
+  /// 不该因为它缺失就让用户操作（保存图片、下拉刷新）失败。
+  /// 真正的业务依赖仍应使用 [of]，以便尽早暴露装配错误。
+  static AppDependencies? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppScope>()?.dependencies;
+
   @override
   bool updateShouldNotify(AppScope oldWidget) =>
       dependencies != oldWidget.dependencies;

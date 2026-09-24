@@ -60,7 +60,8 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
   /// 重新读取走的是刚写入的缓存，因此不会重复下载。
   Future<void> _handleRefresh() async {
     final messenger = ScaffoldMessenger.of(context);
-    final diagnostics = AppScope.of(context).diagnostics;
+    // 诊断是旁路信息：即使宿主没有提供 AppScope，也不该影响保存/刷新本身。
+    final diagnostics = AppScope.maybeOf(context)?.diagnostics;
     final urls = _images
         .map((image) => image.url)
         .where((url) => url.trim().isNotEmpty)
@@ -75,7 +76,7 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
       for (var index = 0; index < urls.length; index++)
         if (!succeeded[index]) urls[index],
     ];
-    diagnostics.addAction(
+    diagnostics?.addAction(
       '下拉刷新校园工具图片',
       detail: failedUrls.isEmpty
           ? '${urls.length} 张全部刷新成功'
@@ -106,8 +107,9 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
     _saving = true;
 
     final messenger = ScaffoldMessenger.of(context);
-    final diagnostics = AppScope.of(context).diagnostics;
-    diagnostics.addAction('保存图片到相册', detail: image.title);
+    // 诊断是旁路信息：即使宿主没有提供 AppScope，也不该影响保存/刷新本身。
+    final diagnostics = AppScope.maybeOf(context)?.diagnostics;
+    diagnostics?.addAction('保存图片到相册', detail: image.title);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
@@ -130,7 +132,7 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
       if (!mounted) {
         return;
       }
-      diagnostics.addAction(
+      diagnostics?.addAction(
         '保存图片到相册 · 完成',
         detail: '${image.title}：${result.message}',
       );
@@ -151,7 +153,7 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
       if (!mounted) {
         return;
       }
-      diagnostics.addAction(
+      diagnostics?.addAction(
         '保存图片到相册 · 失败',
         detail: '${image.title}：${error.toString().replaceFirst('Exception: ', '')}',
         isError: true,
@@ -270,7 +272,7 @@ class _CampusToolImageCard extends StatelessWidget {
         child: InkWell(
           onTap: hasUrl
               ? () {
-                  AppScope.of(context).diagnostics.addAction(
+                  AppScope.maybeOf(context)?.diagnostics.addAction(
                     '打开图片预览',
                     detail: entry.title,
                   );
