@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
+import '../widgets/notice_dialog.dart';
+import '../widgets/update_dialog.dart';
 import 'apps_page.dart';
 import 'login_page.dart';
 import 'schedule_page.dart';
@@ -17,9 +22,13 @@ class RootPage extends StatefulWidget {
 
 class _RootPageState extends State<RootPage> {
   late final AppViewModel viewModel = AppScope.of(context).root;
+  late final NoticeViewModel _notices = AppScope.of(context).notices;
 
   bool _agreementDialogVisible = false;
   bool _agreementDeclined = false;
+
+  /// 更新 / 公告弹窗是否正在展示，避免重复弹出。
+  bool _promptVisible = false;
 
   /// 记录上次点击底部「课表」的时间，用于检测双击。
   DateTime? _lastScheduleTap;
@@ -28,19 +37,76 @@ class _RootPageState extends State<RootPage> {
   void initState() {
     super.initState();
     viewModel.addListener(_handleLoginStateChanged);
+    _notices.addListener(_handleNoticeStateChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowAgreementDialog();
+      _refreshRemotePrompts();
     });
   }
 
   @override
   void dispose() {
+    _notices.removeListener(_handleNoticeStateChanged);
     viewModel.removeListener(_handleLoginStateChanged);
     super.dispose();
   }
 
   void _handleLoginStateChanged() {
     _maybeShowAgreementDialog();
+    // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
+    unawaited(_presentPendingPrompt());
+  }
+
+  void _handleNoticeStateChanged() {
+    unawaited(_presentPendingPrompt());
+  }
+
+  /// 静默拉取更新与公告。
+  ///
+  /// 拉不到、解析不出、没有新内容都不会产生任何提示——这正是本模块的契约。
+  Future<void> _refreshRemotePrompts() async {
+    if (!mounted) return;
+    await _notices.refreshIfStale(ttl: Duration.zero);
+  }
+
+  /// 展示待提示的更新与公告：两个弹窗分开，依次弹出，互不影响。
+  Future<void> _presentPendingPrompt() async {
+    if (!mounted ||
+        _promptVisible ||
+        _agreementDialogVisible ||
+        _agreementDeclined ||
+        !viewModel.hasAcceptedUserAgreement ||
+        !_notices.hasPending) {
+      return;
+    }
+    final dependencies = AppScope.of(context);
+    _promptVisible = true;
+    try {
+      final update = _notices.pendingUpdate;
+      if (update != null) {
+        await showUpdateDialog(
+          context,
+          update: update,
+          onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
+        );
+        if (!mounted) return;
+        await _notices.markUpdateShown();
+      }
+
+      if (!mounted) return;
+      final notices = _notices.pendingNotices;
+      if (notices.isNotEmpty) {
+        await showNoticeDialog(
+          context,
+          notices,
+          onOpenLink: (url) => dependencies.links.open(url),
+        );
+        if (!mounted) return;
+        await _notices.markNoticesShown();
+      }
+    } finally {
+      _promptVisible = false;
+    }
   }
 
   void _maybeShowAgreementDialog() {
@@ -94,6 +160,8 @@ class _RootPageState extends State<RootPage> {
       }
       if (accepted) {
         await viewModel.acceptUserAgreement();
+        // 同意协议之后才去拉更新与公告：应用还用不了的时候不该弹窗打扰。
+        await _refreshRemotePrompts();
         return;
       }
       setState(() {
@@ -204,15 +272,16 @@ class _RootPageState extends State<RootPage> {
                   // 双击底部「课表」标签：快速回到开学日期推算的当前周。
                   if (index == 1) {
                     final now = DateTime.now();
-                    final isDoubleTap = _lastScheduleTap != null &&
+                    final isDoubleTap =
+                        _lastScheduleTap != null &&
                         viewModel.currentIndex == 1 &&
                         now.difference(_lastScheduleTap!).inMilliseconds < 300;
                     _lastScheduleTap = now;
                     if (isDoubleTap) {
                       AppScope.of(context).schedule.jumpToCurrentWeek();
-                      AppScope.of(context)
-                          .diagnostics
-                          .addAction('双击「课表」', detail: '回到当前周');
+                      AppScope.of(
+                        context,
+                      ).diagnostics.addAction('双击「课表」', detail: '回到当前周');
                       _lastScheduleTap = null;
                       return;
                     }

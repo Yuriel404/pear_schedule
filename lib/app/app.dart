@@ -42,6 +42,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
     unawaited(dependencies.session.refreshIfStale());
+    // 更新与公告也顺带看一眼：拉不到、没有新内容都只是「什么都不做」，
+    // 真的有待展示的内容时由 RootPage 负责弹窗。
+    unawaited(dependencies.notices.refreshIfStale());
   }
 
   @override
@@ -73,10 +76,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 GlobalWidgetsLocalizations.delegate,
                 GlobalCupertinoLocalizations.delegate,
               ],
-              supportedLocales: const [
-                Locale('zh', 'CN'),
-                Locale('en'),
-              ],
+              supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
               themeMode: darkTheme ? ThemeMode.dark : ThemeMode.light,
               theme: ThemeData(
                 colorScheme: ColorScheme.fromSeed(

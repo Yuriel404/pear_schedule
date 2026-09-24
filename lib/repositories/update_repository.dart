@@ -1,3 +1,4 @@
+import '../models/app_version.dart';
 import '../models/update_info.dart';
 import '../services/app_update_service.dart';
 import '../services/app_metadata_service.dart';
@@ -55,38 +56,8 @@ class UpdateRepository {
     );
   }
 
-  String _normalizeVersion(String version) {
-    final trimmed = version.trim();
-    if (trimmed.isEmpty) {
-      return trimmed;
-    }
-    return trimmed.toLowerCase().startsWith('v')
-        ? trimmed.substring(1)
-        : trimmed;
-  }
+  String _normalizeVersion(String version) => normalizeAppVersion(version);
 
-  int _compareVersions(String left, String right) {
-    final leftParts = _versionParts(left);
-    final rightParts = _versionParts(right);
-    final maxLength = leftParts.length > rightParts.length
-        ? leftParts.length
-        : rightParts.length;
-
-    for (var index = 0; index < maxLength; index++) {
-      final leftValue = index < leftParts.length ? leftParts[index] : 0;
-      final rightValue = index < rightParts.length ? rightParts[index] : 0;
-      if (leftValue != rightValue) {
-        return leftValue.compareTo(rightValue);
-      }
-    }
-    return 0;
-  }
-
-  List<int> _versionParts(String version) {
-    return _normalizeVersion(version)
-        .split(RegExp(r'[^0-9]+'))
-        .where((part) => part.isNotEmpty)
-        .map((part) => int.tryParse(part) ?? 0)
-        .toList();
-  }
+  int _compareVersions(String left, String right) =>
+      compareAppVersions(left, right);
 }

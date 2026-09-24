@@ -1,0 +1,123 @@
+import 'dart:convert';
+
+import '../models/app_version.dart';
+import '../models/remote_notice.dart';
+import '../services/app_metadata_service.dart';
+import '../services/preferences_service.dart';
+import '../services/remote_content_service.dart';
+
+/// 决定「这次到底要不要给用户看东西」。
+///
+/// 服务层只负责"远端有什么"，这里负责"该不该展示"：把远端内容与本机状态
+/// （当前版本、已经提示过的版本、已经读过的公告）对一遍，只挑出真正需要展示的。
+///
+/// 与 [RemoteContentService] 一样，**任何一步取不到数据都视为「没有内容」**，
+/// 返回空结果而不是报错——调用方拿不到东西就什么都不做。
+class NoticeRepository {
+  NoticeRepository(this._remote, this._metadata, this._storage);
+
+  /// 已经提示过的版本号（已规范化，不含前导 `v`）。
+  static const _promptedVersionKey = 'prompted_update_version';
+
+  /// 已经展示过的公告 id。
+  static const _seenNoticeIdsKey = 'seen_notice_ids';
+
+  /// 记住的已读公告上限，避免这个键无限增长。
+  static const _seenNoticeLimit = 50;
+
+  final RemoteContentService _remote;
+  final AppMetadataService _metadata;
+  final PreferencesService _storage;
+
+  /// 待提示的更新。
+  ///
+  /// 返回 null 的所有情形（都走"无操作"）：拉取失败、解析失败、远端不比本机新、
+  /// 这一版已经提示过、或本机版本号拿不到。
+  Future<RemoteUpdate?> pendingUpdate() async {
+    final update = await _remote.fetchUpdate();
+    if (update == null) return null;
+
+    // 拿不到本机版本就不提示：宁可漏报，也不要拿一个猜出来的版本去比。
+    final localVersion = await _localVersion();
+    if (localVersion == null) return null;
+    if (compareAppVersions(update.version, localVersion) <= 0) return null;
+
+    final prompted = _readPromptedVersion();
+    return prompted == normalizeAppVersion(update.version) ? null : update;
+  }
+
+  /// 还没给用户看过的公告；拉取失败或没有新公告时返回空列表。
+  Future<List<RemoteNotice>> pendingNotices() async {
+    final notices = await _remote.fetchNotices();
+    if (notices.isEmpty) return const [];
+    final seen = _readSeenNoticeIds();
+    return [
+      for (final notice in notices)
+        if (!seen.contains(notice.id)) notice,
+    ];
+  }
+
+  /// 记下"这一版已经提示过"，下次不再重复打扰。
+  Future<void> markUpdatePrompted(RemoteUpdate update) async {
+    try {
+      final prefs = await _storage.open();
+      await prefs.setString(
+        _promptedVersionKey,
+        normalizeAppVersion(update.version),
+      );
+    } catch (_) {
+      // 记不上就算了：下次最多再提示一遍，不影响功能。
+    }
+  }
+
+  /// 记下"这些公告已经看过"。
+  Future<void> markNoticesSeen(List<RemoteNotice> notices) async {
+    if (notices.isEmpty) return;
+    try {
+      final prefs = await _storage.open();
+      final merged = <String>{
+        ..._readSeenNoticeIds(),
+        for (final notice in notices) notice.id,
+      }.toList();
+      // 只保留最近的一批，防止这个键随版本迭代无限膨胀。
+      final kept = merged.length > _seenNoticeLimit
+          ? merged.sublist(merged.length - _seenNoticeLimit)
+          : merged;
+      await prefs.setString(_seenNoticeIdsKey, jsonEncode(kept));
+    } catch (_) {
+      // 同上：记不上不影响本次展示。
+    }
+  }
+
+  Future<String?> _localVersion() async {
+    try {
+      final version = (await _metadata.localVersion()).trim();
+      return version.isEmpty ? null : version;
+    } catch (_) {
+      // 某些平台/测试宿主拿不到 PackageInfo，这时按"不提示"处理。
+      return null;
+    }
+  }
+
+  String? _readPromptedVersion() {
+    try {
+      final raw = _storage.getString(_promptedVersionKey);
+      return raw == null || raw.isEmpty ? null : raw;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Set<String> _readSeenNoticeIds() {
+    try {
+      final raw = _storage.getString(_seenNoticeIdsKey);
+      if (raw == null || raw.isEmpty) return <String>{};
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return <String>{};
+      return {for (final item in decoded) item.toString()};
+    } catch (_) {
+      // 存储内容损坏时当作"没看过"处理：最多多展示一次，不会崩。
+      return <String>{};
+    }
+  }
+}

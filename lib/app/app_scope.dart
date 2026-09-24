@@ -1,7 +1,9 @@
+import '../repositories/notice_repository.dart';
 import '../repositories/update_repository.dart';
 import '../repositories/links_repository.dart';
 import '../services/app_metadata_service.dart';
 import '../services/app_update_service.dart';
+import '../services/remote_content_service.dart';
 import '../services/diagnostic/alert_center.dart';
 import '../services/diagnostic_log.dart';
 import '../services/diagnostic_store.dart';
@@ -9,6 +11,7 @@ import '../services/external_link_service.dart';
 import '../services/session_persistence.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
+import '../viewmodels/notice_view_model.dart';
 import 'package:flutter/widgets.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
@@ -86,8 +89,18 @@ class AppDependencies {
       examsRepository,
       diagnostics: diagnostics,
     );
-    about = AboutViewModel(
-      UpdateRepository(AppMetadataService(), AppUpdateService()),
+    final metadata = AppMetadataService();
+    final updates = UpdateRepository(metadata, AppUpdateService());
+    about = AboutViewModel(updates);
+    // 更新信息与公告是两个独立接口：各自请求、各自解析、各自失败。
+    // 任一环节出问题都只返回空结果，界面据此静默跳过，不做任何提示。
+    notices = NoticeViewModel(
+      NoticeRepository(
+        RemoteContentService(diagnostics: diagnostics),
+        metadata,
+        preferences,
+      ),
+      updates,
     );
     links = LinksViewModel(LinksRepository(ExternalLinkService()));
     root = AppViewModel(
@@ -136,6 +149,9 @@ class AppDependencies {
   }
   late final AboutViewModel about;
   late final LinksViewModel links;
+
+  /// 更新提示与公告。
+  late final NoticeViewModel notices;
   late final DiagnosticLog diagnostics;
   late final DiagnosticAlertCenter alertCenter;
   late final NjustJwcService _api;
@@ -168,6 +184,7 @@ class AppDependencies {
     apps.dispose();
     freeClassrooms.dispose();
     about.dispose();
+    notices.dispose();
     session.dispose();
     account.dispose();
     scheduleRepository.dispose();

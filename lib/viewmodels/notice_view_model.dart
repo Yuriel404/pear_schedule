@@ -1,0 +1,111 @@
+import '../models/remote_notice.dart';
+import '../repositories/notice_repository.dart';
+import '../repositories/update_repository.dart';
+import 'view_model.dart';
+
+/// 更新提示与公告的编排：什么时候去拉、要不要展示、展示过之后记什么。
+///
+/// 一条明确的边界：**自动检查全程静默**——拉不到、解析不出、没有新内容，都只是
+/// "没有内容"，不抛异常、不产生任何用户可见的反馈。只有用户主动点「立即更新」
+/// 时失败原因才会回显，因为那是一次用户明确发起的操作。
+class NoticeViewModel extends ViewModel {
+  NoticeViewModel(this._notices, this._updates) : super([]);
+
+  /// 回到前台时，距上次检查超过这个时长才重新检查。
+  static const resumeTtl = Duration(minutes: 30);
+
+  final NoticeRepository _notices;
+  final UpdateRepository _updates;
+
+  /// 待展示的更新；null 表示没有。
+  RemoteUpdate? pendingUpdate;
+
+  /// 待展示的公告；空列表表示没有。
+  List<RemoteNotice> pendingNotices = const [];
+
+  /// 是否正在下载 / 准备安装。
+  bool isInstalling = false;
+
+  /// 安装过程的提示文案；只在用户主动更新后产生。
+  String? installMessage;
+
+  /// 是否有需要展示的内容。
+  bool get hasPending => pendingUpdate != null || pendingNotices.isNotEmpty;
+
+  /// 当前平台是否支持下载安装 APK。
+  bool get canInstall => _updates.shouldShowApkUpdate;
+
+  DateTime? _lastCheckedAt;
+
+  /// 自动检查更新与公告；**永不抛异常**。
+  ///
+  /// [ttl] 是两次检查之间的最小间隔，默认 [resumeTtl]（回到前台时用）；
+  /// 启动时传 [Duration.zero] 强制检查一次。
+  Future<void> refreshIfStale({Duration ttl = resumeTtl}) async {
+    final now = DateTime.now();
+    final last = _lastCheckedAt;
+    if (ttl > Duration.zero && last != null && now.difference(last) < ttl) {
+      return;
+    }
+    _lastCheckedAt = now;
+
+    RemoteUpdate? update;
+    List<RemoteNotice> notices = const [];
+    try {
+      // 两个接口彼此独立、也各自独立失败：更新拿不到不影响公告，反之亦然。
+      update = await _notices.pendingUpdate();
+      notices = await _notices.pendingNotices();
+    } catch (_) {
+      // 兜底：连仓储都出错时保持"无内容"。
+      update = null;
+      notices = const [];
+    }
+    if (isDisposed) return;
+    pendingUpdate = update;
+    pendingNotices = notices;
+    notifyListeners();
+  }
+
+  /// 更新弹窗展示完毕：清空待展示状态，并记下"这一版已提示过"。
+  Future<void> markUpdateShown() async {
+    final update = pendingUpdate;
+    pendingUpdate = null;
+    notifyListeners();
+    if (update != null) await _notices.markUpdatePrompted(update);
+  }
+
+  /// 公告弹窗展示完毕：清空，并记下这些公告已读。
+  Future<void> markNoticesShown() async {
+    final notices = pendingNotices;
+    pendingNotices = const [];
+    notifyListeners();
+    await _notices.markNoticesSeen(notices);
+  }
+
+  /// 用户主动点「立即更新」：这一步的失败**会**回显。
+  Future<String> installPendingUpdate() async {
+    final update = pendingUpdate;
+    if (update == null || isInstalling) return '';
+    isInstalling = true;
+    installMessage = null;
+    notifyListeners();
+    try {
+      final preparation = await _updates.prepareUpdateDownload(update.version);
+      final message = preparation.canDownloadAndInstall
+          ? await _updates.downloadAndOpenUpdateApk(
+              update.version,
+              preparation.downloadDirectoryPath!,
+            )
+          : preparation.message;
+      installMessage = message;
+      return message;
+    } catch (error) {
+      final message = error.toString().replaceFirst('Exception: ', '');
+      installMessage = message;
+      return message;
+    } finally {
+      isInstalling = false;
+      notifyListeners();
+    }
+  }
+}

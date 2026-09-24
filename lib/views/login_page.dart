@@ -20,7 +20,8 @@ class _LoginPageState extends State<LoginPage> {
   static const _sponsorCardImageUrl = 'assets/images/sponsor_card.jpg';
   static const _sponsorCardTitle = '赞助支持';
   static const _sponsorCardDescription = '觉得好用的话，可以扫码请作者喝杯咖啡';
-  static const _feedbackUrl = 'https://m.njust.edu.cn';
+  // 本应用自己的官网（反馈群入口也在上面），不是学校主页。
+  static const _feedbackUrl = 'https://m.njust.store';
   static const _feedbackText = '进入官网查看更多信息及加入反馈群：';
 
   Future<void> _showAboutDialog(BuildContext context) async {
