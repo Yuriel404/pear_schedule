@@ -79,6 +79,29 @@ LogLevel levelForEvent(String eventType) =>
 String titleForEvent(String eventType) =>
     diagnosticEventTitles[eventType] ?? eventType;
 
+/// 是否是「网络类」失败（连不上、超时、握手失败），用于把 ERROR 分成
+/// `network_failed` 与 `sync_failed` 两类。
+///
+/// 注意：错误向上传递时会被 `replaceFirst('Exception: ', '')` 截断一次，
+/// `SocketException: SocketFailed host lookup` 会变成 `SocketFailed host lookup`，
+/// 所以除异常类名外，还必须识别截断后的文本，否则真机上的断网会被误判成
+/// 「同步失败」而不是「网络失败」。
+bool looksLikeNetworkFailure(String message) {
+  const markers = [
+    'SocketException',
+    'SocketFailed',
+    'Failed host lookup',
+    'TimeoutException',
+    'HandshakeException',
+    'ClientException',
+    'XMLHttpRequest',
+    'Connection',
+    '网络',
+    '超时',
+  ];
+  return markers.any(message.contains);
+}
+
 /// 告警去重键。
 ///
 /// 有 `trace_id` 时按「一次操作 + 事件类型」去重（同一次操作内的同一问题只提醒

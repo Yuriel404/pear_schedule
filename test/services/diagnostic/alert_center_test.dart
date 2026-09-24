@@ -165,4 +165,34 @@ void main() {
       expect(center.active, isEmpty);
     });
   });
+
+  group('网络失败判定', () {
+    test('真机断网的实际文案必须被认出来', () {
+      // SocketException 在向上传递时被 replaceFirst('Exception: ', '') 截断，
+      // 真机上看到的就是这个形态（已在模拟器上实测）。
+      expect(
+        looksLikeNetworkFailure(
+          "SocketFailed host lookup: 'ids.njust.edu.cn' "
+          '(OS Error: No address associated with hostname, errno = 7)',
+        ),
+        isTrue,
+      );
+    });
+
+    test('未截断的异常类名同样认得出', () {
+      expect(
+        looksLikeNetworkFailure('SocketException: Connection refused'),
+        isTrue,
+      );
+      expect(looksLikeNetworkFailure('TimeoutException after 0:00:05'), isTrue);
+      expect(looksLikeNetworkFailure('HandshakeException: 证书校验失败'), isTrue);
+      expect(looksLikeNetworkFailure('XMLHttpRequest error.'), isTrue);
+    });
+
+    test('内容类问题不应被误判成网络问题', () {
+      expect(looksLikeNetworkFailure('页面可能已改版：HTTP 200'), isFalse);
+      expect(looksLikeNetworkFailure('会话已失效，请重新登录'), isFalse);
+      expect(looksLikeNetworkFailure('解析失败：找不到 #kbtable'), isFalse);
+    });
+  });
 }

@@ -106,27 +106,12 @@ class SessionActions extends ChangeNotifier {
     if (message == null || message.isEmpty) return;
     _diagnostics?.addEvent(
       module: LogModule.sync,
-      eventType: _looksLikeNetworkFailure(message)
+      eventType: looksLikeNetworkFailure(message)
           ? 'network_failed'
           : 'sync_failed',
       step: step,
       detail: message,
     );
-  }
-
-  /// 粗分类：把「连不上/超时」与「连上了但拿到的内容处理不了」区分开，
-  /// 前者往往是网络问题，后者通常要去看响应摘要。
-  static bool _looksLikeNetworkFailure(String message) {
-    const markers = [
-      'SocketException',
-      'TimeoutException',
-      'HandshakeException',
-      'ClientException',
-      'Connection',
-      '网络',
-      '超时',
-    ];
-    return markers.any(message.contains);
   }
 
   String get _accountKindLabel => _account.isGraduateAccount ? '研究生' : '本科生';
