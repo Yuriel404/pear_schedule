@@ -2,6 +2,7 @@ import '../repositories/notice_repository.dart';
 import '../repositories/update_repository.dart';
 import '../repositories/links_repository.dart';
 import '../services/app_metadata_service.dart';
+import '../services/build_info_service.dart';
 import '../services/app_update_service.dart';
 import '../services/remote_content_service.dart';
 import '../services/diagnostic/alert_center.dart';
@@ -103,6 +104,7 @@ class AppDependencies {
       updates,
     );
     links = LinksViewModel(LinksRepository(ExternalLinkService()));
+    buildInfo = BuildInfoService();
     root = AppViewModel(
       account,
       scheduleRepository,
@@ -152,6 +154,9 @@ class AppDependencies {
 
   /// 更新提示与公告。
   late final NoticeViewModel notices;
+
+  /// 隐藏的构建信息读取（长按应用页「设置」卡片触发）。
+  late final BuildInfoService buildInfo;
   late final DiagnosticLog diagnostics;
   late final DiagnosticAlertCenter alertCenter;
   late final NjustJwcService _api;

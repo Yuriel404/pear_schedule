@@ -10,6 +10,7 @@ import 'dart:io';
 /// - 每次正式构建默认递增 1，保证每次出包 versionCode 唯一递增
 /// - `--no-bump` 可保持当前编号（用于同版本重新打包 / 重签名）
 /// - 把每次发布写入版本历史，便于追溯
+/// - 为构建注入 `BUILD_TIME`（App 内长按应用页「设置」卡片可查看）
 /// - 构建后校验产物中的 versionCode 是否与分配值一致
 ///
 /// 用法见 [_usage]。
@@ -137,9 +138,17 @@ Future<void> main(List<String> args) async {
 /// 构建 release 产物，返回产物信息（失败返回 null）。
 Future<_Artifact?> _buildRelease(Directory root, String format) async {
   stdout.writeln('\n=== flutter build $format --release ===');
+  // 构建时间：在发起构建的瞬间取样，注入 APK 供 App 内「构建信息」面板展示。
+  // 用 UTC 写入、App 侧转本机时区显示，避免构建机与设备时区不同导致偏差。
+  final buildTime = DateTime.now().toUtc().toIso8601String();
   final result = await Process.run(
     'flutter',
-    <String>['build', format, '--release'],
+    <String>[
+      'build',
+      format,
+      '--release',
+      '--dart-define=BUILD_TIME=$buildTime',
+    ],
     workingDirectory: root.path,
     runInShell: true,
   );
