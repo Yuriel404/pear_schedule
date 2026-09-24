@@ -79,6 +79,38 @@ void main() {
     });
   });
 
+  group('HTML 表单取值', () {
+    test('敏感字段的 value 被打掉，非敏感字段保留', () {
+      const html =
+          '<input name="password" value="secret123">'
+          '<input name="xnxqid" value="2024-2025-2">';
+      final redacted = redactHtml(html);
+      expect(redacted, isNot(contains('secret123')));
+      // 非敏感取值必须保留：排查"页面是否改版"时要看隐藏字段与下拉框的取值
+      expect(redacted, contains('2024-2025-2'));
+    });
+
+    test('属性顺序反过来也能脱', () {
+      expect(
+        redactHtml('<input value="secret123" name="password">'),
+        isNot(contains('secret123')),
+      );
+    });
+
+    test('单引号属性也能脱，且引号风格不变', () {
+      final redacted = redactHtml("<input name='password' value='secret123'>");
+      expect(redacted, isNot(contains('secret123')));
+      expect(redacted, contains("value='<redacted>'"));
+    });
+
+    test('大小写不敏感', () {
+      expect(
+        redactHtml('<INPUT NAME="PASSWORD" VALUE="secret123">'),
+        isNot(contains('secret123')),
+      );
+    });
+  });
+
   group('导出前自检', () {
     test('未脱敏内容会被判定为存在泄漏', () {
       expect(hasCredentialLeak('{"password":"secret123"}'), isTrue);

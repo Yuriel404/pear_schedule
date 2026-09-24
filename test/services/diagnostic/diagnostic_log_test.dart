@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/services/diagnostic/alert_center.dart';
+import 'package:njust_schedule/services/diagnostic/body_summary.dart';
 import 'package:njust_schedule/services/diagnostic/diagnostic_level.dart';
 import 'package:njust_schedule/services/diagnostic_log.dart';
 import 'package:njust_schedule/services/diagnostic_store_types.dart';
@@ -117,14 +118,14 @@ void main() {
       persisted = await _drain(store);
     });
 
-    test('不保存响应体全文', () {
+    test('正文完整落盘，页面内容看得见', () {
       expect(persisted, isNotEmpty);
       expect(body.length, greaterThan(4000));
       // 样本被截断，落盘体积远小于「原文 + 元数据」
-      expect(persisted, contains('"sampleTruncated":true'));
-      final sampleLength = 2048;
-      expect(persisted.length, lessThan(body.length + sampleLength));
-      expect(persisted.length, lessThan(6000));
+      expect(persisted, contains('"bodyTruncated":false'));
+      // 页面实际内容必须能看到——这正是"怎么判断是不是改版"的依据
+      expect(persisted, contains('登录用户'));
+      expect(persisted, contains('"byteLength":4078'));
     });
 
     test('保留可定位的证据：URL、状态码、大小、sha256、耗时', () {
@@ -171,10 +172,22 @@ void main() {
       expect(legacy.response, isNotNull);
       expect(legacy.response!.kind, 'text');
       expect(legacy.response!.byteLength, 5018);
-      expect(legacy.response!.sampleTruncated, isTrue);
-      expect(legacy.response!.sample.length, 2048);
-      expect(legacy.response!.sample, isNot(contains('secret123')));
-      expect(legacy.response!.fields['legacy_full_body_dropped'], isTrue);
+      expect(legacy.response!.bodyTruncated, isFalse);
+      expect(legacy.response!.body, isNot(contains('secret123')));
+      expect(legacy.response!.fields['legacy_body_redacted'], isTrue);
+    });
+
+    test('只有超大正文才被截断', () {
+      final huge = 'z' * (defaultBodyLimit + 100);
+      final record = DiagnosticHttpRecord.fromJson({
+        'method': 'GET',
+        'url': 'https://example.com/a',
+        'responseBody': huge,
+        'responseByteLength': huge.length,
+      });
+      expect(record.response!.bodyTruncated, isTrue);
+      expect(record.response!.body.length, defaultBodyLimit);
+      expect(record.response!.byteLength, huge.length);
     });
 
     test('新格式序列化后不再写出 responseBody', () {

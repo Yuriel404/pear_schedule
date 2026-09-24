@@ -5,66 +5,102 @@ import 'package:html/parser.dart' as html_parser;
 
 import 'redactor.dart';
 
-/// 默认保留的样本字符数。摘要模式下只留"够判断页面长什么样"的一小段。
-const int defaultSampleChars = 2048;
+/// 完整保留的正文字符上限（不是字节）。
+///
+/// 诊断日志默认关闭，用户是为了排查问题才打开；这种场景下"看得见页面长什么样"
+/// 比"省几 KB"重要得多，所以默认保留完整正文，只用这个上限挡住异常巨大的响应。
+const int defaultBodyLimit = 256 * 1024;
 
-/// 摘要里最多列出的条目数，避免摘要本身变成新的"全文"。
+/// 标题最多保留的字符数。
+const int _titleLimit = 200;
+
+/// 摘要里最多列出的条目数。
 const int _maxItems = 20;
 
-/// 响应体摘要：只描述结构，不记录敏感值。
+/// 响应体摘要。
 ///
-/// 设计取向是"先证据后摘要"：即使结构化解析失败，[sha256] / [byteLength] /
-/// [sample] 这三样也一定拿得到，足以判断"内容变没变、大概是什么"。
-///
-/// 注意 [sample] 是"截断 + 脱敏后的原文片段"：凭证类内容已被规则清除，
-/// 但仍可能包含课程名、教师名等业务信息。导出诊断包时必须带着这条提示，
-/// 不能宣称"样本完全无隐私"。
+/// 同时提供三层信息，回答不同的问题：
+/// - [body] 原始正文（已脱敏）：**页面到底长什么样**、"是不是改版了"；
+/// - [title] / [charset]：**这是哪个页面**，以及为什么中文是乱码；
+/// - [fields] 结构指纹（表格形状、表单字段、[domSha256]）：**结构有没有变**，
+///   比人眼比对整页更快、更准。
 class BodySummary {
   const BodySummary({
     required this.kind,
     required this.sha256,
     required this.byteLength,
+    required this.textLength,
+    required this.title,
+    required this.charset,
+    required this.encodingSuspect,
     required this.fields,
-    required this.sample,
-    required this.sampleTruncated,
+    required this.body,
+    required this.bodyTruncated,
   });
 
   /// `html` / `json` / `text` / `empty`。
   final String kind;
   final String sha256;
+
+  /// 原始字节数（压缩前的实际接收量）。
   final int byteLength;
 
-  /// 结构化摘要：只有键名、类型、数量、表头等，不含取值。
+  /// 按 UTF-8 解码后的字符数。
+  final int textLength;
+
+  /// `<title>` 文本，已脱敏并截断。
+  final String title;
+
+  /// 声明或推断出的字符集，例如 `GBK`；无法判断时为 `unknown`。
+  final String charset;
+
+  /// 解码结果里出现了替换字符（U+FFFD）。
+  ///
+  /// 学校旧版教务页是 GBK，按 UTF-8 解码后中文会整段乱码——**这是解码问题，
+  /// 不是页面改版**。必须显式标出来，否则排查时会把乱码误判成"页面变了"。
+  /// 标签名、id、class 等 ASCII 内容在 GBK 下仍然可读，结构指纹依然可信。
+  final bool encodingSuspect;
+
+  /// 结构摘要：只有键名、类型、数量、表头等，不含取值。
   final Map<String, Object?> fields;
 
-  /// 截断后的样本，已脱敏。
-  final String sample;
-  final bool sampleTruncated;
+  /// 原始正文（已脱敏）。默认保留全文，超过 [defaultBodyLimit] 才截断。
+  final String body;
+  final bool bodyTruncated;
+
+  /// 结构指纹，便于直接比对两次请求的结构是否一致。
+  String get domSha256 => fields['dom_sha256']?.toString() ?? '';
 
   Map<String, Object?> toJson() => {
     'kind': kind,
     'sha256': sha256,
     'byteLength': byteLength,
-    'sampleTruncated': sampleTruncated,
+    'textLength': textLength,
+    if (title.isNotEmpty) 'title': title,
+    'charset': charset,
+    'encodingSuspect': encodingSuspect,
+    'bodyTruncated': bodyTruncated,
     if (fields.isNotEmpty) 'fields': fields,
-    if (sample.isNotEmpty) 'sample': sample,
+    if (body.isNotEmpty) 'body': body,
   };
 
   /// 旧日志里的完整响应体 → 摘要。仅用于读取历史段落。
   ///
-  /// 目的是让"曾经落过盘的全文明文"在再次读写时降级掉，而不是继续被保留或导出。
+  /// 目的是让"曾经落过盘的全文明文"在再次读写时至少过一遍脱敏规则。
   static BodySummary? fromLegacyBody(String body, int byteLength) {
     if (body.isEmpty && byteLength == 0) return null;
-    final truncated = body.length > defaultSampleChars;
+    final truncated = body.length > defaultBodyLimit;
     return BodySummary(
       kind: 'text',
       sha256: sha256Hex(body),
       byteLength: byteLength > 0 ? byteLength : body.length,
-      fields: const {'legacy_full_body_dropped': true},
-      sample: redactText(
-        truncated ? body.substring(0, defaultSampleChars) : body,
-      ),
-      sampleTruncated: truncated,
+      textLength: body.length,
+      title: '',
+      charset: 'unknown',
+      encodingSuspect: false,
+      fields: const {'legacy_body_redacted': true},
+      body: redactHtml(truncated ? body.substring(0, defaultBodyLimit) : body),
+      bodyTruncated: truncated,
     );
   }
 
@@ -72,11 +108,15 @@ class BodySummary {
     kind: json['kind']?.toString() ?? 'text',
     sha256: json['sha256']?.toString() ?? '',
     byteLength: (json['byteLength'] as num?)?.toInt() ?? 0,
+    textLength: (json['textLength'] as num?)?.toInt() ?? 0,
+    title: json['title']?.toString() ?? '',
+    charset: json['charset']?.toString() ?? 'unknown',
+    encodingSuspect: json['encodingSuspect'] == true,
     fields: json['fields'] is Map
         ? Map<String, Object?>.from(json['fields']! as Map)
         : const {},
-    sample: json['sample']?.toString() ?? '',
-    sampleTruncated: json['sampleTruncated'] == true,
+    body: json['body']?.toString() ?? json['sample']?.toString() ?? '',
+    bodyTruncated: json['bodyTruncated'] == true,
   );
 }
 
@@ -87,7 +127,7 @@ class BodySummary {
 BodySummary summarizeBody(
   List<int> bytes, {
   String? contentType,
-  int sampleChars = defaultSampleChars,
+  int bodyLimit = defaultBodyLimit,
 }) {
   final byteLength = bytes.length;
   final digest = sha256HexOfBytes(bytes);
@@ -96,9 +136,13 @@ BodySummary summarizeBody(
       kind: 'empty',
       sha256: digest,
       byteLength: 0,
+      textLength: 0,
+      title: '',
+      charset: _charsetFromContentType(contentType) ?? 'unknown',
+      encodingSuspect: false,
       fields: const {},
-      sample: '',
-      sampleTruncated: false,
+      body: '',
+      bodyTruncated: false,
     );
   }
 
@@ -112,18 +156,60 @@ BodySummary summarizeBody(
     fields = _summarizeJson(text);
   }
 
-  final truncated = text.length > sampleChars;
-  // 样本先截断再脱敏：避免把一个超长令牌从中间截断后反而躲过规则。
-  final sample = redactText(truncated ? text.substring(0, sampleChars) : text);
+  final truncated = text.length > bodyLimit;
+  // 先截断再脱敏，避免超长令牌被从中间截断后反而躲过规则。
+  // HTML 用更严格的 redactHtml：它额外打掉敏感表单字段的取值。
+  final rawBody = truncated ? text.substring(0, bodyLimit) : text;
+  final body = kind == 'html' ? redactHtml(rawBody) : redactText(rawBody);
 
   return BodySummary(
     kind: kind,
     sha256: digest,
     byteLength: byteLength,
+    textLength: text.length,
+    title: redactText(_extractTitle(text)),
+    charset:
+        _charsetFromContentType(contentType) ??
+        _charsetFromMeta(text) ??
+        'unknown',
+    encodingSuspect: text.contains('\uFFFD'),
     fields: fields,
-    sample: sample,
-    sampleTruncated: truncated,
+    body: body,
+    bodyTruncated: truncated,
   );
+}
+
+/// HTML 里的 `<title>`；找不到或非 HTML 时返回空串。
+String _extractTitle(String text) {
+  final match = RegExp(
+    r'<title[^>]*>([\s\S]*?)</title>',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (match == null) return '';
+  final raw = match.group(1)?.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
+  return raw.length <= _titleLimit ? raw : raw.substring(0, _titleLimit);
+}
+
+String? _charsetFromContentType(String? contentType) {
+  if (contentType == null) return null;
+  final match = RegExp(
+    r'charset\s*=\s*["'
+    "'"
+    r']?([\w-]+)',
+    caseSensitive: false,
+  ).firstMatch(contentType);
+  return match?.group(1)?.toUpperCase();
+}
+
+String? _charsetFromMeta(String text) {
+  final head = text.length > 4096 ? text.substring(0, 4096) : text;
+  final match = RegExp(
+    r'<meta[^>]*charset\s*=\s*["'
+    "'"
+    r']?([\w-]+)',
+    caseSensitive: false,
+  ).firstMatch(head);
+  return match?.group(1)?.toUpperCase();
 }
 
 String _detectKind(String text, String? contentType) {
@@ -151,7 +237,7 @@ Object? _tryDecodeJson(String text) {
 
 /// HTML：表格数量、表头、行列数、表单字段名与类型，以及结构哈希。
 ///
-/// 刻意不记录单元格取值——那正是最可能夹带隐私的部分。
+/// 刻意不记录单元格取值——正文已经在 [BodySummary.body] 里，摘要只负责结构。
 Map<String, Object?> _summarizeHtml(String html) {
   final fields = <String, Object?>{};
   try {
@@ -186,7 +272,6 @@ Map<String, Object?> _summarizeHtml(String html) {
       forms.add({
         'action': redactUrl(form.attributes['action'] ?? ''),
         'method': (form.attributes['method'] ?? '').toUpperCase(),
-        // 只记字段名与类型，不记取值。
         'fields': inputs
             .take(_maxItems)
             .map(
@@ -203,7 +288,7 @@ Map<String, Object?> _summarizeHtml(String html) {
 
     fields['dom_sha256'] = sha256Hex(_structureSignature(document));
   } catch (error) {
-    // 摘要失败不能影响元数据落盘：留下原因即可。
+    // 摘要失败不能影响元数据落盘：正文与哈希照常写入，这里只留原因。
     fields['summary_error'] = error.toString();
   }
   return fields;
@@ -227,7 +312,7 @@ String _structureSignature(dom.Document document) {
   return buffer.toString();
 }
 
-/// JSON：键路径、类型、数组长度；不记录取值。
+/// JSON：键路径、类型、数组长度；正文仍在 [BodySummary.body] 里。
 Map<String, Object?> _summarizeJson(String text) {
   final fields = <String, Object?>{};
   final decoded = _tryDecodeJson(text);

@@ -205,3 +205,41 @@ String redactText(String raw) {
 
 /// 导出前的二次自检：命中即说明仍有凭证样式内容，应拒绝导出并记 ERROR。
 bool hasCredentialLeak(String text) => _credentialLeak.hasMatch(text);
+
+/// HTML 专用：在通用规则之上，再打掉**敏感表单字段的取值**。
+///
+/// `<input name="password" value="明文">` 里那个值的键名是 `value`，通用规则
+/// 按"敏感键名"匹配，抓不到它；但这类字段的取值恰恰经常带凭据。属性顺序可能
+/// 反过来，所以实现是"先取出整个 <input> 标签、看它的 name，再决定脱不脱 value"。
+///
+/// 非敏感字段的取值必须保留——排查"页面是不是改版"时，正需要看隐藏字段、下拉框
+/// 的取值。
+String redactHtml(String html) {
+  if (html.isEmpty) return html;
+  return redactHtmlFormValues(redactText(html));
+}
+
+final RegExp _inputTag = RegExp(r'<input\b[^>]*>', caseSensitive: false);
+final RegExp _nameAttribute = RegExp(
+  r'''\bname\s*=\s*["']?([\w\-\[\]]+)''',
+  caseSensitive: false,
+);
+final RegExp _valueAttribute = RegExp(
+  r'''(\bvalue\s*=\s*)(["']?)([^"'>]*)(\2)''',
+  caseSensitive: false,
+);
+
+/// 只脱「敏感 name 的 input」的 value，其余原样保留。
+String redactHtmlFormValues(String html) {
+  if (html.isEmpty) return html;
+  return html.replaceAllMapped(_inputTag, (tagMatch) {
+    final tag = tagMatch[0]!;
+    final name = _nameAttribute.firstMatch(tag)?.group(1)?.toLowerCase();
+    if (name == null || !_secretParams.contains(name)) return tag;
+    return tag.replaceAllMapped(
+      _valueAttribute,
+      (valueMatch) =>
+          '${valueMatch[1]}${valueMatch[2]}$kRedacted${valueMatch[2]}',
+    );
+  });
+}

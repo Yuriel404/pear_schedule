@@ -270,17 +270,27 @@ class DiagnosticEntry {
       lines.add('  响应体: [空]');
     } else {
       lines.add(
-        '  响应体摘要: kind=${response.kind} · ${response.byteLength}B'
-        ' · sha256=${response.sha256.length >= 12 ? response.sha256.substring(0, 12) : response.sha256}'
-        '${response.sampleTruncated ? ' · 样本已截断' : ''}',
+        '  响应体: kind=${response.kind} · ${response.byteLength}B'
+        ' · ${response.textLength} 字符 · charset=${response.charset}'
+        ' · sha256=${_shortDigest(response.sha256)}'
+        '${response.bodyTruncated ? ' · 正文已截断' : ''}',
       );
+      if (response.title.isNotEmpty) {
+        lines.add('  页面标题: ${response.title}');
+      }
+      if (response.encodingSuspect) {
+        lines.add(
+          '  注意: 解码时出现替换字符，中文可能是乱码（教务旧页多为 GBK）。'
+          '这不是页面改版——标签与 id 仍可读，判断结构请以 dom_sha256 为准。',
+        );
+      }
       if (response.fields.isNotEmpty) {
         lines.add('  结构: ${jsonEncode(response.fields)}');
       }
-      if (response.sample.isNotEmpty) {
+      if (response.body.isNotEmpty) {
         lines
-          ..add('  样本:')
-          ..addAll(response.sample.split('\n').map((line) => '    $line'));
+          ..add('  正文:')
+          ..addAll(response.body.split('\n').map((line) => '    $line'));
       }
     }
     return lines;
@@ -295,6 +305,9 @@ LogLevel? _readLevel(Object? raw) {
   }
   return null;
 }
+
+String _shortDigest(String digest) =>
+    digest.length <= 12 ? digest : digest.substring(0, 12);
 
 String _headerLine(Map<String, String> headers) {
   return headers.entries

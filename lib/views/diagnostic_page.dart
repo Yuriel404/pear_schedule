@@ -14,9 +14,16 @@ String _responseSummary(DiagnosticHttpRecord record) {
   if (response == null || response.kind == 'empty') return '[空]';
   final buffer = StringBuffer()
     ..writeln('类型: ${response.kind}')
-    ..writeln('大小: ${response.byteLength} B')
-    ..writeln('sha256: ${response.sha256}')
-    ..writeln('样本: ${response.sampleTruncated ? '已截断' : '完整'}');
+    ..writeln('大小: ${response.byteLength} B（${response.textLength} 字符）')
+    ..writeln('字符集: ${response.charset}')
+    ..writeln('sha256: ${response.sha256}');
+  if (response.title.isNotEmpty) {
+    buffer.writeln('页面标题: ${response.title}');
+  }
+  if (response.encodingSuspect) {
+    buffer.writeln('注意: 中文可能因字符集（教务旧页多为 GBK）显示为乱码，并非页面改版。');
+  }
+  buffer.writeln('正文: ${response.bodyTruncated ? '已截断' : '完整保留'}');
   if (response.fields.isNotEmpty) {
     buffer
       ..writeln('结构:')
@@ -144,9 +151,9 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         title: const Text('分享诊断日志'),
         content: const Text(
           '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
-          '内容已按规则脱敏：账号、密码、Cookie 与 Token 已清除，学号与姓名已打码，'
-          '响应体只保留结构摘要、sha256 与截断样本。\n\n'
-          '但仍可能包含课程、教师等业务信息，请谨慎分享。',
+          '内容已按规则脱敏：账号、密码、Cookie 与 Token 已清除，学号与姓名已打码。\n\n'
+          '为便于判断教务页面是否改版，响应体会保留完整正文（已脱敏），'
+          '因此文件中可能包含课程、教师等业务信息，请谨慎分享。',
         ),
         actions: [
           TextButton(
@@ -485,14 +492,16 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
               _block(context, '响应头', _headers(record.responseHeaders)),
               _block(
                 context,
-                '响应体摘要',
+                (record.response?.title.isNotEmpty ?? false)
+                    ? '响应体 · ${record.response!.title}'
+                    : '响应体',
                 _responseSummary(record),
-                onOpen: (record.response?.sample.isNotEmpty ?? false)
+                onOpen: (record.response?.body.isNotEmpty ?? false)
                     ? () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => _DiagnosticTextPage(
-                            title: '响应体样本（已脱敏）',
-                            text: record.response!.sample,
+                            title: '响应体（已脱敏）',
+                            text: record.response!.body,
                           ),
                         ),
                       )
