@@ -145,6 +145,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     required ValueChanged<CourseBlockData> onNoteUpdated,
   }) {
     final isExamItem = item.source == CourseDataSource.exam;
+    // 详情页不删「江阴」，只按需在地址后补注教学楼。
+    final locationText = _detailLocation(
+      item.location,
+      annotateBuilding: AppScope.of(context).settings.showBuildingHintInDetail,
+    );
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -200,7 +205,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             DetailRow(label: '课程号', value: item.courseCode),
           if (item.credit.isNotEmpty)
             DetailRow(label: '学分', value: item.credit),
-          DetailRow(label: isExamItem ? '考试地点' : '上课地点', value: item.location),
+          DetailRow(
+            label: isExamItem ? '考试地点' : '上课地点',
+            value: locationText,
+          ),
           DetailRow(label: isExamItem ? '安排类型' : '上课老师', value: item.teacher),
           if (item.hasNoteForWeek(widget.currentWeek))
             DetailRow(
@@ -563,6 +571,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final bodyFontSize = (dayColumnWidth * (compactMode ? 0.14 : 0.1))
             .clamp(compactMode ? 7.5 : 10.0, compactMode ? 10.0 : 12.5)
             .toDouble();
+        // 教室与下方「x-x节」共用同一字号，保持卡片内的信息层级一致。
+        final metaFontSize = bodyFontSize + (compactMode ? 0.6 : 1.0);
         final overlapIndicatorColor = AppColors.isDark(context)
             ? const Color(0xFFFFFFFF)
             : const Color(0xFFFFFFFF);
@@ -968,6 +978,14 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                       final hasOverlap = _hasOverlappingCourse(
                                         course,
                                       );
+                                      // 课表卡片按设置移除冗余的「江阴」；详情页不受影响。
+                                      final displayLocation =
+                                          _scheduleCardLocation(
+                                            course.location,
+                                            hideJiangyin: AppScope.of(
+                                              context,
+                                            ).settings.hideJiangyinInSchedule,
+                                          );
                                       return Material(
                                         color: Colors.transparent,
                                         child: InkWell(
@@ -1194,13 +1212,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                               : 0.35),
                                                                     ),
                                                                     _buildScaleDownLine(
-                                                                      text: course
-                                                                          .location,
+                                                                      text:
+                                                                          displayLocation,
                                                                       fontSize:
-                                                                          compactMode
-                                                                          ? bodyFontSize -
-                                                                                0.3
-                                                                          : bodyFontSize,
+                                                                          metaFontSize,
                                                                       color:
                                                                           secondaryTextColor,
                                                                     ),
@@ -1218,10 +1233,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                           course,
                                                                         ),
                                                                     fontSize:
-                                                                        bodyFontSize +
-                                                                        (compactMode
-                                                                            ? 0.6
-                                                                            : 1.0),
+                                                                        metaFontSize,
                                                                     color:
                                                                         secondaryTextColor,
                                                                   ),
@@ -1504,4 +1516,56 @@ class _CourseNoteDialogState extends State<_CourseNoteDialog> {
       ],
     );
   }
+}
+
+/// 课表卡片上的地点：按设置移除冗余的「江阴」。
+///
+/// 只在开启设置、且地点确实含「江阴」时处理；清理后若为空（例如原文只有「江阴」）
+/// 则退回原文，避免卡片上什么都不显示。
+String _scheduleCardLocation(String location, {required bool hideJiangyin}) {
+  if (!hideJiangyin || !location.contains('江阴')) return location;
+  final stripped = location
+      .replaceAll('江阴', '')
+      .replaceAll(RegExp(r'^[\s\-—–·、,，/]+'), '')
+      .replaceAll(RegExp(r'[\s\-—–·、,，/]+$'), '')
+      .trim();
+  return stripped.isEmpty ? location : stripped;
+}
+
+/// 详情页地点：保留原文，必要时在末尾补注教学楼。
+///
+/// 江阴校区的楼栋不用「I/II/III/IV」命名，因此含「江阴」时不补南京教学楼说明。
+String _detailLocation(
+  String location, {
+  required bool annotateBuilding,
+}) {
+  if (!annotateBuilding || location.contains('江阴')) return location;
+  final building = _buildingForRomanNumeral(location);
+  if (building == null) return location;
+  return '$location（南京 $building）';
+}
+
+/// 从地点里识别 I / II / III / IV（含 Ⅰ / Ⅱ / Ⅲ / Ⅳ）对应的教学楼。
+///
+/// 字母形式要求两侧不是英文字母，避免把单词里的 `I` 误当成楼栋编号；
+/// 交替顺序按长到短，保证 `IV` 不会被当成 `I`。
+String? _buildingForRomanNumeral(String location) {
+  if (location.contains('Ⅳ')) return '第四教学楼';
+  if (location.contains('Ⅲ')) return '第三教学楼';
+  if (location.contains('Ⅱ')) return '第二教学楼';
+  if (location.contains('Ⅰ')) return '第一教学楼';
+  final match = RegExp(
+    r'(?:^|[^A-Za-z])(IV|III|II|I)(?![A-Za-z])',
+  ).firstMatch(location);
+  switch (match?.group(1)) {
+    case 'IV':
+      return '第四教学楼';
+    case 'III':
+      return '第三教学楼';
+    case 'II':
+      return '第二教学楼';
+    case 'I':
+      return '第一教学楼';
+  }
+  return null;
 }

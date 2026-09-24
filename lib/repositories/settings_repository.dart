@@ -24,6 +24,12 @@ abstract class SettingsRepository extends Repository {
 
   /// 有备注的课程是否在卡片右上角显示星标提示。
   bool get showNoteStar;
+
+  /// 课表卡片上是否移除地点里冗余的「江阴」（详情页仍保留原文）。
+  bool get hideJiangyinInSchedule;
+
+  /// 详情页地点含 I/II/III/IV（或罗马数字）时，是否补注「（南京 第X教学楼）」。
+  bool get showBuildingHintInDetail;
   Future<void> restore();
   Future<void> acceptUserAgreement();
   Future<void> pickScheduleBackground();
@@ -36,6 +42,8 @@ abstract class SettingsRepository extends Repository {
   Future<void> setShowSectionEndTime(bool value);
   Future<void> setOverlapOffsetEnabled(bool value);
   Future<void> setShowNoteStar(bool value);
+  Future<void> setHideJiangyinInSchedule(bool value);
+  Future<void> setShowBuildingHintInDetail(bool value);
 
   /// 空闲教室查询：用户上次查询选择的校区与教学楼，用于下次回显。
   String? get lastFreeClassroomCampus;
@@ -74,6 +82,12 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   bool get showNoteStar => _showNoteStar;
 
+  @override
+  bool get hideJiangyinInSchedule => _hideJiangyinInSchedule;
+
+  @override
+  bool get showBuildingHintInDetail => _showBuildingHintInDetail;
+
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
   final ImagePickerService _images;
@@ -86,6 +100,8 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _showSectionEndTime = true;
   bool _overlapOffsetEnabled = true;
   bool _showNoteStar = true;
+  bool _hideJiangyinInSchedule = false;
+  bool _showBuildingHintInDetail = true;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
   @override
@@ -103,6 +119,10 @@ class LocalSettingsRepository extends SettingsRepository {
     _showSectionEndTime = prefs.getBool(_showSectionEndTimeKey) ?? true;
     _overlapOffsetEnabled = prefs.getBool(_overlapOffsetEnabledKey) ?? true;
     _showNoteStar = prefs.getBool(_showNoteStarKey) ?? true;
+    _hideJiangyinInSchedule =
+        prefs.getBool(_hideJiangyinInScheduleKey) ?? false;
+    _showBuildingHintInDetail =
+        prefs.getBool(_showBuildingHintInDetailKey) ?? true;
     // Respect agreement before restoring personal settings.
     if (_hasAcceptedUserAgreement) {
       final raw = prefs.getString(_scheduleBackgroundKey);
@@ -167,6 +187,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _showSectionEndTimeKey = 'show_section_end_time';
   static const _overlapOffsetEnabledKey = 'overlap_offset_enabled';
   static const _showNoteStarKey = 'show_note_star';
+  static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
+  static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
 
   String? _lastFreeClassroomCampus;
   String? _lastFreeClassroomBuilding;
@@ -259,6 +281,26 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_showNoteStarKey, value);
+  }
+
+  @override
+  Future<void> setHideJiangyinInSchedule(bool value) async {
+    if (_hideJiangyinInSchedule == value) return;
+    _hideJiangyinInSchedule = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_hideJiangyinInScheduleKey, value);
+  }
+
+  @override
+  Future<void> setShowBuildingHintInDetail(bool value) async {
+    if (_showBuildingHintInDetail == value) return;
+    _showBuildingHintInDetail = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showBuildingHintInDetailKey, value);
   }
 
   DateTime? _decodeDate(String? raw) {

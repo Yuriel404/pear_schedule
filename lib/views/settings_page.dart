@@ -234,6 +234,32 @@ class SettingsPage extends StatelessWidget {
                         context,
                       ).settings.setShowNoteStar,
                     ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '隐藏地点中的「江阴」',
+                      description: '课表卡片上移除地点里的「江阴」二字（如「江阴格物楼」显示为「格物楼」）；'
+                          '课程详情仍显示完整地点。',
+                      value: AppScope.of(
+                        context,
+                      ).settings.hideJiangyinInSchedule,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setHideJiangyinInSchedule,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '详情页补注教学楼',
+                      description: '详情页地点含 I / II / III / IV（含罗马数字）时，'
+                          '在地址后补注「（南京 第X教学楼）」，便于确认上课楼栋。',
+                      value: AppScope.of(
+                        context,
+                      ).settings.showBuildingHintInDetail,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowBuildingHintInDetail,
+                    ),
                   ],
                 ),
               ),

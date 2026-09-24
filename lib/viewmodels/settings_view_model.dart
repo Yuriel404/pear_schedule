@@ -16,8 +16,14 @@ class SettingsViewModel extends ViewModel {
   bool get showSectionEndTime => _settings.showSectionEndTime;
   bool get overlapOffsetEnabled => _settings.overlapOffsetEnabled;
   bool get showNoteStar => _settings.showNoteStar;
+  bool get hideJiangyinInSchedule => _settings.hideJiangyinInSchedule;
+  bool get showBuildingHintInDetail => _settings.showBuildingHintInDetail;
   Future<void> Function(bool) get setShowNoteStar =>
       _settings.setShowNoteStar;
+  Future<void> Function(bool) get setHideJiangyinInSchedule =>
+      _settings.setHideJiangyinInSchedule;
+  Future<void> Function(bool) get setShowBuildingHintInDetail =>
+      _settings.setShowBuildingHintInDetail;
   Future<void> Function(bool) get setShowSectionStartTime =>
       _settings.setShowSectionStartTime;
   Future<void> Function(bool) get setShowSectionEndTime =>
