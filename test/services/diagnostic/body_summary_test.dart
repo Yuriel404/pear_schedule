@@ -146,24 +146,20 @@ void main() {
       expect(summary.fields.toString(), isNot(contains('tok_123456')));
     });
 
-    test('结构相同哈希一致，结构变化哈希不同', () {
-      final a = summarizeBody(
+    test('结构变化能从结构字段看出来', () {
+      final flat = summarizeBody(
         utf8Bytes(
           '<html><body><table><tr><th>a</th></tr></table></body></html>',
         ),
       );
-      final b = summarizeBody(
+      final nested = summarizeBody(
         utf8Bytes(
-          '<html><body><table><tr><th>b</th></tr></table></body></html>',
+          '<html><body><div><table><tr><th>a</th></tr></table>'
+          '</div><table><tr><th>b</th></tr></table></body></html>',
         ),
       );
-      final c = summarizeBody(
-        utf8Bytes(
-          '<html><body><div><table><tr><th>a</th></tr></table></div></body></html>',
-        ),
-      );
-      expect(a.domSha256, b.domSha256);
-      expect(a.domSha256, isNot(c.domSha256));
+      expect(flat.fields['tables'], 1);
+      expect(nested.fields['tables'], 2);
     });
   });
 
@@ -222,7 +218,6 @@ void main() {
       expect(restored.encodingSuspect, summary.encodingSuspect);
       expect(restored.body, summary.body);
       expect(restored.bodyTruncated, summary.bodyTruncated);
-      expect(restored.domSha256, summary.domSha256);
     });
 
     test('能从旧的 sample 字段读回正文', () {

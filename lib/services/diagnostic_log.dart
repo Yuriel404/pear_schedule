@@ -281,7 +281,8 @@ class DiagnosticEntry {
       if (response.encodingSuspect) {
         lines.add(
           '  注意: 解码时出现替换字符，中文可能是乱码（教务旧页多为 GBK）。'
-          '这不是页面改版——标签与 id 仍可读，判断结构请以 dom_sha256 为准。',
+          '这不是页面改版——标签名、id 与 class 是 ASCII，仍然可读，'
+          '可直接对照正文与结构字段确认。',
         );
       }
       if (response.fields.isNotEmpty) {

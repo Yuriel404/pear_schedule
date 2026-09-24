@@ -22,7 +22,7 @@ const int _maxItems = 20;
 /// 同时提供三层信息，回答不同的问题：
 /// - [body] 原始正文（已脱敏）：**页面到底长什么样**、"是不是改版了"；
 /// - [title] / [charset]：**这是哪个页面**，以及为什么中文是乱码；
-/// - [fields] 结构指纹（表格形状、表单字段、[domSha256]）：**结构有没有变**，
+/// - [fields] 结构摘要（表格形状、表头、表单字段）：**结构有没有变**，
 ///   比人眼比对整页更快、更准。
 class BodySummary {
   const BodySummary({
@@ -67,9 +67,6 @@ class BodySummary {
   /// 原始正文（已脱敏）。默认保留全文，超过 [defaultBodyLimit] 才截断。
   final String body;
   final bool bodyTruncated;
-
-  /// 结构指纹，便于直接比对两次请求的结构是否一致。
-  String get domSha256 => fields['dom_sha256']?.toString() ?? '';
 
   Map<String, Object?> toJson() => {
     'kind': kind,
@@ -285,31 +282,11 @@ Map<String, Object?> _summarizeHtml(String html) {
       });
     }
     if (forms.isNotEmpty) fields['forms'] = forms;
-
-    fields['dom_sha256'] = sha256Hex(_structureSignature(document));
   } catch (error) {
     // 摘要失败不能影响元数据落盘：正文与哈希照常写入，这里只留原因。
     fields['summary_error'] = error.toString();
   }
   return fields;
-}
-
-/// 结构签名：只保留标签名与层级，忽略文本内容，用于判断"页面结构变没变"。
-String _structureSignature(dom.Document document) {
-  final buffer = StringBuffer();
-  void walk(dom.Element element, int depth) {
-    if (depth > 12) return;
-    buffer.write('${element.localName}>');
-    for (final child in element.children) {
-      walk(child, depth + 1);
-    }
-    buffer.write('<');
-  }
-
-  for (final child in document.children) {
-    walk(child, 0);
-  }
-  return buffer.toString();
 }
 
 /// JSON：键路径、类型、数组长度；正文仍在 [BodySummary.body] 里。
