@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/services/diagnostic/alert_center.dart';
-import 'package:njust_schedule/services/diagnostic/body_summary.dart';
+import 'package:njust_schedule/services/diagnostic/response_body.dart';
 import 'package:njust_schedule/services/diagnostic/diagnostic_level.dart';
 import 'package:njust_schedule/services/diagnostic_log.dart';
 import 'package:njust_schedule/services/diagnostic_store_types.dart';
@@ -118,50 +118,50 @@ void main() {
       persisted = await _drain(store);
     });
 
-    test('正文完整落盘，页面内容看得见', () {
-      expect(persisted, isNotEmpty);
-      expect(body.length, greaterThan(4000));
-      // 样本被截断，落盘体积远小于「原文 + 元数据」
+    test('正文完整落盘，与原文逐字符一致', () {
+      final entry = Map<String, dynamic>.from(
+        jsonDecode(persisted.trim()) as Map,
+      );
+      final record = DiagnosticHttpRecord.fromJson(
+        Map<String, dynamic>.from(entry['http'] as Map),
+      );
+      expect(record.response!.body, body);
       expect(persisted, contains('"bodyTruncated":false'));
-      // 页面实际内容必须能看到——这正是"怎么判断是不是改版"的依据
-      expect(persisted, contains('登录用户'));
       expect(persisted, contains('"byteLength":4078'));
     });
 
-    test('保留可定位的证据：URL、状态码、大小、sha256、耗时', () {
+    test('保留可定位的证据：URL、状态码、大小、耗时', () {
       expect(persisted, contains('xskb_list.do'));
       expect(persisted, contains('"statusCode":200'));
       expect(persisted, contains('"byteLength":'));
-      expect(persisted, contains('"sha256"'));
       expect(persisted, contains('"ttfbMs":180'));
       expect(persisted, contains('"downloadMs":140'));
       expect(persisted, contains('"redirectCount":2'));
     });
 
-    test('凭证类内容一律不落盘', () {
-      expect(persisted, isNot(contains('secret123')));
-      expect(persisted, isNot(contains('ABC123456789XYZ')));
-      expect(persisted, isNot(contains('abcdef1234567890')));
-      expect(persisted, isNot(contains('tok_123456')));
-      expect(persisted, contains('[sha256:'));
+    test('请求与响应一律按原样落盘，不做脱敏', () {
+      // 一旦改写，用户就没法拿这份日志复现问题。
+      expect(persisted, contains('secret123'));
+      expect(persisted, contains('ABC123456789XYZ'));
+      expect(persisted, contains('abcdef1234567890'));
+      expect(persisted, contains('tok_123456'));
     });
 
-    test('学号被打码', () {
-      expect(persisted, isNot(contains('202312345678')));
-      expect(persisted, isNot(contains('922110800724')));
-      expect(persisted, contains('2023123*****'));
+    test('学号原样保留', () {
+      expect(persisted, contains('202312345678'));
+      expect(persisted, contains('922110800724'));
     });
 
-    test('报告里也不出现明文凭证', () async {
+    test('报告按原样输出，并如实说明未脱敏', () async {
       final report = await log.buildReport(appVersion: '1.1.5');
-      expect(report, isNot(contains('secret123')));
-      expect(report, isNot(contains('ABC123456789XYZ')));
-      expect(report, contains('脱敏'));
+      expect(report, contains('secret123'));
+      expect(report, contains('ABC123456789XYZ'));
+      expect(report, contains('未做脱敏'));
     });
   });
 
   group('schema 兼容', () {
-    test('旧段落里的完整响应体在读取时降级为脱敏样本', () {
+    test('旧段落里的完整响应体原样读回', () {
       final legacy = DiagnosticHttpRecord.fromJson({
         'method': 'GET',
         'url': 'https://example.com/a',
@@ -173,11 +173,10 @@ void main() {
       expect(legacy.response!.kind, 'text');
       expect(legacy.response!.byteLength, 5018);
       expect(legacy.response!.bodyTruncated, isFalse);
-      expect(legacy.response!.body, isNot(contains('secret123')));
-      expect(legacy.response!.fields['legacy_body_redacted'], isTrue);
+      expect(legacy.response!.body, contains('secret123'));
     });
 
-    test('只有超大正文才被截断', () {
+    test('旧段落正文不再被二次截断', () {
       final huge = 'z' * (defaultBodyLimit + 100);
       final record = DiagnosticHttpRecord.fromJson({
         'method': 'GET',
@@ -185,8 +184,8 @@ void main() {
         'responseBody': huge,
         'responseByteLength': huge.length,
       });
-      expect(record.response!.bodyTruncated, isTrue);
-      expect(record.response!.body.length, defaultBodyLimit);
+      expect(record.response!.bodyTruncated, isFalse);
+      expect(record.response!.body.length, huge.length);
       expect(record.response!.byteLength, huge.length);
     });
 

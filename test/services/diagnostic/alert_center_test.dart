@@ -17,9 +17,9 @@ void main() {
       expect(levelForEvent('session_reuse_anomaly'), LogLevel.warn);
     });
 
-    test('存储与安全类失败是 ERROR', () {
+    test('存储类：写库失败是 ERROR，日志降级是 WARN', () {
       expect(levelForEvent('db_write_failed'), LogLevel.error);
-      expect(levelForEvent('redact_failed'), LogLevel.error);
+      expect(levelForEvent('log_write_failed'), LogLevel.warn);
     });
 
     test('未登记的事件按 INFO 处理', () {

@@ -4,22 +4,18 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'diagnostic/alert_center.dart';
-import 'diagnostic/body_summary.dart';
 import 'diagnostic/diagnostic_level.dart';
-import 'diagnostic/redactor.dart';
+import 'diagnostic/response_body.dart';
 import 'diagnostic_store.dart';
 import 'preferences_service.dart';
 
 /// 界面内存窗口条数。磁盘上的历史由 [DiagnosticPolicy] 控制。
-///
-/// 磁盘上不再保存响应体全文：默认只存结构摘要、sha256 与截断样本，
-/// 凭证类内容在写入前就按 [redactorVersion] 的规则脱敏。
 const _maxEntries = 200;
 
-/// 一次 HTTP 交互的摘要记录。
+/// 一次 HTTP 交互的完整记录。
 ///
-/// 刻意不再保存响应体全文：正文只留 [BodySummary]（结构 + sha256 + 截断样本），
-/// 凭证类内容在写入前就被 [redactHeaders] / [redactFormBody] / [redactUrl] 清掉。
+/// 请求与响应都按原样保存：URL、请求头、请求体、响应头与响应正文都不改写。
+/// 只有这样，用户拿这份日志复现问题时才对得上真实请求。
 class DiagnosticHttpRecord {
   const DiagnosticHttpRecord({
     required this.method,
@@ -29,7 +25,6 @@ class DiagnosticHttpRecord {
     this.responseHeaders = const {},
     this.statusCode,
     this.reasonPhrase,
-    this.requestBodyHidden = false,
     this.durationMs,
     this.ttfbMs,
     this.downloadMs,
@@ -45,10 +40,10 @@ class DiagnosticHttpRecord {
     };
     final rawResponse = json['response'];
     final response = rawResponse is Map
-        ? BodySummary.fromJson(Map<String, Object?>.from(rawResponse))
-        // 兼容旧段落：旧日志存的是完整响应体，这里降级为"截断 + 脱敏"的样本，
-        // 避免历史全文被继续保留或导出。
-        : BodySummary.fromLegacyBody(
+        ? ResponseBody.fromJson(Map<String, Object?>.from(rawResponse))
+        // 兼容更早的段落：那时正文存在 responseBody 里，同样是完整原文，
+        // 直接读回来即可，不截断、不改写。
+        : ResponseBody.fromLegacyText(
             json['responseBody']?.toString() ?? '',
             (json['responseByteLength'] as num?)?.toInt() ?? 0,
           );
@@ -60,7 +55,6 @@ class DiagnosticHttpRecord {
       responseHeaders: readMap(json['responseHeaders']),
       statusCode: (json['statusCode'] as num?)?.toInt(),
       reasonPhrase: json['reasonPhrase']?.toString(),
-      requestBodyHidden: json['requestBodyHidden'] == true,
       durationMs: (json['durationMs'] as num?)?.toInt(),
       ttfbMs: (json['ttfbMs'] as num?)?.toInt(),
       downloadMs: (json['downloadMs'] as num?)?.toInt(),
@@ -77,7 +71,6 @@ class DiagnosticHttpRecord {
   final Map<String, String> responseHeaders;
   final int? statusCode;
   final String? reasonPhrase;
-  final bool requestBodyHidden;
 
   /// 整条请求（含重定向）的墙钟耗时。
   final int? durationMs;
@@ -92,8 +85,8 @@ class DiagnosticHttpRecord {
   /// 耗时来源：`http` 为本次请求实测；`probe` 为独立探针（不等价于本请求）。
   final String timingSource;
 
-  /// 响应体摘要（结构 + sha256 + 截断样本）。
-  final BodySummary? response;
+  /// 响应正文（原文，未脱敏、未摘要）。
+  final ResponseBody? response;
 
   int get responseByteLength => response?.byteLength ?? 0;
 
@@ -105,7 +98,6 @@ class DiagnosticHttpRecord {
     'responseHeaders': responseHeaders,
     'statusCode': statusCode,
     'reasonPhrase': reasonPhrase,
-    'requestBodyHidden': requestBodyHidden,
     'durationMs': durationMs,
     'ttfbMs': ttfbMs,
     'downloadMs': downloadMs,
@@ -257,36 +249,22 @@ class DiagnosticEntry {
     if (record.requestHeaders.isNotEmpty) {
       lines.add('  请求头: ${_headerLine(record.requestHeaders)}');
     }
-    if (record.requestBodyHidden) {
-      lines.add('  请求体: [包含账号或密码，已隐藏]');
-    } else if (record.requestBody.isNotEmpty) {
+    if (record.requestBody.isNotEmpty) {
       lines.add('  请求体: ${record.requestBody}');
     }
     if (record.responseHeaders.isNotEmpty) {
       lines.add('  响应头: ${_headerLine(record.responseHeaders)}');
     }
     final response = record.response;
-    if (response == null || response.kind == 'empty') {
+    if (response == null || response.isEmpty) {
       lines.add('  响应体: [空]');
     } else {
       lines.add(
         '  响应体: kind=${response.kind} · ${response.byteLength}B'
-        ' · ${response.textLength} 字符 · charset=${response.charset}'
-        ' · sha256=${_shortDigest(response.sha256)}'
         '${response.bodyTruncated ? ' · 正文已截断' : ''}',
       );
       if (response.title.isNotEmpty) {
         lines.add('  页面标题: ${response.title}');
-      }
-      if (response.encodingSuspect) {
-        lines.add(
-          '  注意: 解码时出现替换字符，中文可能是乱码（教务旧页多为 GBK）。'
-          '这不是页面改版——标签名、id 与 class 是 ASCII，仍然可读，'
-          '可直接对照正文与结构字段确认。',
-        );
-      }
-      if (response.fields.isNotEmpty) {
-        lines.add('  结构: ${jsonEncode(response.fields)}');
       }
       if (response.body.isNotEmpty) {
         lines
@@ -306,9 +284,6 @@ LogLevel? _readLevel(Object? raw) {
   }
   return null;
 }
-
-String _shortDigest(String digest) =>
-    digest.length <= 12 ? digest : digest.substring(0, 12);
 
 String _headerLine(Map<String, String> headers) {
   return headers.entries
@@ -545,16 +520,13 @@ class DiagnosticLog extends ChangeNotifier {
     if (!_enabled) return;
     final record = DiagnosticHttpRecord(
       method: method.toUpperCase(),
-      url: redactUrl(url),
-      requestHeaders: redactHeaders(requestHeaders),
-      // 登录类请求体整体丢弃；其余先按字段名脱敏，再用兜底规则打掉学号等。
-      requestBody: _needsHiddenRequestBody(url)
-          ? ''
-          : redactText(redactFormBody(requestBody)),
-      requestBodyHidden: _needsHiddenRequestBody(url) && requestBody.isNotEmpty,
-      responseHeaders: redactHeaders(responseHeaders),
-      // 只存摘要：结构 + sha256 + 截断样本，写入前已脱敏。
-      response: summarizeBody(
+      // 原样记录：URL、请求头、请求体、响应头与正文都不改写，
+      // 否则用户复现问题时对不上真实请求。
+      url: url,
+      requestHeaders: requestHeaders,
+      requestBody: requestBody,
+      responseHeaders: responseHeaders,
+      response: readResponseBody(
         responseBytes,
         contentType:
             responseHeaders['content-type'] ?? responseHeaders['Content-Type'],
@@ -601,7 +573,7 @@ class DiagnosticLog extends ChangeNotifier {
 
   /// 生成可导出的文本报告：磁盘上保留的全部日志，磁盘为空时退回内存缓存。
   ///
-  /// 响应体只输出结构摘要、sha256 与脱敏样本；凭证类内容在写入时就已清除。
+  /// 内容按原样输出，包含完整响应正文；不做脱敏。
   Future<String> buildReport({String? appVersion}) async {
     final buffer = StringBuffer()
       ..writeln('== 梨课程诊断报告 ==')
@@ -613,11 +585,7 @@ class DiagnosticLog extends ChangeNotifier {
       ..writeln(
         '说明：[操作] 为用户操作，[HTTP] 为网络报文，[结果] 为 App 解析出的数据概览，[告警] 为需留意的问题，[失败] 为错误。',
       )
-      ..writeln('      请求头/请求体中的账号、密码、Cookie、Token 已按规则脱敏；')
-      ..writeln(
-        '      响应体只保留结构摘要、sha256 与截断样本，不保存全文'
-        '（脱敏规则版本 $redactorVersion）。',
-      )
+      ..writeln('      请求与响应均按原样记录，未做脱敏或改写；分享前请自行确认内容。')
       ..writeln('日志记录开关：${_enabled ? '已打开' : '已关闭（默认关闭）'}');
 
     // 告警汇总放在最前面：报告首先是用来回答"现在出了什么问题"的。
@@ -698,13 +666,6 @@ class DiagnosticLog extends ChangeNotifier {
     final next = _writeChain.then((_) => run());
     _writeChain = next;
     return next;
-  }
-
-  bool _needsHiddenRequestBody(String url) {
-    final lower = url.toLowerCase();
-    return lower.contains('login') ||
-        lower.contains('authserver') ||
-        lower.contains('logintoxk');
   }
 }
 

@@ -44,7 +44,6 @@ const Map<String, LogLevel> diagnosticEventLevels = {
   // 存储与安全
   'db_write_failed': LogLevel.error,
   'log_write_failed': LogLevel.warn,
-  'redact_failed': LogLevel.error,
   // 决策与操作
   'decision': LogLevel.info,
   'user_action': LogLevel.info,
@@ -66,7 +65,6 @@ const Map<String, String> diagnosticEventTitles = {
   'session_expired': '会话失效',
   'db_write_failed': '写入失败',
   'log_write_failed': '日志写入降级',
-  'redact_failed': '脱敏失败',
   'decision': '决策',
   'user_action': '用户操作',
   'sync_result': '同步结果',

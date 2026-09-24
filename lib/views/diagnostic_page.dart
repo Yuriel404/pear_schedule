@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -8,27 +6,19 @@ import '../app/app_scope.dart';
 import '../services/diagnostic_export_service.dart';
 import '../services/diagnostic_log.dart';
 
-/// 把响应体摘要渲染成详情页可读文本。
-String _responseSummary(DiagnosticHttpRecord record) {
+/// 把响应正文的说明性信息渲染成详情页可读文本。
+///
+/// 正文本身太长，放在独立的「查看完整内容」页里看。
+String _responseMeta(DiagnosticHttpRecord record) {
   final response = record.response;
-  if (response == null || response.kind == 'empty') return '[空]';
+  if (response == null || response.isEmpty) return '[空]';
   final buffer = StringBuffer()
     ..writeln('类型: ${response.kind}')
-    ..writeln('大小: ${response.byteLength} B（${response.textLength} 字符）')
-    ..writeln('字符集: ${response.charset}')
-    ..writeln('sha256: ${response.sha256}');
+    ..writeln('大小: ${response.byteLength} B');
   if (response.title.isNotEmpty) {
     buffer.writeln('页面标题: ${response.title}');
   }
-  if (response.encodingSuspect) {
-    buffer.writeln('注意: 中文可能因字符集（教务旧页多为 GBK）显示为乱码，并非页面改版。');
-  }
   buffer.writeln('正文: ${response.bodyTruncated ? '已截断' : '完整保留'}');
-  if (response.fields.isNotEmpty) {
-    buffer
-      ..writeln('结构:')
-      ..write(const JsonEncoder.withIndent('  ').convert(response.fields));
-  }
   return buffer.toString();
 }
 
@@ -151,9 +141,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         title: const Text('分享诊断日志'),
         content: const Text(
           '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
-          '内容已按规则脱敏：账号、密码、Cookie 与 Token 已清除，学号与姓名已打码。\n\n'
-          '为便于判断教务页面是否改版，响应体会保留完整正文（已脱敏），'
-          '因此文件中可能包含课程、教师等业务信息，请谨慎分享。',
+          '日志按原样导出，未做脱敏：含完整的请求与响应，'
+          '可能带有账号、密码、Cookie 以及课程、教师等信息，请谨慎分享。',
         ),
         actions: [
           TextButton(
@@ -485,22 +474,19 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
             if (record != null) ...[
               _block(context, '请求地址', record.url),
               _block(context, '请求头', _headers(record.requestHeaders)),
-              if (record.requestBodyHidden)
-                _block(context, '请求体', '[包含账号或密码，已隐藏]')
-              else
-                _block(context, '请求体', record.requestBody),
+              _block(context, '请求体', record.requestBody),
               _block(context, '响应头', _headers(record.responseHeaders)),
               _block(
                 context,
                 (record.response?.title.isNotEmpty ?? false)
                     ? '响应体 · ${record.response!.title}'
                     : '响应体',
-                _responseSummary(record),
+                _responseMeta(record),
                 onOpen: (record.response?.body.isNotEmpty ?? false)
                     ? () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => _DiagnosticTextPage(
-                            title: '响应体（已脱敏）',
+                            title: '响应体',
                             text: record.response!.body,
                           ),
                         ),
