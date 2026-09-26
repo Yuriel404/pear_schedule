@@ -6,9 +6,10 @@ import 'package:flutter/material.dart';
 
 import '../app/app_scope.dart';
 import '../viewmodels/schedule_view_model.dart';
+import '../views/custom_courses_page.dart';
 import '../app/app_colors.dart';
 import '../models/course_block_data.dart';
-import '../models/week_spec.dart';
+import 'app_confirm_dialog.dart';
 import 'detail_row.dart';
 
 class ScheduleGrid extends StatefulWidget {
@@ -51,17 +52,114 @@ class ScheduleGrid extends StatefulWidget {
 class _ScheduleGridState extends State<ScheduleGrid> {
   late final ScheduleViewModel viewModel = AppScope.of(context).schedule;
   late final ScrollController _verticalController;
+  DateTime _now = DateTime.now();
+  Timer? _nowTicker;
 
   @override
   void initState() {
     super.initState();
     _verticalController = ScrollController();
+    // 时间指示线每 30 秒刷新一次位置；开销极低，不做分钟级对齐。
+    _nowTicker = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted) return;
+      setState(() => _now = DateTime.now());
+    });
   }
 
   @override
   void dispose() {
+    _nowTicker?.cancel();
     _verticalController.dispose();
     super.dispose();
+  }
+
+  /// 计算当前时间在课表纵向上的位置（像素，含表头偏移）。
+  ///
+  /// 以每节「有真实时间」的起止点为锚点做线性插值；「网课」这类无时间的行
+  /// 没有锚点，自然在其前后两节之间插值过去。当前时间早于第一节开始时压到
+  /// 第一节顶部；晚于最后一节结束时返回 null（不画线）。
+  double? _nowIndicatorTop({
+    required List<String> times,
+    required List<String> endTimes,
+    required List<double> sectionUnits,
+    required double rowHeight,
+    required double headerHeight,
+    required DateTime now,
+  }) {
+    final anchors = <({int minute, double y})>[];
+    var top = headerHeight;
+    for (var index = 0; index < times.length; index++) {
+      final height = sectionUnits[index] * rowHeight;
+      final start = _parseMinutes(times[index]);
+      final end = index < endTimes.length
+          ? _parseMinutes(endTimes[index])
+          : null;
+      if (start != null && end != null && end > start) {
+        anchors.add((minute: start, y: top));
+        anchors.add((minute: end, y: top + height));
+      }
+      top += height;
+    }
+    if (anchors.isEmpty) return null;
+
+    final nowMinute = now.hour * 60 + now.minute;
+    if (nowMinute <= anchors.first.minute) return anchors.first.y;
+    if (nowMinute >= anchors.last.minute) return null;
+    for (var index = 0; index + 1 < anchors.length; index++) {
+      final left = anchors[index];
+      final right = anchors[index + 1];
+      if (nowMinute >= left.minute && nowMinute <= right.minute) {
+        if (right.minute == left.minute) return left.y;
+        final fraction = (nowMinute - left.minute) / (right.minute - left.minute);
+        return left.y + (right.y - left.y) * fraction;
+      }
+    }
+    return null;
+  }
+
+  /// 今天列一侧的紫色描边。
+  ///
+  /// `follow` 模式（[followHeight] 非 null）下描边只在顶部到当前时刻之间显示，
+  /// 并用垂直渐隐蒙版（dstIn）让它向进度线方向渐显——底部正好落在进度线上。
+  Widget _buildTodayColumnEdge({
+    required double? followHeight,
+    required Color edgeColor,
+    required bool gradientToRight,
+  }) {
+    final horizontal = LinearGradient(
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
+      colors: gradientToRight
+          ? [edgeColor, edgeColor.withValues(alpha: 0.18)]
+          : [edgeColor.withValues(alpha: 0.18), edgeColor],
+    );
+    final box = DecoratedBox(
+      decoration: BoxDecoration(gradient: horizontal),
+    );
+    return IgnorePointer(
+      child: followHeight == null
+          ? box
+          : ShaderMask(
+              shaderCallback: (bounds) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.transparent, Colors.white],
+              ).createShader(bounds),
+              blendMode: BlendMode.dstIn,
+              child: box,
+            ),
+    );
+  }
+
+  int? _parseMinutes(String value) {
+    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(value.trim());
+    if (match == null) return null;
+    final hour = int.tryParse(match.group(1)!);
+    final minute = int.tryParse(match.group(2)!);
+    if (hour == null || minute == null || hour > 23 || minute > 59) {
+      return null;
+    }
+    return hour * 60 + minute;
   }
 
   void _showCourseDetails(CourseBlockData course) {
@@ -116,12 +214,15 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                         _buildCourseDetailCard(
                           context,
                           item: courses[index],
-                          onNoteUpdated: (updatedCourse) {
+                          onCourseUpdated: (updatedCourse) {
                             setSheetState(() {
                               courses = [
                                 for (final current in courses)
                                   _sameCourseIdentity(current, courses[index])
-                                      ? updatedCourse
+                                      ? viewModel.effectiveCourse(
+                                          updatedCourse,
+                                          week: widget.currentWeek,
+                                        )
                                       : current,
                               ];
                             });
@@ -142,9 +243,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   Widget _buildCourseDetailCard(
     BuildContext context, {
     required CourseBlockData item,
-    required ValueChanged<CourseBlockData> onNoteUpdated,
+    required ValueChanged<CourseBlockData> onCourseUpdated,
   }) {
     final isExamItem = item.source == CourseDataSource.exam;
+    // 详情页展示的是「有效形态」（已套用本地调整），这里取对照信息。
+    final appliedAdjustment = viewModel.appliedAdjustment(item);
+    final originalCourse = viewModel.originalCourseOf(item);
     // 详情页不删「江阴」，只按需在地址后补注教学楼。
     final locationText = _detailLocation(
       item.location,
@@ -217,6 +321,16 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                   : '第 ${widget.currentWeek} 周备注',
               value: item.noteForWeek(widget.currentWeek),
             ),
+          if (appliedAdjustment != null)
+            DetailRow(
+              label: '本地调整',
+              value: appliedAdjustment.describe(original: originalCourse),
+            ),
+          if (viewModel.courseOverrideOf(item) != null)
+            const DetailRow(
+              label: '本地编辑',
+              value: '已整体修改课程信息（「还原」可恢复教务原值）',
+            ),
           DetailRow(
             label: isExamItem ? '考试时间' : '上课时间',
             value:
@@ -228,31 +342,54 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           ),
           if (!isExamItem) ...[
             const SizedBox(height: 4),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: const Size(0, 36),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            Row(
+              children: [
+                if (viewModel.adjustmentsFor(item).isNotEmpty ||
+                    viewModel.courseOverrideOf(item) != null)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: AppColors.textSecondary(context),
+                    ),
+                    onPressed: () => _resetCourse(item, onCourseUpdated),
+                    icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                    label: const Text('还原'),
+                  ),
+                if (item.source == CourseDataSource.custom)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: AppColors.primaryDeep,
+                    ),
+                    onPressed: () => _deleteCustomCourse(item),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    label: const Text('删除'),
+                  ),
+                const Spacer(),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () async {
+                    final updatedCourse = await _editCourse(item);
+                    if (!mounted || updatedCourse == null) {
+                      return;
+                    }
+                    onCourseUpdated(updatedCourse);
+                  },
+                  icon: const Icon(
+                    Icons.edit_rounded,
+                    color: AppColors.primaryDeep,
+                  ),
+                  label: const Text('编辑'),
                 ),
-                onPressed: () async {
-                  final updatedCourse = await _editCourseNote(item);
-                  if (!mounted || updatedCourse == null) {
-                    return;
-                  }
-                  onNoteUpdated(updatedCourse);
-                },
-                icon: Icon(
-                  item.hasNoteForWeek(widget.currentWeek)
-                      ? Icons.edit_note_rounded
-                      : Icons.note_add_outlined,
-                  color: AppColors.primaryDeep,
-                ),
-                label: Text(
-                  item.hasNoteForWeek(widget.currentWeek) ? '修改备注' : '添加备注',
-                ),
-              ),
+              ],
             ),
           ],
         ],
@@ -260,34 +397,73 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     );
   }
 
-  Future<CourseBlockData?> _editCourseNote(CourseBlockData course) async {
-    final week = widget.currentWeek;
-    final currentNote = course.noteForWeek(week);
-    // 这条备注原来覆盖的周次，回显成「3-5」这样的表达式。
-    final initialWeeks = course.weeksWithNote(currentNote);
-    final weekText = week == null ? '当前未选择' : '当前第$week周';
-    final result = await showDialog<_CourseNoteResult>(
-      context: context,
-      builder: (context) {
-        final existingWeeks = course.weekNotes.keys.toList()..sort();
-        return _CourseNoteDialog(
-          initialNote: currentNote,
-          title: currentNote.isEmpty ? '添加备注' : '修改备注',
-          weekHint: '$weekText。请输入想要对该课程添加备注的周次号。例如：1,3-5,7-12 ，留空则为全学期',
-          initialWeeks: initialWeeks,
-          existingWeeks: existingWeeks,
-        );
-      },
+  /// 编辑课程：统一走自定义课程编辑器。
+  ///
+  /// 自定义课程直接改写本体；教务课程保存为「整体覆盖」（重同步后按身份键重新
+  /// 套用），按周备注与本地调整数据原样保留。「还原」可一键恢复教务原值。
+  Future<CourseBlockData?> _editCourse(CourseBlockData course) async {
+    // 自定义课程直接编辑本体；教务课程以上一次的「整体编辑」结果为基准。
+    // 这里不能退回教务原值：整体覆盖里存着用户写过的备注（含按周备注），
+    // 用原值当基准的话下次打开编辑器这些备注都看不见，像是被丢了。
+    final baseCourse = course.source == CourseDataSource.custom
+        ? course
+        : (viewModel.courseOverrideOf(course) ??
+            viewModel.originalCourseOf(course) ??
+            course);
+    final updated = await openCustomCourseEditor(
+      context,
+      initialCourse: baseCourse,
+      useDialog: true,
     );
-    if (result == null) {
+    if (updated == null) {
       return null;
     }
-    return viewModel.updateCourseNote(
-      course,
-      note: result.note,
-      weeks: result.weeks,
-      clearWeeks: result.clearWeeks,
+    // 返回「有效形态」，面板里展示的才是用户实际要去的教室与时间。
+    return viewModel.effectiveCourse(updated, week: widget.currentWeek);
+  }
+
+  /// 从课表详情里删除自定义课程（与自定义课程页共用同一条数据通路）。
+  Future<void> _deleteCustomCourse(CourseBlockData course) async {
+    // 跨异步使用前先捕获，避免 async gap 后持有 BuildContext。
+    final dependencies = AppScope.of(context);
+    final navigator = Navigator.of(context);
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '删除课程',
+      message: '确定删除“${course.title}”吗？删除后不可恢复。',
+      confirmLabel: '删除',
     );
+    if (!confirmed) {
+      return;
+    }
+    await dependencies.customCourses.deleteCustomCourse(course.id);
+    if (mounted) {
+      // 该课程已不存在，关闭课程详情面板。
+      navigator.pop();
+    }
+  }
+
+  /// 清空该课程的全部本地调整，恢复为教务原值（备注不受影响）。
+  Future<void> _resetCourse(
+    CourseBlockData course,
+    ValueChanged<CourseBlockData> onCourseUpdated,
+  ) async {
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '重置本地调整',
+      message: '将清除「${course.title}」的全部本地修改（整体编辑、时间、地点），'
+          '恢复为教务系统原值。备注会保留。',
+      confirmLabel: '重置',
+    );
+    if (!confirmed || !mounted) return;
+    AppScope.of(context).diagnostics.addAction(
+      '重置本地调整',
+      detail: course.title,
+    );
+    await viewModel.clearAdjustments(course);
+    await viewModel.removeCourseOverride(course);
+    if (!mounted) return;
+    onCourseUpdated(viewModel.originalCourseOf(course) ?? course);
   }
 
   List<CourseBlockData> _relatedCourses(CourseBlockData target) {
@@ -330,31 +506,29 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     return '${widget.times[startIndex]} - ${widget.endTimes[endIndex]}';
   }
 
-  Widget _buildScaleDownLine({
+  /// 卡片底部信息行（教室 / 节次）。
+  ///
+  /// 刻意不用 `FittedBox` 缩字号：长教室名被压到 7、8px 就没法读了。
+  /// 现在的规则是三级让步：
+  /// 1. 字号永远与「1-2节」一致，不因为内容长而变小；
+  /// 2. 卡片有富余高度时折行显示（最多 [maxLines] 行，由调用方按可用高度算）；
+  /// 3. 折行后仍放不下就用省略号截断。
+  Widget _buildMetaLine({
     required String text,
     required double fontSize,
     required Color color,
     FontWeight fontWeight = FontWeight.w500,
+    int maxLines = 1,
   }) {
-    return SizedBox(
-      width: double.infinity,
-      height: fontSize * 1.45,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            text,
-            softWrap: false,
-            style: TextStyle(
-              fontSize: fontSize,
-              color: color,
-              fontWeight: fontWeight,
-              height: 1.0,
-            ),
-          ),
-        ),
+    return Text(
+      text,
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: fontSize,
+        color: color,
+        fontWeight: fontWeight,
+        height: 1.25,
       ),
     );
   }
@@ -593,6 +767,29 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             : 0.0;
         final showStartTime = viewModel.showSectionStartTime;
         final showEndTime = viewModel.showSectionEndTime;
+        // 当前时间指示线：只在开启设置、且正在查看「今天」所在列（当前周）时出现。
+        final nowIndicatorTop =
+            (viewModel.showNowIndicator && widget.highlightedDayIndex != null)
+            ? _nowIndicatorTop(
+                times: widget.times,
+                endTimes: widget.endTimes,
+                sectionUnits: sectionUnits,
+                rowHeight: rowHeight,
+                headerHeight: headerHeight,
+                now: _now,
+              )
+            : null;
+        final todayTint = viewModel.todayColumnTint;
+        final progressFill = viewModel.progressFillStyle;
+        // 列描边：on=全高显示；off=隐藏；follow=只在顶部到当前时刻之间，
+        // 且向进度线方向垂直渐显（课后无进度位置时不显示）。
+        final todayEdge = viewModel.todayColumnEdge;
+        final edgeFollowHeight = todayEdge == 'follow' ? nowIndicatorTop : null;
+        final showEdge =
+            widget.highlightedDayIndex != null &&
+            todayEdge != 'off' &&
+            (todayEdge != 'follow' || nowIndicatorTop != null);
+        final edgeHeight = edgeFollowHeight ?? totalHeight;
 
         return Scrollbar(
           controller: _verticalController,
@@ -757,6 +954,40 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                           },
                         ),
                       ),
+                    // 进度底色（纯色 / 渐变）：今天列自顶部到当前时间铺底色，
+                    // 底缘即进度边界，线下保持裸背景。放在课程卡层之下，
+                    // 只染色空白格，不给已上过的课程卡蒙色调。
+                    if (nowIndicatorTop != null && progressFill != 'none')
+                      Positioned(
+                        left: timeColumnWidth +
+                            widget.highlightedDayIndex! * dayColumnWidth,
+                        top: 0,
+                        width: dayColumnWidth,
+                        height: nowIndicatorTop,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: progressFill == 'gradient'
+                                  ? LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        highlightEdgeColor.withValues(
+                                          alpha: 0.0,
+                                        ),
+                                        highlightEdgeColor.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                      ],
+                                    )
+                                  : null,
+                              color: progressFill == 'solid'
+                                  ? highlightColor
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
                     Positioned.fill(
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 260),
@@ -793,7 +1024,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                           key: ValueKey<int>(widget.transitionKey),
                           child: Stack(
                             children: [
-                              if (widget.highlightedDayIndex != null)
+                              // 全列底色为独立开关；进度底色（线下裸色）由
+                              // 下方纯色/渐变区域负责，两者可叠加也可各自关闭。
+                              if (widget.highlightedDayIndex != null &&
+                                  todayTint)
                                 Positioned(
                                   left:
                                       timeColumnWidth +
@@ -810,7 +1044,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                     ),
                                   ),
                                 ),
-                              if (widget.highlightedDayIndex != null)
+                              if (showEdge)
                                 Positioned(
                                   left:
                                       timeColumnWidth +
@@ -818,25 +1052,14 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                           dayColumnWidth,
                                   top: 0,
                                   width: 2,
-                                  height: totalHeight,
-                                  child: IgnorePointer(
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.centerLeft,
-                                          end: Alignment.centerRight,
-                                          colors: [
-                                            highlightEdgeColor,
-                                            highlightEdgeColor.withValues(
-                                              alpha: 0.18,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
+                                  height: edgeHeight,
+                                  child: _buildTodayColumnEdge(
+                                    followHeight: edgeFollowHeight,
+                                    edgeColor: highlightEdgeColor,
+                                    gradientToRight: true,
                                   ),
                                 ),
-                              if (widget.highlightedDayIndex != null)
+                              if (showEdge)
                                 Positioned(
                                   left:
                                       timeColumnWidth +
@@ -845,22 +1068,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                       2,
                                   top: 0,
                                   width: 2,
-                                  height: totalHeight,
-                                  child: IgnorePointer(
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.centerLeft,
-                                          end: Alignment.centerRight,
-                                          colors: [
-                                            highlightEdgeColor.withValues(
-                                              alpha: 0.18,
-                                            ),
-                                            highlightEdgeColor,
-                                          ],
-                                        ),
-                                      ),
-                                    ),
+                                  height: edgeHeight,
+                                  child: _buildTodayColumnEdge(
+                                    followHeight: edgeFollowHeight,
+                                    edgeColor: highlightEdgeColor,
+                                    gradientToRight: false,
                                   ),
                                 ),
                               for (
@@ -1130,6 +1342,34 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                           3 +
                                                                       courseInset *
                                                                           2;
+                                                              // 教室行能占几行：先给标题区留出两行的安全高度，
+                                                              // 再减去节次行与上下间距，余下有多少行就给多少行。
+                                                              final metaLineHeight =
+                                                                  metaFontSize *
+                                                                  1.25;
+                                                              final locationGaps =
+                                                                  courseInset *
+                                                                  ((compactMode
+                                                                          ? 0.2
+                                                                          : 0.35) +
+                                                                      (compactMode
+                                                                          ? 0.2
+                                                                          : 0.4));
+                                                              final locationMaxLines =
+                                                                  (((textConstraints
+                                                                                  .maxHeight -
+                                                                              metaLineHeight -
+                                                                              locationGaps -
+                                                                              lineHeight *
+                                                                                  2) /
+                                                                          metaLineHeight)
+                                                                      .floor())
+                                                                      .clamp(
+                                                                        1,
+                                                                        compactMode
+                                                                            ? 2
+                                                                            : 3,
+                                                                      );
                                                               if (!roomForMeta) {
                                                                 return ClipRect(
                                                                   child: Text(
@@ -1211,13 +1451,15 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                               ? 0.2
                                                                               : 0.35),
                                                                     ),
-                                                                    _buildScaleDownLine(
+                                                                    _buildMetaLine(
                                                                       text:
                                                                           displayLocation,
                                                                       fontSize:
                                                                           metaFontSize,
                                                                       color:
                                                                           secondaryTextColor,
+                                                                      maxLines:
+                                                                          locationMaxLines,
                                                                     ),
                                                                   ],
                                                                   SizedBox(
@@ -1227,11 +1469,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                             ? 0.2
                                                                             : 0.4),
                                                                   ),
-                                                                  _buildScaleDownLine(
+                                                                  _buildMetaLine(
                                                                     text:
                                                                         _formatCardSectionRange(
-                                                                          course,
-                                                                        ),
+                                                                      course,
+                                                                    ),
                                                                     fontSize:
                                                                         metaFontSize,
                                                                     color:
@@ -1284,9 +1526,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                   2,
                                                                 ),
                                                             decoration:
-                                                                const BoxDecoration(
-                                                                  color: Colors
-                                                                      .white,
+                                                                BoxDecoration(
+                                                                  color: AppColors.card(
+                                                                    context,
+                                                                  ),
                                                                   shape: BoxShape
                                                                       .circle,
                                                                 ),
@@ -1297,7 +1540,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                   ? 11
                                                                   : 14,
                                                               color:
-                                                                  Colors.amber,
+                                                                  AppColors.primaryDeep,
                                                             ),
                                                           ),
                                                         ),
@@ -1317,6 +1560,66 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                         ),
                       ),
                     ),
+                    if (nowIndicatorTop != null)
+                      Positioned(
+                        left: timeColumnWidth +
+                            widget.highlightedDayIndex! * dayColumnWidth,
+                        top: nowIndicatorTop,
+                        width: dayColumnWidth,
+                        height: 0,
+                        child: IgnorePointer(
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned(
+                                top: -1,
+                                left: 3,
+                                right: 0,
+                                child: Container(
+                                  height: 2,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        highlightEdgeColor.withValues(
+                                          alpha: 0.95,
+                                        ),
+                                        highlightEdgeColor.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                      ],
+                                    ),
+                                    borderRadius: const BorderRadius.all(
+                                      Radius.circular(999),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                top: -3.5,
+                                left: 0,
+                                child: Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(
+                                    color: highlightEdgeColor,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x40000000),
+                                        blurRadius: 3,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -1324,196 +1627,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           ),
         );
       },
-    );
-  }
-}
-
-/// 备注编辑的结果。
-///
-/// [weeks] 为空表示作用于全学期；[clearWeeks] 是这组备注原来覆盖的周次，
-/// 保存后需要清掉，避免把范围改小后仍有残留。
-class _CourseNoteResult {
-  const _CourseNoteResult({required this.note, this.weeks, this.clearWeeks});
-
-  final String note;
-  final Set<int>? weeks;
-  final Set<int>? clearWeeks;
-}
-
-class _CourseNoteDialog extends StatefulWidget {
-  const _CourseNoteDialog({
-    required this.initialNote,
-    required this.title,
-    required this.weekHint,
-    this.initialWeeks = const {},
-    this.existingWeeks = const [],
-  });
-
-  final String initialNote;
-  final String title;
-
-  /// 周次输入框的提示语（含当前周次）。
-  final String weekHint;
-
-  /// 预填的周次范围：当前这条备注原来覆盖的周次，没有则留空（全学期）。
-  final Set<int> initialWeeks;
-
-  /// 该课程已单独设置备注的周次，用于提示。
-  final List<int> existingWeeks;
-
-  @override
-  State<_CourseNoteDialog> createState() => _CourseNoteDialogState();
-}
-
-class _CourseNoteDialogState extends State<_CourseNoteDialog> {
-  late final TextEditingController _noteController;
-  late final TextEditingController _weekController;
-  String? _weekError;
-  String _noteHint = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _noteController = TextEditingController(text: widget.initialNote);
-    _weekController = TextEditingController(
-      text: WeekSpec.format(widget.initialWeeks),
-    );
-    // 边输入边解析，备注框的提示语跟着变。
-    _weekController.addListener(_handleWeekChanged);
-    _updateNoteHint();
-  }
-
-  @override
-  void dispose() {
-    _weekController.removeListener(_handleWeekChanged);
-    _noteController.dispose();
-    _weekController.dispose();
-    super.dispose();
-  }
-
-  WeekSpecParse _parseWeeks() => WeekSpec.parse(
-    _weekController.text,
-    minWeek: ScheduleViewModel.minWeek,
-    maxWeek: ScheduleViewModel.maxWeek,
-  );
-
-  void _handleWeekChanged() {
-    setState(() {
-      _weekError = null;
-      _updateNoteHint();
-    });
-  }
-
-  void _updateNoteHint() {
-    final parsed = _parseWeeks();
-    _noteHint = switch (parsed) {
-      WeekSpecParse(isValid: false) => '周次无法识别，请检查',
-      WeekSpecParse(weeks: final weeks) when weeks.isEmpty => '为全学期创建备注',
-      WeekSpecParse(weeks: final weeks) => '为第${WeekSpec.format(weeks)}周创建备注',
-    };
-  }
-
-  void _submit() {
-    final parsed = _parseWeeks();
-    if (!parsed.isValid) {
-      setState(() => _weekError = parsed.error);
-      return;
-    }
-    Navigator.of(context).pop(
-      _CourseNoteResult(
-        note: _noteController.text,
-        // 留空 = 全学期。
-        weeks: parsed.weeks.isEmpty ? null : parsed.weeks,
-        clearWeeks: widget.initialWeeks.isEmpty ? null : widget.initialWeeks,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final secondary = AppColors.textSecondary(context);
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      title: Text(widget.title),
-      // 键盘弹起后对话框的可用高度会明显变小，内容必须可滚动；
-      // 否则内容按自身高度撑开时会触发 Bottom Overflowed。
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.orange.shade50,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.orange.shade200),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    color: Colors.orange.shade700,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '提醒：同一课程的同一周次若重复设置备注，将以最新设置的备注为准，'
-                      '原备注会被覆盖。\n'
-                      '例如：先设置第 1-9 周备注，再单独设置第 7 周备注，'
-                      '则第 7 周原有备注会被新备注覆盖。',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: Colors.orange.shade900,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _weekController,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: '周次',
-                border: const OutlineInputBorder(),
-                helperText: widget.weekHint,
-                helperMaxLines: 3,
-                errorText: _weekError,
-                errorMaxLines: 2,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _noteController,
-              maxLines: 4,
-              minLines: 2,
-              decoration: InputDecoration(
-                hintText: _noteHint,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            if (widget.existingWeeks.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text(
-                '已单独设置备注的周次：${widget.existingWeeks.join('、')}',
-                style: TextStyle(fontSize: 12, color: secondary),
-              ),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('保存')),
-      ],
     );
   }
 }

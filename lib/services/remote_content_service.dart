@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/remote_notice.dart';
+import '../models/semester_date_catalog.dart';
 import 'diagnostic_log.dart';
 
 /// 远端内容（更新信息、公告）的读取。
@@ -30,6 +31,11 @@ class RemoteContentService {
     'https://course-cdn.njust.store/NJUSTSchedule/notice.json',
   );
 
+  /// 云端校历：一个文件里包含全部学期的开学日期。
+  static final Uri semesterDateUri = Uri.parse(
+    'https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json',
+  );
+
   /// 外部传入的 HTTP 客户端；为空时每次请求自建并及时关闭（便于测试注入）。
   final http.Client? _client;
 
@@ -51,6 +57,16 @@ class RemoteContentService {
     final payload = await _getJson(noticeUri, '公告');
     if (payload == null) return const [];
     return RemoteNotice.tryParseList(payload);
+  }
+
+  /// 拉取云端校历。请求失败、响应为空、或解析不出 → null。
+  ///
+  /// 「拉到一份文件但里面没有任何学期」与「完全拉不到」是不同的结果：
+  /// 前者返回空校历（界面据此提示"云端暂未提供该学期"），后者返回 null。
+  Future<SemesterDateCatalog?> fetchSemesterDates() async {
+    final payload = await _getJson(semesterDateUri, '云端校历');
+    if (payload == null) return null;
+    return SemesterDateCatalog.tryParse(payload);
   }
 
   /// 唯一的网络出口：所有失败都在这里被吃掉，绝不上抛。

@@ -14,6 +14,10 @@ class CustomCoursesViewModel extends ViewModel {
       _schedule.deleteCustomCourse;
   Future<void> Function(CourseBlockData) get updateCustomCourse =>
       _schedule.updateCustomCourse;
+
+  /// 教务课程的统一编辑：与自定义课程同一编辑器，保存为「整体覆盖」。
+  Future<void> Function(CourseBlockData) get upsertCourseOverride =>
+      _schedule.upsertCourseOverride;
   List<int> parseWeeks(String input) {
     final text = input
         .replaceAll('，', ',')
@@ -88,6 +92,7 @@ class CustomCoursesViewModel extends ViewModel {
     required String title,
     required String weeks,
     required String note,
+    Map<int, String> weekNotes = const {},
     required String location,
     required String teacher,
     required int dayIndex,
@@ -110,6 +115,7 @@ class CustomCoursesViewModel extends ViewModel {
       source: CourseDataSource.custom,
       title: name,
       note: note.trim(),
+      weekNotes: weekNotes,
       location: location.trim(),
       teacher: teacher.trim(),
       dayIndex: dayIndex,

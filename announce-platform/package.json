@@ -1,0 +1,11 @@
+{
+  "name": "announce-platform",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "基于 EdgeOne Makers 的公告发布与内容更新平台：后台管理 + JSON 数据链接交付",
+  "dependencies": {
+    "@edgeone/pages-blob": "^0.0.14",
+    "express": "^4.19.2"
+  }
+}

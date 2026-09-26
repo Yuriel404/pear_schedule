@@ -5,7 +5,9 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../viewmodels/login_view_model.dart';
 import '../widgets/semester_selector.dart';
+import '../widgets/semester_start_date_sync.dart';
 import 'diagnostic_page.dart';
+import 'network_diagnostic_page.dart';
 import 'scores_page.dart';
 
 class LoginPage extends StatefulWidget {
@@ -135,6 +137,25 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                             label: const Text('诊断日志'),
                           ),
+                          // 网络诊断也是排障工具，与「诊断日志」并列。
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              AppScope.of(
+                                dialogContext,
+                              ).diagnostics.addAction('打开网络诊断');
+                              Navigator.of(dialogContext).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      const NetworkDiagnosticPage(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.wifi_tethering_rounded,
+                              size: 18,
+                            ),
+                            label: const Text('网络诊断'),
+                          ),
                         ],
                       ),
                       if (about.updateMessage?.isNotEmpty ?? false) ...[
@@ -167,7 +188,7 @@ class _LoginPageState extends State<LoginPage> {
                           '⭐课程详情新增课程号、学分信息，弹窗改为高度自适应。',
                           '⭐空闲教室查询：校区更名为「钟山校区」，并自动记住上次选择的校区与教学楼。',
                           '⭐状态栏样式跟随主题，浅色主题使用深色状态栏图标。',
-                          '⭐体育课等带分组名课程显示「课程名-分组名」；学号输入满 12 位或失焦时自动查询验证码，登录与冷启动体验整体优化。',
+                          '⭐体育课等带分组名课程显示「课程名 - 分组名」；学号输入满 12 位或失焦时自动查询验证码，登录与冷启动体验整体优化。',
                           '关于页的版本号现在会同时显示版本名与构建号（例如 v1.1.5-10105）。',
                           '⚠️更换了应用签名：从 1.1.3 及更早版本升级，请先卸载旧版再安装本版；1.1.4 可直接更新。',
                           '⭐校园工具（校历、地图）优化：支持下拉刷新重新加载；长按图片可保存到系统相册；图片会缓存到本地，重复查看不再重复下载，并按显示尺寸解码以降低内存占用。',
@@ -185,7 +206,7 @@ class _LoginPageState extends State<LoginPage> {
                       const SizedBox(height: 16),
                       _AboutSection(
                         title: 'v1.1.3',
-                        items: const ['⭐添加了空闲教室查询功能(仅限本科生)'],
+                        items: const ['⭐添加了空闲教室查询功能 (仅限本科生)'],
                       ),
                       const SizedBox(height: 16),
                       _AboutSection(
@@ -193,7 +214,7 @@ class _LoginPageState extends State<LoginPage> {
                         items: const [
                           '⭐现在长按课程表空白区域可以快捷添加自定义课程了。',
                           '⭐现在考试信息会展示在课表中了。',
-                          '更新登录界面，修复了JY开头学号不能登录的BUG。',
+                          '更新登录界面，修复了 JY 开头学号不能登录的 BUG。',
                         ],
                       ),
                       const SizedBox(height: 16),
@@ -214,7 +235,7 @@ class _LoginPageState extends State<LoginPage> {
                           '添加了常用链接入口。',
                           '添加了校历和校园地图图片入口。',
                           '添加了学期课程总览的功能。',
-                          '修复了重修成绩被原先成绩覆盖的BUG。',
+                          '修复了重修成绩被原先成绩覆盖的 BUG。',
                           '优化显示逻辑，现在课程卡片颜色不容易重复了。',
                           '优化显示逻辑，现在每张课程卡片拥有自己的边框了。',
                           '优化显示逻辑，现在时间上重叠的课程会显示角标了。',
@@ -224,9 +245,9 @@ class _LoginPageState extends State<LoginPage> {
                       _AboutSection(
                         title: 'v1.0.2+rc1',
                         items: const [
-                          '修复ImagePicker权限的BUG。',
-                          '修复透明度相关逻辑的BUG。',
-                          '修复有些课程小节错位的BUG。',
+                          '修复 ImagePicker 权限的 BUG。',
+                          '修复透明度相关逻辑的 BUG。',
+                          '修复有些课程小节错位的 BUG。',
                         ],
                       ),
                       const SizedBox(height: 16),
@@ -237,8 +258,8 @@ class _LoginPageState extends State<LoginPage> {
                           '⭐添加校历设置，设置学期起始时间即可自动跳转周次和显示周次日历。',
                           '添加背景图片透明度调整。',
                           '现在所有课程都支持添加备注了。',
-                          '修复了成绩中会有重复课程的BUG。',
-                          '修复了课表在调课后显示错误的BUG。',
+                          '修复了成绩中会有重复课程的 BUG。',
+                          '修复了课表在调课后显示错误的 BUG。',
                           '优化显示逻辑，现在课程卡片在详情页之外也会显示课程地点了。',
                           '优化显示逻辑，现在课程卡片会更完整地显示课程名称。',
                           '优化显示逻辑，现在课程卡片会随着暗色模式切换颜色。',
@@ -266,7 +287,7 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        '感谢列表(排名不分先后)',
+                        '感谢列表 (排名不分先后)',
                         style: TextStyle(
                           color: textPrimary,
                           fontSize: 16,
@@ -850,6 +871,18 @@ class _LoginCardState extends State<LoginCard> {
       );
   }
 
+  /// 切换学期：课表换过去之后，顺带把这学期的开学日期与云端对一遍。
+  ///
+  /// 同步与否、弹什么提示都由 [syncSemesterStartDate] 决定；这里只在切换
+  /// 真正完成后再问，避免"课表还没换过去就先弹窗"。
+  Future<void> _selectSemester(String value) async {
+    await viewModel.selectSemester(value);
+    if (!mounted) return;
+    // 以教务返回的实际学期为准：切换失败时不要拿学生点的那个值去问。
+    final current = AppScope.of(context).schedule.semesterName ?? value;
+    await syncSemesterStartDate(context, semester: current);
+  }
+
   Future<void> _openScoresPage() async {
     AppScope.of(context).diagnostics.addAction('打开成绩页');
     await Navigator.of(
@@ -891,7 +924,7 @@ class _LoginCardState extends State<LoginCard> {
                   isLoading: viewModel.isLoading,
                   errorText: viewModel.lastError,
                   onRefresh: viewModel.resync,
-                  onSelectSemester: viewModel.selectSemester,
+                  onSelectSemester: _selectSemester,
                   onOpenScores: _openScoresPage,
                   onLogout: viewModel.logout,
                 )
@@ -1171,7 +1204,7 @@ class _LoggedInPanel extends StatelessWidget {
                       },
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 14),
-                  foregroundColor: const Color(0xFFB42318),
+                  foregroundColor: AppColors.primaryDeep,
                 ),
                 child: const Text('退出登录'),
               ),

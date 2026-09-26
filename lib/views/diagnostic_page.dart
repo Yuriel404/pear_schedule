@@ -5,6 +5,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/diagnostic_export_service.dart';
 import '../services/diagnostic_log.dart';
+import '../widgets/app_confirm_dialog.dart';
 
 /// 把响应正文的说明性信息渲染成详情页可读文本。
 ///
@@ -49,25 +50,13 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   }
 
   Future<void> _confirmClear() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.card(dialogContext),
-        title: const Text('清空诊断日志'),
-        content: const Text('将删除已保存的全部日志段，操作不可恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '清空诊断日志',
+      message: '将删除已保存的全部日志段，操作不可恢复。',
+      confirmLabel: '清空',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     await _log.clear();
     if (!mounted) return;
     setState(() => _exportHint = null);
@@ -134,29 +123,14 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   }
 
   Future<bool> _confirmShare() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.card(dialogContext),
-        title: const Text('分享诊断日志'),
-        content: const Text(
-          '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
+    return showAppConfirmDialog(
+      context,
+      title: '分享诊断日志',
+      message: '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
           '日志按原样导出，未做脱敏：含完整的请求与响应，'
           '可能带有账号、密码、Cookie 以及课程、教师等信息，请谨慎分享。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('导出并分享'),
-          ),
-        ],
-      ),
+      confirmLabel: '导出并分享',
     );
-    return confirmed ?? false;
   }
 
   @override
@@ -221,13 +195,17 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   /// 置顶告警条：把「现在出了什么问题」放在最显眼的位置。
   Widget _buildAlertBanner(BuildContext context) {
     final alerts = _log.alerts;
+    final textPrimary = AppColors.textPrimary(context);
+    final textSecondary = AppColors.textSecondary(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 4),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.orange.shade50,
+        color: AppColors.primaryTint.withValues(
+          alpha: AppColors.isDark(context) ? 0.16 : 0.6,
+        ),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.orange.shade200),
+        border: Border.all(color: AppColors.divider(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -237,7 +215,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               Icon(
                 Icons.warning_amber_rounded,
                 size: 18,
-                color: Colors.orange.shade800,
+                color: AppColors.primaryDeep,
               ),
               const SizedBox(width: 6),
               Text(
@@ -245,7 +223,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: Colors.orange.shade900,
+                  color: textPrimary,
                 ),
               ),
             ],
@@ -260,7 +238,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.4,
-                  color: Colors.orange.shade900,
+                  color: textSecondary,
                 ),
               ),
             ),

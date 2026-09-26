@@ -1,5 +1,6 @@
 import 'repository.dart';
 import 'dart:convert';
+import '../models/course_adjustment.dart';
 import '../models/course_block_data.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
@@ -36,6 +37,33 @@ abstract class ScheduleRepository extends Repository {
     Set<int>? clearWeeks,
   });
   Future<void> deleteCustomCourse(String id);
+
+  /// 某门课的全部本地调整（按课程键匹配，跨刷新稳定）。
+  List<CourseAdjustment> adjustmentsFor(CourseBlockData course);
+
+  /// 新增或更新一条本地调整（按 id 匹配）。
+  Future<void> upsertAdjustment(CourseAdjustment adjustment);
+
+  /// 删除一条本地调整。
+  Future<void> removeAdjustment(String id);
+
+  /// 清空某门课的全部本地调整（还原为教务原值）。
+  Future<void> clearAdjustments(CourseBlockData course);
+
+  /// 教务原始数据（未套用本地调整）；用于详情页的原值对照。
+  CourseBlockData? originalCourseOf(CourseBlockData course);
+
+  /// 教务课程的本地整体编辑（与自定义课程共用同一编辑器）。
+  ///
+  /// key 为教务课程 id（身份键），value 为编辑后的完整课程；重同步后按身份键
+  /// 重新套用，因此教务没改这门课时编辑结果一直有效。
+  Future<void> upsertCourseOverride(CourseBlockData course);
+
+  /// 移除某门教务课程的本地整体编辑（还原为教务原值；备注保留）。
+  Future<void> removeCourseOverride(CourseBlockData course);
+
+  /// 某门教务课程的本地整体编辑（无则 null）。
+  CourseBlockData? courseOverrideOf(CourseBlockData course);
 }
 
 class LocalScheduleRepository extends ScheduleRepository {
@@ -95,10 +123,27 @@ class LocalScheduleRepository extends ScheduleRepository {
   /// 这样换账号、清远程缓存、退出登录后重新登录，备注都能按学号原样恢复，
   /// 且不会读到别的学号的备注。
   Map<String, _CourseNote> _courseNotes = <String, _CourseNote>{};
+
+  /// 本地调整的独立存档：key 为课程键（见 courseKeyOf），value 为该课的全部调整。
+  ///
+  /// 与备注存档一样按学号分档、不随 clearRemoteState 清空；键刻意**不含**地点与
+  /// 节次（见课程键定义），这样即便教务后来真的改了时间/地点，调整也不会失联。
+  Map<String, List<CourseAdjustment>> _courseAdjustments =
+      <String, List<CourseAdjustment>>{};
+
+  /// 教务课程「整体编辑」的存档：key 为教务课程 id（身份键），value 为编辑后的课程。
+  ///
+  /// 与自定义课程共用同一个编辑器；教务课程不可改写本体，这里保存一份覆盖，
+  /// 在 [scheduleCourses] 合并时替换原课程。按学号分档、不随 clearRemoteState
+  /// 清空——与备注同理：这是用户自己的产出，教务重拉后仍按身份键生效。
+  Map<String, CourseBlockData> _courseOverrides = <String, CourseBlockData>{};
   @override
   List<CourseBlockData> get scheduleCourses {
-    final merged = [...onlineCourses, ...customCourses]
-      ..sort(_compareScheduleCourses);
+    final merged = [
+      // 先套用「整体编辑」覆盖：教务课程在界面上呈现的就是用户编辑后的形态。
+      ..._onlineCourses.map((course) => _courseOverrides[course.id] ?? course),
+      ...customCourses,
+    ]..sort(_compareScheduleCourses);
     return List.unmodifiable(merged);
   }
 
@@ -116,6 +161,10 @@ class LocalScheduleRepository extends ScheduleRepository {
     // 先读当前学号的分档；学号未知时会落到全局键（旧数据 / 尚未归属的暂存区）。
     _customCourses = _decodeCourses(prefs.getString(_customCoursesKey));
     _courseNotes = _decodeNotes(prefs.getString(_courseNotesKey));
+    _courseAdjustments = _decodeAdjustments(
+      prefs.getString(_courseAdjustmentsKey),
+    );
+    _courseOverrides = _decodeOverrides(prefs.getString(_courseOverridesKey));
 
     // 一次性迁移：旧版本把自定义课程与备注存在不区分学号的全局键里。一旦能确定
     // 学号，就把它们归入该学号并删除全局键，避免以后切到别的学号时读到别人的数据。
@@ -149,8 +198,11 @@ class LocalScheduleRepository extends ScheduleRepository {
       _accountKey = next;
       await _persistCustomCourses();
       await _persistNotes();
+      await _persistAdjustments();
       await prefs.remove(_legacyCustomCoursesKey);
       await prefs.remove(_legacyCourseNotesKey);
+      // 本地调整没有旧版本全局键，但未归属阶段可能已写到全局键上，这里一并归档。
+      await prefs.remove(_courseAdjustmentsBaseKey);
       notifyListeners();
       return;
     }
@@ -160,6 +212,10 @@ class LocalScheduleRepository extends ScheduleRepository {
     _accountKey = next;
     _customCourses = _decodeCourses(prefs.getString(_customCoursesKey));
     _courseNotes = _decodeNotes(prefs.getString(_courseNotesKey));
+    _courseAdjustments = _decodeAdjustments(
+      prefs.getString(_courseAdjustmentsKey),
+    );
+    _courseOverrides = _decodeOverrides(prefs.getString(_courseOverridesKey));
     notifyListeners();
   }
 
@@ -223,6 +279,8 @@ class LocalScheduleRepository extends ScheduleRepository {
   /// 未分档阶段（或旧版本）使用的全局键，仅作为一次性迁移的来源。
   static const _legacyCustomCoursesKey = 'custom_courses';
   static const _legacyCourseNotesKey = 'course_notes';
+  static const _courseAdjustmentsBaseKey = 'course_adjustments';
+  static const _courseOverridesBaseKey = 'course_overrides';
 
   static const _semesterNameKey = 'semester_name';
   static const _semesterNamesKey = 'semester_names';
@@ -240,6 +298,8 @@ class LocalScheduleRepository extends ScheduleRepository {
 
   String get _customCoursesKey => _scopedKey(_legacyCustomCoursesKey);
   String get _courseNotesKey => _scopedKey(_legacyCourseNotesKey);
+  String get _courseAdjustmentsKey => _scopedKey(_courseAdjustmentsBaseKey);
+  String get _courseOverridesKey => _scopedKey(_courseOverridesBaseKey);
   @override
   Future<void> addCustomCourse(CourseBlockData course) async {
     _customCourses = [
@@ -324,6 +384,166 @@ class LocalScheduleRepository extends ScheduleRepository {
     _customCourses = _customCourses.where((course) => course.id != id).toList();
     await _persistCustomCourses();
     notifyListeners();
+  }
+
+  @override
+  List<CourseAdjustment> adjustmentsFor(CourseBlockData course) {
+    return List.unmodifiable(
+      _courseAdjustments[courseKeyOf(course)] ?? const [],
+    );
+  }
+
+  @override
+  Future<void> upsertAdjustment(CourseAdjustment adjustment) async {
+    final list = [...?_courseAdjustments[adjustment.courseKey]];
+    final index = list.indexWhere((item) => item.id == adjustment.id);
+    if (index >= 0) {
+      list[index] = adjustment;
+    } else {
+      list.add(adjustment);
+    }
+    _courseAdjustments[adjustment.courseKey] = list;
+    await _persistAdjustments();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> removeAdjustment(String id) async {
+    var changed = false;
+    _courseAdjustments = _courseAdjustments.map(
+      (key, list) {
+        final kept = list.where((item) => item.id != id).toList();
+        if (kept.length == list.length) return MapEntry(key, list);
+        changed = true;
+        return MapEntry(key, kept);
+      },
+    );
+    if (!changed) return;
+    await _persistAdjustments();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> clearAdjustments(CourseBlockData course) async {
+    final key = courseKeyOf(course);
+    if (!_courseAdjustments.containsKey(key)) return;
+    _courseAdjustments.remove(key);
+    await _persistAdjustments();
+    notifyListeners();
+  }
+
+  @override
+  CourseBlockData? originalCourseOf(CourseBlockData course) {
+    if (course.source != CourseDataSource.remote) return null;
+    for (final item in _onlineCourses) {
+      if (item.id == course.id) return item;
+    }
+    return null;
+  }
+
+  @override
+  Future<void> upsertCourseOverride(CourseBlockData course) async {
+    // 统一编辑器保存的是「自定义课程」形态的数据；落到教务课程上时要保留教务
+    // 身份：source 不变（备注 / 调整链路依赖它）、id 不变（重同步后按身份键命中）。
+    // 备注（含按周备注）以编辑结果为准：编辑器是备注的唯一编辑入口。
+    final stored = course.copyWith(
+      id: course.id,
+      source: CourseDataSource.remote,
+    );
+    _courseOverrides[course.id] = stored;
+    // 备注（含按周备注）另存一份：少这一步，清远程缓存或重新同步后
+    // 用统一编辑器写的备注会跟着在线课表一起消失。removeCourseOverride
+    // 走的是同一条路（见下方），两边保持一致。
+    _rememberNote(stored);
+    await _persistNotes();
+    await _persistOverrides();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> removeCourseOverride(CourseBlockData course) async {
+    final override = _courseOverrides[course.id];
+    if (override == null) return;
+    // 备注是用户自己的产出：还原整体编辑时把它留在课程上，不跟着覆盖一起消失。
+    for (var index = 0; index < _onlineCourses.length; index++) {
+      final item = _onlineCourses[index];
+      if (item.id != course.id) continue;
+      final restored = item.copyWith(
+        note: override.note,
+        weekNotes: override.weekNotes,
+      );
+      _onlineCourses[index] = restored;
+      _rememberNote(restored);
+      await _persistNotes();
+      break;
+    }
+    _courseOverrides.remove(course.id);
+    await _persistOverrides();
+    notifyListeners();
+  }
+
+  @override
+  CourseBlockData? courseOverrideOf(CourseBlockData course) {
+    return _courseOverrides[course.id];
+  }
+
+  Map<String, CourseBlockData> _decodeOverrides(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return <String, CourseBlockData>{};
+    }
+    try {
+      final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      return map.map(
+        (key, value) => MapEntry(
+          key,
+          CourseBlockData.fromJson(Map<String, dynamic>.from(value as Map)),
+        ),
+      );
+    } catch (_) {
+      return <String, CourseBlockData>{};
+    }
+  }
+
+  Future<void> _persistOverrides() async {
+    final prefs = await _storage.open();
+    await prefs.setString(
+      _courseOverridesKey,
+      jsonEncode({
+        for (final entry in _courseOverrides.entries)
+          entry.key: entry.value.toJson(),
+      }),
+    );
+  }
+
+  Map<String, List<CourseAdjustment>> _decodeAdjustments(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return <String, List<CourseAdjustment>>{};
+    }
+    try {
+      final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      return map.map(
+        (key, value) => MapEntry(
+          key,
+          ((value as List?) ?? const [])
+              .map(CourseAdjustment.fromJson)
+              .whereType<CourseAdjustment>()
+              .toList(),
+        ),
+      );
+    } catch (_) {
+      return <String, List<CourseAdjustment>>{};
+    }
+  }
+
+  Future<void> _persistAdjustments() async {
+    final prefs = await _storage.open();
+    await prefs.setString(
+      _courseAdjustmentsKey,
+      jsonEncode({
+        for (final entry in _courseAdjustments.entries)
+          entry.key: entry.value.map((item) => item.toJson()).toList(),
+      }),
+    );
   }
 
   Future<void> _refreshRemoteData({String? requestedTerm}) async {

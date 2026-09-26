@@ -15,6 +15,10 @@ class SettingsViewModel extends ViewModel {
   bool get showSectionStartTime => _settings.showSectionStartTime;
   bool get showSectionEndTime => _settings.showSectionEndTime;
   bool get overlapOffsetEnabled => _settings.overlapOffsetEnabled;
+  bool get showNowIndicator => _settings.showNowIndicator;
+  bool get todayColumnTint => _settings.todayColumnTint;
+  String get progressFillStyle => _settings.progressFillStyle;
+  String get todayColumnEdge => _settings.todayColumnEdge;
   bool get showNoteStar => _settings.showNoteStar;
   bool get hideJiangyinInSchedule => _settings.hideJiangyinInSchedule;
   bool get showBuildingHintInDetail => _settings.showBuildingHintInDetail;
@@ -30,4 +34,12 @@ class SettingsViewModel extends ViewModel {
       _settings.setShowSectionEndTime;
   Future<void> Function(bool) get setOverlapOffsetEnabled =>
       _settings.setOverlapOffsetEnabled;
+  Future<void> Function(bool) get setShowNowIndicator =>
+      _settings.setShowNowIndicator;
+  Future<void> Function(bool) get setTodayColumnTint =>
+      _settings.setTodayColumnTint;
+  Future<void> Function(String) get setProgressFillStyle =>
+      _settings.setProgressFillStyle;
+  Future<void> Function(String) get setTodayColumnEdge =>
+      _settings.setTodayColumnEdge;
 }

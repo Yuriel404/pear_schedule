@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>公告中心</title>
+  <meta name="description" content="公告发布与内容更新平台 —— 数据以 JSON 链接形式对外交付" />
+  <meta name="color-scheme" content="light dark" />
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">公</div>
+        <div class="brand-text">
+          <div class="brand-title" id="brand-title">公告中心</div>
+          <div class="brand-sub" id="brand-sub">加载中…</div>
+        </div>
+      </div>
+      <div class="grow"></div>
+      <button class="btn btn-sm" id="refresh-btn" title="立即拉取最新数据">↻ 刷新</button>
+      <a class="btn btn-sm btn-ghost" href="/admin.html">管理</a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1 id="hero-title">公告中心</h1>
+      <p id="hero-desc"></p>
+    </section>
+
+    <div class="row wrap-flex" style="margin:16px 0 12px">
+      <div class="search">
+        <input class="input" id="search" type="search" placeholder="搜索公告标题、摘要或标签…" />
+      </div>
+      <span class="badge" id="sync-info">正在同步…</span>
+    </div>
+
+    <div class="chips" id="chips" style="margin-bottom:12px"></div>
+
+    <section class="list" id="announcements"></section>
+
+    <h2 style="margin:30px 0 12px;font-size:17px">
+      内容与文档 <span class="badge" id="count-contents">0</span>
+    </h2>
+    <section class="grid" id="contents"></section>
+
+    <footer class="footer">
+      <div id="footer-text"></div>
+      <div class="footer-links">
+        <span>数据接口</span>
+        <a id="announcements-link" href="/api/data/announcements.json">announcements.json</a>
+        <a id="contents-link" href="/api/data/contents.json">contents.json</a>
+        <a href="/api/data/index.json">index.json</a>
+      </div>
+      <div style="margin-top:6px">
+        共 <b id="count-announcements">0</b> 条公告 ·
+        链接带 ETag，数据未变更时返回 304
+      </div>
+    </footer>
+  </main>
+
+  <script type="module" src="/assets/public.js"></script>
+</body>
+</html>

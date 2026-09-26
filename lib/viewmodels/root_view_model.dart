@@ -3,6 +3,7 @@ import 'dart:async';
 import '../repositories/schedule_repository.dart';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
+import '../repositories/semester_sync_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/diagnostic_log.dart';
 import 'session_actions.dart';
@@ -13,12 +14,14 @@ class AppViewModel extends ViewModel {
     this._account,
     this._schedule,
     this._settings,
+    this._semesterSync,
     this._session, {
     DiagnosticLog? diagnostics,
   }) : _diagnostics = diagnostics,
        super([_session, _account, _schedule, _settings]);
   final AccountRepository _account;
   final SettingsRepository _settings;
+  final SemesterSyncRepository _semesterSync;
   final SessionActions _session;
   final DiagnosticLog? _diagnostics;
   bool get hasAcceptedUserAgreement => _settings.hasAcceptedUserAgreement;
@@ -65,10 +68,13 @@ class AppViewModel extends ViewModel {
   /// 这样启动过程不会因为网络慢而一直转圈。
   Future<void> _initialize() async {
     try {
-      // 诊断日志与设置互不依赖，并行读取。
+      // 诊断日志、设置与云端同步开关互不依赖，并行读取。
       await Future.wait([
         _diagnostics?.restore() ?? Future<void>.value(),
         _settings.restore(),
+        // 同步开关与"已经决定过的事"是本地存档，先读回来，
+        // 免得切换学期时当成全新的学期又问一遍。
+        _semesterSync.restore(),
       ]);
       if (_settings.hasAcceptedUserAgreement) await _restoreLocalState();
     } finally {

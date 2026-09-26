@@ -90,6 +90,19 @@ https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 
 发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把该文件的 `version` 改成新版本（例如 `v1.1.5`），并**刷新该路径的 CDN 缓存** —— 其响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。本地可在 `deploy/`（已被忽略）保留一份待上传的副本。
 
+### 学期开学日期（云端校历）
+
+学生端自定义的 CDN JSON：**一个文件里包含全部学期的开学日期**（格式示例见 `semester_dates.sample.json`）：
+
+```text
+https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
+```
+
+- `semesters[].term` 用教务系统下拉框的取值（`xnxq01id`，例如 `2026-2027-1`）；写成可读名称（`2026-2027学年第1学期`）也能匹配
+- `semesters[].startDate` 为该学期第 1 周周一的日期，`2026-08-24` / `2026/8/24` 均可
+- 缺少某个学期不算错误：App 只提示「云端暂未提供该学期」，学生仍可手动设置
+- 拉不到、格式不对一律静默（同更新检测与公告的契约），不产生任何用户可见的错误
+
 ### 依赖源
 
 `pubspec.lock` 记录的是 pub.dev 官方源。若环境中设置了 `PUB_HOSTED_URL` 指向镜像，`pub get` 会把上百个包的地址改写成镜像地址，产生大量无关改动。提交前请确认 `pubspec.lock` 中只出现 `https://pub.dev`。

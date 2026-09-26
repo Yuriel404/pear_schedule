@@ -22,6 +22,7 @@ import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
 import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
+import '../repositories/semester_sync_repository.dart';
 import '../repositories/classroom_repository.dart';
 import '../viewmodels/session_actions.dart';
 import '../viewmodels/root_view_model.dart';
@@ -31,9 +32,11 @@ import '../viewmodels/scores_view_model.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../viewmodels/custom_courses_view_model.dart';
 import '../viewmodels/settings_view_model.dart';
+import '../viewmodels/semester_sync_view_model.dart';
 import '../viewmodels/background_settings_view_model.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../viewmodels/free_classrooms_view_model.dart';
+import '../viewmodels/network_diagnostic_view_model.dart';
 
 /// Composition root. No process-global mutable application state.
 class AppDependencies {
@@ -105,10 +108,25 @@ class AppDependencies {
     );
     links = LinksViewModel(LinksRepository(ExternalLinkService()));
     buildInfo = BuildInfoService();
+    // 云端校历：一个 JSON 里放着全部学期的开学日期。
+    // 它（像公告一样）随时可能拉不到，失败只记日志，不产生任何用户可见的反馈。
+    // 云端缺某个学期时，用已登录的教务处会话查「教学周历」作为回退来源。
+    semesterSyncRepository = LocalSemesterSyncRepository(
+      RemoteContentService(diagnostics: diagnostics),
+      settingsRepository,
+      preferences,
+      fetchFromAcademicAffairs: (term) =>
+          _api.fetchSemesterStartDateFromJxzl(semesterName: term),
+    );
+    semesterSync = SemesterSyncViewModel(
+      semesterSyncRepository,
+      diagnostics: diagnostics,
+    );
     root = AppViewModel(
       account,
       scheduleRepository,
       settingsRepository,
+      semesterSyncRepository,
       session,
       diagnostics: diagnostics,
     );
@@ -148,6 +166,8 @@ class AppDependencies {
       settingsRepository,
       classrooms,
     );
+    // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
+    networkDiagnostic = NetworkDiagnosticViewModel();
   }
   late final AboutViewModel about;
   late final LinksViewModel links;
@@ -166,6 +186,9 @@ class AppDependencies {
   late final ExamsRepository examsRepository;
   late final SessionActions session;
   late final SettingsRepository settingsRepository;
+
+  /// 学期开学日期的云端同步：保存开关、云端校历缓存与用户已经做过的决定。
+  late final SemesterSyncRepository semesterSyncRepository;
   late final ClassroomRepository classrooms;
   late final AppViewModel root;
   late final LoginViewModel login;
@@ -174,9 +197,15 @@ class AppDependencies {
   late final ExamsViewModel exams;
   late final CustomCoursesViewModel customCourses;
   late final SettingsViewModel settings;
+
+  /// 开学日期的云端同步。
+  late final SemesterSyncViewModel semesterSync;
   late final BackgroundSettingsViewModel backgroundSettings;
   late final AppsViewModel apps;
   late final FreeClassroomsViewModel freeClassrooms;
+
+  /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务）。
+  late final NetworkDiagnosticViewModel networkDiagnostic;
   void dispose() {
     root.dispose();
     login.dispose();
@@ -185,9 +214,11 @@ class AppDependencies {
     exams.dispose();
     customCourses.dispose();
     settings.dispose();
+    semesterSync.dispose();
     backgroundSettings.dispose();
     apps.dispose();
     freeClassrooms.dispose();
+    networkDiagnostic.dispose();
     about.dispose();
     notices.dispose();
     session.dispose();
@@ -196,6 +227,7 @@ class AppDependencies {
     scoresRepository.dispose();
     examsRepository.dispose();
     settingsRepository.dispose();
+    semesterSyncRepository.dispose();
     diagnostics.dispose();
     alertCenter.dispose();
     // 只是退出进程，保留本地会话以便下次冷启动免登录。

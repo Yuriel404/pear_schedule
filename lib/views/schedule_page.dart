@@ -7,6 +7,7 @@ import '../data/schedule_data.dart';
 import 'custom_courses_page.dart';
 import 'settings_page.dart';
 import '../widgets/schedule_grid.dart';
+import '../widgets/semester_start_date_hint.dart';
 import '../widgets/week_selector.dart';
 
 class SchedulePage extends StatefulWidget {
@@ -68,6 +69,9 @@ class _SchedulePageState extends State<SchedulePage> {
 
   Future<void> _openSemesterStartDateSettings() async {
     AppScope.of(context).diagnostics.addAction('打开设置', detail: '设置学期开始日期');
+    // 周次推算全靠这个日期，进设置前先把取值规则说清楚。
+    await remindSemesterStartRule(context);
+    if (!mounted) return;
     await Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));

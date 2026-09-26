@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/course_color_palette.dart';
 import '../models/cet_score_entry.dart';
+import '../models/semester_date_catalog.dart';
 import '../models/course_block_data.dart';
 import '../models/exam_entry.dart';
 import '../models/free_classroom_entry.dart';
@@ -54,6 +55,8 @@ class NjustJwcService {
       'https://bkjw.njust.edu.cn/njlgdx/kbxx/jsjy_query2';
   static const _courseUrl =
       'https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL';
+  static const _jxzlUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/jxzl/jxzl_query?Ves632DSdyV=NEW_XSD_WDZM';
   static const _idsLoginUrl =
       'https://ids.njust.edu.cn/authserver/login?service=https%3A%2F%2Fehall2.njust.edu.cn%2Flogin';
   static const _graduateServiceShowUrl =
@@ -679,6 +682,79 @@ class NjustJwcService {
       () => _fetchExams(semesterName: semesterName),
       label: '考试安排',
     );
+  }
+
+  /// 从教务处「教学周历」查询某学期第 1 周周一的日期。
+  ///
+  /// 教学周历页面上通常只有「月-日」而没有年份，这里由学期标识补全年份：
+  /// `2026-2027-1`（秋季学期）的第 1 周在 2026 年，`2026-2027-2`（春季学期）
+  /// 在 2027 年，见 [inferAcademicYearForTerm]。页面若给出完整日期则直接采用。
+  ///
+  /// 返回 null 表示「教务处暂时提供不了」：研究生门户、会话失效、页面改版、
+  /// 该学期没有数据都属于这种情况；调用方按“没有这个来源”处理，不区分原因。
+  Future<DateTime?> fetchSemesterStartDateFromJxzl({
+    required String semesterName,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchSemesterStartDateFromJxzl(semesterName: semesterName),
+      label: '教学周历',
+    );
+  }
+
+  Future<DateTime?> _fetchSemesterStartDateFromJxzl({
+    required String semesterName,
+  }) async {
+    if (isGraduatePortal) return null;
+    final term = semesterName.trim();
+    if (term.isEmpty) return null;
+
+    final response = await _get(_jxzlUrl, referer: _jxzlUrl, label: '教学周历页');
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    var document = html_parser.parse(body);
+    final marked = _parseUndergraduateSelectedSemester(document, preferred: term);
+    if (marked != term) {
+      // 学期还没在教学周历发布（下拉框里没有）→ 直接放弃：强行的切换提交
+      // 只会让页面停在默认学期上，把别的学期的日期张冠李戴到本学期头上。
+      final hasOption = document
+          .querySelectorAll('select[name="xnxq01id"] option')
+          .any((option) => _optionValue(option) == term);
+      if (!hasOption) {
+        _recordParsed('解析教学周历', '教学周历下拉框中尚无 $term，放弃解析');
+        return null;
+      }
+      // 切换学期：与课表页同一套做法——取整份表单整体提交，只提交学期字段
+      // 会被强智系统当作不完整请求丢弃；学期同时放进查询串兜底。
+      final fields =
+          _buildUndergraduateScheduleFormFields(body, term) ??
+          <String, String>{'xnxq01id': term};
+      final switchResponse = await _post(
+        _withQueryParameter(_jxzlUrl, 'xnxq01id', term),
+        referer: _jxzlUrl,
+        fields: fields,
+        label: '教学周历切换学期 → $term',
+      );
+      final switchBody = _decodeResponseBody(switchResponse.bodyBytes);
+      _ensureLoggedIn(switchBody, response: switchResponse);
+      document = html_parser.parse(switchBody);
+      // 切换没生效（服务端拒绝了该学期）同样视为"没有这个学期"。
+      final switched =
+          _parseUndergraduateSelectedSemester(document, preferred: term);
+      if (switched != term) {
+        _recordParsed('解析教学周历', '教学周历未能切换到 $term，放弃解析');
+        return null;
+      }
+    }
+
+    final date = parseJxzlFirstWeekStartDate(document.outerHtml, term);
+    _recordParsed(
+      '解析教学周历',
+      date == null
+          ? '未从页面解析到 $term 第 1 周的起始日期'
+          : '$term 第 1 周周一：${formatSemesterDate(date)}',
+    );
+    return date;
   }
 
   Future<List<ExamEntry>> _fetchExams({required String semesterName}) async {
@@ -2234,7 +2310,137 @@ class NjustJwcService {
     return match?.group(0) ?? fullText;
   }
 
-  String _normalizeWhitespace(String value) {
+  String _normalizeWhitespace(String value) => _normalizeWhitespaceStatic(value);
+
+  /// 解析教学周历页面里「第 1 周」的起始日期（第 1 周周一）。
+  ///
+  /// 页面由教务控制、格式没有承诺，这里宽松取证：
+  /// 1. 优先找首列为「第1周 / 01周 / 1」的表格行，取行内最早日期；
+  /// 2. 行内只有月日时，年份由学期标识推断（秋季学期取学年第 1 年，春季取第 2 年），
+  ///    并用月份合理性过滤掉周次、节次之类的数字（秋季 6~12 月，春季 1~8 月）；
+  /// 3. 页面不是表格时，退回正文中「第1周」字样之后的第一处日期；
+  /// 4. 解析出的日期不是周一（教务数据偶有偏差）时，对齐到所在周的周一。
+  @visibleForTesting
+  static DateTime? parseJxzlFirstWeekStartDate(String html, String term) {
+    final document = html_parser.parse(html);
+    final weekRowPattern = RegExp(r'^第\s*0?1\s*周$');
+    for (final row in document.querySelectorAll('tr')) {
+      final cells = row.querySelectorAll('td, th');
+      if (cells.isEmpty) continue;
+      final label = _normalizeWhitespaceStatic(cells.first.text);
+      final isFirstWeek =
+          weekRowPattern.hasMatch(label) ||
+          (label.length <= 2 && int.tryParse(label) == 1);
+      if (!isFirstWeek) continue;
+      // 强智的周历把完整日期放在格子的 title 属性里（title="2026年08月24"），
+      // 正文只显示「日」、周末才显示「月日」：优先取 title，最精确；
+      // title 缺失时再退回行文本（月日 + 学期推年份 + 周一对齐）。
+      final fromTitles = _earliestFullDate(
+        row
+            .querySelectorAll('[title]')
+            .map((cell) => cell.attributes['title'] ?? '')
+            .toList(),
+      );
+      if (fromTitles != null) return _snapToSemesterMonday(fromTitles);
+      final date = _earliestDateInText(
+        _normalizeWhitespaceStatic(row.text),
+        term,
+      );
+      if (date != null) return _snapToSemesterMonday(date);
+    }
+
+    final bodyText = _normalizeWhitespaceStatic(document.body?.text ?? '');
+    final marker = RegExp(r'第\s*0?1\s*周').firstMatch(bodyText);
+    if (marker != null) {
+      final windowEnd = math.min(bodyText.length, marker.end + 48);
+      final date = _earliestDateInText(
+        bodyText.substring(marker.end, windowEnd),
+        term,
+      );
+      if (date != null) return _snapToSemesterMonday(date);
+    }
+    return null;
+  }
+
+  /// 在一组文本里找最早的完整日期（含年份）；一个都没有返回 null。
+  static DateTime? _earliestFullDate(List<String> texts) {
+    final pattern = RegExp(
+      r'(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})',
+    );
+    DateTime? earliest;
+    for (final text in texts) {
+      for (final match in pattern.allMatches(text)) {
+        final date = _buildCalendarDate(
+          int.tryParse(match.group(1)!),
+          int.tryParse(match.group(2)!),
+          int.tryParse(match.group(3)!),
+        );
+        if (date != null && (earliest == null || date.isBefore(earliest))) {
+          earliest = date;
+        }
+      }
+    }
+    return earliest;
+  }
+
+  /// 一段文本里最早的日期。完整日期（含年份）优先；只有月日时按学期推算年份。
+  static DateTime? _earliestDateInText(String text, String term) {
+    final fullPattern = RegExp(
+      r'(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})',
+    );
+    DateTime? earliest;
+    for (final match in fullPattern.allMatches(text)) {
+      final date = _buildCalendarDate(
+        int.tryParse(match.group(1)!),
+        int.tryParse(match.group(2)!),
+        int.tryParse(match.group(3)!),
+      );
+      if (date != null && (earliest == null || date.isBefore(earliest))) {
+        earliest = date;
+      }
+    }
+    if (earliest != null) return earliest;
+
+    // 只剩月日：先把完整日期抹掉，避免「2026-08-24」里的「08-24」被重复匹配。
+    final monthDayText = text.replaceAll(fullPattern, ' ');
+    final inferredYear = inferAcademicYearForTerm(term);
+    if (inferredYear == null) return null;
+    final termIndex = semesterIndexOf(term);
+    final monthMin = termIndex <= 1 ? 6 : 1;
+    final monthMax = termIndex <= 1 ? 12 : 8;
+    for (final match in RegExp(
+      r'(\d{1,2})\s*[-/月]\s*(\d{1,2})\s*日?',
+    ).allMatches(monthDayText)) {
+      final month = int.tryParse(match.group(1)!);
+      final day = int.tryParse(match.group(2)!);
+      if (month == null || day == null) continue;
+      if (month < monthMin || month > monthMax) continue;
+      final date = _buildCalendarDate(inferredYear, month, day);
+      if (date != null && (earliest == null || date.isBefore(earliest))) {
+        earliest = date;
+      }
+    }
+    return earliest;
+  }
+
+  /// 第 1 周第一天定义为周一；最小日期偏掉时对齐回所在周的周一
+  /// （周日凌晨视为上一周，向后对齐一天）。
+  static DateTime _snapToSemesterMonday(DateTime date) {
+    if (date.weekday == DateTime.monday) return date;
+    if (date.weekday == DateTime.sunday) return date.add(const Duration(days: 1));
+    return date.subtract(Duration(days: date.weekday - DateTime.monday));
+  }
+
+  static DateTime? _buildCalendarDate(int? year, int? month, int? day) {
+    if (year == null || month == null || day == null) return null;
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    final date = DateTime(year, month, day);
+    return date.year == year && date.month == month && date.day == day
+        ? date
+        : null;
+  }
+
+  static String _normalizeWhitespaceStatic(String value) {
     return value.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 

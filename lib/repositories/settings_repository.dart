@@ -22,6 +22,23 @@ abstract class SettingsRepository extends Repository {
   /// 时间重叠的课程是否自动错位显示，避免互相完全遮挡。
   bool get overlapOffsetEnabled;
 
+  /// 课表「今天」列上是否显示当前时间指示线。
+  bool get showNowIndicator;
+
+  /// 「今天」列是否铺全列底色（紫色高亮）。
+  bool get todayColumnTint;
+  Future<void> setTodayColumnTint(bool value);
+
+  /// 进度区域底色（从顶部到当前时间，线下裸色）：`none`=无 / `solid`=纯色 /
+  /// `gradient`=渐变。与横线、全列底色相互独立，可自由组合。
+  String get progressFillStyle;
+  Future<void> setProgressFillStyle(String value);
+
+  /// 今天列两侧的紫色描边：`on`=全高显示 / `off`=隐藏 /
+  /// `follow`=跟随进度（只在顶部到当前时刻之间，向进度线方向渐显）。
+  String get todayColumnEdge;
+  Future<void> setTodayColumnEdge(String value);
+
   /// 有备注的课程是否在卡片右上角显示星标提示。
   bool get showNoteStar;
 
@@ -41,6 +58,7 @@ abstract class SettingsRepository extends Repository {
   Future<void> setShowSectionStartTime(bool value);
   Future<void> setShowSectionEndTime(bool value);
   Future<void> setOverlapOffsetEnabled(bool value);
+  Future<void> setShowNowIndicator(bool value);
   Future<void> setShowNoteStar(bool value);
   Future<void> setHideJiangyinInSchedule(bool value);
   Future<void> setShowBuildingHintInDetail(bool value);
@@ -80,6 +98,18 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get overlapOffsetEnabled => _overlapOffsetEnabled;
 
   @override
+  bool get showNowIndicator => _showNowIndicator;
+
+  @override
+  bool get todayColumnTint => _todayColumnTint;
+
+  @override
+  String get progressFillStyle => _progressFillStyle;
+
+  @override
+  String get todayColumnEdge => _todayColumnEdge;
+
+  @override
   bool get showNoteStar => _showNoteStar;
 
   @override
@@ -99,6 +129,16 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _showSectionStartTime = true;
   bool _showSectionEndTime = true;
   bool _overlapOffsetEnabled = true;
+  bool _showNowIndicator = true;
+  bool _todayColumnTint = true;
+  String _progressFillStyle = 'none';
+  String _todayColumnEdge = 'on';
+
+  /// 合法的进度底色值。
+  static const _progressFillStyleValues = {'none', 'solid', 'gradient'};
+
+  /// 合法的列描边模式值。
+  static const _todayColumnEdgeValues = {'on', 'off', 'follow'};
   bool _showNoteStar = true;
   bool _hideJiangyinInSchedule = false;
   bool _showBuildingHintInDetail = true;
@@ -118,6 +158,21 @@ class LocalSettingsRepository extends SettingsRepository {
     _showSectionStartTime = prefs.getBool(_showSectionStartTimeKey) ?? true;
     _showSectionEndTime = prefs.getBool(_showSectionEndTimeKey) ?? true;
     _overlapOffsetEnabled = prefs.getBool(_overlapOffsetEnabledKey) ?? true;
+    _showNowIndicator = prefs.getBool(_showNowIndicatorKey) ?? true;
+    // 迁移：旧「四选一方案」拆分为「全列底色开关 + 进度底色」两个正交选项。
+    final legacyStyle = prefs.getString(_todayColumnStyleKey);
+    _todayColumnTint =
+        prefs.getBool(_todayColumnTintKey) ??
+        (legacyStyle == null || legacyStyle == 'tint');
+    final legacyFill = prefs.getBool(_nowIndicatorFillKey);
+    _progressFillStyle =
+        prefs.getString(_progressFillStyleKey) ??
+        switch (legacyStyle) {
+          'solid' => 'solid',
+          'gradient' => 'gradient',
+          _ => legacyFill == true ? 'gradient' : 'none',
+        };
+    _todayColumnEdge = prefs.getString(_todayColumnEdgeKey) ?? 'on';
     _showNoteStar = prefs.getBool(_showNoteStarKey) ?? true;
     _hideJiangyinInSchedule =
         prefs.getBool(_hideJiangyinInScheduleKey) ?? false;
@@ -186,6 +241,12 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _showSectionStartTimeKey = 'show_section_start_time';
   static const _showSectionEndTimeKey = 'show_section_end_time';
   static const _overlapOffsetEnabledKey = 'overlap_offset_enabled';
+  static const _showNowIndicatorKey = 'show_now_indicator';
+  static const _nowIndicatorFillKey = 'now_indicator_fill';
+  static const _todayColumnStyleKey = 'today_column_style';
+  static const _todayColumnTintKey = 'today_column_tint';
+  static const _progressFillStyleKey = 'progress_fill_style';
+  static const _todayColumnEdgeKey = 'today_column_edge';
   static const _showNoteStarKey = 'show_note_star';
   static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
@@ -271,6 +332,48 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_overlapOffsetEnabledKey, value);
+  }
+
+  @override
+  Future<void> setShowNowIndicator(bool value) async {
+    if (_showNowIndicator == value) return;
+    _showNowIndicator = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showNowIndicatorKey, value);
+  }
+
+  @override
+  Future<void> setTodayColumnTint(bool value) async {
+    if (_todayColumnTint == value) return;
+    _todayColumnTint = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_todayColumnTintKey, value);
+  }
+
+  @override
+  Future<void> setProgressFillStyle(String value) async {
+    if (!_progressFillStyleValues.contains(value)) return;
+    if (_progressFillStyle == value) return;
+    _progressFillStyle = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_progressFillStyleKey, value);
+  }
+
+  @override
+  Future<void> setTodayColumnEdge(String value) async {
+    if (!_todayColumnEdgeValues.contains(value)) return;
+    if (_todayColumnEdge == value) return;
+    _todayColumnEdge = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_todayColumnEdgeKey, value);
   }
 
   @override

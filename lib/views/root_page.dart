@@ -41,6 +41,7 @@ class _RootPageState extends State<RootPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowAgreementDialog();
       _refreshRemotePrompts();
+      unawaited(_prefetchSemesterDates());
     });
   }
 
@@ -67,6 +68,19 @@ class _RootPageState extends State<RootPage> {
   Future<void> _refreshRemotePrompts() async {
     if (!mounted) return;
     await _notices.refreshIfStale(ttl: Duration.zero);
+  }
+
+  /// 提前把云端校历拉到内存。
+  ///
+  /// 这样切换学期时"感受不到网络"：提示是从已经拿到的信息里算出来的，
+  /// 不需要等一次请求。拉不到同样静默，学生可以照常手动设置开学日期。
+  Future<void> _prefetchSemesterDates() async {
+    if (!mounted) return;
+    try {
+      await AppScope.of(context).semesterSync.prefetchCatalog();
+    } catch (_) {
+      // 校历属于"有就用"的能力，失败不打断启动流程。
+    }
   }
 
   /// 展示待提示的更新与公告：两个弹窗分开，依次弹出，互不影响。

@@ -1,0 +1,12 @@
+node_modules/
+.edgeone/
+.env
+.env.local
+.DS_Store
+*.log
+
+# Tencent Cloud EdgeOne
+.env
+.edgeone/*
+.tef_dist/*
+  
