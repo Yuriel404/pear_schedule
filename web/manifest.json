@@ -1,13 +1,14 @@
 {
-    "name": "njust_schedule",
-    "short_name": "njust_schedule",
+    "name": "梨课程",
+    "short_name": "梨课程",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
+    "background_color": "#F6F4FF",
+    "theme_color": "#7F6DCE",
     "description": "南京理工大学课程表",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
+    "version": "1.1.6",
     "icons": [
         {
             "src": "icons/Icon-192.png",
