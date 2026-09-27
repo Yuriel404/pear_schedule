@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import 'campus_tools_page.dart';
+import 'storage_cleanup_page.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/semester_start_date_sync.dart';
 
@@ -347,6 +348,51 @@ class SettingsPage extends StatelessWidget {
                           builder: (_) => const LocationDisplaySettingsPage(),
                         ),
                       ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '存储',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
+                      title: '存储与清理',
+                      description: '查看各项缓存占用，可勾选清理或一键清理。',
+                      onTap: () {
+                        AppScope.of(
+                          context,
+                        ).diagnostics.addAction('打开存储与清理');
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const StorageCleanupPage(),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),

@@ -20,4 +20,10 @@ class AppUpdateService {
   }) async {
     throw Exception('网页端不支持下载安装 APK。');
   }
+
+  /// Web 端不下载安装包：占用恒为 0。
+  Future<int> downloadedUpdatesBytes() async => 0;
+
+  /// Web 端没有安装包可清理：空操作。
+  Future<int> clearDownloadedUpdates() async => 0;
 }

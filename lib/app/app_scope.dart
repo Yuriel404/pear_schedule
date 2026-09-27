@@ -9,6 +9,7 @@ import '../services/diagnostic/alert_center.dart';
 import '../services/diagnostic_log.dart';
 import '../services/diagnostic_store.dart';
 import '../services/external_link_service.dart';
+import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
@@ -94,7 +95,8 @@ class AppDependencies {
       diagnostics: diagnostics,
     );
     final metadata = AppMetadataService();
-    final updates = UpdateRepository(metadata, AppUpdateService());
+    final updateInstaller = AppUpdateService();
+    final updates = UpdateRepository(metadata, updateInstaller);
     about = AboutViewModel(updates);
     // 更新信息与公告是两个独立接口：各自请求、各自解析、各自失败。
     // 任一环节出问题都只返回空结果，界面据此静默跳过，不做任何提示。
@@ -108,6 +110,18 @@ class AppDependencies {
     );
     links = LinksViewModel(LinksRepository(ExternalLinkService()));
     buildInfo = BuildInfoService();
+    // 存储清理：清掉之后都能自动恢复的项目（图片缓存、日志、安装包、教务缓存、
+    // 临时文件）。清空教务缓存要走仓库自己的 clearRemoteState，界面才能同步变空。
+    storageCleanup = createStorageCleanupService(
+      preferences: preferences,
+      diagnostics: diagnostics,
+      updates: updateInstaller,
+      clearRemoteDataCache: () async {
+        await scheduleRepository.clearRemoteState();
+        await scoresRepository.clearRemoteState();
+        await examsRepository.clearRemoteState();
+      },
+    );
     // 云端校历：一个 JSON 里放着全部学期的开学日期。
     // 它（像公告一样）随时可能拉不到，失败只记日志，不产生任何用户可见的反馈。
     // 云端缺某个学期时，用已登录的教务处会话查「教学周历」作为回退来源。
@@ -170,6 +184,9 @@ class AppDependencies {
     networkDiagnostic = NetworkDiagnosticViewModel();
   }
   late final AboutViewModel about;
+
+  /// 存储与清理：统计并清理各类缓存与临时文件。
+  late final StorageCleanupService storageCleanup;
   late final LinksViewModel links;
 
   /// 更新提示与公告。
