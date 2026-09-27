@@ -181,6 +181,19 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 16),
                       _AboutSection(
+                        title: 'v1.1.6',
+                        items: const [
+                          '⭐开学日期现在可以直接从教务处教学周历获取：新学期的第 1 周周一不用再自己数，云端校历没有收录的老学期（如 2019-2020-2）也能拿到。',
+                          '⭐教务处与云端校历并列为「参考日期」：两个来源一致时一键采用；不一致时会把「教务处系统 / 云端校历 / 当前设置」并列展示差异，由你决定用哪一个。你自己的设置永远优先，不会被静默覆盖。',
+                          '⭐设置页新增「查看校历」入口，可直达校历图片对照核对开学日期。',
+                          '⭐课表课程支持本地编辑：教务课程也能改名称 / 时间 / 地点（保存为本地覆盖，重同步后依旧生效）；备注改为标签列表，可同时维护全学期备注与多段按周备注，新备注与已有按周备注冲突时会先把后果说明白。',
+                          '⭐新增「网络诊断」（关于页）：校园网异常时可分层检查 DNS / TCP / TLS / HTTP；校园网偶发连接被提前关闭时应用会自动重试，不再因为一次网络抖动就报错。',
+                          '修复了采用教务处同步回来的早期学期日期（如 2014-09-01）后，「修改开始日期」按钮点了没反应的问题。',
+                          '统一了各页面确认弹窗的样式（删除课程、清空设置等）。',
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
                         title: 'v1.1.5',
                         items: const [
                           '⭐课程备注升级：现在可为指定周次（支持 1,3-5,7-12 范围写法）单独设置备注；有备注的课程卡片右上角显示星标，课程详情中清晰标注「第 x 周备注」；设置备注时新增覆盖提示，避免同周次重复设置被覆盖。',
@@ -871,19 +884,31 @@ class _LoginCardState extends State<LoginCard> {
       );
   }
 
-  /// 切换学期：课表换过去之后，顺带把这学期的开学日期与云端对一遍。
+  /// 切换学期：开学日期清零，然后以「用户主动」级别与云端对一遍。
   ///
-  /// 同步与否、弹什么提示都由 [syncSemesterStartDate] 决定；这里只在切换
-  /// 真正完成后再问，避免"课表还没换过去就先弹窗"。
+  /// 学期开始日期是全局单值、只属于当前学期，因此切换学期即清零，
+  /// 避免旧学期的日期被带进新学期算错周次。清零后的状态是确定的：
+  /// 云端/教务处有该学期的日期 → 直接弹窗让学生确认采用；
+  /// 都没有 → 友好提示可以稍后手动设置。
+  /// 只有真正换了学期才清零：同一学期重复选择、或切换失败时不动本地。
   Future<void> _selectSemester(String value) async {
+    final previous = viewModel.semesterName;
     await viewModel.selectSemester(value);
     if (!mounted) return;
     // 以教务返回的实际学期为准：切换失败时不要拿学生点的那个值去问。
     final current = AppScope.of(context).schedule.semesterName ?? value;
-    await syncSemesterStartDate(context, semester: current);
+    if (previous != null && previous != current) {
+      final dependencies = AppScope.of(context);
+      await dependencies.settings.clearSemesterStartDate();
+      await dependencies.semesterSync.forgetDecisions(current);
+      if (!mounted) return;
+    }
+    // manual: true = 用户主动操作（L1）：强制重拉 + 强制重审，必有反馈。
+    await syncSemesterStartDate(context, semester: current, manual: true);
   }
 
   Future<void> _openScoresPage() async {
+    AppScope.of(context).diagnostics.addAction('打开成绩页');
     AppScope.of(context).diagnostics.addAction('打开成绩页');
     await Navigator.of(
       context,

@@ -8,6 +8,7 @@ import '../app/app_scope.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
 import '../widgets/notice_dialog.dart';
+import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
 import 'apps_page.dart';
 import 'login_page.dart';
@@ -29,6 +30,9 @@ class _RootPageState extends State<RootPage> {
 
   /// 更新 / 公告弹窗是否正在展示，避免重复弹出。
   bool _promptVisible = false;
+
+  /// 冷启动同步已开始、但尚未结束（结束时补一次开学日期同步）。
+  bool _startupSyncPending = false;
 
   /// 记录上次点击底部「课表」的时间，用于检测双击。
   DateTime? _lastScheduleTap;
@@ -56,6 +60,41 @@ class _RootPageState extends State<RootPage> {
     _maybeShowAgreementDialog();
     // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
     unawaited(_presentPendingPrompt());
+    _handleStartDateSync();
+  }
+
+  /// 冷启动同步结束后，为「默认选中的学期」补一次开学日期同步。
+  ///
+  /// 默认学期不是界面选出来的：教务返回哪一学期就选中哪一学期，赋值发生在
+  /// 数据层，不经过任何 UI 事件，因此不会像手动切换学期那样触发同步
+  /// （手动切换在 `LoginPage._selectSemester` 里）。这里在启动同步结束后补上：
+  /// 本地未设置开学日期且有参考数据 → 弹窗帮忙带上当前学期的日期；
+  /// 本地是学生手动设置的 → 完全静默（用户坚持自己的想法，不打扰）。
+  ///
+  /// 传入 `manual: false`：拉不到数据时保持静默，与公告 / 更新同一套契约。
+  /// 弹窗推迟到下一帧：先让学生看到课表，弹窗问「开学日期」时眼前有上下文。
+  void _handleStartDateSync() {
+    if (viewModel.isAutoSyncing) {
+      _startupSyncPending = true;
+      return;
+    }
+    if (!_startupSyncPending) return;
+    // 已有弹窗在展示时不叠加：等下一次状态变化（弹窗关闭）再补。
+    if (_agreementDialogVisible || _promptVisible) return;
+    // 未登录（含刚退出登录）时不弹：自动带上当前学期的开学日期是登录态
+    // 的服务，退出登录时账号/会话的状态变化也会走到这里，此时学期名只是
+    // 本地缓存，弹窗既不合时宜也没有意义。手动同步（设置页按钮）不受影响。
+    if (!viewModel.isLoggedIn) {
+      _startupSyncPending = false;
+      return;
+    }
+    _startupSyncPending = false;
+    final semester = AppScope.of(context).schedule.semesterName?.trim() ?? '';
+    if (semester.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(syncSemesterStartDate(context, semester: semester));
+    });
   }
 
   void _handleNoticeStateChanged() {

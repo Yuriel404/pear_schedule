@@ -40,9 +40,12 @@ class SemesterSyncViewModel extends ViewModel {
   ///
   /// [forceRefresh] 用于用户手动点击：即使上次拉过也要重新拿一次，
   /// 这样"我明明已经改过云端文件了"这类情况能立刻生效。
+  /// [forceReview] 同样属于用户主动核对：绕过「已决定过」与「本地为
+  /// 手动设置」两类抑制，只要参考日期与本地不同就照常询问。
   Future<SemesterSyncPlan?> evaluate(
     String semester, {
     bool forceRefresh = false,
+    bool forceReview = false,
   }) async {
     final term = semester.trim();
     if (term.isEmpty) return null;
@@ -61,7 +64,7 @@ class SemesterSyncViewModel extends ViewModel {
         _setBusy(false);
       }
     }
-    return _sync.planFor(term);
+    return _sync.planFor(term, forceReview: forceReview);
   }
 
   /// 采用参考日期（教务处与云端校历一致时）。
@@ -149,6 +152,10 @@ class SemesterSyncViewModel extends ViewModel {
   /// 界面里手动改过开学日期：把来源标成"手动"，避免下次被当成云端数据。
   Future<void> noteManualSetting(String? semester) =>
       _sync.noteManualSetting(semester);
+
+  /// 忘掉某个学期的「已决定」记录（切换学期清零开学日期时调用）。
+  Future<void> forgetDecisions(String semester) =>
+      _sync.forgetDecisions(semester);
 
   /// 当前开学日期的来源文案（`云端同步` / `手动设置` / `尚未设置`）。
   String sourceLabel(String semester) => _sync.sourceLabel(semester);

@@ -55,6 +55,15 @@ abstract class SettingsRepository extends Repository {
   Future<void> setScheduleBackgroundOpacity(double value);
   Future<void> setSemesterStartDate(DateTime date);
   Future<void> clearSemesterStartDate();
+
+  /// 「如何确定开学日期」规则提示是否已在 [term] 学期确认过。
+  ///
+  /// 持久化、按学期记录：时间长了人会忘记，因此每个新学期恢复提醒一次，
+  /// 同一学期内确认过就不再弹。
+  Future<bool> hasStartRuleAck(String term);
+
+  /// 记下 [term] 学期已确认过规则提示。
+  Future<void> ackStartRule(String term);
   Future<void> setShowSectionStartTime(bool value);
   Future<void> setShowSectionEndTime(bool value);
   Future<void> setOverlapOffsetEnabled(bool value);
@@ -302,6 +311,45 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.remove(_semesterStartDateKey);
+  }
+
+  static const _startRuleAckKey = 'semester_start_rule_ack';
+
+  @override
+  Future<bool> hasStartRuleAck(String term) async {
+    if (term.isEmpty) return false;
+    final prefs = await _storage.open();
+    final raw = prefs.getString(_startRuleAckKey);
+    if (raw == null || raw.isEmpty) return false;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map && decoded[term] == true;
+    } catch (_) {
+      // 存档损坏等价于没确认过：最坏结果只是多弹一次规则提示。
+      return false;
+    }
+  }
+
+  @override
+  Future<void> ackStartRule(String term) async {
+    if (term.isEmpty) return;
+    final prefs = await _storage.open();
+    final acks = <String, Object?>{};
+    final raw = prefs.getString(_startRuleAckKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            acks[entry.key.toString()] = entry.value;
+          }
+        }
+      } catch (_) {
+        // 与读取同一条原则：坏了就从零开始记。
+      }
+    }
+    acks[term] = true;
+    await prefs.setString(_startRuleAckKey, jsonEncode(acks));
   }
 
   @override

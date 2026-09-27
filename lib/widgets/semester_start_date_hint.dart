@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_scope.dart';
+import '../models/semester_date_catalog.dart';
 
 /// 开学日期的取值规则。
 ///
@@ -18,8 +20,8 @@ const String semesterStartRuleBrief =
     '开学日期以校历为准：第1学期为暑假后的第一个星期一，'
     '第2学期为寒假后的第一个星期一。';
 
-/// 自动提醒在同一会话内是否已经展示过：每条路径都问一次会变成打扰。
-bool _autoRemindedThisSession = false;
+/// 学期未知时的兜底：退化为"同一会话只弹一次"（与旧版行为一致）。
+bool _remindedWithoutSemesterThisSession = false;
 
 /// 弹出「如何确定开学日期」的完整规则。
 Future<void> showSemesterStartRuleDialog(BuildContext context) async {
@@ -29,14 +31,35 @@ Future<void> showSemesterStartRuleDialog(BuildContext context) async {
   );
 }
 
-/// 自动触发时的入口：同一会话只弹一次，返回是否真的弹了。
+/// 自动触发时的入口：**每个学期只弹一次**，返回是否真的弹了。
 ///
-/// 挂在所有"查询或计算相关日期"的入口上——打开日期选择器、点击课表页
-/// 的「设置开学日期」等；之后任意时刻仍可通过设置页的常驻入口再看一次。
-Future<bool> remindSemesterStartRule(BuildContext context) async {
-  if (_autoRemindedThisSession) return false;
-  _autoRemindedThisSession = true;
+/// 抑制条件是持久化的「本学期已确认过」（[semester] 归一化后按学期记录，
+/// 跨冷启动生效）：时间长了人会忘记，因此每换一个新学期恢复提醒一次，
+/// 同一学期内所有入口（课表页「设置开学日期」、设置页「选择开始日期」）
+/// 共用同一条记录，确认过就不再弹。
+/// [semester] 缺失（未登录等）时退化为"同一会话只弹一次"的兜底行为。
+Future<bool> remindSemesterStartRule(
+  BuildContext context, {
+  String? semester,
+}) async {
+  final settings = AppScope.maybeOf(context)?.settingsRepository;
+  final term =
+      semester == null || semester.trim().isEmpty
+          ? ''
+          : normalizeTermKey(semester);
+  final persisted = settings != null && term.isNotEmpty;
+  if (persisted) {
+    if (await settings.hasStartRuleAck(term)) return false;
+  } else if (_remindedWithoutSemesterThisSession) {
+    return false;
+  }
+  if (!context.mounted) return false;
   await showSemesterStartRuleDialog(context);
+  if (persisted) {
+    await settings.ackStartRule(term);
+  } else {
+    _remindedWithoutSemesterThisSession = true;
+  }
   return true;
 }
 

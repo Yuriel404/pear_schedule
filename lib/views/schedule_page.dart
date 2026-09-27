@@ -69,8 +69,8 @@ class _SchedulePageState extends State<SchedulePage> {
 
   Future<void> _openSemesterStartDateSettings() async {
     AppScope.of(context).diagnostics.addAction('打开设置', detail: '设置学期开始日期');
-    // 周次推算全靠这个日期，进设置前先把取值规则说清楚。
-    await remindSemesterStartRule(context);
+    // 周次推算全靠这个日期，进设置前先把取值规则说清楚（每学期提醒一次）。
+    await remindSemesterStartRule(context, semester: viewModel.semesterName);
     if (!mounted) return;
     await Navigator.of(
       context,

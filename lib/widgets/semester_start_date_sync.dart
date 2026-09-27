@@ -6,9 +6,13 @@ import 'semester_sync_dialog.dart';
 
 /// 开学日期同步的整条交互流程。
 ///
-/// 自动触发（切换学期）与手动触发（设置页按钮）走的是同一段代码，
-/// 差别只有一个 [manual]：手动点击时强制重拉云端校历，而且拿不到数据时
-/// 也要明确回一句（用户点了按钮，理应知道结果）。
+/// 触发场景分两级：
+/// - **用户主动**（[manual] = true）：设置页点「同步开学日期」、切换学期。
+///   强制重拉云端校历并**强制重审**——绕过「已决定过」与「本地为手动设置」
+///   两类抑制，只要参考日期与本地不同就弹窗；无论结果如何都有可见反馈。
+/// - **自动**（[manual] = false）：进入页面后的启动补同步。本地未设置时
+///   弹窗帮忙带上当前学期的日期；本地是学生手动设置的 → 完全静默；
+///   拉不到数据 → 静默，与公告 / 更新同一套契约。
 Future<void> syncSemesterStartDate(
   BuildContext context, {
   required String semester,
@@ -28,7 +32,11 @@ Future<void> syncSemesterStartDate(
 
   SemesterSyncPlan? plan;
   try {
-    plan = await viewModel.evaluate(term, forceRefresh: manual);
+    plan = await viewModel.evaluate(
+      term,
+      forceRefresh: manual,
+      forceReview: manual,
+    );
   } catch (_) {
     // 同步是"有就用、没有就算了"的旁路能力：任何异常都不该打断用户操作。
     plan = null;

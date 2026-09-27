@@ -362,8 +362,11 @@ class SettingsPage extends StatelessWidget {
     BuildContext context, {
     required DateTime? initialDate,
   }) async {
-    // 选日期之前先确认规则（同一会话只自动提醒一次）。
-    await remindSemesterStartRule(context);
+    // 选日期之前先确认规则（每学期只自动提醒一次，持久化记录）。
+    await remindSemesterStartRule(
+      context,
+      semester: AppScope.of(context).schedule.semesterName,
+    );
     if (!context.mounted) return;
 
     final now = DateTime.now();
@@ -372,12 +375,10 @@ class SettingsPage extends StatelessWidget {
     // 云端 / 教务处可能同步回很早学期的日期（如 2014-2015-1 的 2014-09-01）。
     // 选择器的范围必须把当前日期包进去：showDatePicker 在 initialDate 越界时
     // 会断言崩溃，表现就是「修改开始日期」点了没反应。
-    final firstDate =
-        initialDate != null && initialDate.isBefore(defaultFirst)
+    final firstDate = initialDate != null && initialDate.isBefore(defaultFirst)
         ? DateTime(initialDate.year, 1, 1)
         : defaultFirst;
-    final lastDate =
-        initialDate != null && initialDate.isAfter(defaultLast)
+    final lastDate = initialDate != null && initialDate.isAfter(defaultLast)
         ? DateTime(initialDate.year + 1, 12, 31)
         : defaultLast;
     var safeInitial = initialDate ?? now;
@@ -764,7 +765,7 @@ class LocationDisplaySettingsPage extends StatelessWidget {
                       title: '详情页补注教学楼',
                       description:
                           '详情页地点含 I / II / III / IV（含罗马数字）时，'
-                          '在地址后补注「（南京 第X教学楼）」，便于确认上课楼栋。',
+                          '在地址后补注「（南京 第 X 教学楼）」，便于确认上课楼栋。',
                       value: AppScope.of(
                         context,
                       ).settings.showBuildingHintInDetail,

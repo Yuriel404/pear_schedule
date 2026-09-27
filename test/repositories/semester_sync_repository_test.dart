@@ -279,7 +279,7 @@ void main() {
       expect(fixture.settings.semesterStartDate, DateTime(2026, 9, 4));
     });
 
-    test('保留之后学生又手动改了日期 → 值得再问一次', () async {
+    test('学生手动改了日期 → 自动路径不再打扰，手动核对仍会重审', () async {
       final fixture = await _fixture(
         _catalog,
         fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
@@ -293,14 +293,19 @@ void main() {
       );
       expect(await plan(fixture, '2026-2027-1'), isNull);
 
-      // 学生手动换了日期：之前的"已处理"记录失效，应该再问。
+      // 学生手动换了日期：这是"坚持自己的想法"，自动路径永久静默，
+      // 不再因为云端不同而打扰；只有手动核对（forceReview）才会重新询问。
       await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 11));
       await fixture.repository.noteManualSetting('2026-2027-1');
-      final again = await plan(fixture, '2026-2027-1');
-      expect(again!.kind, SemesterSyncKind.referenceMismatch);
+      expect(await plan(fixture, '2026-2027-1'), isNull);
+      final review = fixture.repository.planFor(
+        '2026-2027-1',
+        forceReview: true,
+      );
+      expect(review!.kind, SemesterSyncKind.referenceMismatch);
     });
 
-    test('同一批数据不反复弹窗：手动同步时改为给一句现状说明', () async {
+    test('手动同步强制重审：即使同一批数据之前决定过也会再弹窗', () async {
       final fixture = await _fixture(
         _catalog,
         fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 31),
@@ -314,19 +319,44 @@ void main() {
         jwcDate: p.jwcDate,
         cloudDate: p.cloudDate,
       );
+      // 自动路径：同一批数据不再问。
       expect(await plan(fixture, '2026-2027-1'), isNull);
-
-      // 手动点击「同步开学日期」只重拉数据，同一批数据仍不弹窗；
-      // 界面用 explainQuiet 给出"本地与参考不一致 + 各来源日期"的说明。
+      // 手动核对（forceReview）：绕过"已决定"抑制，只要不同就再弹。
       await fixture.repository.ensureCatalog(
         force: true,
         semester: '2026-2027-1',
       );
-      expect(fixture.repository.planFor('2026-2027-1'), isNull);
-      final message = fixture.repository.explainQuiet('2026-2027-1');
-      expect(message, contains('本地日期 2026-08-24 与参考日期不一致'));
-      expect(message, contains('教务处系统 2026-08-31'));
-      expect(message, contains('云端校历 2026-08-24'));
+      final review = fixture.repository.planFor(
+        '2026-2027-1',
+        forceReview: true,
+      );
+      expect(review!.kind, SemesterSyncKind.sourceConflict);
+      expect(review.jwcDate, DateTime(2026, 8, 31));
+      expect(review.cloudDate, DateTime(2026, 8, 24));
+    });
+
+    test('切换学期清零：本地日期与已决定记录一并失效，恢复询问', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
+      );
+      await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 4));
+      final p = (await plan(fixture, '2026-2027-1'))!;
+      await fixture.repository.rememberDecision(
+        p.semester,
+        jwcDate: p.jwcDate,
+        cloudDate: p.cloudDate,
+      );
+      expect(await plan(fixture, '2026-2027-1'), isNull);
+
+      // 模拟切换学期：清零日期 + 忘掉决定 → 回到"本地未设置"的初始状态，
+      // 参考数据与本地不同（本地为 null）→ 照常询问。
+      await fixture.settings.clearSemesterStartDate();
+      await fixture.repository.forgetDecisions('2026-2027-1');
+      final fresh = await plan(fixture, '2026-2027-1');
+      expect(fresh!.kind, SemesterSyncKind.referenceMismatch);
+      expect(fresh.localDate, isNull);
+      expect(fresh.cancelLabel, '稍后自己设置');
     });
   });
 

@@ -47,12 +47,21 @@ abstract class SemesterSyncRepository extends Repository {
   Future<void> ensureCatalog({bool force, String? semester});
 
   /// 判断某个学期是否需要同步；返回 null 表示"这次不用打扰用户"。
-  SemesterSyncPlan? planFor(String semester);
+  ///
+  /// [forceReview] 是「用户主动要求核对」的语义（手动点「同步开学日期」、
+  /// 切换学期）：绕过「已经决定过」与「本地为手动设置」两类抑制，只要
+  /// 参考日期与本地不同就照常询问。自动路径（启动补同步）永远传 false。
+  SemesterSyncPlan? planFor(String semester, {bool forceReview = false});
+
+  /// 忘掉某个学期的「已决定」记录（切换学期清零开学日期时调用），
+  /// 让新学期回到"还没问过"的初始状态。
+  Future<void> forgetDecisions(String semester);
 
   /// [planFor] 返回 null 时用一句话说明现状。
   ///
-  /// 手动点击「同步开学日期」时要用它回显结果——`planFor` 返回 null 的原因
-  /// 有很多种（已经问过、已经与云端一致、云端没有这个学期、拉不到校历、同步被关闭），
+  /// 自动路径静默时的排查文案、以及设置页「修改开始日期」附近的引导都
+  /// 会用到——`planFor` 返回 null 的原因有很多种（本地为手动设置、
+  /// 已经问过、已经与云端一致、云端没有这个学期、拉不到校历、同步被关闭），
   /// 不能笼统地说成"没有获取到云端校历"。
   String explainQuiet(String semester);
 
@@ -197,7 +206,7 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
   }
 
   @override
-  SemesterSyncPlan? planFor(String semester) {
+  SemesterSyncPlan? planFor(String semester, {bool forceReview = false}) {
     final term = semester.trim();
     if (term.isEmpty || !_enabled) return null;
     if (!hasCatalog && !_jwcDates.containsKey(_key(term))) {
@@ -215,10 +224,29 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
       return SemesterSyncPlan.missing(term);
     }
 
-    // 这组「教务处|云端」组合已经问过一次（无论当时选了哪个）就不再打扰，
-    // 否则用户采用教务处日期后，还会因为云端不同又被问一遍。
-    if (_decisions[key] == _decisionSignature(jwcDate, cloudDate)) {
-      return null;
+    if (localDate != null) {
+      // 参考数据与本地一致（或本地未设置时无从谈起）：
+      // 教务处 = 校历 = 本地 → 不提示。
+      final matchesEveryKnownSource =
+        (cloudDate == null || _isSameDay(cloudDate, localDate)) &&
+        (jwcDate == null || _isSameDay(jwcDate, localDate));
+      if (matchesEveryKnownSource) return null;
+
+      // 本地日期是学生自己坚持设置的（弹窗后手动改过 = manual 且与当前值
+      // 一致）→ 自动路径永不打扰，这是「云端不静默覆盖本地」的另一面：
+      // 云端也不静默打扰用户。只有手动核对（forceReview）才重新询问。
+      final record = _tracked[key];
+      final isFirmManual = record != null &&
+          record.source == 'manual' &&
+          _isSameDay(record.date, localDate);
+      if (isFirmManual && !forceReview) return null;
+
+      // 这组「教务处|云端」组合已经问过一次（无论当时选了哪个）就不再打扰，
+      // 否则用户采用教务处日期后，还会因为云端不同又被问一遍。
+      if (!forceReview &&
+          _decisions[key] == _decisionSignature(jwcDate, cloudDate)) {
+        return null;
+      }
     }
 
     // 两个来源同时在场且互相冲突 → 展示差异，让用户挑，不强推任何一个。
@@ -229,15 +257,6 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
         cloudDate: cloudDate,
         localDate: localDate,
       );
-    }
-
-    // 参考数据与本地一致（或本地未设置时无从谈起）→ 按四种情况矩阵：
-    // 教务处 = 校历 = 本地 → 不提示。
-    if (localDate != null) {
-      final matchesEveryKnownSource =
-        (cloudDate == null || _isSameDay(cloudDate, localDate)) &&
-        (jwcDate == null || _isSameDay(jwcDate, localDate));
-      if (matchesEveryKnownSource) return null;
     }
 
     // 剩下的就是「参考数据与本地不一致」（含本地未设置）。
@@ -277,6 +296,18 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     await restore();
     _decisions = Map<String, String>.of(_decisions)
       ..[_key(term)] = _decisionSignature(jwcDate, cloudDate);
+    await _persist();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> forgetDecisions(String semester) async {
+    final term = semester.trim();
+    if (term.isEmpty) return;
+    await restore();
+    _decisions = Map<String, String>.of(_decisions)..remove(_key(term));
+    // 「云端没有这个学期」的提示记录也一并失效：清零后重新评估一次才公平。
+    _missingNotified.remove(_key(term));
     await _persist();
     notifyListeners();
   }
@@ -333,6 +364,19 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     if (localDate == null) {
       return '本学期待设置：可点击下方「选择开始日期」手动选择，'
           '或点击「同步开学日期」采用参考日期。';
+    }
+    // 本地是学生自己坚持设置的日期：自动路径不再打扰，
+    // 说明里要交代清楚"不会被自动覆盖"，避免用户以为同步坏了。
+    final record = _tracked[_key(semester)];
+    final isFirmManual = record != null &&
+        record.source == 'manual' &&
+        _isSameDay(record.date, localDate);
+    if (isFirmManual) {
+      return '本地日期 ${formatSemesterDate(localDate)} 为手动设置，'
+          '不会被自动同步覆盖（参考日期：教务处系统 '
+          '${jwcDate == null ? '未提供' : formatSemesterDate(jwcDate)}、'
+          '云端校历 ${cloudDate == null ? '未提供' : formatSemesterDate(cloudDate)}）。'
+          '如需改用参考日期，可点击「同步开学日期」重新核对。';
     }
     // 本地与参考不一致、但已经决定过：如实说明两边分别是什么，
     // 不解释历史决定（用户想改用参考日期时，「修改开始日期」随时可用）。
