@@ -52,8 +52,19 @@ class _StubRepository extends NoticeRepository {
   final RemoteUpdate? update;
   final List<RemoteNotice> notices;
   final bool throws;
+
+  /// 单独控制"胶囊依据的可用更新"，用于模拟"用户装上新版本后远端不再更新"。
+  RemoteUpdate? available;
+  bool availableOverridden = false;
+  bool availableThrows = false;
+
+  void setAvailable(RemoteUpdate? value) {
+    available = value;
+    availableOverridden = true;
+  }
   int updateCalls = 0;
   int noticeCalls = 0;
+  int availableCalls = 0;
   RemoteUpdate? markedUpdate;
   List<RemoteNotice> markedNotices = const [];
 
@@ -62,6 +73,13 @@ class _StubRepository extends NoticeRepository {
     updateCalls++;
     if (throws) throw StateError('boom');
     return update;
+  }
+
+  @override
+  Future<RemoteUpdate?> availableUpdate() async {
+    availableCalls++;
+    if (throws || availableThrows) throw StateError('boom');
+    return availableOverridden ? available : update;
   }
 
   @override
@@ -158,6 +176,60 @@ void main() {
       viewModel.dispose();
     });
 
+    test('装上新版本后校验：胶囊立刻消失，待提示状态一并作废', () async {
+      final repository = _StubRepository(update: update);
+      final viewModel = _viewModel(repository);
+      await viewModel.refreshIfStale(ttl: Duration.zero);
+      expect(viewModel.availableUpdate, isNotNull);
+
+      // 用户装上了新版本：远端不再比本机新。
+      repository.setAvailable(null);
+      await viewModel.refreshAvailableUpdate(force: true);
+      expect(viewModel.availableUpdate, isNull);
+      // 不该再为"已经装好的版本"弹更新弹窗。
+      expect(viewModel.pendingUpdate, isNull);
+      viewModel.dispose();
+    });
+
+    test('校验拉不到数据时保持原值：网络问题不构成「已更新」', () async {
+      final repository = _StubRepository(update: update);
+      final viewModel = _viewModel(repository);
+      await viewModel.refreshIfStale(ttl: Duration.zero);
+
+      repository.availableThrows = true;
+      await viewModel.refreshAvailableUpdate(force: true);
+      expect(viewModel.availableUpdate?.version, '1.1.6');
+      viewModel.dispose();
+    });
+
+    test('非强制校验按最小间隔节流，强制校验每次都走', () async {
+      final repository = _StubRepository(update: update);
+      final viewModel = _viewModel(repository);
+      await viewModel.refreshIfStale(ttl: Duration.zero);
+      final baseline = repository.availableCalls;
+
+      await viewModel.refreshAvailableUpdate();
+      await viewModel.refreshAvailableUpdate();
+      expect(repository.availableCalls, baseline + 1, reason: '节流内只请求一次');
+
+      await viewModel.refreshAvailableUpdate(force: true);
+      expect(repository.availableCalls, baseline + 2, reason: '强制校验不节流');
+      viewModel.dispose();
+    });
+
+    test('「有新版本」胶囊不受「已提示」影响：弹窗关掉后仍在', () async {
+      final repository = _StubRepository(update: update);
+      final viewModel = _viewModel(repository);
+      await viewModel.refreshIfStale(ttl: Duration.zero);
+
+      // 自动弹窗展示并关掉：待展示状态清空，但胶囊依据的 availableUpdate 不变，
+      // 直到用户真正装上新版本。
+      await viewModel.markUpdateShown();
+      expect(viewModel.pendingUpdate, isNull);
+      expect(viewModel.availableUpdate?.version, '1.1.6');
+      viewModel.dispose();
+    });
+
     test('公告弹窗关掉后清空，并记下已读', () async {
       final repository = _StubRepository(notices: const [notice]);
       final viewModel = _viewModel(repository);
@@ -174,6 +246,19 @@ void main() {
     test('没有待更新内容时是空操作', () async {
       final viewModel = _viewModel(_StubRepository());
       expect(await viewModel.installPendingUpdate(), isEmpty);
+      viewModel.dispose();
+    });
+
+    test('弹窗已提示过（pendingUpdate 为空）时，胶囊打开的更新仍可安装', () async {
+      final repository = _StubRepository(update: update);
+      final viewModel = _viewModel(repository);
+      await viewModel.refreshIfStale(ttl: Duration.zero);
+      await viewModel.markUpdateShown();
+      expect(viewModel.pendingUpdate, isNull);
+
+      // 胶囊把 availableUpdate 塞回 pendingUpdate 后，「立即更新」可用。
+      viewModel.pendingUpdate ??= viewModel.availableUpdate;
+      expect(await viewModel.installPendingUpdate(), isNotEmpty);
       viewModel.dispose();
     });
   });

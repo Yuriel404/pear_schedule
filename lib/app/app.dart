@@ -45,6 +45,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // 更新与公告也顺带看一眼：拉不到、没有新内容都只是「什么都不做」，
     // 真的有待展示的内容时由 RootPage 负责弹窗。
     unawaited(dependencies.notices.refreshIfStale());
+    // 回到前台时额外校验「还有没有可用更新」：这一步不受上面 30 分钟 TTL
+    // 影响，用户装完新版本回到应用后，「发现新版本」胶囊会立刻消失。
+    unawaited(dependencies.notices.refreshAvailableUpdate());
   }
 
   @override

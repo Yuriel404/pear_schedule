@@ -14,11 +14,20 @@ class NoticeViewModel extends ViewModel {
   /// 回到前台时，距上次检查超过这个时长才重新检查。
   static const resumeTtl = Duration(minutes: 30);
 
+  /// 只校验"还有没有可用更新"的最小间隔：避免频繁切换页面时反复请求。
+  static const availableCheckInterval = Duration(seconds: 5);
+
   final NoticeRepository _notices;
   final UpdateRepository _updates;
 
   /// 待展示的更新；null 表示没有。
   RemoteUpdate? pendingUpdate;
+
+  /// 当前可用的更新（不看「是否已提示过」），供「有新版本」胶囊入口使用。
+  RemoteUpdate? _availableUpdate;
+
+  /// 是否存在比本机新的远端版本；用户装上新版本后（下次检查）自然消失。
+  RemoteUpdate? get availableUpdate => _availableUpdate;
 
   /// 待展示的公告；空列表表示没有。
   List<RemoteNotice> pendingNotices = const [];
@@ -36,6 +45,7 @@ class NoticeViewModel extends ViewModel {
   bool get canInstall => _updates.shouldShowApkUpdate;
 
   DateTime? _lastCheckedAt;
+  DateTime? _lastAvailableCheckAt;
 
   /// 自动检查更新与公告；**永不抛异常**。
   ///
@@ -50,18 +60,22 @@ class NoticeViewModel extends ViewModel {
     _lastCheckedAt = now;
 
     RemoteUpdate? update;
+    RemoteUpdate? available;
     List<RemoteNotice> notices = const [];
     try {
       // 两个接口彼此独立、也各自独立失败：更新拿不到不影响公告，反之亦然。
       update = await _notices.pendingUpdate();
+      available = await _notices.availableUpdate();
       notices = await _notices.pendingNotices();
     } catch (_) {
       // 兜底：连仓储都出错时保持"无内容"。
       update = null;
+      available = null;
       notices = const [];
     }
     if (isDisposed) return;
     pendingUpdate = update;
+    _availableUpdate = available;
     pendingNotices = notices;
     notifyListeners();
   }
@@ -82,9 +96,48 @@ class NoticeViewModel extends ViewModel {
     await _notices.markNoticesSeen(notices);
   }
 
+  /// 只校验"还有没有可用更新"，不动公告、也不改 [pendingUpdate] 的展示逻辑。
+  ///
+  /// 「有新版本」胶囊的原则是：**只要它可能出现在用户眼前，这次显示就必须
+  /// 校验它是否仍然成立**。用户装完新版本回到应用时，[refreshIfStale] 会被
+  /// [resumeTtl] 直接跳过，胶囊就会一直挂着；这里单独走一次轻量校验，让它在
+  /// 版本追上远端的那一刻立刻消失。
+  ///
+  /// 拉取失败时**保持原值**：网络问题不构成"已经更新"，不能据此隐藏胶囊。
+  /// [force] 用于页面刚进入时（跳过节流，真实反映当前状态）。
+  Future<void> refreshAvailableUpdate({bool force = false}) async {
+    if (isDisposed) return;
+    final now = DateTime.now();
+    final last = _lastAvailableCheckAt;
+    if (!force &&
+        last != null &&
+        now.difference(last) < availableCheckInterval) {
+      return;
+    }
+    _lastAvailableCheckAt = now;
+
+    RemoteUpdate? available;
+    try {
+      available = await _notices.availableUpdate();
+    } catch (_) {
+      return;
+    }
+    if (isDisposed) return;
+    _availableUpdate = available;
+    if (available == null) {
+      // 远端已经不比本机新（用户装上了新版本、或远端撤回了这一版）：
+      // 待提示状态一并作废，免得之后又弹一个"已经装好的版本"的更新弹窗。
+      pendingUpdate = null;
+    }
+    notifyListeners();
+  }
+
   /// 用户主动点「立即更新」：这一步的失败**会**回显。
+  ///
+  /// 更新弹窗展示过之后 [pendingUpdate] 已被清空，此时从「有新版本」胶囊
+  /// 再次打开弹窗仍要能安装，因此回退到 [availableUpdate]。
   Future<String> installPendingUpdate() async {
-    final update = pendingUpdate;
+    final update = pendingUpdate ?? _availableUpdate;
     if (update == null || isInstalling) return '';
     isInstalling = true;
     installMessage = null;

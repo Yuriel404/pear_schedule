@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../models/remote_notice.dart';
 import '../viewmodels/login_view_model.dart';
+import '../viewmodels/notice_view_model.dart';
 import '../widgets/semester_selector.dart';
 import '../widgets/semester_start_date_sync.dart';
+import '../widgets/update_dialog.dart';
 import 'diagnostic_page.dart';
 import 'network_diagnostic_page.dart';
 import 'scores_page.dart';
@@ -18,6 +23,18 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   late final LoginViewModel viewModel = AppScope.of(context).login;
+  late final NoticeViewModel _notices = AppScope.of(context).notices;
+
+  @override
+  void initState() {
+    super.initState();
+    // 每次进入个人页都校验一次「发现新版本」胶囊：它只要可能被看到，
+    // 这次显示就得确认它仍然成立（用户装上新版本后立刻消失）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_notices.refreshAvailableUpdate(force: true));
+    });
+  }
 
   static const _sponsorCardImageUrl = 'assets/images/sponsor_card.jpg';
   static const _sponsorCardTitle = '赞助支持';
@@ -25,6 +42,25 @@ class _LoginPageState extends State<LoginPage> {
   // 本应用自己的官网（反馈群入口也在上面），不是学校主页。
   static const _feedbackUrl = 'https://m.njust.store';
   static const _feedbackText = '进入官网查看更多信息及加入反馈群：';
+
+  /// 点击「发现新版本」胶囊：直接打开更新弹窗。
+  ///
+  /// 启动时的自动弹窗展示过后 [NoticeViewModel.pendingUpdate] 已被清空，
+  /// 这里用 [NoticeViewModel.availableUpdate] 兜底，保证「立即更新」可用；
+  /// 弹窗关闭后照常记下「这一版已提示过」，避免下次启动再自动弹一遍。
+  Future<void> _openUpdateDialog(RemoteUpdate update) async {
+    AppScope.of(
+      context,
+    ).diagnostics.addAction('打开更新弹窗', detail: '右上角胶囊');
+    _notices.pendingUpdate ??= update;
+    await showUpdateDialog(
+      context,
+      update: update,
+      onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
+    );
+    if (!mounted) return;
+    await _notices.markUpdateShown();
+  }
 
   Future<void> _showAboutDialog(BuildContext context) async {
     final textPrimary = AppColors.textPrimary(context);
@@ -447,6 +483,21 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                     ),
                   ),
+                  // 有可用更新时，右上角多出一枚「发现新版本」胶囊：
+                  // 点击直接打开更新弹窗；装上新版本前一直显示。
+                  ListenableBuilder(
+                    listenable: _notices,
+                    builder: (context, _) {
+                      final update = _notices.availableUpdate;
+                      if (update == null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: _UpdateCapsule(
+                          onTap: () => _openUpdateDialog(update),
+                        ),
+                      );
+                    },
+                  ),
                   IconButton(
                     tooltip: '关于',
                     onPressed: () => _showAboutDialog(context),
@@ -476,6 +527,50 @@ class _LoginPageState extends State<LoginPage> {
           ),
         );
       },
+    );
+  }
+}
+
+/// 「发现新版本」胶囊：有可用更新时出现在个人页右上角。
+///
+/// 柔和的浅紫底 + 主色字，只做视觉提示不制造紧迫感；点击直接打开更新弹窗，
+/// 用户装上新版本前会一直显示（下次启动检查时本机版本追上远端即消失）。
+class _UpdateCapsule extends StatelessWidget {
+  const _UpdateCapsule({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.primaryDeep.withOpacity(0.12),
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.system_update_alt_rounded,
+                size: 15,
+                color: AppColors.primaryDeep,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                '发现新版本',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primaryDeep,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

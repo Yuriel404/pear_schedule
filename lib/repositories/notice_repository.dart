@@ -29,11 +29,12 @@ class NoticeRepository {
   final AppMetadataService _metadata;
   final PreferencesService _storage;
 
-  /// 待提示的更新。
+  /// 当前是否存在比本机新的远端版本（**不看**「是否已提示过」）。
   ///
-  /// 返回 null 的所有情形（都走"无操作"）：拉取失败、解析失败、远端不比本机新、
-  /// 这一版已经提示过、或本机版本号拿不到。
-  Future<RemoteUpdate?> pendingUpdate() async {
+  /// 供「有新版本」胶囊入口使用：用户关掉更新弹窗、点了「以后再说」都不影响
+  /// 胶囊显示——它要等到用户真正装上新版本（下次启动时本机版本 ≥ 远端）
+  /// 才会消失。返回 null 的情形与 [pendingUpdate] 相同（拉取失败、无新版本等）。
+  Future<RemoteUpdate?> availableUpdate() async {
     final update = await _remote.fetchUpdate();
     if (update == null) return null;
 
@@ -41,6 +42,16 @@ class NoticeRepository {
     final localVersion = await _localVersion();
     if (localVersion == null) return null;
     if (compareAppVersions(update.version, localVersion) <= 0) return null;
+    return update;
+  }
+
+  /// 待提示的更新。
+  ///
+  /// 返回 null 的所有情形（都走"无操作"）：拉取失败、解析失败、远端不比本机新、
+  /// 这一版已经提示过、或本机版本号拿不到。
+  Future<RemoteUpdate?> pendingUpdate() async {
+    final update = await availableUpdate();
+    if (update == null) return null;
 
     final prompted = _readPromptedVersion();
     return prompted == normalizeAppVersion(update.version) ? null : update;
