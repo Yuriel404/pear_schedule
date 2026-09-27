@@ -21,9 +21,10 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # 升级（此前一直是 1）。不要手工修改它，改用发布脚本自动分配：
 #   dart run tool/release.dart           构建 release，并按需分配 versionCode
 #   dart run tool/release.dart --help    查看全部选项
-# 同一版本重复构建会复用已有编号，只有新版本号或 --bump 才会递增；
+# 每次运行默认在当前编号上 +步长；要沿用当前编号请显式加 --no-bump。
+# 编号留空时按「历史已分配的最大编号 + 步长」分配，不会退回起始值。
 # 编号与历史记录保存在 tool/release_version.json。
-version: 1.1.5+10106
+version: 1.1.6+10107
 environment:
   sdk: ^3.11.4
 
@@ -88,7 +89,9 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/icon/app_icon.png
+    # 注意：assets/icon/app_icon.png 只是 flutter_launcher_icons 的源图，
+    # 已生成到 res/mipmap-*（共 183KB）；运行时没有任何代码加载它，
+    # 列在这里会额外打进 flutter_assets 占 1.67MB。
     - assets/images/
     - assets/runtime_config.json
 

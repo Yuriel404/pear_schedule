@@ -36,6 +36,29 @@ dart run tool/web_server.dart --host=127.0.0.1 --port=8080
 
 打开 `http://127.0.0.1:8080`。`assets/runtime_config.json` 继承了原项目的自定义代理地址；如需使用上述服务器内置代理，将该文件配置为 `{"useCustomProxy": false, "proxyBaseUrl": ""}` 后重新构建。单独运行 Flutter Web 开发服务器并不会提供 `__proxy__` 接口。
 
+### Web 产物体积的两处坑（图标与字体）
+
+`web/` 下的图标 Flutter 不会自动缩放：曾直接把 1648×1648 的源图拷进去，`favicon.png` 和 `web/icons/*.png` 每个都是 1.7MB，浏览器还得按 `manifest.json` 声明的尺寸在设备侧再缩一次。现在由 `tool/gen_web_icons.py` 按声明尺寸重采样（512/192/maskable 512/192，favicon 64），合计约 320KB：
+
+```powershell
+python tool/gen_web_icons.py   # 需要 Pillow：pip install pillow
+```
+
+仅在 `assets/icon/app_icon.png` 变动后需要重跑，产物已入库。
+
+字体方面，Web 端没有随包发布的中文字体：Skia 排版遇到缺字形时会按 `web/flutter_bootstrap.js` 里的 `FONT_FALLBACK_BASE_URL`（默认 `https://fonts.gstatic.com/s/`）下载缺失字形，中文拉的是 Noto Sans SC 分片、表情是 Noto Color Emoji，所以首屏文字要等这些下载完成才画得出来，`index.html` 里已用 `preconnect` 提前握手。
+
+这里要注意：**Web 端做不到「用系统字体」**。文本由 CanvasKit/Skwasm 里的 Skia 自己排版，它拿不到浏览器的系统字体（Flutter 3.47 已移除 HTML renderer，`flutter build web` 也没有 `--no-web-font-fallback` 这类开关），缺字形的结果只能是豆腐块，而不是退回系统字体。真正能用的两条路是：
+
+1. 换下载源：把 gstatic 上的 woff2 按原路径放到自己的静态目录（或 nginx 反代 + `proxy_cache`），构建时指定
+   ```powershell
+   flutter build web --web-define=FONT_FALLBACK_BASE_URL=https://你的域名/fonts/
+   ```
+   行为与默认完全一致，没有视觉差异。作为容量参考，产物里登记的分片：Noto Sans SC 101、TC 105、HK 109、JP 124、KR 124、Color Emoji 12、Roboto 1，运行时只按需拉用到的那几片。
+2. 自带字体（pubspec `fonts:` + `fontFamily`）：这才相当于「固定成某一套字体」。代价是只能打 ttf/otf（Flutter 不吃 woff2），中文字体子集化后通常也要 1–3MB，且要在 Flutter 端统一 `fontFamily` 才会和移动端一致；动态文本（课程名、公告、姓名）可能撞上子集外的生僻字，且字形度量变了会影响换行密度，课表格子/大字号这类敏感布局需要重新目视确认。
+
+除这两项之外，`main.dart.js`（约 4.4MB）与 CanvasKit（`canvaskit/*.wasm`，运行时按浏览器挑一份下载）是 Flutter Web 的固有体积，部署侧开 gzip/brotli 才有明显收益。
+
 ## 发布与签名
 
 发布所需的签名密钥**不在仓库内**。新维护者必须先拿到它，否则构建出的 release 包无法安装到已有用户设备上。
@@ -64,6 +87,7 @@ dart run tool/release.dart --no-build         # 只更新版本号，不构建
 dart run tool/release.dart --bump             # 强制递增（同一版本需要重新打包时）
 dart run tool/release.dart --no-bump          # 不递增，仅使用已有编号
 dart run tool/release.dart --format=appbundle # 改为构建 AAB（也可用 both）
+dart run tool/release.dart --target-platform=android-arm64  # 只打 arm64，约 21MB（默认约 38MB）
 dart run tool/release.dart --start=<N> --step=<N>
 dart run tool/release.dart --dry-run          # 只打印将要发生的变化，不写文件
 dart run tool/release.dart --verify           # 校验 pubspec 与状态是否一致（适合 CI）
@@ -74,11 +98,15 @@ dart run tool/release.dart --verify           # 校验 pubspec 与状态是否�
 规则：
 
 - 编号与历史存放在 `tool/release_version.json`（起始值、步长、每个版本对应的编号、发布历史），**随版本一起提交**以便追溯
-- 同一版本号重复构建会**复用**已有编号，只有新版本号或 `--bump` 才递增，避免反复构建把编号推高
+- 每次运行默认在当前编号上 `+步长`（默认 1）；同一版本号重复构建**不会**复用编号，需要沿用当前编号请显式加 `--no-bump`
 - 不走脚本的 `flutter build apk --release` **不会**改动任何版本号，日常调试不受影响
 - 构建完成后会用 aapt2 读取产物实际的 versionCode，与分配值比对
+- 默认只为 `android-arm` / `android-arm64` 构建（约 38MB）；`x86_64` 只有模拟器需要，放进发布包会多占约 21MB。**注意**：控制在 `build.gradle.kts` 里配 `ndk.abiFilters` 是无效的，会被 Flutter 的 `--target-platform` 覆盖，必须走脚本参数
+- 只保留 `android-arm64` 可再降到约 21MB，代价是不再支持 32 位 ARM 老设备
 
-发布流程：修改 `pubspec.yaml` 的版本号（例如 `version: 1.1.6`，编号可留空）→ 运行脚本 → 提交 `pubspec.yaml` 与 `tool/release_version.json`。
+发布流程：修改 `pubspec.yaml` 的版本号（例如 `version: 1.1.6`，`+编号` 可留空）→ 运行脚本 → 提交 `pubspec.yaml` 与 `tool/release_version.json`。
+
+`+编号` 留空时脚本按「历史已分配的最大编号 + 步长」分配，**不会**退回起始值（否则 versionCode 变小，已安装用户装不上新包）。例如上一版是 `1.1.6+10107`，改成 `version: 1.1.7` 后脚本会分配 `10108`。
 
 ### 版本指针（发布给用户）
 
@@ -89,6 +117,55 @@ https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 ```
 
 发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把该文件的 `version` 改成新版本（例如 `v1.1.5`），并**刷新该路径的 CDN 缓存** —— 其响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。本地可在 `deploy/`（已被忽略）保留一份待上传的副本。
+
+### 自动构建与发布（GitHub Actions）
+
+两个 workflow，分工是「push 只检查、打标签才发布」：
+
+| 文件 | 触发 | 做什么 |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | 任意分支的 push / PR | 依赖源检查、`flutter analyze`、全量 `flutter test`、`tool/release.dart --verify`、debug APK 构建。**不产出任何发布物** |
+| `.github/workflows/release.yml` | 推送 `v*` 标签；或手动 `workflow_dispatch` | 用 Secrets 里的密钥构建已签名 release APK，核对证书指纹，上传产物；打标签时同时创建 GitHub Release（手动触发默认只出内测产物，不建 Release） |
+
+推荐节奏：`dev` 上开发 → 合并 `main`（**合并本身不发布**，半成品进来也不会被发出去）→ 认为可以发了再打标签：
+
+```powershell
+# 1. 在 dev 上分配新版本号（同时更新 pubspec.yaml 与 tool/release_version.json）
+dart run tool/release.dart --no-build
+git add pubspec.yaml tool/release_version.json
+git commit -m "chore(发布): 分配 v1.1.6 编号"
+
+# 2. 合并进 main，然后打标签（标签必须落在 main 上，CI 会校验）
+git checkout main; git merge --no-ff dev; git push origin main
+git tag -a v1.1.6 -m "v1.1.6"
+git push origin v1.1.6
+```
+
+CI 依次拦住四类错误，全部通过才创建 Release：
+
+1. `pubspec.yaml` 的编号与 `tool/release_version.json` 不一致（手改了 `+编号`）；
+2. 标签名与 `pubspec.yaml` 的版本名不一致（例如标签 `v1.1.7` 而版本还是 `1.1.6`）；
+3. 标签所在提交不在 `main` 上（从半成品分支误发）；
+4. 产物签名指纹与本文档记录的 SHA-256 不符（签名变化会让老用户无法升级）。
+
+需要配置的 Secrets（仓库 Settings → Secrets and variables → Actions）：
+
+| Secret | 内容 |
+| --- | --- |
+| `KEYSTORE_BASE64` | 发布密钥（`laptop-android-key.7z` 里的 `debug.keystore`）的 base64 |
+| `KEYSTORE_PASSWORD` | keystore 口令 |
+| `KEY_ALIAS` | 密钥别名 |
+| `KEY_PASSWORD` | 密钥口令 |
+
+生成 `KEYSTORE_BASE64`（PowerShell）：
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("D:\path\to\debug.keystore")) | Set-Clipboard
+```
+
+再加一道保险：在 Settings → Environments 里给 `release` 环境配置 Required reviewers，推送标签后需要人工批准才真正执行构建发布。
+
+构建完成后 Job Summary 会列出仍需人工完成的步骤：确认 CDN 上能下载到该 APK（若 CDN 未镜像 GitHub Release，需手动上传）、把 `package_info.json` 的 `version` 改成 `v<版本>`、刷新该路径缓存。Web 产物由同一次运行的 `web-dist` artifact 提供，部署方式不变。
 
 ### 学期开学日期（云端校历）
 

@@ -55,7 +55,9 @@ android {
         versionName = flutter.versionName
 
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+            // 只保留真实设备会用到的两种 ARM ABI。x86_64 只存在于模拟器，
+            // 放进 release 包会白占约 21MB；模拟器验证走 debug 构建（--target-platform android-x64）。
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
     }
 
