@@ -79,6 +79,14 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        debug {
+            // debug 包同样用发布签名：模拟器/真机上常装有 release 签名的正式包，
+            // 签名一致才能 `adb install -r` 覆盖安装并保留应用数据（账号、会话、
+            // 备注等）；同时不影响 flutter run 的热重载调试。
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 }
 
