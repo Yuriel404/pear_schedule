@@ -319,6 +319,17 @@
       "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
       "bytes": 23634187,
       "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T21:44:57.622570",
+      "commit": "4bc7fa8",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634315,
+      "verified": "ok"
     }
   ]
 }

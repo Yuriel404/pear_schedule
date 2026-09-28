@@ -2,18 +2,33 @@ import 'dart:convert';
 
 import 'preferences_service.dart';
 
-/// 保存下来的登录会话：Cookie 列表 + 写入时间。
+/// 保存下来的登录会话：Cookie 列表 + 归属学号 + 写入时间。
 class PersistedSession {
-  const PersistedSession({required this.cookies, required this.savedAt});
+  const PersistedSession({
+    required this.cookies,
+    required this.savedAt,
+    required this.username,
+  });
 
   final List<Map<String, dynamic>> cookies;
   final DateTime savedAt;
+
+  /// 该会话归属的学号（登录成功时正在使用的账号）。
+  ///
+  /// 会话 Cookie 只能复用给同一个账号：换号登录时若误把上一个账号的
+  /// Cookie 当作当前账号的会话，会直接登进别人的账号。空字符串表示
+  /// 归属未知（旧版本数据），按不可复用处理。
+  final String username;
 
   /// 是否还在可复用窗口内。
   bool isFresh(Duration maxAge) {
     final age = DateTime.now().difference(savedAt);
     return !age.isNegative && age <= maxAge;
   }
+
+  /// 会话是否属于 [studentId]：归属明确且一致才允许复用。
+  bool belongsTo(String studentId) =>
+      username.isNotEmpty && username == studentId;
 }
 
 /// 会话 Cookie 的本地存取。
@@ -22,7 +37,10 @@ class PersistedSession {
 /// 那边导出为空，因此永远不会落盘。
 abstract class SessionPersistence {
   Future<PersistedSession?> read();
-  Future<void> write(List<Map<String, dynamic>> cookies);
+  Future<void> write({
+    required String username,
+    required List<Map<String, dynamic>> cookies,
+  });
   Future<void> clear();
 }
 
@@ -47,10 +65,14 @@ class PreferencesSessionPersistence implements SessionPersistence {
           ?.whereType<Map>()
           .map((item) => Map<String, dynamic>.from(item))
           .toList();
+      // 旧版本数据没有 username 字段，这里取空串：belongs_to 校验会把
+      // 归属未知的会话当作不可复用并清除，宁可多走一次登录也不冒用。
+      final username = (data['username'] as String?)?.trim() ?? '';
       if (savedAt <= 0 || cookies == null || cookies.isEmpty) return null;
       return PersistedSession(
         cookies: cookies,
         savedAt: DateTime.fromMillisecondsSinceEpoch(savedAt),
+        username: username,
       );
     } catch (_) {
       // 内容损坏时按“没有保存过”处理。
@@ -59,7 +81,10 @@ class PreferencesSessionPersistence implements SessionPersistence {
   }
 
   @override
-  Future<void> write(List<Map<String, dynamic>> cookies) async {
+  Future<void> write({
+    required String username,
+    required List<Map<String, dynamic>> cookies,
+  }) async {
     if (cookies.isEmpty) return;
     try {
       final prefs = await _storage.open();
@@ -67,6 +92,7 @@ class PreferencesSessionPersistence implements SessionPersistence {
         _key,
         jsonEncode({
           'savedAt': DateTime.now().millisecondsSinceEpoch,
+          'username': username,
           'cookies': cookies,
         }),
       );

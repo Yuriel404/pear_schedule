@@ -1,6 +1,7 @@
 import 'repository.dart';
 import '../models/account_type.dart';
 import 'package:flutter/foundation.dart';
+import '../services/credential_obfuscation.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
 
@@ -109,8 +110,32 @@ class LocalAccountRepository extends AccountRepository {
   @override
   Future<void> restore() async {
     final prefs = await _storage.open();
-    _savedUsername = prefs.getString(_usernameKey)?.trim();
-    _savedPassword = prefs.getString(_passwordKey);
+    // 密码混淆落盘（见 credential_obfuscation.dart）；用户名（学号）保持明文：
+    // 它不是机密——同一份存储里 last_login_student_id、student_name、会话
+    // Cookie 归属本就是明文学号，单独混淆 saved_username 没有保护意义。
+    // 读取兼容上一版曾把用户名混淆过的数据（带 njs1. 前缀则解出）。
+    final rawUsername = prefs.getString(_usernameKey);
+    final rawPassword = prefs.getString(_passwordKey);
+    _savedUsername = deobfuscateCredential(rawUsername)?.trim();
+    _savedPassword = deobfuscateCredential(rawPassword);
+    final savedUsername = _savedUsername;
+    final savedPassword = _savedPassword;
+    // 迁移 1：上一版混淆过的用户名重写为明文（规范化去空格一并完成）。
+    if (rawUsername != null &&
+        rawUsername.isNotEmpty &&
+        savedUsername != null &&
+        savedUsername.isNotEmpty &&
+        rawUsername != savedUsername) {
+      await prefs.setString(_usernameKey, savedUsername);
+    }
+    // 迁移 2：历史明文密码重写为混淆格式。
+    if (rawPassword != null &&
+        rawPassword.isNotEmpty &&
+        !isCredentialObfuscated(rawPassword) &&
+        savedPassword != null &&
+        savedPassword.isNotEmpty) {
+      await prefs.setString(_passwordKey, obfuscateCredential(savedPassword));
+    }
     _savedIsGraduateAccount =
         (_savedUsername?.isNotEmpty ?? false) &&
         AccountType.fromStudentId(_savedUsername!) == AccountType.graduate;
@@ -339,8 +364,10 @@ class LocalAccountRepository extends AccountRepository {
     required bool isGraduateAccount,
   }) async {
     final prefs = await _storage.open();
+    // 用户名（学号）明文保存：非机密（同文件多处明文可见），保持明文便于
+    // 排查与旧版本兼容；仅密码混淆，避免明文出现在 shared_preferences 里。
     await prefs.setString(_usernameKey, username);
-    await prefs.setString(_passwordKey, password);
+    await prefs.setString(_passwordKey, obfuscateCredential(password));
     await prefs.setString(
       _accountPortalKey,
       isGraduateAccount ? 'graduate' : 'undergraduate',

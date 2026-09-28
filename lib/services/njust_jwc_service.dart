@@ -123,6 +123,15 @@ class NjustJwcService {
     final accountType = isGraduateAccount
         ? _PortalType.graduate
         : _PortalType.undergraduate;
+
+    // 更换账号时绝不复用上一个账号的任何会话：内存中的 Cookie 与本地持久化
+    // 的会话都按上一个账号清掉，否则换号登录可能直接登进上一个账号。
+    if (_activeUsername != null && _activeUsername != normalizedUsername) {
+      _recordSessionReuse(
+        '更换账号（$_activeUsername → $normalizedUsername），清除旧账号会话',
+      );
+      clearSession();
+    }
     _activeUsername = normalizedUsername;
 
     // 先尝试复用上次保存的会话。命中就跳过整段统一身份认证（通常省数秒）；
@@ -157,6 +166,15 @@ class NjustJwcService {
     final saved = await persistence.read();
     if (saved == null || !saved.isFresh(_sessionReuseMaxAge)) {
       if (saved != null) await persistence.clear();
+      return false;
+    }
+
+    // 归属校验：持久化会话只允许复用给保存它时的那个账号。归属未知（旧版本
+    // 数据）或学号对不上时一律清除，宁可多走一次完整登录，也不能把上一个
+    // 账号的 Cookie 复用给当前账号——那等于直接登进别人的账号。
+    if (!saved.belongsTo(username)) {
+      await persistence.clear();
+      _recordSessionReuse('本地会话归属 ${saved.username.isEmpty ? '未知' : saved.username}，与当前账号不符，不复用');
       return false;
     }
 
@@ -251,9 +269,12 @@ class NjustJwcService {
   Future<void> _persistSession() async {
     final persistence = _sessionPersistence;
     if (persistence == null) return;
+    // 会话必须与学号绑定落盘，否则下次复用时无法校验归属，只能当作不可复用。
+    final username = _activeUsername;
+    if (username == null || username.isEmpty) return;
     final cookies = _session?.exportSessionCookies() ?? const [];
     if (cookies.isEmpty) return;
-    await persistence.write(cookies);
+    await persistence.write(username: username, cookies: cookies);
   }
 
   Future<List<ScoreEntry>> fetchScores() {
