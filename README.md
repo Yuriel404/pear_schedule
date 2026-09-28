@@ -118,6 +118,26 @@ https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 
 发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把该文件的 `version` 改成新版本（例如 `v1.1.5`），并**刷新该路径的 CDN 缓存** —— 其响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。本地可在 `deploy/`（已被忽略）保留一份待上传的副本。
 
+#### 网页端不做更新检查（约定，勿改回）
+
+**Web 端没有、也不应该有「检测版本更新」入口和更新提示。** 这不是遗漏，是刻意设计：
+
+- 网页端没有"安装新版本"这回事——用户刷新页面就是最新的，比对版本号没有意义；
+- 若照样比对，就会弹出一个「立即更新」点了也装不了的更新弹窗（以及右上角「发现新版本」胶囊），属于纯干扰。
+
+落地方式（改动的入口都在这里）：
+
+| 位置 | 行为 |
+| --- | --- |
+| `AppUpdateService.shouldShowApkUpdate`（`app_update_service_web.dart`） | Web 端为 `false`，关于页据此隐藏「检测版本更新」按钮 |
+| `NoticeViewModel.checksForUpdates` | Web 端为 `false`：**连请求都不发**，也不产出 `pendingUpdate` / `availableUpdate` |
+| 右上角「发现新版本」胶囊（`login_page.dart`） | 取 `availableUpdate`，Web 端恒为空，因此不会出现 |
+| 公告（`RemoteNotice`） | 与更新互不影响，Web 端照常展示 |
+
+因此：新增任何与"版本更新"相关的提示时，都要先过 `checksForUpdates` 这道闸，否则会在网页端冒出来。单测 `test/viewmodels/notice_view_model_test.dart` 的「Web 端不检查也不提示更新，公告照常展示」守着这条约定。
+
+桌面端（Windows / macOS / Linux）当前仍会提示更新，点「立即更新」会回显「当前平台不支持自动下载安装 APK」——这是已知行为，与 Web 端的"完全不提示"不同，不要混为一谈。
+
 ### 自动构建与发布（GitHub Actions）
 
 两个 workflow，分工是「push 只检查、打标签才发布」：

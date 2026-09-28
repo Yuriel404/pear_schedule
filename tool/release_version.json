@@ -3,7 +3,8 @@
   "step": 1,
   "codes": {
     "1.1.5": 10106,
-    "1.1.6": 10107
+    "1.1.6": 10107,
+    "1.1.7": 10108
   },
   "history": [
     {
@@ -179,6 +180,13 @@
       "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
       "bytes": 40424399,
       "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "无编号：历史最大 10107 +1",
+      "at": "2026-09-28T00:42:33.753015",
+      "commit": "745efd3"
     }
   ]
 }
