@@ -6,6 +6,7 @@ import '../repositories/schedule_repository.dart';
 import '../models/score_entry.dart';
 import 'dart:typed_data';
 import 'view_model.dart';
+import '../models/ehall2_personal_data.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/ids_login_failure_hint.dart';
@@ -56,6 +57,11 @@ class LoginViewModel extends ViewModel {
 
   Uint8List? get loginCaptchaImageBytes => _account.loginCaptchaImageBytes;
   Future<void> Function() get logout => _session.logout;
+
+  /// 查询 ehall2「新个人数据」条目（一卡通 / 校园网 / 图书馆 / 邮箱）。
+  /// 只读查询；失败抛异常，由界面静默隐藏该模块。
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() =>
+      _account.fetchEhall2PersonalData();
   bool get needsLoginCaptcha => _account.needsLoginCaptcha;
   Future<void> refreshLoginCaptcha(String username) =>
       _account.refreshLoginCaptcha(

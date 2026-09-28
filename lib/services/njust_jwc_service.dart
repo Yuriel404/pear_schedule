@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/course_color_palette.dart';
 import '../models/cet_score_entry.dart';
+import '../models/ehall2_personal_data.dart';
 import '../models/semester_date_catalog.dart';
 import '../models/course_block_data.dart';
 import '../models/exam_entry.dart';
@@ -1252,6 +1253,148 @@ class NjustJwcService {
 
   void clearPendingIdsAuth() {
     _clearPendingIdsAuth();
+  }
+
+  /// ehall2「新个人数据」卡片：一卡通 / 网络计费（校园网）/ 图书馆 / 邮箱。
+  static const _ehall2Base = 'https://ehall2.njust.edu.cn';
+  static const _ehall2DefaultPageUrl =
+      'https://ehall2.njust.edu.cn/default/index.html#/';
+  static const _ehall2PersonalDataCardCode = 'CUS_CARD_NEW_PERSONALDATA';
+
+  /// 查询 ehall2 首页「新个人数据」卡片的各条目（余额、图书、邮箱等）。
+  ///
+  /// 严格只读：只有一次页面配置 GET 和每条目一次明细查询，无任何写操作。
+  /// 会话在登录跳转链中已覆盖 ehall2 域，无需额外登录；会话失效时沿用
+  /// 静默重登机制。查不到的条目直接跳过，由上层决定整块是否展示。
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() {
+    return _withSessionRecovery(
+      _fetchEhall2PersonalData,
+      label: 'ehall2 个人数据',
+    );
+  }
+
+  Future<List<Ehall2PersonalDataItem>> _fetchEhall2PersonalData() async {
+    final session = _requireSession();
+    // 第一步：首页布局配置里找「新个人数据」卡片的实例 ID（cardWid）。
+    final pageViewUri = Uri.parse(
+      '$_ehall2Base/getPageView?pageCode='
+      '&originalUrl=${Uri.encodeQueryComponent(_ehall2DefaultPageUrl)}'
+      '&lang=zh_CN',
+    );
+    final pageViewResponse = await session.get(
+      pageViewUri,
+      headers: _buildHeaders(referer: _ehall2DefaultPageUrl),
+      label: 'ehall2 页面配置',
+    );
+    final pageViewBody = _decodeResponseBody(pageViewResponse.bodyBytes);
+    _ensureLoggedIn(pageViewBody, response: pageViewResponse);
+    final cardWid = Ehall2PersonalDataItem.extractCardWid(pageViewBody);
+    if (cardWid == null || cardWid.isEmpty) {
+      // 页面配置改版属于「暂不可用」而非「会话失效」：不触发重登，由上层隐藏。
+      throw Exception('ehall2 个人数据卡片暂不可用');
+    }
+    // 第二步：列表一次拿到全部条目。邮箱条目（needRetrieve=0）的未读数由
+    // 服务端在这里直接回填（未绑定时 mainInfo 为空）；其余条目只有模板。
+    final listItems = await _fetchEhall2PersonalDataList(session, cardWid);
+    // 第三步：needRetrieve=1 的条目再逐个取明细（可并行；失败回退列表数据）。
+    final items = await Future.wait(
+      Ehall2PersonalDataItem.widgetIds.map((wid) async {
+        final fromList = listItems[wid];
+        if (fromList == null) return null;
+        if (fromList.needRetrieve != '1') return fromList;
+        return await _fetchEhall2PersonalDataItem(session, cardWid, fromList) ??
+            fromList;
+      }),
+    );
+    return items.whereType<Ehall2PersonalDataItem>().toList();
+  }
+
+  /// 拉取条目列表，返回 wid → 条目 的映射；失败返回空映射。
+  Future<Map<String, Ehall2PersonalDataItem>> _fetchEhall2PersonalDataList(
+    NjustSession session,
+    String cardWid,
+  ) async {
+    try {
+      final uri = Uri.parse(
+        '$_ehall2Base/execCardMethod/$cardWid/$_ehall2PersonalDataCardCode',
+      );
+      final requestBody = jsonEncode({
+        'cardId': _ehall2PersonalDataCardCode,
+        'method': 'getPersonalDataList',
+        'param': {'lang': 'zh_CN', 'platformType': 0},
+      });
+      final response = await session.sendBytes(
+        'POST',
+        uri,
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'Content-Type': 'application/json',
+          'User-Agent': _desktopUserAgent,
+          'Referer': _ehall2DefaultPageUrl,
+        },
+        bodyBytes: utf8.encode(requestBody),
+        followRedirects: false,
+        label: 'ehall2 个人数据列表',
+      );
+      final text = _decodeResponseBody(response.bodyBytes);
+      final payload = jsonDecode(text);
+      if (payload is! Map || payload['errcode']?.toString() != '0') return {};
+      final data = payload['data'];
+      if (data is! List) return {};
+      return {
+        for (final entry in data)
+          if (entry is Map &&
+              Ehall2PersonalDataItem.fromDetailJson(entry).wid.isNotEmpty)
+            Ehall2PersonalDataItem.fromDetailJson(entry).wid:
+                Ehall2PersonalDataItem.fromDetailJson(entry),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<Ehall2PersonalDataItem?> _fetchEhall2PersonalDataItem(
+    NjustSession session,
+    String cardWid,
+    Ehall2PersonalDataItem listItem,
+  ) async {
+    try {
+      final uri = Uri.parse(
+        '$_ehall2Base/execCardMethod/$cardWid/$_ehall2PersonalDataCardCode',
+      );
+      // param 必须带 extraInfo（来自列表条目；邮箱为绑定地址，其余为空），
+      // 漏传服务端会返回「参数异常」。
+      final requestBody = jsonEncode({
+        'cardId': _ehall2PersonalDataCardCode,
+        'method': 'getPersonalDataDetail',
+        'param': {
+          'wid': listItem.wid,
+          'extraInfo': listItem.extraInfo,
+        },
+      });
+      final response = await session.sendBytes(
+        'POST',
+        uri,
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'Content-Type': 'application/json',
+          'User-Agent': _desktopUserAgent,
+          'Referer': _ehall2DefaultPageUrl,
+        },
+        bodyBytes: utf8.encode(requestBody),
+        followRedirects: false,
+        label: 'ehall2 个人数据明细(wid=${listItem.wid})',
+      );
+      final text = _decodeResponseBody(response.bodyBytes);
+      final payload = jsonDecode(text);
+      if (payload is! Map || payload['errcode']?.toString() != '0') return null;
+      final data = payload['data'];
+      if (data is! Map) return null;
+      return Ehall2PersonalDataItem.fromDetailJson(data);
+    } catch (_) {
+      // 单个条目失败（如邮箱未绑定）不影响其余条目。
+      return null;
+    }
   }
 
   Future<bool> _loginIds({

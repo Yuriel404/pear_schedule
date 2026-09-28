@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../models/ehall2_personal_data.dart';
 import '../models/remote_notice.dart';
 import '../services/ids_login_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
@@ -1333,6 +1335,7 @@ class _LoggedInPanel extends StatelessWidget {
             ),
           ),
         ],
+        const _PersonalDataSection(),
         const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,
@@ -1380,6 +1383,353 @@ class _LoggedInPanel extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// ehall2「新个人数据」区块：一卡通 / 校园网 / 图书馆 / 邮箱。
+///
+/// 登录跳转链已持有 ehall2 会话 Cookie，这里只做两个只读查询（页面配置 +
+/// 各条目明细）；任何失败都整块隐藏，不影响个人信息展示。
+/// Web 端受浏览器跨域限制无法直连 ehall2，不展示。
+class _PersonalDataSection extends StatefulWidget {
+  const _PersonalDataSection();
+
+  @override
+  State<_PersonalDataSection> createState() => _PersonalDataSectionState();
+}
+
+class _PersonalDataSectionState extends State<_PersonalDataSection> {
+  List<Ehall2PersonalDataItem>? _items;
+
+  @override
+  void initState() {
+    super.initState();
+    if (kIsWeb) return;
+    // 首帧后加载：进个人页即静默刷新一次（页面随 tab 切换重建，天然去重）。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    try {
+      final items = await AppScope.of(context).login.fetchEhall2PersonalData();
+      if (!mounted) return;
+      setState(() => _items = items);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _items = const []);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _items;
+    // 加载中或没有可用数据（未登录/失败/被平台限制）时不占位、不报错。
+    if (kIsWeb || items == null || items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 4, bottom: 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < items.length; i += 2)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _PersonalDataTile(
+                      item: items[i],
+                      onTap: items[i].wid == '4'
+                          ? () => _showEmailDialog(context, items[i])
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: i + 1 < items.length
+                        ? _PersonalDataTile(
+                            item: items[i + 1],
+                            onTap: items[i + 1].wid == '4'
+                                ? () => _showEmailDialog(context, items[i + 1])
+                                : null,
+                          )
+                        : const SizedBox(),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 邮箱条目点击弹窗：引导自助开户或直接登录学校邮箱。
+  ///
+  /// 无论是否已绑定都可打开——未绑定时是申请/绑定指引，已绑定时也能
+  /// 从这里一键跳转登录邮箱。所有跳转都是系统浏览器打开外部页面，
+  /// 申请与绑定操作本身仍需用户在学校页面完成。
+  Future<void> _showEmailDialog(
+    BuildContext context,
+    Ehall2PersonalDataItem item,
+  ) async {
+    final dependencies = AppScope.of(context);
+    Future<void> open(String url, String action) async {
+      final navigator = Navigator.of(context);
+      dependencies.diagnostics.addAction(action, detail: url);
+      navigator.pop();
+      final ok = await dependencies.links.open(url);
+      if (ok) return;
+      dependencies.diagnostics.addAction(
+        '$action · 失败',
+        detail: url,
+        isError: true,
+      );
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => _EmailDialog(
+        item: item,
+        onOpenPortal: () => open(
+          Ehall2PersonalDataItem.ehall2PortalUrl,
+          '打开智慧理工服务门户（邮箱开户）',
+        ),
+        onOpenMailbox: () => open(
+          Ehall2PersonalDataItem.schoolMailUrl,
+          '打开学校邮箱登录页',
+        ),
+        onOpenAccountSecurity: () => open(
+          Ehall2PersonalDataItem.accountSecurityUrl,
+          '打开统一身份认证账号安全页（绑定邮箱）',
+        ),
+      ),
+    );
+  }
+}
+
+class _PersonalDataTile extends StatelessWidget {
+  const _PersonalDataTile({required this.item, this.onTap});
+
+  final Ehall2PersonalDataItem item;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      // opaque：整个条目区域（含文字间的空白）都可点，否则只有文字本身
+      // 能命中，点击体验很差。
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Ehall2PersonalDataItem.displayIcon(item.wid),
+                size: 15,
+                color: AppColors.primaryDeep,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  item.displayTitle,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            item.displayMainInfo,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary(context),
+            ),
+          ),
+          if (item.displaySubInfo.isNotEmpty)
+            Text(
+              item.displaySubInfo,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 邮箱条目点击弹窗：引导自助开户或直接登录学校邮箱。
+class _EmailDialog extends StatelessWidget {
+  const _EmailDialog({
+    required this.item,
+    this.onOpenPortal,
+    this.onOpenMailbox,
+    this.onOpenAccountSecurity,
+  });
+
+  final Ehall2PersonalDataItem item;
+  final VoidCallback? onOpenPortal;
+  final VoidCallback? onOpenMailbox;
+  final VoidCallback? onOpenAccountSecurity;
+
+  @override
+  Widget build(BuildContext context) {
+    final textPrimary = AppColors.textPrimary(context);
+    final textSecondary = AppColors.textSecondary(context);
+    return AlertDialog(
+      backgroundColor: AppColors.card(context),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
+      contentPadding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 12, 24, 16),
+      title: Row(
+        children: [
+          Icon(Icons.mail_outline_rounded, size: 20, color: AppColors.primaryDeep),
+          const SizedBox(width: 8),
+          Text(
+            '邮箱',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: textPrimary,
+            ),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            item.isMailBound
+                ? '已绑定 ${item.extraInfo}${item.mainInfo.isEmpty ? '' : '，${item.mainInfo}'}。'
+                : '尚未绑定学校邮箱。绑定后，个人页这里会显示未读邮件提醒。',
+            style: TextStyle(fontSize: 14, height: 1.45, color: textSecondary),
+          ),
+          const SizedBox(height: 12),
+          // 三个入口全部列出，不做筛选：到底该绑定、该申请还是直接登录，
+          // 由用户自己判断，应用只提供直达链接。
+          _EmailDialogOption(
+            icon: Icons.link_rounded,
+            title: '去绑定',
+            description: '在统一身份认证「账号安全」中绑定邮箱。',
+            onTap: onOpenAccountSecurity,
+          ),
+          const SizedBox(height: 10),
+          _EmailDialogOption(
+            icon: Icons.app_registration_rounded,
+            title: '去申请 edu.cn 邮箱',
+            description: '打开智慧理工服务门户，搜索「邮箱开户」自助申请。',
+            onTap: onOpenPortal,
+          ),
+          const SizedBox(height: 10),
+          _EmailDialogOption(
+            icon: Icons.open_in_new_rounded,
+            title: '登录学校邮箱',
+            description: '已有邮箱？直接打开 mail.njust.edu.cn 登录查看。',
+            onTap: onOpenMailbox,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: textSecondary),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
+    );
+  }
+}
+
+/// 弹窗里的可点击选项行：图标 + 标题 + 一句说明。
+class _EmailDialogOption extends StatelessWidget {
+  const _EmailDialogOption({
+    required this.icon,
+    required this.title,
+    required this.description,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.cardSoft(context),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: AppColors.primaryDeep),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary(context),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      description,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.35,
+                        color: AppColors.textSecondary(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: AppColors.textSecondary(context),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

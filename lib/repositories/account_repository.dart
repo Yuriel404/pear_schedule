@@ -1,5 +1,6 @@
 import 'repository.dart';
 import '../models/account_type.dart';
+import '../models/ehall2_personal_data.dart';
 import 'package:flutter/foundation.dart';
 import '../services/credential_obfuscation.dart';
 import '../services/njust_jwc_service.dart';
@@ -29,6 +30,11 @@ abstract class AccountRepository extends Repository {
     bool persistCredentials = true,
   });
   Future<void> logout();
+
+  /// 查询 ehall2「新个人数据」条目（一卡通 / 校园网 / 图书馆 / 邮箱）。
+  ///
+  /// 只读查询；失败时抛异常，由界面决定是否展示该模块。
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData();
 
   /// 上一次成功登录的学号，**不随退出登录清除**。
   ///
@@ -269,6 +275,11 @@ class LocalAccountRepository extends AccountRepository {
     // 注意：不要移除 _studentIdKey、也不要在内存中清空 _lastLoginStudentId，
     // 否则既会丢失数据分档，又会让下次登录同一学号被当成换号而清空本地缓存。
     notifyListeners();
+  }
+
+  @override
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() {
+    return _service.fetchEhall2PersonalData();
   }
 
   @override
