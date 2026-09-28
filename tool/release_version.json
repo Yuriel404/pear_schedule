@@ -209,6 +209,116 @@
       "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
       "bytes": 23634187,
       "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T18:33:34.186292",
+      "commit": "7de4245",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T18:43:18.751674",
+      "commit": "7de4245",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T18:45:30.071535",
+      "commit": "7de4245",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T19:13:03.120385",
+      "commit": "7de4245",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T19:31:49.292783",
+      "commit": "7de4245",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T19:40:35.099901",
+      "commit": "7de4245",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T19:42:19.066472",
+      "commit": "7de4245",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T19:56:57.563187",
+      "commit": "7de4245",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T20:02:56.689656",
+      "commit": "7de4245",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T20:07:26.811775",
+      "commit": "7de4245",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
     }
   ]
 }
