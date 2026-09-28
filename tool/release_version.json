@@ -187,6 +187,28 @@
       "action": "无编号：历史最大 10107 +1",
       "at": "2026-09-28T00:42:33.753015",
       "commit": "745efd3"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T18:00:20.114466",
+      "commit": "5f50912",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10108,
+      "action": "保持当前编号",
+      "at": "2026-09-28T18:24:49.065384",
+      "commit": "5f50912",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 23634187,
+      "verified": "ok"
     }
   ]
 }
