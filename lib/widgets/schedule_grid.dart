@@ -1443,7 +1443,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                   (roomForMeta
                                                                       ? noteReserve
                                                                       : 0.0);
-                                                              // 课程名优先：先满足课程名，剩余才给教室，教室保底 1 行；
+                                                              // 教室优先：先扣掉课程名保底 1 行，剩余高度优先给教室，最后才回填课程名；
                                                               // 连两行都放不下时教室整行隐藏（subLines = 0）。
                                                               // 详见 allocateLines 的说明表。
                                                               final allocation = allocateLines(
