@@ -44,6 +44,13 @@ class NoticeViewModel extends ViewModel {
   /// 当前平台是否支持下载安装 APK。
   bool get canInstall => _updates.shouldShowApkUpdate;
 
+  /// 是否检查并提示「应用有新版本」。
+  ///
+  /// Web 端没有"安装新版本"这回事——刷新页面就是最新的。若照样去比对版本号，
+  /// 就会弹出一个「立即更新」点了也装不了的更新弹窗（以及右上角胶囊），
+  /// 因此 Web 端既不检查也不提示；公告与 Android 端行为不受影响。
+  bool get checksForUpdates => _updates.shouldShowApkUpdate;
+
   DateTime? _lastCheckedAt;
   DateTime? _lastAvailableCheckAt;
 
@@ -64,8 +71,12 @@ class NoticeViewModel extends ViewModel {
     List<RemoteNotice> notices = const [];
     try {
       // 两个接口彼此独立、也各自独立失败：更新拿不到不影响公告，反之亦然。
-      update = await _notices.pendingUpdate();
-      available = await _notices.availableUpdate();
+      // 不支持安装新版本的平台（Web）连请求都不发：省一次网络，也不会有
+      // "有更新但装不了"的提示。
+      if (checksForUpdates) {
+        update = await _notices.pendingUpdate();
+        available = await _notices.availableUpdate();
+      }
       notices = await _notices.pendingNotices();
     } catch (_) {
       // 兜底：连仓储都出错时保持"无内容"。
@@ -107,6 +118,12 @@ class NoticeViewModel extends ViewModel {
   /// [force] 用于页面刚进入时（跳过节流，真实反映当前状态）。
   Future<void> refreshAvailableUpdate({bool force = false}) async {
     if (isDisposed) return;
+    // Web 端不参与更新提示：保持"没有可用更新"，也不需要为此发请求。
+    if (!checksForUpdates) {
+      _availableUpdate = null;
+      pendingUpdate = null;
+      return;
+    }
     final now = DateTime.now();
     final last = _lastAvailableCheckAt;
     if (!force &&

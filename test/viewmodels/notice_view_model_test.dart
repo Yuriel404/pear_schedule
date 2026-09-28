@@ -105,6 +105,14 @@ NoticeViewModel _viewModel(_StubRepository repository) => NoticeViewModel(
   UpdateRepository(AppMetadataService(), AppUpdateService()),
 );
 
+/// 模拟 Web 端：没有可安装的 APK，因此不该检查、也不该提示"应用更新"。
+class _WebUpdates extends UpdateRepository {
+  _WebUpdates() : super(AppMetadataService(), AppUpdateService());
+
+  @override
+  bool get shouldShowApkUpdate => false;
+}
+
 void main() {
   const update = RemoteUpdate(version: '1.1.6', notes: '修复解析');
   const notice = RemoteNotice(id: 'a', title: 'A', body: 'B');
@@ -127,6 +135,26 @@ void main() {
       expect(viewModel.pendingUpdate, isNull);
       expect(viewModel.pendingNotices, isEmpty);
       expect(viewModel.hasPending, isFalse);
+      viewModel.dispose();
+    });
+
+    test('Web 端不检查也不提示更新，公告照常展示', () async {
+      final repository = _StubRepository(
+        update: update,
+        notices: const [notice],
+      );
+      final viewModel = NoticeViewModel(repository, _WebUpdates());
+      await viewModel.refreshIfStale(ttl: Duration.zero);
+
+      expect(viewModel.pendingUpdate, isNull);
+      expect(viewModel.availableUpdate, isNull);
+      expect(viewModel.pendingNotices, hasLength(1), reason: '公告与更新互不影响');
+      expect(repository.updateCalls, 0, reason: '不该为无法安装的更新发请求');
+      expect(repository.availableCalls, 0);
+
+      // 页面级校验同理：Web 端保持"没有可用更新"，右上角也不出现胶囊。
+      await viewModel.refreshAvailableUpdate(force: true);
+      expect(viewModel.availableUpdate, isNull);
       viewModel.dispose();
     });
 
