@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
+import '../services/ids_login_failure_hint.dart';
 import 'session_actions.dart';
 
 class LoginViewModel extends ViewModel {
@@ -73,6 +74,10 @@ class LoginViewModel extends ViewModel {
   Future<void> Function() get toggleTheme => _settings.toggleTheme;
   bool get isLoading => _account.isLoading || _session.running;
   String? get lastError => _session.error ?? _account.lastError;
+
+  /// 登录错误是否疑似「账号密码错误 / 账户未激活」，用于在错误文字下方
+  /// 追加 IDS 账户状态与「单浏览器登录」偏好的排查提醒（纯本地判断）。
+  bool get showIdsLoginFailureHint => IdsLoginFailureHint.matches(lastError);
 
   Timer? _captchaDebounce;
   String? _checkedUsername;

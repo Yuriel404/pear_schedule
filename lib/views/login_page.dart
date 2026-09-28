@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/remote_notice.dart';
+import '../services/ids_login_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../widgets/semester_selector.dart';
@@ -214,6 +215,20 @@ class _LoginPageState extends State<LoginPage> {
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                         ),
+                      ),
+                      const SizedBox(height: 16),
+                      _AboutSection(
+                        title: 'v1.1.7',
+                        items: const [
+                          '⭐设置页重构：「课表显示」的 8 个选项收敛为 4 个二级页（时间轴与网格、课程卡片、当前时刻指示、地点显示），「主题」与「存储」合并为「外观与存储」，外层一屏扫完。',
+                          '⭐设置页全部条目文案精简为「功能清单」式描述，解释性长文移入对应二级页。',
+                          '⭐背景图片透明度移入「课表背景」页：与选择、清除、实时预览在同一页面调整，所见即所得。',
+                          '⭐主题支持三态切换：浅色 / 暗色 / 跟随系统，系统切换深浅色时全局即时跟随。',
+                          '⭐底部提示条样式可切换：浮动小黑条 / 贴底条状。',
+                          '⭐课表网格横线、竖线支持分别开关。',
+                          '修复了 JY 开头学号的学生无法正常使用的问题。',
+                          '修复了重装、换号或退出重登后开学日期同步弹窗不再出现的问题：登录完成并拿到新学期课表后会自动弹出确认。',
+                        ],
                       ),
                       const SizedBox(height: 16),
                       _AboutSection(
@@ -888,14 +903,18 @@ class _LoginCardState extends State<LoginCard> {
     viewModel.loginInputChanged(_usernameController.text);
   }
 
-  Future<void> _openIdsPortal() async {
+  Future<void> _openIdsPortal() =>
+      _openExternalUrl(_idsPortalUrl, '打开统一身份认证');
+
+  /// 打开外部链接（统一身份认证主页 / 偏好设置页等），失败时给出提示。
+  Future<void> _openExternalUrl(String url, String actionLabel) async {
     final dependencies = AppScope.of(context);
-    dependencies.diagnostics.addAction('打开统一身份认证', detail: _idsPortalUrl);
-    final ok = await dependencies.links.open(_idsPortalUrl);
+    dependencies.diagnostics.addAction(actionLabel, detail: url);
+    final ok = await dependencies.links.open(url);
     if (!mounted || ok) return;
     dependencies.diagnostics.addAction(
-      '打开统一身份认证 · 失败',
-      detail: _idsPortalUrl,
+      '$actionLabel · 失败',
+      detail: url,
       isError: true,
     );
     ScaffoldMessenger.of(context)
@@ -1161,6 +1180,21 @@ class _LoginCardState extends State<LoginCard> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+                // 疑似「账号密码错误 / 账户未激活」时，引导用户检查 IDS 账户
+                // 状态与「单浏览器登录」偏好；纯静态提醒，应用不代为操作。
+                if (viewModel.showIdsLoginFailureHint) ...[
+                  const SizedBox(height: 10),
+                  _IdsFailureReminders(
+                    onOpenHome: () => _openExternalUrl(
+                      IdsLoginFailureHint.idsHomeUrl,
+                      '打开统一身份认证（排查账户状态）',
+                    ),
+                    onOpenPreferences: () => _openExternalUrl(
+                      IdsLoginFailureHint.preferencesUrl,
+                      '打开统一身份认证偏好设置页',
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
@@ -1523,6 +1557,126 @@ class _InputFieldState extends State<_InputField> {
                 ),
               )
             : null,
+      ),
+    );
+  }
+}
+
+/// 登录失败（疑似「账号密码错误 / 账户未激活」）时的排查提醒。
+///
+/// 只做静态引导：提示用户自行前往 IDS 检查账户状态与「单浏览器登录」偏好，
+/// 应用不访问偏好设置、也不代为修改任何设置（隐私边界，见
+/// [IdsLoginFailureHint] 的说明）。
+class _IdsFailureReminders extends StatelessWidget {
+  const _IdsFailureReminders({
+    required this.onOpenHome,
+    required this.onOpenPreferences,
+  });
+
+  final VoidCallback onOpenHome;
+  final VoidCallback onOpenPreferences;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark(context);
+    final linkColor = isDark ? AppColors.primary : AppColors.primaryDeep;
+    final accent = const Color(0xFFB45309);
+    final baseStyle = TextStyle(
+      fontSize: 12,
+      height: 1.5,
+      color: AppColors.textSecondary(context),
+    );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : const Color(0xFFFFF7E8),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : const Color(0xFFF0D9A6),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.tips_and_updates_outlined, size: 16, color: accent),
+              const SizedBox(width: 6),
+              Text(
+                '排查建议',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text.rich(
+            TextSpan(
+              style: baseStyle,
+              children: [
+                const TextSpan(text: '1. 请在 '),
+                _linkSpan('ids.njust.edu.cn', linkColor, onOpenHome),
+                const TextSpan(
+                  text: ' 登录检查账户是否可用（已激活、未冻结、未锁定）。',
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text.rich(
+            TextSpan(
+              style: baseStyle,
+              children: [
+                const TextSpan(
+                  text: '2. 请前往统一身份认证「个人中心 → 偏好设置」，检查是否'
+                      '开启了「只能在一个浏览器上登录，只保留最新登录页面，'
+                      '其余将退出登录」选项；若已开启，请自行取消勾选后再试：',
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 2),
+          GestureDetector(
+            onTap: onOpenPreferences,
+            child: Text(
+              IdsLoginFailureHint.preferencesUrl,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: linkColor,
+                fontWeight: FontWeight.w700,
+                decoration: TextDecoration.underline,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static WidgetSpan _linkSpan(String text, Color color, VoidCallback onTap) {
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.baseline,
+      baseline: TextBaseline.alphabetic,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 12,
+            color: color,
+            fontWeight: FontWeight.w700,
+            decoration: TextDecoration.underline,
+          ),
+        ),
       ),
     );
   }
