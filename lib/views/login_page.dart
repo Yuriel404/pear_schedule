@@ -53,9 +53,7 @@ class _LoginPageState extends State<LoginPage> {
   /// 这里用 [NoticeViewModel.availableUpdate] 兜底，保证「立即更新」可用；
   /// 弹窗关闭后照常记下「这一版已提示过」，避免下次启动再自动弹一遍。
   Future<void> _openUpdateDialog(RemoteUpdate update) async {
-    AppScope.of(
-      context,
-    ).diagnostics.addAction('打开更新弹窗', detail: '右上角胶囊');
+    AppScope.of(context).diagnostics.addAction('打开更新弹窗', detail: '右上角胶囊');
     _notices.pendingUpdate ??= update;
     await showUpdateDialog(
       context,
@@ -185,8 +183,7 @@ class _LoginPageState extends State<LoginPage> {
                               ).diagnostics.addAction('打开网络诊断');
                               Navigator.of(dialogContext).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      const NetworkDiagnosticPage(),
+                                  builder: (_) => const NetworkDiagnosticPage(),
                                 ),
                               );
                             },
@@ -208,10 +205,7 @@ class _LoginPageState extends State<LoginPage> {
                                 ),
                               );
                             },
-                            icon: const Icon(
-                              Icons.forum_outlined,
-                              size: 18,
-                            ),
+                            icon: const Icon(Icons.forum_outlined, size: 18),
                             label: const Text('反馈交流群'),
                           ),
                         ],
@@ -502,8 +496,12 @@ class _LoginPageState extends State<LoginPage> {
       listenable: viewModel,
       builder: (context, child) {
         final headerColor = Theme.of(context).colorScheme.onSurface;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+        // 内容高度随账号状态动态变化：已登录时除基本信息外还有一卡通/校园网/
+        // 图书馆/邮箱条目（异步加载完成后才出现），未登录时还有验证码与排查
+        // 提示。不可滚动的话，矮屏或小字体设置下底部按钮会被挤出可视区，
+        // 表现为「按钮被遮挡、点不到」，因此这里必须用滚动容器。
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -556,7 +554,7 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 8),
               Text(
                 viewModel.isLoggedIn
-                    ? '教务账号已连接，可在这里重新同步或退出登录。'
+                    ? '账号已登录，可在这里查看成绩、重新同步或退出登录。'
                     : '登录教务系统以同步课表。',
               ),
               const SizedBox(height: 20),
@@ -924,8 +922,7 @@ class _LoginCardState extends State<LoginCard> {
     viewModel.loginInputChanged(_usernameController.text);
   }
 
-  Future<void> _openIdsPortal() =>
-      _openExternalUrl(_idsPortalUrl, '打开统一身份认证');
+  Future<void> _openIdsPortal() => _openExternalUrl(_idsPortalUrl, '打开统一身份认证');
 
   /// 打开外部链接（统一身份认证主页 / 偏好设置页等），失败时给出提示。
   Future<void> _openExternalUrl(String url, String actionLabel) async {
@@ -1300,7 +1297,7 @@ class _LoggedInPanel extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 18),
-        _InfoTile(label: '账号', value: username),
+        // 不再单列「账号」：顶部已展示姓名与学号，重复一栏没有信息量。
         _InfoTile(label: '类型', value: isGraduateAccount ? '研究生' : '本科生'),
         if (!isGraduateAccount)
           _SelectInfoTile(
@@ -1522,14 +1519,10 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
       context: context,
       builder: (dialogContext) => _EmailDialog(
         item: item,
-        onOpenPortal: () => open(
-          Ehall2PersonalDataItem.ehall2PortalUrl,
-          '打开智慧理工服务门户（邮箱开户）',
-        ),
-        onOpenMailbox: () => open(
-          Ehall2PersonalDataItem.schoolMailUrl,
-          '打开学校邮箱登录页',
-        ),
+        onOpenPortal: () =>
+            open(Ehall2PersonalDataItem.ehall2PortalUrl, '打开智慧理工服务门户（邮箱开户）'),
+        onOpenMailbox: () =>
+            open(Ehall2PersonalDataItem.schoolMailUrl, '打开学校邮箱登录页'),
         onOpenAccountSecurity: () => open(
           Ehall2PersonalDataItem.accountSecurityUrl,
           '打开统一身份认证账号安全页（绑定邮箱）',
@@ -1630,7 +1623,11 @@ class _EmailDialog extends StatelessWidget {
       actionsPadding: const EdgeInsets.fromLTRB(16, 12, 24, 16),
       title: Row(
         children: [
-          Icon(Icons.mail_outline_rounded, size: 20, color: AppColors.primaryDeep),
+          Icon(
+            Icons.mail_outline_rounded,
+            size: 20,
+            color: AppColors.primaryDeep,
+          ),
           const SizedBox(width: 8),
           Text(
             '邮箱',
@@ -1653,15 +1650,18 @@ class _EmailDialog extends StatelessWidget {
             style: TextStyle(fontSize: 14, height: 1.45, color: textSecondary),
           ),
           const SizedBox(height: 12),
-          // 三个入口全部列出，不做筛选：到底该绑定、该申请还是直接登录，
-          // 由用户自己判断，应用只提供直达链接。
-          _EmailDialogOption(
-            icon: Icons.link_rounded,
-            title: '去绑定',
-            description: '在统一身份认证「账号安全」中绑定邮箱。',
-            onTap: onOpenAccountSecurity,
-          ),
-          const SizedBox(height: 10),
+          // 已绑定时不再显示「去绑定」——绑定动作已无意义，只留申请与登录入口；
+          // 未绑定时三个入口全列出，到底该绑定、该申请还是直接登录由用户自行判断，
+          // 应用只提供直达链接。
+          if (!item.isMailBound) ...[
+            _EmailDialogOption(
+              icon: Icons.link_rounded,
+              title: '去绑定',
+              description: '在统一身份认证「账号安全」中绑定邮箱。',
+              onTap: onOpenAccountSecurity,
+            ),
+            const SizedBox(height: 10),
+          ],
           _EmailDialogOption(
             icon: Icons.app_registration_rounded,
             title: '去申请 edu.cn 邮箱',
@@ -1993,9 +1993,7 @@ class _IdsFailureReminders extends StatelessWidget {
               children: [
                 const TextSpan(text: '1. 请在 '),
                 _linkSpan('ids.njust.edu.cn', linkColor, onOpenHome),
-                const TextSpan(
-                  text: ' 登录检查账户是否可用（已激活、未冻结、未锁定）。',
-                ),
+                const TextSpan(text: ' 登录检查账户是否可用（已激活、未冻结、未锁定）。'),
               ],
             ),
           ),
@@ -2005,7 +2003,8 @@ class _IdsFailureReminders extends StatelessWidget {
               style: baseStyle,
               children: [
                 const TextSpan(
-                  text: '2. 请前往统一身份认证「个人中心 → 偏好设置」，检查是否'
+                  text:
+                      '2. 请前往统一身份认证「个人中心 → 偏好设置」，检查是否'
                       '开启了「只能在一个浏览器上登录，只保留最新登录页面，'
                       '其余将退出登录」选项；若已开启，请自行取消勾选后再试：',
                 ),
@@ -2089,9 +2088,7 @@ class _IdsPortalHint extends StatelessWidget {
               ),
             ),
           ),
-          const TextSpan(
-            text: '）的账号密码。学号以 9 开头为本科生（JY 开头的学号同样按本科生处理），其余为研究生。',
-          ),
+          const TextSpan(text: '）的账号密码。学号以 9 开头为本科生（JY 开头的学号同样按本科生处理），其余为研究生。'),
         ],
       ),
     );

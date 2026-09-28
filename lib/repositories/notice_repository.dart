@@ -22,8 +22,12 @@ class NoticeRepository {
   /// 已经展示过的公告 id。
   static const _seenNoticeIdsKey = 'seen_notice_ids';
 
-  /// 记住的已读公告上限，避免这个键无限增长。
-  static const _seenNoticeLimit = 50;
+  /// 记住的已读公告上限。
+  ///
+  /// 一条 id 约 25–30 字节（形如 `2026-09-29-v1.1.7`），500 条的 JSON 约 15 KB：
+  /// 相对「历史公告的 id 被挤出记录后又弹一次」的困扰，这点空间不值得省。
+  /// 保留上限只是为了异常数据（例如远端被塞进上万条公告）不至于把存储撑大。
+  static const _seenNoticeLimit = 500;
 
   final RemoteContentService _remote;
   final AppMetadataService _metadata;

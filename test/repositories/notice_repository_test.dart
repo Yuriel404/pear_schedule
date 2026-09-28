@@ -291,4 +291,52 @@ void main() {
       expect(notices.map((notice) => notice.id), ['x']);
     });
   });
+
+  group('已读记录的上限', () {
+    test('能记住远超旧上限（50）的公告，历史公告不会因此重弹', () async {
+      final storage = _FakeStorage();
+      final repository = _repository(storage: storage);
+      final notices = [
+        for (var index = 0; index < 60; index++)
+          RemoteNotice(id: 'n-$index', title: '公告 $index', body: ''),
+      ];
+
+      await repository.markNoticesSeen(notices);
+
+      final stored =
+          jsonDecode(storage.values['seen_notice_ids']! as String) as List;
+      expect(stored, hasLength(60));
+      expect(stored, contains('n-0'));
+      expect(stored, contains('n-59'));
+
+      // 再看一次也不该重复弹出：这些 id 都在已读里。
+      final again = _repository(
+        notices: {
+          'items': [
+            for (final notice in notices)
+              {'id': notice.id, 'title': notice.title},
+          ],
+        },
+        storage: storage,
+      );
+      expect(await again.pendingNotices(), isEmpty);
+    });
+
+    test('超出上限时只保留最近的一批，不会无限增长', () async {
+      final storage = _FakeStorage();
+      final repository = _repository(storage: storage);
+      final notices = [
+        for (var index = 0; index < 520; index++)
+          RemoteNotice(id: 'n-$index', title: '公告 $index', body: ''),
+      ];
+
+      await repository.markNoticesSeen(notices);
+
+      final stored =
+          jsonDecode(storage.values['seen_notice_ids']! as String) as List;
+      expect(stored, hasLength(500));
+      expect(stored, isNot(contains('n-0')));
+      expect(stored, contains('n-519'));
+    });
+  });
 }
