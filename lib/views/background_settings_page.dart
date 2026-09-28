@@ -40,6 +40,9 @@ class BackgroundSettingsPage extends StatelessWidget {
                     onClear: AppScope.of(
                       context,
                     ).backgroundSettings.clearScheduleBackground,
+                    onOpacityChanged: AppScope.of(
+                      context,
+                    ).backgroundSettings.setScheduleBackgroundOpacity,
                   ),
                 ],
               );
@@ -59,6 +62,7 @@ class _BackgroundContent extends StatelessWidget {
     required this.imageOpacity,
     required this.onPick,
     required this.onClear,
+    required this.onOpacityChanged,
   });
 
   final double availableHeight;
@@ -67,6 +71,7 @@ class _BackgroundContent extends StatelessWidget {
   final double imageOpacity;
   final Future<void> Function() onPick;
   final Future<void> Function() onClear;
+  final ValueChanged<double> onOpacityChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -177,6 +182,50 @@ class _BackgroundContent extends StatelessWidget {
               ],
             ],
           ),
+          // 透明度与选图/清除同页：拖动滑条时预览实时变化，所见即所得。
+          // 注意：imageOpacity 是图片不透明度（1 = 最清晰，0 = 不可见），
+          // 与 DecorationImage.opacity 一致，因此左端「透明」右端「不透明」。
+          if (hasImage) ...[
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Text(
+                  '透明',
+                  style: TextStyle(
+                    color: AppColors.textSecondary(context),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${(imageOpacity * 100).round()}%',
+                  style: TextStyle(
+                    color: AppColors.textPrimary(context),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '不透明',
+                  style: TextStyle(
+                    color: AppColors.textSecondary(context),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            Slider(
+              value: imageOpacity,
+              min: 0.0,
+              max: 1.0,
+              divisions: 25,
+              activeColor: AppColors.primaryDeep,
+              onChanged: onOpacityChanged,
+            ),
+          ],
         ],
       ),
     );

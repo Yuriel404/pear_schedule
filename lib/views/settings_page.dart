@@ -60,7 +60,7 @@ class SettingsPage extends StatelessWidget {
                     _buildSettingCard(
                       context,
                       title: '学期开始日期',
-                      description: '用于自动定位当前周次和课表表头显示日期',
+                      description: '用于定位当前周次与表头日期',
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -198,67 +198,9 @@ class SettingsPage extends StatelessWidget {
                     _buildSwitchCard(
                       context,
                       title: '开学日期同步',
-                      description:
-                          '切换学期时自动比对教务处教学周历与云端校历里的开学日期，'
-                          '询问后再决定是否使用（询问前不会改动你的设置）。'
-                          '关闭后不再请求这两个来源。',
+                      description: '自动比对校历与云端，询问后更新',
                       value: cloudSyncEnabled,
                       onChanged: AppScope.of(context).semesterSync.setEnabled,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildSettingCard(
-                      context,
-                      title: '背景图片透明度',
-                      description: '越接近 100% 越透明，0% 对应完全不透明。',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(
-                                '不透明',
-                                style: TextStyle(
-                                  color: AppColors.textSecondary(context),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const Spacer(),
-                              Text(
-                                '${(AppScope.of(context).settings.scheduleBackgroundOpacity * 100).round()}%',
-                                style: TextStyle(
-                                  color: AppColors.textPrimary(context),
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const Spacer(),
-                              Text(
-                                '透明',
-                                style: TextStyle(
-                                  color: AppColors.textSecondary(context),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Slider(
-                            value: AppScope.of(
-                              context,
-                            ).settings.scheduleBackgroundOpacity,
-                            min: 0.0,
-                            max: 1.0,
-                            divisions: 25,
-                            activeColor: AppColors.primaryDeep,
-                            onChanged: (value) {
-                              AppScope.of(
-                                context,
-                              ).settings.setScheduleBackgroundOpacity(value);
-                            },
-                          ),
-                        ],
-                      ),
                     ),
                   ],
                 ),
@@ -290,64 +232,32 @@ class SettingsPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 20),
-                    _buildSwitchCard(
+                    _buildNavCard(
                       context,
-                      title: '显示小节开始时间',
-                      description: '在时间轴每小节的上方显示上课时间，例如 08:00。',
-                      value: AppScope.of(context).settings.showSectionStartTime,
-                      onChanged: AppScope.of(
-                        context,
-                      ).settings.setShowSectionStartTime,
+                      title: '时间轴与网格',
+                      description: '小节起止时间、网格横线与竖线',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const TimelineGridSettingsPage(),
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 16),
-                    _buildSwitchCard(
+                    _buildNavCard(
                       context,
-                      title: '显示小节末尾时间',
-                      description: '在时间轴每小节的下方显示下课时间，例如 08:45。',
-                      value: AppScope.of(context).settings.showSectionEndTime,
-                      onChanged: AppScope.of(
-                        context,
-                      ).settings.setShowSectionEndTime,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildSwitchCard(
-                      context,
-                      title: '网格竖线',
-                      description: '显示课表格子之间的竖向分隔线。',
-                      value: AppScope.of(
-                        context,
-                      ).settings.showGridVerticalLines,
-                      onChanged: AppScope.of(
-                        context,
-                      ).settings.setShowGridVerticalLines,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildSwitchCard(
-                      context,
-                      title: '网格横线',
-                      description: '显示课表格子之间的横向分隔线。',
-                      value: AppScope.of(
-                        context,
-                      ).settings.showGridHorizontalLines,
-                      onChanged: AppScope.of(
-                        context,
-                      ).settings.setShowGridHorizontalLines,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildSwitchCard(
-                      context,
-                      title: '重叠课程偏移',
-                      description: '多门课时间重叠时错位几像素，避免下层课程被完全遮挡。',
-                      value: AppScope.of(context).settings.overlapOffsetEnabled,
-                      onChanged: AppScope.of(
-                        context,
-                      ).settings.setOverlapOffsetEnabled,
+                      title: '课程卡片',
+                      description: '重叠课程偏移、备注星标',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const CourseCardSettingsPage(),
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 16),
                     _buildNavCard(
                       context,
                       title: '当前时刻指示',
-                      description: '进度横线、今天列底色、进度填充与列描边，集中在一页调整。',
+                      description: '进度横线、全列底色、进度底色、列描边',
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const TodayIndicatorSettingsPage(),
@@ -355,18 +265,10 @@ class SettingsPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    _buildSwitchCard(
-                      context,
-                      title: '备注星标',
-                      description: '有备注的课程在卡片右上角显示星标提示，方便快速识别。',
-                      value: AppScope.of(context).settings.showNoteStar,
-                      onChanged: AppScope.of(context).settings.setShowNoteStar,
-                    ),
-                    const SizedBox(height: 16),
                     _buildNavCard(
                       context,
                       title: '地点显示',
-                      description: '隐藏地点中的「江阴」、详情页补注教学楼。',
+                      description: '隐藏「江阴」、补注教学楼',
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const LocationDisplaySettingsPage(),
@@ -395,62 +297,33 @@ class SettingsPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '主题',
+                      '外观与存储',
                       style: TextStyle(
                         color: AppColors.textPrimary(context),
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 20),
                     _buildNavCard(
                       context,
                       title: '主题',
-                      description: '深浅色模式（含跟随系统）、底部提示条的弹出样式。',
+                      description: '深浅色模式、提示条样式',
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const ThemeSettingsPage(),
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.shadow(context),
-                      blurRadius: 18,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '存储',
-                      style: TextStyle(
-                        color: AppColors.textPrimary(context),
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
                     const SizedBox(height: 16),
                     _buildNavCard(
                       context,
-                      title: '存储与清理',
-                      description: '查看各项缓存占用，可勾选清理或一键清理。',
+                      title: '缓存清理',
+                      description: '缓存占用查看、单项或一键清理',
                       onTap: () {
                         AppScope.of(
                           context,
-                        ).diagnostics.addAction('打开存储与清理');
+                        ).diagnostics.addAction('打开缓存清理');
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => const StorageCleanupPage(),
@@ -706,8 +579,7 @@ class TodayIndicatorSettingsPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '以下选项共同决定「今天」列如何标示当前时刻，可自由组合；'
-                      '仅在查看当前周时显示。',
+                      '共同决定「今天」列如何标示当前时刻，可自由组合。',
                       style: TextStyle(
                         color: AppColors.textSecondary(context),
                         fontSize: 13,
@@ -717,7 +589,7 @@ class TodayIndicatorSettingsPage extends StatelessWidget {
                     _buildSwitchCard(
                       context,
                       title: '进度横线',
-                      description: '在今天这一列上画一条横线并随时间下移，直观标示此刻进行到的位置。',
+                      description: '今天列上随时间下移的横线，标示当前时刻',
                       value: AppScope.of(context).settings.showNowIndicator,
                       onChanged: AppScope.of(
                         context,
@@ -727,7 +599,7 @@ class TodayIndicatorSettingsPage extends StatelessWidget {
                     _buildSwitchCard(
                       context,
                       title: '今天列全列底色',
-                      description: '在「今天」整列铺淡紫色高亮底色，快速定位今天。',
+                      description: '在「今天」整列铺淡紫色高亮',
                       value: AppScope.of(context).settings.todayColumnTint,
                       onChanged: AppScope.of(
                         context,
@@ -737,14 +609,14 @@ class TodayIndicatorSettingsPage extends StatelessWidget {
                     _buildSettingCard(
                       context,
                       title: '进度底色',
-                      description: '从今天列顶部到当前时刻铺底色（线下为裸色）；「无」则不铺。',
+                      description: '从列顶铺到当前时刻，线下为裸色',
                       child: _progressFillChips(context),
                     ),
                     const SizedBox(height: 16),
                     _buildSettingCard(
                       context,
                       title: '今天列描边',
-                      description: '今天列两侧的紫色描边；「跟随进度」时描边只出现在顶部到当前时刻之间。',
+                      description: '今天列两侧的紫色描边，可跟随进度',
                       child: _edgeChips(context),
                     ),
                   ],
@@ -859,9 +731,7 @@ class LocationDisplaySettingsPage extends StatelessWidget {
                     _buildSwitchCard(
                       context,
                       title: '隐藏地点中的「江阴」',
-                      description:
-                          '课表卡片上移除地点里的「江阴」二字'
-                          '（如「江阴格物楼」显示为「格物楼」）；课程详情仍显示完整地点。',
+                      description: '课表卡片去掉地点里的「江阴」二字',
                       value: AppScope.of(
                         context,
                       ).settings.hideJiangyinInSchedule,
@@ -873,9 +743,7 @@ class LocationDisplaySettingsPage extends StatelessWidget {
                     _buildSwitchCard(
                       context,
                       title: '详情页补注教学楼',
-                      description:
-                          '详情页地点含 I / II / III / IV（含罗马数字）时，'
-                          '在地址后补注「（南京 第 X 教学楼）」，便于确认上课楼栋。',
+                      description: '罗马数字教室号后补注「南京 第 X 教学楼」',
                       value: AppScope.of(
                         context,
                       ).settings.showBuildingHintInDetail,
@@ -1020,4 +888,192 @@ Widget _snackBarStyleChips(BuildContext context) {
         ),
     ],
   );
+}
+
+/// 「时间轴与网格」二级设置页。
+///
+/// 课表格子线条与时间标注：小节起止时间、网格横竖线。
+class TimelineGridSettingsPage extends StatelessWidget {
+  const TimelineGridSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppScope.of(context).settings,
+      builder: (context, child) {
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('时间轴与网格'),
+            backgroundColor: Colors.transparent,
+          ),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '时间轴与网格',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '课表时间轴的标注与格子分隔线。',
+                      style: TextStyle(
+                        color: AppColors.textSecondary(context),
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _buildSwitchCard(
+                      context,
+                      title: '显示小节开始时间',
+                      description: '时间轴每节上方显示上课时间（如 08:00）',
+                      value: AppScope.of(context).settings.showSectionStartTime,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowSectionStartTime,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '显示小节末尾时间',
+                      description: '时间轴每节下方显示下课时间（如 08:45）',
+                      value: AppScope.of(context).settings.showSectionEndTime,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowSectionEndTime,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '网格竖线',
+                      description: '显示课表格子之间的竖向分隔线',
+                      value: AppScope.of(
+                        context,
+                      ).settings.showGridVerticalLines,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowGridVerticalLines,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '网格横线',
+                      description: '显示课表格子之间的横向分隔线',
+                      value: AppScope.of(
+                        context,
+                      ).settings.showGridHorizontalLines,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowGridHorizontalLines,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 「课程卡片」二级设置页。
+///
+/// 课程块的呈现行为：重叠错位与备注星标。
+class CourseCardSettingsPage extends StatelessWidget {
+  const CourseCardSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppScope.of(context).settings,
+      builder: (context, child) {
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('课程卡片'),
+            backgroundColor: Colors.transparent,
+          ),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '课程卡片',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '课程块的呈现行为。',
+                      style: TextStyle(
+                        color: AppColors.textSecondary(context),
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _buildSwitchCard(
+                      context,
+                      title: '重叠课程偏移',
+                      description: '重叠的课程错位显示，避免互相遮挡',
+                      value: AppScope.of(context).settings.overlapOffsetEnabled,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setOverlapOffsetEnabled,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '备注星标',
+                      description: '有备注的课程卡片右上角显示星标',
+                      value: AppScope.of(context).settings.showNoteStar,
+                      onChanged: AppScope.of(context).settings.setShowNoteStar,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
