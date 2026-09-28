@@ -11,6 +11,7 @@ import '../app/app_colors.dart';
 import '../models/course_block_data.dart';
 import 'app_confirm_dialog.dart';
 import 'detail_row.dart';
+import 'text_fit.dart';
 
 class ScheduleGrid extends StatefulWidget {
   const ScheduleGrid({
@@ -1241,15 +1242,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                             ),
                                             child: LayoutBuilder(
                                               builder: (context, cardConstraints) {
-                                                final compactMetaHeight =
-                                                    (bodyFontSize - 0.3) * 1.45;
-                                                final showCompactMeta =
-                                                    compactMode &&
-                                                    cardConstraints.maxHeight >=
-                                                        compactMetaHeight * 2 +
-                                                            courseInset * 1.2;
-                                                final compactTitleLines =
-                                                    showCompactMeta ? 3 : 5;
                                                 final indicatorSize = math.min(
                                                   10.0,
                                                   math.max(
@@ -1344,52 +1336,145 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                   painter
                                                                       .height;
                                                               painter.dispose();
+                                                              // —— 先量后画：底部必显示区（节次行 / 教室行 / 备注行）
+                                                              // 先预留，剩下的高度全部按「实际能装几行」分给标题。
+                                                              final scaler =
+                                                                  MediaQuery.textScalerOf(
+                                                                    context,
+                                                                  );
+                                                              final textDirection =
+                                                                  Directionality.of(
+                                                                    context,
+                                                                  );
+                                                              final metaStyle = TextStyle(
+                                                                fontSize:
+                                                                    metaFontSize,
+                                                                color:
+                                                                    secondaryTextColor,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w500,
+                                                                height: 1.25,
+                                                              );
+                                                              final metaLineHeight =
+                                                                  measureLineHeight(
+                                                                    style:
+                                                                        metaStyle,
+                                                                    textScaler:
+                                                                        scaler,
+                                                                    textDirection:
+                                                                        textDirection,
+                                                                  );
+                                                              final sectionGap =
+                                                                  courseInset *
+                                                                  (compactMode
+                                                                      ? 0.2
+                                                                      : 0.4);
+                                                              final locationGap =
+                                                                  courseInset *
+                                                                  (compactMode
+                                                                      ? 0.2
+                                                                      : 0.35);
+                                                              final hasLocation =
+                                                                  course
+                                                                      .location
+                                                                      .isNotEmpty;
+                                                              final showNoteLine =
+                                                                  !compactMode &&
+                                                                  course.hasNoteForWeek(
+                                                                    widget
+                                                                        .currentWeek,
+                                                                  );
+                                                              // 备注行固定一行，优先于标题预留（与渲染顺序一致）。
+                                                              final noteReserve =
+                                                                  showNoteLine
+                                                                      ? bodyFontSize *
+                                                                              1.25 +
+                                                                          courseInset *
+                                                                              0.28
+                                                                      : 0.0;
+                                                              // —— 空间分配：节次行固定，标题与教室「按需求比例」共享剩余高度。
+                                                              // 关键：不再给任何一方设人为上限（过去的 3 行 / 1 行上限
+                                                              // 就是「空间够也省略」的根源），只在真的不够时按比例压缩，
+                                                              // 并各自保证至少一行、整行省略。
+                                                              final neededTitleLines = measureNeededLines(
+                                                                text: course
+                                                                    .title,
+                                                                style:
+                                                                    titleStyle,
+                                                                maxWidth:
+                                                                    textConstraints
+                                                                        .maxWidth,
+                                                                textScaler:
+                                                                    scaler,
+                                                                textDirection:
+                                                                    textDirection,
+                                                              );
+                                                              final neededLocationLines =
+                                                                  hasLocation
+                                                                      ? measureNeededLines(
+                                                                          text:
+                                                                              displayLocation,
+                                                                          style:
+                                                                              metaStyle,
+                                                                          maxWidth:
+                                                                              textConstraints.maxWidth,
+                                                                          textScaler:
+                                                                              scaler,
+                                                                          textDirection:
+                                                                              textDirection,
+                                                                        )
+                                                                      : 0;
+                                                              // 节次行（固定）+ 备注行（固定）之外的可用高度。
+                                                              final sectionReserve =
+                                                                  metaLineHeight +
+                                                                  sectionGap;
                                                               final roomForMeta =
                                                                   textConstraints
                                                                       .maxHeight >=
-                                                                  lineHeight *
-                                                                          3 +
-                                                                      courseInset *
-                                                                          2;
-                                                              // 教室行能占几行：先给标题区留出两行的安全高度，
-                                                              // 再减去节次行与上下间距，余下有多少行就给多少行。
-                                                              final metaLineHeight =
-                                                                  metaFontSize *
-                                                                  1.25;
-                                                              final locationGaps =
-                                                                  courseInset *
-                                                                  ((compactMode
-                                                                          ? 0.2
-                                                                          : 0.35) +
-                                                                      (compactMode
-                                                                          ? 0.2
-                                                                          : 0.4));
+                                                                  sectionReserve +
+                                                                  lineHeight;
+                                                              final sharedHeight =
+                                                                  textConstraints
+                                                                      .maxHeight -
+                                                                  (roomForMeta
+                                                                      ? sectionReserve
+                                                                      : 0.0) -
+                                                                  (roomForMeta
+                                                                      ? noteReserve
+                                                                      : 0.0);
+                                                              // 课程名优先：先满足课程名，剩余才给教室，教室保底 1 行；
+                                                              // 连两行都放不下时教室整行隐藏（subLines = 0）。
+                                                              // 详见 allocateLines 的说明表。
+                                                              final allocation = allocateLines(
+                                                                availableHeight:
+                                                                    sharedHeight,
+                                                                titleLineHeight:
+                                                                    lineHeight,
+                                                                subLineHeight:
+                                                                    metaLineHeight,
+                                                                neededTitleLines:
+                                                                    neededTitleLines,
+                                                                neededSubLines:
+                                                                    neededLocationLines,
+                                                                gap: locationGap,
+                                                                hasSub: hasLocation,
+                                                              );
+                                                              final titleLines =
+                                                                  allocation
+                                                                      .titleLines;
                                                               final locationMaxLines =
-                                                                  (((textConstraints
-                                                                                  .maxHeight -
-                                                                              metaLineHeight -
-                                                                              locationGaps -
-                                                                              lineHeight *
-                                                                                  2) /
-                                                                          metaLineHeight)
-                                                                      .floor())
-                                                                      .clamp(
-                                                                        1,
-                                                                        compactMode
-                                                                            ? 2
-                                                                            : 3,
-                                                                      );
+                                                                  allocation
+                                                                      .subLines;
                                                               if (!roomForMeta) {
+                                                                // ClipRect 只是极端兜底（可用高度不足一行时），
+                                                                // 正常情况 titleLines × lineHeight 恰好放得下。
                                                                 return ClipRect(
                                                                   child: Text(
                                                                     course
                                                                         .title,
-                                                                    maxLines: math.max(
-                                                                      1,
-                                                                      (textConstraints.maxHeight /
-                                                                              lineHeight)
-                                                                          .floor(),
-                                                                    ),
+                                                                    maxLines:
+                                                                        titleLines,
                                                                     overflow:
                                                                         TextOverflow
                                                                             .ellipsis,
@@ -1412,10 +1497,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                         Flexible(
                                                                           child: Text(
                                                                             course.title,
+                                                                            // 行数由可用空间与文本实际需要共同决定
+                                                                            // （见 resolveTextLines）：空间够时不再被
+                                                                            // 3 行截断，空间不足时按整行省略。
                                                                             maxLines:
-                                                                                compactMode
-                                                                                ? compactTitleLines
-                                                                                : 3,
+                                                                                titleLines,
                                                                             overflow:
                                                                                 TextOverflow.ellipsis,
                                                                             style:
@@ -1451,8 +1537,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                   // 教室固定单行，紧贴「1-2节」上方，
                                                                   // 中间腾出的高度全部留给课程名。
                                                                   if (course
-                                                                      .location
-                                                                      .isNotEmpty) ...[
+                                                                          .location
+                                                                          .isNotEmpty &&
+                                                                      locationMaxLines >
+                                                                          0) ...[
                                                                     SizedBox(
                                                                       height:
                                                                           courseInset *
