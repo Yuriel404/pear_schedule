@@ -21,6 +21,7 @@ import '../models/score_entry.dart';
 import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic_log.dart';
 import 'njust_session.dart';
+import 'session_json_post.dart';
 import 'session_persistence.dart';
 
 class NjustJwcService {
@@ -1323,8 +1324,8 @@ class NjustJwcService {
         'method': 'getPersonalDataList',
         'param': {'lang': 'zh_CN', 'platformType': 0},
       });
-      final response = await session.sendBytes(
-        'POST',
+      final response = await postJson(
+        session,
         uri,
         headers: {
           'Accept': 'application/json, text/plain, */*',
@@ -1332,7 +1333,7 @@ class NjustJwcService {
           'User-Agent': _desktopUserAgent,
           'Referer': _ehall2DefaultPageUrl,
         },
-        bodyBytes: utf8.encode(requestBody),
+        body: requestBody,
         followRedirects: false,
         label: 'ehall2 个人数据列表',
       );
@@ -1372,8 +1373,8 @@ class NjustJwcService {
           'extraInfo': listItem.extraInfo,
         },
       });
-      final response = await session.sendBytes(
-        'POST',
+      final response = await postJson(
+        session,
         uri,
         headers: {
           'Accept': 'application/json, text/plain, */*',
@@ -1381,7 +1382,7 @@ class NjustJwcService {
           'User-Agent': _desktopUserAgent,
           'Referer': _ehall2DefaultPageUrl,
         },
-        bodyBytes: utf8.encode(requestBody),
+        body: requestBody,
         followRedirects: false,
         label: 'ehall2 个人数据明细(wid=${listItem.wid})',
       );
