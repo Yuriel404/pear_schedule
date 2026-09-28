@@ -4,7 +4,7 @@
   "codes": {
     "1.1.5": 10106,
     "1.1.6": 10107,
-    "1.1.7": 10108
+    "1.1.7": 10109
   },
   "history": [
     {
@@ -329,6 +329,28 @@
       "format": "apk",
       "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
       "bytes": 23634315,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10109,
+      "action": "当前值 +1",
+      "at": "2026-09-29T00:28:58.544092",
+      "commit": "34f020f",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 40671079,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.7",
+      "versionCode": 10109,
+      "action": "保持当前编号",
+      "at": "2026-09-29T00:32:01.964260",
+      "commit": "34f020f",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 22140629,
       "verified": "ok"
     }
   ]
