@@ -1,3 +1,5 @@
+import 'app_version.dart';
+
 /// 远端更新信息：版本号 + 更新内容。
 ///
 /// 解析一律走 [tryParse]，**任何字段异常都返回 null**，不抛异常。远端 JSON 的
@@ -52,6 +54,8 @@ class RemoteNotice {
     required this.body,
     this.url,
     this.warning = false,
+    this.minVersion,
+    this.maxVersion,
   });
 
   /// 稳定标识，用于"这条看过了"的去重。缺 `id` 时退化为标题。
@@ -69,6 +73,37 @@ class RemoteNotice {
   /// 是否为需要强调的公告（例如停服维护）。
   final bool warning;
 
+  /// 只对**不低于**该版本的客户端展示；null 表示不限（默认）。
+  ///
+  /// 用于给「下一版才生效」的公告分版本投放，例如只让 1.1.8 及以后的用户看到。
+  final String? minVersion;
+
+  /// 只对**不高于**该版本的客户端展示；null 表示不限（默认）。
+  ///
+  /// 与 [minVersion] 搭配即构成「只对某个版本区间投放」。
+  final String? maxVersion;
+
+  /// 这条公告是否适用于 [localVersion] 这个客户端。
+  ///
+  /// 比较只取版本名部分：本机 `1.1.7-10109` 按 `1.1.7` 参与比较，因此
+  /// `maxVersion: "1.1.7"` 能覆盖同一版本下的补丁包（10108 / 10109…），与用户心里
+  /// 「我是 1.1.7」的认知一致。公告只按版本名投放，不精确到构建号。
+  ///
+  /// [localVersion] 为空（拿不到本机版本）时一律返回 true：宁可多展示一条，也不要
+  /// 因为读不到版本号而让所有公告对所有人消失。
+  bool appliesToVersion(String? localVersion) {
+    if (minVersion == null && maxVersion == null) return true;
+    final local = _versionName(localVersion);
+    if (local == null) return true;
+    if (minVersion case final String min when compareAppVersions(local, min) < 0) {
+      return false;
+    }
+    if (maxVersion case final String max when compareAppVersions(local, max) > 0) {
+      return false;
+    }
+    return true;
+  }
+
   /// 解析一条公告；缺标题这类核心字段时返回 null。
   static RemoteNotice? tryParse(Object? raw) {
     if (raw is! Map) return null;
@@ -81,6 +116,8 @@ class RemoteNotice {
       body: _readText(raw['body']) ?? _readText(raw['content']) ?? '',
       url: _readNonEmpty(raw['url']),
       warning: raw['level'] == 'warning' || raw['level'] == 'warn',
+      minVersion: _readVersion(raw['minVersion']),
+      maxVersion: _readVersion(raw['maxVersion']),
     );
   }
 
@@ -117,4 +154,21 @@ String? _readText(Object? raw) {
   if (raw is String) return raw.trim();
   if (raw is num || raw is bool) return raw.toString();
   return null;
+}
+
+/// 版本边界字段：值必须像版本号才采纳，并去掉前导 `v`；否则当作没写。
+///
+/// 宁可不过滤、也不要因为一个写错的字段让整条公告对所有人消失。
+String? _readVersion(Object? raw) {
+  final text = _readNonEmpty(raw);
+  if (text == null || !_looksLikeVersion(text)) return null;
+  return normalizeAppVersion(text);
+}
+
+/// 从 `1.1.7-10109` / `1.1.7+10109` / `v1.1.7` 里取出 `1.1.7` 这样的版本名部分；
+/// 取不到（空串、非版本号）返回 null。
+String? _versionName(String? version) {
+  if (version == null) return null;
+  final match = RegExp(r'^v?(\d+(?:\.\d+)*)').firstMatch(version.trim());
+  return match?.group(1);
 }

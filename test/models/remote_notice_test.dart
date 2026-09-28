@@ -136,4 +136,82 @@ void main() {
       expect(RemoteNotice.tryParseList(raw).single.body, 'b');
     });
   });
+
+  group('公告的版本范围', () {
+    RemoteNotice notice({String? min, String? max}) => RemoteNotice(
+      id: 'n',
+      title: 't',
+      body: 'b',
+      minVersion: min,
+      maxVersion: max,
+    );
+
+    test('未写版本边界时对所有版本生效', () {
+      expect(notice().appliesToVersion('1.1.7-10109'), isTrue);
+      expect(notice().appliesToVersion('9.9.9'), isTrue);
+      expect(notice().appliesToVersion(null), isTrue);
+    });
+
+    test('minVersion：低于它不展示，等于或高于则展示', () {
+      final ranged = notice(min: '1.1.8');
+      expect(ranged.appliesToVersion('1.1.7-10109'), isFalse);
+      expect(ranged.appliesToVersion('1.1.8-10110'), isTrue);
+      expect(ranged.appliesToVersion('1.2.0'), isTrue);
+    });
+
+    test('maxVersion：高于它不展示', () {
+      final ranged = notice(max: '1.1.6');
+      expect(ranged.appliesToVersion('1.1.7-10109'), isFalse);
+      expect(ranged.appliesToVersion('1.1.6-10107'), isTrue);
+      expect(ranged.appliesToVersion('1.1.5'), isTrue);
+    });
+
+    test('同时写 min 与 max 时构成区间', () {
+      final ranged = notice(min: '1.1.7', max: '1.1.8');
+      expect(ranged.appliesToVersion('1.1.6-10107'), isFalse);
+      expect(ranged.appliesToVersion('1.1.7-10109'), isTrue);
+      expect(ranged.appliesToVersion('1.1.8'), isTrue);
+      expect(ranged.appliesToVersion('1.1.9'), isFalse);
+    });
+
+    test('本机构建号不参与比较（1.1.7-10109 按 1.1.7 比）', () {
+      expect(notice(max: '1.1.7').appliesToVersion('1.1.7-10109'), isTrue);
+      expect(notice(min: '1.1.7').appliesToVersion('1.1.7-10108'), isTrue);
+    });
+
+    test('本机版本带 v 前缀 / 加号构建号也能比', () {
+      expect(notice(min: '1.1.8').appliesToVersion('v1.1.7'), isFalse);
+      expect(notice(min: '1.1.7').appliesToVersion('v1.1.7+10109'), isTrue);
+    });
+
+    test('拿不到本机版本时一律展示', () {
+      expect(notice(min: '9.9.9').appliesToVersion(null), isTrue);
+      expect(notice(max: '1.0.0').appliesToVersion(''), isTrue);
+    });
+  });
+
+  group('公告版本边界字段的解析', () {
+    test('读取并去掉前导 v', () {
+      final notice =
+          RemoteNotice.tryParse({
+            'title': 'T',
+            'minVersion': 'v1.1.8',
+            'maxVersion': '1.2.0',
+          })!;
+      expect(notice.minVersion, '1.1.8');
+      expect(notice.maxVersion, '1.2.0');
+    });
+
+    test('不像版本号的值当作没写（宁可不过滤）', () {
+      final notice =
+          RemoteNotice.tryParse({
+            'title': 'T',
+            'minVersion': '最新版',
+            'maxVersion': '',
+          })!;
+      expect(notice.minVersion, isNull);
+      expect(notice.maxVersion, isNull);
+      expect(notice.appliesToVersion('1.1.7'), isTrue);
+    });
+  });
 }

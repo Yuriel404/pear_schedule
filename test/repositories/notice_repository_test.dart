@@ -229,4 +229,66 @@ void main() {
       expect(notices, hasLength(1));
     });
   });
+
+  group('按版本投放的公告', () {
+    Object payload() => {
+      'items': [
+        {'id': 'all', 'title': '所有版本'},
+        {'id': 'next', 'title': '新版预告', 'minVersion': '1.1.8'},
+        {'id': 'old', 'title': '老版提示', 'maxVersion': '1.1.6'},
+      ],
+    };
+
+    test('只返回适用于本机版本的公告', () async {
+      final notices = await _repository(
+        notices: payload(),
+        localVersion: '1.1.7-10109',
+      ).pendingNotices();
+      expect(notices.map((notice) => notice.id), ['all']);
+    });
+
+    test('同一份内容在满足条件的版本上照常展示', () async {
+      final notices = await _repository(
+        notices: payload(),
+        localVersion: '1.1.8-10110',
+      ).pendingNotices();
+      expect(notices.map((notice) => notice.id), ['all', 'next']);
+    });
+
+    test('被版本挡下的公告不会被记成已读，升级后仍能看到', () async {
+      final storage = _FakeStorage();
+      final payload = {
+        'items': [
+          {'id': 'next', 'title': '新版预告', 'minVersion': '1.1.8'},
+        ],
+      };
+      final before = _repository(
+        notices: payload,
+        localVersion: '1.1.7-10109',
+        storage: storage,
+      );
+      expect(await before.pendingNotices(), isEmpty);
+
+      final after = _repository(
+        notices: payload,
+        localVersion: '1.1.8-10110',
+        storage: storage,
+      );
+      expect((await after.pendingNotices()).map((notice) => notice.id), [
+        'next',
+      ]);
+    });
+
+    test('拿不到本机版本时不过滤', () async {
+      final notices = await _repository(
+        notices: {
+          'items': [
+            {'id': 'x', 'title': 'X', 'minVersion': '9.9.9'},
+          ],
+        },
+        localVersion: null,
+      ).pendingNotices();
+      expect(notices.map((notice) => notice.id), ['x']);
+    });
+  });
 }
