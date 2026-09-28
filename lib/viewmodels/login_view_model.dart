@@ -33,7 +33,7 @@ class LoginViewModel extends ViewModel {
   void Function({bool notify}) get clearPendingLoginCaptcha =>
       _account.clearPendingLoginCaptcha;
   bool get hasSavedCredentials => _account.hasSavedCredentials;
-  bool get isDarkTheme => _settings.isDarkTheme;
+  String get themeMode => _settings.themeMode;
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
   Future<bool> loginAndSync({

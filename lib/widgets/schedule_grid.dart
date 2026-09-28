@@ -767,6 +767,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             : 0.0;
         final showStartTime = viewModel.showSectionStartTime;
         final showEndTime = viewModel.showSectionEndTime;
+        // 网格分隔线：竖线/横线可在设置里分别关闭（设置 → 课表显示）。
+        final showGridVertical = AppScope.of(
+          context,
+        ).settings.showGridVerticalLines;
+        final showGridHorizontal = AppScope.of(
+          context,
+        ).settings.showGridHorizontalLines;
         // 当前时间指示线：只在开启设置、且正在查看「今天」所在列（当前周）时出现。
         final nowIndicatorTop =
             (viewModel.showNowIndicator && widget.highlightedDayIndex != null)
@@ -831,22 +838,24 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                         ),
                       ),
                     ),
-                    for (var index = 0; index <= widget.days.length; index++)
-                      Positioned(
-                        left: timeColumnWidth + index * dayColumnWidth,
-                        top: 0,
-                        bottom: 0,
-                        child: Container(width: 0.5, color: dividerColor),
-                      ),
-                    for (var index = 0; index <= widget.times.length; index++)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: index == widget.times.length
-                            ? totalHeight
-                            : sectionTop(index),
-                        child: Container(height: 0.5, color: dividerColor),
-                      ),
+                    if (showGridVertical)
+                      for (var index = 0; index <= widget.days.length; index++)
+                        Positioned(
+                          left: timeColumnWidth + index * dayColumnWidth,
+                          top: 0,
+                          bottom: 0,
+                          child: Container(width: 0.5, color: dividerColor),
+                        ),
+                    if (showGridHorizontal)
+                      for (var index = 0; index <= widget.times.length; index++)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: index == widget.times.length
+                              ? totalHeight
+                              : sectionTop(index),
+                          child: Container(height: 0.5, color: dividerColor),
+                        ),
                     // Positioned(
                     //   left: 0,
                     //   top: 0,

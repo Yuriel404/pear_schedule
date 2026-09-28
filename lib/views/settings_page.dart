@@ -312,6 +312,30 @@ class SettingsPage extends StatelessWidget {
                     const SizedBox(height: 16),
                     _buildSwitchCard(
                       context,
+                      title: '网格竖线',
+                      description: '显示课表格子之间的竖向分隔线。',
+                      value: AppScope.of(
+                        context,
+                      ).settings.showGridVerticalLines,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowGridVerticalLines,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '网格横线',
+                      description: '显示课表格子之间的横向分隔线。',
+                      value: AppScope.of(
+                        context,
+                      ).settings.showGridHorizontalLines,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowGridHorizontalLines,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
                       title: '重叠课程偏移',
                       description: '多门课时间重叠时错位几像素，避免下层课程被完全遮挡。',
                       value: AppScope.of(context).settings.overlapOffsetEnabled,
@@ -346,6 +370,46 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const LocationDisplaySettingsPage(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '主题',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
+                      title: '主题',
+                      description: '深浅色模式（含跟随系统）、底部提示条的弹出样式。',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ThemeSettingsPage(),
                         ),
                       ),
                     ),
@@ -828,4 +892,132 @@ class LocationDisplaySettingsPage extends StatelessWidget {
       },
     );
   }
+}
+
+/// 「主题」二级设置页。
+///
+/// 目前包含两项外观设置：深色模式与底部提示条（SnackBar）的弹出形态。
+/// 提示条样式写进主题（snackBarTheme）全局生效——「浮动小黑条」悬浮于
+/// 内容上方，「贴底条状」撑满宽度贴在底部边缘；两项都即时生效并持久化。
+/// 后续再有主题相关的选项（配色、字号等）也放进这一页。
+class ThemeSettingsPage extends StatelessWidget {
+  const ThemeSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppScope.of(context).settings,
+      builder: (context, child) {
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('主题'),
+            backgroundColor: Colors.transparent,
+          ),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '外观',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '更改后立即生效并记住选择；提示条颜色自动跟随深浅色主题取反。',
+                      style: TextStyle(
+                        color: AppColors.textSecondary(context),
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _buildSettingCard(
+                      context,
+                      title: '深浅色模式',
+                      description: '默认跟随系统，随系统的深浅色设置自动切换。',
+                      child: _themeModeChips(context),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSettingCard(
+                      context,
+                      title: '提示条样式',
+                      description:
+                          '应用内所有从底部弹出的提示（保存结果、复制成功、'
+                          '开学日期同步提醒等）统一使用同一种形态。',
+                      child: _snackBarStyleChips(context),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 深浅色模式的三个选项。
+Widget _themeModeChips(BuildContext context) {
+  return Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final option in const [
+        ('light', '浅色'),
+        ('dark', '暗色'),
+        ('system', '跟随系统'),
+      ])
+        ChoiceChip(
+          label: Text(option.$2),
+          selected: AppScope.of(context).settings.themeMode == option.$1,
+          onSelected: (_) =>
+              AppScope.of(context).settings.setThemeMode(option.$1),
+          selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
+        ),
+    ],
+  );
+}
+
+/// 提示条样式的两个选项。
+Widget _snackBarStyleChips(BuildContext context) {
+  return Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final option in const [
+        ('floating', '浮动小黑条'),
+        ('fixed', '贴底条状'),
+      ])
+        ChoiceChip(
+          label: Text(option.$2),
+          selected:
+              AppScope.of(context).settings.floatingSnackBar ==
+              (option.$1 == 'floating'),
+          onSelected: (_) => AppScope.of(
+            context,
+          ).settings.setFloatingSnackBar(option.$1 == 'floating'),
+          selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
+        ),
+    ],
+  );
 }

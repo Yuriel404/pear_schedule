@@ -14,6 +14,12 @@ class SettingsViewModel extends ViewModel {
       _settings.setSemesterStartDate;
   bool get showSectionStartTime => _settings.showSectionStartTime;
   bool get showSectionEndTime => _settings.showSectionEndTime;
+  bool get showGridVerticalLines => _settings.showGridVerticalLines;
+  bool get showGridHorizontalLines => _settings.showGridHorizontalLines;
+  Future<void> Function(bool) get setShowGridVerticalLines =>
+      _settings.setShowGridVerticalLines;
+  Future<void> Function(bool) get setShowGridHorizontalLines =>
+      _settings.setShowGridHorizontalLines;
   bool get overlapOffsetEnabled => _settings.overlapOffsetEnabled;
   bool get showNowIndicator => _settings.showNowIndicator;
   bool get todayColumnTint => _settings.todayColumnTint;
@@ -42,4 +48,9 @@ class SettingsViewModel extends ViewModel {
       _settings.setProgressFillStyle;
   Future<void> Function(String) get setTodayColumnEdge =>
       _settings.setTodayColumnEdge;
+  String get themeMode => _settings.themeMode;
+  Future<void> Function(String) get setThemeMode => _settings.setThemeMode;
+  bool get floatingSnackBar => _settings.floatingSnackBar;
+  Future<void> Function(bool) get setFloatingSnackBar =>
+      _settings.setFloatingSnackBar;
 }

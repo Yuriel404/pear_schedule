@@ -26,7 +26,6 @@ class AppViewModel extends ViewModel {
   final DiagnosticLog? _diagnostics;
   bool get hasAcceptedUserAgreement => _settings.hasAcceptedUserAgreement;
   bool get hasScheduleCache => _schedule.hasScheduleCache;
-  bool get isDarkTheme => _settings.isDarkTheme;
   bool get isLoggedIn => _account.isLoggedIn;
 
   bool hasCheckedStartup = false;

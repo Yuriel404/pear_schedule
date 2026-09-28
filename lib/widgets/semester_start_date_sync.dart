@@ -13,19 +13,42 @@ import 'semester_sync_dialog.dart';
 /// - **自动**（[manual] = false）：进入页面后的启动补同步。本地未设置时
 ///   弹窗帮忙带上当前学期的日期；本地是学生手动设置的 → 完全静默；
 ///   拉不到数据 → 静默，与公告 / 更新同一套契约。
+///
+/// **提示不依赖调用方页面存活**：等待网络期间发起页面可能被销毁——典型如
+/// 切换学期成功后 RootPage 自动跳到课表页、整个登录面板被销毁重建。因此
+/// 这里在第一时间取好全局 [ScaffoldMessenger] 与依赖注入对象，后续的提示
+/// 不再使用 context；[context] 只在弹确认对话框（必须挂在活页面上）时用。
 Future<void> syncSemesterStartDate(
   BuildContext context, {
   required String semester,
   bool manual = false,
+  AppDependencies? dependencies,
 }) async {
-  final dependencies = AppScope.maybeOf(context);
-  if (dependencies == null) return;
-  final viewModel = dependencies.semesterSync;
+  final deps = dependencies ?? AppScope.maybeOf(context);
+  if (deps == null) return;
+  final viewModel = deps.semesterSync;
+  // ScaffoldMessenger 挂在 MaterialApp 上，与单个页面是否销毁无关；
+  // 先取好，后面哪怕 context 已失效也照样能弹。
+  final messenger = ScaffoldMessenger.maybeOf(context);
   final term = semester.trim();
+
+  void notify(String text) {
+    if (messenger == null) return;
+    // 不显式指定 behavior：弹出形态跟随主题里的 snackBarTheme
+    // （设置 → 主题 → 提示条样式），这里写死会让该设置失效。
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(text), duration: const Duration(seconds: 3)),
+      );
+    // 提示是否真的发出过，日志是唯一凭证（SnackBar 本身不写日志）：
+    // 排查「同步了但没提示」时，看这里就知道断在哪一环。
+    deps.diagnostics.addAction('开学日期提示', detail: text);
+  }
 
   if (term.isEmpty) {
     if (manual) {
-      _notify(context, '尚未获取到当前学期，暂时无法同步开学日期。');
+      notify('尚未获取到当前学期，暂时无法同步开学日期。');
     }
     return;
   }
@@ -41,16 +64,15 @@ Future<void> syncSemesterStartDate(
     // 同步是"有就用、没有就算了"的旁路能力：任何异常都不该打断用户操作。
     plan = null;
   }
-  if (!context.mounted) return;
 
   if (plan == null) {
     // 不用打扰的原因有很多种：要说清楚是哪一种，
     // 不能一律说成"没有获取到云端校历"。
-    if (manual) _notify(context, viewModel.explainQuiet(term));
+    if (manual) notify(viewModel.explainQuiet(term));
     return;
   }
 
-  dependencies.diagnostics.addAction(
+  deps.diagnostics.addAction(
     '开学日期同步',
     detail: '${plan.semester} · ${plan.kind.name}',
   );
@@ -59,12 +81,19 @@ Future<void> syncSemesterStartDate(
     // 自动触发时"云端没拉到"保持静默（与公告、更新检查同一套契约）；
     // 手动点击是学生明确发起的操作，结果要回显。
     if (plan.kind == SemesterSyncKind.unavailable && !manual) return;
-    _notify(context, plan.message);
+    notify(plan.message);
     return;
   }
 
+  // 确认对话框必须挂在活页面上：页面已销毁时只能放弃弹窗，
+  // 改用一句提示交代「有参考日期但没问成」，避免静默。
+  if (!context.mounted) {
+    notify('检测到 ${plan.semester} 的参考日期，'
+        '可在「设置 → 学期开始日期」中查看或采用。');
+    return;
+  }
   final choice = await showSemesterSyncDialog(context, plan);
-  if (!context.mounted || choice == null) return;
+  if (choice == null) return;
   switch (choice) {
     case SemesterSyncChoice.useReference:
       await viewModel.useReferenceDate(plan);
@@ -77,23 +106,8 @@ Future<void> syncSemesterStartDate(
     case SemesterSyncChoice.postpone:
       await viewModel.postpone(plan);
   }
-  if (!context.mounted) return;
 
   final message = viewModel.message;
   viewModel.clearMessage();
-  if (message != null) _notify(context, message);
-}
-
-void _notify(BuildContext context, String text) {
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  if (messenger == null) return;
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(text),
-        duration: const Duration(seconds: 3),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+  if (message != null) notify(message);
 }

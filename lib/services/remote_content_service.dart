@@ -91,8 +91,11 @@ class RemoteContentService {
         return null;
       }
       return jsonDecode(text);
-    } catch (_) {
-      // 网络异常、超时、非 JSON 内容……统一静默：没有数据就是没有数据。
+    } catch (error) {
+      // 网络异常、超时、非 JSON 内容……对用户仍然静默（没有数据就是没有
+      // 数据），但必须落进诊断日志：之前这里什么都不记，「这次请求到底
+      // 有没有发出去、败在哪」完全无从排查，上层还会拿旧缓存继续判定。
+      _log('$label 获取失败', error.toString());
       return null;
     } finally {
       if (ownsClient) client.close();

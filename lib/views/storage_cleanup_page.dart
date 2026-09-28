@@ -98,10 +98,10 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
+        // behavior 留空跟随主题（设置 → 主题 → 提示条样式）。
         SnackBar(
           content: Text(text),
           duration: const Duration(seconds: 3),
-          behavior: SnackBarBehavior.floating,
         ),
       );
   }

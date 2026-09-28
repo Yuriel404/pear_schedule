@@ -504,10 +504,12 @@ class _LoginPageState extends State<LoginPage> {
                     icon: Icon(Icons.info_outline_rounded, color: headerColor),
                   ),
                   IconButton(
-                    tooltip: viewModel.isDarkTheme ? '切换到亮色主题' : '切换到暗色主题',
+                    tooltip: viewModel.themeMode == 'dark'
+                        ? '切换到浅色主题'
+                        : '切换到暗色主题',
                     onPressed: viewModel.toggleTheme,
                     icon: Icon(
-                      viewModel.isDarkTheme
+                      viewModel.themeMode == 'dark'
                           ? Icons.light_mode_rounded
                           : Icons.dark_mode_rounded,
                       color: headerColor,
@@ -986,20 +988,32 @@ class _LoginCardState extends State<LoginCard> {
   /// 云端/教务处有该学期的日期 → 直接弹窗让学生确认采用；
   /// 都没有 → 友好提示可以稍后手动设置。
   /// 只有真正换了学期才清零：同一学期重复选择、或切换失败时不动本地。
+  ///
+  /// 注意：等待拉取新课表期间，登录面板可能被 RootPage 整体销毁（拿到
+  /// 课表后自动跳到课表页）。因此依赖注入对象在 await 前先取好，后续
+  /// 清零、同步与提示都不再依赖本页面存活；提示由全局 ScaffoldMessenger
+  /// 承载（见 syncSemesterStartDate）。
   Future<void> _selectSemester(String value) async {
+    final dependencies = AppScope.of(context);
     final previous = viewModel.semesterName;
     await viewModel.selectSemester(value);
-    if (!mounted) return;
     // 以教务返回的实际学期为准：切换失败时不要拿学生点的那个值去问。
-    final current = AppScope.of(context).schedule.semesterName ?? value;
+    final current = dependencies.schedule.semesterName ?? value;
     if (previous != null && previous != current) {
-      final dependencies = AppScope.of(context);
       await dependencies.settings.clearSemesterStartDate();
       await dependencies.semesterSync.forgetDecisions(current);
-      if (!mounted) return;
     }
     // manual: true = 用户主动操作（L1）：强制重拉 + 强制重审，必有反馈。
-    await syncSemesterStartDate(context, semester: current, manual: true);
+    // 这里有意跨 async 传 context：等待期间本页面可能被 RootPage 销毁
+    // （自动跳到课表页），syncSemesterStartDate 只把它当「可选的弹窗
+    // 挂载点」，提示走预取的全局 ScaffoldMessenger，页面销毁不影响。
+    await syncSemesterStartDate(
+      // ignore: use_build_context_synchronously
+      context,
+      semester: current,
+      manual: true,
+      dependencies: dependencies,
+    );
   }
 
   Future<void> _openScoresPage() async {

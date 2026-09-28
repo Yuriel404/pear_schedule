@@ -9,7 +9,21 @@ abstract class SettingsRepository extends Repository {
   double get scheduleBackgroundOpacity;
   Uint8List? get scheduleBackgroundBytes;
   bool get hasAcceptedUserAgreement;
-  bool get isDarkTheme;
+
+  /// 主题模式：`light` 浅色 / `dark` 暗色 / `system` 跟随系统。
+  ///
+  /// 「跟随系统」由 MaterialApp 的 themeMode 原生支持，系统切换深浅色时
+  /// 全局即时生效；当前生效的是哪一侧由界面层结合 Theme 亮度判断。
+  String get themeMode;
+  Future<void> setThemeMode(String value);
+
+  /// 底部提示条（SnackBar）是否使用「浮动小黑条」样式（floating）。
+  ///
+  /// false 为贴底条状（fixed）：撑满宽度、贴在底部边缘。两种样式都在
+  /// 主题里全局生效，切换入口在设置 → 主题。
+  bool get floatingSnackBar;
+  Future<void> setFloatingSnackBar(bool value);
+
   bool get hasScheduleBackground;
   bool get hasSemesterStartDate;
 
@@ -18,6 +32,14 @@ abstract class SettingsRepository extends Repository {
 
   /// 课表时间轴是否显示每个小节的结束时间。
   bool get showSectionEndTime;
+
+  /// 课表网格的竖向分隔线是否显示。
+  bool get showGridVerticalLines;
+  Future<void> setShowGridVerticalLines(bool value);
+
+  /// 课表网格的横向分隔线是否显示。
+  bool get showGridHorizontalLines;
+  Future<void> setShowGridHorizontalLines(bool value);
 
   /// 时间重叠的课程是否自动错位显示，避免互相完全遮挡。
   bool get overlapOffsetEnabled;
@@ -95,13 +117,22 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get hasAcceptedUserAgreement => _hasAcceptedUserAgreement;
 
   @override
-  bool get isDarkTheme => _isDarkTheme;
+  String get themeMode => _themeMode;
+
+  @override
+  bool get floatingSnackBar => _floatingSnackBar;
 
   @override
   bool get showSectionStartTime => _showSectionStartTime;
 
   @override
   bool get showSectionEndTime => _showSectionEndTime;
+
+  @override
+  bool get showGridVerticalLines => _showGridVerticalLines;
+
+  @override
+  bool get showGridHorizontalLines => _showGridHorizontalLines;
 
   @override
   bool get overlapOffsetEnabled => _overlapOffsetEnabled;
@@ -130,13 +161,16 @@ class LocalSettingsRepository extends SettingsRepository {
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
   final ImagePickerService _images;
-  bool _isDarkTheme = false;
+  String _themeMode = 'system';
+  bool _floatingSnackBar = true;
   bool _hasAcceptedUserAgreement = false;
   Uint8List? _scheduleBackgroundBytes;
   double _scheduleBackgroundOpacity = 0.32;
   DateTime? _semesterStartDate;
   bool _showSectionStartTime = true;
   bool _showSectionEndTime = true;
+  bool _showGridVerticalLines = true;
+  bool _showGridHorizontalLines = true;
   bool _overlapOffsetEnabled = true;
   bool _showNowIndicator = true;
   bool _todayColumnTint = true;
@@ -158,7 +192,13 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   Future<void> restore() async {
     final prefs = await _storage.open();
-    _isDarkTheme = prefs.getBool(_themeModeKey) ?? false;
+    // 主题模式：新键为三态字符串，默认「跟随系统」。老存档只有
+    // is_dark_theme 布尔（getBool 返回 null = 从未设置过主题），有值时
+    // 一次性映射进来（true → 暗色，false → 浅色），尊重老用户的选择。
+    final legacyDark = prefs.getBool(_themeModeKey);
+    _themeMode = prefs.getString(_themeModeValueKey) ??
+        (legacyDark == null ? 'system' : legacyDark ? 'dark' : 'light');
+    _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
     _hasAcceptedUserAgreement =
         prefs.getBool(_userAgreementAcceptedKey) ?? false;
     _lastFreeClassroomCampus = prefs.getString(_freeClassroomCampusKey);
@@ -166,6 +206,10 @@ class LocalSettingsRepository extends SettingsRepository {
     // 课表显示偏好与主题一样，未同意协议时也照常恢复。
     _showSectionStartTime = prefs.getBool(_showSectionStartTimeKey) ?? true;
     _showSectionEndTime = prefs.getBool(_showSectionEndTimeKey) ?? true;
+    _showGridVerticalLines =
+        prefs.getBool(_showGridVerticalLinesKey) ?? true;
+    _showGridHorizontalLines =
+        prefs.getBool(_showGridHorizontalLinesKey) ?? true;
     _overlapOffsetEnabled = prefs.getBool(_overlapOffsetEnabledKey) ?? true;
     _showNowIndicator = prefs.getBool(_showNowIndicatorKey) ?? true;
     // 迁移：旧「四选一方案」拆分为「全列底色开关 + 进度底色」两个正交选项。
@@ -241,6 +285,11 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   static const _themeModeKey = 'is_dark_theme';
+  static const _themeModeValueKey = 'theme_mode';
+  static const _floatingSnackBarKey = 'snackbar_floating';
+
+  /// 合法的主题模式值。
+  static const _themeModeValues = {'light', 'dark', 'system'};
   static const _userAgreementAcceptedKey = 'user_agreement_accepted';
   static const _scheduleBackgroundKey = 'schedule_background_base64';
   static const _scheduleBackgroundOpacityKey = 'schedule_background_opacity';
@@ -249,6 +298,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _freeClassroomBuildingKey = 'free_classrooms_building';
   static const _showSectionStartTimeKey = 'show_section_start_time';
   static const _showSectionEndTimeKey = 'show_section_end_time';
+  static const _showGridVerticalLinesKey = 'show_grid_vertical_lines';
+  static const _showGridHorizontalLinesKey = 'show_grid_horizontal_lines';
   static const _overlapOffsetEnabledKey = 'overlap_offset_enabled';
   static const _showNowIndicatorKey = 'show_now_indicator';
   static const _nowIndicatorFillKey = 'now_indicator_fill';
@@ -264,11 +315,30 @@ class LocalSettingsRepository extends SettingsRepository {
   String? _lastFreeClassroomBuilding;
   @override
   Future<void> toggleTheme() async {
-    _isDarkTheme = !_isDarkTheme;
+    // 登录页快捷按钮：在浅色 / 暗色间来回；「跟随系统」时视为当前浅色，
+    // 点一下进入暗色。
+    await setThemeMode(_themeMode == 'dark' ? 'light' : 'dark');
+  }
+
+  @override
+  Future<void> setThemeMode(String value) async {
+    if (!_themeModeValues.contains(value)) return;
+    if (_themeMode == value) return;
+    _themeMode = value;
     notifyListeners();
 
     final prefs = await _storage.open();
-    await prefs.setBool(_themeModeKey, _isDarkTheme);
+    await prefs.setString(_themeModeValueKey, value);
+  }
+
+  @override
+  Future<void> setFloatingSnackBar(bool value) async {
+    if (_floatingSnackBar == value) return;
+    _floatingSnackBar = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_floatingSnackBarKey, value);
   }
 
   @override
@@ -370,6 +440,26 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_showSectionEndTimeKey, value);
+  }
+
+  @override
+  Future<void> setShowGridVerticalLines(bool value) async {
+    if (_showGridVerticalLines == value) return;
+    _showGridVerticalLines = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showGridVerticalLinesKey, value);
+  }
+
+  @override
+  Future<void> setShowGridHorizontalLines(bool value) async {
+    if (_showGridHorizontalLines == value) return;
+    _showGridHorizontalLines = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showGridHorizontalLinesKey, value);
   }
 
   @override
