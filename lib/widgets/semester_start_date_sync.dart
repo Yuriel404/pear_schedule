@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_scope.dart';
+import '../models/semester_date_catalog.dart';
 import '../models/semester_sync_plan.dart';
 import 'semester_sync_dialog.dart';
 
@@ -66,9 +67,27 @@ Future<void> syncSemesterStartDate(
   }
 
   if (plan == null) {
-    // 不用打扰的原因有很多种：要说清楚是哪一种，
-    // 不能一律说成"没有获取到云端校历"。
-    if (manual) notify(viewModel.explainQuiet(term));
+    if (manual) {
+      // 不用打扰的原因有很多种：要说清楚是哪一种，
+      // 不能一律说成"没有获取到云端校历"。
+      notify(viewModel.explainQuiet(term));
+    } else {
+      // 登录进来的自动补同步走到这里 = 参考数据与本地一致（或已决定过）：
+      // 此时明确告诉用户「课表与开学日期已就绪」及来源，不再完全静默。
+      // 同步开关关闭、或本地还没设开学日期（后者由 missing / 弹窗路径
+      // 负责）时不弹，避免无意义的噪音。
+      if (deps.semesterSync.enabled) {
+        final date = deps.settings.semesterStartDate;
+        if (date != null) {
+          // 带上学期号与具体日期：光说「已读取课表与开学日期」用户不知道
+          // 是哪一学期、哪一天，核对时还得再翻设置页。
+          notify(
+            '已读取 $term 学期课表和开学日期 ${formatSemesterDate(date)}'
+            '（${deps.semesterSync.sourceLabel(term)}）',
+          );
+        }
+      }
+    }
     return;
   }
 
