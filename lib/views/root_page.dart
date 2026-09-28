@@ -31,8 +31,12 @@ class _RootPageState extends State<RootPage> {
   /// 更新 / 公告弹窗是否正在展示，避免重复弹出。
   bool _promptVisible = false;
 
-  /// 冷启动同步已开始、但尚未结束（结束时补一次开学日期同步）。
-  bool _startupSyncPending = false;
+  /// 开学日期同步待触发（见 [_handleStartDateSync] 的两类触发点）。
+  bool _startDateSyncPending = false;
+
+  /// 上一次检查时的登录态，用于识别「刚完成登录」：手动登录不经过
+  /// 冷启动自动同步，若只盯冷启动，重新登录后就不会再触发同步。
+  bool _lastSeenLoggedIn = false;
 
   /// 记录上次点击底部「课表」的时间，用于检测双击。
   DateTime? _lastScheduleTap;
@@ -63,34 +67,45 @@ class _RootPageState extends State<RootPage> {
     _handleStartDateSync();
   }
 
-  /// 冷启动同步结束后，为「默认选中的学期」补一次开学日期同步。
+  /// 「获取到课表-学期」后，为默认选中的学期补一次开学日期同步。
   ///
-  /// 默认学期不是界面选出来的：教务返回哪一学期就选中哪一学期，赋值发生在
-  /// 数据层，不经过任何 UI 事件，因此不会像手动切换学期那样触发同步
-  /// （手动切换在 `LoginPage._selectSemester` 里）。这里在启动同步结束后补上：
-  /// 本地未设置开学日期且有参考数据 → 弹窗帮忙带上当前学期的日期；
-  /// 本地是学生手动设置的 → 完全静默（用户坚持自己的想法，不打扰）。
+  /// 触发点有两类：
+  /// - 冷启动自动同步结束：教务返回哪一学期就选中哪一学期，赋值发生在数据层，
+  ///   不经过任何 UI 事件，因此不会像手动切换学期那样触发同步（手动切换在
+  ///   `LoginPage._selectSemester` 里），这里在启动同步结束后补上；
+  /// - 登录态从未登录变为已登录：手动登录（含重装后首次登录）根本不经过
+  ///   冷启动自动同步，若只盯冷启动，这条路径永远拿不到弹窗。
+  ///
+  /// 触发后的行为：本地未设置开学日期且有参考数据 → 弹窗帮忙带上当前学期
+  /// 的日期；本地是学生手动设置的 → 完全静默（用户坚持自己的想法，不打扰）。
   ///
   /// 传入 `manual: false`：拉不到数据时保持静默，与公告 / 更新同一套契约。
   /// 弹窗推迟到下一帧：先让学生看到课表，弹窗问「开学日期」时眼前有上下文。
   void _handleStartDateSync() {
+    final loggedIn = viewModel.isLoggedIn;
+    final becameLoggedIn = loggedIn && !_lastSeenLoggedIn;
+    _lastSeenLoggedIn = loggedIn;
+
     if (viewModel.isAutoSyncing) {
-      _startupSyncPending = true;
+      _startDateSyncPending = true;
       return;
     }
-    if (!_startupSyncPending) return;
+    if (becameLoggedIn) _startDateSyncPending = true;
+    if (!_startDateSyncPending) return;
     // 已有弹窗在展示时不叠加：等下一次状态变化（弹窗关闭）再补。
     if (_agreementDialogVisible || _promptVisible) return;
     // 未登录（含刚退出登录）时不弹：自动带上当前学期的开学日期是登录态
     // 的服务，退出登录时账号/会话的状态变化也会走到这里，此时学期名只是
     // 本地缓存，弹窗既不合时宜也没有意义。手动同步（设置页按钮）不受影响。
-    if (!viewModel.isLoggedIn) {
-      _startupSyncPending = false;
+    if (!loggedIn) {
+      _startDateSyncPending = false;
       return;
     }
-    _startupSyncPending = false;
     final semester = AppScope.of(context).schedule.semesterName?.trim() ?? '';
+    // 学期名还没就绪（登录同步尚未写出课表）：不消费 pending，等课表数据
+    // 到达后的下一次状态变化再触发，否则登录一成功就检查会白跑一趟。
     if (semester.isEmpty) return;
+    _startDateSyncPending = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(syncSemesterStartDate(context, semester: semester));
