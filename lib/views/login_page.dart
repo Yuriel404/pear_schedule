@@ -1552,7 +1552,9 @@ class _IdsPortalHint extends StatelessWidget {
               ),
             ),
           ),
-          const TextSpan(text: '）的账号密码。学号以 9 开头为本科生，其余为研究生。'),
+          const TextSpan(
+            text: '）的账号密码。学号以 9 开头为本科生（JY 开头的学号同样按本科生处理），其余为研究生。',
+          ),
         ],
       ),
     );
