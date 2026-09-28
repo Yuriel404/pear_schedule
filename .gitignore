@@ -51,3 +51,6 @@ app.*.map.json
 /android/keystore/
 *.jks
 *.keystore
+
+/.codebuddy
+/.codebuddy/
