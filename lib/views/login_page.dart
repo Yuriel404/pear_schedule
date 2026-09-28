@@ -554,7 +554,7 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 8),
               Text(
                 viewModel.isLoggedIn
-                    ? '账号已登录，可在这里查看成绩、重新同步或退出登录。'
+                    ? '已登录，可在这里查看成绩、重新同步或退出登录。'
                     : '登录教务系统以同步课表。',
               ),
               const SizedBox(height: 20),
@@ -579,7 +579,7 @@ class _UpdateCapsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.primaryDeep.withOpacity(0.12),
+      color: AppColors.primaryDeep.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(999),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
