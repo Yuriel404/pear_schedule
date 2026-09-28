@@ -15,6 +15,7 @@ import '../widgets/semester_selector.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
 import 'diagnostic_page.dart';
+import 'feedback_group_page.dart';
 import 'network_diagnostic_page.dart';
 import 'scores_page.dart';
 
@@ -194,6 +195,24 @@ class _LoginPageState extends State<LoginPage> {
                               size: 18,
                             ),
                             label: const Text('网络诊断'),
+                          ),
+                          // 反馈群：给出群号与加群链接，遇到问题能直接找到作者。
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              AppScope.of(
+                                dialogContext,
+                              ).diagnostics.addAction('打开反馈交流群');
+                              Navigator.of(dialogContext).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const FeedbackGroupPage(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.forum_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('反馈交流群'),
                           ),
                         ],
                       ),
