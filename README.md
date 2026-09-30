@@ -242,6 +242,20 @@ https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
 
 `pubspec.lock` 记录的是 pub.dev 官方源。若环境中设置了 `PUB_HOSTED_URL` 指向镜像，`pub get` 会把上百个包的地址改写成镜像地址，产生大量无关改动。提交前请确认 `pubspec.lock` 中只出现 `https://pub.dev`。
 
+## 导出到日历（约定）
+
+设置 → 课表显示 → 导出到日历：把当前学期的教务课程、自定义课程与考试生成标准 iCalendar（.ics）文件，交给系统分享面板由日历应用导入（实现见 `lib/services/calendar_export_service.dart`）。
+
+不直接写系统日历是有意的：那需要申请日历读写权限、Web 端完全不可用，且各家系统日历行为差异很大；导出 .ics 则是一份纯 Dart 代码覆盖 Android / iOS / 桌面 / Web，也不需要任何权限。改这条链路前请确认不会把 Web 端落下。
+
+- 日期由「学期开始日期」推算：`第 N 周星期 X = 学期开始日期 + (N-1)×7 天 + 星期序号`（0 = 周一）。没有设置开学日期时不提供导出，避免算出错误日期。
+- 每门课按生效周次展开成具体日期的 VEVENT，不用 `RRULE` 描述「每周重复」：单双周、中途停课这类不连续周次用重复规则表达很容易被日历应用算错。
+- 时间写成 `TZID=Asia/Shanghai` 并附带 VTIMEZONE，设备跨时区也不会错点。
+- UID 由「课程 ID + 周次」生成且保持稳定：重复导入同一份课表覆盖旧日程，不会叠出重复课表。
+- 第 14 小节是「网课」，没有钟点，退化为全天日程且不设闹钟。
+- 描述（周次、节次、教师、地点、备注）默认每条一行：换行按 RFC 5545 写成 `\n`，华为、Google、Apple 日历都能还原成真实换行。导出页另有「单行 · 分隔」一档，给不还原 `\n`、会把字面量 `\n` 显示出来的日历应用兜底。
+- 页面底部的按钮与末项内容都要叠一层 `bottomSafePadding(context)`（`lib/widgets/bottom_safe_area.dart`）：老式三键导航会在屏幕底部压掉一条系统栏，不留出来按钮会被盖住或点错。已有 `SafeArea` 的 `root_page` / `teacher_schedule_page` / `free_classrooms_page` 不用重复处理。
+
 ## 统一登录
 
 本科生、研究生共用学号与 IDS 密码输入，不再手动选择身份。去除学号两端空白后，首字符为 `9` 使用本科教务，其余（含 `JY` 等字母前缀）使用研究生教务。旧缓存中的身份选项不再决定登录入口。

@@ -33,6 +33,12 @@ abstract class SettingsRepository extends Repository {
   /// 课表时间轴是否显示每个小节的结束时间。
   bool get showSectionEndTime;
 
+  /// 课表卡片底部是否显示节次行（如「1-2节」）。
+  ///
+  /// 关掉后卡片不再为这一行预留高度，多出来的空间全部让给课程名与教室，
+  /// 适合「只关心上什么课、不关心第几节」的用法。
+  bool get showCardSectionRange;
+
   /// 课表网格的竖向分隔线是否显示。
   bool get showGridVerticalLines;
   Future<void> setShowGridVerticalLines(bool value);
@@ -69,6 +75,13 @@ abstract class SettingsRepository extends Repository {
 
   /// 详情页地点含 I/II/III/IV（或罗马数字）时，是否补注「（南京 第X教学楼）」。
   bool get showBuildingHintInDetail;
+
+  /// 课表卡片上的全角括号「（）」是否显示成半角「()」。
+  ///
+  /// 教务的课程名与地点里大量使用全角括号，两个字宽换成半个字宽能给
+  /// 狭窄的课表格子省出可观的行宽。只影响课表卡片显示：详情页、编辑器、
+  /// 日历导出看到的仍是存档里的原文。
+  bool get halfWidthBracketsInSchedule;
   Future<void> restore();
   Future<void> acceptUserAgreement();
   Future<void> pickScheduleBackground();
@@ -88,11 +101,13 @@ abstract class SettingsRepository extends Repository {
   Future<void> ackStartRule(String term);
   Future<void> setShowSectionStartTime(bool value);
   Future<void> setShowSectionEndTime(bool value);
+  Future<void> setShowCardSectionRange(bool value);
   Future<void> setOverlapOffsetEnabled(bool value);
   Future<void> setShowNowIndicator(bool value);
   Future<void> setShowNoteStar(bool value);
   Future<void> setHideJiangyinInSchedule(bool value);
   Future<void> setShowBuildingHintInDetail(bool value);
+  Future<void> setHalfWidthBracketsInSchedule(bool value);
 
   /// 空闲教室查询：用户上次查询选择的校区与教学楼，用于下次回显。
   String? get lastFreeClassroomCampus;
@@ -129,6 +144,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showSectionEndTime => _showSectionEndTime;
 
   @override
+  bool get showCardSectionRange => _showCardSectionRange;
+
+  @override
   bool get showGridVerticalLines => _showGridVerticalLines;
 
   @override
@@ -158,6 +176,9 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   bool get showBuildingHintInDetail => _showBuildingHintInDetail;
 
+  @override
+  bool get halfWidthBracketsInSchedule => _halfWidthBracketsInSchedule;
+
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
   final ImagePickerService _images;
@@ -169,6 +190,7 @@ class LocalSettingsRepository extends SettingsRepository {
   DateTime? _semesterStartDate;
   bool _showSectionStartTime = true;
   bool _showSectionEndTime = true;
+  bool _showCardSectionRange = true;
   bool _showGridVerticalLines = true;
   bool _showGridHorizontalLines = true;
   bool _overlapOffsetEnabled = true;
@@ -185,6 +207,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _showNoteStar = true;
   bool _hideJiangyinInSchedule = false;
   bool _showBuildingHintInDetail = true;
+  bool _halfWidthBracketsInSchedule = false;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
   @override
@@ -206,6 +229,8 @@ class LocalSettingsRepository extends SettingsRepository {
     // 课表显示偏好与主题一样，未同意协议时也照常恢复。
     _showSectionStartTime = prefs.getBool(_showSectionStartTimeKey) ?? true;
     _showSectionEndTime = prefs.getBool(_showSectionEndTimeKey) ?? true;
+    _showCardSectionRange =
+        prefs.getBool(_showCardSectionRangeKey) ?? true;
     _showGridVerticalLines =
         prefs.getBool(_showGridVerticalLinesKey) ?? true;
     _showGridHorizontalLines =
@@ -231,6 +256,8 @@ class LocalSettingsRepository extends SettingsRepository {
         prefs.getBool(_hideJiangyinInScheduleKey) ?? false;
     _showBuildingHintInDetail =
         prefs.getBool(_showBuildingHintInDetailKey) ?? true;
+    _halfWidthBracketsInSchedule =
+        prefs.getBool(_halfWidthBracketsInScheduleKey) ?? false;
     // Respect agreement before restoring personal settings.
     if (_hasAcceptedUserAgreement) {
       final raw = prefs.getString(_scheduleBackgroundKey);
@@ -298,6 +325,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _freeClassroomBuildingKey = 'free_classrooms_building';
   static const _showSectionStartTimeKey = 'show_section_start_time';
   static const _showSectionEndTimeKey = 'show_section_end_time';
+  static const _showCardSectionRangeKey = 'show_card_section_range';
   static const _showGridVerticalLinesKey = 'show_grid_vertical_lines';
   static const _showGridHorizontalLinesKey = 'show_grid_horizontal_lines';
   static const _overlapOffsetEnabledKey = 'overlap_offset_enabled';
@@ -310,6 +338,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _showNoteStarKey = 'show_note_star';
   static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
+  static const _halfWidthBracketsInScheduleKey =
+      'half_width_brackets_in_schedule';
 
   String? _lastFreeClassroomCampus;
   String? _lastFreeClassroomBuilding;
@@ -443,6 +473,16 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   @override
+  Future<void> setShowCardSectionRange(bool value) async {
+    if (_showCardSectionRange == value) return;
+    _showCardSectionRange = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showCardSectionRangeKey, value);
+  }
+
+  @override
   Future<void> setShowGridVerticalLines(bool value) async {
     if (_showGridVerticalLines == value) return;
     _showGridVerticalLines = value;
@@ -542,6 +582,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_showBuildingHintInDetailKey, value);
+  }
+
+  @override
+  Future<void> setHalfWidthBracketsInSchedule(bool value) async {
+    if (_halfWidthBracketsInSchedule == value) return;
+    _halfWidthBracketsInSchedule = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_halfWidthBracketsInScheduleKey, value);
   }
 
   DateTime? _decodeDate(String? raw) {

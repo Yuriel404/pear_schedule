@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/bottom_safe_area.dart';
 
 class BackgroundSettingsPage extends StatelessWidget {
   const BackgroundSettingsPage({super.key});
@@ -21,7 +22,12 @@ class BackgroundSettingsPage extends StatelessWidget {
           body: LayoutBuilder(
             builder: (context, constraints) {
               return ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  12,
+                  16,
+                  16 + bottomSafePadding(context),
+                ),
                 children: [
                   _BackgroundContent(
                     availableHeight: constraints.maxHeight,

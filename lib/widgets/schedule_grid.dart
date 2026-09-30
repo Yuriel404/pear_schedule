@@ -10,6 +10,7 @@ import '../views/custom_courses_page.dart';
 import '../app/app_colors.dart';
 import '../models/course_block_data.dart';
 import 'app_confirm_dialog.dart';
+import 'course_text_display.dart';
 import 'detail_row.dart';
 import 'text_fit.dart';
 
@@ -768,6 +769,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             : 0.0;
         final showStartTime = viewModel.showSectionStartTime;
         final showEndTime = viewModel.showSectionEndTime;
+        // 课程卡片底部是否显示节次行（如「1-2节」）；关闭后这一行的高度让给课程名。
+        final showCardSectionRange = viewModel.showCardSectionRange;
         // 网格分隔线：竖线/横线可在设置里分别关闭（设置 → 课表显示）。
         final showGridVertical = AppScope.of(
           context,
@@ -1200,14 +1203,28 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                       final hasOverlap = _hasOverlappingCourse(
                                         course,
                                       );
-                                      // 课表卡片按设置移除冗余的「江阴」；详情页不受影响。
-                                      final displayLocation =
-                                          _scheduleCardLocation(
-                                            course.location,
-                                            hideJiangyin: AppScope.of(
-                                              context,
-                                            ).settings.hideJiangyinInSchedule,
-                                          );
+                                      // 课表卡片按设置移除冗余的「江阴」、并把全角括号
+                                      // 换成半角；详情页、编辑器与存档都不受影响。
+                                      final halfWidthBrackets = AppScope.of(
+                                        context,
+                                      ).settings.halfWidthBracketsInSchedule;
+                                      final displayTitle = scheduleCardText(
+                                        course.title,
+                                        halfWidthBrackets: halfWidthBrackets,
+                                      );
+                                      final displayNote = scheduleCardText(
+                                        course.noteForWeek(widget.currentWeek),
+                                        halfWidthBrackets: halfWidthBrackets,
+                                      );
+                                      final displayLocation = scheduleCardText(
+                                        _scheduleCardLocation(
+                                          course.location,
+                                          hideJiangyin: AppScope.of(
+                                            context,
+                                          ).settings.hideJiangyinInSchedule,
+                                        ),
+                                        halfWidthBrackets: halfWidthBrackets,
+                                      );
                                       return Material(
                                         color: Colors.transparent,
                                         child: InkWell(
@@ -1242,6 +1259,56 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                             ),
                                             child: LayoutBuilder(
                                               builder: (context, cardConstraints) {
+                                                // 卡片内容区的左右内边距。默认 courseInset × 1.6；
+                                                // 当底部节次行（如「1-2节」）在这个宽度下放不下时，
+                                                // 先把左右内边距收窄到刚好放得下（下限 [_minCardPadding]），
+                                                // 仍然放不下才在节次行上做等比缩小（见下方 FittedBox）。
+                                                // 节次行关闭时无需为它让步，保持默认值。
+                                                final baseCardPadding =
+                                                    courseInset * 1.6;
+                                                final cardSectionStyle = TextStyle(
+                                                  fontSize: metaFontSize,
+                                                  color: secondaryTextColor,
+                                                  fontWeight: FontWeight.w500,
+                                                  height: 1.25,
+                                                );
+                                                final cardSectionText =
+                                                    _formatCardSectionRange(
+                                                      course,
+                                                    );
+                                                var cardPadding = baseCardPadding;
+                                                if (showCardSectionRange) {
+                                                  final sectionWidth =
+                                                      measureTextWidth(
+                                                        text: cardSectionText,
+                                                        style: cardSectionStyle,
+                                                        textScaler:
+                                                            MediaQuery.textScalerOf(
+                                                              context,
+                                                            ),
+                                                        textDirection:
+                                                            Directionality.of(
+                                                              context,
+                                                            ),
+                                                      );
+                                                  final availableAtBase =
+                                                      cardConstraints
+                                                          .maxWidth -
+                                                      baseCardPadding * 2;
+                                                  if (sectionWidth >
+                                                      availableAtBase) {
+                                                    cardPadding =
+                                                        ((cardConstraints
+                                                                        .maxWidth -
+                                                                    sectionWidth) /
+                                                                2)
+                                                            .clamp(
+                                                              _minCardPadding,
+                                                              baseCardPadding,
+                                                            )
+                                                            .toDouble();
+                                                  }
+                                                }
                                                 final indicatorSize = math.min(
                                                   10.0,
                                                   math.max(
@@ -1283,13 +1350,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                   children: [
                                                     Padding(
                                                       padding: EdgeInsets.fromLTRB(
-                                                        courseInset * 1.6,
+                                                        cardPadding,
                                                         courseInset * 1.6 +
                                                             (hasOverlap
                                                                 ? indicatorHeight +
                                                                       indicatorInset
                                                                 : 0),
-                                                        courseInset * 1.6,
+                                                        cardPadding,
                                                         courseInset * 1.6,
                                                       ),
                                                       child: LayoutBuilder(
@@ -1398,8 +1465,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                               // 就是「空间够也省略」的根源），只在真的不够时按比例压缩，
                                                               // 并各自保证至少一行、整行省略。
                                                               final neededTitleLines = measureNeededLines(
-                                                                text: course
-                                                                    .title,
+                                                                text:
+                                                                    displayTitle,
                                                                 style:
                                                                     titleStyle,
                                                                 maxWidth:
@@ -1426,9 +1493,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                         )
                                                                       : 0;
                                                               // 节次行（固定）+ 备注行（固定）之外的可用高度。
+                                                              // 节次行关掉后不再预留，这段高度留给课程名与教室。
                                                               final sectionReserve =
-                                                                  metaLineHeight +
-                                                                  sectionGap;
+                                                                  showCardSectionRange
+                                                                  ? metaLineHeight +
+                                                                        sectionGap
+                                                                  : 0.0;
                                                               final roomForMeta =
                                                                   textConstraints
                                                                       .maxHeight >=
@@ -1471,13 +1541,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                 // 正常情况 titleLines × lineHeight 恰好放得下。
                                                                 return ClipRect(
                                                                   child: Text(
-                                                                    course
-                                                                        .title,
+                                                                    displayTitle,
                                                                     maxLines:
                                                                         titleLines,
                                                                     overflow:
                                                                         TextOverflow
-                                                                            .ellipsis,
+                                                                            .clip,
                                                                     style:
                                                                         titleStyle,
                                                                   ),
@@ -1496,14 +1565,18 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                       children: [
                                                                         Flexible(
                                                                           child: Text(
-                                                                            course.title,
+                                                                            displayTitle,
                                                                             // 行数由可用空间与文本实际需要共同决定
                                                                             // （见 resolveTextLines）：空间够时不再被
-                                                                            // 3 行截断，空间不足时按整行省略。
+                                                                            // 3 行截断。
+                                                                            // 超出最后一行的部分硬截断（clip）而不是打省略号：
+                                                                            // 「…」自己会占掉一个多字的宽度，截断能把这点宽度
+                                                                            // 还给真正要显示的字。
                                                                             maxLines:
                                                                                 titleLines,
                                                                             overflow:
-                                                                                TextOverflow.ellipsis,
+                                                                                TextOverflow
+                                                                                    .clip,
                                                                             style:
                                                                                 titleStyle,
                                                                           ),
@@ -1519,9 +1592,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                           ),
                                                                           Flexible(
                                                                             child: Text(
-                                                                              course.noteForWeek(
-                                                                                widget.currentWeek,
-                                                                              ),
+                                                                              displayNote,
                                                                               maxLines: 1,
                                                                               overflow: TextOverflow.ellipsis,
                                                                               style: TextStyle(
@@ -1559,23 +1630,31 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                           locationMaxLines,
                                                                     ),
                                                                   ],
-                                                                  SizedBox(
-                                                                    height:
-                                                                        courseInset *
-                                                                        (compactMode
-                                                                            ? 0.2
-                                                                            : 0.4),
-                                                                  ),
-                                                                  _buildMetaLine(
-                                                                    text:
-                                                                        _formatCardSectionRange(
-                                                                      course,
+                                                                  if (showCardSectionRange) ...[
+                                                                    SizedBox(
+                                                                      height:
+                                                                          courseInset *
+                                                                          (compactMode
+                                                                              ? 0.2
+                                                                              : 0.4),
                                                                     ),
-                                                                    fontSize:
-                                                                        metaFontSize,
-                                                                    color:
-                                                                        secondaryTextColor,
-                                                                  ),
+                                                                    // 节次行：宽度已在上面靠收窄卡片内边距争取过一次；
+                                                                    // 若收到下限仍放不下，这里等比缩小兜底，宁可字小一点
+                                                                    // 也不让它变成「1-…」丢掉信息。
+                                                                    FittedBox(
+                                                                      fit: BoxFit
+                                                                          .scaleDown,
+                                                                      alignment: Alignment
+                                                                          .centerLeft,
+                                                                      child: Text(
+                                                                        cardSectionText,
+                                                                        maxLines: 1,
+                                                                        softWrap: false,
+                                                                        style:
+                                                                            cardSectionStyle,
+                                                                      ),
+                                                                    ),
+                                                                  ],
                                                                 ],
                                                               );
                                                             },
@@ -1727,6 +1806,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     );
   }
 }
+
+/// 课表卡片内容区的最小左右内边距。
+///
+/// 卡片的左右内边距默认是 `courseInset × 1.6`。当底部节次行（如「1-2节」）
+/// 在这个宽度下放不下时，会先把内边距收窄到这里（先让边距、后缩字号），
+/// 让节次尽量以原字号完整显示。
+const double _minCardPadding = 2.0;
 
 /// 课表卡片上的地点：按设置移除冗余的「江阴」。
 ///

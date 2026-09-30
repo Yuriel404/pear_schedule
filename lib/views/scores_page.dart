@@ -5,6 +5,7 @@ import '../app/app_scope.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
+import '../widgets/bottom_safe_area.dart';
 
 class ScoresPage extends StatefulWidget {
   const ScoresPage({super.key});
@@ -33,7 +34,12 @@ class _ScoresPageState extends State<ScoresPage> {
             backgroundColor: Colors.transparent,
           ),
           body: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             child: _buildBody(
               context: context,
               semesters: semesters,

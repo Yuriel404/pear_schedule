@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
 import 'storage_cleanup_page.dart';
 import '../widgets/semester_start_date_hint.dart';
+import '../widgets/bottom_safe_area.dart';
 import '../widgets/semester_start_date_sync.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -29,7 +31,12 @@ class SettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -246,7 +253,7 @@ class SettingsPage extends StatelessWidget {
                     _buildNavCard(
                       context,
                       title: '课程卡片',
-                      description: '重叠课程偏移、备注星标',
+                      description: '重叠课程偏移、备注星标、节次显示',
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const CourseCardSettingsPage(),
@@ -274,6 +281,22 @@ class SettingsPage extends StatelessWidget {
                           builder: (_) => const LocationDisplaySettingsPage(),
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
+                      title: '导出到日历',
+                      description: '生成 .ics 日历文件，交给系统日历导入',
+                      onTap: () {
+                        AppScope.of(
+                          context,
+                        ).diagnostics.addAction('打开导出到日历');
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const CalendarExportPage(),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -550,7 +573,12 @@ class TodayIndicatorSettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -692,7 +720,12 @@ class LocationDisplaySettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -782,7 +815,12 @@ class ThemeSettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -907,7 +945,12 @@ class TimelineGridSettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -999,7 +1042,7 @@ class TimelineGridSettingsPage extends StatelessWidget {
 
 /// 「课程卡片」二级设置页。
 ///
-/// 课程块的呈现行为：重叠错位与备注星标。
+/// 课程块的呈现行为：重叠错位、备注星标与节次行。
 class CourseCardSettingsPage extends StatelessWidget {
   const CourseCardSettingsPage({super.key});
 
@@ -1014,7 +1057,12 @@ class CourseCardSettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -1066,6 +1114,28 @@ class CourseCardSettingsPage extends StatelessWidget {
                       description: '有备注的课程卡片右上角显示星标',
                       value: AppScope.of(context).settings.showNoteStar,
                       onChanged: AppScope.of(context).settings.setShowNoteStar,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '显示节次',
+                      description: '课程卡片底部显示「1-2节」；关闭后课程名可用空间更大',
+                      value: AppScope.of(context).settings.showCardSectionRange,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowCardSectionRange,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '全角括号转半角',
+                      description: '课表卡片把「（）」显示成「()」，同一行能多放几个字',
+                      value: AppScope.of(
+                        context,
+                      ).settings.halfWidthBracketsInSchedule,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setHalfWidthBracketsInSchedule,
                     ),
                   ],
                 ),

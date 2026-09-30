@@ -14,6 +14,7 @@ class SettingsViewModel extends ViewModel {
       _settings.setSemesterStartDate;
   bool get showSectionStartTime => _settings.showSectionStartTime;
   bool get showSectionEndTime => _settings.showSectionEndTime;
+  bool get showCardSectionRange => _settings.showCardSectionRange;
   bool get showGridVerticalLines => _settings.showGridVerticalLines;
   bool get showGridHorizontalLines => _settings.showGridHorizontalLines;
   Future<void> Function(bool) get setShowGridVerticalLines =>
@@ -28,6 +29,10 @@ class SettingsViewModel extends ViewModel {
   bool get showNoteStar => _settings.showNoteStar;
   bool get hideJiangyinInSchedule => _settings.hideJiangyinInSchedule;
   bool get showBuildingHintInDetail => _settings.showBuildingHintInDetail;
+  bool get halfWidthBracketsInSchedule =>
+      _settings.halfWidthBracketsInSchedule;
+  Future<void> Function(bool) get setHalfWidthBracketsInSchedule =>
+      _settings.setHalfWidthBracketsInSchedule;
   Future<void> Function(bool) get setShowNoteStar =>
       _settings.setShowNoteStar;
   Future<void> Function(bool) get setHideJiangyinInSchedule =>
@@ -38,6 +43,8 @@ class SettingsViewModel extends ViewModel {
       _settings.setShowSectionStartTime;
   Future<void> Function(bool) get setShowSectionEndTime =>
       _settings.setShowSectionEndTime;
+  Future<void> Function(bool) get setShowCardSectionRange =>
+      _settings.setShowCardSectionRange;
   Future<void> Function(bool) get setOverlapOffsetEnabled =>
       _settings.setOverlapOffsetEnabled;
   Future<void> Function(bool) get setShowNowIndicator =>

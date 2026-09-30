@@ -4,6 +4,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../models/exam_entry.dart';
+import '../widgets/bottom_safe_area.dart';
 
 class ExamsPage extends StatefulWidget {
   const ExamsPage({super.key});
@@ -28,7 +29,12 @@ class _ExamsPageState extends State<ExamsPage> {
             backgroundColor: Colors.transparent,
           ),
           body: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             child: _buildBody(context, exams: exams),
           ),
         );

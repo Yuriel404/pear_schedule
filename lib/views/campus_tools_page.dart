@@ -5,6 +5,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/cached_image_store.dart';
 import '../services/image_save_service.dart';
+import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
 
 // TODO: 在这里填写校园日历和校园地图的图片链接。
@@ -211,7 +212,12 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
         child: ListView(
           // 内容不足一屏时也要能下拉。
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            16 + bottomSafePadding(context),
+          ),
           children: [
             for (final image in _images) ...[
               _CampusToolImageCard(
