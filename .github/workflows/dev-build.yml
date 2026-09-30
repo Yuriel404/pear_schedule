@@ -104,9 +104,11 @@ jobs:
         run: |
           apk=build/app/outputs/flutter-apk/app-debug.apk
           apksigner=$(ls -1 "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | sort -V | tail -1)
-          cert=$("$apksigner" verify --print-certs "$apk" | grep -i 'SHA-256' | head -1 | awk '{print $NF}')
+          # apksigner 输出的指纹可能不带冒号，比较前统一去掉冒号，再忽略大小写。
+          cert=$("$apksigner" verify --print-certs "$apk" | grep -i 'SHA-256' | head -1 | awk '{print $NF}' | tr -d ':')
+          expected=$(echo "$EXPECTED_CERT_SHA256" | tr -d ':')
           echo "产物证书指纹: $cert"
-          if [ "$(echo "$cert" | tr 'A-Z' 'a-z')" != "$(echo "$EXPECTED_CERT_SHA256" | tr 'A-Z' 'a-z')" ]; then
+          if [ "$(echo "$cert" | tr 'A-Z' 'a-z')" != "$(echo "$expected" | tr 'A-Z' 'a-z')" ]; then
             echo "::error::签名指纹与正式包不一致，dev 包将无法覆盖安装正式包"
             exit 1
           fi
