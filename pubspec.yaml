@@ -24,7 +24,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # 每次运行默认在当前编号上 +步长；要沿用当前编号请显式加 --no-bump。
 # 编号留空时按「历史已分配的最大编号 + 步长」分配，不会退回起始值。
 # 编号与历史记录保存在 tool/release_version.json。
-version: 1.1.7+10110
+version: 1.1.8+10111
 environment:
   sdk: ^3.11.4
 

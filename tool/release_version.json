@@ -4,7 +4,8 @@
   "codes": {
     "1.1.5": 10106,
     "1.1.6": 10107,
-    "1.1.7": 10110
+    "1.1.7": 10110,
+    "1.1.8": 10111
   },
   "history": [
     {
@@ -385,6 +386,13 @@
       "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
       "bytes": 40671075,
       "verified": "ok"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10111,
+      "action": "当前值 +1",
+      "at": "2026-10-01T00:32:49.792205",
+      "commit": "4e73924"
     }
   ]
 }
