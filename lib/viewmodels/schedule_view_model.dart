@@ -38,6 +38,9 @@ class ScheduleViewModel extends ViewModel {
   bool get hasSemesterStartDate => _settings.hasSemesterStartDate;
   bool get showSectionStartTime => _settings.showSectionStartTime;
   bool get showSectionEndTime => _settings.showSectionEndTime;
+
+  /// 课表卡片底部是否显示节次行（如「1-2节」）。
+  bool get showCardSectionRange => _settings.showCardSectionRange;
   bool get overlapOffsetEnabled => _settings.overlapOffsetEnabled;
   bool get showNowIndicator => _settings.showNowIndicator;
   bool get todayColumnTint => _settings.todayColumnTint;
