@@ -4,7 +4,8 @@ name: Dev Build
 # 与正式发布（release.yml，必须打 v* 标签）的分工：
 #   - dev 包是 **debug 构建**，但用发布密钥签名（与正式包同一签名），
 #     因此 `adb install -r` 可以直接覆盖正式包安装且保留应用数据；
-#   - dev 包沿用 pubspec 里已提交的版本号，**从不递增 versionCode**，
+#   - dev 包的版本名带 -dev.<日期>.<短哈希> 后缀（--build-name 注入，不改任何文件），
+#     versionCode 沿用 pubspec 已提交值：**从不递增、不消费发布编号**，
 #     不写 tool/release_version.json，也不动 CDN 版本指针；
 #   - 产物挂在滚动的 `dev` 预发布上（每次覆盖同名文件），不产生 v* 标签。
 on:
@@ -47,6 +48,22 @@ jobs:
       - name: 拉取依赖
         run: flutter pub get
 
+      - name: 计算 dev 版本名
+        id: dev_version
+        run: |
+          raw=$(sed -nE 's/^version:[[:space:]]*([^[:space:]]+).*/\1/p' pubspec.yaml | head -1)
+          if [ -z "$raw" ]; then
+            echo "::error::未在 pubspec.yaml 中找到 version 行"
+            exit 1
+          fi
+          name="${raw%%+*}"
+          date_tag=$(date -u +%Y%m%d)
+          short_sha=${GITHUB_SHA::7}
+          echo "date_tag=${date_tag}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${short_sha}" >> "$GITHUB_OUTPUT"
+          echo "dev_name=${name}-dev.${date_tag}.${short_sha}" >> "$GITHUB_OUTPUT"
+          echo "dev 版本名：${name}-dev.${date_tag}.${short_sha}（versionCode 沿用 pubspec 已提交值）"
+
       - name: 静态分析 + 全量测试
         # dev 包也只从通过的代码里出：失败就不出包。
         run: |
@@ -77,9 +94,10 @@ jobs:
           echo "已恢复 android/key.properties 与 keystore（内容不打印）"
 
       - name: 构建 debug APK
-        # debug 构建不改任何版本号（release.dart 全程不经手）。
-        # 默认包含全部 ABI，测试设备（真机 arm64 / 模拟器 x64）都能装。
-        run: flutter build apk --debug --no-pub
+        # --build-name 只覆盖本次构建的版本名（追加 -dev 后缀），不改任何文件；
+        # versionCode 沿用 pubspec 已提交值。默认包含全部 ABI，
+        # 测试设备（真机 arm64 / 模拟器 x64）都能装。
+        run: flutter build apk --debug --no-pub --build-name=${{ steps.dev_version.outputs.dev_name }}
 
       - name: 核对签名证书指纹
         run: |
@@ -94,17 +112,13 @@ jobs:
 
       - name: 整理产物名
         run: |
-          short_sha=${GITHUB_SHA::7}
-          date_tag=$(date -u +%Y%m%d)
           apk=build/app/outputs/flutter-apk/app-debug.apk
-          cp "$apk" "pear-schedule-dev-${date_tag}-${short_sha}.apk"
-          echo "short_sha=${short_sha}" >> "$GITHUB_ENV"
-          echo "date_tag=${date_tag}" >> "$GITHUB_ENV"
+          cp "$apk" "pear-schedule-dev-${{ steps.dev_version.outputs.date_tag }}-${{ steps.dev_version.outputs.short_sha }}.apk"
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: dev-apk-${{ env.date_tag }}-${{ env.short_sha }}
+          name: dev-apk-${{ steps.dev_version.outputs.date_tag }}-${{ steps.dev_version.outputs.short_sha }}
           path: pear-schedule-dev-*.apk
           if-no-files-found: error
           retention-days: 14
@@ -114,9 +128,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          asset="pear-schedule-dev-${{ env.date_tag }}-${{ env.short_sha }}.apk"
-          notes=$(printf 'Dev 测试构建（非正式版）。\n\n- 提交：%s\n- 构建时间（UTC）：%s\n- debug 构建、发布签名，`adb install -r` 可覆盖正式包并保留数据\n- 版本号沿用 pubspec 已提交值，不代表发布版本\n' \
-            "${GITHUB_SHA::7}" "$(date -u '+%Y-%m-%d %H:%M')")
+          asset="pear-schedule-dev-${{ steps.dev_version.outputs.date_tag }}-${{ steps.dev_version.outputs.short_sha }}.apk"
+          notes=$(printf 'Dev 测试构建（非正式版）。\n\n- 包内版本名：%s\n- 提交：%s\n- 构建时间（UTC）：%s\n- debug 构建、发布签名，`adb install -r` 可覆盖正式包并保留数据\n- versionCode 沿用正式发布编号：不递增、不跳号\n' \
+            "${{ steps.dev_version.outputs.dev_name }}" "${GITHUB_SHA::7}" "$(date -u '+%Y-%m-%d %H:%M')")
           if gh release view dev --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload dev "$asset" --clobber --repo "$GITHUB_REPOSITORY"
             gh release edit dev --title "Dev 构建" --notes "$notes" --prerelease \
@@ -133,6 +147,7 @@ jobs:
           {
             echo "## Dev 测试构建"
             echo ""
+            echo "- 包内版本名：${{ steps.dev_version.outputs.dev_name }}"
             echo "- 提交：${GITHUB_SHA::7}"
             echo "- Release 页：https://github.com/$GITHUB_REPOSITORY/releases/tag/dev"
             echo "- 安装：\`adb install -r pear-schedule-dev-*.apk\`（与正式包同签名，覆盖安装保留数据）"

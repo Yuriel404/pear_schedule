@@ -156,7 +156,7 @@ https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 | 文件 | 触发 | 做什么 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | 任意分支的 push / PR | 依赖源检查、`flutter analyze`、全量 `flutter test`、`tool/release.dart --verify`、debug APK 构建。**不产出任何发布物** |
-| `.github/workflows/dev-build.yml` | push 到 `main`；或手动 `workflow_dispatch` | 出 **dev 测试包**：先跑 analyze + test，通过后构建 debug APK（用 Secrets 里的发布密钥签名），挂到滚动的 [`dev` 预发布](https://github.com/simpleClover/pear_schedule/releases/tag/dev)。不产生 `v*` 标签、不递增 versionCode、不动 CDN 版本指针 |
+| `.github/workflows/dev-build.yml` | push 到 `main`；或手动 `workflow_dispatch` | 出 **dev 测试包**：先跑 analyze + test，通过后构建 debug APK（用 Secrets 里的发布密钥签名），挂到滚动的 [`dev` 预发布](https://github.com/simpleClover/pear_schedule/releases/tag/dev)。不产生 `v*` 标签、版本名带 `-dev.` 后缀、不递增 versionCode、不动 CDN 版本指针 |
 | `.github/workflows/release.yml` | 推送 `v*` 标签；或手动 `workflow_dispatch` | 用 Secrets 里的密钥构建已签名 release APK，核对证书指纹，上传产物；打标签时同时创建 GitHub Release（手动触发默认只出内测产物，不建 Release） |
 
 #### Dev 测试包（未打正式标签的版本）
@@ -164,7 +164,9 @@ https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 dev 包解决「想在正式发布前把当前 main 装到设备上试」的问题：
 
 - **debug 构建 + 发布签名**：与正式包同一签名，`adb install -r` 可直接覆盖正式包安装并保留应用数据；构建前会用 apksigner 核对证书指纹，与正式包不一致直接失败；
-- **版本号不递增**：沿用 pubspec 已提交的值，因此产物文件名用「日期 + 提交短哈希」区分（`pear-schedule-dev-YYYYMMDD-abcdef.apk`）；
+- **版本名区分、编号不跳**：dev 包版本名为 `<正式版本名>-dev.<日期>.<短哈希>`（如 `1.1.7-dev.20260930.abc1234`，构建时经 `--build-name` 注入，不改任何文件）；versionCode 沿用 pubspec 已提交值——不递增、不消费发布编号，正式发布不会因 dev 包出现编号跳跃。「构建信息」面板里看到 `-dev.` 后缀即知是测试包；
+- **更新检测行为**（有单测锁定）：dev 包比同号正式包「新」，发布同版本正式包时不会对 dev 用户催更；下一个正式版（如 v1.1.8）发布后仍正常提示升级；
+- 产物文件名用「日期 + 提交短哈希」区分（`pear-schedule-dev-YYYYMMDD-abcdef.apk`）；
 - 同名资产每次覆盖上传（滚动更新），Release 标记为 prerelease 且不标 latest，不会被用户端更新检测误认——`package_info.json` 指向的正式地址不含它；
 - 注意：dev 包的 versionCode 与正式包相同，正式包发新版后要再装旧的 dev 包会被系统拒绝降级，先装新 dev 或等下一版即可。
 
