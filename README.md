@@ -155,7 +155,7 @@ https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 
 | 文件 | 触发 | 做什么 |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | 任意分支的 push / PR | 依赖源检查、`flutter analyze`、全量 `flutter test`、`tool/release.dart --verify`、debug APK 构建。**不产出任何发布物** |
+| `.github/workflows/ci.yml` | 任意分支的 push / PR | 依赖源检查、`flutter analyze`、全量 `flutter test`、`tool/release.dart --verify`。**不构建 APK、不产出任何发布物**（原生层编译由 dev-build / release 的真实出货路径验证） |
 | `.github/workflows/dev-build.yml` | push 到 `main`；或手动 `workflow_dispatch` | 出 **dev 测试包**：先跑 analyze + test，通过后构建 debug APK（用 Secrets 里的发布密钥签名），挂到滚动的 [`dev` 预发布](https://github.com/simpleClover/pear_schedule/releases/tag/dev)。不产生 `v*` 标签、版本名带 `-dev.` 后缀、不递增 versionCode、不动 CDN 版本指针 |
 | `.github/workflows/release.yml` | 推送 `v*` 标签；或手动 `workflow_dispatch` | 用 Secrets 里的密钥构建已签名 release APK，核对证书指纹，上传产物；打标签时同时创建 GitHub Release（手动触发默认只出内测产物，不建 Release） |
 

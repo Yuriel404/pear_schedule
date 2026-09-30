@@ -58,28 +58,6 @@ jobs:
         # 这里提前拦住「手改 pubspec.yaml 的 +编号」造成的追溯断裂。
         run: dart run tool/release.dart --verify
 
-  android-debug-build:
-    name: Android debug 构建（验证原生层可编译）
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          # Gradle 9.3.1 / AGP 9.1.0 的最低要求是 JDK 17。
-          java-version: '17'
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-
-      - name: 拉取依赖
-        run: flutter pub get
-
-      - name: 构建 debug APK
-        # debug 构建不需要 android/key.properties（release 才需要签名），
-        # 因此这里只用来验证 Gradle / 原生代码本身可编译。
-        run: flutter build apk --debug --no-pub
+# 说明：本 workflow 刻意不构建 APK——原生层（Gradle/AGP/Kotlin/Manifest）能否
+# 编译由 dev-build.yml（push 到 main 出 dev 测试包）与 release.yml（打标签出
+# 正式包）在真实出货路径上验证，这里重复构建只会白白拉长每次 push 的反馈时间。
