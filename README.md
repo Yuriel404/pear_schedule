@@ -10,6 +10,17 @@
 
 Web 代理配置及会话在首次网络请求时按需初始化，不再阻塞应用首屏。上述行为以应用已加载且本地存储可用为前提；首次访问网页仍需要加载应用资源。
 
+## 退出登录与本地数据
+
+退出登录只清除与本账号身份强相关的敏感数据：登录态、学号/密码凭据、账号类型与会话 Cookie。课程备注、自定义课程、课表/校历/成绩/考试缓存、设置与图片缓存均保留——它们不含凭据，同一学号重新登录后原样可用（实现见 `lib/repositories/account_repository.dart` 的 `logout`）。
+
+上一次登录的学号也刻意保留，它承担两件事：
+
+- 判断本次登录是否换了账号：同一学号重登不会被误判为换号而清空本地缓存；换了学号则绝不复用上一个账号的会话与缓存，防止串号；
+- 作为本地数据「按学号分档」的命名空间：备注存档与自定义课程各归各的学号，不同学号之间互不读写。
+
+会话 Cookie 本身也绑定学号持久化（`lib/services/session_persistence.dart`）：换号登录时上一个账号的会话一律作废，避免误把旧会话登进别人账号。
+
 ## Web 代理与直连测试结论
 
 用户在 `https://course.simpleclover.top` 实测直连 IDS 登录页，浏览器报告学校响应缺少 `Access-Control-Allow-Origin`，请求被 CORS 策略拦截。因此已恢复默认 Web 代理，`assets/runtime_config.json` 中的代理配置重新生效。
@@ -140,14 +151,38 @@ https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 
 ### 自动构建与发布（GitHub Actions）
 
-两个 workflow，分工是「push 只检查、打标签才发布」：
+三个 workflow，分工是「push 只检查、main 上出 dev 测试包、打标签才发布」：
 
 | 文件 | 触发 | 做什么 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | 任意分支的 push / PR | 依赖源检查、`flutter analyze`、全量 `flutter test`、`tool/release.dart --verify`、debug APK 构建。**不产出任何发布物** |
+| `.github/workflows/dev-build.yml` | push 到 `main`；或手动 `workflow_dispatch` | 出 **dev 测试包**：先跑 analyze + test，通过后构建 debug APK（用 Secrets 里的发布密钥签名），挂到滚动的 [`dev` 预发布](https://github.com/simpleClover/pear_schedule/releases/tag/dev)。不产生 `v*` 标签、不递增 versionCode、不动 CDN 版本指针 |
 | `.github/workflows/release.yml` | 推送 `v*` 标签；或手动 `workflow_dispatch` | 用 Secrets 里的密钥构建已签名 release APK，核对证书指纹，上传产物；打标签时同时创建 GitHub Release（手动触发默认只出内测产物，不建 Release） |
 
-推荐节奏：`dev` 上开发 → 合并 `main`（**合并本身不发布**，半成品进来也不会被发出去）→ 认为可以发了再打标签：
+#### Dev 测试包（未打正式标签的版本）
+
+dev 包解决「想在正式发布前把当前 main 装到设备上试」的问题：
+
+- **debug 构建 + 发布签名**：与正式包同一签名，`adb install -r` 可直接覆盖正式包安装并保留应用数据；构建前会用 apksigner 核对证书指纹，与正式包不一致直接失败；
+- **版本号不递增**：沿用 pubspec 已提交的值，因此产物文件名用「日期 + 提交短哈希」区分（`pear-schedule-dev-YYYYMMDD-abcdef.apk`）；
+- 同名资产每次覆盖上传（滚动更新），Release 标记为 prerelease 且不标 latest，不会被用户端更新检测误认——`package_info.json` 指向的正式地址不含它；
+- 注意：dev 包的 versionCode 与正式包相同，正式包发新版后要再装旧的 dev 包会被系统拒绝降级，先装新 dev 或等下一版即可。
+
+### 本地 push 前把关（git 钩子）
+
+希望「本地测试没有问题才允许 push」：仓库提供 `githooks/pre-push`，push 前自动跑 `flutter analyze --no-pub` 与 `flutter test --no-pub`，任一失败则中止 push。启用（每个克隆执行一次）：
+
+```powershell
+git config core.hooksPath githooks
+```
+
+说明：
+
+- 钩子只在本地生效，GitHub 无法在 push 前拦截，`ci.yml` 仍是服务端兜底；两边跑的是同一套命令；
+- 确实需要绕过时（例如只推文档）：`git push --no-verify`，CI 会替你把关；
+- 日常本地习惯不变：改完代码照常 `flutter analyze` / `flutter test`，钩子只是防忘。
+
+推荐节奏：`dev` 上开发 → 合并 `main`（**合并本身不发布**，半成品进来也不会被发出去；合并后 dev-build.yml 自动出 dev 测试包供安装验证）→ 认为可以发了再打标签：
 
 ```powershell
 # 1. 在 dev 上分配新版本号（同时更新 pubspec.yaml 与 tool/release_version.json）
@@ -210,9 +245,11 @@ https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
 
 认证流程参考 `D:\wkspace\njust_sso_dart`：先通过 IDS 登录服务大厅，本科再访问 `http://bkjw.njust.edu.cn/njlgdx/indexsso.jsp`，消费 CAS 票据和教务服务端生成的一次性令牌，确认进入个人主页。研究生沿用服务大厅授权及研究生入口。两类账号均支持验证码；密码被拒绝后停止提交，重新操作时获取新的认证上下文。
 
-本科业务接口统一使用 `bkjw.njust.edu.cn`。虽然它与原 `202.119.81.112:9080` 指向同一服务器，Cookie 仍按域名隔离，因此请求不混用这两个地址。本地 Dart 代理已增加本科域名，并与原生客户端共用 Cookie/跳转处理；随项目提供的 Go 代理已使用标准 CookieJar。自定义远程代理也必须能访问本科域名；本次未部署或验证远程代理。
+本科业务接口统一使用 `bkjw.njust.edu.cn`。虽然它与原 `202.119.81.112:9080` 指向同一服务器，Cookie 仍按域名隔离，因此请求不混用这两个地址。本地 Dart 代理已增加本科域名，并与原生客户端共用 Cookie/跳转处理；自建代理可选 Go 版（`go_proxy/`）或 Cloudflare Workers 版（`cf-proxy/`），两者协议一致。自定义远程代理也必须能访问本科域名。
 
 已保存的本科密码若属于旧教务系统且与 IDS 密码不同，需在统一登录页面改填 IDS 密码。
+
+本地保存的凭据不做明文落盘：学号明文（非机密，便于排查与兼容旧版本），密码经混淆后存储（`lib/services/credential_obfuscation.dart`）。会话与凭据均绑定学号，杜绝账号间串用。
 
 ## 代码入口
 
@@ -241,12 +278,10 @@ flutter test --no-pub
 flutter build web --no-pub
 ```
 
-测试使用内存存储、模拟教务服务和 HTML 样本，不需要真实账号。真实本科/研究生登录、学校网络连通性、图片选择及 Android 安装更新仍需在目标设备上验证。未执行 iOS/macOS/Android 原生打包或发布。
+测试使用内存存储、模拟教务服务和 HTML 样本，不需要真实账号。真实本科/研究生登录、学校网络连通性、图片选择及 Android 安装更新仍需在目标设备上验证。
 
-2026-09-14 验证结果：静态分析无问题，52 项测试全部通过，Web 构建成功（产物位于 `build/web`）。课表按可用宽度显示完整七天，连续缩放窗口时不再出现横向滚动。
+提交前建议本地跑一遍上述三条命令；CI（`.github/workflows/ci.yml`）会在每次 push / PR 时重复同样的检查。
 
 为保留升级兼容性，Dart 包名、原生应用标识和持久化键延续原项目；新目录并不意味着设备上的独立应用身份。账号存储方式也保持原有 SharedPreferences 实现。
 
-Web 通用代理、设备会话隔离、Nginx 配置及 mihomo 方案见 [WEB_PROXY_DESIGN.md](WEB_PROXY_DESIGN.md)。
-
-额外探索测试发现：很矮窗口与 2 倍系统字号组合下，原有顶部星期标题会溢出，左侧小节和时间已能保持在各自格内。顶部标题的独立布局修复已向用户申请，尚未获批；整张课表布局回归覆盖正常与 1.5 倍字号，时间栏另行隔离验证 2 倍字号及 8–26px 的格子高度。
+Web 通用代理的服务端实现见 [go_proxy/README.md](go_proxy/README.md)（Go 版）与 [cf-proxy/README.md](cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。
