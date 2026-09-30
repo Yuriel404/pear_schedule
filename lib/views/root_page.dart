@@ -1,9 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
+import '../widgets/notice_dialog.dart';
+import '../widgets/semester_start_date_sync.dart';
+import '../widgets/update_dialog.dart';
 import 'apps_page.dart';
 import 'login_page.dart';
 import 'schedule_page.dart';
@@ -17,9 +23,20 @@ class RootPage extends StatefulWidget {
 
 class _RootPageState extends State<RootPage> {
   late final AppViewModel viewModel = AppScope.of(context).root;
+  late final NoticeViewModel _notices = AppScope.of(context).notices;
 
   bool _agreementDialogVisible = false;
   bool _agreementDeclined = false;
+
+  /// 更新 / 公告弹窗是否正在展示，避免重复弹出。
+  bool _promptVisible = false;
+
+  /// 开学日期同步待触发（见 [_handleStartDateSync] 的两类触发点）。
+  bool _startDateSyncPending = false;
+
+  /// 上一次检查时的登录态，用于识别「刚完成登录」：手动登录不经过
+  /// 冷启动自动同步，若只盯冷启动，重新登录后就不会再触发同步。
+  bool _lastSeenLoggedIn = false;
 
   /// 记录上次点击底部「课表」的时间，用于检测双击。
   DateTime? _lastScheduleTap;
@@ -28,19 +45,136 @@ class _RootPageState extends State<RootPage> {
   void initState() {
     super.initState();
     viewModel.addListener(_handleLoginStateChanged);
+    _notices.addListener(_handleNoticeStateChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowAgreementDialog();
+      _refreshRemotePrompts();
+      unawaited(_prefetchSemesterDates());
     });
   }
 
   @override
   void dispose() {
+    _notices.removeListener(_handleNoticeStateChanged);
     viewModel.removeListener(_handleLoginStateChanged);
     super.dispose();
   }
 
   void _handleLoginStateChanged() {
     _maybeShowAgreementDialog();
+    // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
+    unawaited(_presentPendingPrompt());
+    _handleStartDateSync();
+  }
+
+  /// 「获取到课表-学期」后，为默认选中的学期补一次开学日期同步。
+  ///
+  /// 触发点有两类：
+  /// - 冷启动自动同步结束：教务返回哪一学期就选中哪一学期，赋值发生在数据层，
+  ///   不经过任何 UI 事件，因此不会像手动切换学期那样触发同步（手动切换在
+  ///   `LoginPage._selectSemester` 里），这里在启动同步结束后补上；
+  /// - 登录态从未登录变为已登录：手动登录（含重装后首次登录）根本不经过
+  ///   冷启动自动同步，若只盯冷启动，这条路径永远拿不到弹窗。
+  ///
+  /// 触发后的行为：本地未设置开学日期且有参考数据 → 弹窗帮忙带上当前学期
+  /// 的日期；本地是学生手动设置的 → 完全静默（用户坚持自己的想法，不打扰）。
+  ///
+  /// 传入 `manual: false`：拉不到数据时保持静默，与公告 / 更新同一套契约。
+  /// 弹窗推迟到下一帧：先让学生看到课表，弹窗问「开学日期」时眼前有上下文。
+  void _handleStartDateSync() {
+    final loggedIn = viewModel.isLoggedIn;
+    final becameLoggedIn = loggedIn && !_lastSeenLoggedIn;
+    _lastSeenLoggedIn = loggedIn;
+
+    if (viewModel.isAutoSyncing) {
+      _startDateSyncPending = true;
+      return;
+    }
+    if (becameLoggedIn) _startDateSyncPending = true;
+    if (!_startDateSyncPending) return;
+    // 已有弹窗在展示时不叠加：等下一次状态变化（弹窗关闭）再补。
+    if (_agreementDialogVisible || _promptVisible) return;
+    // 未登录（含刚退出登录）时不弹：自动带上当前学期的开学日期是登录态
+    // 的服务，退出登录时账号/会话的状态变化也会走到这里，此时学期名只是
+    // 本地缓存，弹窗既不合时宜也没有意义。手动同步（设置页按钮）不受影响。
+    if (!loggedIn) {
+      _startDateSyncPending = false;
+      return;
+    }
+    final semester = AppScope.of(context).schedule.semesterName?.trim() ?? '';
+    // 学期名还没就绪（登录同步尚未写出课表）：不消费 pending，等课表数据
+    // 到达后的下一次状态变化再触发，否则登录一成功就检查会白跑一趟。
+    if (semester.isEmpty) return;
+    _startDateSyncPending = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(syncSemesterStartDate(context, semester: semester));
+    });
+  }
+
+  void _handleNoticeStateChanged() {
+    unawaited(_presentPendingPrompt());
+  }
+
+  /// 静默拉取更新与公告。
+  ///
+  /// 拉不到、解析不出、没有新内容都不会产生任何提示——这正是本模块的契约。
+  Future<void> _refreshRemotePrompts() async {
+    if (!mounted) return;
+    await _notices.refreshIfStale(ttl: Duration.zero);
+  }
+
+  /// 提前把云端校历拉到内存。
+  ///
+  /// 这样切换学期时"感受不到网络"：提示是从已经拿到的信息里算出来的，
+  /// 不需要等一次请求。拉不到同样静默，学生可以照常手动设置开学日期。
+  Future<void> _prefetchSemesterDates() async {
+    if (!mounted) return;
+    try {
+      await AppScope.of(context).semesterSync.prefetchCatalog();
+    } catch (_) {
+      // 校历属于"有就用"的能力，失败不打断启动流程。
+    }
+  }
+
+  /// 展示待提示的更新与公告：两个弹窗分开，依次弹出，互不影响。
+  Future<void> _presentPendingPrompt() async {
+    if (!mounted ||
+        _promptVisible ||
+        _agreementDialogVisible ||
+        _agreementDeclined ||
+        !viewModel.hasAcceptedUserAgreement ||
+        !_notices.hasPending) {
+      return;
+    }
+    final dependencies = AppScope.of(context);
+    _promptVisible = true;
+    try {
+      final update = _notices.pendingUpdate;
+      if (update != null) {
+        await showUpdateDialog(
+          context,
+          update: update,
+          onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
+        );
+        if (!mounted) return;
+        await _notices.markUpdateShown();
+      }
+
+      if (!mounted) return;
+      final notices = _notices.pendingNotices;
+      if (notices.isNotEmpty) {
+        await showNoticeDialog(
+          context,
+          notices,
+          onOpenLink: (url) => dependencies.links.open(url),
+        );
+        if (!mounted) return;
+        await _notices.markNoticesShown();
+      }
+    } finally {
+      _promptVisible = false;
+    }
   }
 
   void _maybeShowAgreementDialog() {
@@ -94,6 +228,8 @@ class _RootPageState extends State<RootPage> {
       }
       if (accepted) {
         await viewModel.acceptUserAgreement();
+        // 同意协议之后才去拉更新与公告：应用还用不了的时候不该弹窗打扰。
+        await _refreshRemotePrompts();
         return;
       }
       setState(() {
@@ -204,15 +340,16 @@ class _RootPageState extends State<RootPage> {
                   // 双击底部「课表」标签：快速回到开学日期推算的当前周。
                   if (index == 1) {
                     final now = DateTime.now();
-                    final isDoubleTap = _lastScheduleTap != null &&
+                    final isDoubleTap =
+                        _lastScheduleTap != null &&
                         viewModel.currentIndex == 1 &&
                         now.difference(_lastScheduleTap!).inMilliseconds < 300;
                     _lastScheduleTap = now;
                     if (isDoubleTap) {
                       AppScope.of(context).schedule.jumpToCurrentWeek();
-                      AppScope.of(context)
-                          .diagnostics
-                          .addAction('双击「课表」', detail: '回到当前周');
+                      AppScope.of(
+                        context,
+                      ).diagnostics.addAction('双击「课表」', detail: '回到当前周');
                       _lastScheduleTap = null;
                       return;
                     }

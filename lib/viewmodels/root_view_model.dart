@@ -3,6 +3,7 @@ import 'dart:async';
 import '../repositories/schedule_repository.dart';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
+import '../repositories/semester_sync_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/diagnostic_log.dart';
 import 'session_actions.dart';
@@ -13,17 +14,18 @@ class AppViewModel extends ViewModel {
     this._account,
     this._schedule,
     this._settings,
+    this._semesterSync,
     this._session, {
     DiagnosticLog? diagnostics,
   }) : _diagnostics = diagnostics,
        super([_session, _account, _schedule, _settings]);
   final AccountRepository _account;
   final SettingsRepository _settings;
+  final SemesterSyncRepository _semesterSync;
   final SessionActions _session;
   final DiagnosticLog? _diagnostics;
   bool get hasAcceptedUserAgreement => _settings.hasAcceptedUserAgreement;
   bool get hasScheduleCache => _schedule.hasScheduleCache;
-  bool get isDarkTheme => _settings.isDarkTheme;
   bool get isLoggedIn => _account.isLoggedIn;
 
   bool hasCheckedStartup = false;
@@ -31,6 +33,7 @@ class AppViewModel extends ViewModel {
   bool _lastLoggedIn = false;
   bool _choseStartupTab = false;
   bool _syncingAtStartup = false;
+
   void selectTab(int index) {
     _choseStartupTab = true;
     currentIndex = index;
@@ -65,10 +68,13 @@ class AppViewModel extends ViewModel {
   /// 这样启动过程不会因为网络慢而一直转圈。
   Future<void> _initialize() async {
     try {
-      // 诊断日志与设置互不依赖，并行读取。
+      // 诊断日志、设置与云端同步开关互不依赖，并行读取。
       await Future.wait([
         _diagnostics?.restore() ?? Future<void>.value(),
         _settings.restore(),
+        // 同步开关与"已经决定过的事"是本地存档，先读回来，
+        // 免得切换学期时当成全新的学期又问一遍。
+        _semesterSync.restore(),
       ]);
       if (_settings.hasAcceptedUserAgreement) await _restoreLocalState();
     } finally {
@@ -80,12 +86,18 @@ class AppViewModel extends ViewModel {
 
   /// 恢复本地状态：缓存与账号信息，不涉及网络。
   Future<void> _restoreLocalState() async {
-    await Future.wait([_session.restoreCaches(), _account.restore()]);
+    // 先恢复账号：课表仓库要按“上次登录的学号”定位数据分档，顺序不能颠倒，
+    // 否则会先读到尚未归属的全局键。
+    await _account.restore();
+    await _session.restoreCaches();
   }
 
   /// 首帧之后再连网同步。失败只影响提示，不影响界面可用性。
   Future<void> _syncAfterStartup() async {
     if (!_account.hasSavedCredentials) return;
+    // 启动同步期间的登录态变化不强行切页：进课表交给 onDataChanged 的
+    // 「有课表缓存且用户未主动选页」分支，用户已切页的选择保持不变。
+    _syncingAtStartup = true;
     _autoSyncing = true;
     notifyListeners();
     try {
@@ -93,6 +105,7 @@ class AppViewModel extends ViewModel {
     } catch (_) {
       // resync 内部已记录失败原因，这里只保证启动流程不中断。
     } finally {
+      _syncingAtStartup = false;
       _autoSyncing = false;
       notifyListeners();
     }

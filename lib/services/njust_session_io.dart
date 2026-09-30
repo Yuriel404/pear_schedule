@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'diagnostic_log.dart';
+import 'network_retry.dart';
 import 'session_cookie_jar.dart';
 
 class NjustSession {
@@ -71,19 +72,36 @@ class NjustSession {
     String label = '',
   }) async {
     final stopwatch = Stopwatch()..start();
-    final request = await _client.openUrl(method, uri);
-    request.followRedirects = false;
-    request.maxRedirects = 5;
-    request.persistentConnection = true;
 
-    for (final header in headers.entries) {
-      request.headers.set(header.key, header.value);
+    // 只有"响应头都还没拿到"的失败才重试：这种时候服务端多半还没处理这次请求，
+    // 重放不会有副作用。响应体读了一半才断的情况不重试——请求已经被处理过了。
+    //
+    // 全程静默：重试不产生任何用户可见反馈；重试耗尽后原样抛出原始异常，
+    // 由上层按既有方式处理。
+    var attempts = 1;
+    final response = await runWithNetworkRetry(
+      () => _openResponse(
+        method,
+        uri,
+        headers: headers,
+        bodyBytes: bodyBytes,
+      ),
+      shouldRetry: isTransientNetworkError,
+      onRetry: (error, attempt, delay) {
+        attempts = attempt + 1;
+        _diagnostics?.add(
+          step: '网络请求重试',
+          detail: '$method ${uri.toString()} · 第 ${attempt + 1} 次尝试'
+              '（${delay.inMilliseconds}ms 后）：$error',
+        );
+      },
+    );
+    if (attempts > 1) {
+      _diagnostics?.add(
+        step: '网络请求重试后成功',
+        detail: '$method ${uri.toString()} · 第 $attempts 次尝试',
+      );
     }
-    request.cookies.addAll(_cookies.forUri(uri));
-
-    if (bodyBytes != null) request.add(bodyBytes);
-
-    final response = await request.close();
     _cookies.store(uri, response.cookies);
 
     final bytes = await _readAllBytes(response);
@@ -141,6 +159,28 @@ class NjustSession {
       headers: responseHeaders,
       reasonPhrase: response.reasonPhrase,
     );
+  }
+
+  /// 建连接 → 发请求体 → 等响应头。这一段的失败才允许重来。
+  Future<HttpClientResponse> _openResponse(
+    String method,
+    Uri uri, {
+    required Map<String, String> headers,
+    List<int>? bodyBytes,
+  }) async {
+    final request = await _client.openUrl(method, uri);
+    request.followRedirects = false;
+    request.maxRedirects = 5;
+    request.persistentConnection = true;
+
+    for (final header in headers.entries) {
+      request.headers.set(header.key, header.value);
+    }
+    request.cookies.addAll(_cookies.forUri(uri));
+
+    if (bodyBytes != null) request.add(bodyBytes);
+
+    return request.close();
   }
 
   Future<List<int>> _readAllBytes(HttpClientResponse response) async {

@@ -30,6 +30,89 @@ class CampusToolsPage extends StatefulWidget {
   State<CampusToolsPage> createState() => _CampusToolsPageState();
 }
 
+/// 校历预览页：供设置页等外部入口直接打开，不必经过校园工具列表。
+class CampusCalendarPage extends StatelessWidget {
+  const CampusCalendarPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    AppScope.maybeOf(context)?.diagnostics.addAction(
+      '打开图片预览',
+      detail: '校历',
+    );
+    return const _CampusImagePreviewPage(
+      title: '校历',
+      imageUrl: _campusCalendarUrl,
+    );
+  }
+}
+
+/// 把校园图片保存到相册；[context] 只用于 SnackBar 与诊断日志。
+///
+/// 不在这里做防重入：调用方（各页面实例）各自持有一个保存标志，
+/// 避免不同页面实例之间互相阻塞。
+Future<void> _saveCampusImageToGallery(
+  BuildContext context, {
+  required String title,
+  required String url,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  // 诊断是旁路信息：即使宿主没有提供 AppScope，也不该影响保存本身。
+  final diagnostics = AppScope.maybeOf(context)?.diagnostics;
+  diagnostics?.addAction('保存图片到相册', detail: title);
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text('正在保存「$title」…'),
+      duration: const Duration(seconds: 2),
+    ),
+  );
+
+  try {
+    // 优先复用磁盘缓存，因此离线也能保存已看过的图片。
+    final bytes = await loadCachedImageBytes(url);
+    final result = await saveImageToGallery(
+      bytes: bytes,
+      fileName: buildImageSaveFileName(
+        title: title,
+        timestamp: DateTime.now(),
+      ),
+      sourceUrl: url,
+    );
+    if (!context.mounted) {
+      return;
+    }
+    diagnostics?.addAction(
+      '保存图片到相册 · 完成',
+      detail: '$title：${result.message}',
+    );
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        duration: const Duration(seconds: 5),
+        action: result.canOpen
+            ? SnackBarAction(
+                label: '打开',
+                onPressed: () => openSavedImage(result),
+              )
+            : null,
+      ),
+    );
+  } catch (error) {
+    if (!context.mounted) {
+      return;
+    }
+    diagnostics?.addAction(
+      '保存图片到相册 · 失败',
+      detail: '$title：${error.toString().replaceFirst('Exception: ', '')}',
+      isError: true,
+    );
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(content: Text('保存失败：$error')));
+  }
+}
+
 class _CampusToolsPageState extends State<CampusToolsPage> {
   static const _images = <_CampusImageEntry>[
     _CampusImageEntry(
@@ -60,7 +143,8 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
   /// 重新读取走的是刚写入的缓存，因此不会重复下载。
   Future<void> _handleRefresh() async {
     final messenger = ScaffoldMessenger.of(context);
-    final diagnostics = AppScope.of(context).diagnostics;
+    // 诊断是旁路信息：即使宿主没有提供 AppScope，也不该影响保存/刷新本身。
+    final diagnostics = AppScope.maybeOf(context)?.diagnostics;
     final urls = _images
         .map((image) => image.url)
         .where((url) => url.trim().isNotEmpty)
@@ -75,7 +159,7 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
       for (var index = 0; index < urls.length; index++)
         if (!succeeded[index]) urls[index],
     ];
-    diagnostics.addAction(
+    diagnostics?.addAction(
       '下拉刷新校园工具图片',
       detail: failedUrls.isEmpty
           ? '${urls.length} 张全部刷新成功'
@@ -104,60 +188,12 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
       return;
     }
     _saving = true;
-
-    final messenger = ScaffoldMessenger.of(context);
-    final diagnostics = AppScope.of(context).diagnostics;
-    diagnostics.addAction('保存图片到相册', detail: image.title);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('正在保存「${image.title}」…'),
-        duration: const Duration(seconds: 2),
-      ),
-    );
-
     try {
-      // 优先复用磁盘缓存，因此离线也能保存已看过的图片。
-      final bytes = await loadCachedImageBytes(image.url);
-      final result = await saveImageToGallery(
-        bytes: bytes,
-        fileName: buildImageSaveFileName(
-          title: image.title,
-          timestamp: DateTime.now(),
-        ),
-        sourceUrl: image.url,
+      await _saveCampusImageToGallery(
+        context,
+        title: image.title,
+        url: image.url,
       );
-      if (!mounted) {
-        return;
-      }
-      diagnostics.addAction(
-        '保存图片到相册 · 完成',
-        detail: '${image.title}：${result.message}',
-      );
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(result.message),
-          duration: const Duration(seconds: 5),
-          action: result.canOpen
-              ? SnackBarAction(
-                  label: '打开',
-                  onPressed: () => openSavedImage(result),
-                )
-              : null,
-        ),
-      );
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      diagnostics.addAction(
-        '保存图片到相册 · 失败',
-        detail: '${image.title}：${error.toString().replaceFirst('Exception: ', '')}',
-        isError: true,
-      );
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(SnackBar(content: Text('保存失败：$error')));
     } finally {
       _saving = false;
     }
@@ -270,7 +306,7 @@ class _CampusToolImageCard extends StatelessWidget {
         child: InkWell(
           onTap: hasUrl
               ? () {
-                  AppScope.of(context).diagnostics.addAction(
+                  AppScope.maybeOf(context)?.diagnostics.addAction(
                     '打开图片预览',
                     detail: entry.title,
                   );
@@ -279,7 +315,6 @@ class _CampusToolImageCard extends StatelessWidget {
                       builder: (_) => _CampusImagePreviewPage(
                         title: entry.title,
                         imageUrl: entry.url,
-                        onSave: onSave,
                       ),
                     ),
                   );
@@ -315,26 +350,43 @@ class _CampusToolImageCard extends StatelessWidget {
   }
 }
 
-class _CampusImagePreviewPage extends StatelessWidget {
-  const _CampusImagePreviewPage({
-    required this.title,
-    required this.imageUrl,
-    required this.onSave,
-  });
+class _CampusImagePreviewPage extends StatefulWidget {
+  const _CampusImagePreviewPage({required this.title, required this.imageUrl});
 
   final String title;
   final String imageUrl;
-  final VoidCallback onSave;
+
+  @override
+  State<_CampusImagePreviewPage> createState() =>
+      _CampusImagePreviewPageState();
+}
+
+class _CampusImagePreviewPageState extends State<_CampusImagePreviewPage> {
+  /// 防止连续长按 / 连点保存按钮触发多次保存。
+  bool _saving = false;
+
+  void _save() {
+    if (_saving) {
+      return;
+    }
+    _saving = true;
+    HapticFeedback.mediumImpact();
+    _saveCampusImageToGallery(
+      context,
+      title: widget.title,
+      url: widget.imageUrl,
+    ).whenComplete(() => _saving = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(title),
+        title: Text(widget.title),
         backgroundColor: Colors.transparent,
         actions: [
           IconButton(
-            onPressed: onSave,
+            onPressed: _save,
             icon: const Icon(Icons.save_alt),
             tooltip: '保存到相册',
           ),
@@ -349,17 +401,14 @@ class _CampusImagePreviewPage extends StatelessWidget {
           // opaque 让留白区域也能响应；长按与缩放/拖动靠手势竞技区分：
           // 按住不动由长按胜出，一有位移则交给 InteractiveViewer。
           behavior: HitTestBehavior.opaque,
-          onLongPress: () {
-            HapticFeedback.mediumImpact();
-            onSave();
-          },
+          onLongPress: _save,
           child: InteractiveViewer(
             minScale: 1,
             maxScale: _campusImageMaxScale,
             // 放大后可以单指拖动查看局部。
             child: Center(
               child: CachedNetworkImage(
-                url: imageUrl,
+                url: widget.imageUrl,
                 fit: BoxFit.contain,
                 alignment: Alignment.center,
                 decodedScale: _campusImageDecodedScale,

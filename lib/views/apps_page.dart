@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../models/quick_entry_data.dart';
+import '../widgets/build_info_dialog.dart';
 import 'background_settings_page.dart';
 import 'campus_tools_page.dart';
 import 'common_links_page.dart';
@@ -127,6 +128,10 @@ class _AppsPageState extends State<AppsPage> {
                           child: InkWell(
                             borderRadius: BorderRadius.circular(26),
                             onTap: () => _handleTap(context, card.label),
+                            // 隐藏入口：长按「设置」卡片查看构建信息，不影响正常点击。
+                            onLongPress: card.label == '设置'
+                                ? () => _showBuildInfo(context)
+                                : null,
                             child: Container(
                               padding: const EdgeInsets.all(18),
                               decoration: BoxDecoration(
@@ -218,6 +223,15 @@ class _AppsPageState extends State<AppsPage> {
       default:
         return '功能入口预留';
     }
+  }
+
+  /// 长按「设置」卡片的隐藏入口：展示本机安装版本的构建信息。
+  Future<void> _showBuildInfo(BuildContext context) async {
+    final scope = AppScope.of(context);
+    scope.diagnostics.addAction('长按「设置」', detail: '查看构建信息');
+    final info = await scope.buildInfo.load();
+    if (!context.mounted) return;
+    await showBuildInfoDialog(context, info);
   }
 
   void _handleTap(BuildContext context, String label) {

@@ -7,6 +7,7 @@ import '../data/schedule_data.dart';
 import 'custom_courses_page.dart';
 import 'settings_page.dart';
 import '../widgets/schedule_grid.dart';
+import '../widgets/semester_start_date_hint.dart';
 import '../widgets/week_selector.dart';
 
 class SchedulePage extends StatefulWidget {
@@ -68,6 +69,9 @@ class _SchedulePageState extends State<SchedulePage> {
 
   Future<void> _openSemesterStartDateSettings() async {
     AppScope.of(context).diagnostics.addAction('打开设置', detail: '设置学期开始日期');
+    // 周次推算全靠这个日期，进设置前先把取值规则说清楚（每学期提醒一次）。
+    await remindSemesterStartRule(context, semester: viewModel.semesterName);
+    if (!mounted) return;
     await Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
@@ -234,6 +238,24 @@ class _SchedulePageState extends State<SchedulePage> {
                                                       ? '切换为整学期课表'
                                                       : '切换为单周课表',
                                                 );
+                                            // 切换后给一句即时确认：两种视图
+                                            // 的差别不一定一眼能看出来（整学
+                                            // 期视图要滚动才能察觉），提示文
+                                            // 案与诊断日志保持同口径。
+                                            ScaffoldMessenger.maybeOf(context)
+                                              ?..hideCurrentSnackBar()
+                                              ..showSnackBar(
+                                                SnackBar(
+                                                  content: Text(
+                                                    viewModel.showWholeSemester
+                                                        ? '已切换为整学期课表'
+                                                        : '已切换为单周课表',
+                                                  ),
+                                                  duration: const Duration(
+                                                    seconds: 2,
+                                                  ),
+                                                ),
+                                              );
                                           },
                                     tooltip: viewModel.showWholeSemester
                                         ? '切换到单周课表'

@@ -6,8 +6,10 @@ import '../repositories/schedule_repository.dart';
 import '../models/score_entry.dart';
 import 'dart:typed_data';
 import 'view_model.dart';
+import '../models/ehall2_personal_data.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
+import '../services/ids_login_failure_hint.dart';
 import 'session_actions.dart';
 
 class LoginViewModel extends ViewModel {
@@ -33,7 +35,7 @@ class LoginViewModel extends ViewModel {
   void Function({bool notify}) get clearPendingLoginCaptcha =>
       _account.clearPendingLoginCaptcha;
   bool get hasSavedCredentials => _account.hasSavedCredentials;
-  bool get isDarkTheme => _settings.isDarkTheme;
+  String get themeMode => _settings.themeMode;
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
   Future<bool> loginAndSync({
@@ -55,6 +57,11 @@ class LoginViewModel extends ViewModel {
 
   Uint8List? get loginCaptchaImageBytes => _account.loginCaptchaImageBytes;
   Future<void> Function() get logout => _session.logout;
+
+  /// 查询 ehall2「新个人数据」条目（一卡通 / 校园网 / 图书馆 / 邮箱）。
+  /// 只读查询；失败抛异常，由界面静默隐藏该模块。
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() =>
+      _account.fetchEhall2PersonalData();
   bool get needsLoginCaptcha => _account.needsLoginCaptcha;
   Future<void> refreshLoginCaptcha(String username) =>
       _account.refreshLoginCaptcha(
@@ -73,6 +80,10 @@ class LoginViewModel extends ViewModel {
   Future<void> Function() get toggleTheme => _settings.toggleTheme;
   bool get isLoading => _account.isLoading || _session.running;
   String? get lastError => _session.error ?? _account.lastError;
+
+  /// 登录错误是否疑似「账号密码错误 / 账户未激活」，用于在错误文字下方
+  /// 追加 IDS 账户状态与「单浏览器登录」偏好的排查提醒（纯本地判断）。
+  bool get showIdsLoginFailureHint => IdsLoginFailureHint.matches(lastError);
 
   Timer? _captchaDebounce;
   String? _checkedUsername;

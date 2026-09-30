@@ -1,0 +1,109 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../models/remote_notice.dart';
+import '../models/semester_date_catalog.dart';
+import 'diagnostic_log.dart';
+
+/// 远端内容（更新信息、公告）的读取。
+///
+/// 这个模块的设计前提是「它随时可能失效」：地址写错、CDN 掉线、网关返回半截
+/// HTML、字段改名、被运营商劫持插广告……都属于正常情况，而不是异常。
+///
+/// 因此**任何一个环节出问题都只返回空结果**：不抛异常、不弹提示、不产生用户
+/// 可见的错误。上层拿不到数据就什么都不做，效果等同于没调用过。
+class RemoteContentService {
+  RemoteContentService({
+    http.Client? client,
+    this.timeout = const Duration(seconds: 8),
+    DiagnosticLog? diagnostics,
+  }) : _client = client,
+       _diagnostics = diagnostics;
+
+  /// 更新信息（`version` / `notes`）。
+  static final Uri updateUri = Uri.parse(
+    'https://course-cdn.njust.store/NJUSTSchedule/package_info.json',
+  );
+
+  /// 公告列表。
+  static final Uri noticeUri = Uri.parse(
+    'https://course-cdn.njust.store/NJUSTSchedule/notice.json',
+  );
+
+  /// 云端校历：一个文件里包含全部学期的开学日期。
+  static final Uri semesterDateUri = Uri.parse(
+    'https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json',
+  );
+
+  /// 外部传入的 HTTP 客户端；为空时每次请求自建并及时关闭（便于测试注入）。
+  final http.Client? _client;
+
+  /// 诊断日志；为空时完全不记，保证模块可以独立使用。
+  final DiagnosticLog? _diagnostics;
+
+  /// 单次请求超时。这两个接口都是"有就用、没有就算了"，不值得让用户等。
+  final Duration timeout;
+
+  /// 拉取更新信息。请求失败、响应为空、或解析不出 → null。
+  Future<RemoteUpdate?> fetchUpdate() async {
+    final payload = await _getJson(updateUri, '更新信息');
+    if (payload == null) return null;
+    return RemoteUpdate.tryParse(payload);
+  }
+
+  /// 拉取公告。请求失败、响应为空、或解析不出 → 空列表。
+  Future<List<RemoteNotice>> fetchNotices() async {
+    final payload = await _getJson(noticeUri, '公告');
+    if (payload == null) return const [];
+    return RemoteNotice.tryParseList(payload);
+  }
+
+  /// 拉取云端校历。请求失败、响应为空、或解析不出 → null。
+  ///
+  /// 「拉到一份文件但里面没有任何学期」与「完全拉不到」是不同的结果：
+  /// 前者返回空校历（界面据此提示"云端暂未提供该学期"），后者返回 null。
+  Future<SemesterDateCatalog?> fetchSemesterDates() async {
+    final payload = await _getJson(semesterDateUri, '云端校历');
+    if (payload == null) return null;
+    return SemesterDateCatalog.tryParse(payload);
+  }
+
+  /// 唯一的网络出口：所有失败都在这里被吃掉，绝不上抛。
+  Future<Object?> _getJson(Uri uri, String label) async {
+    final client = _client ?? http.Client();
+    final ownsClient = _client == null;
+    try {
+      final response = await client.get(uri).timeout(timeout);
+      if (response.statusCode != 200) {
+        _log('$label 获取失败', 'HTTP ${response.statusCode} · $uri');
+        return null;
+      }
+      final bytes = response.bodyBytes;
+      if (bytes.isEmpty) {
+        _log('$label 响应为空', '$uri');
+        return null;
+      }
+      // 远端偶尔会发非 UTF-8 内容；allowMalformed 保证这里不会因编码问题中断。
+      final text = utf8.decode(bytes, allowMalformed: true).trim();
+      if (text.isEmpty) {
+        _log('$label 响应为空', '$uri');
+        return null;
+      }
+      return jsonDecode(text);
+    } catch (error) {
+      // 网络异常、超时、非 JSON 内容……对用户仍然静默（没有数据就是没有
+      // 数据），但必须落进诊断日志：之前这里什么都不记，「这次请求到底
+      // 有没有发出去、败在哪」完全无从排查，上层还会拿旧缓存继续判定。
+      _log('$label 获取失败', error.toString());
+      return null;
+    } finally {
+      if (ownsClient) client.close();
+    }
+  }
+
+  /// 只写诊断日志。它不面向用户，因此不算"可见反馈"。
+  void _log(String step, String detail) {
+    _diagnostics?.add(step: step, detail: detail);
+  }
+}

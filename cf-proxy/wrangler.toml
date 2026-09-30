@@ -1,0 +1,26 @@
+name = "njust-schedule-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-09-01"
+
+# 会话状态：一个 Durable Object 对应一个代理会话，等价于 Go 版的内存 session map。
+[durable_objects]
+bindings = [
+  { name = "PROXY_SESSION", class_name = "ProxySession" }
+]
+
+[[migrations]]
+tag = "v1"
+new_classes = ["ProxySession"]
+
+[vars]
+# 允许代理的目标域名（逗号分隔）。精确匹配，或以 . 开头表示后缀匹配。
+# 强烈建议配置：留空等于开放代理，任何人都能借你的 Worker 访问任意站点，
+# 一旦被滥用可能导致 Cloudflare 账号受限。
+ALLOWED_HOSTS = ".njust.edu.cn,bkjw.njust.edu.cn,ids.njust.edu.cn,ehall2.njust.edu.cn,yjs.njust.edu.cn"
+
+# 可选：启用后，请求必须带 X-Proxy-Token 头。需要同步改 Dart 侧才会生效，
+# 默认留空表示不校验（与 Go 版一致）。
+# PROXY_TOKEN = ""
+
+[observability]
+enabled = true

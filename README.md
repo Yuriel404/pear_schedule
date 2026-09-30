@@ -10,6 +10,17 @@
 
 Web 代理配置及会话在首次网络请求时按需初始化，不再阻塞应用首屏。上述行为以应用已加载且本地存储可用为前提；首次访问网页仍需要加载应用资源。
 
+## 退出登录与本地数据
+
+退出登录只清除与本账号身份强相关的敏感数据：登录态、学号/密码凭据、账号类型与会话 Cookie。课程备注、自定义课程、课表/校历/成绩/考试缓存、设置与图片缓存均保留——它们不含凭据，同一学号重新登录后原样可用（实现见 `lib/repositories/account_repository.dart` 的 `logout`）。
+
+上一次登录的学号也刻意保留，它承担两件事：
+
+- 判断本次登录是否换了账号：同一学号重登不会被误判为换号而清空本地缓存；换了学号则绝不复用上一个账号的会话与缓存，防止串号；
+- 作为本地数据「按学号分档」的命名空间：备注存档与自定义课程各归各的学号，不同学号之间互不读写。
+
+会话 Cookie 本身也绑定学号持久化（`lib/services/session_persistence.dart`）：换号登录时上一个账号的会话一律作废，避免误把旧会话登进别人账号。
+
 ## Web 代理与直连测试结论
 
 用户在 `https://course.simpleclover.top` 实测直连 IDS 登录页，浏览器报告学校响应缺少 `Access-Control-Allow-Origin`，请求被 CORS 策略拦截。因此已恢复默认 Web 代理，`assets/runtime_config.json` 中的代理配置重新生效。
@@ -35,6 +46,29 @@ dart run tool/web_server.dart --host=127.0.0.1 --port=8080
 ```
 
 打开 `http://127.0.0.1:8080`。`assets/runtime_config.json` 继承了原项目的自定义代理地址；如需使用上述服务器内置代理，将该文件配置为 `{"useCustomProxy": false, "proxyBaseUrl": ""}` 后重新构建。单独运行 Flutter Web 开发服务器并不会提供 `__proxy__` 接口。
+
+### Web 产物体积的两处坑（图标与字体）
+
+`web/` 下的图标 Flutter 不会自动缩放：曾直接把 1648×1648 的源图拷进去，`favicon.png` 和 `web/icons/*.png` 每个都是 1.7MB，浏览器还得按 `manifest.json` 声明的尺寸在设备侧再缩一次。现在由 `tool/gen_web_icons.py` 按声明尺寸重采样（512/192/maskable 512/192，favicon 64），合计约 320KB：
+
+```powershell
+python tool/gen_web_icons.py   # 需要 Pillow：pip install pillow
+```
+
+仅在 `assets/icon/app_icon.png` 变动后需要重跑，产物已入库。
+
+字体方面，Web 端没有随包发布的中文字体：Skia 排版遇到缺字形时会按 `web/flutter_bootstrap.js` 里的 `FONT_FALLBACK_BASE_URL`（默认 `https://fonts.gstatic.com/s/`）下载缺失字形，中文拉的是 Noto Sans SC 分片、表情是 Noto Color Emoji，所以首屏文字要等这些下载完成才画得出来，`index.html` 里已用 `preconnect` 提前握手。
+
+这里要注意：**Web 端做不到「用系统字体」**。文本由 CanvasKit/Skwasm 里的 Skia 自己排版，它拿不到浏览器的系统字体（Flutter 3.47 已移除 HTML renderer，`flutter build web` 也没有 `--no-web-font-fallback` 这类开关），缺字形的结果只能是豆腐块，而不是退回系统字体。真正能用的两条路是：
+
+1. 换下载源：把 gstatic 上的 woff2 按原路径放到自己的静态目录（或 nginx 反代 + `proxy_cache`），构建时指定
+   ```powershell
+   flutter build web --web-define=FONT_FALLBACK_BASE_URL=https://你的域名/fonts/
+   ```
+   行为与默认完全一致，没有视觉差异。作为容量参考，产物里登记的分片：Noto Sans SC 101、TC 105、HK 109、JP 124、KR 124、Color Emoji 12、Roboto 1，运行时只按需拉用到的那几片。
+2. 自带字体（pubspec `fonts:` + `fontFamily`）：这才相当于「固定成某一套字体」。代价是只能打 ttf/otf（Flutter 不吃 woff2），中文字体子集化后通常也要 1–3MB，且要在 Flutter 端统一 `fontFamily` 才会和移动端一致；动态文本（课程名、公告、姓名）可能撞上子集外的生僻字，且字形度量变了会影响换行密度，课表格子/大字号这类敏感布局需要重新目视确认。
+
+除这两项之外，`main.dart.js`（约 4.4MB）与 CanvasKit（`canvaskit/*.wasm`，运行时按浏览器挑一份下载）是 Flutter Web 的固有体积，部署侧开 gzip/brotli 才有明显收益。
 
 ## 发布与签名
 
@@ -64,6 +98,7 @@ dart run tool/release.dart --no-build         # 只更新版本号，不构建
 dart run tool/release.dart --bump             # 强制递增（同一版本需要重新打包时）
 dart run tool/release.dart --no-bump          # 不递增，仅使用已有编号
 dart run tool/release.dart --format=appbundle # 改为构建 AAB（也可用 both）
+dart run tool/release.dart --target-platform=android-arm64  # 只打 arm64，约 21MB（默认约 38MB）
 dart run tool/release.dart --start=<N> --step=<N>
 dart run tool/release.dart --dry-run          # 只打印将要发生的变化，不写文件
 dart run tool/release.dart --verify           # 校验 pubspec 与状态是否一致（适合 CI）
@@ -74,11 +109,15 @@ dart run tool/release.dart --verify           # 校验 pubspec 与状态是否�
 规则：
 
 - 编号与历史存放在 `tool/release_version.json`（起始值、步长、每个版本对应的编号、发布历史），**随版本一起提交**以便追溯
-- 同一版本号重复构建会**复用**已有编号，只有新版本号或 `--bump` 才递增，避免反复构建把编号推高
+- 每次运行默认在当前编号上 `+步长`（默认 1）；同一版本号重复构建**不会**复用编号，需要沿用当前编号请显式加 `--no-bump`
 - 不走脚本的 `flutter build apk --release` **不会**改动任何版本号，日常调试不受影响
 - 构建完成后会用 aapt2 读取产物实际的 versionCode，与分配值比对
+- 默认只为 `android-arm` / `android-arm64` 构建（约 38MB）；`x86_64` 只有模拟器需要，放进发布包会多占约 21MB。**注意**：控制在 `build.gradle.kts` 里配 `ndk.abiFilters` 是无效的，会被 Flutter 的 `--target-platform` 覆盖，必须走脚本参数
+- 只保留 `android-arm64` 可再降到约 21MB，代价是不再支持 32 位 ARM 老设备
 
-发布流程：修改 `pubspec.yaml` 的版本号（例如 `version: 1.1.6`，编号可留空）→ 运行脚本 → 提交 `pubspec.yaml` 与 `tool/release_version.json`。
+发布流程：修改 `pubspec.yaml` 的版本号（例如 `version: 1.1.6`，`+编号` 可留空）→ 运行脚本 → 提交 `pubspec.yaml` 与 `tool/release_version.json`。
+
+`+编号` 留空时脚本按「历史已分配的最大编号 + 步长」分配，**不会**退回起始值（否则 versionCode 变小，已安装用户装不上新包）。例如上一版是 `1.1.6+10107`，改成 `version: 1.1.7` 后脚本会分配 `10108`。
 
 ### 版本指针（发布给用户）
 
@@ -90,6 +129,114 @@ https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 
 发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把该文件的 `version` 改成新版本（例如 `v1.1.5`），并**刷新该路径的 CDN 缓存** —— 其响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。本地可在 `deploy/`（已被忽略）保留一份待上传的副本。
 
+#### 网页端不做更新检查（约定，勿改回）
+
+**Web 端没有、也不应该有「检测版本更新」入口和更新提示。** 这不是遗漏，是刻意设计：
+
+- 网页端没有"安装新版本"这回事——用户刷新页面就是最新的，比对版本号没有意义；
+- 若照样比对，就会弹出一个「立即更新」点了也装不了的更新弹窗（以及右上角「发现新版本」胶囊），属于纯干扰。
+
+落地方式（改动的入口都在这里）：
+
+| 位置 | 行为 |
+| --- | --- |
+| `AppUpdateService.shouldShowApkUpdate`（`app_update_service_web.dart`） | Web 端为 `false`，关于页据此隐藏「检测版本更新」按钮 |
+| `NoticeViewModel.checksForUpdates` | Web 端为 `false`：**连请求都不发**，也不产出 `pendingUpdate` / `availableUpdate` |
+| 右上角「发现新版本」胶囊（`login_page.dart`） | 取 `availableUpdate`，Web 端恒为空，因此不会出现 |
+| 公告（`RemoteNotice`） | 与更新互不影响，Web 端照常展示 |
+
+因此：新增任何与"版本更新"相关的提示时，都要先过 `checksForUpdates` 这道闸，否则会在网页端冒出来。单测 `test/viewmodels/notice_view_model_test.dart` 的「Web 端不检查也不提示更新，公告照常展示」守着这条约定。
+
+桌面端（Windows / macOS / Linux）当前仍会提示更新，点「立即更新」会回显「当前平台不支持自动下载安装 APK」——这是已知行为，与 Web 端的"完全不提示"不同，不要混为一谈。
+
+### 自动构建与发布（GitHub Actions）
+
+三个 workflow，分工是「push 只检查、main 上出 dev 测试包、打标签才发布」：
+
+| 文件 | 触发 | 做什么 |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | 任意分支的 push / PR | 依赖源检查、`flutter analyze`、全量 `flutter test`、`tool/release.dart --verify`、debug APK 构建。**不产出任何发布物** |
+| `.github/workflows/dev-build.yml` | push 到 `main`；或手动 `workflow_dispatch` | 出 **dev 测试包**：先跑 analyze + test，通过后构建 debug APK（用 Secrets 里的发布密钥签名），挂到滚动的 [`dev` 预发布](https://github.com/simpleClover/pear_schedule/releases/tag/dev)。不产生 `v*` 标签、版本名带 `-dev.` 后缀、不递增 versionCode、不动 CDN 版本指针 |
+| `.github/workflows/release.yml` | 推送 `v*` 标签；或手动 `workflow_dispatch` | 用 Secrets 里的密钥构建已签名 release APK，核对证书指纹，上传产物；打标签时同时创建 GitHub Release（手动触发默认只出内测产物，不建 Release） |
+
+#### Dev 测试包（未打正式标签的版本）
+
+dev 包解决「想在正式发布前把当前 main 装到设备上试」的问题：
+
+- **debug 构建 + 发布签名**：与正式包同一签名，`adb install -r` 可直接覆盖正式包安装并保留应用数据；构建前会用 apksigner 核对证书指纹，与正式包不一致直接失败；
+- **版本名区分、编号不跳**：dev 包版本名为 `<正式版本名>-dev.<日期>.<短哈希>`（如 `1.1.7-dev.20260930.abc1234`，构建时经 `--build-name` 注入，不改任何文件）；versionCode 沿用 pubspec 已提交值——不递增、不消费发布编号，正式发布不会因 dev 包出现编号跳跃。「构建信息」面板里看到 `-dev.` 后缀即知是测试包；
+- **更新检测行为**（有单测锁定）：dev 包比同号正式包「新」，发布同版本正式包时不会对 dev 用户催更；下一个正式版（如 v1.1.8）发布后仍正常提示升级；
+- 产物文件名用「日期 + 提交短哈希」区分（`pear-schedule-dev-YYYYMMDD-abcdef.apk`）；
+- 同名资产每次覆盖上传（滚动更新），Release 标记为 prerelease 且不标 latest，不会被用户端更新检测误认——`package_info.json` 指向的正式地址不含它；
+- 注意：dev 包的 versionCode 与正式包相同，正式包发新版后要再装旧的 dev 包会被系统拒绝降级，先装新 dev 或等下一版即可。
+
+### 本地 push 前把关（git 钩子）
+
+希望「本地测试没有问题才允许 push」：仓库提供 `githooks/pre-push`，push 前自动跑 `flutter analyze --no-pub` 与 `flutter test --no-pub`，任一失败则中止 push。启用（每个克隆执行一次）：
+
+```powershell
+git config core.hooksPath githooks
+```
+
+说明：
+
+- 钩子只在本地生效，GitHub 无法在 push 前拦截，`ci.yml` 仍是服务端兜底；两边跑的是同一套命令；
+- 确实需要绕过时（例如只推文档）：`git push --no-verify`，CI 会替你把关；
+- 日常本地习惯不变：改完代码照常 `flutter analyze` / `flutter test`，钩子只是防忘。
+
+推荐节奏：`dev` 上开发 → 合并 `main`（**合并本身不发布**，半成品进来也不会被发出去；合并后 dev-build.yml 自动出 dev 测试包供安装验证）→ 认为可以发了再打标签：
+
+```powershell
+# 1. 在 dev 上分配新版本号（同时更新 pubspec.yaml 与 tool/release_version.json）
+dart run tool/release.dart --no-build
+git add pubspec.yaml tool/release_version.json
+git commit -m "chore(发布): 分配 v1.1.6 编号"
+
+# 2. 合并进 main，然后打标签（标签必须落在 main 上，CI 会校验）
+git checkout main; git merge --no-ff dev; git push origin main
+git tag -a v1.1.6 -m "v1.1.6"
+git push origin v1.1.6
+```
+
+CI 依次拦住四类错误，全部通过才创建 Release：
+
+1. `pubspec.yaml` 的编号与 `tool/release_version.json` 不一致（手改了 `+编号`）；
+2. 标签名与 `pubspec.yaml` 的版本名不一致（例如标签 `v1.1.7` 而版本还是 `1.1.6`）；
+3. 标签所在提交不在 `main` 上（从半成品分支误发）；
+4. 产物签名指纹与本文档记录的 SHA-256 不符（签名变化会让老用户无法升级）。
+
+需要配置的 Secrets（仓库 Settings → Secrets and variables → Actions）：
+
+| Secret | 内容 |
+| --- | --- |
+| `KEYSTORE_BASE64` | 发布密钥（`laptop-android-key.7z` 里的 `debug.keystore`）的 base64 |
+| `KEYSTORE_PASSWORD` | keystore 口令 |
+| `KEY_ALIAS` | 密钥别名 |
+| `KEY_PASSWORD` | 密钥口令 |
+
+生成 `KEYSTORE_BASE64`（PowerShell）：
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("D:\path\to\debug.keystore")) | Set-Clipboard
+```
+
+再加一道保险：在 Settings → Environments 里给 `release` 环境配置 Required reviewers，推送标签后需要人工批准才真正执行构建发布。
+
+构建完成后 Job Summary 会列出仍需人工完成的步骤：确认 CDN 上能下载到该 APK（若 CDN 未镜像 GitHub Release，需手动上传）、把 `package_info.json` 的 `version` 改成 `v<版本>`、刷新该路径缓存。Web 产物由同一次运行的 `web-dist` artifact 提供，部署方式不变。
+
+### 学期开学日期（云端校历）
+
+学生端自定义的 CDN JSON：**一个文件里包含全部学期的开学日期**（格式示例见 `semester_dates.sample.json`）：
+
+```text
+https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
+```
+
+- `semesters[].term` 用教务系统下拉框的取值（`xnxq01id`，例如 `2026-2027-1`）；写成可读名称（`2026-2027学年第1学期`）也能匹配
+- `semesters[].startDate` 为该学期第 1 周周一的日期，`2026-08-24` / `2026/8/24` 均可
+- 缺少某个学期不算错误：App 只提示「云端暂未提供该学期」，学生仍可手动设置
+- 拉不到、格式不对一律静默（同更新检测与公告的契约），不产生任何用户可见的错误
+
 ### 依赖源
 
 `pubspec.lock` 记录的是 pub.dev 官方源。若环境中设置了 `PUB_HOSTED_URL` 指向镜像，`pub get` 会把上百个包的地址改写成镜像地址，产生大量无关改动。提交前请确认 `pubspec.lock` 中只出现 `https://pub.dev`。
@@ -100,9 +247,11 @@ https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 
 认证流程参考 `D:\wkspace\njust_sso_dart`：先通过 IDS 登录服务大厅，本科再访问 `http://bkjw.njust.edu.cn/njlgdx/indexsso.jsp`，消费 CAS 票据和教务服务端生成的一次性令牌，确认进入个人主页。研究生沿用服务大厅授权及研究生入口。两类账号均支持验证码；密码被拒绝后停止提交，重新操作时获取新的认证上下文。
 
-本科业务接口统一使用 `bkjw.njust.edu.cn`。虽然它与原 `202.119.81.112:9080` 指向同一服务器，Cookie 仍按域名隔离，因此请求不混用这两个地址。本地 Dart 代理已增加本科域名，并与原生客户端共用 Cookie/跳转处理；随项目提供的 Go 代理已使用标准 CookieJar。自定义远程代理也必须能访问本科域名；本次未部署或验证远程代理。
+本科业务接口统一使用 `bkjw.njust.edu.cn`。虽然它与原 `202.119.81.112:9080` 指向同一服务器，Cookie 仍按域名隔离，因此请求不混用这两个地址。本地 Dart 代理已增加本科域名，并与原生客户端共用 Cookie/跳转处理；自建代理可选 Go 版（`go_proxy/`）或 Cloudflare Workers 版（`cf-proxy/`），两者协议一致。自定义远程代理也必须能访问本科域名。
 
 已保存的本科密码若属于旧教务系统且与 IDS 密码不同，需在统一登录页面改填 IDS 密码。
+
+本地保存的凭据不做明文落盘：学号明文（非机密，便于排查与兼容旧版本），密码经混淆后存储（`lib/services/credential_obfuscation.dart`）。会话与凭据均绑定学号，杜绝账号间串用。
 
 ## 代码入口
 
@@ -131,12 +280,10 @@ flutter test --no-pub
 flutter build web --no-pub
 ```
 
-测试使用内存存储、模拟教务服务和 HTML 样本，不需要真实账号。真实本科/研究生登录、学校网络连通性、图片选择及 Android 安装更新仍需在目标设备上验证。未执行 iOS/macOS/Android 原生打包或发布。
+测试使用内存存储、模拟教务服务和 HTML 样本，不需要真实账号。真实本科/研究生登录、学校网络连通性、图片选择及 Android 安装更新仍需在目标设备上验证。
 
-2026-09-14 验证结果：静态分析无问题，52 项测试全部通过，Web 构建成功（产物位于 `build/web`）。课表按可用宽度显示完整七天，连续缩放窗口时不再出现横向滚动。
+提交前建议本地跑一遍上述三条命令；CI（`.github/workflows/ci.yml`）会在每次 push / PR 时重复同样的检查。
 
 为保留升级兼容性，Dart 包名、原生应用标识和持久化键延续原项目；新目录并不意味着设备上的独立应用身份。账号存储方式也保持原有 SharedPreferences 实现。
 
-Web 通用代理、设备会话隔离、Nginx 配置及 mihomo 方案见 [WEB_PROXY_DESIGN.md](WEB_PROXY_DESIGN.md)。
-
-额外探索测试发现：很矮窗口与 2 倍系统字号组合下，原有顶部星期标题会溢出，左侧小节和时间已能保持在各自格内。顶部标题的独立布局修复已向用户申请，尚未获批；整张课表布局回归覆盖正常与 1.5 倍字号，时间栏另行隔离验证 2 倍字号及 8–26px 的格子高度。
+Web 通用代理的服务端实现见 [go_proxy/README.md](go_proxy/README.md)（Go 版）与 [cf-proxy/README.md](cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。

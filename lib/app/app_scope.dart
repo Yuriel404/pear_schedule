@@ -1,13 +1,19 @@
+import '../repositories/notice_repository.dart';
 import '../repositories/update_repository.dart';
 import '../repositories/links_repository.dart';
 import '../services/app_metadata_service.dart';
+import '../services/build_info_service.dart';
 import '../services/app_update_service.dart';
+import '../services/remote_content_service.dart';
+import '../services/diagnostic/alert_center.dart';
 import '../services/diagnostic_log.dart';
 import '../services/diagnostic_store.dart';
 import '../services/external_link_service.dart';
+import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
+import '../viewmodels/notice_view_model.dart';
 import 'package:flutter/widgets.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
@@ -17,6 +23,7 @@ import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
 import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
+import '../repositories/semester_sync_repository.dart';
 import '../repositories/classroom_repository.dart';
 import '../viewmodels/session_actions.dart';
 import '../viewmodels/root_view_model.dart';
@@ -26,9 +33,11 @@ import '../viewmodels/scores_view_model.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../viewmodels/custom_courses_view_model.dart';
 import '../viewmodels/settings_view_model.dart';
+import '../viewmodels/semester_sync_view_model.dart';
 import '../viewmodels/background_settings_view_model.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../viewmodels/free_classrooms_view_model.dart';
+import '../viewmodels/network_diagnostic_view_model.dart';
 
 /// Composition root. No process-global mutable application state.
 class AppDependencies {
@@ -38,9 +47,12 @@ class AppDependencies {
     ImagePickerService? images,
   }) {
     final preferences = storage ?? SharedPreferencesService();
+    // 告警中心与日志实例在这里装配：日志负责落盘，告警负责"要不要打扰用户"。
+    alertCenter = DiagnosticAlertCenter();
     diagnostics = DiagnosticLog(
       preferences,
       createDiagnosticStore(preferences),
+      alerts: alertCenter,
     );
     _api =
         api ??
@@ -49,7 +61,25 @@ class AppDependencies {
           sessionPersistence: PreferencesSessionPersistence(preferences),
         );
     account = LocalAccountRepository(_api, preferences);
-    scheduleRepository = LocalScheduleRepository(_api, preferences);
+    // 会话中途失效时，只要用户没有手动退出（本地仍保存着账号密码），就由服务层
+    // 用这份凭据静默重登并重放请求，避免打扰用户；退出登录后凭据被清除，
+    // 这里自然取不到值，退回到“提示重新登录”。
+    _api.silentReloginCredentialsProvider = () {
+      if (!account.hasSavedCredentials) return null;
+      return SilentReloginCredentials(
+        username: account.savedUsername!,
+        password: account.savedPassword!,
+        isGraduateAccount: account.savedIsGraduateAccount,
+      );
+    };
+    _api.onSilentReloginSucceeded = account.markSessionRestored;
+    scheduleRepository = LocalScheduleRepository(
+      _api,
+      preferences,
+      // 备注存档与自定义课程按学号分档；学号由账号仓库持有，
+      // 且只在登录成功后更新，界面无法指定。
+      accountKeyProvider: () => account.lastLoginStudentId,
+    );
     scoresRepository = LocalScoresRepository(_api, preferences);
     examsRepository = LocalExamsRepository(_api, preferences);
     settingsRepository = LocalSettingsRepository(
@@ -64,14 +94,53 @@ class AppDependencies {
       examsRepository,
       diagnostics: diagnostics,
     );
-    about = AboutViewModel(
-      UpdateRepository(AppMetadataService(), AppUpdateService()),
+    final metadata = AppMetadataService();
+    final updateInstaller = AppUpdateService();
+    final updates = UpdateRepository(metadata, updateInstaller);
+    about = AboutViewModel(updates);
+    // 更新信息与公告是两个独立接口：各自请求、各自解析、各自失败。
+    // 任一环节出问题都只返回空结果，界面据此静默跳过，不做任何提示。
+    notices = NoticeViewModel(
+      NoticeRepository(
+        RemoteContentService(diagnostics: diagnostics),
+        metadata,
+        preferences,
+      ),
+      updates,
     );
     links = LinksViewModel(LinksRepository(ExternalLinkService()));
+    buildInfo = BuildInfoService();
+    // 存储清理：清掉之后都能自动恢复的项目（图片缓存、日志、安装包、教务缓存、
+    // 临时文件）。清空教务缓存要走仓库自己的 clearRemoteState，界面才能同步变空。
+    storageCleanup = createStorageCleanupService(
+      preferences: preferences,
+      diagnostics: diagnostics,
+      updates: updateInstaller,
+      clearRemoteDataCache: () async {
+        await scheduleRepository.clearRemoteState();
+        await scoresRepository.clearRemoteState();
+        await examsRepository.clearRemoteState();
+      },
+    );
+    // 云端校历：一个 JSON 里放着全部学期的开学日期。
+    // 它（像公告一样）随时可能拉不到，失败只记日志，不产生任何用户可见的反馈。
+    // 云端缺某个学期时，用已登录的教务处会话查「教学周历」作为回退来源。
+    semesterSyncRepository = LocalSemesterSyncRepository(
+      RemoteContentService(diagnostics: diagnostics),
+      settingsRepository,
+      preferences,
+      fetchFromAcademicAffairs: (term) =>
+          _api.fetchSemesterStartDateFromJxzl(semesterName: term),
+    );
+    semesterSync = SemesterSyncViewModel(
+      semesterSyncRepository,
+      diagnostics: diagnostics,
+    );
     root = AppViewModel(
       account,
       scheduleRepository,
       settingsRepository,
+      semesterSyncRepository,
       session,
       diagnostics: diagnostics,
     );
@@ -111,10 +180,22 @@ class AppDependencies {
       settingsRepository,
       classrooms,
     );
+    // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
+    networkDiagnostic = NetworkDiagnosticViewModel();
   }
   late final AboutViewModel about;
+
+  /// 存储与清理：统计并清理各类缓存与临时文件。
+  late final StorageCleanupService storageCleanup;
   late final LinksViewModel links;
+
+  /// 更新提示与公告。
+  late final NoticeViewModel notices;
+
+  /// 隐藏的构建信息读取（长按应用页「设置」卡片触发）。
+  late final BuildInfoService buildInfo;
   late final DiagnosticLog diagnostics;
+  late final DiagnosticAlertCenter alertCenter;
   late final NjustJwcService _api;
   late final AccountRepository account;
   late final ScheduleRepository scheduleRepository;
@@ -122,6 +203,9 @@ class AppDependencies {
   late final ExamsRepository examsRepository;
   late final SessionActions session;
   late final SettingsRepository settingsRepository;
+
+  /// 学期开学日期的云端同步：保存开关、云端校历缓存与用户已经做过的决定。
+  late final SemesterSyncRepository semesterSyncRepository;
   late final ClassroomRepository classrooms;
   late final AppViewModel root;
   late final LoginViewModel login;
@@ -130,9 +214,15 @@ class AppDependencies {
   late final ExamsViewModel exams;
   late final CustomCoursesViewModel customCourses;
   late final SettingsViewModel settings;
+
+  /// 开学日期的云端同步。
+  late final SemesterSyncViewModel semesterSync;
   late final BackgroundSettingsViewModel backgroundSettings;
   late final AppsViewModel apps;
   late final FreeClassroomsViewModel freeClassrooms;
+
+  /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务）。
+  late final NetworkDiagnosticViewModel networkDiagnostic;
   void dispose() {
     root.dispose();
     login.dispose();
@@ -141,17 +231,22 @@ class AppDependencies {
     exams.dispose();
     customCourses.dispose();
     settings.dispose();
+    semesterSync.dispose();
     backgroundSettings.dispose();
     apps.dispose();
     freeClassrooms.dispose();
+    networkDiagnostic.dispose();
     about.dispose();
+    notices.dispose();
     session.dispose();
     account.dispose();
     scheduleRepository.dispose();
     scoresRepository.dispose();
     examsRepository.dispose();
     settingsRepository.dispose();
+    semesterSyncRepository.dispose();
     diagnostics.dispose();
+    alertCenter.dispose();
     // 只是退出进程，保留本地会话以便下次冷启动免登录。
     _api.clearSession(clearPersisted: false);
   }
@@ -163,6 +258,14 @@ class AppScope extends InheritedWidget {
 
   static AppDependencies of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<AppScope>()!.dependencies;
+
+  /// 同 [of]，但树中没有 [AppScope] 时返回 null。
+  ///
+  /// 用于「记一条诊断日志」这类**副作用**：诊断只是旁路信息，
+  /// 不该因为它缺失就让用户操作（保存图片、下拉刷新）失败。
+  /// 真正的业务依赖仍应使用 [of]，以便尽早暴露装配错误。
+  static AppDependencies? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppScope>()?.dependencies;
 
   @override
   bool updateShouldNotify(AppScope oldWidget) =>

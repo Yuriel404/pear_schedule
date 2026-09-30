@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../viewmodels/custom_courses_view_model.dart';
+import '../viewmodels/schedule_view_model.dart' show ScheduleViewModel;
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
+import '../models/week_spec.dart';
+import '../widgets/app_confirm_dialog.dart';
 
 class CustomCoursesPage extends StatelessWidget {
   const CustomCoursesPage({super.key});
@@ -57,7 +60,11 @@ class CustomCoursesPage extends StatelessWidget {
   }
 }
 
-Future<void> openCustomCourseEditor(
+/// 打开自定义课程编辑器（默认整页，[useDialog] 为 true 时用弹窗，供课表详情复用）。
+///
+/// 返回保存后的课程；用户取消时返回 null。新增 / 更新的持久化在这里完成，
+/// 调用方（如课表详情面板）只需根据返回值刷新界面。
+Future<CourseBlockData?> openCustomCourseEditor(
   BuildContext context, {
   CourseBlockData? initialCourse,
   int? initialDayIndex,
@@ -87,13 +94,17 @@ Future<void> openCustomCourseEditor(
           ),
         );
   if (result == null) {
-    return;
+    return null;
   }
   if (initialCourse == null) {
     await viewModel.addCustomCourse(result);
+  } else if (initialCourse.source == CourseDataSource.remote) {
+    // 教务课程：同一编辑器，保存为「整体覆盖」，重同步后按身份键仍生效。
+    await viewModel.upsertCourseOverride(result);
   } else {
     await viewModel.updateCustomCourse(result);
   }
+  return result;
 }
 
 class _CustomCourseCard extends StatelessWidget {
@@ -142,7 +153,7 @@ class _CustomCourseCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '${scheduleDays[course.dayIndex]} · 第 ${course.startSection + 1}-${course.endSection} 节',
+                      _formatTimeLine(course),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -159,7 +170,10 @@ class _CustomCourseCard extends StatelessWidget {
               ),
               IconButton(
                 onPressed: () => _confirmDelete(context),
-                icon: const Icon(Icons.delete_outline_rounded),
+                icon: Icon(
+                  Icons.delete_outline_rounded,
+                  color: AppColors.primaryDeep,
+                ),
                 tooltip: '删除',
               ),
             ],
@@ -192,35 +206,37 @@ class _CustomCourseCard extends StatelessWidget {
     );
   }
 
+  /// 「周一 · 第 2-3 节 · 08:50-09:35」：节次号本身不直观，带上钟点区间，
+  /// 与课表详情页的「上课时间」一致；数据越界时按最近一节收口。
+  String _formatTimeLine(CourseBlockData course) {
+    final start = course.startSection + 1;
+    final end = course.startSection + course.sectionCount;
+    final startIndex = course.startSection.clamp(0, scheduleTimes.length - 1);
+    final endIndex = (course.startSection + course.sectionCount - 1).clamp(
+      0,
+      scheduleEndTimes.length - 1,
+    );
+    return '${scheduleDays[course.dayIndex]} · 第 $start-$end 节'
+        ' · ${scheduleTimes[startIndex]}-${scheduleEndTimes[endIndex]}';
+  }
+
+  /// 与周次输入框同一种压缩写法：{1..7, 9} → 「第 1-7,9 周」。
+  /// 不能只取首尾（会得到误导性的「第 1-9 周」，暗示第 8 周也有课）。
   String _formatWeeks(List<int> weeks) {
     if (weeks.isEmpty) {
       return '第 1 周';
     }
-    final sorted = [...weeks]..sort();
-    return '第 ${sorted.first}${sorted.length > 1 ? '-${sorted.last}' : ''} 周';
+    return '第 ${WeekSpec.format(weeks.toSet())} 周';
   }
 
   Future<void> _confirmDelete(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('删除课程'),
-          content: Text('确定删除“${course.title}”吗？'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('删除'),
-            ),
-          ],
-        );
-      },
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '删除课程',
+      message: '确定删除“${course.title}”吗？删除后不可恢复。',
+      confirmLabel: '删除',
     );
-    if (confirmed == true) {
+    if (confirmed) {
       await onDelete();
     }
   }
@@ -332,30 +348,58 @@ class CustomCourseEditorPage extends StatefulWidget {
 }
 
 class _CustomCourseEditorPageState extends State<CustomCourseEditorPage> {
+  bool _dirty = false;
+
+  /// × / 返回键 / 手势返回都走这里：改过没保存时先问一句。
+  Future<void> _handleExit() async {
+    final navigator = Navigator.of(context);
+    if (!_dirty) {
+      navigator.pop();
+      return;
+    }
+    final discard = await showAppConfirmDialog(
+      context,
+      title: '放弃未保存的修改？',
+      message: '这门课刚刚的改动还没有保存，直接退出会全部丢失。',
+      confirmLabel: '放弃修改',
+      cancelLabel: '继续编辑',
+    );
+    if (!discard || !mounted) return;
+    navigator.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.initialCourse == null ? '添加课程' : '编辑课程'),
-        backgroundColor: Colors.transparent,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-        children: [
-          _CustomCourseEditorForm(
-            initialCourse: widget.initialCourse,
-            initialDayIndex: widget.initialDayIndex,
-            initialStartSection: widget.initialStartSection,
-            initialWeeks: widget.initialWeeks,
-            onSubmitted: (course) => Navigator.of(context).pop(course),
-          ),
-        ],
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _handleExit();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.initialCourse == null ? '添加课程' : '编辑课程'),
+          backgroundColor: Colors.transparent,
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          children: [
+            _CustomCourseEditorForm(
+              initialCourse: widget.initialCourse,
+              initialDayIndex: widget.initialDayIndex,
+              initialStartSection: widget.initialStartSection,
+              initialWeeks: widget.initialWeeks,
+              onSubmitted: (course) => Navigator.of(context).pop(course),
+              onDirtyChanged: (dirty) => _dirty = dirty,
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _CustomCourseEditorDialog extends StatelessWidget {
+class _CustomCourseEditorDialog extends StatefulWidget {
   const _CustomCourseEditorDialog({
     required this.initialCourse,
     required this.initialDayIndex,
@@ -369,12 +413,44 @@ class _CustomCourseEditorDialog extends StatelessWidget {
   final List<int>? initialWeeks;
 
   @override
+  State<_CustomCourseEditorDialog> createState() =>
+      _CustomCourseEditorDialogState();
+}
+
+class _CustomCourseEditorDialogState extends State<_CustomCourseEditorDialog> {
+  bool _dirty = false;
+
+  /// 右上角的 × 和系统返回键都走这里：改过没保存时先问一句。
+  Future<void> _handleExit() async {
+    final navigator = Navigator.of(context);
+    if (!_dirty) {
+      navigator.pop();
+      return;
+    }
+    final discard = await showAppConfirmDialog(
+      context,
+      title: '放弃未保存的修改？',
+      message: '这门课刚刚的改动还没有保存，直接关闭会全部丢失。',
+      confirmLabel: '放弃修改',
+      cancelLabel: '继续编辑',
+    );
+    if (!discard || !mounted) return;
+    navigator.pop();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: AppColors.card(context),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      child: ConstrainedBox(
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _handleExit();
+      },
+      child: Dialog(
+        backgroundColor: AppColors.card(context),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: 460,
           maxHeight: MediaQuery.sizeOf(context).height * 0.82,
@@ -390,7 +466,7 @@ class _CustomCourseEditorDialog extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        initialCourse == null ? '添加课程' : '编辑课程',
+                        widget.initialCourse == null ? '添加课程' : '编辑课程',
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -399,23 +475,25 @@ class _CustomCourseEditorDialog extends StatelessWidget {
                       ),
                     ),
                     IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: _handleExit,
                       icon: const Icon(Icons.close_rounded),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 _CustomCourseEditorForm(
-                  initialCourse: initialCourse,
-                  initialDayIndex: initialDayIndex,
-                  initialStartSection: initialStartSection,
-                  initialWeeks: initialWeeks,
+                  initialCourse: widget.initialCourse,
+                  initialDayIndex: widget.initialDayIndex,
+                  initialStartSection: widget.initialStartSection,
+                  initialWeeks: widget.initialWeeks,
                   onSubmitted: (course) => Navigator.of(context).pop(course),
+                  onDirtyChanged: (dirty) => _dirty = dirty,
                 ),
               ],
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -428,6 +506,7 @@ class _CustomCourseEditorForm extends StatefulWidget {
     required this.initialStartSection,
     required this.initialWeeks,
     required this.onSubmitted,
+    this.onDirtyChanged,
   });
 
   final CourseBlockData? initialCourse;
@@ -435,6 +514,9 @@ class _CustomCourseEditorForm extends StatefulWidget {
   final int? initialStartSection;
   final List<int>? initialWeeks;
   final ValueChanged<CourseBlockData> onSubmitted;
+
+  /// 表单内容是否相对初始值发生过变化（脏态）。宿主页用它决定退出前要不要拦一下。
+  final ValueChanged<bool>? onDirtyChanged;
 
   @override
   State<_CustomCourseEditorForm> createState() =>
@@ -448,22 +530,79 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
 
   late final TextEditingController _titleController;
   late final TextEditingController _noteController;
+  late final TextEditingController _noteWeekController;
   late final TextEditingController _locationController;
   late final TextEditingController _teacherController;
   late final TextEditingController _weeksController;
 
+  /// 已收集的备注条目：全学期一条 + 若干按周备注。
+  final List<_NoteEntry> _noteEntries = [];
+
   late int _dayIndex;
   late int _startSection;
   late int _sectionCount;
+
+  /// 进入时的内容指纹：与当前指纹不一致即视为「改过没保存」。
+  late String _initialSignature;
+
+  /// 当前全部可编辑内容的指纹。备注输入框里没收进列表的内容也算，
+  /// 因为丢掉它同样等于丢了用户已经写下的东西。
+  String get _signature {
+    final notes = _noteEntries
+        .map(
+          (entry) =>
+              '${entry.weeks == null ? '*' : WeekSpec.format(entry.weeks!)}'
+              ':${entry.text}',
+        )
+        .join('|');
+    return <String>[
+      _titleController.text.trim(),
+      _weeksController.text.trim(),
+      _locationController.text.trim(),
+      _teacherController.text.trim(),
+      '$_dayIndex/$_startSection/$_sectionCount',
+      _noteController.text.trim(),
+      _noteWeekController.text.trim(),
+      notes,
+    ].join('\u0001');
+  }
+
+  bool get _isDirty => _signature != _initialSignature;
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    // 下拉、备注标签增删这些改动都走 setState，这里统一上报脏态；
+    // 文本框的改动由 initState 里的 listener 上报。
+    widget.onDirtyChanged?.call(_isDirty);
+  }
 
   @override
   void initState() {
     super.initState();
     final course = widget.initialCourse;
     _titleController = TextEditingController(text: course?.title ?? '');
-    _noteController = TextEditingController(text: course?.note ?? '');
+    _noteController = TextEditingController();
+    _noteWeekController = TextEditingController();
     _locationController = TextEditingController(text: course?.location ?? '');
     _teacherController = TextEditingController(text: course?.teacher ?? '');
+    // 已有备注还原成标签：全学期备注一条；按周备注按内容分组，避免逐周重复。
+    if (course != null) {
+      if (course.note.trim().isNotEmpty) {
+        _noteEntries.add(_NoteEntry(text: course.note.trim()));
+      }
+      final weeksByText = <String, Set<int>>{};
+      final sortedWeeks = course.weekNotes.keys.toList()..sort();
+      for (final week in sortedWeeks) {
+        final text = course.weekNotes[week] ?? '';
+        // 空内容的按周备注只会渲染出一个没有意义的标签，这里直接丢掉。
+        if (text.trim().isEmpty) continue;
+        weeksByText.putIfAbsent(text, () => {}).add(week);
+      }
+      for (final entry in weeksByText.entries) {
+        _noteEntries.add(_NoteEntry(text: entry.key, weeks: entry.value));
+      }
+    }
     _weeksController = TextEditingController(
       text: course != null
           ? viewModel.weeksToInput(course.activeWeeks)
@@ -472,12 +611,29 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
     _dayIndex = course?.dayIndex ?? widget.initialDayIndex ?? 0;
     _startSection = course?.startSection ?? widget.initialStartSection ?? 0;
     _sectionCount = course?.sectionCount ?? 2;
+    // 初值确定后再算指纹，作为「尚未修改」的基准。
+    _initialSignature = _signature;
+    for (final controller in [
+      _titleController,
+      _noteController,
+      _noteWeekController,
+      _locationController,
+      _teacherController,
+      _weeksController,
+    ]) {
+      controller.addListener(_reportDirty);
+    }
+  }
+
+  void _reportDirty() {
+    widget.onDirtyChanged?.call(_isDirty);
   }
 
   @override
   void dispose() {
     _titleController.dispose();
     _noteController.dispose();
+    _noteWeekController.dispose();
     _locationController.dispose();
     _teacherController.dispose();
     _weeksController.dispose();
@@ -497,13 +653,9 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
           child: Column(
             children: [
               _Field(controller: _titleController, label: '课程名称'),
-              const SizedBox(height: 12),
-              _Field(
-                controller: _noteController,
-                label: '备注',
-                hintText: '例如 分组汇报 / 带电脑',
-              ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
+              _buildNoteArea(),
+              const SizedBox(height: 14),
               _Field(controller: _locationController, label: '上课地点'),
               const SizedBox(height: 12),
               _Field(controller: _teacherController, label: '上课老师'),
@@ -588,14 +740,181 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
     );
   }
 
-  void _submit() {
+  /// 备注区：用「标签列表 + 添加行」取代裸的周次输入框。
+  ///
+  /// 每条备注是一个可删除的标签（全学期或指定周次）；同一门课可以同时有
+  /// 全学期备注与若干按周备注，对应周次上按周备注优先于全学期备注。
+  Widget _buildNoteArea() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 说明只用一行小字，不再在输入框上方放长句：
+        // 那句会和输入框自己的标签 / hint 挤在一起。
+        Text(
+          '备注（可选）：留空周次表示全学期，可添加多条。',
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.4,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+        if (_noteEntries.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (var index = 0; index < _noteEntries.length; index++)
+                InputChip(
+                  label: Text(_noteEntryLabel(_noteEntries[index])),
+                  onDeleted: () =>
+                      setState(() => _noteEntries.removeAt(index)),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 12),
+        // 两个输入框上下排而不是并排：并排时「适用周次」只有 2/5 宽，
+        // hint 永远被省略号截断。
+        _Field(
+          controller: _noteController,
+          label: '备注内容',
+          hintText: '例如 分组汇报 / 带电脑',
+        ),
+        const SizedBox(height: 12),
+        _Field(
+          controller: _noteWeekController,
+          label: '适用周次',
+          hintText: '留空 = 全学期，例如 1-7,9',
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: _addNoteEntry,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('添加备注'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _noteEntryLabel(_NoteEntry entry) {
+    // 空集合与 null 同算「全学期」：兜住历史数据里的脏值，
+    // 免得渲染出「第周：xxx」这种没有周次的标签。
+    if (entry.weeks == null || entry.weeks!.isEmpty) {
+      return '全学期：${entry.text}';
+    }
+    return '第${WeekSpec.format(entry.weeks!)}周：${entry.text}';
+  }
+
+  /// 把输入行收进备注列表；输入非法或与已有备注冲突被用户取消时返回 false。
+  Future<bool> _addNoteEntry() async {
+    final text = _noteController.text.trim();
+    if (text.isEmpty) {
+      _showError('请输入备注内容');
+      return false;
+    }
+    final weeksText = _noteWeekController.text.trim();
+    Set<int>? weeks;
+    if (weeksText.isNotEmpty) {
+      final parsed = WeekSpec.parse(
+        weeksText,
+        minWeek: ScheduleViewModel.minWeek,
+        maxWeek: ScheduleViewModel.maxWeek,
+      );
+      if (!parsed.isValid) {
+        _showError(parsed.error ?? '周次格式不正确');
+        return false;
+      }
+      // 只打了分隔符（例如「,」「，，」）时解析结果是空集合：它既不等于「留空」，
+      // 也不是任何一周。空集合落到后面会硬生生写成「第周」这种 label，
+      // 而且 _submit 里一个周次都铺不到，备注会被静默丢掉 —— 这里按「留空」处理。
+      weeks = parsed.weeks.isEmpty ? null : parsed.weeks;
+    }
+    if (!await _confirmNoteOverlap(weeks, text)) {
+      return false;
+    }
+    setState(() {
+      if (weeks == null) {
+        // 全学期备注只有一条：新的替换旧的。
+        _noteEntries.removeWhere((entry) => entry.weeks == null);
+      }
+      _noteEntries.add(_NoteEntry(text: text, weeks: weeks));
+      _noteController.clear();
+      _noteWeekController.clear();
+    });
+    return true;
+  }
+
+  /// 新备注与已有「按周」备注抢同一周次时，先把后果讲清楚再让用户决定。
+  ///
+  /// 备注的存储是一周一条（`weekNotes[week]`），而生效顺序是列表顺序：
+  /// 后加的标签会覆盖先加的。于是两种顺序会分别导致两种用户看不见的结果：
+  ///
+  /// - 先加 1-10 再加 5：第 5 周改成新备注，旧那条下次打开编辑器被压成
+  ///   「第1-4,6-10周」（看起来像被拆开了）；
+  /// - 先加 5 再加 1-10：第 5 周又被大区间盖回去，旧那条彻底消失，
+  ///   但编辑过程中标签还在列表里显示着，用户会以为它仍然生效。
+  ///
+  /// 这里统一拦一次，把「哪些周会被改」「旧的那条还剩什么」写清楚。
+  Future<bool> _confirmNoteOverlap(Set<int>? weeks, String text) async {
+    if (weeks == null) {
+      return true;
+    }
+    final conflicts = <String>[];
+    for (final entry in _noteEntries) {
+      final entryWeeks = entry.weeks;
+      if (entryWeeks == null) {
+        continue;
+      }
+      final overlapped = weeks.intersection(entryWeeks);
+      if (overlapped.isEmpty || entry.text == text) {
+        continue;
+      }
+      final remaining = entryWeeks.difference(weeks);
+      conflicts.add(
+        '第${WeekSpec.format(overlapped)}周已有备注「${entry.text}」，'
+        '保存后这些周次会显示「$text」'
+        '${remaining.isEmpty ? '，「${entry.text}」将被完全替换' : '，「${entry.text}」只剩第${WeekSpec.format(remaining)}周'}。',
+      );
+    }
+    if (conflicts.isEmpty) {
+      return true;
+    }
+    return showAppConfirmDialog(
+      context,
+      title: '周次备注重叠',
+      message: '${conflicts.join('\n')}\n\n是否继续？',
+      confirmLabel: '覆盖',
+      cancelLabel: '取消',
+    );
+  }
+
+  Future<void> _submit() async {
+    // 没点「添加」的备注内容在保存时自动收进列表，避免输入丢失。
+    if (_noteController.text.trim().isNotEmpty && !await _addNoteEntry()) {
+      return;
+    }
+    var note = '';
+    final weekNotes = <int, String>{};
+    for (final entry in _noteEntries) {
+      if (entry.weeks == null || entry.weeks!.isEmpty) {
+        note = entry.text;
+      } else {
+        for (final week in entry.weeks!) {
+          weekNotes[week] = entry.text;
+        }
+      }
+    }
     try {
       widget.onSubmitted(
         viewModel.buildCourse(
           id: widget.initialCourse?.id ?? '',
           title: _titleController.text,
           weeks: _weeksController.text,
-          note: _noteController.text,
+          note: note,
+          weekNotes: weekNotes,
           location: _locationController.text,
           teacher: _teacherController.text,
           dayIndex: _dayIndex,
@@ -613,6 +932,16 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
   }
+}
+
+/// 编辑器里的一条备注：全学期（[weeks] 为 null）或指定周次。
+class _NoteEntry {
+  const _NoteEntry({required this.text, this.weeks});
+
+  final String text;
+
+  /// 适用周次；null 表示全学期。
+  final Set<int>? weeks;
 }
 
 class _EditorCard extends StatelessWidget {

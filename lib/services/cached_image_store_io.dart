@@ -184,8 +184,53 @@ Future<void> _store(
   await _writeMeta(metaFile, meta);
 }
 
+/// 图片缓存目录当前的占用字节数；目录不存在或读取失败时返回 0。
+///
+/// [cacheDirectory] 用于测试注入临时目录。
+Future<int> cachedImagesBytes({Directory? cacheDirectory}) async {
+  final directory = cacheDirectory ?? await _resolveCacheDirectory();
+  if (!await directory.exists()) return 0;
+  var total = 0;
+  try {
+    await for (final entity in directory.list(recursive: true)) {
+      if (entity is! File) continue;
+      try {
+        total += await entity.length();
+      } on FileSystemException {
+        // 单个文件读不到就当它不存在，不影响统计其余条目。
+      }
+    }
+  } on FileSystemException {
+    return total;
+  }
+  return total;
+}
+
+/// 清空图片缓存（校历与校园地图），返回本次释放的字节数。
+///
+/// 清除后下次查看会重新下载——这是用户主动发起的操作，界面要回显结果。
+/// 退出登录不会调用它：换号不该让学生重新下载校历与地图。
+Future<int> clearCachedImages({Directory? cacheDirectory}) async {
+  final directory = cacheDirectory ?? await _resolveCacheDirectory();
+  final freed = await cachedImagesBytes(cacheDirectory: directory);
+  try {
+    if (await directory.exists()) {
+      await directory.delete(recursive: true);
+    }
+  } on FileSystemException catch (error) {
+    debugPrint('[image-cache] 清除缓存失败：$error');
+    return 0;
+  }
+  return freed;
+}
+
+/// 图片（校历 / 地图）缓存的落盘目录。
+///
+/// 刻意放在“应用支持目录”而非临时目录：临时目录会被系统在存储紧张时回收，
+/// 导致用户下次打开又要重新下载校历与地图。该目录不会被退出登录清理，也不
+/// 随远程课表缓存一起失效。
 Future<Directory> _resolveCacheDirectory() async {
-  final base = await getTemporaryDirectory();
+  final base = await getApplicationSupportDirectory();
   return Directory('${base.path}${Platform.pathSeparator}$_cacheDirectoryName');
 }
 

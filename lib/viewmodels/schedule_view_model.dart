@@ -2,6 +2,7 @@ import '../repositories/exams_repository.dart';
 import '../repositories/schedule_repository.dart';
 import 'package:flutter/material.dart' show Color;
 import '../data/schedule_data.dart';
+import '../models/course_adjustment.dart';
 import '../models/exam_entry.dart';
 import '../models/course_block_data.dart';
 import 'dart:typed_data';
@@ -38,6 +39,10 @@ class ScheduleViewModel extends ViewModel {
   bool get showSectionStartTime => _settings.showSectionStartTime;
   bool get showSectionEndTime => _settings.showSectionEndTime;
   bool get overlapOffsetEnabled => _settings.overlapOffsetEnabled;
+  bool get showNowIndicator => _settings.showNowIndicator;
+  bool get todayColumnTint => _settings.todayColumnTint;
+  String get progressFillStyle => _settings.progressFillStyle;
+  String get todayColumnEdge => _settings.todayColumnEdge;
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
   Uint8List? get scheduleBackgroundBytes => _settings.scheduleBackgroundBytes;
@@ -76,14 +81,91 @@ class ScheduleViewModel extends ViewModel {
     notifyListeners();
   }
 
+  /// 当前周的有效课程列表：在教务数据上套用本地调整后的结果。
+  ///
+  /// 整学期视图展示「默认形态」，只套用全学期调整；局部周次的调整
+  /// 切到对应周的单周视图才会生效。
   List<CourseBlockData> visibleCourses(List<CourseBlockData> courses) {
     if (showWholeSemester) {
-      return courses;
+      return courses.map((course) => _effective(course, null)).toList();
     }
     return courses
         .where((course) => course.activeWeeks.contains(selectedWeek))
+        .map((course) => _effective(course, selectedWeek))
         .toList();
   }
+
+  /// 单个课程块的有效形态：套用命中该课、该星期、该周次的本地调整。
+  CourseBlockData effectiveCourse(
+    CourseBlockData course, {
+    int? week,
+  }) {
+    return _effective(
+      course,
+      week ?? (showWholeSemester ? null : selectedWeek),
+    );
+  }
+
+  CourseBlockData _effective(CourseBlockData course, int? week) {
+    // 只对教务返回的课程生效：考试块与自定义课程不参与调整。
+    if (course.source != CourseDataSource.remote) return course;
+    final adjustment = _matchAdjustment(course, week);
+    if (adjustment == null) return course;
+    return course.copyWith(
+      startSection: adjustment.startSection ?? course.startSection,
+      sectionCount: adjustment.sectionCount ?? course.sectionCount,
+      location: adjustment.changesLocation
+          ? adjustment.location!.trim()
+          : course.location,
+    );
+  }
+
+  /// 命中规则：星期一致且周次匹配；指定周次的调整优先于全学期调整，
+  /// 多条命中时取最近编辑的一条。
+  CourseAdjustment? _matchAdjustment(CourseBlockData course, int? week) {
+    final candidates =
+        _schedule
+            .adjustmentsFor(course)
+            .where((item) => item.dayIndex == course.dayIndex)
+            .where(
+              (item) =>
+                  week == null ? item.isPermanent : item.appliesToWeek(week),
+            )
+            .toList()
+          ..sort((left, right) => right.updatedAt.compareTo(left.updatedAt));
+    if (candidates.isEmpty) return null;
+    final specific = candidates.where((item) => !item.isPermanent).toList();
+    return specific.isEmpty ? candidates.first : specific.first;
+  }
+
+  /// 详情页用：当前正作用于该卡片的调整（无则 null）。
+  CourseAdjustment? appliedAdjustment(CourseBlockData course) {
+    return _matchAdjustment(course, showWholeSemester ? null : selectedWeek);
+  }
+
+  /// 详情页用：教务原始数据（未套用本地调整）。
+  CourseBlockData? originalCourseOf(CourseBlockData course) =>
+      _schedule.originalCourseOf(course);
+
+  /// 教务课程的本地整体编辑（与自定义课程共用同一编辑器）。
+  Future<void> Function(CourseBlockData) get upsertCourseOverride =>
+      _schedule.upsertCourseOverride;
+  Future<void> Function(CourseBlockData) get removeCourseOverride =>
+      _schedule.removeCourseOverride;
+  CourseBlockData? Function(CourseBlockData) get courseOverrideOf =>
+      _schedule.courseOverrideOf;
+
+  List<CourseAdjustment> adjustmentsFor(CourseBlockData course) =>
+      _schedule.adjustmentsFor(course);
+
+  Future<void> upsertAdjustment(CourseAdjustment adjustment) =>
+      _schedule.upsertAdjustment(adjustment);
+
+  Future<void> removeAdjustment(String id) => _schedule.removeAdjustment(id);
+
+  /// 重置某门课：清空它的全部本地调整，恢复为教务原值。
+  Future<void> clearAdjustments(CourseBlockData course) =>
+      _schedule.clearAdjustments(course);
 
   List<CourseBlockData> examCourses() {
     if (isGraduateAccount) {

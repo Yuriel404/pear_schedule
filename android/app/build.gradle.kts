@@ -44,10 +44,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
-
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.njustschedule.njust_schedule"
@@ -59,7 +55,9 @@ android {
         versionName = flutter.versionName
 
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+            // 只保留真实设备会用到的两种 ARM ABI。x86_64 只存在于模拟器，
+            // 放进 release 包会白占约 21MB；模拟器验证走 debug 构建（--target-platform android-x64）。
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
     }
 
@@ -81,6 +79,21 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        debug {
+            // debug 包同样用发布签名：模拟器/真机上常装有 release 签名的正式包，
+            // 签名一致才能 `adb install -r` 覆盖安装并保留应用数据（账号、会话、
+            // 备注等）；同时不影响 flutter run 的热重载调试。
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+}
+
+// Kotlin 2.4 起 jvmTarget 走新的 compilerOptions DSL（旧的 android.kotlinOptions 已废弃）。
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 

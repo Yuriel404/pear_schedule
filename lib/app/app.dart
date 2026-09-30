@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -14,12 +16,13 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final AppDependencies dependencies =
       widget.dependencies ?? AppDependencies();
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (widget.dependencies == null) dependencies.dispose();
     super.dispose();
   }
@@ -27,7 +30,24 @@ class _MyAppState extends State<MyApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     dependencies.root.initialize();
+  }
+
+  /// 回到前台时按 TTL 决定是否静默刷新数据（课程/成绩更新）。
+  ///
+  /// 是否真正刷新由 [SessionActions.refreshIfStale] 判断：未保存账号密码或
+  /// 距上次同步未超过 TTL 都会跳过；会话失效由请求层静默重登兜底。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(dependencies.session.refreshIfStale());
+    // 更新与公告也顺带看一眼：拉不到、没有新内容都只是「什么都不做」，
+    // 真的有待展示的内容时由 RootPage 负责弹窗。
+    unawaited(dependencies.notices.refreshIfStale());
+    // 回到前台时额外校验「还有没有可用更新」：这一步不受上面 30 分钟 TTL
+    // 影响，用户装完新版本回到应用后，「发现新版本」胶囊会立刻消失。
+    unawaited(dependencies.notices.refreshAvailableUpdate());
   }
 
   @override
@@ -37,72 +57,103 @@ class _MyAppState extends State<MyApp> {
       child: ListenableBuilder(
         listenable: dependencies.root,
         builder: (context, child) {
-          // 状态栏样式跟随主题：浅色主题下用深色图标（时间、电量等），
-          // 深色主题下用浅色图标。此前未显式设置，透明 AppBar 会被
-          // Flutter 按背景亮度推断成浅色图标，浅色主题下看不清。
-          final darkTheme = dependencies.root.isDarkTheme;
-          final overlayStyle = darkTheme
-              ? SystemUiOverlayStyle.light.copyWith(
-                  statusBarColor: Colors.transparent,
-                )
-              : SystemUiOverlayStyle.dark.copyWith(
-                  statusBarColor: Colors.transparent,
-                );
-          return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: overlayStyle,
-            child: MaterialApp(
-              debugShowCheckedModeBanner: false,
-              title: '梨课程',
-              locale: const Locale('zh', 'CN'),
-              localizationsDelegates: const [
-                GlobalMaterialLocalizations.delegate,
-                GlobalWidgetsLocalizations.delegate,
-                GlobalCupertinoLocalizations.delegate,
-              ],
-              supportedLocales: const [
-                Locale('zh', 'CN'),
-                Locale('en'),
-              ],
-              themeMode: darkTheme ? ThemeMode.dark : ThemeMode.light,
-              theme: ThemeData(
-                colorScheme: ColorScheme.fromSeed(
-                  seedColor: AppColors.primary,
-                  brightness: Brightness.light,
-                ),
-                scaffoldBackgroundColor: const Color(0xFFF8F4FF),
-                appBarTheme: const AppBarTheme(
-                  backgroundColor: Colors.transparent,
-                  surfaceTintColor: Colors.transparent,
-                  systemOverlayStyle: SystemUiOverlayStyle(
-                    statusBarColor: Colors.transparent,
-                    statusBarIconBrightness: Brightness.dark,
-                    statusBarBrightness: Brightness.light,
-                  ),
-                ),
-                useMaterial3: true,
+          // 主题模式由「设置 → 主题」控制（root 监听 settings，切换后从
+          // 这里重建 MaterialApp，全局即时生效）。`system` 交给
+          // MaterialApp 的 themeMode 原生处理：系统切换深浅色时全局跟随。
+          final materialThemeMode = switch (dependencies.settings.themeMode) {
+            'dark' => ThemeMode.dark,
+            'system' => ThemeMode.system,
+            _ => ThemeMode.light,
+          };
+          // 提示条弹出形态：floating = 悬浮于内容上方的小黑条；
+          // fixed = 贴底撑满宽度的条状。
+          final snackBarTheme = SnackBarThemeData(
+            behavior: dependencies.settings.floatingSnackBar
+                ? SnackBarBehavior.floating
+                : SnackBarBehavior.fixed,
+          );
+          return MaterialApp(
+            debugShowCheckedModeBanner: false,
+            title: '梨课程',
+            locale: const Locale('zh', 'CN'),
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
+            themeMode: materialThemeMode,
+            theme: ThemeData(
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: AppColors.primary,
+                brightness: Brightness.light,
               ),
-              darkTheme: ThemeData(
-                colorScheme: ColorScheme.fromSeed(
-                  seedColor: AppColors.primary,
-                  brightness: Brightness.dark,
+              scaffoldBackgroundColor: const Color(0xFFF8F4FF),
+              snackBarTheme: snackBarTheme,
+              appBarTheme: const AppBarTheme(
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
+                systemOverlayStyle: SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness: Brightness.dark,
+                  statusBarBrightness: Brightness.light,
                 ),
-                scaffoldBackgroundColor: const Color(0xFF2A263D),
-                appBarTheme: const AppBarTheme(
-                  backgroundColor: Colors.transparent,
-                  surfaceTintColor: Colors.transparent,
-                  systemOverlayStyle: SystemUiOverlayStyle(
-                    statusBarColor: Colors.transparent,
-                    statusBarIconBrightness: Brightness.light,
-                    statusBarBrightness: Brightness.dark,
-                  ),
-                ),
-                useMaterial3: true,
               ),
-              home: const RootPage(),
+              useMaterial3: true,
             ),
+            darkTheme: ThemeData(
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: AppColors.primary,
+                brightness: Brightness.dark,
+              ),
+              scaffoldBackgroundColor: const Color(0xFF2A263D),
+              snackBarTheme: snackBarTheme,
+              appBarTheme: const AppBarTheme(
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
+                systemOverlayStyle: SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness: Brightness.light,
+                  statusBarBrightness: Brightness.dark,
+                ),
+              ),
+              useMaterial3: true,
+            ),
+            home: const _SystemUiOverlay(child: RootPage()),
           );
         },
       ),
+    );
+  }
+}
+
+/// 状态栏图标亮度跟随当前生效的主题。
+///
+/// 之前这段写在 MaterialApp 外层，靠设置里的 `isDarkTheme` 算亮度——
+/// 主题改为「跟随系统」后，系统切换深浅色时外层不会重建，状态栏会卡在
+/// 旧样式。放进 MaterialApp 内部后改用 `Theme.of(context).brightness`：
+/// themeMode 变化与系统深浅色切换都会触发重建，状态栏始终同步。
+///
+/// 单独包一层是因为 AppBar 是透明的，不显式设置时 Flutter 会按背景亮度
+/// 推断状态栏图标颜色，浅色主题下会看不清。
+class _SystemUiOverlay extends StatelessWidget {
+  const _SystemUiOverlay({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    // 浅色主题下用深色图标（时间、电量等），深色主题下用浅色图标。
+    final overlayStyle = Theme.of(context).brightness == Brightness.dark
+        ? SystemUiOverlayStyle.light.copyWith(
+            statusBarColor: Colors.transparent,
+          )
+        : SystemUiOverlayStyle.dark.copyWith(
+            statusBarColor: Colors.transparent,
+          );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: child,
     );
   }
 }

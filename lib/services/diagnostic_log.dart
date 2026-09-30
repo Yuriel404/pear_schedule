@@ -3,55 +3,34 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'diagnostic/alert_center.dart';
+import 'diagnostic/diagnostic_level.dart';
+import 'diagnostic/response_body.dart';
 import 'diagnostic_store.dart';
 import 'preferences_service.dart';
 
 /// 界面内存窗口条数。磁盘上的历史由 [DiagnosticPolicy] 控制。
-///
-/// 这里不做任何条数之外的裁剪：响应体按学校返回的完整原文保存，
-/// 便于用日志核对页面结构（例如下拉框、隐藏字段的取值）。
 const _maxEntries = 200;
 
-const _sensitiveHeaderNames = {
-  'cookie',
-  'set-cookie',
-  'authorization',
-  'proxy-authorization',
-};
-
-/// 表单里以凭据类字段名提交的值一律脱敏。
-const _sensitiveFieldNames = {
-  'password',
-  'pwd',
-  'passwd',
-  'pass',
-  'pl',
-  'username',
-  'user',
-  'ul',
-  'j_username',
-  'ticket',
-  'captcha',
-  'validatecode',
-  'yzm',
-};
-
-const _redacted = '******';
-
-/// 一次 HTTP 交互的原始报文。
+/// 一次 HTTP 交互的完整记录。
+///
+/// 请求与响应都按原样保存：URL、请求头、请求体、响应头与响应正文都不改写。
+/// 只有这样，用户拿这份日志复现问题时才对得上真实请求。
 class DiagnosticHttpRecord {
   const DiagnosticHttpRecord({
     required this.method,
     required this.url,
-    required this.requestHeaders,
-    required this.requestBody,
-    required this.responseHeaders,
-    required this.responseBody,
-    required this.responseByteLength,
+    this.requestHeaders = const {},
+    this.requestBody = '',
+    this.responseHeaders = const {},
     this.statusCode,
     this.reasonPhrase,
-    this.requestBodyHidden = false,
     this.durationMs,
+    this.ttfbMs,
+    this.downloadMs,
+    this.redirectCount = 0,
+    this.timingSource = 'http',
+    this.response,
   });
 
   factory DiagnosticHttpRecord.fromJson(Map<String, dynamic> json) {
@@ -59,19 +38,29 @@ class DiagnosticHttpRecord {
       for (final entry in (raw as Map?)?.entries ?? const <MapEntry>[])
         entry.key.toString(): entry.value.toString(),
     };
+    final rawResponse = json['response'];
+    final response = rawResponse is Map
+        ? ResponseBody.fromJson(Map<String, Object?>.from(rawResponse))
+        // 兼容更早的段落：那时正文存在 responseBody 里，同样是完整原文，
+        // 直接读回来即可，不截断、不改写。
+        : ResponseBody.fromLegacyText(
+            json['responseBody']?.toString() ?? '',
+            (json['responseByteLength'] as num?)?.toInt() ?? 0,
+          );
     return DiagnosticHttpRecord(
       method: json['method']?.toString() ?? '',
       url: json['url']?.toString() ?? '',
       requestHeaders: readMap(json['requestHeaders']),
       requestBody: json['requestBody']?.toString() ?? '',
       responseHeaders: readMap(json['responseHeaders']),
-      responseBody: json['responseBody']?.toString() ?? '',
-      responseByteLength:
-          (json['responseByteLength'] as num?)?.toInt() ?? 0,
       statusCode: (json['statusCode'] as num?)?.toInt(),
       reasonPhrase: json['reasonPhrase']?.toString(),
-      requestBodyHidden: json['requestBodyHidden'] == true,
       durationMs: (json['durationMs'] as num?)?.toInt(),
+      ttfbMs: (json['ttfbMs'] as num?)?.toInt(),
+      downloadMs: (json['downloadMs'] as num?)?.toInt(),
+      redirectCount: (json['redirectCount'] as num?)?.toInt() ?? 0,
+      timingSource: json['timingSource']?.toString() ?? 'http',
+      response: response,
     );
   }
 
@@ -80,14 +69,26 @@ class DiagnosticHttpRecord {
   final Map<String, String> requestHeaders;
   final String requestBody;
   final Map<String, String> responseHeaders;
-
-  /// 学校返回的完整响应体原文，不做任何截断。
-  final String responseBody;
-  final int responseByteLength;
   final int? statusCode;
   final String? reasonPhrase;
-  final bool requestBodyHidden;
+
+  /// 整条请求（含重定向）的墙钟耗时。
   final int? durationMs;
+
+  /// 首字节耗时：请求发出 → 响应头到达。
+  final int? ttfbMs;
+
+  /// 响应头到达 → 正文字节读完的耗时。
+  final int? downloadMs;
+  final int redirectCount;
+
+  /// 耗时来源：`http` 为本次请求实测；`probe` 为独立探针（不等价于本请求）。
+  final String timingSource;
+
+  /// 响应正文（原文，未脱敏、未摘要）。
+  final ResponseBody? response;
+
+  int get responseByteLength => response?.byteLength ?? 0;
 
   Map<String, dynamic> toJson() => {
     'method': method,
@@ -95,12 +96,14 @@ class DiagnosticHttpRecord {
     'requestHeaders': requestHeaders,
     'requestBody': requestBody,
     'responseHeaders': responseHeaders,
-    'responseBody': responseBody,
-    'responseByteLength': responseByteLength,
     'statusCode': statusCode,
     'reasonPhrase': reasonPhrase,
-    'requestBodyHidden': requestBodyHidden,
     'durationMs': durationMs,
+    'ttfbMs': ttfbMs,
+    'downloadMs': downloadMs,
+    'redirectCount': redirectCount,
+    'timingSource': timingSource,
+    if (response != null) 'response': response!.toJson(),
   };
 
   String get statusLine {
@@ -115,6 +118,17 @@ class DiagnosticHttpRecord {
     final kiloBytes = responseByteLength / 1024;
     return ' · ${kiloBytes < 10 ? kiloBytes.toStringAsFixed(1) : kiloBytes.round()}KB';
   }
+
+  /// 展示用的耗时摘要：总耗时 / 首字节 / 下载 / 跳转次数。
+  String get timingLabel {
+    final parts = <String>[
+      if (durationMs != null) '${durationMs}ms',
+      if (ttfbMs != null) 'TTFB ${ttfbMs}ms',
+      if (downloadMs != null) '下载 ${downloadMs}ms',
+      if (redirectCount > 0) '跳转 $redirectCount 次',
+    ];
+    return parts.isEmpty ? '' : ' · ${parts.join(' · ')}';
+  }
 }
 
 /// 一条诊断记录：用户操作、操作步骤、解析结果，或是一次完整的 HTTP 交互。
@@ -127,6 +141,9 @@ class DiagnosticEntry {
     this.isResult = false,
     this.isAction = false,
     this.http,
+    this.level,
+    this.module = '',
+    this.eventType = '',
   });
 
   factory DiagnosticEntry.fromJson(Map<String, dynamic> json) {
@@ -138,10 +155,11 @@ class DiagnosticEntry {
       isError: json['error'] == true,
       isResult: json['result'] == true,
       isAction: json['action'] == true,
+      level: _readLevel(json['level']),
+      module: json['module']?.toString() ?? '',
+      eventType: json['eventType']?.toString() ?? '',
       http: rawHttp is Map
-          ? DiagnosticHttpRecord.fromJson(
-              Map<String, dynamic>.from(rawHttp),
-            )
+          ? DiagnosticHttpRecord.fromJson(Map<String, dynamic>.from(rawHttp))
           : null,
     );
   }
@@ -158,6 +176,18 @@ class DiagnosticEntry {
   final bool isAction;
   final DiagnosticHttpRecord? http;
 
+  /// 事件级别。null 表示旧数据，按 [isError] 推导，保证历史日志照常展示。
+  final LogLevel? level;
+
+  /// 产生该事件的模块（`http` / `parse` / `sync` / `db` / `ui`）。
+  final String module;
+
+  /// 事件类型，例如 `retry_succeeded`，与告警规则表一一对应。
+  final String eventType;
+
+  LogLevel get effectiveLevel =>
+      level ?? (isError ? LogLevel.error : LogLevel.info);
+
   bool get isNetwork => http != null;
 
   Map<String, dynamic> toJson() => {
@@ -167,11 +197,22 @@ class DiagnosticEntry {
     'error': isError,
     'result': isResult,
     'action': isAction,
+    if (level != null) 'level': level!.name,
+    if (module.isNotEmpty) 'module': module,
+    if (eventType.isNotEmpty) 'eventType': eventType,
     if (http != null) 'http': http!.toJson(),
   };
 
   /// 展示用标签：`[失败] ` / `[操作] ` / `[结果] ` / 空。
   String get tag {
+    if (level != null) {
+      return switch (level!) {
+        LogLevel.error => '[失败] ',
+        LogLevel.warn => '[告警] ',
+        LogLevel.debug => '[调试] ',
+        LogLevel.info => '',
+      };
+    }
     if (isError) return '[失败] ';
     if (isAction) return '[操作] ';
     if (isResult) return '[结果] ';
@@ -197,45 +238,57 @@ class DiagnosticEntry {
     if (record == null) {
       final prefix = '${formatDiagnosticTime(at)}  $tag';
       final body = detail.isEmpty ? step : '$step  $detail';
-      return [
-        '$prefix$body'.replaceAll('\n', '\n    '),
-      ];
+      return ['$prefix$body'.replaceAll('\n', '\n    ')];
     }
 
     final lines = <String>[
       '${formatDiagnosticTime(at)}  [HTTP]${step.isEmpty ? '' : '  $step'}',
       '  ${record.method} ${record.url}',
-      '  → ${record.statusLine}${record.sizeLabel}'
-          '${record.durationMs == null ? '' : ' · ${record.durationMs}ms'}',
+      '  → ${record.statusLine}${record.sizeLabel}${record.timingLabel}',
     ];
     if (record.requestHeaders.isNotEmpty) {
       lines.add('  请求头: ${_headerLine(record.requestHeaders)}');
     }
-    if (record.requestBodyHidden) {
-      lines.add('  请求体: [包含账号或密码，已隐藏]');
-    } else if (record.requestBody.isNotEmpty) {
+    if (record.requestBody.isNotEmpty) {
       lines.add('  请求体: ${record.requestBody}');
     }
     if (record.responseHeaders.isNotEmpty) {
       lines.add('  响应头: ${_headerLine(record.responseHeaders)}');
     }
-    if (record.responseBody.isEmpty) {
+    final response = record.response;
+    if (response == null || response.isEmpty) {
       lines.add('  响应体: [空]');
     } else {
-      lines
-        ..add('  响应体:')
-        ..addAll(
-          record.responseBody
-              .split('\n')
-              .map((line) => '    $line'),
-        );
+      lines.add(
+        '  响应体: kind=${response.kind} · ${response.byteLength}B'
+        '${response.bodyTruncated ? ' · 正文已截断' : ''}',
+      );
+      if (response.title.isNotEmpty) {
+        lines.add('  页面标题: ${response.title}');
+      }
+      if (response.body.isNotEmpty) {
+        lines
+          ..add('  正文:')
+          ..addAll(response.body.split('\n').map((line) => '    $line'));
+      }
     }
     return lines;
   }
 }
 
+LogLevel? _readLevel(Object? raw) {
+  final name = raw?.toString();
+  if (name == null || name.isEmpty) return null;
+  for (final level in LogLevel.values) {
+    if (level.name == name) return level;
+  }
+  return null;
+}
+
 String _headerLine(Map<String, String> headers) {
-  return headers.entries.map((entry) => '${entry.key}=${entry.value}').join(' · ');
+  return headers.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join(' · ');
 }
 
 String formatDiagnosticTime(DateTime time) {
@@ -250,7 +303,11 @@ class DiagnosticLog extends ChangeNotifier {
     this._storage,
     this._store, {
     this.policy = const DiagnosticPolicy(),
-  });
+    DiagnosticAlertCenter? alerts,
+  }) : _alerts = alerts {
+    // 告警变化要驱动界面刷新；让界面只订阅日志本身，订阅点越少越不容易漏刷。
+    _alerts?.addListener(notifyListeners);
+  }
 
   static const _enabledStorageKey = 'diagnostic_enabled';
 
@@ -259,6 +316,9 @@ class DiagnosticLog extends ChangeNotifier {
 
   /// 分割与保留策略：单段大小、段数上限、保留时长。
   final DiagnosticPolicy policy;
+
+  /// 告警中心；为空时不产生告警（例如只关心落盘内容的测试场景）。
+  final DiagnosticAlertCenter? _alerts;
 
   final List<DiagnosticEntry> _entries = [];
   // 默认关闭：只有用户在「诊断日志」页主动打开后才开始记录。
@@ -291,6 +351,7 @@ class DiagnosticLog extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _alerts?.removeListener(notifyListeners);
     super.dispose();
   }
 
@@ -359,10 +420,8 @@ class DiagnosticLog extends ChangeNotifier {
     return recent.map(_decodeEntry).whereType<DiagnosticEntry>().toList();
   }
 
-  static List<String> _nonEmptyLines(String content) => content
-      .split('\n')
-      .where((line) => line.trim().isNotEmpty)
-      .toList();
+  static List<String> _nonEmptyLines(String content) =>
+      content.split('\n').where((line) => line.trim().isNotEmpty).toList();
 
   DiagnosticEntry? _decodeEntry(String line) {
     try {
@@ -402,6 +461,45 @@ class DiagnosticLog extends ChangeNotifier {
     add(step: action, detail: detail, isError: isError, isAction: true);
   }
 
+  /// 记录一条结构化事件：级别由 [diagnosticEventLevels] 决定，WARN / ERROR 会
+  /// 进入告警流。
+  ///
+  /// 返回 true 表示产生了**新**告警（界面据此决定是否提示用户）；同一问题在
+  /// 窗口内重复出现只累加计数，不反复打扰。
+  bool addEvent({
+    required LogModule module,
+    required String eventType,
+    required String step,
+    String detail = '',
+    String? traceId,
+  }) {
+    if (!_enabled) return false;
+    final level = levelForEvent(eventType);
+    _push(
+      DiagnosticEntry(
+        at: DateTime.now(),
+        step: step,
+        detail: detail,
+        isError: level == LogLevel.error,
+        level: level,
+        module: module.name,
+        eventType: eventType,
+      ),
+    );
+    return _alerts?.record(
+          module: module,
+          eventType: eventType,
+          message: detail.isEmpty ? step : '$step：$detail',
+          traceId: traceId,
+        ) ??
+        false;
+  }
+
+  /// 当前活跃告警（WARN / ERROR），按最近发生时间倒序。
+  List<DiagnosticAlert> get alerts => _alerts?.active ?? const [];
+
+  bool get hasAlerts => alerts.isNotEmpty;
+
   /// 记录一次完整的 HTTP 交互，包含请求与响应原文。
   void addHttp({
     required String method,
@@ -413,22 +511,33 @@ class DiagnosticLog extends ChangeNotifier {
     int? statusCode,
     String? reasonPhrase,
     int? durationMs,
+    int? ttfbMs,
+    int? downloadMs,
+    int redirectCount = 0,
+    String timingSource = 'http',
     String label = '',
   }) {
     if (!_enabled) return;
     final record = DiagnosticHttpRecord(
       method: method.toUpperCase(),
+      // 原样记录：URL、请求头、请求体、响应头与正文都不改写，
+      // 否则用户复现问题时对不上真实请求。
       url: url,
-      requestHeaders: _maskHeaders(requestHeaders),
-      requestBody: _maskRequestBody(url, requestBody),
-      requestBodyHidden: _needsHiddenRequestBody(url) && requestBody.isNotEmpty,
-      responseHeaders: _maskHeaders(responseHeaders),
-      // 完整保存学校返回的原文，便于直接用日志核对页面结构与字段取值。
-      responseBody: _decodeBody(responseBytes),
-      responseByteLength: responseBytes.length,
+      requestHeaders: requestHeaders,
+      requestBody: requestBody,
+      responseHeaders: responseHeaders,
+      response: readResponseBody(
+        responseBytes,
+        contentType:
+            responseHeaders['content-type'] ?? responseHeaders['Content-Type'],
+      ),
       statusCode: statusCode,
       reasonPhrase: reasonPhrase,
       durationMs: durationMs,
+      ttfbMs: ttfbMs,
+      downloadMs: downloadMs,
+      redirectCount: redirectCount,
+      timingSource: timingSource,
     );
     _push(
       DiagnosticEntry(
@@ -442,6 +551,7 @@ class DiagnosticLog extends ChangeNotifier {
 
   Future<void> clear() async {
     _entries.clear();
+    _alerts?.clear();
     _restored = true;
     notifyListeners();
     // 排在写队列末尾，避免清空时仍在进行的追加把内容又写回来。
@@ -463,16 +573,35 @@ class DiagnosticLog extends ChangeNotifier {
 
   /// 生成可导出的文本报告：磁盘上保留的全部日志，磁盘为空时退回内存缓存。
   ///
-  /// 响应体按学校返回的完整原文写入，不做截断。
+  /// 内容按原样输出，包含完整响应正文；不做脱敏。
   Future<String> buildReport({String? appVersion}) async {
     final buffer = StringBuffer()
       ..writeln('== 梨课程诊断报告 ==')
-      ..writeln('版本：${appVersion?.trim().isNotEmpty == true ? appVersion!.trim() : '未知'}')
+      ..writeln(
+        '版本：${appVersion?.trim().isNotEmpty == true ? appVersion!.trim() : '未知'}',
+      )
       ..writeln('平台：${diagnosticPlatformLabel()}')
       ..writeln('导出时间：${formatDiagnosticTime(DateTime.now())}')
-      ..writeln('说明：[操作] 为用户操作，[HTTP] 为网络报文，[结果] 为 App 解析出的数据概览，[失败] 为错误。')
-      ..writeln('      请求体中的账号/密码等凭据已隐藏；响应体为学校返回的完整原文，未做截断。')
+      ..writeln(
+        '说明：[操作] 为用户操作，[HTTP] 为网络报文，[结果] 为 App 解析出的数据概览，[告警] 为需留意的问题，[失败] 为错误。',
+      )
+      ..writeln('      请求与响应均按原样记录，未做脱敏或改写；分享前请自行确认内容。')
       ..writeln('日志记录开关：${_enabled ? '已打开' : '已关闭（默认关闭）'}');
+
+    // 告警汇总放在最前面：报告首先是用来回答"现在出了什么问题"的。
+    final activeAlerts = alerts;
+    buffer.writeln('');
+    buffer.writeln('== 告警汇总（${activeAlerts.length}）==');
+    if (activeAlerts.isEmpty) {
+      buffer.writeln('无告警。');
+    } else {
+      for (final alert in activeAlerts) {
+        buffer.writeln(
+          '${alert.isError ? '[错误]' : '[告警]'} ${alert.module.name}/'
+          '${alert.eventType}  ${alert.displayTitle}  ${alert.message}',
+        );
+      }
+    }
 
     final stored = await _storedEntries();
     final entries = stored.isEmpty ? _entries : stored;
@@ -537,42 +666,6 @@ class DiagnosticLog extends ChangeNotifier {
     final next = _writeChain.then((_) => run());
     _writeChain = next;
     return next;
-  }
-
-  String _decodeBody(List<int> bytes) {
-    if (bytes.isEmpty) return '';
-    return utf8.decode(bytes, allowMalformed: true);
-  }
-
-  Map<String, String> _maskHeaders(Map<String, String> headers) {
-    return {
-      for (final entry in headers.entries)
-        entry.key: _sensitiveHeaderNames.contains(entry.key.toLowerCase())
-            ? _redacted
-            : entry.value,
-    };
-  }
-
-  bool _needsHiddenRequestBody(String url) {
-    final lower = url.toLowerCase();
-    return lower.contains('login') ||
-        lower.contains('authserver') ||
-        lower.contains('logintoxk');
-  }
-
-  String _maskRequestBody(String url, String body) {
-    if (body.isEmpty) return '';
-    if (_needsHiddenRequestBody(url)) return '';
-    return body
-        .split('&')
-        .map((segment) {
-          final separator = segment.indexOf('=');
-          if (separator <= 0) return segment;
-          final name = segment.substring(0, separator).toLowerCase();
-          if (!_sensitiveFieldNames.contains(name)) return segment;
-          return '${segment.substring(0, separator)}=$_redacted';
-        })
-        .join('&');
   }
 }
 

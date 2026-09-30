@@ -6,16 +6,24 @@ import 'dart:io';
 /// versionCode 取自 pubspec.yaml 的 `version: <名称>+<编号>`，由 Flutter 写入
 /// APK / AAB。本脚本负责：
 ///
-/// - 为新版本分配 versionCode（起始值 + 步长，默认步长 1）
-/// - 同一版本重复构建时复用已有编号，避免重复构建导致编号意外增加
-/// - 只在明确用于正式发布时递增（默认构建 release 时分配；`--no-bump` 可关闭）
+/// - 为新版本分配 versionCode：取 pubspec.yaml 中当前编号 + 步长（默认 1）
+/// - 每次正式构建默认递增 1，保证每次出包 versionCode 唯一递增
+/// - `--no-bump` 可保持当前编号（用于同版本重新打包 / 重签名）
+/// - pubspec.yaml 未带 `+编号` 时按「历史已分配的最大编号 + 步长」分配，
+///   不会退回起始值——否则 versionCode 会变小，已安装用户装不上新包
 /// - 把每次发布写入版本历史，便于追溯
+/// - 为构建注入 `BUILD_TIME`（App 内长按应用页「设置」卡片可查看）
 /// - 构建后校验产物中的 versionCode 是否与分配值一致
+/// - 默认只为 `android-arm` / `android-arm64` 构建；`x86_64` 只存在于模拟器，
+///   放进发布包会白占约 21MB（可用 `--target-platform` 覆盖）
 ///
 /// 用法见 [_usage]。
 const String _stateFileName = 'release_version.json';
 const int _defaultStep = 1;
 const int _defaultStart = 10105;
+
+/// 默认只为真实设备的两种 ARM ABI 构建：`x86_64` 只有模拟器会用到。
+const String _defaultTargetPlatform = 'android-arm,android-arm64';
 
 const String _usage = '''
 发布构建脚本
@@ -23,10 +31,15 @@ const String _usage = '''
   dart run tool/release.dart [选项]
 
 选项：
-  --bump              强制递增（同一版本需要重新打包时使用）
-  --no-bump           不递增，仅使用已有编号（新版本尚无编号时报错）
+  --bump              递增 versionCode（默认行为：当前值 + 步长）
+  --no-bump           不递增，保持 pubspec.yaml 当前编号（同版本重打包/重签名）
   --no-build          只更新版本号，不执行构建
   --format=<格式>     apk（默认）| appbundle | both
+  --target-platform=<列表>
+                      逗号分隔，默认 $_defaultTargetPlatform
+                      （不含 x86_64：模拟器验证走 debug 构建）
+                      可选值：android-arm / android-arm64 / android-x86 / android-x64
+                      注意是 android-x64，不是 android-x86_64
   --start=<N>         设置 versionCode 起始值（用于初始化）
   --step=<N>          设置递增步长，默认 1
   --dry-run           只打印将要发生的变更，不写任何文件
@@ -64,6 +77,7 @@ Future<void> main(List<String> args) async {
   }
 
   final codes = _codesFromState(state);
+  final history = _historyFromState(state);
   final step = (state['step'] as int?) ?? _defaultStep;
   final start = (state['start'] as int?) ?? _defaultStart;
 
@@ -72,27 +86,26 @@ Future<void> main(List<String> args) async {
     return;
   }
 
-  final existing = codes[versionName];
+  final int? currentCode = _versionCodeFromPubspec(pubspecFile);
   final int target;
   final String action;
-  if (existing != null && options.bump != true) {
-    target = existing;
-    action = '复用已有编号';
-  } else if (existing != null) {
-    target = _nextCode(codes.values, start, step);
-    action = '强制递增';
-  } else if (codes.isEmpty) {
-    target = start;
-    action = '首版分配起始值';
+  if (currentCode == null) {
+    // pubspec.yaml 尚未带 +编号。历史里可能已经用过比 start 更大的编号
+    // （例如上一版是 1.1.5+10106），直接取 start 会让 versionCode 变小，
+    // 已安装用户因此装不上新包，所以按「历史最大编号 + 步长」分配，
+    // 并保证不小于起始值。
+    final maxUsed = _maxAssignedCode(codes, history);
+    final fromHistory = maxUsed == null ? start : maxUsed + step;
+    target = fromHistory > start ? fromHistory : start;
+    action = maxUsed == null ? '首版分配起始值' : '无编号：历史最大 $maxUsed +$step';
   } else if (options.bump == false) {
-    stderr.writeln(
-      '版本 $versionName 尚未分配 versionCode，而 --no-bump 禁止分配新编号。\n'
-      '请去掉 --no-bump，或先用 --start=<N> 设定起始值。',
-    );
-    exit(64);
+    // 保持当前编号：同版本重新打包 / 重签名时使用。
+    target = currentCode;
+    action = '保持当前编号';
   } else {
-    target = _nextCode(codes.values, start, step);
-    action = '新版本分配';
+    // 默认：当前编号 + 步长（默认 1）。
+    target = currentCode + step;
+    action = '当前值 +$step';
   }
 
   stdout.writeln('版本           : $versionName');
@@ -107,7 +120,6 @@ Future<void> main(List<String> args) async {
   _writeVersionToPubspec(pubspecFile, '$versionName+$target');
   codes[versionName] = target;
   state['codes'] = codes;
-  final history = _historyFromState(state);
   final entry = <String, Object?>{
     'versionName': versionName,
     'versionCode': target,
@@ -126,7 +138,7 @@ Future<void> main(List<String> args) async {
   }
 
   for (final format in options.formats) {
-    final artifact = await _buildRelease(root, format);
+    final artifact = await _buildRelease(root, format, options.targetPlatform);
     if (artifact == null) continue;
     entry['format'] = format;
     entry['artifact'] = artifact.path;
@@ -141,11 +153,27 @@ Future<void> main(List<String> args) async {
 }
 
 /// 构建 release 产物，返回产物信息（失败返回 null）。
-Future<_Artifact?> _buildRelease(Directory root, String format) async {
+Future<_Artifact?> _buildRelease(
+  Directory root,
+  String format,
+  String targetPlatform,
+) async {
   stdout.writeln('\n=== flutter build $format --release ===');
+  // 构建时间：在发起构建的瞬间取样，注入 APK 供 App 内「构建信息」面板展示。
+  // 用 UTC 写入、App 侧固定转成 UTC+8（北京时间）显示，与设备时区无关。
+  final buildTime = DateTime.now().toUtc().toIso8601String();
   final result = await Process.run(
     'flutter',
-    <String>['build', format, '--release'],
+    <String>[
+      'build',
+      format,
+      '--release',
+      // 只打包真实设备用到的 ABI。注意：build.gradle.kts 里的 ndk.abiFilters
+      // 对 Flutter 的 libflutter.so / libapp.so 无效，会被这里的参数覆盖，
+      // 因此 ABI 必须在命令行指定。
+      '--target-platform=$targetPlatform',
+      '--dart-define=BUILD_TIME=$buildTime',
+    ],
     workingDirectory: root.path,
     runInShell: true,
   );
@@ -240,15 +268,6 @@ void _runVerify(
   stdout.writeln('一致 ✓');
 }
 
-/// 下一个编号：取已有最大值加步长，且不小于起始值。
-int _nextCode(Iterable<int> values, int start, int step) {
-  var max = start;
-  for (final value in values) {
-    if (value > max) max = value;
-  }
-  return max + step;
-}
-
 String _versionNameFromPubspec(File pubspecFile) {
   final version = _rawVersionFromPubspec(pubspecFile);
   final plus = version.indexOf('+');
@@ -319,6 +338,31 @@ Map<String, int> _codesFromState(Map<String, Object?> state) {
   );
 }
 
+/// 历史中已经分配过的最大 versionCode；从没有分配过则返回 null。
+///
+/// 同时看 `codes`（每个版本名对应的编号）与 `history`（每次发布的记录），
+/// 两者取最大——只取其一都可能漏掉某次分配。
+int? _maxAssignedCode(Map<String, int> codes, List<Map<String, Object?>> history) {
+  var max = 0;
+  var found = false;
+  for (final code in codes.values) {
+    if (!found || code > max) {
+      max = code;
+      found = true;
+    }
+  }
+  for (final entry in history) {
+    final raw = entry['versionCode'];
+    if (raw is! num) continue;
+    final code = raw.toInt();
+    if (!found || code > max) {
+      max = code;
+      found = true;
+    }
+  }
+  return found ? max : null;
+}
+
 List<Map<String, Object?>> _historyFromState(Map<String, Object?> state) {
   final raw = state['history'];
   if (raw is! List) return <Map<String, Object?>>[];
@@ -377,6 +421,7 @@ class _Options {
     required this.formats,
     required this.start,
     required this.step,
+    required this.targetPlatform,
     required this.showHelp,
   });
 
@@ -388,6 +433,9 @@ class _Options {
   final List<String> formats;
   final int? start;
   final int? step;
+
+  /// 传给 `flutter build --target-platform` 的 ABI 列表。
+  final String targetPlatform;
   final bool showHelp;
 
   factory _Options.fromArgs(List<String> args) {
@@ -404,6 +452,7 @@ class _Options {
     final formats = <String>['apk'];
     int? start;
     int? step;
+    var targetPlatform = _defaultTargetPlatform;
 
     for (final arg in args) {
       if (arg == '--bump') {
@@ -429,6 +478,8 @@ class _Options {
         start = int.tryParse(arg.substring('--start='.length));
       } else if (arg.startsWith('--step=')) {
         step = int.tryParse(arg.substring('--step='.length));
+      } else if (arg.startsWith('--target-platform=')) {
+        targetPlatform = arg.substring('--target-platform='.length);
       } else {
         stderr.writeln('未知参数：$arg\n请使用 --help 查看用法。');
         exit(64);
@@ -443,6 +494,7 @@ class _Options {
       formats: formats,
       start: start,
       step: step,
+      targetPlatform: targetPlatform,
       showHelp: showHelp,
     );
   }

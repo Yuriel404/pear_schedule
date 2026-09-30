@@ -76,6 +76,61 @@ class AppUpdateService {
     return '安装包已下载到：${file.path}';
   }
 
+  /// 已下载安装包的占用字节数。
+  Future<int> downloadedUpdatesBytes() =>
+      _scanUpdateFiles(delete: false);
+
+  /// 删除已下载但尚未安装（或装完残留）的安装包，返回释放的字节数。
+  ///
+  /// 只认应用自己的文件名（`njust_schedule_<version>.apk`）：下载目录是公共
+  /// 目录，绝不能顺手删掉别人的文件。
+  Future<int> clearDownloadedUpdates() => _scanUpdateFiles(delete: true);
+
+  Future<int> _scanUpdateFiles({required bool delete}) async {
+    var total = 0;
+    for (final directory in await _updateDirectoryCandidates()) {
+      if (!await directory.exists()) continue;
+      try {
+        final entities = await directory.list().toList();
+        for (final entity in entities) {
+          if (entity is! File) continue;
+          if (!_isUpdateApk(entity)) continue;
+          try {
+            total += await entity.length();
+            if (delete) await entity.delete();
+          } on FileSystemException {
+            // 单个文件读不到 / 删不掉就跳过，不影响其余条目。
+          }
+        }
+      } on FileSystemException {
+        // 目录列不出来就当它没有。
+      }
+    }
+    return total;
+  }
+
+  bool _isUpdateApk(File file) {
+    final name = file.path.split(Platform.pathSeparator).last;
+    return name.startsWith('njust_schedule_') && name.endsWith('.apk');
+  }
+
+  /// 更新时可能落盘的全部目录：公共下载目录、应用私有 updates、文档目录。
+  Future<List<Directory>> _updateDirectoryCandidates() async {
+    final directories = <Directory>[];
+    final downloads = await getExternalStorageDirectories(
+      type: StorageDirectory.downloads,
+    );
+    if (downloads != null) directories.addAll(downloads);
+    final external = await getExternalStorageDirectory();
+    if (external != null) {
+      directories.add(
+        Directory('${external.path}${Platform.pathSeparator}updates'),
+      );
+    }
+    directories.add(await getApplicationDocumentsDirectory());
+    return directories;
+  }
+
   Future<String?> _resolveAndroidUpdateDirectoryPath() async {
     final androidDownloadDirs = await getExternalStorageDirectories(
       type: StorageDirectory.downloads,

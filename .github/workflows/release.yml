@@ -1,0 +1,196 @@
+name: Release
+
+# 发布是「显式动作」，不会因为 push 代码而自动发生：
+#   - 推送 v* 标签（例如 v1.1.6）→ 构建已签名 APK 并创建 GitHub Release；
+#   - 手动 workflow_dispatch → 只构建并上传内测产物（默认不建 Release）。
+# 日常 push 走 ci.yml，只做分析与测试。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: '同时创建 GitHub Release（手动触发一般只取内测产物，保持关闭）'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+# 创建 Release 需要写权限；其余步骤只读仓库。
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: 3.47.4
+  # 标签必须落在该分支上才允许发布，避免从半成品分支误发。
+  RELEASE_BRANCH: main
+  # README「签名密钥」记录的证书指纹（SHA-256），构建后逐字节核对。
+  EXPECTED_CERT_SHA256: '64:C3:4F:46:CD:C5:30:22:36:2C:F1:C7:70:D2:67:FB:66:74:49:B5:ED:A9:4E:D2:CF:15:39:FE:BC:42:5A:7F'
+
+jobs:
+  build-android-release:
+    name: 构建已签名 release APK
+    runs-on: ubuntu-latest
+    # 需要「人工点一下才真正发布」时：在仓库 Settings → Environments 里
+    # 给 release 环境配置 Required reviewers，审批通过本 job 才会执行。
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 校验标签是否落在 main 上需要完整历史。
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: 拉取依赖
+        run: flutter pub get
+
+      - name: 读取版本号
+        id: version
+        run: |
+          raw=$(sed -nE 's/^version:[[:space:]]*([^[:space:]]+).*/\1/p' pubspec.yaml | head -1)
+          if [ -z "$raw" ]; then
+            echo "::error::未在 pubspec.yaml 中找到 version 行"
+            exit 1
+          fi
+          echo "name=${raw%%+*}" >> "$GITHUB_OUTPUT"
+          echo "code=${raw##*+}" >> "$GITHUB_OUTPUT"
+          echo "版本名 ${raw%%+*}，versionCode ${raw##*+}"
+
+      - name: 校验发布编号与状态文件一致
+        # 正确流程：本地先 `dart run tool/release.dart --no-build` 分配编号并提交，
+        # 再打标签。CI 全程 --no-bump，绝不改写仓库状态。
+        run: dart run tool/release.dart --verify
+
+      - name: 校验标签与版本号一致
+        if: github.ref_type == 'tag'
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$tag" != "${{ steps.version.outputs.name }}" ]; then
+            echo "::error::标签 v$tag 与 pubspec.yaml 的版本 ${{ steps.version.outputs.name }} 不一致"
+            echo "请先改 pubspec.yaml 并运行 dart run tool/release.dart --no-build 提交，再打标签。"
+            exit 1
+          fi
+
+      - name: 校验标签落在发布分支上
+        if: github.ref_type == 'tag'
+        run: |
+          git fetch --no-tags origin "${RELEASE_BRANCH}"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/${RELEASE_BRANCH}"; then
+            echo "::error::标签所在提交不在 ${RELEASE_BRANCH} 上，拒绝发布"
+            exit 1
+          fi
+
+      - name: 恢复签名密钥
+        # 密钥不入库（见 .gitignore）；这里从仓库 Secrets 还原：
+        #   KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::缺少签名相关 Secrets（KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD）"
+            exit 1
+          fi
+          mkdir -p android/keystore
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/keystore/release.jks
+          cat > android/key.properties <<EOF
+          storeFile=$PWD/android/keystore/release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          echo "已恢复 android/key.properties 与 keystore（内容不打印）"
+
+      - name: 构建 release APK
+        # --no-bump：沿用已提交的 versionCode；RELEASE_BUMP=0 亦等价。
+        run: dart run tool/release.dart --no-bump --format=apk
+
+      - name: 核对签名证书指纹
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          apksigner=$(ls -1 "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | sort -V | tail -1)
+          cert=$("$apksigner" verify --print-certs "$apk" | grep -i 'SHA-256' | head -1 | awk '{print $NF}')
+          echo "产物证书指纹: $cert"
+          if [ "$(echo "$cert" | tr 'A-Z' 'a-z')" != "$(echo "$EXPECTED_CERT_SHA256" | tr 'A-Z' 'a-z')" ]; then
+            echo "::error::签名指纹与 README 记录不一致，禁止发布（签名变化会导致老用户无法升级）"
+            exit 1
+          fi
+
+      - name: 上传产物（内测可下载）
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: 创建 GitHub Release
+        if: github.ref_type == 'tag' || inputs.create_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.name }}
+          name: v${{ steps.version.outputs.name }}
+          # 发布说明沿用仓库里维护的 RELEASE_NOTES.md。
+          body_path: RELEASE_NOTES.md
+          files: build/app/outputs/flutter-apk/app-release.apk
+          fail_on_unmatched_files: true
+
+      - name: 写入发布后续步骤
+        # 更新用户端「更新指针」需要 CDN 凭据，不放进本 workflow；
+        # 这里把待办与地址算好写在 Job Summary 里，避免漏步骤。
+        run: |
+          version="${{ steps.version.outputs.name }}"
+          {
+            echo "## v${version} 构建完成"
+            echo ""
+            echo "- APK：本次 run 的 Artifacts（tag 触发时同时挂在 GitHub Release 上）"
+            echo "- CDN 下载地址（按 README「版本指针」的路径约定）："
+            echo "  \`https://course-cdn.njust.store/NJUSTSchedule/releases/download/v${version}/app-release.apk\`"
+            echo ""
+            echo "### 仍需人工完成"
+            echo "1. 确认上述 CDN 地址可下载到本次 APK（若 CDN 未镜像 GitHub Release，需手动上传）。"
+            echo "2. 把 \`package_info.json\` 的 \`version\` 改为 \`v${version}\`。"
+            echo "3. 刷新该路径的 CDN 缓存（响应为 \`Cache-Control: max-age=3600\`，不刷新用户最迟一小时后才看到）。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 清理签名文件
+        if: always()
+        run: rm -rf android/key.properties android/keystore
+
+  build-web:
+    name: 构建 Web 产物（仅上传产物，不部署）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: 拉取依赖
+        run: flutter pub get
+
+      - name: 构建 Web
+        run: flutter build web --no-pub
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: build/web
+          if-no-files-found: error

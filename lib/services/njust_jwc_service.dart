@@ -11,13 +11,17 @@ import 'package:http/http.dart' as http;
 
 import '../data/course_color_palette.dart';
 import '../models/cet_score_entry.dart';
+import '../models/ehall2_personal_data.dart';
+import '../models/semester_date_catalog.dart';
 import '../models/course_block_data.dart';
 import '../models/exam_entry.dart';
 import '../models/free_classroom_entry.dart';
 import '../models/schedule_result.dart';
 import '../models/score_entry.dart';
+import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic_log.dart';
 import 'njust_session.dart';
+import 'session_json_post.dart';
 import 'session_persistence.dart';
 
 class NjustJwcService {
@@ -53,6 +57,8 @@ class NjustJwcService {
       'https://bkjw.njust.edu.cn/njlgdx/kbxx/jsjy_query2';
   static const _courseUrl =
       'https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL';
+  static const _jxzlUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/jxzl/jxzl_query?Ves632DSdyV=NEW_XSD_WDZM';
   static const _idsLoginUrl =
       'https://ids.njust.edu.cn/authserver/login?service=https%3A%2F%2Fehall2.njust.edu.cn%2Flogin';
   static const _graduateServiceShowUrl =
@@ -69,14 +75,40 @@ class NjustJwcService {
   String? _graduateScoreQueryUrl;
   String? _activeUsername;
 
+  /// 静默重登所需凭据的来源，由账号仓库注入。
+  ///
+  /// 只要用户没有手动退出登录（本地仍保存着账号密码），会话中途失效时就用这里的
+  /// 凭据自动重登，而不是打扰用户；返回 null 表示没有可用凭据（如用户已退出登录）。
+  SilentReloginCredentials? Function()? silentReloginCredentialsProvider;
+
+  /// 静默重登成功后的通知（用于把账号状态恢复为“已登录”，避免界面停留在登录页）。
+  void Function()? onSilentReloginSucceeded;
+
+  /// 单次业务请求内，会话失效后最多“重登并重放”的轮数。
+  static const _maxSessionRecoveryAttempts = 2;
+
+  /// 每轮静默重登内部最多尝试的登录次数（用于覆盖网络抖动等瞬时失败）。
+  static const _maxSilentReloginAttempts = 3;
+
+  /// 静默重登失败后的重试间隔。
+  static const _silentReloginRetryDelay = Duration(milliseconds: 600);
+
+  Future<bool>? _silentReloginInFlight;
+
+  /// 桌面 Chrome 的 User-Agent，统一供本科教务与统一身份认证（IDS）使用。
+  ///
+  /// 使用真实存在、且与主流接近的 UA，避免教务系统按“过旧 / 异常 UA”拦截；字符串采用
+  /// Chrome 的 UA 冻结格式（`Chrome/<大版本>.0.0.0`）。需要跟随时只改这一处即可。
+  static const _desktopUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
+
   static const _headers = {
     'Accept':
         'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
     'Connection': 'keep-alive',
     'Accept-Language': 'zh-CN,zh;q=0.8',
     'Content-Type': 'application/x-www-form-urlencoded',
-    'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/57.0.2987.133 Safari/537.36',
+    'User-Agent': _desktopUserAgent,
   };
 
   bool get isLoggedIn => _session != null;
@@ -93,6 +125,15 @@ class NjustJwcService {
     final accountType = isGraduateAccount
         ? _PortalType.graduate
         : _PortalType.undergraduate;
+
+    // 更换账号时绝不复用上一个账号的任何会话：内存中的 Cookie 与本地持久化
+    // 的会话都按上一个账号清掉，否则换号登录可能直接登进上一个账号。
+    if (_activeUsername != null && _activeUsername != normalizedUsername) {
+      _recordSessionReuse(
+        '更换账号（$_activeUsername → $normalizedUsername），清除旧账号会话',
+      );
+      clearSession();
+    }
     _activeUsername = normalizedUsername;
 
     // 先尝试复用上次保存的会话。命中就跳过整段统一身份认证（通常省数秒）；
@@ -130,6 +171,15 @@ class NjustJwcService {
       return false;
     }
 
+    // 归属校验：持久化会话只允许复用给保存它时的那个账号。归属未知（旧版本
+    // 数据）或学号对不上时一律清除，宁可多走一次完整登录，也不能把上一个
+    // 账号的 Cookie 复用给当前账号——那等于直接登进别人的账号。
+    if (!saved.belongsTo(username)) {
+      await persistence.clear();
+      _recordSessionReuse('本地会话归属 ${saved.username.isEmpty ? '未知' : saved.username}，与当前账号不符，不复用');
+      return false;
+    }
+
     final session = _sessionFactory();
     if (!session.importSessionCookies(saved.cookies)) {
       session.close();
@@ -146,6 +196,12 @@ class NjustJwcService {
         session.close();
         await persistence.clear();
         _recordSessionReuse('本科教务会话已失效，改走账号密码登录');
+        _recordEvent(
+          module: LogModule.http,
+          eventType: 'session_reuse_anomaly',
+          step: '复用本地会话失败，改走账号密码登录',
+          detail: '本科教务会话已失效',
+        );
         return false;
       }
 
@@ -171,6 +227,12 @@ class NjustJwcService {
         '复用本地会话失败（${error.toString().replaceFirst('Exception: ', '')}），'
         '改走账号密码登录',
       );
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'session_reuse_anomaly',
+        step: '复用本地会话异常，改走账号密码登录',
+        detail: error.toString().replaceFirst('Exception: ', ''),
+      );
       return false;
     }
   }
@@ -184,25 +246,44 @@ class NjustJwcService {
     );
     if (response.statusCode != 200) return false;
     final body = _decodeResponseBody(response.bodyBytes);
-    return !body.contains('请先登录系统') &&
-        !body.contains('登录个人中心') &&
-        !body.contains('pwdEncryptSalt') &&
-        !body.contains('authserver/login');
+    return !_isLoginPageBody(body);
   }
 
   void _recordSessionReuse(String detail) {
     _diagnostics?.add(step: '复用登录会话', detail: detail);
   }
 
+  /// 记录结构化事件；级别由 [diagnosticEventLevels] 决定，WARN / ERROR 会进告警流。
+  void _recordEvent({
+    required LogModule module,
+    required String eventType,
+    required String step,
+    String detail = '',
+  }) {
+    _diagnostics?.addEvent(
+      module: module,
+      eventType: eventType,
+      step: step,
+      detail: detail,
+    );
+  }
+
   Future<void> _persistSession() async {
     final persistence = _sessionPersistence;
     if (persistence == null) return;
+    // 会话必须与学号绑定落盘，否则下次复用时无法校验归属，只能当作不可复用。
+    final username = _activeUsername;
+    if (username == null || username.isEmpty) return;
     final cookies = _session?.exportSessionCookies() ?? const [];
     if (cookies.isEmpty) return;
-    await persistence.write(cookies);
+    await persistence.write(username: username, cookies: cookies);
   }
 
-  Future<List<ScoreEntry>> fetchScores() async {
+  Future<List<ScoreEntry>> fetchScores() {
+    return _withSessionRecovery(_fetchScores, label: '成绩');
+  }
+
+  Future<List<ScoreEntry>> _fetchScores() async {
     if (isGraduatePortal) {
       return _fetchGraduateScores();
     }
@@ -261,7 +342,11 @@ class NjustJwcService {
     return entries;
   }
 
-  Future<CetScoreEntry?> fetchBestCetScore() async {
+  Future<CetScoreEntry?> fetchBestCetScore() {
+    return _withSessionRecovery(_fetchBestCetScore, label: '四六级成绩');
+  }
+
+  Future<CetScoreEntry?> _fetchBestCetScore() async {
     if (isGraduatePortal) {
       return null;
     }
@@ -312,7 +397,14 @@ class NjustJwcService {
     return bestEntry;
   }
 
-  Future<ScheduleResult> fetchSchedule({String? semesterName}) async {
+  Future<ScheduleResult> fetchSchedule({String? semesterName}) {
+    return _withSessionRecovery(
+      () => _fetchSchedule(semesterName: semesterName),
+      label: '课表',
+    );
+  }
+
+  Future<ScheduleResult> _fetchSchedule({String? semesterName}) async {
     if (isGraduatePortal) {
       return _fetchGraduateSchedule(semesterName: semesterName);
     }
@@ -608,7 +700,87 @@ class NjustJwcService {
         .toString();
   }
 
-  Future<List<ExamEntry>> fetchExams({required String semesterName}) async {
+  Future<List<ExamEntry>> fetchExams({required String semesterName}) {
+    return _withSessionRecovery(
+      () => _fetchExams(semesterName: semesterName),
+      label: '考试安排',
+    );
+  }
+
+  /// 从教务处「教学周历」查询某学期第 1 周周一的日期。
+  ///
+  /// 教学周历页面上通常只有「月-日」而没有年份，这里由学期标识补全年份：
+  /// `2026-2027-1`（秋季学期）的第 1 周在 2026 年，`2026-2027-2`（春季学期）
+  /// 在 2027 年，见 [inferAcademicYearForTerm]。页面若给出完整日期则直接采用。
+  ///
+  /// 返回 null 表示「教务处暂时提供不了」：研究生门户、会话失效、页面改版、
+  /// 该学期没有数据都属于这种情况；调用方按“没有这个来源”处理，不区分原因。
+  Future<DateTime?> fetchSemesterStartDateFromJxzl({
+    required String semesterName,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchSemesterStartDateFromJxzl(semesterName: semesterName),
+      label: '教学周历',
+    );
+  }
+
+  Future<DateTime?> _fetchSemesterStartDateFromJxzl({
+    required String semesterName,
+  }) async {
+    if (isGraduatePortal) return null;
+    final term = semesterName.trim();
+    if (term.isEmpty) return null;
+
+    final response = await _get(_jxzlUrl, referer: _jxzlUrl, label: '教学周历页');
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    var document = html_parser.parse(body);
+    final marked = _parseUndergraduateSelectedSemester(document, preferred: term);
+    if (marked != term) {
+      // 学期还没在教学周历发布（下拉框里没有）→ 直接放弃：强行的切换提交
+      // 只会让页面停在默认学期上，把别的学期的日期张冠李戴到本学期头上。
+      final hasOption = document
+          .querySelectorAll('select[name="xnxq01id"] option')
+          .any((option) => _optionValue(option) == term);
+      if (!hasOption) {
+        _recordParsed('解析教学周历', '教学周历下拉框中尚无 $term，放弃解析');
+        return null;
+      }
+      // 切换学期：与课表页同一套做法——取整份表单整体提交，只提交学期字段
+      // 会被强智系统当作不完整请求丢弃；学期同时放进查询串兜底。
+      final fields =
+          _buildUndergraduateScheduleFormFields(body, term) ??
+          <String, String>{'xnxq01id': term};
+      final switchResponse = await _post(
+        _withQueryParameter(_jxzlUrl, 'xnxq01id', term),
+        referer: _jxzlUrl,
+        fields: fields,
+        label: '教学周历切换学期 → $term',
+      );
+      final switchBody = _decodeResponseBody(switchResponse.bodyBytes);
+      _ensureLoggedIn(switchBody, response: switchResponse);
+      document = html_parser.parse(switchBody);
+      // 切换没生效（服务端拒绝了该学期）同样视为"没有这个学期"。
+      final switched =
+          _parseUndergraduateSelectedSemester(document, preferred: term);
+      if (switched != term) {
+        _recordParsed('解析教学周历', '教学周历未能切换到 $term，放弃解析');
+        return null;
+      }
+    }
+
+    final date = parseJxzlFirstWeekStartDate(document.outerHtml, term);
+    _recordParsed(
+      '解析教学周历',
+      date == null
+          ? '未从页面解析到 $term 第 1 周的起始日期'
+          : '$term 第 1 周周一：${formatSemesterDate(date)}',
+    );
+    return date;
+  }
+
+  Future<List<ExamEntry>> _fetchExams({required String semesterName}) async {
     if (isGraduatePortal) {
       return const [];
     }
@@ -664,6 +836,23 @@ class NjustJwcService {
   }
 
   Future<String> fetchFreeClassroomsRawHtml({
+    required String semesterName,
+    required String campusCode,
+    required int week,
+    required int weekday,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchFreeClassroomsRawHtml(
+        semesterName: semesterName,
+        campusCode: campusCode,
+        week: week,
+        weekday: weekday,
+      ),
+      label: '空闲教室',
+    );
+  }
+
+  Future<String> _fetchFreeClassroomsRawHtml({
     required String semesterName,
     required String campusCode,
     required int week,
@@ -847,17 +1036,144 @@ class NjustJwcService {
   }
 
   void _ensureLoggedIn(String body, {http.Response? response}) {
-    if (body.contains('请先登录系统') ||
-        body.contains('登录个人中心') ||
-        body.contains('pwdEncryptSalt') ||
-        body.contains('authserver/login')) {
+    if (_isLoginPageBody(body)) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'session_expired',
+        step: '会话失效，被踢回登录页',
+        detail: response == null ? '' : _responseSummary(response, body),
+      );
       clearSession();
-      throw Exception(
+      throw SessionExpiredException(
         response == null
             ? '会话已失效，请重新登录'
             : '会话已失效，请重新登录（${_responseSummary(response, body)}）',
       );
     }
+  }
+
+  /// 执行一次业务请求；若期间检测到会话失效，则用本地保存的账号密码静默重登后重放。
+  ///
+  /// 只要用户没有手动退出（[silentReloginCredentialsProvider] 能提供凭据），
+  /// 就会尝试重登若干次，成功则对用户完全无感；只有缺少凭据或重登仍失败时，
+  /// 才把 [SessionExpiredException] 抛给上层，由界面提示重新登录。
+  Future<T> _withSessionRecovery<T>(
+    Future<T> Function() action, {
+    String label = '',
+  }) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await action();
+      } on SessionExpiredException {
+        if (attempt >= _maxSessionRecoveryAttempts) rethrow;
+        final recovered = await _attemptSilentRelogin();
+        if (!recovered) rethrow;
+        _recordSessionReuse(
+          '${label.isEmpty ? '业务请求' : label}：会话失效，已静默重登并重放（第 ${attempt + 1} 次）',
+        );
+        // 对用户无感也要留痕：否则"偶尔要多等一会儿"永远查不出原因。
+        _recordEvent(
+          module: LogModule.http,
+          eventType: 'retry_succeeded',
+          step: '${label.isEmpty ? '业务请求' : label}：会话失效后重登重放成功',
+          detail: '第 ${attempt + 1} 轮恢复',
+        );
+      }
+    }
+  }
+
+  /// 单飞执行静默重登：并发的失效请求只会触发一次登录。
+  Future<bool> _attemptSilentRelogin() {
+    final existing = _silentReloginInFlight;
+    if (existing != null) return existing;
+    final future = _performSilentRelogin();
+    _silentReloginInFlight = future;
+    future.whenComplete(() {
+      if (identical(_silentReloginInFlight, future)) {
+        _silentReloginInFlight = null;
+      }
+    });
+    return future;
+  }
+
+  Future<bool> _performSilentRelogin() async {
+    final credentials = silentReloginCredentialsProvider?.call();
+    if (credentials == null) {
+      _recordSessionReuse('会话失效，但本地未保存账号密码，无法静默重登');
+      return false;
+    }
+
+    for (var attempt = 1; attempt <= _maxSilentReloginAttempts; attempt++) {
+      try {
+        final ok = await login(
+          username: credentials.username,
+          password: credentials.password,
+          isGraduateAccount: credentials.isGraduateAccount,
+        );
+        if (ok) {
+          _recordSessionReuse('会话失效，静默重登成功（第 $attempt 次）');
+          if (attempt > 1) {
+            // 瞬时异常后重试才成功：必须留痕，否则"网络抖了一下"永远看不见。
+            _recordEvent(
+              module: LogModule.http,
+              eventType: 'retry_succeeded',
+              step: '静默重登重试后成功',
+              detail: '第 $attempt 次尝试',
+            );
+          }
+          onSilentReloginSucceeded?.call();
+          return true;
+        }
+      } catch (error) {
+        if (!_isRetryableReloginFailure(error)) {
+          // 账号、密码、验证码等确定性失败重试无意义，且可能触发风控锁定，直接放弃。
+          _recordSessionReuse(
+            '会话失效，静默重登终止（第 $attempt 次）：${_reloginErrorMessage(error)}',
+          );
+          return false;
+        }
+        _recordSessionReuse(
+          '会话失效，静默重登遇瞬时异常（第 $attempt 次）：${_reloginErrorMessage(error)}',
+        );
+      }
+      if (attempt < _maxSilentReloginAttempts) {
+        await Future<void>.delayed(_silentReloginRetryDelay);
+      }
+    }
+    return false;
+  }
+
+  /// 是否值得重试的瞬时失败（网络类）；确定性失败（账密/验证码）返回 false。
+  bool _isRetryableReloginFailure(Object error) {
+    final message = error.toString();
+    const retryableMarkers = [
+      'SocketException',
+      'HttpException',
+      'TimeoutException',
+      'HandshakeException',
+      'ClientException',
+      'Connection',
+    ];
+    return retryableMarkers.any(message.contains);
+  }
+
+  String _reloginErrorMessage(Object error) =>
+      error.toString().replaceFirst('Exception: ', '');
+
+  /// 判断响应体是不是“会话失效被踢回登录页”的页面。
+  ///
+  /// 本科教务存在两种登录页：新的统一身份认证（IDS，含 `pwdEncryptSalt` /
+  /// `authserver/login`）和旧的强智教务登录页（GBK 编码，表单指向 `Verifyservlet`、
+  /// 验证码 `verifycode.servlet`）。旧页体被 [ _decodeResponseBody ] 按 UTF-8 解码后
+  /// 中文文案全是乱码，原本依赖中文（如“请先登录系统”）的判据会失效；因此这里补上
+  /// 编码无关的 ASCII 标记，确保会话过期返回旧登录页时也能被识别，而不是被当成空课表。
+  bool _isLoginPageBody(String body) {
+    return body.contains('请先登录系统') ||
+        body.contains('登录个人中心') ||
+        body.contains('pwdEncryptSalt') ||
+        body.contains('authserver/login') ||
+        body.contains('Verifyservlet') ||
+        body.contains('verifycode.servlet');
   }
 
   /// 错误信息里的一句结论（状态码 + 体积 + 猜测），完整报文见诊断日志。
@@ -869,10 +1185,12 @@ class NjustJwcService {
       'HTTP ${response.statusCode}',
       sizeLabel,
       if (response.statusCode != 200) '服务异常',
-      if (body.contains('authserver/login') || body.contains('pwdEncryptSalt'))
+      if (body.contains('authserver/login') ||
+          body.contains('pwdEncryptSalt') ||
+          body.contains('Verifyservlet') ||
+          body.contains('verifycode.servlet'))
         '登录失效',
-      if (!body.contains('#kbtable') && !body.contains('#dataList'))
-        '页面可能已改版',
+      if (!body.contains('#kbtable') && !body.contains('#dataList')) '页面可能已改版',
     ].join(' · ');
   }
 
@@ -903,7 +1221,7 @@ class NjustJwcService {
   NjustSession _requireSession() {
     final session = _session;
     if (session == null) {
-      throw Exception('当前未登录，请重新登录');
+      throw SessionExpiredException('当前未登录，请重新登录');
     }
     return session;
   }
@@ -936,6 +1254,148 @@ class NjustJwcService {
 
   void clearPendingIdsAuth() {
     _clearPendingIdsAuth();
+  }
+
+  /// ehall2「新个人数据」卡片：一卡通 / 网络计费（校园网）/ 图书馆 / 邮箱。
+  static const _ehall2Base = 'https://ehall2.njust.edu.cn';
+  static const _ehall2DefaultPageUrl =
+      'https://ehall2.njust.edu.cn/default/index.html#/';
+  static const _ehall2PersonalDataCardCode = 'CUS_CARD_NEW_PERSONALDATA';
+
+  /// 查询 ehall2 首页「新个人数据」卡片的各条目（余额、图书、邮箱等）。
+  ///
+  /// 严格只读：只有一次页面配置 GET 和每条目一次明细查询，无任何写操作。
+  /// 会话在登录跳转链中已覆盖 ehall2 域，无需额外登录；会话失效时沿用
+  /// 静默重登机制。查不到的条目直接跳过，由上层决定整块是否展示。
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() {
+    return _withSessionRecovery(
+      _fetchEhall2PersonalData,
+      label: 'ehall2 个人数据',
+    );
+  }
+
+  Future<List<Ehall2PersonalDataItem>> _fetchEhall2PersonalData() async {
+    final session = _requireSession();
+    // 第一步：首页布局配置里找「新个人数据」卡片的实例 ID（cardWid）。
+    final pageViewUri = Uri.parse(
+      '$_ehall2Base/getPageView?pageCode='
+      '&originalUrl=${Uri.encodeQueryComponent(_ehall2DefaultPageUrl)}'
+      '&lang=zh_CN',
+    );
+    final pageViewResponse = await session.get(
+      pageViewUri,
+      headers: _buildHeaders(referer: _ehall2DefaultPageUrl),
+      label: 'ehall2 页面配置',
+    );
+    final pageViewBody = _decodeResponseBody(pageViewResponse.bodyBytes);
+    _ensureLoggedIn(pageViewBody, response: pageViewResponse);
+    final cardWid = Ehall2PersonalDataItem.extractCardWid(pageViewBody);
+    if (cardWid == null || cardWid.isEmpty) {
+      // 页面配置改版属于「暂不可用」而非「会话失效」：不触发重登，由上层隐藏。
+      throw Exception('ehall2 个人数据卡片暂不可用');
+    }
+    // 第二步：列表一次拿到全部条目。邮箱条目（needRetrieve=0）的未读数由
+    // 服务端在这里直接回填（未绑定时 mainInfo 为空）；其余条目只有模板。
+    final listItems = await _fetchEhall2PersonalDataList(session, cardWid);
+    // 第三步：needRetrieve=1 的条目再逐个取明细（可并行；失败回退列表数据）。
+    final items = await Future.wait(
+      Ehall2PersonalDataItem.widgetIds.map((wid) async {
+        final fromList = listItems[wid];
+        if (fromList == null) return null;
+        if (fromList.needRetrieve != '1') return fromList;
+        return await _fetchEhall2PersonalDataItem(session, cardWid, fromList) ??
+            fromList;
+      }),
+    );
+    return items.whereType<Ehall2PersonalDataItem>().toList();
+  }
+
+  /// 拉取条目列表，返回 wid → 条目 的映射；失败返回空映射。
+  Future<Map<String, Ehall2PersonalDataItem>> _fetchEhall2PersonalDataList(
+    NjustSession session,
+    String cardWid,
+  ) async {
+    try {
+      final uri = Uri.parse(
+        '$_ehall2Base/execCardMethod/$cardWid/$_ehall2PersonalDataCardCode',
+      );
+      final requestBody = jsonEncode({
+        'cardId': _ehall2PersonalDataCardCode,
+        'method': 'getPersonalDataList',
+        'param': {'lang': 'zh_CN', 'platformType': 0},
+      });
+      final response = await postJson(
+        session,
+        uri,
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'Content-Type': 'application/json',
+          'User-Agent': _desktopUserAgent,
+          'Referer': _ehall2DefaultPageUrl,
+        },
+        body: requestBody,
+        followRedirects: false,
+        label: 'ehall2 个人数据列表',
+      );
+      final text = _decodeResponseBody(response.bodyBytes);
+      final payload = jsonDecode(text);
+      if (payload is! Map || payload['errcode']?.toString() != '0') return {};
+      final data = payload['data'];
+      if (data is! List) return {};
+      return {
+        for (final entry in data)
+          if (entry is Map &&
+              Ehall2PersonalDataItem.fromDetailJson(entry).wid.isNotEmpty)
+            Ehall2PersonalDataItem.fromDetailJson(entry).wid:
+                Ehall2PersonalDataItem.fromDetailJson(entry),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<Ehall2PersonalDataItem?> _fetchEhall2PersonalDataItem(
+    NjustSession session,
+    String cardWid,
+    Ehall2PersonalDataItem listItem,
+  ) async {
+    try {
+      final uri = Uri.parse(
+        '$_ehall2Base/execCardMethod/$cardWid/$_ehall2PersonalDataCardCode',
+      );
+      // param 必须带 extraInfo（来自列表条目；邮箱为绑定地址，其余为空），
+      // 漏传服务端会返回「参数异常」。
+      final requestBody = jsonEncode({
+        'cardId': _ehall2PersonalDataCardCode,
+        'method': 'getPersonalDataDetail',
+        'param': {
+          'wid': listItem.wid,
+          'extraInfo': listItem.extraInfo,
+        },
+      });
+      final response = await postJson(
+        session,
+        uri,
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'Content-Type': 'application/json',
+          'User-Agent': _desktopUserAgent,
+          'Referer': _ehall2DefaultPageUrl,
+        },
+        body: requestBody,
+        followRedirects: false,
+        label: 'ehall2 个人数据明细(wid=${listItem.wid})',
+      );
+      final text = _decodeResponseBody(response.bodyBytes);
+      final payload = jsonDecode(text);
+      if (payload is! Map || payload['errcode']?.toString() != '0') return null;
+      final data = payload['data'];
+      if (data is! Map) return null;
+      return Ehall2PersonalDataItem.fromDetailJson(data);
+    } catch (_) {
+      // 单个条目失败（如邮箱未绑定）不影响其余条目。
+      return null;
+    }
   }
 
   Future<bool> _loginIds({
@@ -1379,7 +1839,7 @@ class NjustJwcService {
         body.contains('用户登录') ||
         body.contains('authserver/login')) {
       clearSession();
-      throw Exception('研究生会话已失效，请重新登录');
+      throw SessionExpiredException('研究生会话已失效，请重新登录');
     }
   }
 
@@ -1394,8 +1854,7 @@ class NjustJwcService {
       'Accept':
           'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
       'Accept-Language': 'zh-CN,zh;q=0.9',
-      'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36',
+      'User-Agent': _desktopUserAgent,
       'Referer': ?referer,
     };
   }
@@ -2016,7 +2475,137 @@ class NjustJwcService {
     return match?.group(0) ?? fullText;
   }
 
-  String _normalizeWhitespace(String value) {
+  String _normalizeWhitespace(String value) => _normalizeWhitespaceStatic(value);
+
+  /// 解析教学周历页面里「第 1 周」的起始日期（第 1 周周一）。
+  ///
+  /// 页面由教务控制、格式没有承诺，这里宽松取证：
+  /// 1. 优先找首列为「第1周 / 01周 / 1」的表格行，取行内最早日期；
+  /// 2. 行内只有月日时，年份由学期标识推断（秋季学期取学年第 1 年，春季取第 2 年），
+  ///    并用月份合理性过滤掉周次、节次之类的数字（秋季 6~12 月，春季 1~8 月）；
+  /// 3. 页面不是表格时，退回正文中「第1周」字样之后的第一处日期；
+  /// 4. 解析出的日期不是周一（教务数据偶有偏差）时，对齐到所在周的周一。
+  @visibleForTesting
+  static DateTime? parseJxzlFirstWeekStartDate(String html, String term) {
+    final document = html_parser.parse(html);
+    final weekRowPattern = RegExp(r'^第\s*0?1\s*周$');
+    for (final row in document.querySelectorAll('tr')) {
+      final cells = row.querySelectorAll('td, th');
+      if (cells.isEmpty) continue;
+      final label = _normalizeWhitespaceStatic(cells.first.text);
+      final isFirstWeek =
+          weekRowPattern.hasMatch(label) ||
+          (label.length <= 2 && int.tryParse(label) == 1);
+      if (!isFirstWeek) continue;
+      // 强智的周历把完整日期放在格子的 title 属性里（title="2026年08月24"），
+      // 正文只显示「日」、周末才显示「月日」：优先取 title，最精确；
+      // title 缺失时再退回行文本（月日 + 学期推年份 + 周一对齐）。
+      final fromTitles = _earliestFullDate(
+        row
+            .querySelectorAll('[title]')
+            .map((cell) => cell.attributes['title'] ?? '')
+            .toList(),
+      );
+      if (fromTitles != null) return _snapToSemesterMonday(fromTitles);
+      final date = _earliestDateInText(
+        _normalizeWhitespaceStatic(row.text),
+        term,
+      );
+      if (date != null) return _snapToSemesterMonday(date);
+    }
+
+    final bodyText = _normalizeWhitespaceStatic(document.body?.text ?? '');
+    final marker = RegExp(r'第\s*0?1\s*周').firstMatch(bodyText);
+    if (marker != null) {
+      final windowEnd = math.min(bodyText.length, marker.end + 48);
+      final date = _earliestDateInText(
+        bodyText.substring(marker.end, windowEnd),
+        term,
+      );
+      if (date != null) return _snapToSemesterMonday(date);
+    }
+    return null;
+  }
+
+  /// 在一组文本里找最早的完整日期（含年份）；一个都没有返回 null。
+  static DateTime? _earliestFullDate(List<String> texts) {
+    final pattern = RegExp(
+      r'(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})',
+    );
+    DateTime? earliest;
+    for (final text in texts) {
+      for (final match in pattern.allMatches(text)) {
+        final date = _buildCalendarDate(
+          int.tryParse(match.group(1)!),
+          int.tryParse(match.group(2)!),
+          int.tryParse(match.group(3)!),
+        );
+        if (date != null && (earliest == null || date.isBefore(earliest))) {
+          earliest = date;
+        }
+      }
+    }
+    return earliest;
+  }
+
+  /// 一段文本里最早的日期。完整日期（含年份）优先；只有月日时按学期推算年份。
+  static DateTime? _earliestDateInText(String text, String term) {
+    final fullPattern = RegExp(
+      r'(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})',
+    );
+    DateTime? earliest;
+    for (final match in fullPattern.allMatches(text)) {
+      final date = _buildCalendarDate(
+        int.tryParse(match.group(1)!),
+        int.tryParse(match.group(2)!),
+        int.tryParse(match.group(3)!),
+      );
+      if (date != null && (earliest == null || date.isBefore(earliest))) {
+        earliest = date;
+      }
+    }
+    if (earliest != null) return earliest;
+
+    // 只剩月日：先把完整日期抹掉，避免「2026-08-24」里的「08-24」被重复匹配。
+    final monthDayText = text.replaceAll(fullPattern, ' ');
+    final inferredYear = inferAcademicYearForTerm(term);
+    if (inferredYear == null) return null;
+    final termIndex = semesterIndexOf(term);
+    final monthMin = termIndex <= 1 ? 6 : 1;
+    final monthMax = termIndex <= 1 ? 12 : 8;
+    for (final match in RegExp(
+      r'(\d{1,2})\s*[-/月]\s*(\d{1,2})\s*日?',
+    ).allMatches(monthDayText)) {
+      final month = int.tryParse(match.group(1)!);
+      final day = int.tryParse(match.group(2)!);
+      if (month == null || day == null) continue;
+      if (month < monthMin || month > monthMax) continue;
+      final date = _buildCalendarDate(inferredYear, month, day);
+      if (date != null && (earliest == null || date.isBefore(earliest))) {
+        earliest = date;
+      }
+    }
+    return earliest;
+  }
+
+  /// 第 1 周第一天定义为周一；最小日期偏掉时对齐回所在周的周一
+  /// （周日凌晨视为上一周，向后对齐一天）。
+  static DateTime _snapToSemesterMonday(DateTime date) {
+    if (date.weekday == DateTime.monday) return date;
+    if (date.weekday == DateTime.sunday) return date.add(const Duration(days: 1));
+    return date.subtract(Duration(days: date.weekday - DateTime.monday));
+  }
+
+  static DateTime? _buildCalendarDate(int? year, int? month, int? day) {
+    if (year == null || month == null || day == null) return null;
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    final date = DateTime(year, month, day);
+    return date.year == year && date.month == month && date.day == day
+        ? date
+        : null;
+  }
+
+  static String _normalizeWhitespaceStatic(String value) {
     return value.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
@@ -2111,4 +2700,30 @@ class _IdsAuthContext {
   final String execution;
   final String passwordSalt;
   final Uint8List? captchaImageBytes;
+}
+
+/// 会话已失效：服务端把业务请求踢回了登录页（或本地会话已被清空）。
+///
+/// 带上独立的类型，是为了让 [NjustJwcService] 能区分“会话问题”与普通业务错误，
+/// 从而先静默重登再重放，而不是直接报错给用户。
+class SessionExpiredException implements Exception {
+  SessionExpiredException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'Exception: $message';
+}
+
+/// 静默重登所需的凭据（用户未手动退出登录时才可用）。
+class SilentReloginCredentials {
+  const SilentReloginCredentials({
+    required this.username,
+    required this.password,
+    required this.isGraduateAccount,
+  });
+
+  final String username;
+  final String password;
+  final bool isGraduateAccount;
 }

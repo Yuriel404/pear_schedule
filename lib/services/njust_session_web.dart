@@ -4,6 +4,7 @@ import 'package:http/browser_client.dart';
 import 'package:http/http.dart' as http;
 
 import 'diagnostic_log.dart';
+import 'network_retry.dart';
 import 'web_proxy_config.dart';
 import 'web_network_options.dart';
 
@@ -62,7 +63,51 @@ class NjustSession {
     );
   }
 
+  /// 浏览器抛出的是 `NetworkError` / `XMLHttpRequest` 这类前端错误，无法判断
+  /// 请求到底有没有被服务端处理过，因此**只有幂等的 GET 会自动重放**，
+  /// POST（登录提交）宁可让学生再点一次，也不冒险重复提交。
+  ///
+  /// 全程静默：重试不打扰用户；重试耗尽后原样抛出原始异常。
   Future<http.Response> _send(
+    String method,
+    Uri uri, {
+    required Map<String, String> headers,
+    String? body,
+    required bool followRedirects,
+    String label = '',
+  }) async {
+    final canAutoRetry = method.toUpperCase() == 'GET';
+    var attempts = 1;
+    final result = await runWithNetworkRetry(
+      () => _sendOnce(
+        method,
+        uri,
+        headers: headers,
+        body: body,
+        followRedirects: followRedirects,
+        label: label,
+      ),
+      attempts: canAutoRetry ? defaultNetworkAttempts : 1,
+      shouldRetry: isTransientNetworkError,
+      onRetry: (error, attempt, delay) {
+        attempts = attempt + 1;
+        _diagnostics?.add(
+          step: '网络请求重试',
+          detail: '$method ${uri.toString()} · 第 ${attempt + 1} 次尝试'
+              '（${delay.inMilliseconds}ms 后）：$error',
+        );
+      },
+    );
+    if (attempts > 1) {
+      _diagnostics?.add(
+        step: '网络请求重试后成功',
+        detail: '$method ${uri.toString()} · 第 $attempts 次尝试',
+      );
+    }
+    return result;
+  }
+
+  Future<http.Response> _sendOnce(
     String method,
     Uri uri, {
     required Map<String, String> headers,

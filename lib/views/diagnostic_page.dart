@@ -5,6 +5,23 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/diagnostic_export_service.dart';
 import '../services/diagnostic_log.dart';
+import '../widgets/app_confirm_dialog.dart';
+
+/// 把响应正文的说明性信息渲染成详情页可读文本。
+///
+/// 正文本身太长，放在独立的「查看完整内容」页里看。
+String _responseMeta(DiagnosticHttpRecord record) {
+  final response = record.response;
+  if (response == null || response.isEmpty) return '[空]';
+  final buffer = StringBuffer()
+    ..writeln('类型: ${response.kind}')
+    ..writeln('大小: ${response.byteLength} B');
+  if (response.title.isNotEmpty) {
+    buffer.writeln('页面标题: ${response.title}');
+  }
+  buffer.writeln('正文: ${response.bodyTruncated ? '已截断' : '完整保留'}');
+  return buffer.toString();
+}
 
 /// 诊断日志详情页：按时间倒序列出每次请求的完整报文，可单条或整体复制。
 class DiagnosticPage extends StatefulWidget {
@@ -33,25 +50,13 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   }
 
   Future<void> _confirmClear() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.card(dialogContext),
-        title: const Text('清空诊断日志'),
-        content: const Text('将删除已保存的全部日志段，操作不可恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '清空诊断日志',
+      message: '将删除已保存的全部日志段，操作不可恢复。',
+      confirmLabel: '清空',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     await _log.clear();
     if (!mounted) return;
     setState(() => _exportHint = null);
@@ -118,28 +123,14 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   }
 
   Future<bool> _confirmShare() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.card(dialogContext),
-        title: const Text('分享诊断日志'),
-        content: const Text(
-          '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
-          '文件包含你与学校系统之间的请求与响应原文，可能含有姓名、学号等个人信息（账号密码已隐藏）。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('导出并分享'),
-          ),
-        ],
-      ),
+    return showAppConfirmDialog(
+      context,
+      title: '分享诊断日志',
+      message: '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
+          '日志按原样导出，未做脱敏：含完整的请求与响应，'
+          '可能带有账号、密码、Cookie 以及课程、教师等信息，请谨慎分享。',
+      confirmLabel: '导出并分享',
     );
-    return confirmed ?? false;
   }
 
   @override
@@ -168,12 +159,22 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           // 用 builder 惰性构建：内存窗口较大时也不会一次性建出所有卡片。
           body: ListView.builder(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-            itemCount: entries.isEmpty ? 2 : entries.length + 1,
+            itemCount:
+                (entries.isEmpty ? 2 : entries.length + 1) +
+                (_log.hasAlerts ? 1 : 0),
             itemBuilder: (context, index) {
+              final alertOffset = _log.hasAlerts ? 1 : 0;
+              // 有告警时置顶：它回答的是"现在出了什么问题"。
+              if (alertOffset == 1 && index == 0) {
+                return _buildAlertBanner(context);
+              }
+              final itemIndex = index - alertOffset;
               // 开关与存储信息始终可见，便于关闭记录或查看占用。
-              if (index == 0) return _buildExportBar(context, entries.length);
+              if (itemIndex == 0) {
+                return _buildExportBar(context, entries.length);
+              }
               if (entries.isEmpty) return _buildEmptyState(context);
-              final entry = entries[index - 1];
+              final entry = entries[itemIndex - 1];
               return Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: _DiagnosticCard(
@@ -188,6 +189,61 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           ),
         );
       },
+    );
+  }
+
+  /// 置顶告警条：把「现在出了什么问题」放在最显眼的位置。
+  Widget _buildAlertBanner(BuildContext context) {
+    final alerts = _log.alerts;
+    final textPrimary = AppColors.textPrimary(context);
+    final textSecondary = AppColors.textSecondary(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.primaryTint.withValues(
+          alpha: AppColors.isDark(context) ? 0.16 : 0.6,
+        ),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.divider(context)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                size: 18,
+                color: AppColors.primaryDeep,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '需要留意（${alerts.length}）',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final alert in alerts)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                '· ${alert.displayTitle}'
+                '${alert.message.isEmpty ? '' : '：${alert.message}'}',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: textSecondary,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -385,32 +441,35 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
                   ? entry.detail.replaceAll('\n', '  ')
                   : '${record.method} ${record.url.split('?').first}\n'
                         '→ ${record.statusLine}${record.sizeLabel}',
-              style: TextStyle(fontSize: 11.5, height: 1.45, color: textSecondary),
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.45,
+                color: textSecondary,
+              ),
             ),
           ),
           children: [
             if (record != null) ...[
               _block(context, '请求地址', record.url),
               _block(context, '请求头', _headers(record.requestHeaders)),
-              if (record.requestBodyHidden)
-                _block(context, '请求体', '[包含账号或密码，已隐藏]')
-              else
-                _block(context, '请求体', record.requestBody),
+              _block(context, '请求体', record.requestBody),
               _block(context, '响应头', _headers(record.responseHeaders)),
               _block(
                 context,
-                '响应体',
-                record.responseBody.isEmpty ? '[空]' : record.responseBody,
-                onOpen: record.responseBody.isEmpty
-                    ? null
-                    : () => Navigator.of(context).push(
+                (record.response?.title.isNotEmpty ?? false)
+                    ? '响应体 · ${record.response!.title}'
+                    : '响应体',
+                _responseMeta(record),
+                onOpen: (record.response?.body.isNotEmpty ?? false)
+                    ? () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => _DiagnosticTextPage(
                             title: '响应体',
-                            text: record.responseBody,
+                            text: record.response!.body,
                           ),
                         ),
-                      ),
+                      )
+                    : null,
               ),
             ] else
               _block(context, '详情', entry.detail),
@@ -446,7 +505,9 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
 
   String _headers(Map<String, String> headers) {
     if (headers.isEmpty) return '';
-    return headers.entries.map((entry) => '${entry.key}: ${entry.value}').join('\n');
+    return headers.entries
+        .map((entry) => '${entry.key}: ${entry.value}')
+        .join('\n');
   }
 
   Widget _block(

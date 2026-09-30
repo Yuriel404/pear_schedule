@@ -17,6 +17,12 @@ const defaultRevalidateAfter = Duration(seconds: 30);
 ///
 /// 需要注意：Web 端的更新延迟因此由 CDN 的 `max-age` 决定（当前 1 小时），
 /// 比原生端的「每次加载都校验」要粗。
+/// Web 端没有落盘缓存：图片由浏览器按响应头管理，占用恒为 0。
+Future<int> cachedImagesBytes({Object? cacheDirectory}) async => 0;
+
+/// Web 端无需清理（也清理不到浏览器的 HTTP 缓存）：空操作。
+Future<int> clearCachedImages({Object? cacheDirectory}) async => 0;
+
 Future<Uint8List> loadCachedImageBytes(
   String url, {
   Duration maxAge = defaultImageCacheMaxAge,
