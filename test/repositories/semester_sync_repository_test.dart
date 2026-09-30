@@ -83,7 +83,7 @@ Future<_Fixture> _fixture(
 }
 
 /// 与界面 evaluate 相同的路径：先按学期补拉（含教务处），再做判断。
-Future<SemesterSyncPlan?> plan(_Fixture fixture, String term) async {
+Future<SemesterSyncPlan?> _plan(_Fixture fixture, String term) async {
   await fixture.repository.ensureCatalog(semester: term);
   return fixture.repository.planFor(term);
 }
@@ -103,7 +103,7 @@ void main() {
         fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
       );
       await fixture.settings.setSemesterStartDate(DateTime(2026, 8, 24));
-      expect(await plan(fixture, '2026-2027-1'), isNull);
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
     });
 
     test('教务处 = 校历 ≠ 本地 → 提示采用参考日期，两个来源都展示', () async {
@@ -113,7 +113,7 @@ void main() {
       );
       await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 4));
 
-      final p = await plan(fixture, '2026-2027-1');
+      final p = await _plan(fixture, '2026-2027-1');
       expect(p!.kind, SemesterSyncKind.referenceMismatch);
       expect(p.hasConflict, isFalse);
       expect(p.jwcDate, DateTime(2026, 8, 24));
@@ -134,7 +134,7 @@ void main() {
         jwcDate: p.jwcDate,
         cloudDate: p.cloudDate,
       );
-      expect(await plan(fixture, '2026-2027-1'), isNull);
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
     });
 
     test('教务处 ≠ 校历 = 本地 → 提示来源差异（冲突），不强制修改', () async {
@@ -144,7 +144,7 @@ void main() {
       );
       await fixture.settings.setSemesterStartDate(DateTime(2026, 8, 24));
 
-      final p = await plan(fixture, '2026-2027-1');
+      final p = await _plan(fixture, '2026-2027-1');
       expect(p!.kind, SemesterSyncKind.sourceConflict);
       expect(p.hasConflict, isTrue);
       expect(p.jwcDate, DateTime(2026, 8, 31));
@@ -157,7 +157,7 @@ void main() {
         jwcDate: p.jwcDate,
         cloudDate: p.cloudDate,
       );
-      expect(await plan(fixture, '2026-2027-1'), isNull);
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
       expect(fixture.settings.semesterStartDate, DateTime(2026, 8, 24));
     });
 
@@ -168,7 +168,7 @@ void main() {
       );
       await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 4));
 
-      final p = await plan(fixture, '2026-2027-1');
+      final p = await _plan(fixture, '2026-2027-1');
       expect(p!.kind, SemesterSyncKind.sourceConflict);
 
       await fixture.repository.applyCloudDate(
@@ -181,7 +181,7 @@ void main() {
         jwcDate: p.jwcDate,
         cloudDate: p.cloudDate,
       );
-      expect(await plan(fixture, '2026-2027-1'), isNull);
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
       expect(fixture.repository.sourceLabel('2026-2027-1'), '教务处同步');
       expect(fixture.settings.semesterStartDate, DateTime(2026, 8, 31));
     });
@@ -191,7 +191,7 @@ void main() {
         _catalog,
         fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
       );
-      final p = await plan(fixture, '2026-2027-1');
+      final p = await _plan(fixture, '2026-2027-1');
       expect(p!.kind, SemesterSyncKind.referenceMismatch);
       expect(p.localDate, isNull);
       expect(p.confirmLabel, '使用参考日期');
@@ -206,7 +206,7 @@ void main() {
         fetchFromAcademicAffairs: (_) async => null,
       );
       await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 4));
-      final p = await plan(fixture, '2026-2027-1');
+      final p = await _plan(fixture, '2026-2027-1');
       expect(p!.kind, SemesterSyncKind.referenceMismatch);
       expect(p.jwcDate, isNull);
       expect(p.cloudDate, DateTime(2026, 8, 24));
@@ -218,7 +218,7 @@ void main() {
         _catalog,
         fetchFromAcademicAffairs: (_) async => DateTime(2020, 2, 24),
       );
-      final p = await plan(fixture, '2019-2020-2');
+      final p = await _plan(fixture, '2019-2020-2');
       expect(p!.kind, SemesterSyncKind.referenceMismatch);
       expect(p.jwcDate, DateTime(2020, 2, 24));
       expect(p.cloudDate, isNull);
@@ -230,10 +230,10 @@ void main() {
         _catalog,
         fetchFromAcademicAffairs: (_) async => null,
       );
-      final first = await plan(fixture, '2025-2026-2');
+      final first = await _plan(fixture, '2025-2026-2');
       expect(first!.kind, SemesterSyncKind.missing);
       expect(first.needsPrompt, isFalse);
-      expect(await plan(fixture, '2025-2026-2'), isNull);
+      expect(await _plan(fixture, '2025-2026-2'), isNull);
     });
 
     test('教务处一次会话只查一次；手动强制重拉时再查', () async {
@@ -245,8 +245,8 @@ void main() {
           return null;
         },
       );
-      await plan(fixture, '2026-2027-1');
-      await plan(fixture, '2026-2027-1');
+      await _plan(fixture, '2026-2027-1');
+      await _plan(fixture, '2026-2027-1');
       expect(calls, 1);
       await fixture.repository.ensureCatalog(
         force: true,
@@ -260,7 +260,7 @@ void main() {
         <String, Object?>{'broken': true},
         fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
       );
-      final p = await plan(fixture, '2026-2027-1');
+      final p = await _plan(fixture, '2026-2027-1');
       expect(p!.kind, SemesterSyncKind.referenceMismatch);
       expect(p.cloudDate, isNull);
       expect(p.jwcDate, DateTime(2026, 8, 24));
@@ -275,7 +275,7 @@ void main() {
       );
       await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 4));
       await fixture.repository.setEnabled(false);
-      expect(await plan(fixture, '2026-2027-1'), isNull);
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
       expect(fixture.settings.semesterStartDate, DateTime(2026, 9, 4));
     });
 
@@ -285,19 +285,19 @@ void main() {
         fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
       );
       await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 4));
-      final p = (await plan(fixture, '2026-2027-1'))!;
+      final p = (await _plan(fixture, '2026-2027-1'))!;
       await fixture.repository.rememberDecision(
         p.semester,
         jwcDate: p.jwcDate,
         cloudDate: p.cloudDate,
       );
-      expect(await plan(fixture, '2026-2027-1'), isNull);
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
 
       // 学生手动换了日期：这是"坚持自己的想法"，自动路径永久静默，
       // 不再因为云端不同而打扰；只有手动核对（forceReview）才会重新询问。
       await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 11));
       await fixture.repository.noteManualSetting('2026-2027-1');
-      expect(await plan(fixture, '2026-2027-1'), isNull);
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
       final review = fixture.repository.planFor(
         '2026-2027-1',
         forceReview: true,
@@ -311,7 +311,7 @@ void main() {
         fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 31),
       );
       await fixture.settings.setSemesterStartDate(DateTime(2026, 8, 24));
-      final p = (await plan(fixture, '2026-2027-1'))!;
+      final p = (await _plan(fixture, '2026-2027-1'))!;
       expect(p.kind, SemesterSyncKind.sourceConflict);
 
       await fixture.repository.rememberDecision(
@@ -320,7 +320,7 @@ void main() {
         cloudDate: p.cloudDate,
       );
       // 自动路径：同一批数据不再问。
-      expect(await plan(fixture, '2026-2027-1'), isNull);
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
       // 手动核对（forceReview）：绕过"已决定"抑制，只要不同就再弹。
       await fixture.repository.ensureCatalog(
         force: true,
@@ -341,19 +341,19 @@ void main() {
         fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
       );
       await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 4));
-      final p = (await plan(fixture, '2026-2027-1'))!;
+      final p = (await _plan(fixture, '2026-2027-1'))!;
       await fixture.repository.rememberDecision(
         p.semester,
         jwcDate: p.jwcDate,
         cloudDate: p.cloudDate,
       );
-      expect(await plan(fixture, '2026-2027-1'), isNull);
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
 
       // 模拟切换学期：清零日期 + 忘掉决定 → 回到"本地未设置"的初始状态，
       // 参考数据与本地不同（本地为 null）→ 照常询问。
       await fixture.settings.clearSemesterStartDate();
       await fixture.repository.forgetDecisions('2026-2027-1');
-      final fresh = await plan(fixture, '2026-2027-1');
+      final fresh = await _plan(fixture, '2026-2027-1');
       expect(fresh!.kind, SemesterSyncKind.referenceMismatch);
       expect(fresh.localDate, isNull);
       expect(fresh.cancelLabel, '稍后自己设置');
@@ -367,7 +367,7 @@ void main() {
         fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
       );
       await fixture.settings.setSemesterStartDate(DateTime(2026, 8, 24));
-      expect(await plan(fixture, '2026-2027-1'), isNull);
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
 
       final message = fixture.repository.explainQuiet('2026-2027-1');
       expect(message, contains('一致'));
@@ -380,7 +380,7 @@ void main() {
         fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 31),
       );
       await fixture.settings.setSemesterStartDate(DateTime(2026, 8, 24));
-      final p = (await plan(fixture, '2026-2027-1'))!;
+      final p = (await _plan(fixture, '2026-2027-1'))!;
       await fixture.repository.rememberDecision(
         p.semester,
         jwcDate: p.jwcDate,
@@ -398,7 +398,7 @@ void main() {
         _catalog,
         fetchFromAcademicAffairs: (_) async => null,
       );
-      expect((await plan(fixture, '2025-2026-2'))!.kind, SemesterSyncKind.missing);
+      expect((await _plan(fixture, '2025-2026-2'))!.kind, SemesterSyncKind.missing);
       expect(
         fixture.repository.explainQuiet('2025-2026-2'),
         contains('教务处系统与云端校历均未提供 2025-2026-2'),

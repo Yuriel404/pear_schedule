@@ -1500,7 +1500,9 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
   ) async {
     final dependencies = AppScope.of(context);
     Future<void> open(String url, String action) async {
+      // 在 await 之前捕获，避免跨异步间隙使用 BuildContext。
       final navigator = Navigator.of(context);
+      final messenger = ScaffoldMessenger.maybeOf(context);
       dependencies.diagnostics.addAction(action, detail: url);
       navigator.pop();
       final ok = await dependencies.links.open(url);
@@ -1510,7 +1512,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
         detail: url,
         isError: true,
       );
-      ScaffoldMessenger.maybeOf(context)
+      messenger
         ?..hideCurrentSnackBar()
         ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
     }

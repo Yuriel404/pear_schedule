@@ -33,6 +33,7 @@ class AppViewModel extends ViewModel {
   bool _lastLoggedIn = false;
   bool _choseStartupTab = false;
   bool _syncingAtStartup = false;
+
   void selectTab(int index) {
     _choseStartupTab = true;
     currentIndex = index;
@@ -94,6 +95,9 @@ class AppViewModel extends ViewModel {
   /// 首帧之后再连网同步。失败只影响提示，不影响界面可用性。
   Future<void> _syncAfterStartup() async {
     if (!_account.hasSavedCredentials) return;
+    // 启动同步期间的登录态变化不强行切页：进课表交给 onDataChanged 的
+    // 「有课表缓存且用户未主动选页」分支，用户已切页的选择保持不变。
+    _syncingAtStartup = true;
     _autoSyncing = true;
     notifyListeners();
     try {
@@ -101,6 +105,7 @@ class AppViewModel extends ViewModel {
     } catch (_) {
       // resync 内部已记录失败原因，这里只保证启动流程不中断。
     } finally {
+      _syncingAtStartup = false;
       _autoSyncing = false;
       notifyListeners();
     }

@@ -52,7 +52,7 @@ int measureNeededLines({
   if (text.isEmpty || maxWidth <= 0) return 1;
   final key =
       '${text.hashCode}|${style.fontSize}|${style.height}|'
-      '${style.fontWeight?.index}|${maxWidth.round()}|'
+      '${style.fontWeight?.value}|${maxWidth.round()}|'
       '${textScaler.scale(1).toStringAsFixed(3)}';
   final cached = _neededLinesCache[key];
   if (cached != null) return cached;
