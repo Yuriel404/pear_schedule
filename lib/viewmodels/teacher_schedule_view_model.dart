@@ -158,7 +158,8 @@ class TeacherScheduleViewModel extends ViewModel {
     notifyListeners();
   }
 
-  /// 关键词太短时不发请求：`kc` 为空会让服务端返回全校全部课程。
+  /// 关键词太短时不发请求：当前不带任何筛选，`kc` 为空会让服务端返回全校
+  /// 全部课程。接入筛选后应改成「关键词与筛选不能同时为空」。
   bool get canSearchCourseLocations =>
       courseNameQuery.trim().length >= _minCourseKeywordLength;
 

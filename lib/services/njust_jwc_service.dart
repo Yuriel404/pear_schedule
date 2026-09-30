@@ -101,7 +101,10 @@ class NjustJwcService {
   /// 教师课表最多翻取的页数；按教师查询通常只有 1 页，这里只是兜住极端情况。
   static const _maxTeacherSchedulePages = 10;
 
-  /// 课程名关键词的最短长度：空关键词会让服务端返回全校全部课程，必须挡住。
+  /// 课程名关键词的最短长度。
+  ///
+  /// 本方法不提交任何筛选条件，`kc` 为空就等于「不加过滤的全量查询」，
+  /// 服务端会一次性返回全校全部课程，必须在客户端挡住。
   static const _minCourseKeywordLength = 2;
 
   /// 教师课表 `#dataList` 的列数（序号起，到分组名止）。
@@ -1196,8 +1199,10 @@ class NjustJwcService {
 
   /// 按课程名关键词查询上课位置 / 教师 / 周次。
   ///
-  /// [keyword] 至少两个字：`kc` 为空时服务端会一次性返回全校全部课程，
-  /// 那是必须替服务器挡下来的请求（见仓库里的接口实测记录）。
+  /// [keyword] 至少两个字：本次请求不带院系 / 课程属性等筛选，`kc` 为空就
+  /// 等于不加任何过滤，服务端会一次性返回全校全部课程——必须挡下来。
+  /// 若将来接入筛选，约束应放宽成「关键词与筛选不能同时为空」
+  /// （空关键词 + 有筛选是正常用法，见 TEACHER_SCHEDULE_TODO.md 的待办）。
   Future<List<CourseLocationEntry>> fetchCourseLocations({
     required String semesterName,
     required String keyword,
