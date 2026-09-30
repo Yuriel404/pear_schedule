@@ -21,6 +21,28 @@ GET https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher_ifr
 - 已实测：教师 `30047`（宗士增）→ 1 条记录，GET 与页面 POST 结果一致；
 - 分页参数 `pageIndex` 从 1 开始。
 
+### 按课程名查询上课位置（kbxx_kc / kbxx_kc_ifr）
+
+```text
+POST /njlgdx/kbcx/kbxx_kc_ifr
+Content-Type: application/x-www-form-urlencoded
+
+xnxqh=2026-2027-1&skyx=&kkyx=&zzdKcSX=&kc=<课程名关键词>&zc1=&zc2=&jc1=&jc2=
+```
+
+- **空值字段必须全部带上**（实测缺字段查询失败）；
+- `kc` 为课程名关键词（如 `火灾` 命中《火灾科学导论》），**App 必须强制
+  关键词非空（≥2 字符）才发请求**——`kc` 为空时服务端一次性返回全部课程，
+  压力极大，这是唯一需要提防的坑；
+- 响应为 `#kbtable` 网格：**每行一门课程**（首列 `<nobr>` 为课程名），
+  42 个数据列 = 7 天 × 6 个节次组（`010203` / `0405` / `0607` / `080910` /
+  `111213` / `14`）；
+- 命中单元格为 `<div class="kbcontent1">`，按 `<br>` 拆为三段：
+  `上课班级` / `授课教师(周次)` / `上课地点`，例：
+  `临班212` + `谌瑞宇 (4-5,7-15周)` + `Ⅳ-C212`；
+- 定位规则：`天 = (列序-1) ~/ 6`（0=周一），`节次组 = (列序-1) % 6`；
+- 无分页，命中即全量返回该课程的小网格（单门课响应仅数 KB）。
+
 ### 教师列表（无服务端搜索，全量抓取 + 本地缓存）
 
 `GET /njlgdx/kbcx/kbxx_teacher` 页面的 `<select name="jg0101id">` 包含
@@ -65,22 +87,26 @@ GET https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher_ifr
 
 ### 搜索与展示
 
-- 本地搜索：姓名 / 工号包含匹配，内存过滤（4190 条常驻内存无压力）；
+- **双入口**：① 按教师（本地搜教师 → kbxx_teacher_ifr 查课表）；
+  ② 按课程名（输入关键词 → POST kbxx_kc_ifr，强制关键词 ≥2 字符，
+  直接得到上课位置/教师/周次，响应仅数 KB）；
+- 教师本地搜索：姓名 / 工号包含匹配，内存过滤（4190 条常驻内存无压力）；
   拼音首字母搜索为可选增强，不作为首版要求；
-- 结果展示：复用现有课表格子渲染，把教师课程映射到「周次 × 节次」网格；
-  「开课时间」编码解析成格子位置，多个班级/多地点并列展示；
+- 结果展示：复用现有课表格子渲染，把课程映射到「周次 × 节次」网格；
+  多个班级/多地点并列展示；
 - 蹭课增值（本地计算，零额外请求）：与学生本人课表做时间冲突比对，
   标出与学生空闲时段不冲突的课程。
 
 ### 实现拆分（按分层惯例）
 
 ```text
-lib/models/teacher_course_entry.dart        表格行模型（12 列 → 结构化）
-lib/services/njust_jwc_service.dart         新增：抓教师列表、查教师课表（HTML 解析）
-lib/repositories/teacher_schedule_repository.dart   列表缓存、同步冷却、按教师查询
+lib/models/teacher_course_entry.dart        教师接口表格行模型（12 列 → 结构化）
+lib/models/course_location_entry.dart       课程接口网格单元模型（课程名/班级/教师/周次/地点）
+lib/services/njust_jwc_service.dart         新增：抓教师列表、查教师课表、按课程名查位置（HTML 解析）
+lib/repositories/teacher_schedule_repository.dart   列表缓存、同步状态、按教师/按课程查询
 lib/viewmodels/teacher_schedule_view_model.dart     搜索、选择、结果状态
 lib/views/teacher_schedule_page.dart        搜索页 + 结果页
-test/                                       HTML 样本解析测试（离线）
+test/                                       HTML 样本解析测试（离线，含 kbtable 网格样本）
 ```
 
 ### 与三项计划的关联

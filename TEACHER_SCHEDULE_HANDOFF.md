@@ -6,9 +6,16 @@
 
 ## 0. 任务一句话
 
-在现有 Flutter App（南京理工大学课程表应用「梨课程」）中新增「查找教师课表」功能：
-用户在本地搜索教师 → 一次请求拉取该教师本学期全部课程 → 以课表格子展示，
-并与学生本人课表比对标出可蹭课程。
+在现有 Flutter App（南京理工大学课程表应用「梨课程」）中新增「查找教师课表 /
+蹭课查询」功能，**两个查询入口**：
+
+1. **按教师**：本地搜索教师（缓存名单，零请求）→ 一次 GET 拉取该教师本学期
+   全部课程 → 课表格子展示；
+2. **按课程名**：输入课程名关键词 → 一次 POST 拿到该课程全部班次的
+   上课位置 / 教师 / 周次（响应仅数 KB）——这是用户核心诉求
+   「根据课程名字查询上课位置」。
+
+两路结果均可与学生本人课表比对，标出可蹭课程。
 
 ## 1. 项目背景与环境
 
@@ -53,7 +60,38 @@ GET https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher_ifr
   （周次 4-6,8-15，吻合）。实现前必须用多样本验证（跨日、跨周、合班），
   验证方法：选多门课的教师对比页面渲染与编码。
 
-### 2.2 教师全量名单（一次抓取，本地缓存）
+### 2.2 按课程名查询上课位置（用户核心诉求之一）
+
+```text
+POST https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_kc_ifr
+Content-Type: application/x-www-form-urlencoded
+
+xnxqh=2026-2027-1&skyx=&kkyx=&zzdKcSX=&kc=<课程名关键词>&zc1=&zc2=&jc1=&jc2=
+```
+
+- **空值字段必须全部带上**（实测缺字段会失败）；
+- `kc` 为课程名关键词（`火灾` 命中《火灾科学导论》）；
+- ⚠️ **`kc` 为空时服务端一次性返回全校全部课程（压力极大）——App 必须
+  强制关键词非空且 ≥2 字符才允许发请求**；
+- 响应为 `#kbtable` 网格：**每行一门课程**（首列 `<nobr>` 为课程名），
+  42 个数据列 = 7 天 × 6 个节次组（`010203`/`0405`/`0607`/`080910`/
+  `111213`/`14`）；
+- 命中单元格为 `<div class="kbcontent1">`，按 `<br>` 拆三段：
+  `上课班级` / `授课教师(周次)` / `上课地点`。真实样本：
+
+```html
+<td><nobr>火灾科学导论</nobr></td>
+...
+<td><div id='' class="kbcontent1">临班212<br>谌瑞宇
+(4-5,7-15周)<br>
+Ⅳ-C212
+</div></td>
+```
+
+- 定位规则：`天 = (列序-1) ~/ 6`（0=周一…6=周日），`节次组 = (列序-1) % 6`；
+- 无分页，命中即返回该课程小网格（数 KB）。
+
+### 2.3 教师全量名单（一次抓取，本地缓存）
 
 ```text
 GET https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher
@@ -63,16 +101,17 @@ GET https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher
 `option value` = 教师 ID（数字 `30047` / GUID / `wjXXX` 等），`text` = 姓名。
 系统**没有**服务端关键词搜索——App 本地搜索替代。
 
-### 2.3 参数说明
+### 2.4 参数说明
 
 | 参数 | 含义 | 备注 |
 | --- | --- | --- |
 | `xnxqh` | 学期号 | 格式与 App 现有 `xnxq01id` **完全一致**（`2026-2027-1`），直接复用现有学期逻辑；主页面下拉框含 29 个学期 |
-| `jg0101id` | 教师 ID | 来自教师列表 |
-| `pageIndex` | 页码 | 从 1 开始 |
-| `skyx` / `jszc` / `zc1` / `zc2` / `jc1` / `jc2` | 院系/职称/周次/节次筛选 | **首版不用**，周次节次筛选在 App 本地做 |
+| `jg0101id` | 教师 ID | 来自教师列表（2.3），仅教师接口 |
+| `kc` | 课程名关键词 | 仅 kbxx_kc_ifr（2.2），**非空强制** |
+| `pageIndex` | 页码 | 从 1 开始（仅教师接口有分页） |
+| `skyx` / `jszc` / `kkyx` / `zzdKcSX` / `zc1` / `zc2` / `jc1` / `jc2` | 院系/职称/课程性质/周次/节次筛选 | **首版不用**，但 kbxx_kc_ifr 的 POST body 里空值字段必须全部带上 |
 
-### 2.4 约束
+### 2.5 约束
 
 - 仅同域同路径前缀 `/njlgdx/`，现有 Web 代理（`cf-proxy` / `go_proxy`）
   覆盖 bkjw 域名，**无需改代理**；
@@ -93,10 +132,13 @@ GET https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher
 - 启动时异步解析 JSON 一次进内存（约 1MB），搜索 = 内存线性 `contains`
   匹配姓名/工号（4190 条 < 1ms/次）。**禁止**引入 sqlite/索引/全文检索。
 
-### 3.2 课表展示
+### 3.2 课程名搜索与课表展示
 
-- 复用现有课表格子渲染组件，把教师课程映射到「周次 × 节次」网格；
-  开课时间编码解析成格子位置；同一教师多门课/多地点并列展示；
+- **课程名搜索**：输入关键词（≥2 字符，见 2.2 的压力约束）→ 一次 POST
+  得到命中课程及其所有班次的上课位置/教师/周次，直接列表展示并支持
+  跳转课表格子视图；
+- 课表展示：复用现有课表格子渲染组件，把课程映射到「周次 × 节次」网格；
+  教师接口的「开课时间」编码解析成格子位置；同一教师多门课/多地点并列展示；
 - 周次/节次筛选在本地做（读取当前周默认定位）。
 
 ### 3.3 蹭课比对（增值，本地计算零请求）
@@ -107,12 +149,13 @@ GET https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher
 ## 4. 实现拆分（按分层惯例，路径必须一致）
 
 ```text
-lib/models/teacher_course_entry.dart             表格行模型（12 列 → 结构化字段）
-lib/services/njust_jwc_service.dart              在此扩展：抓教师列表、查教师课表（HTML 解析）
-lib/repositories/teacher_schedule_repository.dart 教师列表缓存(文件 IO)、同步状态、按教师查询
+lib/models/teacher_course_entry.dart             教师接口表格行模型（12 列 → 结构化字段）
+lib/models/course_location_entry.dart            课程接口网格单元模型（课程名/班级/教师/周次/地点/星期/节次组）
+lib/services/njust_jwc_service.dart              在此扩展：抓教师列表、查教师课表、按课程名查位置（HTML 解析）
+lib/repositories/teacher_schedule_repository.dart 教师列表缓存(文件 IO)、同步状态、按教师/按课程查询
 lib/viewmodels/teacher_schedule_view_model.dart  搜索过滤、同步状态、结果状态
-lib/views/teacher_schedule_page.dart             教师搜索页 + 课表结果（可拆两个页面）
-test/services/teacher_schedule_parse_test.dart   离线 HTML 样本解析测试
+lib/views/teacher_schedule_page.dart             教师搜索页 + 课程搜索页 + 课表结果（可拆多页面）
+test/services/teacher_schedule_parse_test.dart   离线 HTML 样本解析测试（含 #dataList 与 #kbtable 两种结构）
 test/repositories/teacher_schedule_repository_test.dart  缓存/同步状态测试
 ```
 
