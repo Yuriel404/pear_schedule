@@ -160,7 +160,7 @@ Future<_Artifact?> _buildRelease(
 ) async {
   stdout.writeln('\n=== flutter build $format --release ===');
   // 构建时间：在发起构建的瞬间取样，注入 APK 供 App 内「构建信息」面板展示。
-  // 用 UTC 写入、App 侧转本机时区显示，避免构建机与设备时区不同导致偏差。
+  // 用 UTC 写入、App 侧固定转成 UTC+8（北京时间）显示，与设备时区无关。
   final buildTime = DateTime.now().toUtc().toIso8601String();
   final result = await Process.run(
     'flutter',

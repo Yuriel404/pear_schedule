@@ -24,7 +24,7 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
           _BuildInfoRow(label: '版本号', value: info.version),
           const SizedBox(height: 12),
           _BuildInfoRow(
-            label: '构建时间',
+            label: '构建时间（UTC+8）',
             value: info.buildTime == null
                 ? '开发构建（未注入）'
                 : _formatDateTime(info.buildTime!),

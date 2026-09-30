@@ -26,9 +26,14 @@ class BuildInfo {
 /// 解析构建期注入的 ISO8601 构建时间。
 ///
 /// 未注入、或内容无法解析时返回 null——调用方据此显示「开发构建（未注入）」，
-/// 而不是显示一个错误的时间。注入值按 UTC 写入，这里转换成本机时区展示。
+/// 而不是显示一个错误的时间。注入值按 UTC 写入，这里固定加上 8 小时，
+/// 统一按 UTC+8（北京时间）展示，与查看设备的时区无关。
 DateTime? parseBuildTime(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty) return null;
-  return DateTime.tryParse(trimmed)?.toLocal();
+  final parsed = DateTime.tryParse(trimmed);
+  if (parsed == null) return null;
+  // 保持 isUtc：加 8 小时后的 UTC 字段恰好就是 UTC+8 的墙钟时间，
+  // 展示层直接取 year/hour 等字段即可，不经过设备本地时区换算。
+  return parsed.toUtc().add(const Duration(hours: 8));
 }
