@@ -25,6 +25,8 @@ import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../repositories/semester_sync_repository.dart';
 import '../repositories/classroom_repository.dart';
+import '../repositories/teacher_schedule_repository.dart';
+import '../services/teacher_directory_store.dart';
 import '../viewmodels/session_actions.dart';
 import '../viewmodels/root_view_model.dart';
 import '../viewmodels/login_view_model.dart';
@@ -38,6 +40,7 @@ import '../viewmodels/background_settings_view_model.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../viewmodels/free_classrooms_view_model.dart';
 import '../viewmodels/network_diagnostic_view_model.dart';
+import '../viewmodels/teacher_schedule_view_model.dart';
 
 /// Composition root. No process-global mutable application state.
 class AppDependencies {
@@ -87,6 +90,12 @@ class AppDependencies {
       images ?? ImagePickerService(),
     );
     classrooms = ClassroomRepository(_api);
+    // 教师名单缓存：约 4190 条 JSON，落在应用支持目录（Web 端退化为 localStorage），
+    // 与学期无关，全局一份；名单抓不到时不影响其余功能。
+    teacherScheduleRepository = LocalTeacherScheduleRepository(
+      _api,
+      createTeacherDirectoryStore(preferences),
+    );
     session = SessionActions(
       account,
       scheduleRepository,
@@ -180,6 +189,12 @@ class AppDependencies {
       settingsRepository,
       classrooms,
     );
+    teacherSchedule = TeacherScheduleViewModel(
+      account,
+      scheduleRepository,
+      settingsRepository,
+      teacherScheduleRepository,
+    );
     // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
     networkDiagnostic = NetworkDiagnosticViewModel();
   }
@@ -207,6 +222,9 @@ class AppDependencies {
   /// 学期开学日期的云端同步：保存开关、云端校历缓存与用户已经做过的决定。
   late final SemesterSyncRepository semesterSyncRepository;
   late final ClassroomRepository classrooms;
+
+  /// 教师名单缓存与两条查询通路（找教师课表 / 蹭课查询）。
+  late final TeacherScheduleRepository teacherScheduleRepository;
   late final AppViewModel root;
   late final LoginViewModel login;
   late final ScheduleViewModel schedule;
@@ -220,6 +238,9 @@ class AppDependencies {
   late final BackgroundSettingsViewModel backgroundSettings;
   late final AppsViewModel apps;
   late final FreeClassroomsViewModel freeClassrooms;
+
+  /// 教师课表查询（按教师 / 按课程名）。
+  late final TeacherScheduleViewModel teacherSchedule;
 
   /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务）。
   late final NetworkDiagnosticViewModel networkDiagnostic;
@@ -235,6 +256,7 @@ class AppDependencies {
     backgroundSettings.dispose();
     apps.dispose();
     freeClassrooms.dispose();
+    teacherSchedule.dispose();
     networkDiagnostic.dispose();
     about.dispose();
     notices.dispose();
@@ -244,6 +266,7 @@ class AppDependencies {
     scoresRepository.dispose();
     examsRepository.dispose();
     settingsRepository.dispose();
+    teacherScheduleRepository.dispose();
     semesterSyncRepository.dispose();
     diagnostics.dispose();
     alertCenter.dispose();

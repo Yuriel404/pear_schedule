@@ -11,9 +11,12 @@ import 'package:http/http.dart' as http;
 
 import '../data/course_color_palette.dart';
 import '../models/cet_score_entry.dart';
+import '../models/course_location_entry.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/semester_date_catalog.dart';
 import '../models/course_block_data.dart';
+import '../models/teacher_course_entry.dart';
+import '../models/teacher_ref.dart';
 import '../models/exam_entry.dart';
 import '../models/free_classroom_entry.dart';
 import '../models/schedule_result.dart';
@@ -55,6 +58,14 @@ class NjustJwcService {
   static const _examUrl = 'https://bkjw.njust.edu.cn/njlgdx/xsks/xsksap_list';
   static const _freeClassroomUrl =
       'https://bkjw.njust.edu.cn/njlgdx/kbxx/jsjy_query2';
+  // 教师课表三件套：名单页（含 <select name="jg0101id">）、按教师的课表 ifr、
+  // 按课程名的上课位置 ifr。三者同域同 `/njlgdx/kbcx/` 前缀，代理无需改动。
+  static const _teacherDirectoryUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher';
+  static const _teacherScheduleUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher_ifr';
+  static const _courseLocationUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_kc_ifr';
   static const _courseUrl =
       'https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL';
   static const _jxzlUrl =
@@ -86,6 +97,15 @@ class NjustJwcService {
 
   /// 单次业务请求内，会话失效后最多“重登并重放”的轮数。
   static const _maxSessionRecoveryAttempts = 2;
+
+  /// 教师课表最多翻取的页数；按教师查询通常只有 1 页，这里只是兜住极端情况。
+  static const _maxTeacherSchedulePages = 10;
+
+  /// 课程名关键词的最短长度：空关键词会让服务端返回全校全部课程，必须挡住。
+  static const _minCourseKeywordLength = 2;
+
+  /// 教师课表 `#dataList` 的列数（序号起，到分组名止）。
+  static const _teacherScheduleColumnCount = 12;
 
   /// 每轮静默重登内部最多尝试的登录次数（用于覆盖网络抖动等瞬时失败）。
   static const _maxSilentReloginAttempts = 3;
@@ -971,6 +991,395 @@ class NjustJwcService {
     }
 
     return entries;
+  }
+
+  /// 抓取全校教师名单（约 4190 名），供 App 本地检索用。
+  ///
+  /// 教务不提供服务端关键词搜索，名单页的下拉框里就是全部教师；
+  /// 这是一次性（长缓存）请求，由仓库决定是否要发起。
+  Future<List<TeacherRef>> fetchTeacherDirectory() {
+    return _withSessionRecovery(_fetchTeacherDirectory, label: '教师名单');
+  }
+
+  Future<List<TeacherRef>> _fetchTeacherDirectory() async {
+    if (isGraduatePortal) {
+      throw Exception('研究生暂不支持教师课表查询');
+    }
+    final response = await _get(
+      _teacherDirectoryUrl,
+      referer: _teacherDirectoryUrl,
+      label: '教师名单页',
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    final teachers = parseTeacherDirectoryHtml(body);
+    // 名单是本地检索的唯一数据来源：拉空等于功能不可用，必须报错让用户能看到。
+    if (teachers.isEmpty) {
+      throw Exception(
+        '未能解析到教师名单（${_responseSummary(response, body)}）\n$_diagnosticHint',
+      );
+    }
+    _recordParsed('解析教师名单', '共 ${teachers.length} 名教师');
+    return teachers;
+  }
+
+  /// 名单页的 `<select name="jg0101id">`：value 是教师编号，文本是姓名。
+  @visibleForTesting
+  static List<TeacherRef> parseTeacherDirectoryHtml(String html) {
+    final document = html_parser.parse(html);
+    final select = document.querySelector('select[name="jg0101id"]');
+    if (select == null) {
+      return const [];
+    }
+    final teachers = <TeacherRef>[];
+    final seenIds = <String>{};
+    for (final option in select.querySelectorAll('option')) {
+      final id = (option.attributes['value'] ?? '').trim();
+      final name = option.text.replaceAll('\u00a0', ' ').trim();
+      // 下拉框里的占位项（「全部」之类）value 为空，不代表真实教师。
+      if (id.isEmpty || name.isEmpty) {
+        continue;
+      }
+      if (seenIds.add(id)) {
+        teachers.add(TeacherRef(id: id, name: name));
+      }
+    }
+    return teachers;
+  }
+
+  /// 查询某教师本学期全部课程（一次 GET，通常只有一页）。
+  Future<List<TeacherCourseEntry>> fetchTeacherSchedule({
+    required String semesterName,
+    required String teacherId,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchTeacherSchedule(
+        semesterName: semesterName,
+        teacherId: teacherId,
+      ),
+      label: '教师课表',
+    );
+  }
+
+  Future<List<TeacherCourseEntry>> _fetchTeacherSchedule({
+    required String semesterName,
+    required String teacherId,
+  }) async {
+    if (isGraduatePortal) {
+      throw Exception('研究生暂不支持教师课表查询');
+    }
+    final term = semesterName.trim();
+    if (term.isEmpty) {
+      throw Exception('当前学期信息缺失，请先同步课表');
+    }
+    final teacher = teacherId.trim();
+    if (teacher.isEmpty) {
+      throw Exception('未指定要查询的教师');
+    }
+
+    final entries = <TeacherCourseEntry>[];
+    for (var page = 1; page <= _maxTeacherSchedulePages; page++) {
+      final uri = Uri.parse(_teacherScheduleUrl).replace(
+        queryParameters: {
+          'xnxqh': term,
+          'jg0101id': teacher,
+          'pageIndex': '$page',
+        },
+      );
+      final response = await _get(
+        uri.toString(),
+        referer: _teacherDirectoryUrl,
+        label: '教师课表（$teacher 第 $page 页）',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      _ensureLoggedIn(body, response: response);
+
+      final pager = parseTeacherSchedulePager(body);
+      // 表格结构缺失又看不到分页信息 → 页面被踢回来了（多为登录失效/拒绝访问），
+      // 交由界面提示，而不是当成"该教师没有课"。
+      if (pager == null && !hasTeacherScheduleTable(body)) {
+        throw Exception(
+          '未找到教师课表数据表格（${_responseSummary(response, body)}）\n'
+          '$_diagnosticHint',
+        );
+      }
+      final pageEntries = parseTeacherScheduleHtml(body);
+      entries.addAll(pageEntries);
+      if (pageEntries.isEmpty) {
+        break;
+      }
+      if (pager == null || page >= pager.pages) {
+        break;
+      }
+    }
+
+    _recordParsed(
+      '解析教师课表',
+      '教师 $teacher · 学期 $term · ${entries.length} 条记录',
+    );
+    return entries;
+  }
+
+  /// 页面是否含课表数据表（`#dataList`）；用于在抛错前确认页面结构正常。
+  @visibleForTesting
+  static bool hasTeacherScheduleTable(String html) {
+    return html_parser.parse(html).querySelector('#dataList') != null;
+  }
+
+  /// 页面分页文案「共N页 M条」→ 总页数与总条数。
+  ///
+  /// 拿不到就返回 null，由调用方按"只有一页"处理；
+  /// 按教师查询通常只有 1 页，这里只是为了兜住跨页的大课表。
+  @visibleForTesting
+  static ({int pages, int count})? parseTeacherSchedulePager(String html) {
+    final text = _normalizeWhitespaceStatic(
+      html_parser.parse(html).body?.text ?? '',
+    );
+    final match = RegExp(r'共\s*(\d+)\s*页\s*(\d+)\s*条').firstMatch(text);
+    if (match == null) {
+      return null;
+    }
+    final pages = int.tryParse(match.group(1)!);
+    final count = int.tryParse(match.group(2)!);
+    if (pages == null || count == null) {
+      return null;
+    }
+    return (pages: pages, count: count);
+  }
+
+  /// 教师课表的 `#dataList` 表格：12 列结构化结果。
+  ///
+  /// 列可能有缺失、为空，缺的按空串处理——教务对网课/未排地点这类记录
+  /// 本来就留空，不能因为某一列空就整行丢弃。
+  @visibleForTesting
+  static List<TeacherCourseEntry> parseTeacherScheduleHtml(String html) {
+    final document = html_parser.parse(html);
+    final table = document.querySelector('#dataList');
+    if (table == null) {
+      return const [];
+    }
+
+    final entries = <TeacherCourseEntry>[];
+    for (final row in table.querySelectorAll('tr')) {
+      final cells = row.querySelectorAll('td');
+      if (cells.isEmpty) {
+        continue;
+      }
+      final values = List<String>.generate(
+        _teacherScheduleColumnCount,
+        (index) => _teacherScheduleCellText(cells, index),
+      );
+      // 全空行是表分页/装饰行：只有序号列有内容时也应当作装饰行跳过。
+      if (values.skip(1).every((value) => value.isEmpty)) {
+        continue;
+      }
+      entries.add(
+        TeacherCourseEntry(
+          serialNo: values[0],
+          className: values[1],
+          capacity: values[2],
+          courseCode: values[3],
+          courseName: values[4],
+          teacher: values[5],
+          department: values[6],
+          timeCode: values[7],
+          location: values[8],
+          weeksText: values[9],
+          oddEvenText: values[10],
+          groupName: values[11],
+        ),
+      );
+    }
+    return entries;
+  }
+
+  /// 按课程名关键词查询上课位置 / 教师 / 周次。
+  ///
+  /// [keyword] 至少两个字：`kc` 为空时服务端会一次性返回全校全部课程，
+  /// 那是必须替服务器挡下来的请求（见仓库里的接口实测记录）。
+  Future<List<CourseLocationEntry>> fetchCourseLocations({
+    required String semesterName,
+    required String keyword,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchCourseLocations(
+        semesterName: semesterName,
+        keyword: keyword,
+      ),
+      label: '课程上课位置',
+    );
+  }
+
+  Future<List<CourseLocationEntry>> _fetchCourseLocations({
+    required String semesterName,
+    required String keyword,
+  }) async {
+    if (isGraduatePortal) {
+      throw Exception('研究生暂不支持按课程名查询');
+    }
+    final term = semesterName.trim();
+    if (term.isEmpty) {
+      throw Exception('当前学期信息缺失，请先同步课表');
+    }
+    final key = keyword.trim();
+    if (key.length < _minCourseKeywordLength) {
+      throw Exception(
+        '课程名关键词至少 $_minCourseKeywordLength 个字，请填写得更具体一些',
+      );
+    }
+
+    final response = await _postForm(
+      _courseLocationUrl,
+      referer: _courseLocationUrl,
+      // 空值字段必须全部带上：实测缺少其中任何一个，教务都当成无效查询返回空结果。
+      fields: {
+        'xnxqh': term,
+        'skyx': '',
+        'kkyx': '',
+        'zzdKcSX': '',
+        'kc': key,
+        'zc1': '',
+        'zc2': '',
+        'jc1': '',
+        'jc2': '',
+      },
+      label: '课程上课位置（$key）',
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    final entries = parseCourseLocationHtml(body);
+    final courseNames = _uniqueTitles(entries.map((entry) => entry.courseName));
+    _recordParsed(
+      '解析课程上课位置',
+      '关键词「$key」· 学期 $term · ${courseNames.length} 门课'
+          '（${entries.length} 个时段）：${_joinTitles(courseNames)}',
+    );
+    return entries;
+  }
+
+  /// `#kbtable` 网格：每行一门课程，后面是 7 天 × 6 个节次组的 42 个数据列。
+  ///
+  /// 关键词宽泛时会命中**多行**（实测 `建筑` 一次返回 9 门课），
+  /// 所以这里按「课程列表」而不是单行处理。
+  @visibleForTesting
+  static List<CourseLocationEntry> parseCourseLocationHtml(String html) {
+    final document = html_parser.parse(html);
+    final table = document.querySelector('#kbtable');
+    if (table == null) {
+      return const [];
+    }
+
+    final entries = <CourseLocationEntry>[];
+    for (final row in table.querySelectorAll('tr')) {
+      final cells = row.querySelectorAll('td');
+      final nameCell = cells.isEmpty ? null : cells.first;
+      // 课程名藏在首列的 <nobr> 里；表头行没有它，据此跳过。
+      final nameNode = nameCell?.querySelector('nobr');
+      final courseName = _normalizeWhitespaceStatic(
+        (nameNode ?? nameCell)?.text.replaceAll('\u00a0', ' ') ?? '',
+      );
+      if (courseName.isEmpty) {
+        continue;
+      }
+      for (var column = 0; column < cells.length - 1; column++) {
+        final cell = cells[column + 1];
+        for (final content in cell.querySelectorAll('.kbcontent1, .kbcontent')) {
+          final entry = _parseCourseLocationCell(
+            courseName: courseName,
+            dataColumnIndex: column,
+            innerHtml: content.innerHtml,
+          );
+          if (entry != null) {
+            entries.add(entry);
+          }
+        }
+      }
+    }
+    return entries;
+  }
+
+  /// 一个命中格子 → 结构化结果。
+  ///
+  /// 单元格按 `<br>` 拆成三段：班级 / 教师 + 周次 / 地点。
+  /// 第 3 段可能缺失（网课没有教室），此时地点为空串而不是整条丢弃。
+  static CourseLocationEntry? _parseCourseLocationCell({
+    required String courseName,
+    required int dataColumnIndex,
+    required String innerHtml,
+  }) {
+    final segments = _splitCourseLocationSegments(innerHtml);
+    if (segments.isEmpty) {
+      return null;
+    }
+    final classNames = _splitClassNames(segments[0]);
+    var teacher = '';
+    var weeksText = '';
+    if (segments.length > 1) {
+      final segment = segments[1];
+      final match = RegExp(r'\(([^)]*周)\)').firstMatch(segment);
+      if (match == null) {
+        teacher = segment.trim();
+      } else {
+        weeksText = match.group(1)!.trim();
+        teacher = segment.replaceFirst(match.group(0)!, ' ').trim();
+      }
+    }
+    final location = segments.length > 2 ? segments[2] : '';
+    // 空格子是 `&nbsp;`：走到这里说明三段都为空，跳过即可。
+    if (classNames.isEmpty && teacher.isEmpty && location.isEmpty) {
+      return null;
+    }
+    return CourseLocationEntry(
+      courseName: courseName,
+      classNames: classNames,
+      teacher: teacher,
+      location: location,
+      weeksText: weeksText,
+      dayIndex: dataColumnIndex ~/ CourseLocationEntry.sectionsPerDay,
+      sectionGroupIndex: dataColumnIndex % CourseLocationEntry.sectionsPerDay,
+    );
+  }
+
+  /// `<br>` 分段并去掉 `&nbsp;`，空格子会退化成空列表。
+  ///
+  /// 关键：先把 `<br>` 换成专用分隔符，再压平其余空白。教务在 `<br>` 之间
+  /// 也会有源码换行，直接按行拆分会把「谌瑞宇\n(4-5,7-15周)」拆成两段，
+  /// 导致后面的教师 / 周次错位。
+  static List<String> _splitCourseLocationSegments(String innerHtml) {
+    const separator = '\u0001';
+    final marked = innerHtml.replaceAll(
+      RegExp(r'<br\s*/?>', caseSensitive: false),
+      separator,
+    );
+    final flattened = _normalizeWhitespaceStatic(
+      (html_parser.parseFragment(marked).text ?? '').replaceAll(
+        '\u00a0',
+        ' ',
+      ),
+    );
+    return flattened
+        .split(separator)
+        .map(_normalizeWhitespaceStatic)
+        .where((segment) => segment.isNotEmpty)
+        .toList();
+  }
+
+  /// 班级段可能是逗号分隔的多个班（合班课）。
+  static List<String> _splitClassNames(String raw) {
+    return raw
+        .split(RegExp(r'[,，、]+'))
+        .map(_normalizeWhitespaceStatic)
+        .where((item) => item.isNotEmpty)
+        .toList();
+  }
+
+  static String _teacherScheduleCellText(List<dom.Element> cells, int index) {
+    if (index < 0 || index >= cells.length) {
+      return '';
+    }
+    return _normalizeWhitespaceStatic(cells[index].text);
   }
 
   Future<http.Response> _get(

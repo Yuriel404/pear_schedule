@@ -15,6 +15,7 @@ import 'exams_page.dart';
 import 'free_classrooms_page.dart';
 import 'scores_page.dart';
 import 'settings_page.dart';
+import 'teacher_schedule_page.dart';
 
 class AppsPage extends StatefulWidget {
   const AppsPage({super.key});
@@ -63,6 +64,12 @@ class _AppsPageState extends State<AppsPage> {
               '空闲教室',
               Icons.meeting_room_outlined,
               Color(0xFFF1E7FF),
+            ),
+          if (!viewModel.isGraduateAccount)
+            const QuickEntryData(
+              '查找教师课表',
+              Icons.person_search_outlined,
+              Color(0xFFDCCFFF),
             ),
           const QuickEntryData(
             '设置',
@@ -218,6 +225,11 @@ class _AppsPageState extends State<AppsPage> {
           return '设置开学日期后可用';
         }
         return '空闲教室查询';
+      case '查找教师课表':
+        if (!viewModel.isLoggedIn) {
+          return '登录后可用';
+        }
+        return '按教师或课程名蹭课查询';
       case '设置':
         return '常用设置';
       default:
@@ -316,6 +328,30 @@ class _AppsPageState extends State<AppsPage> {
       Navigator.of(
         context,
       ).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
+      return;
+    }
+
+    if (label == '查找教师课表') {
+      // 该功能必须登录才能查（接口要教务会话），但页面本身可以在未登录时打开
+      // 并给出提示——这里只是省掉一次必然失败的请求。
+      if (!viewModel.isLoggedIn) {
+        blocked('未登录，已提示先登录');
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        return;
+      }
+      if (viewModel.isGraduateAccount) {
+        blocked('研究生账号暂未接入');
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入教师课表查询')));
+        return;
+      }
+      opened();
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const TeacherSchedulePage()),
+      );
       return;
     }
 
