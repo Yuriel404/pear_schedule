@@ -13,6 +13,7 @@ class RemoteUpdate {
     this.force = false,
     this.versionCode,
     this.sha256,
+    this.downloadUrl,
   });
 
   /// 远端版本号，例如 `1.1.6-10107`。
@@ -38,6 +39,12 @@ class RemoteUpdate {
   /// 下载完成后据此校验安装包完整性；缺失时跳过校验。
   final String? sha256;
 
+  /// 安装包下载地址；提供时直接从这里下载，不再按版本名拼固定地址模板。
+  ///
+  /// 可含 `{new_version}` 占位符（会被替换成版本号）；不含则原样使用。
+  /// 缺失时回退到内置的 CDN 地址模板（按版本名拼接）。
+  final String? downloadUrl;
+
   /// 解析一条更新信息；不是对象、缺 `version`、或版本号不像版本号时返回 null。
   static RemoteUpdate? tryParse(Object? raw) {
     if (raw is! Map) return null;
@@ -57,6 +64,12 @@ class RemoteUpdate {
       force: raw['force'] == true || raw['mandatory'] == true,
       versionCode: _readInt(raw['versionCode'] ?? raw['version_code']),
       sha256: _readSha256(raw['sha256'] ?? raw['sha'] ?? raw['hash']),
+      downloadUrl: _readNonEmpty(
+        raw['downloadUrl'] ??
+            raw['download_url'] ??
+            raw['apkUrl'] ??
+            raw['apk_url'],
+      ),
     );
   }
 }

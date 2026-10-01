@@ -177,6 +177,7 @@ class NoticeViewModel extends ViewModel {
           ? await _updates.downloadAndOpenUpdateApk(
               update.version,
               preparation.downloadDirectoryPath!,
+              downloadUrl: update.downloadUrl,
               expectedSha256: update.sha256,
               onProgress: (received, total) {
                 downloadProgress.value = (total != null && total > 0)

@@ -8,6 +8,7 @@ class RemoteVersionInfo {
     required this.version,
     this.versionCode,
     this.sha256,
+    this.downloadUrl,
   });
 
   /// 版本名，例如 `1.1.8`。
@@ -18,6 +19,9 @@ class RemoteVersionInfo {
 
   /// 安装包 SHA-256（小写十六进制）；远端没提供时为 null。
   final String? sha256;
+
+  /// 远端指定的安装包下载地址；没有则为 null（回退内置模板拼接）。
+  final String? downloadUrl;
 }
 
 class AppMetadataService {
@@ -56,6 +60,12 @@ class AppMetadataService {
       version: version,
       versionCode: _asInt(data['versionCode'] ?? data['version_code']),
       sha256: _asSha256(data['sha256'] ?? data['sha'] ?? data['hash']),
+      downloadUrl: _asUrl(
+        data['downloadUrl'] ??
+            data['download_url'] ??
+            data['apkUrl'] ??
+            data['apk_url'],
+      ),
     );
   }
 
@@ -73,5 +83,12 @@ class AppMetadataService {
     if (raw is! String) return null;
     final normalized = raw.toLowerCase().replaceAll(RegExp(r'[^0-9a-f]'), '');
     return normalized.length == 64 ? normalized : null;
+  }
+
+  /// URL 字段：字符串、去空白后非空才采纳。
+  static String? _asUrl(Object? raw) {
+    if (raw is! String) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
   }
 }

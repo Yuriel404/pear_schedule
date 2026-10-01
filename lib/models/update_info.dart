@@ -16,6 +16,7 @@ class VersionCheckResult {
     required this.hasUpdate,
     this.remoteVersion,
     this.remoteSha256,
+    this.remoteDownloadUrl,
   });
 
   final String message;
@@ -24,4 +25,7 @@ class VersionCheckResult {
 
   /// 远端提供的安装包 SHA-256（小写十六进制）；没有则为 null。
   final String? remoteSha256;
+
+  /// 远端指定的安装包下载地址；没有则为 null（回退内置模板拼接）。
+  final String? remoteDownloadUrl;
 }

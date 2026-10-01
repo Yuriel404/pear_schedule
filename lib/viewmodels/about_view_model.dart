@@ -42,6 +42,7 @@ class AboutViewModel extends ViewModel {
           final message = await _updates.downloadAndOpenUpdateApk(
             result.remoteVersion!,
             preparation.downloadDirectoryPath!,
+            downloadUrl: result.remoteDownloadUrl,
             expectedSha256: result.remoteSha256,
             onProgress: (received, total) {
               downloadProgress.value = (total != null && total > 0)
