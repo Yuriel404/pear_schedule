@@ -21,7 +21,18 @@ flutter test --no-pub      → All tests passed! (338 个)
 dart run tool/release.dart --verify → 版本 1.1.8 / 10111 一致 ✓
 ```
 
-改动分两次提交：`docs: 任务稿归位 docs/`、`chore(repo): 附属项目归入 subprojects/，发布输入入库 release/`。
+改动分三次提交（均为本地提交，未推送）：
+
+```text
+3fe36da  chore(subprojects): 给 cf-proxy / go_proxy 补 .gitignore
+1e5eac5  chore(repo): 附属项目归入 subprojects/，发布输入入库 release/
+7a3cb13  docs: 任务稿归位 docs/，修正全部引用
+```
+
+> 说明：`git mv` 会**立即把改名写入暂存区**，所以「按文件分批提交」在有 `git mv` 的情况下会串味。
+> 本次第一条提交就误把 P2 的改名带了进去，因为尚未推送，用 `git reset --soft HEAD~1` 软回退后
+> 重新分批（软回退不动工作区，改动零丢失）。以后再有搬迁，**先把改名全部做完再按主题
+> `git restore --staged` 拆分**，或干脆一次性提交。
 
 ---
 
@@ -167,9 +178,13 @@ schedule/
 ## 四、遗留事项与坑
 
 1. **`.codebuddy/` 是工具数据，永远不要删**（68 MB，删了会丢会话/项目数据）。
-2. **`subprojects/cf-proxy/` 与 `subprojects/go_proxy/` 没有 `.gitignore`**（整理前就没有）：
-   一旦在里面跑 `npm install` / `go build`，`node_modules/`、编译出的二进制会显示为未跟踪文件，
-   有误提交风险。建议各加一份 `.gitignore`（`node_modules/`、`*.exe`、`njust_go_proxy` 等）。
+2. **`subprojects/cf-proxy/` 与 `subprojects/go_proxy/` 的 `.gitignore` —— 已补（提交 `3fe36da`）**：
+   整理前这两个子项目完全没有忽略规则，跑一次 `npm install` / `go build` 就会留下未跟踪文件。
+   现已补上并逐条复核（`git check-ignore -v`）：
+   - `cf-proxy`：`node_modules/`、`.wrangler/`、`.dev.vars`/`.env`（明文密钥）、
+     `worker-configuration.d.ts`、`*.tsbuildinfo`
+   - `go_proxy`：`njust_go_proxy(.exe)`、`njust_schedule_proxy(.exe)`、`*.test`
+   `go.sum` 与 `main.go` 刻意不忽略（是源码）。
 3. **`deploy/` 仍是本地暂存区**（被忽略）。现在真正的「发布输入源」是 `release/`，`deploy/` 只放 APK，
    可随时整目录删除。
 4. **Windows 长路径**：`build/`、`.dart_tool/` 深层路径可能让 `Remove-Item` 失败，
