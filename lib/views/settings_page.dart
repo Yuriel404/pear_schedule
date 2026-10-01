@@ -5,6 +5,7 @@ import '../app/app_scope.dart';
 import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
 import 'storage_cleanup_page.dart';
+import '../repositories/settings_repository.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/semester_start_date_sync.dart';
@@ -239,6 +240,17 @@ class SettingsPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 20),
+                    _buildNavCard(
+                      context,
+                      title: '课表同步',
+                      description: '自动更新策略、启动时同步、上次同步时间',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ScheduleSyncSettingsPage(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     _buildNavCard(
                       context,
                       title: '时间轴与网格',
@@ -1146,4 +1158,133 @@ class CourseCardSettingsPage extends StatelessWidget {
       },
     );
   }
+}
+
+/// 「课表同步」二级设置页。
+///
+/// 教务课表在开学前 1~2 周频繁变动，退补选结束后基本稳定。这里让用户决定应用
+/// 何时自动更新课表：默认「不自动更新」——本地已有本学期课表时不主动联网打扰
+/// 教务处；也可开启「启动时同步」或按 1/3/7 天的间隔更新。无论怎么设置，
+/// 手动刷新（下拉、按钮）始终可用。
+class ScheduleSyncSettingsPage extends StatelessWidget {
+  const ScheduleSyncSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppScope.of(context).settings,
+      builder: (context, child) {
+        final settings = AppScope.of(context).settings;
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('课表同步'),
+            backgroundColor: Colors.transparent,
+          ),
+          body: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '课表同步',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '默认本地已有本学期课表时不再自动更新；没有课表时会立即拉取。'
+                      '随时可以下拉刷新或点按钮手动更新。',
+                      style: TextStyle(
+                        color: AppColors.textSecondary(context),
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _buildSwitchCard(
+                      context,
+                      title: '启动时同步',
+                      description: '每次打开应用都联网更新一次课表',
+                      value: settings.syncScheduleOnLaunch,
+                      onChanged: settings.setSyncScheduleOnLaunch,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSettingCard(
+                      context,
+                      title: '自动更新间隔',
+                      description: '距上次同步超过所选间隔后，打开应用会自动更新课表',
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final option in ScheduleSyncInterval.values)
+                            ChoiceChip(
+                              label: Text(option.label),
+                              selected:
+                                  settings.scheduleSyncInterval == option,
+                              onSelected: (_) =>
+                                  settings.setScheduleSyncInterval(option),
+                              selectedColor: AppColors.primaryDeep.withValues(
+                                alpha: 0.18,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSettingCard(
+                      context,
+                      title: '上次同步',
+                      description: '手动或自动更新课表成功的时间',
+                      child: Text(
+                        _formatLastSyncTime(settings.lastScheduleSyncAt),
+                        style: TextStyle(
+                          color: AppColors.textPrimary(context),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 把「上次同步时间」格式化为本地时间的可读文本；为空时提示尚未同步。
+String _formatLastSyncTime(DateTime? time) {
+  if (time == null) return '尚未同步';
+  final local = time.toLocal();
+  final month = local.month.toString().padLeft(2, '0');
+  final day = local.day.toString().padLeft(2, '0');
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '${local.year}-$month-$day $hour:$minute';
 }
