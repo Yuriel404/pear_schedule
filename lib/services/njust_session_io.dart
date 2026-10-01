@@ -4,12 +4,29 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'diagnostic_log.dart';
+import 'network_dns_io.dart';
 import 'network_retry.dart';
+import 'network_socket_factory_io.dart';
 import 'session_cookie_jar.dart';
+
+/// 构造默认的 `HttpClient`：只替换 connectionFactory（TCP 建连），
+/// HTTP 报文与 TLS（SNI、严格证书校验）仍由 dart:io 负责——不是自建 HTTP 层。
+///
+/// 带来的行为：解析支持 DoH 可选优先、多 IP 择优与竞速、per-IP 独立超时、
+/// 失败 IP 熔断，服务器换 IP 时靠「失败即作废缓存」自愈。
+HttpClient _createHttpClient(DiagnosticLog? diagnostics) {
+  final resolver = IoDnsResolver(diagnostics: diagnostics);
+  return HttpClient()
+    ..connectionFactory =
+        NetworkSocketFactory(
+          resolver: resolver,
+          diagnostics: diagnostics,
+        ).call;
+}
 
 class NjustSession {
   NjustSession({HttpClient? client, DiagnosticLog? diagnostics})
-    : _client = client ?? HttpClient(),
+    : _client = client ?? _createHttpClient(diagnostics),
       _diagnostics = diagnostics;
 
   final HttpClient _client;

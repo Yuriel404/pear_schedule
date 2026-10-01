@@ -1,4 +1,19 @@
-# DNS 韧性改造 TODO（暂缓，未排期）
+# DNS 韧性改造 TODO（第一期已实现）
+
+> **2026-10-01 实现记录**（`lib/services/network_dns*.dart`、
+> `network_socket_factory_io.dart`）：
+> - `network_dns.dart`：纯逻辑层——`DnsAnswer` / `DnsResolution` / `NetworkDnsConfig` /
+>   `parseDnsJsonAnswers`（RFC 8427 DNS JSON）/ `orderAddresses`（择优排序）。
+> - `network_dns_io.dart`：`IoDnsResolver`——系统解析与 DoH 二选一优先、失败自动降级、
+>   按 TTL 缓存、**失败即失效**（连接失败立刻作废缓存，服务器换 IP 可自愈）、
+>   IP 熔断与耗时统计、`runtime_config.json` 的 `network` 段配置。
+> - `network_socket_factory_io.dart`：多 IP 竞速（RFC 8305 间隔 250ms）、per-IP 独立
+>   超时、失败熔断；只把获胜的 `ConnectionTask` 交回 `HttpClient`
+>   （`ConnectionTask` 是 final class，不能自己实现）。
+> - 接入点：`NjustSession` 的默认 `HttpClient` 设置 `connectionFactory`；
+>   HTTP 报文与 TLS（SNI + 严格证书校验）仍由 dart:io 负责，**没有自建 HTTP 层**。
+> - 仍待做：设置页「网络」分组的开关 UI（IPv6 / DoH 优先）——等 `app_scope.dart`
+>   与设置相关改动提交后再接，现在改会与进行中的工作冲突。
 
 背景：用户环境容易遇到 DNS 问题（解析超时 / 被劫持），以及多 IP 服务器
 个别 IP 超时拖垮请求。2026-09-28 已商讨方案，结论记录如下，动手前先读完
@@ -21,7 +36,7 @@
 
 | 方案 | 结论 |
 | --- | --- |
-| 应用内 DoH 兜底解析（阿里 223.5.5.5 / DNSPod doh.pub，JSON API） | **做**（第二期） |
+| 应用内 DoH 解析（阿里 223.5.5.5 / DNSPod doh.pub，JSON API） | **已做**（`preferDoh` 可设为首选，默认系统优先、DoH 兜底） |
 | 「使用 IPv6」开关（默认开；关=仅 IPv4，解决个别用户 v6 半通） | **做**（第一期，依赖 connectionFactory 接入点） |
 | 多 IP Happy Eyeballs 竞速 + per-IP 超时 + 失败熔断（RFC 8305 风格） | **做**（第一期，不依赖 DoH） |
 | Android「私人 DNS」用户侧指引（dns.alidns.com / dot.pub） | **做**（零代码，可先行） |
