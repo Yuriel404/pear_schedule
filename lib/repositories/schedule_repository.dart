@@ -27,7 +27,7 @@ abstract class ScheduleRepository extends Repository {
   Future<void> useAccount(String studentId);
 
   Future<void> clearRemoteState();
-  Future<void> refresh({String? semesterName});
+  Future<void> refresh({String? semesterName, bool jitter = true});
   Future<void> addCustomCourse(CourseBlockData course);
   Future<void> updateCustomCourse(CourseBlockData course);
   Future<CourseBlockData> updateCourseNote(
@@ -261,13 +261,13 @@ class LocalScheduleRepository extends ScheduleRepository {
   }
 
   @override
-  Future<void> refresh({String? semesterName}) async {
+  Future<void> refresh({String? semesterName, bool jitter = true}) async {
     if (_isRefreshing) return;
     _isRefreshing = true;
     _lastError = null;
     notifyListeners();
     try {
-      await _refreshRemoteData(requestedTerm: semesterName);
+      await _refreshRemoteData(requestedTerm: semesterName, jitter: jitter);
     } finally {
       _isRefreshing = false;
       notifyListeners();
@@ -546,7 +546,10 @@ class LocalScheduleRepository extends ScheduleRepository {
     );
   }
 
-  Future<void> _refreshRemoteData({String? requestedTerm}) async {
+  Future<void> _refreshRemoteData({
+    String? requestedTerm,
+    bool jitter = true,
+  }) async {
     final requestedSemester = requestedTerm ?? _semesterName;
 
     try {
@@ -563,6 +566,7 @@ class LocalScheduleRepository extends ScheduleRepository {
       };
       final result = await _service.fetchSchedule(
         semesterName: requestedSemester,
+        jitter: jitter,
       );
       _studentName = result.studentName;
       _semesterName = result.semesterName;

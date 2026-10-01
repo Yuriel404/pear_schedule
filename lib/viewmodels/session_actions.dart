@@ -60,10 +60,14 @@ class SessionActions extends ChangeNotifier {
     ]);
   }
 
-  Future<bool> _refresh({String? semester, bool refreshScores = true}) async {
+  Future<bool> _refresh({
+    String? semester,
+    bool refreshScores = true,
+    bool jitter = true,
+  }) async {
     // 记录本次同步尝试时间（含失败）。
     _lastSyncAttemptAt = DateTime.now();
-    await _schedule.refresh(semesterName: semester);
+    await _schedule.refresh(semesterName: semester, jitter: jitter);
     if (_schedule.lastError == null) {
       // 课表同步成功即刷新「上次同步时间」：自动更新间隔从这里开始计。
       await _settings.markScheduleSynced(DateTime.now());
@@ -89,9 +93,13 @@ class SessionActions extends ChangeNotifier {
       _exams.refresh(
         semesterName: _schedule.semesterName ?? '',
         isGraduateAccount: _account.isGraduateAccount,
+        jitter: jitter,
       ),
       if (refreshScores)
-        _scores.refresh(isGraduateAccount: _account.isGraduateAccount),
+        _scores.refresh(
+          isGraduateAccount: _account.isGraduateAccount,
+          jitter: jitter,
+        ),
     ]);
     _error = _exams.lastError ?? (refreshScores ? _scores.lastError : null);
     _recordFailure('同步考试安排', _exams.lastError);
@@ -123,6 +131,7 @@ class SessionActions extends ChangeNotifier {
     String captcha = '',
     bool persistCredentials = true,
     bool refreshScores = true,
+    bool jitter = true,
   }) async {
     final isGraduateAccount =
         AccountType.fromStudentId(username) == AccountType.graduate;
@@ -168,7 +177,10 @@ class SessionActions extends ChangeNotifier {
         await _scores.clearRemoteState();
         await _exams.clearRemoteState();
       }
-      final succeeded = await _refresh(refreshScores: refreshScores);
+      final succeeded = await _refresh(
+        refreshScores: refreshScores,
+        jitter: jitter,
+      );
       if (succeeded) {
         _diagnostics?.add(
           step: '登录并同步（$_accountKindLabel）',
@@ -189,18 +201,25 @@ class SessionActions extends ChangeNotifier {
   ///
   /// 只等课表与考试——它们决定用户打开 App 后第一眼看到的内容；
   /// 成绩与课表无关，放到最后静默补拉，不占用“同步中”状态。
-  Future<void> resync() async {
+  Future<void> resync({bool initial = false}) async {
     if (_running) return;
     if (!_account.hasSavedCredentials) {
       _error = '本地未保存账号信息，请重新登录';
       notifyListeners();
       return;
     }
+    // 首屏（冷启动）要尽快拿到课表与考试，跳过随机前导延时；其余场景（手动
+    // 刷新、回到前台、切学期）加延时错峰，降低频繁请求教务处触发风控的概率。
+    final jitter = !initial;
     if (_account.isGraduateAccount && _account.isLoggedIn) {
       _error = null;
       _setRunning(true);
       try {
-        await _refresh(semester: _schedule.semesterName, refreshScores: false);
+        await _refresh(
+          semester: _schedule.semesterName,
+          refreshScores: false,
+          jitter: jitter,
+        );
       } finally {
         _setRunning(false);
       }
@@ -210,8 +229,10 @@ class SessionActions extends ChangeNotifier {
         password: _account.savedPassword!,
         persistCredentials: false,
         refreshScores: false,
+        jitter: jitter,
       );
     }
+    // 后台补拉成绩/四六级始终加延时错峰：与首屏无关，晚一点用户无感。
     unawaited(_refreshScoresQuietly());
   }
 

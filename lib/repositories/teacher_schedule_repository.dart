@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../models/course_location_entry.dart';
+import '../models/course_location_filter.dart';
 import '../models/teacher_course_entry.dart';
 import '../models/teacher_ref.dart';
 import '../services/njust_jwc_service.dart';
@@ -69,6 +70,12 @@ abstract class TeacherScheduleRepository extends Repository {
   Future<List<CourseLocationEntry>> fetchCourseLocations({
     required String semesterName,
     required String keyword,
+    required CourseLocationFilters filters,
+  });
+
+  /// 高级搜索的下拉选项（院系 / 课程属性）；由服务层缓存，这里只做转发。
+  Future<CourseLocationFilterOptions> fetchCourseLocationFilterOptions({
+    bool forceRefresh,
   });
 }
 
@@ -249,11 +256,20 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   Future<List<CourseLocationEntry>> fetchCourseLocations({
     required String semesterName,
     required String keyword,
+    required CourseLocationFilters filters,
   }) {
     return _service.fetchCourseLocations(
       semesterName: semesterName,
       keyword: keyword,
+      filters: filters,
     );
+  }
+
+  @override
+  Future<CourseLocationFilterOptions> fetchCourseLocationFilterOptions({
+    bool forceRefresh = false,
+  }) {
+    return _service.fetchCourseLocationFilterOptions(forceRefresh: forceRefresh);
   }
 
   String _encodeDocument() {

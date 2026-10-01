@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/course_location_entry.dart';
+import 'package:njust_schedule/models/course_location_filter.dart';
 import 'package:njust_schedule/models/teacher_course_entry.dart';
 import 'package:njust_schedule/models/teacher_ref.dart';
 import 'package:njust_schedule/services/njust_jwc_service.dart';
@@ -271,6 +272,69 @@ void main() {
       expect(entry.teacher, '谌瑞宇');
       expect(entry.weeksText, '4-5,7-15周');
       expect(entry.location, 'Ⅳ-C212');
+    });
+  });
+
+  group('课程查询的筛选下拉（kbxx_kc）', () {
+    test('解析 skyx / kkyx / zzdKcSX，丢弃占位项并按 value 去重', () {
+      const html =
+          '<body><form name="Form1"><table><tr><td>'
+          '<select name="skyx">'
+          '<option value=""></option>'
+          '<option value="003">化学与化工学院</option>'
+          '<option value="0VfOo4Byom">中法工程师学院 [065]</option>'
+          '<option value="003">化学与化工学院（重复项）</option>'
+          '</select>'
+          '<select name="kkyx">'
+          '<option value="020">学生工作处</option>'
+          '<option value="DFRcaRP6iB">新生学院 [075]</option>'
+          '</select>'
+          '<select name="zzdKcSX">'
+          '<option value=""></option>'
+          '<option value="1">必修</option>'
+          '<option value="4">公选</option>'
+          '</select>'
+          '</td></tr></table></form></body>';
+
+      final options = NjustJwcService.parseCourseLocationFilterHtml(html);
+
+      expect(options.teachingDepartments, const [
+        CourseFilterOption(value: '003', label: '化学与化工学院'),
+        CourseFilterOption(value: '0VfOo4Byom', label: '中法工程师学院 [065]'),
+      ]);
+      expect(
+        options.offeringDepartments.map((item) => item.value),
+        ['020', 'DFRcaRP6iB'],
+      );
+      expect(options.courseProperties.map((item) => item.value), ['1', '4']);
+      // 院系 value 不全是数字：随机串必须原样保留，既不能转数字也不能排序，
+      // 提交时写回去才有可能命中。
+      expect(options.teachingDepartments.last.value, '0VfOo4Byom');
+    });
+
+    test('没有表单时是空快照；院系名里的空格实体不影响取值', () {
+      expect(
+        NjustJwcService.parseCourseLocationFilterHtml('<html></html>').isEmpty,
+        isTrue,
+      );
+      // 被踢回登录页时同样没有下拉框：整体为空，由调用方决定怎么降级。
+      expect(
+        NjustJwcService.parseCourseLocationFilterHtml(
+          '<html><body>authserver/login</body></html>',
+        ).isEmpty,
+        isTrue,
+      );
+
+      const html =
+          '<select name="kkyx">'
+          '<option value="011">理&nbsp;学&nbsp;院</option>'
+          '</select>';
+      expect(
+        NjustJwcService.parseCourseLocationFilterHtml(
+          html,
+        ).offeringDepartments.single.label,
+        '理 学 院',
+      );
     });
   });
 

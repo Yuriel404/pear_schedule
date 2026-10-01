@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import '../data/course_color_palette.dart';
 import '../models/cet_score_entry.dart';
 import '../models/course_location_entry.dart';
+import '../models/course_location_filter.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/semester_date_catalog.dart';
 import '../models/course_block_data.dart';
@@ -64,8 +65,12 @@ class NjustJwcService {
       'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher';
   static const _teacherScheduleUrl =
       'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher_ifr';
+  // 按课程名查询的**表单页**（注意没有 _ifr）：它自带院系 / 课程属性的下拉框，
+  // 是高级搜索的选项来源；提交仍然打到上面的 kbxx_kc_ifr。
   static const _courseLocationUrl =
       'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_kc_ifr';
+  static const _courseFilterPageUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_kc';
   static const _courseUrl =
       'https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL';
   static const _jxzlUrl =
@@ -80,11 +85,23 @@ class NjustJwcService {
 
   NjustSession? _session;
   _PortalType? _portalType;
+
+  /// 复用本地会话时用「课表页」做过一次探测（见 [_verifyUndergraduateSession]）；
+  /// 该请求与紧接着首次拉取「默认学期课表」完全相同，缓存响应即可省掉一次往返。
+  /// 一次性消费，且只在会话未变时有效。
+  http.Response? _reusedScheduleResponse;
+  NjustSession? _reusedScheduleSession;
   _IdsAuthContext? _pendingIdsAuth;
   int _authGeneration = 0;
   String? _graduateCourseQueryUrl;
   String? _graduateScoreQueryUrl;
   String? _activeUsername;
+
+  /// 按课程名查询的高级筛选选项（院系 / 课程属性）。
+  ///
+  /// 院系名单和教师名单一样长期稳定、且与学期无关：取一次常驻内存，
+  /// 只在会话失效 / 用户手动重试时才重取，避免每次展开高级搜索都请求教务。
+  CourseLocationFilterOptions? _courseLocationFilterOptions;
 
   /// 静默重登所需凭据的来源，由账号仓库注入。
   ///
@@ -103,8 +120,9 @@ class NjustJwcService {
 
   /// 课程名关键词的最短长度。
   ///
-  /// 本方法不提交任何筛选条件，`kc` 为空就等于「不加过滤的全量查询」，
-  /// 服务端会一次性返回全校全部课程，必须在客户端挡住。
+  /// `kc` 为空就等于「不加过滤的全量查询」，服务端会一次性返回全校全部课程；
+  /// 唯一的例外是用户至少选了一个筛选条件——那时范围由筛选决定，量级可控
+  /// （见 [_fetchCourseLocations] 的校验与 docs/TEACHER_SCHEDULE_TODO.md）。
   static const _minCourseKeywordLength = 2;
 
   /// 教师课表 `#dataList` 的列数（序号起，到分组名止）。
@@ -115,6 +133,22 @@ class NjustJwcService {
 
   /// 静默重登失败后的重试间隔。
   static const _silentReloginRetryDelay = Duration(milliseconds: 600);
+
+  /// 业务请求前的随机前导延时区间（毫秒）：让连续请求在时间上错开，
+  /// 降低被教务服务器限流/触发验证码的概率。取值 3000~5000ms。
+  static const _jitterMinMs = 3000;
+  static const _jitterMaxMs = 5000;
+  final math.Random _jitterRandom = math.Random();
+
+  /// 业务请求前的随机前导延时：错峰，避免频繁集中打教务服务器。
+  ///
+  /// [jitter] 为 false 时跳过（首屏冷启动需要尽快拿到课表与考试，不人为延后）。
+  Future<void> _randomJitterDelay({bool jitter = true}) async {
+    if (!jitter) return;
+    final ms =
+        _jitterMinMs + _jitterRandom.nextInt(_jitterMaxMs - _jitterMinMs + 1);
+    await Future.delayed(Duration(milliseconds: ms));
+  }
 
   Future<bool>? _silentReloginInFlight;
 
@@ -261,15 +295,35 @@ class NjustJwcService {
   }
 
   /// 用一次课表页请求确认本科会话是否还有效。
+  ///
+  /// 这次请求与紧接着首次拉取「默认学期课表」是同 URL、同请求头，因此把响应
+  /// 缓存下来交给 [fetchSchedule] 直接复用（见 [_takeReusedSchedulePage]），
+  /// 避免冷启动复用会话时白白多打一次教务处。
   Future<bool> _verifyUndergraduateSession(NjustSession session) async {
     final response = await session.get(
       Uri.parse(_courseUrl),
       headers: _buildHeaders(referer: _courseUrl),
-      label: '校验会话',
+      label: '课表页（会话校验）',
     );
     if (response.statusCode != 200) return false;
     final body = _decodeResponseBody(response.bodyBytes);
-    return !_isLoginPageBody(body);
+    if (_isLoginPageBody(body)) return false;
+    _reusedScheduleResponse = response;
+    _reusedScheduleSession = session;
+    return true;
+  }
+
+  /// 取出并清空「会话校验」时缓存的课表页响应；仅当会话未变时有效。
+  ///
+  /// 无论命中与否都会清空：它只服务于会话复用后紧接着的那一次「默认学期」课表
+  /// 拉取，放久了或中间换了会话都不该再用。
+  http.Response? _takeReusedSchedulePage() {
+    final response = _reusedScheduleResponse;
+    final session = _reusedScheduleSession;
+    _reusedScheduleResponse = null;
+    _reusedScheduleSession = null;
+    if (response == null || !identical(session, _session)) return null;
+    return response;
   }
 
   void _recordSessionReuse(String detail) {
@@ -302,8 +356,8 @@ class NjustJwcService {
     await persistence.write(username: username, cookies: cookies);
   }
 
-  Future<List<ScoreEntry>> fetchScores() {
-    return _withSessionRecovery(_fetchScores, label: '成绩');
+  Future<List<ScoreEntry>> fetchScores({bool jitter = true}) {
+    return _withSessionRecovery(_fetchScores, label: '成绩', jitter: jitter);
   }
 
   Future<List<ScoreEntry>> _fetchScores() async {
@@ -365,8 +419,12 @@ class NjustJwcService {
     return entries;
   }
 
-  Future<CetScoreEntry?> fetchBestCetScore() {
-    return _withSessionRecovery(_fetchBestCetScore, label: '四六级成绩');
+  Future<CetScoreEntry?> fetchBestCetScore({bool jitter = true}) {
+    return _withSessionRecovery(
+      _fetchBestCetScore,
+      label: '四六级成绩',
+      jitter: jitter,
+    );
   }
 
   Future<CetScoreEntry?> _fetchBestCetScore() async {
@@ -420,10 +478,14 @@ class NjustJwcService {
     return bestEntry;
   }
 
-  Future<ScheduleResult> fetchSchedule({String? semesterName}) {
+  Future<ScheduleResult> fetchSchedule({
+    String? semesterName,
+    bool jitter = true,
+  }) {
     return _withSessionRecovery(
       () => _fetchSchedule(semesterName: semesterName),
       label: '课表',
+      jitter: jitter,
     );
   }
 
@@ -433,7 +495,13 @@ class NjustJwcService {
     }
     final requestedSemester = semesterName?.trim() ?? '';
     final response = requestedSemester.isEmpty
-        ? await _get(_courseUrl, referer: _courseUrl, label: '课表页（默认学期）')
+        // 复用会话时那次「校验」请求就是默认学期课表页，直接拿来用、省一次往返。
+        ? (_takeReusedSchedulePage() ??
+              await _get(
+                _courseUrl,
+                referer: _courseUrl,
+                label: '课表页（默认学期）',
+              ))
         : await _switchUndergraduateSemester(requestedSemester);
     final body = _decodeResponseBody(response.bodyBytes);
     _ensureLoggedIn(body, response: response);
@@ -723,10 +791,14 @@ class NjustJwcService {
         .toString();
   }
 
-  Future<List<ExamEntry>> fetchExams({required String semesterName}) {
+  Future<List<ExamEntry>> fetchExams({
+    required String semesterName,
+    bool jitter = true,
+  }) {
     return _withSessionRecovery(
       () => _fetchExams(semesterName: semesterName),
       label: '考试安排',
+      jitter: jitter,
     );
   }
 
@@ -1197,20 +1269,108 @@ class NjustJwcService {
     return entries;
   }
 
-  /// 按课程名关键词查询上课位置 / 教师 / 周次。
+  /// 高级搜索用的下拉选项：上课院系 / 开课院系 / 课程属性。
   ///
-  /// [keyword] 至少两个字：本次请求不带院系 / 课程属性等筛选，`kc` 为空就
-  /// 等于不加任何过滤，服务端会一次性返回全校全部课程——必须挡下来。
-  /// 若将来接入筛选，约束应放宽成「关键词与筛选不能同时为空」
-  /// （空关键词 + 有筛选是正常用法，见 docs/TEACHER_SCHEDULE_TODO.md 的待办）。
+  /// 选项**不在代码里写死**：院系会增删，且近一半 value 是随机串
+  /// （`0VfOo4Byom` 之类），写死既会过期也会漏院系。代价是多一次 GET
+  /// `kbxx_kc`，用 [CourseLocationFilterOptions] 缓存在实例上摊薄。
+  ///
+  /// [forceRefresh] 用于用户主动重试；失败时保留上一次的结果（如果有），
+  /// 让界面至少还能用关键词与周次 / 节次筛选。
+  Future<CourseLocationFilterOptions> fetchCourseLocationFilterOptions({
+    bool forceRefresh = false,
+  }) {
+    final cached = _courseLocationFilterOptions;
+    if (!forceRefresh && cached != null) {
+      return Future<CourseLocationFilterOptions>.value(cached);
+    }
+    return _withSessionRecovery(
+      _fetchCourseLocationFilterOptions,
+      label: '课程查询筛选条件',
+    );
+  }
+
+  Future<CourseLocationFilterOptions>
+  _fetchCourseLocationFilterOptions() async {
+    if (isGraduatePortal) {
+      throw Exception('研究生暂不支持按课程名查询');
+    }
+    final response = await _get(
+      _courseFilterPageUrl,
+      referer: _courseFilterPageUrl,
+      label: '课程查询页（读取筛选条件）',
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    final options = parseCourseLocationFilterHtml(body);
+    if (options.isEmpty) {
+      throw Exception(
+        '未能解析到院系 / 课程属性筛选条件（${_responseSummary(response, body)}）'
+        '\n$_diagnosticHint',
+      );
+    }
+    _courseLocationFilterOptions = options;
+    _recordParsed(
+      '解析课程查询筛选条件',
+      '上课院系 ${options.teachingDepartments.length} 项 · '
+          '开课院系 ${options.offeringDepartments.length} 项 · '
+          '课程属性 ${options.courseProperties.length} 项',
+    );
+    return options;
+  }
+
+  /// 查询页表单里的三个下拉框：`skyx` / `kkyx` / `zzdKcSX`。
+  @visibleForTesting
+  static CourseLocationFilterOptions parseCourseLocationFilterHtml(String html) {
+    final document = html_parser.parse(html);
+    return CourseLocationFilterOptions(
+      teachingDepartments: _parseFilterSelect(document, 'skyx'),
+      offeringDepartments: _parseFilterSelect(document, 'kkyx'),
+      courseProperties: _parseFilterSelect(document, 'zzdKcSX'),
+    );
+  }
+
+  /// [selectName] 的 option 列表；占位项（value 为空，页面上的「全部」）
+  /// 不收进来——「不限」由 App 自己的入口表达。
+  static List<CourseFilterOption> _parseFilterSelect(
+    dom.Document document,
+    String selectName,
+  ) {
+    final select = document.querySelector('select[name="$selectName"]');
+    if (select == null) {
+      return const [];
+    }
+    final options = <CourseFilterOption>[];
+    final seenValues = <String>{};
+    for (final node in select.querySelectorAll('option')) {
+      final value = (node.attributes['value'] ?? '').trim();
+      final label = node.text.replaceAll('\u00a0', ' ').trim();
+      if (value.isEmpty || label.isEmpty) {
+        continue;
+      }
+      if (seenValues.add(value)) {
+        options.add(CourseFilterOption(value: value, label: label));
+      }
+    }
+    return options;
+  }
+
+  /// 按课程名关键词（+ 可选筛选）查询上课位置 / 教师 / 周次。
+  ///
+  /// [keyword] 与筛选**至少要有一个非空**：两者都空就是「不加过滤的全量查询」，
+  /// 服务端会一次性返回全校全部课程——这是唯一必须挡下来的用法。反过来，
+  /// 空关键词 + 有筛选是正常用法（「某院系的必修课」），不拦。
   Future<List<CourseLocationEntry>> fetchCourseLocations({
     required String semesterName,
     required String keyword,
+    CourseLocationFilters filters = CourseLocationFilters.empty,
   }) {
     return _withSessionRecovery(
       () => _fetchCourseLocations(
         semesterName: semesterName,
         keyword: keyword,
+        filters: filters,
       ),
       label: '课程上课位置',
     );
@@ -1219,6 +1379,7 @@ class NjustJwcService {
   Future<List<CourseLocationEntry>> _fetchCourseLocations({
     required String semesterName,
     required String keyword,
+    required CourseLocationFilters filters,
   }) async {
     if (isGraduatePortal) {
       throw Exception('研究生暂不支持按课程名查询');
@@ -1228,37 +1389,50 @@ class NjustJwcService {
       throw Exception('当前学期信息缺失，请先同步课表');
     }
     final key = keyword.trim();
-    if (key.length < _minCourseKeywordLength) {
+    if (key.isEmpty && filters.isEmpty) {
+      throw Exception('请填写课程名关键词，或至少选择一个筛选条件');
+    }
+    if (key.isNotEmpty && key.length < _minCourseKeywordLength) {
       throw Exception(
         '课程名关键词至少 $_minCourseKeywordLength 个字，请填写得更具体一些',
       );
     }
+    if (!filters.hasValidRanges) {
+      throw Exception('周次 / 节次范围填写有误：起始不能大于结束');
+    }
 
+    final weekRange = filters.weekRangeFields;
+    final sectionRange = filters.sectionRangeFields;
     final response = await _postForm(
       _courseLocationUrl,
       referer: _courseLocationUrl,
       // 空值字段必须全部带上：实测缺少其中任何一个，教务都当成无效查询返回空结果。
       fields: {
         'xnxqh': term,
-        'skyx': '',
-        'kkyx': '',
-        'zzdKcSX': '',
+        'skyx': filters.teachingDepartment ?? '',
+        'kkyx': filters.offeringDepartment ?? '',
+        'zzdKcSX': filters.courseProperty ?? '',
         'kc': key,
-        'zc1': '',
-        'zc2': '',
-        'jc1': '',
-        'jc2': '',
+        'zc1': weekRange[0],
+        'zc2': weekRange[1],
+        'jc1': sectionRange[0],
+        'jc2': sectionRange[1],
       },
-      label: '课程上课位置（$key）',
+      label: '课程上课位置（${key.isEmpty ? '仅筛选' : key}）',
     );
     final body = _decodeResponseBody(response.bodyBytes);
     _ensureLoggedIn(body, response: response);
 
     final entries = parseCourseLocationHtml(body);
     final courseNames = _uniqueTitles(entries.map((entry) => entry.courseName));
+    final filterNote = filters.isEmpty
+        ? '无筛选'
+        : filters.summaries(
+            CourseLocationFilterOptions.empty,
+          ).map((summary) => summary.label).join(' · ');
     _recordParsed(
       '解析课程上课位置',
-      '关键词「$key」· 学期 $term · ${courseNames.length} 门课'
+      '关键词「$key」· 学期 $term · $filterNote · ${courseNames.length} 门课'
           '（${entries.length} 个时段）：${_joinTitles(courseNames)}',
     );
     return entries;
@@ -1430,9 +1604,13 @@ class NjustJwcService {
     _session?.close();
     _session = null;
     _portalType = null;
+    _reusedScheduleResponse = null;
+    _reusedScheduleSession = null;
     _graduateCourseQueryUrl = null;
     _graduateScoreQueryUrl = null;
     _activeUsername = null;
+    // 换了账号，可见范围可能不同：下一轮高级搜索重新抓一次院系选项。
+    _courseLocationFilterOptions = null;
     _clearPendingIdsAuth();
     if (clearPersisted) unawaited(_clearPersistedSession());
   }
@@ -1474,7 +1652,9 @@ class NjustJwcService {
   Future<T> _withSessionRecovery<T>(
     Future<T> Function() action, {
     String label = '',
+    bool jitter = true,
   }) async {
+    await _randomJitterDelay(jitter: jitter);
     for (var attempt = 0; ; attempt++) {
       try {
         return await action();

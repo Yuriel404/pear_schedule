@@ -7,6 +7,7 @@ import '../app/app_scope.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../models/quick_entry_data.dart';
 import '../widgets/build_info_dialog.dart';
+import '../widgets/text_fit.dart';
 import 'background_settings_page.dart';
 import 'campus_tools_page.dart';
 import 'common_links_page.dart';
@@ -107,17 +108,34 @@ class _AppsPageState extends State<AppsPage> {
                             ((constraints.maxWidth + 16) / (maxExtent + 16))
                                 .floor(),
                           );
-                    final aspectRatio = constraints.maxWidth >= 760
+                    // 卡片观感上按固定比例长；但文字需要更多高度时必须让位给文字：
+                    // 副标题在窄屏会折成两行（「校园日历与校园地图」在 360dp 上就是
+                    // 两行），系统字体放大后行高也会变。以前写死比例，这些情况下
+                    // 卡片底部就会把文字挤出去（RenderFlex overflow）。
+                    final preferredAspectRatio = constraints.maxWidth >= 760
                         ? 1.34
                         : 1.04;
+                    const crossAxisSpacing = 16.0;
+                    final tileWidth =
+                        (constraints.maxWidth -
+                            crossAxisSpacing * (estimatedCount - 1)) /
+                        estimatedCount;
+                    final tileHeight = math.max(
+                      tileWidth / preferredAspectRatio,
+                      _cardContentMinHeight(
+                        context,
+                        cards: cards,
+                        tileWidth: tileWidth,
+                      ),
+                    );
 
                     return GridView.builder(
                       itemCount: cards.length,
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: estimatedCount,
                         mainAxisSpacing: 16,
-                        crossAxisSpacing: 16,
-                        childAspectRatio: aspectRatio,
+                        crossAxisSpacing: crossAxisSpacing,
+                        mainAxisExtent: tileHeight,
                       ),
                       itemBuilder: (context, index) {
                         final card = cards[index];
@@ -140,7 +158,7 @@ class _AppsPageState extends State<AppsPage> {
                                 ? () => _showBuildInfo(context)
                                 : null,
                             child: Container(
-                              padding: const EdgeInsets.all(18),
+                              padding: const EdgeInsets.all(_cardPadding),
                               decoration: BoxDecoration(
                                 color: AppColors.card(context),
                                 borderRadius: BorderRadius.circular(26),
@@ -160,14 +178,18 @@ class _AppsPageState extends State<AppsPage> {
                                   const Spacer(),
                                   Text(
                                     card.label,
+                                    maxLines: _maxCardLabelLines,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontWeight: FontWeight.w700,
                                       color: titleColor,
                                     ),
                                   ),
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: _cardTextGap),
                                   Text(
                                     _subtitle(card.label),
+                                    maxLines: _maxCardSubtitleLines,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 13,
                                       color: subtitleColor,
@@ -235,6 +257,60 @@ class _AppsPageState extends State<AppsPage> {
       default:
         return '功能入口预留';
     }
+  }
+
+  /// 卡片内容所需的最小高度：图标固定，文字按实测算行（含系统字体缩放）。
+  ///
+  /// 取「最长的那张卡」来定高度，卡片于是跟着变高，而不是把文字挤出卡片底部。
+  /// 与 [text_fit] 处理课表卡片同一个思路：先量后画。
+  double _cardContentMinHeight(
+    BuildContext context, {
+    required List<QuickEntryData> cards,
+    required double tileWidth,
+  }) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final textDirection = Directionality.of(context);
+    // 与卡片里 Text 的真实字体对齐：Text 会把 style 合并到 DefaultTextStyle 上。
+    final baseStyle = DefaultTextStyle.of(context).style;
+    final labelStyle = baseStyle.merge(
+      const TextStyle(fontWeight: FontWeight.w700),
+    );
+    final subtitleStyle = baseStyle.merge(const TextStyle(fontSize: 13));
+    final labelLineHeight = measureLineHeight(
+      style: labelStyle,
+      textScaler: scaler,
+      textDirection: textDirection,
+    );
+    final subtitleLineHeight = measureLineHeight(
+      style: subtitleStyle,
+      textScaler: scaler,
+      textDirection: textDirection,
+    );
+    final textWidth = tileWidth - _cardPadding * 2;
+    var maxTextHeight = 0.0;
+    for (final card in cards) {
+      final labelLines = measureNeededLines(
+        text: card.label,
+        style: labelStyle,
+        maxWidth: textWidth,
+        textScaler: scaler,
+        textDirection: textDirection,
+      ).clamp(1, _maxCardLabelLines);
+      final subtitleLines = measureNeededLines(
+        text: _subtitle(card.label),
+        style: subtitleStyle,
+        maxWidth: textWidth,
+        textScaler: scaler,
+        textDirection: textDirection,
+      ).clamp(1, _maxCardSubtitleLines);
+      maxTextHeight = math.max(
+        maxTextHeight,
+        labelLines * labelLineHeight +
+            _cardTextGap +
+            subtitleLines * subtitleLineHeight,
+      );
+    }
+    return _cardPadding * 2 + _cardIconExtent + _cardIconTextGap + maxTextHeight;
   }
 
   /// 长按「设置」卡片的隐藏入口：展示本机安装版本的构建信息。
@@ -383,3 +459,25 @@ class _AppsPageState extends State<AppsPage> {
     ).showSnackBar(SnackBar(content: Text('$label 入口已预留')));
   }
 }
+
+/// 卡片内边距，与卡片 `Container` 的 padding 共用同一个值。
+const double _cardPadding = 18;
+
+/// 卡片图标块的边长。
+const double _cardIconExtent = 52;
+
+/// 图标与文字块之间至少留出的空隙。
+const double _cardIconTextGap = 8;
+
+/// 卡片标题与副标题之间的间距。
+const double _cardTextGap = 6;
+
+/// 标题最多显示几行。
+const int _maxCardLabelLines = 2;
+
+/// 副标题最多显示几行。
+///
+/// 行数上限是兜底：宽度与字体缩放都在正常范围内时，卡片会自己变高把文字放下；
+/// 只有到了极端字号才会用省略号收场，任何情况下都不让文字溢出卡片。
+const int _maxCardSubtitleLines = 2;
+

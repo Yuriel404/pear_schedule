@@ -12,7 +12,7 @@ abstract class ScoresRepository extends Repository {
   List<ScoreEntry> get scores;
   bool get hasScoresCache;
   Future<void> restore();
-  Future<void> refresh({required bool isGraduateAccount});
+  Future<void> refresh({required bool isGraduateAccount, bool jitter = true});
   Future<void> clearRemoteState();
 }
 
@@ -47,14 +47,19 @@ class LocalScoresRepository extends ScoresRepository {
   }
 
   @override
-  Future<void> refresh({required bool isGraduateAccount}) async {
+  Future<void> refresh({
+    required bool isGraduateAccount,
+    bool jitter = true,
+  }) async {
     if (_isRefreshing) return;
     _isRefreshing = true;
     _lastError = null;
     notifyListeners();
     try {
-      _scores = await _service.fetchScores();
-      _cetScore = isGraduateAccount ? null : await _service.fetchBestCetScore();
+      _scores = await _service.fetchScores(jitter: jitter);
+      _cetScore = isGraduateAccount
+          ? null
+          : await _service.fetchBestCetScore(jitter: jitter);
       await _persist();
     } catch (error) {
       _lastError = error.toString().replaceFirst('Exception: ', '');

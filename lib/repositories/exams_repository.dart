@@ -13,6 +13,7 @@ abstract class ExamsRepository extends Repository {
   Future<void> refresh({
     required String semesterName,
     required bool isGraduateAccount,
+    bool jitter = true,
   });
   Future<void> clearRemoteState();
 }
@@ -46,6 +47,7 @@ class LocalExamsRepository extends ExamsRepository {
   Future<void> refresh({
     required String semesterName,
     required bool isGraduateAccount,
+    bool jitter = true,
   }) async {
     if (_isRefreshing) return;
     _isRefreshing = true;
@@ -54,7 +56,10 @@ class LocalExamsRepository extends ExamsRepository {
     try {
       _exams = isGraduateAccount
           ? const []
-          : await _service.fetchExams(semesterName: semesterName);
+          : await _service.fetchExams(
+              semesterName: semesterName,
+              jitter: jitter,
+            );
       await _persist();
     } catch (error) {
       _lastError = error.toString().replaceFirst('Exception: ', '');

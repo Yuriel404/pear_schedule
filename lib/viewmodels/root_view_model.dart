@@ -110,7 +110,7 @@ class AppViewModel extends ViewModel {
     _autoSyncing = true;
     notifyListeners();
     try {
-      await _session.resync();
+      await _session.resync(initial: true);
     } catch (_) {
       // resync 内部已记录失败原因，这里只保证启动流程不中断。
     } finally {
