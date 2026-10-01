@@ -1,8 +1,8 @@
 # AI 交接文档：实现「教师课表查询（蹭课查询）」功能
 
 > 本文档自包含，供 AI 助手在不了解项目背景的情况下完成实现。
-> 配套阅读（同仓库）：`TEACHER_SCHEDULE_TODO.md`（接口分析原始记录）、
-> `ARCHITECTURE.md`（架构手册）、`README.md`（运行/构建/发布）。
+> 配套阅读（同仓库）：`TEACHER_SCHEDULE_TODO.md`（接口分析原始记录，同目录）、
+> `../ARCHITECTURE.md`（架构手册）、`../README.md`（运行/构建/发布）。
 
 ## 0. 任务一句话
 
@@ -22,7 +22,7 @@
 - Flutter 3.47.4 / Dart SDK `^3.11.4`，包名 `njust_schedule`；
 - 架构：[Flutter 官方分层指南](https://docs.flutter.dev/app-architecture/guide)
   四层单向依赖 `View → ViewModel → Repository → Services`，
-  `models`/`data` 跨层共享。**必须沿用现有分层**，详见 `ARCHITECTURE.md`；
+  `models`/`data` 跨层共享。**必须沿用现有分层**，详见 `../ARCHITECTURE.md`；
 - 平台差异用 `_io` / `_web` / `_stub` 后缀条件导入（本功能不需要平台拆分，
   纯 HTTP + HTML 解析，Web 端也能跑）；
 - 注释与 UI 文案一律**简体中文**，注释写「为什么」而不是「做了什么」；
@@ -130,7 +130,7 @@ GET https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher
 
 ### 2.5 约束
 
-- 仅同域同路径前缀 `/njlgdx/`，现有 Web 代理（`cf-proxy` / `go_proxy`）
+- 仅同域同路径前缀 `/njlgdx/`，现有 Web 代理（`subprojects/cf-proxy` / `subprojects/go_proxy`）
   覆盖 bkjw 域名，**无需改代理**；
 - 未登录/会话失效时该接口返回登录页 HTML——解析前必须探测（如检查
   `#dataList` 是否存在），失败时按「需要登录」处理，**不得**触发静默重登。

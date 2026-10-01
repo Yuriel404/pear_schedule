@@ -1202,7 +1202,7 @@ class NjustJwcService {
   /// [keyword] 至少两个字：本次请求不带院系 / 课程属性等筛选，`kc` 为空就
   /// 等于不加任何过滤，服务端会一次性返回全校全部课程——必须挡下来。
   /// 若将来接入筛选，约束应放宽成「关键词与筛选不能同时为空」
-  /// （空关键词 + 有筛选是正常用法，见 TEACHER_SCHEDULE_TODO.md 的待办）。
+  /// （空关键词 + 有筛选是正常用法，见 docs/TEACHER_SCHEDULE_TODO.md 的待办）。
   Future<List<CourseLocationEntry>> fetchCourseLocations({
     required String semesterName,
     required String keyword,
