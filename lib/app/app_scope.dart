@@ -101,6 +101,7 @@ class AppDependencies {
       scheduleRepository,
       scoresRepository,
       examsRepository,
+      settingsRepository,
       diagnostics: diagnostics,
     );
     final metadata = AppMetadataService();

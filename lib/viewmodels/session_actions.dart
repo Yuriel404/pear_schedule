@@ -6,6 +6,7 @@ import '../repositories/account_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
 import '../repositories/exams_repository.dart';
+import '../repositories/settings_repository.dart';
 import '../services/diagnostic/diagnostic_level.dart';
 import '../services/diagnostic_log.dart';
 
@@ -14,13 +15,15 @@ class SessionActions extends ChangeNotifier {
     this._account,
     this._schedule,
     this._scores,
-    this._exams, {
+    this._exams,
+    this._settings, {
     DiagnosticLog? diagnostics,
   }) : _diagnostics = diagnostics;
   final AccountRepository _account;
   final ScheduleRepository _schedule;
   final ScoresRepository _scores;
   final ExamsRepository _exams;
+  final SettingsRepository _settings;
   final DiagnosticLog? _diagnostics;
   bool _running = false;
   bool get running => _running;
@@ -28,15 +31,9 @@ class SessionActions extends ChangeNotifier {
   String? get error => _error;
   bool _disposed = false;
 
-  /// 回到前台自动刷新的最小间隔（TTL）：距上次同步尝试超过该值才刷新。
-  ///
-  /// 只在“用户未手动退出（本地仍保存账号密码）”时生效；会话失效由请求层的
-  /// 静默重登兜底，重登也无法完成（验证码/账密失效）时与手动刷新一致地落到提示。
-  Duration autoRefreshTtl = const Duration(minutes: 10);
-
   DateTime? _lastSyncAttemptAt;
 
-  /// 上次发起同步的时间（含失败），用于回到前台时判断是否已过 [autoRefreshTtl]。
+  /// 上次发起同步的时间（含失败）；供诊断与策略判断参考。
   DateTime? get lastSyncAttemptAt => _lastSyncAttemptAt;
   @override
   void notifyListeners() {
@@ -64,9 +61,13 @@ class SessionActions extends ChangeNotifier {
   }
 
   Future<bool> _refresh({String? semester, bool refreshScores = true}) async {
-    // 以“尝试时间”而非“成功时间”作为 TTL 闸门：失败后也不会被反复拉起。
+    // 记录本次同步尝试时间（含失败）。
     _lastSyncAttemptAt = DateTime.now();
     await _schedule.refresh(semesterName: semester);
+    if (_schedule.lastError == null) {
+      // 课表同步成功即刷新「上次同步时间」：自动更新间隔从这里开始计。
+      await _settings.markScheduleSynced(DateTime.now());
+    }
     if (_schedule.lastError != null) {
       _error = _schedule.lastError;
       _recordFailure('同步课表', _schedule.lastError);
@@ -223,17 +224,34 @@ class SessionActions extends ChangeNotifier {
     if (_running) return;
     // 未保存账号密码（含用户已手动退出）时不打扰，等用户自己操作。
     if (!_account.hasSavedCredentials) return;
-    final last = _lastSyncAttemptAt;
-    // 从未同步过（如首启由 initialize 负责）时交给启动流程，避免并发重复拉取。
-    if (last == null) return;
-    final elapsed = DateTime.now().difference(last);
-    if (elapsed < autoRefreshTtl) return;
+    // 回到前台同样遵守「课表同步策略」：默认有课表就不自动更新。
+    if (!shouldAutoSyncSchedule(atStartup: false)) return;
     _diagnostics?.add(
       step: '回到前台自动刷新',
-      detail:
-          '距上次同步 ${elapsed.inMinutes} 分钟（TTL ${autoRefreshTtl.inMinutes} 分钟），开始静默刷新',
+      detail: '按课表同步策略判定需要更新，开始静默刷新',
     );
     await resync();
+  }
+
+  /// 按当前「课表同步策略」判断现在是否应该自动联网同步课表。
+  ///
+  /// 规则（与设置页「课表同步」一一对应）：
+  /// - 本地没有课表缓存 → 立即同步（首次必须拿到数据，不受任何间隔限制）；
+  /// - [atStartup] 为真、且开启了「启动时同步课表」→ 同步；
+  /// - 「自动更新间隔」非「不自动更新」、且距上次成功同步已达该间隔 → 同步；
+  /// - 其余情况 → 跳过（默认行为：本地已有课表就不打扰教务处）。
+  ///
+  /// 手动刷新（下拉、按钮）不经过这里，始终强制同步。
+  bool shouldAutoSyncSchedule({required bool atStartup}) {
+    if (!_account.hasSavedCredentials) return false;
+    // 没有课表缓存时，无论什么策略都要先拉到数据。
+    if (!_schedule.hasScheduleCache) return true;
+    if (atStartup && _settings.syncScheduleOnLaunch) return true;
+    final interval = _settings.scheduleSyncInterval.interval;
+    if (interval == null) return false;
+    final last = _settings.lastScheduleSyncAt;
+    if (last == null) return true;
+    return DateTime.now().difference(last) >= interval;
   }
 
   /// 后台静默补拉成绩：不计入 running，也不改变启动同步的结果。

@@ -95,6 +95,15 @@ class AppViewModel extends ViewModel {
   /// 首帧之后再连网同步。失败只影响提示，不影响界面可用性。
   Future<void> _syncAfterStartup() async {
     if (!_account.hasSavedCredentials) return;
+    // 按「课表同步策略」决定是否联网：教务课表退补选后基本稳定，默认本地已有
+    // 本学期课表就不再自动更新，把更新交给用户的手动刷新或间隔设置。
+    if (!_session.shouldAutoSyncSchedule(atStartup: true)) {
+      _diagnostics?.add(
+        step: '启动同步已跳过',
+        detail: '本地已有课表缓存，按当前课表同步策略不自动更新',
+      );
+      return;
+    }
     // 启动同步期间的登录态变化不强行切页：进课表交给 onDataChanged 的
     // 「有课表缓存且用户未主动选页」分支，用户已切页的选择保持不变。
     _syncingAtStartup = true;

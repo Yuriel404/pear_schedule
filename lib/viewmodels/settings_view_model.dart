@@ -60,4 +60,18 @@ class SettingsViewModel extends ViewModel {
   bool get floatingSnackBar => _settings.floatingSnackBar;
   Future<void> Function(bool) get setFloatingSnackBar =>
       _settings.setFloatingSnackBar;
+
+  /// 是否在每次启动时自动同步课表。
+  bool get syncScheduleOnLaunch => _settings.syncScheduleOnLaunch;
+  Future<void> Function(bool) get setSyncScheduleOnLaunch =>
+      _settings.setSyncScheduleOnLaunch;
+
+  /// 课表自动更新的最小间隔。
+  ScheduleSyncInterval get scheduleSyncInterval =>
+      _settings.scheduleSyncInterval;
+  Future<void> Function(ScheduleSyncInterval) get setScheduleSyncInterval =>
+      _settings.setScheduleSyncInterval;
+
+  /// 最近一次课表同步成功的时间。
+  DateTime? get lastScheduleSyncAt => _settings.lastScheduleSyncAt;
 }

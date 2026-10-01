@@ -4,6 +4,37 @@ import 'package:flutter/foundation.dart';
 import '../services/preferences_service.dart';
 import '../services/image_picker_service.dart';
 
+/// 课表「自动更新间隔」策略。
+///
+/// 教务课表通常在开学前 1~2 周频繁变动，退补选结束后基本稳定。因此默认
+/// [never]：本地已有本学期课表时不主动联网打扰教务处，把更新主动权交给用户的
+/// 手动刷新；确有需要时，用户可以改为按固定间隔自动更新，或每次启动都更新。
+enum ScheduleSyncInterval {
+  never('never', '不自动更新', null),
+  daily('daily', '每 1 天', Duration(days: 1)),
+  every3Days('every3Days', '每 3 天', Duration(days: 3)),
+  every7Days('every7Days', '每 7 天', Duration(days: 7));
+
+  const ScheduleSyncInterval(this.storageValue, this.label, this.interval);
+
+  /// 持久化用的稳定字符串值（不随文案变化）。
+  final String storageValue;
+
+  /// 设置页展示文案。
+  final String label;
+
+  /// 自动更新所需的最小间隔；null 表示从不自动更新。
+  final Duration? interval;
+
+  /// 把存档里的字符串还原为枚举；未知值一律回退到 [never]。
+  static ScheduleSyncInterval fromStorage(String? raw) {
+    for (final value in values) {
+      if (value.storageValue == raw) return value;
+    }
+    return never;
+  }
+}
+
 abstract class SettingsRepository extends Repository {
   DateTime? get semesterStartDate;
   double get scheduleBackgroundOpacity;
@@ -116,6 +147,22 @@ abstract class SettingsRepository extends Repository {
     required String campus,
     required String building,
   });
+
+  /// 是否在每次冷启动时自动同步课表。
+  ///
+  /// 默认 false：有课表缓存时不打扰教务处，仅在用户手动刷新时更新。
+  bool get syncScheduleOnLaunch;
+  Future<void> setSyncScheduleOnLaunch(bool value);
+
+  /// 课表自动更新的最小间隔；默认 [ScheduleSyncInterval.never]（不自动更新）。
+  ScheduleSyncInterval get scheduleSyncInterval;
+  Future<void> setScheduleSyncInterval(ScheduleSyncInterval value);
+
+  /// 最近一次课表同步成功的时间，用于按 [scheduleSyncInterval] 判断是否到期。
+  DateTime? get lastScheduleSyncAt;
+
+  /// 记录一次课表同步成功（更新 [lastScheduleSyncAt]）。
+  Future<void> markScheduleSynced(DateTime time);
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -179,6 +226,15 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   bool get halfWidthBracketsInSchedule => _halfWidthBracketsInSchedule;
 
+  @override
+  bool get syncScheduleOnLaunch => _syncScheduleOnLaunch;
+
+  @override
+  ScheduleSyncInterval get scheduleSyncInterval => _scheduleSyncInterval;
+
+  @override
+  DateTime? get lastScheduleSyncAt => _lastScheduleSyncAt;
+
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
   final ImagePickerService _images;
@@ -208,6 +264,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _hideJiangyinInSchedule = false;
   bool _showBuildingHintInDetail = true;
   bool _halfWidthBracketsInSchedule = false;
+  bool _syncScheduleOnLaunch = false;
+  ScheduleSyncInterval _scheduleSyncInterval = ScheduleSyncInterval.never;
+  DateTime? _lastScheduleSyncAt;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
   @override
@@ -258,6 +317,16 @@ class LocalSettingsRepository extends SettingsRepository {
         prefs.getBool(_showBuildingHintInDetailKey) ?? true;
     _halfWidthBracketsInSchedule =
         prefs.getBool(_halfWidthBracketsInScheduleKey) ?? false;
+    // 课表同步策略同样是本地偏好，未同意协议时也照常恢复。
+    _syncScheduleOnLaunch =
+        prefs.getBool(_syncScheduleOnLaunchKey) ?? false;
+    _scheduleSyncInterval = ScheduleSyncInterval.fromStorage(
+      prefs.getString(_scheduleSyncIntervalKey),
+    );
+    final rawLastSync = prefs.getString(_lastScheduleSyncAtKey);
+    _lastScheduleSyncAt = rawLastSync == null
+        ? null
+        : DateTime.tryParse(rawLastSync);
     // Respect agreement before restoring personal settings.
     if (_hasAcceptedUserAgreement) {
       final raw = prefs.getString(_scheduleBackgroundKey);
@@ -340,6 +409,9 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
   static const _halfWidthBracketsInScheduleKey =
       'half_width_brackets_in_schedule';
+  static const _syncScheduleOnLaunchKey = 'schedule_sync_on_launch';
+  static const _scheduleSyncIntervalKey = 'schedule_sync_interval';
+  static const _lastScheduleSyncAtKey = 'schedule_last_sync_at';
 
   String? _lastFreeClassroomCampus;
   String? _lastFreeClassroomBuilding;
@@ -592,6 +664,35 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_halfWidthBracketsInScheduleKey, value);
+  }
+
+  @override
+  Future<void> setSyncScheduleOnLaunch(bool value) async {
+    if (_syncScheduleOnLaunch == value) return;
+    _syncScheduleOnLaunch = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_syncScheduleOnLaunchKey, value);
+  }
+
+  @override
+  Future<void> setScheduleSyncInterval(ScheduleSyncInterval value) async {
+    if (_scheduleSyncInterval == value) return;
+    _scheduleSyncInterval = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_scheduleSyncIntervalKey, value.storageValue);
+  }
+
+  @override
+  Future<void> markScheduleSynced(DateTime time) async {
+    _lastScheduleSyncAt = time;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_lastScheduleSyncAtKey, time.toIso8601String());
   }
 
   DateTime? _decodeDate(String? raw) {
