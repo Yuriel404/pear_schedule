@@ -164,10 +164,10 @@ abstract class SettingsRepository extends Repository {
   /// 记录一次课表同步成功（更新 [lastScheduleSyncAt]）。
   Future<void> markScheduleSynced(DateTime time);
 
-  /// 是否接收测试版更新（灰度）。
+  /// 是否额外接收测试版更新（灰度）。
   ///
-  /// 默认 false：只有开启它之后，远端标注为测试版的版本才会提示更新。开关入口
-  /// 藏在「长按应用页『设置』卡片」的构建信息面板里，不对外显眼。
+  /// 默认 false：只提示正式版；开启后，正式版与标注为测试版的版本都会提示。
+  /// 开关入口藏在「长按应用页『设置』卡片」的构建信息面板里，不对外显眼。
   bool get receiveBetaUpdates;
   Future<void> setReceiveBetaUpdates(bool value);
 }

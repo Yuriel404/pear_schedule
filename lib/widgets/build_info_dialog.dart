@@ -55,7 +55,7 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '接收测试版更新',
+                          '同时接收测试版更新',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -64,7 +64,7 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '开启后，标注为测试版的版本才会提示更新',
+                          '开启后，标注为测试版的版本也会提示更新',
                           style: TextStyle(fontSize: 12, color: textSecondary),
                         ),
                       ],
