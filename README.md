@@ -121,13 +121,14 @@ dart run tool/release.dart --verify           # 校验 pubspec 与状态是否�
 
 ### 版本指针（发布给用户）
 
-用户端检测更新所用的 `package_info.json` **不在仓库里**，位于 CDN：
+用户端检测更新与公告分别读 CDN 上的 `package_info.json` 与 `notice.json`（**App 运行时只认 CDN，不读仓库**）：
 
 ```text
 https://course-cdn.njust.store/NJUSTSchedule/package_info.json
+https://course-cdn.njust.store/NJUSTSchedule/notice.json
 ```
 
-发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把该文件的 `version` 改成新版本（例如 `v1.1.5`），并**刷新该路径的 CDN 缓存** —— 其响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。本地可在 `deploy/`（已被忽略）保留一份待上传的副本。
+这两个文件的**源副本**放在仓库 `release/` 下：它们是人工维护、随版本提交的发布输入（便于追溯公告文案改动），发布时改完再上传到 CDN。发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把 `release/package_info.json` 的 `version` 改成新版本（例如 `v1.1.5`），并**刷新该路径的 CDN 缓存** —— 其响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。`deploy/`（已被忽略）只用于临时存放构建出来的 APK。
 
 #### 网页端不做更新检查（约定，勿改回）
 
@@ -262,7 +263,7 @@ https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
 
 认证流程参考 `D:\wkspace\njust_sso_dart`：先通过 IDS 登录服务大厅，本科再访问 `http://bkjw.njust.edu.cn/njlgdx/indexsso.jsp`，消费 CAS 票据和教务服务端生成的一次性令牌，确认进入个人主页。研究生沿用服务大厅授权及研究生入口。两类账号均支持验证码；密码被拒绝后停止提交，重新操作时获取新的认证上下文。
 
-本科业务接口统一使用 `bkjw.njust.edu.cn`。虽然它与原 `202.119.81.112:9080` 指向同一服务器，Cookie 仍按域名隔离，因此请求不混用这两个地址。本地 Dart 代理已增加本科域名，并与原生客户端共用 Cookie/跳转处理；自建代理可选 Go 版（`go_proxy/`）或 Cloudflare Workers 版（`cf-proxy/`），两者协议一致。自定义远程代理也必须能访问本科域名。
+本科业务接口统一使用 `bkjw.njust.edu.cn`。虽然它与原 `202.119.81.112:9080` 指向同一服务器，Cookie 仍按域名隔离，因此请求不混用这两个地址。本地 Dart 代理已增加本科域名，并与原生客户端共用 Cookie/跳转处理；自建代理可选 Go 版（`subprojects/go_proxy/`）或 Cloudflare Workers 版（`subprojects/cf-proxy/`），两者协议一致。自定义远程代理也必须能访问本科域名。
 
 已保存的本科密码若属于旧教务系统且与 IDS 密码不同，需在统一登录页面改填 IDS 密码。
 
@@ -301,4 +302,4 @@ flutter build web --no-pub
 
 为保留升级兼容性，Dart 包名、原生应用标识和持久化键延续原项目；新目录并不意味着设备上的独立应用身份。账号存储方式也保持原有 SharedPreferences 实现。
 
-Web 通用代理的服务端实现见 [go_proxy/README.md](go_proxy/README.md)（Go 版）与 [cf-proxy/README.md](cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。
+Web 通用代理的服务端实现见 [subprojects/go_proxy/README.md](subprojects/go_proxy/README.md)（Go 版）与 [subprojects/cf-proxy/README.md](subprojects/cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。

@@ -164,7 +164,7 @@ jobs:
             echo ""
             echo "### 仍需人工完成"
             echo "1. 确认上述 CDN 地址可下载到本次 APK（若 CDN 未镜像 GitHub Release，需手动上传）。"
-            echo "2. 把 \`package_info.json\` 的 \`version\` 改为 \`v${version}\`。"
+            echo "2. 把 \`release/package_info.json\` 的 \`version\` 改为 \`v${version}\` 并提交。"
             echo "3. 刷新该路径的 CDN 缓存（响应为 \`Cache-Control: max-age=3600\`，不刷新用户最迟一小时后才看到）。"
           } >> "$GITHUB_STEP_SUMMARY"
 

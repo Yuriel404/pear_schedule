@@ -1,7 +1,7 @@
 /**
  * Cloudflare Workers 版教务代理。
  *
- * 与 `go_proxy/main.go` 协议完全一致（Dart 侧无需改动）：
+ * 与 `subprojects/go_proxy/main.go` 协议完全一致（Dart 侧无需改动）：
  *   POST /__proxy__/session   → { ok, hasActiveLogin }
  *   POST /__proxy__/request   → { statusCode, reasonPhrase, headers, bodyBase64, hasActiveLogin }
  *   GET  /__proxy__/health    → { ok, ... }
