@@ -74,4 +74,9 @@ class SettingsViewModel extends ViewModel {
 
   /// 最近一次课表同步成功的时间。
   DateTime? get lastScheduleSyncAt => _settings.lastScheduleSyncAt;
+
+  /// 是否接收测试版更新（灰度）。
+  bool get receiveBetaUpdates => _settings.receiveBetaUpdates;
+  Future<void> Function(bool) get setReceiveBetaUpdates =>
+      _settings.setReceiveBetaUpdates;
 }

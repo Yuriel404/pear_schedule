@@ -22,6 +22,9 @@ class NoticeRepository {
   /// 已经展示过的公告 id。
   static const _seenNoticeIdsKey = 'seen_notice_ids';
 
+  /// 「接收测试版」开关的存储键；与 [SettingsRepository] 保持一致。
+  static const _receiveBetaUpdatesKey = 'receive_beta_updates';
+
   /// 记住的已读公告上限。
   ///
   /// 一条 id 约 25–30 字节（形如 `2026-09-29-v1.1.7`），500 条的 JSON 约 15 KB：
@@ -42,21 +45,35 @@ class NoticeRepository {
     final update = await _remote.fetchUpdate();
     if (update == null) return null;
 
-    // 优先按 versionCode 判断：远端提供了构建号、且本机也能读到构建号时，用它
-    // 比较比版本名更精确（同一版本名下的多次构建也能区分）。
+    // 先判断本机是否确实落后于远端（优先 versionCode，回退版本名）。
+    if (!await _hasNewerVersion(update)) return null;
+
+    // 测试版（灰度）更新只推给开启了「接收测试版」的客户端：其余客户端当作
+    // 没有更新，直到远端撤下测试标记。
+    if (update.test && !_receiveBetaUpdates()) return null;
+    return update;
+  }
+
+  /// 本机版本是否落后于 [update]：优先 versionCode，其次版本名。
+  Future<bool> _hasNewerVersion(RemoteUpdate update) async {
     final remoteCode = update.versionCode;
     if (remoteCode != null) {
       final localCode = await _localBuildNumber();
-      if (localCode != null) {
-        return remoteCode > localCode ? update : null;
-      }
+      if (localCode != null) return remoteCode > localCode;
     }
-
-    // 回退到版本名比较。拿不到本机版本就不提示：宁可漏报，也不要拿一个猜出来的版本去比。
+    // 拿不到本机版本就不提示：宁可漏报，也不要拿一个猜出来的版本去比。
     final localVersion = await _localVersion();
-    if (localVersion == null) return null;
-    if (compareAppVersions(update.version, localVersion) <= 0) return null;
-    return update;
+    if (localVersion == null) return false;
+    return compareAppVersions(update.version, localVersion) > 0;
+  }
+
+  /// 是否已开启「接收测试版」。直接读底层偏好键，键名与 [SettingsRepository] 一致。
+  bool _receiveBetaUpdates() {
+    try {
+      return _storage.getBool(_receiveBetaUpdatesKey) ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// 待提示的更新。

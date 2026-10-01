@@ -11,6 +11,7 @@ class RemoteUpdate {
     required this.notes,
     this.url,
     this.force = false,
+    this.test = false,
     this.versionCode,
     this.sha256,
     this.downloadUrl,
@@ -27,6 +28,12 @@ class RemoteUpdate {
 
   /// 是否强制更新。
   final bool force;
+
+  /// 是否为测试版（灰度）更新。
+  ///
+  /// 为 true 时，只有开启了「接收测试版」的客户端才会看到这条更新提示；其余
+  /// 客户端当作没有更新。远端撤下该标记后对所有人可见。
+  final bool test;
 
   /// 远端构建号 / Android versionCode；远端没提供时为 null。
   ///
@@ -62,6 +69,7 @@ class RemoteUpdate {
           '',
       url: _readNonEmpty(raw['url']),
       force: raw['force'] == true || raw['mandatory'] == true,
+      test: raw['test'] == true || raw['beta'] == true,
       versionCode: _readInt(raw['versionCode'] ?? raw['version_code']),
       sha256: _readSha256(raw['sha256'] ?? raw['sha'] ?? raw['hash']),
       downloadUrl: _readNonEmpty(

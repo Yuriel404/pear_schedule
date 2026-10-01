@@ -163,6 +163,13 @@ abstract class SettingsRepository extends Repository {
 
   /// 记录一次课表同步成功（更新 [lastScheduleSyncAt]）。
   Future<void> markScheduleSynced(DateTime time);
+
+  /// 是否接收测试版更新（灰度）。
+  ///
+  /// 默认 false：只有开启它之后，远端标注为测试版的版本才会提示更新。开关入口
+  /// 藏在「长按应用页『设置』卡片」的构建信息面板里，不对外显眼。
+  bool get receiveBetaUpdates;
+  Future<void> setReceiveBetaUpdates(bool value);
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -235,6 +242,9 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   DateTime? get lastScheduleSyncAt => _lastScheduleSyncAt;
 
+  @override
+  bool get receiveBetaUpdates => _receiveBetaUpdates;
+
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
   final ImagePickerService _images;
@@ -267,6 +277,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _syncScheduleOnLaunch = false;
   ScheduleSyncInterval _scheduleSyncInterval = ScheduleSyncInterval.never;
   DateTime? _lastScheduleSyncAt;
+  bool _receiveBetaUpdates = false;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
   @override
@@ -327,6 +338,7 @@ class LocalSettingsRepository extends SettingsRepository {
     _lastScheduleSyncAt = rawLastSync == null
         ? null
         : DateTime.tryParse(rawLastSync);
+    _receiveBetaUpdates = prefs.getBool(_receiveBetaUpdatesKey) ?? false;
     // Respect agreement before restoring personal settings.
     if (_hasAcceptedUserAgreement) {
       final raw = prefs.getString(_scheduleBackgroundKey);
@@ -412,6 +424,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _syncScheduleOnLaunchKey = 'schedule_sync_on_launch';
   static const _scheduleSyncIntervalKey = 'schedule_sync_interval';
   static const _lastScheduleSyncAtKey = 'schedule_last_sync_at';
+  static const _receiveBetaUpdatesKey = 'receive_beta_updates';
 
   String? _lastFreeClassroomCampus;
   String? _lastFreeClassroomBuilding;
@@ -693,6 +706,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setString(_lastScheduleSyncAtKey, time.toIso8601String());
+  }
+
+  @override
+  Future<void> setReceiveBetaUpdates(bool value) async {
+    if (_receiveBetaUpdates == value) return;
+    _receiveBetaUpdates = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_receiveBetaUpdatesKey, value);
   }
 
   DateTime? _decodeDate(String? raw) {
