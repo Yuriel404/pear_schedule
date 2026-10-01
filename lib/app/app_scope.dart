@@ -31,6 +31,7 @@ import '../viewmodels/session_actions.dart';
 import '../viewmodels/root_view_model.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/schedule_view_model.dart';
+import '../viewmodels/course_location_view_model.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../viewmodels/custom_courses_view_model.dart';
@@ -196,6 +197,15 @@ class AppDependencies {
       settingsRepository,
       teacherScheduleRepository,
     );
+    // 与「查找教师课表」并列的另一个入口：按课程名 / 院系查上课地点。
+    // 两者共用教师名单缓存与两条查询通路（同一个 repository），但页面状态
+    // 各自独立——入口、页面、ViewModel 都是分开的。
+    courseLocation = CourseLocationViewModel(
+      account,
+      scheduleRepository,
+      settingsRepository,
+      teacherScheduleRepository,
+    );
     // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
     networkDiagnostic = NetworkDiagnosticViewModel();
   }
@@ -240,8 +250,11 @@ class AppDependencies {
   late final AppsViewModel apps;
   late final FreeClassroomsViewModel freeClassrooms;
 
-  /// 教师课表查询（按教师 / 按课程名）。
+  /// 查找教师课表（按教师姓名 / 工号）。
   late final TeacherScheduleViewModel teacherSchedule;
+
+  /// 查询上课地点（按课程名 / 院系 / 课程属性）。
+  late final CourseLocationViewModel courseLocation;
 
   /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务）。
   late final NetworkDiagnosticViewModel networkDiagnostic;
@@ -258,6 +271,7 @@ class AppDependencies {
     apps.dispose();
     freeClassrooms.dispose();
     teacherSchedule.dispose();
+    courseLocation.dispose();
     networkDiagnostic.dispose();
     about.dispose();
     notices.dispose();

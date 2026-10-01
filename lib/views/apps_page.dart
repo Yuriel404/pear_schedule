@@ -11,6 +11,7 @@ import '../widgets/text_fit.dart';
 import 'background_settings_page.dart';
 import 'campus_tools_page.dart';
 import 'common_links_page.dart';
+import 'course_location_page.dart';
 import 'custom_courses_page.dart';
 import 'exams_page.dart';
 import 'free_classrooms_page.dart';
@@ -71,6 +72,12 @@ class _AppsPageState extends State<AppsPage> {
               '查找教师课表',
               Icons.person_search_outlined,
               Color(0xFFDCCFFF),
+            ),
+          if (!viewModel.isGraduateAccount)
+            const QuickEntryData(
+              '查询上课地点',
+              Icons.place_outlined,
+              Color(0xFFE0D7FF),
             ),
           const QuickEntryData(
             '设置',
@@ -251,7 +258,12 @@ class _AppsPageState extends State<AppsPage> {
         if (!viewModel.isLoggedIn) {
           return '登录后可用';
         }
-        return '按教师或课程名蹭课查询';
+        return '按教师姓名 / 工号查其课表';
+      case '查询上课地点':
+        if (!viewModel.isLoggedIn) {
+          return '登录后可用';
+        }
+        return '按课程名查上课时间与教室';
       case '设置':
         return '常用设置';
       default:
@@ -427,6 +439,29 @@ class _AppsPageState extends State<AppsPage> {
       opened();
       Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => const TeacherSchedulePage()),
+      );
+      return;
+    }
+
+    if (label == '查询上课地点') {
+      // 与「查找教师课表」同一套拦截：两个接口都要已登录的本科教务会话。
+      if (!viewModel.isLoggedIn) {
+        blocked('未登录，已提示先登录');
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        return;
+      }
+      if (viewModel.isGraduateAccount) {
+        blocked('研究生账号暂未接入');
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入上课地点查询')));
+        return;
+      }
+      opened();
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const CourseLocationPage()),
       );
       return;
     }
