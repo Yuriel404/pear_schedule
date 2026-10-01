@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -13,20 +14,31 @@ Future<bool> showUpdateDialog(
   BuildContext context, {
   required RemoteUpdate update,
   Future<String> Function()? onInstall,
+  ValueListenable<double?>? downloadProgress,
 }) async {
   final installed = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) =>
-        _UpdateDialog(update: update, onInstall: onInstall),
+    builder: (dialogContext) => _UpdateDialog(
+      update: update,
+      onInstall: onInstall,
+      downloadProgress: downloadProgress,
+    ),
   );
   return installed ?? false;
 }
 
 class _UpdateDialog extends StatefulWidget {
-  const _UpdateDialog({required this.update, this.onInstall});
+  const _UpdateDialog({
+    required this.update,
+    this.onInstall,
+    this.downloadProgress,
+  });
 
   final RemoteUpdate update;
   final Future<String> Function()? onInstall;
+
+  /// 下载进度（0..1）；为 null 时显示不确定进度条。
+  final ValueListenable<double?>? downloadProgress;
 
   @override
   State<_UpdateDialog> createState() => _UpdateDialogState();
@@ -80,7 +92,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               ),
             if (_installing) ...[
               const SizedBox(height: 16),
-              const LinearProgressIndicator(minHeight: 2),
+              _DownloadProgress(progress: widget.downloadProgress),
             ],
             if (_result != null) ...[
               const SizedBox(height: 16),
@@ -105,6 +117,44 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             child: const Text('立即更新'),
           ),
       ],
+    );
+  }
+}
+
+/// 安装中的下载进度：有确定进度就显示百分比，未知总量时退回不确定进度条。
+class _DownloadProgress extends StatelessWidget {
+  const _DownloadProgress({this.progress});
+
+  final ValueListenable<double?>? progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final listenable = progress;
+    if (listenable == null) {
+      return const LinearProgressIndicator(minHeight: 3);
+    }
+    return ValueListenableBuilder<double?>(
+      valueListenable: listenable,
+      builder: (context, value, _) {
+        if (value == null) {
+          return const LinearProgressIndicator(minHeight: 3);
+        }
+        final percent = (value.clamp(0.0, 1.0) * 100).toStringAsFixed(0);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LinearProgressIndicator(value: value.clamp(0.0, 1.0), minHeight: 3),
+            const SizedBox(height: 6),
+            Text(
+              '已下载 $percent%',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

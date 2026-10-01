@@ -42,7 +42,17 @@ class NoticeRepository {
     final update = await _remote.fetchUpdate();
     if (update == null) return null;
 
-    // 拿不到本机版本就不提示：宁可漏报，也不要拿一个猜出来的版本去比。
+    // 优先按 versionCode 判断：远端提供了构建号、且本机也能读到构建号时，用它
+    // 比较比版本名更精确（同一版本名下的多次构建也能区分）。
+    final remoteCode = update.versionCode;
+    if (remoteCode != null) {
+      final localCode = await _localBuildNumber();
+      if (localCode != null) {
+        return remoteCode > localCode ? update : null;
+      }
+    }
+
+    // 回退到版本名比较。拿不到本机版本就不提示：宁可漏报，也不要拿一个猜出来的版本去比。
     final localVersion = await _localVersion();
     if (localVersion == null) return null;
     if (compareAppVersions(update.version, localVersion) <= 0) return null;
@@ -114,6 +124,15 @@ class NoticeRepository {
       return version.isEmpty ? null : version;
     } catch (_) {
       // 某些平台/测试宿主拿不到 PackageInfo，这时按"不提示"处理。
+      return null;
+    }
+  }
+
+  /// 本机构建号；拿不到时返回 null（调用方回退版本名比较）。
+  Future<int?> _localBuildNumber() async {
+    try {
+      return await _metadata.localBuildNumber();
+    } catch (_) {
       return null;
     }
   }

@@ -54,6 +54,8 @@ dependencies:
   path_provider: ^2.1.5
   open_filex: ^4.7.0
   share_plus: ^12.0.2
+  # 安装包下载后的 SHA-256 校验（此前作为间接依赖已存在于 lock）。
+  crypto: ^3.0.7
 
 dev_dependencies:
   flutter_test:

@@ -59,6 +59,7 @@ class _LoginPageState extends State<LoginPage> {
       context,
       update: update,
       onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
+      downloadProgress: _notices.downloadProgress,
     );
     if (!mounted) return;
     await _notices.markUpdateShown();
@@ -210,6 +211,18 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                         ],
                       ),
+                      if (about.isDownloadingUpdate) ...[
+                        const SizedBox(height: 10),
+                        ValueListenableBuilder<double?>(
+                          valueListenable: about.downloadProgress,
+                          builder: (context, value, _) => value == null
+                              ? const LinearProgressIndicator(minHeight: 3)
+                              : LinearProgressIndicator(
+                                  value: value.clamp(0.0, 1.0),
+                                  minHeight: 3,
+                                ),
+                        ),
+                      ],
                       if (about.updateMessage?.isNotEmpty ?? false) ...[
                         const SizedBox(height: 10),
                         Text(

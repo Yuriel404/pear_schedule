@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../models/remote_notice.dart';
 import '../repositories/notice_repository.dart';
 import '../repositories/update_repository.dart';
@@ -35,8 +37,17 @@ class NoticeViewModel extends ViewModel {
   /// 是否正在下载 / 准备安装。
   bool isInstalling = false;
 
+  /// 下载进度（0..1）；null 表示未下载或总量未知（界面回退到不确定进度）。
+  final ValueNotifier<double?> downloadProgress = ValueNotifier<double?>(null);
+
   /// 安装过程的提示文案；只在用户主动更新后产生。
   String? installMessage;
+
+  @override
+  void dispose() {
+    downloadProgress.dispose();
+    super.dispose();
+  }
 
   /// 是否有需要展示的内容。
   bool get hasPending => pendingUpdate != null || pendingNotices.isNotEmpty;
@@ -158,6 +169,7 @@ class NoticeViewModel extends ViewModel {
     if (update == null || isInstalling) return '';
     isInstalling = true;
     installMessage = null;
+    downloadProgress.value = null;
     notifyListeners();
     try {
       final preparation = await _updates.prepareUpdateDownload(update.version);
@@ -165,6 +177,12 @@ class NoticeViewModel extends ViewModel {
           ? await _updates.downloadAndOpenUpdateApk(
               update.version,
               preparation.downloadDirectoryPath!,
+              expectedSha256: update.sha256,
+              onProgress: (received, total) {
+                downloadProgress.value = (total != null && total > 0)
+                    ? received / total
+                    : null;
+              },
             )
           : preparation.message;
       installMessage = message;
@@ -175,6 +193,7 @@ class NoticeViewModel extends ViewModel {
       return message;
     } finally {
       isInstalling = false;
+      downloadProgress.value = null;
       notifyListeners();
     }
   }

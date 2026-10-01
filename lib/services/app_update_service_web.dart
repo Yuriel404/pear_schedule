@@ -17,6 +17,8 @@ class AppUpdateService {
     required String downloadUrlTemplate,
     required String downloadDirectoryPath,
     required String Function(String version) normalizeVersion,
+    String? expectedSha256,
+    void Function(int received, int? total)? onProgress,
   }) async {
     throw Exception('网页端不支持下载安装 APK。');
   }

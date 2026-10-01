@@ -21,7 +21,30 @@ class UpdateRepository {
   }
 
   Future<VersionCheckResult> checkVersionUpdate(String localVersion) async {
-    final remoteVersion = await _metadata.remoteVersion();
+    final remote = await _metadata.remoteInfo();
+    final remoteVersion = remote.version;
+
+    // 优先按 versionCode 判断（远端与本机都拿得到构建号时）。
+    final remoteCode = remote.versionCode;
+    if (remoteCode != null) {
+      final localCode = await _metadata.localBuildNumber();
+      if (localCode != null) {
+        if (remoteCode <= localCode) {
+          return VersionCheckResult(
+            message: '当前已是最新版本：$localVersion',
+            hasUpdate: false,
+          );
+        }
+        return VersionCheckResult(
+          message: '检测到新版本：$remoteVersion',
+          hasUpdate: true,
+          remoteVersion: remoteVersion,
+          remoteSha256: remote.sha256,
+        );
+      }
+    }
+
+    // 回退到版本名比较。
     final normalizedLocal = _normalizeVersion(localVersion);
     final normalizedRemote = _normalizeVersion(remoteVersion);
     final compareResult = _compareVersions(normalizedRemote, normalizedLocal);
@@ -35,6 +58,7 @@ class UpdateRepository {
       message: '检测到新版本：$remoteVersion',
       hasUpdate: true,
       remoteVersion: remoteVersion,
+      remoteSha256: remote.sha256,
     );
   }
 
@@ -46,13 +70,17 @@ class UpdateRepository {
 
   Future<String> downloadAndOpenUpdateApk(
     String remoteVersion,
-    String downloadDirectoryPath,
-  ) {
+    String downloadDirectoryPath, {
+    String? expectedSha256,
+    void Function(int received, int? total)? onProgress,
+  }) {
     return _installer.downloadAndOpenUpdateApk(
       remoteVersion,
       downloadUrlTemplate: _apkDownloadUrlTemplate,
       downloadDirectoryPath: downloadDirectoryPath,
       normalizeVersion: _normalizeVersion,
+      expectedSha256: expectedSha256,
+      onProgress: onProgress,
     );
   }
 

@@ -1,6 +1,7 @@
 import '../models/update_info.dart';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
@@ -52,9 +53,15 @@ class AppUpdateService {
     required String downloadUrlTemplate,
     required String downloadDirectoryPath,
     required String Function(String version) normalizeVersion,
+    String? expectedSha256,
+    void Function(int received, int? total)? onProgress,
   }) async {
     final directory = Directory(downloadDirectoryPath);
     await directory.create(recursive: true);
+
+    // 先清掉上次下载残留（没装成或装完没删）的安装包：否则这次可能误打开
+    // 之前那一版，用户看到的是"装了却还是旧版本"。
+    await clearDownloadedUpdates();
 
     final normalizedVersion = normalizeVersion(
       remoteVersion,
@@ -67,7 +74,12 @@ class AppUpdateService {
       remoteVersion,
     );
 
-    await _downloadFile(downloadUrl, file);
+    await _downloadFile(downloadUrl, file, onProgress);
+
+    // 远端提供了 SHA-256 才校验：不匹配说明下载被截断或篡改，删掉让用户重试。
+    if (expectedSha256 != null && expectedSha256.isNotEmpty) {
+      await _verifySha256(file, expectedSha256);
+    }
 
     final openResult = await OpenFilex.open(file.path);
     if (openResult.type != ResultType.done) {
@@ -153,7 +165,11 @@ class AppUpdateService {
     return documentsDirectory.path;
   }
 
-  Future<void> _downloadFile(String url, File file) async {
+  Future<void> _downloadFile(
+    String url,
+    File file,
+    void Function(int received, int? total)? onProgress,
+  ) async {
     final client = http.Client();
     try {
       final request = http.Request('GET', Uri.parse(url));
@@ -162,17 +178,40 @@ class AppUpdateService {
         throw Exception('安装包下载失败 (${response.statusCode})');
       }
 
+      // 服务端可能不给 Content-Length：此时 total 为 null，界面回退到不确定进度。
+      final total = response.contentLength;
       if (await file.exists()) {
         await file.delete();
       }
       final sink = file.openWrite();
+      var received = 0;
+      onProgress?.call(received, total);
       try {
-        await response.stream.pipe(sink);
+        // 自己逐块搬运（而不是 stream.pipe），顺便统计已下载字节上报进度。
+        await for (final chunk in response.stream) {
+          sink.add(chunk);
+          received += chunk.length;
+          onProgress?.call(received, total);
+        }
       } finally {
         await sink.close();
       }
     } finally {
       client.close();
+    }
+  }
+
+  /// 校验已下载文件的 SHA-256；不匹配则删除文件并抛异常。
+  Future<void> _verifySha256(File file, String expected) async {
+    final bytes = await file.readAsBytes();
+    final actual = sha256.convert(bytes).toString();
+    if (actual.toLowerCase() != expected.toLowerCase()) {
+      try {
+        await file.delete();
+      } on FileSystemException {
+        // 删不掉也不影响"判定失败"这个结论。
+      }
+      throw Exception('安装包校验失败（SHA-256 不匹配），已删除，请重试');
     }
   }
 

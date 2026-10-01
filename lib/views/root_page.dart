@@ -156,6 +156,7 @@ class _RootPageState extends State<RootPage> {
           context,
           update: update,
           onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
+          downloadProgress: _notices.downloadProgress,
         );
         if (!mounted) return;
         await _notices.markUpdateShown();
