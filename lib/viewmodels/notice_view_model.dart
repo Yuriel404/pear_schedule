@@ -178,6 +178,7 @@ class NoticeViewModel extends ViewModel {
               update.version,
               preparation.downloadDirectoryPath!,
               downloadUrl: update.downloadUrl,
+              versionCode: update.versionCode,
               expectedSha256: update.sha256,
               onProgress: (received, total) {
                 downloadProgress.value = (total != null && total > 0)

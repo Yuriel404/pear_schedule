@@ -17,6 +17,7 @@ class AppUpdateService {
     required String downloadUrlTemplate,
     required String downloadDirectoryPath,
     required String Function(String version) normalizeVersion,
+    int? versionCode,
     String? expectedSha256,
     void Function(int received, int? total)? onProgress,
   }) async {

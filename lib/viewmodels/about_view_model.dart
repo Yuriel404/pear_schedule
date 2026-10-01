@@ -43,6 +43,7 @@ class AboutViewModel extends ViewModel {
             result.remoteVersion!,
             preparation.downloadDirectoryPath!,
             downloadUrl: result.remoteDownloadUrl,
+            versionCode: result.remoteVersionCode,
             expectedSha256: result.remoteSha256,
             onProgress: (received, total) {
               downloadProgress.value = (total != null && total > 0)

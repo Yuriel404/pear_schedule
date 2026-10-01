@@ -40,6 +40,7 @@ class UpdateRepository {
           hasUpdate: true,
           remoteVersion: remoteVersion,
           remoteSha256: remote.sha256,
+          remoteVersionCode: remote.versionCode,
           remoteDownloadUrl: remote.downloadUrl,
         );
       }
@@ -60,6 +61,7 @@ class UpdateRepository {
       hasUpdate: true,
       remoteVersion: remoteVersion,
       remoteSha256: remote.sha256,
+      remoteVersionCode: remote.versionCode,
       remoteDownloadUrl: remote.downloadUrl,
     );
   }
@@ -74,16 +76,18 @@ class UpdateRepository {
     String remoteVersion,
     String downloadDirectoryPath, {
     String? downloadUrl,
+    int? versionCode,
     String? expectedSha256,
     void Function(int received, int? total)? onProgress,
   }) {
     return _installer.downloadAndOpenUpdateApk(
       remoteVersion,
-      // 远端指定了下载地址就直接用它（仍支持其中的 {new_version} 占位符）；
-      // 否则回退到按版本名拼接的内置地址模板。
+      // 远端指定了下载地址就直接用它（仍支持其中的 {new_version}/{versionCode}
+      // 占位符）；否则回退到按版本名拼接的内置地址模板。
       downloadUrlTemplate: downloadUrl ?? _apkDownloadUrlTemplate,
       downloadDirectoryPath: downloadDirectoryPath,
       normalizeVersion: _normalizeVersion,
+      versionCode: versionCode,
       expectedSha256: expectedSha256,
       onProgress: onProgress,
     );

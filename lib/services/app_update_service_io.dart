@@ -53,6 +53,7 @@ class AppUpdateService {
     required String downloadUrlTemplate,
     required String downloadDirectoryPath,
     required String Function(String version) normalizeVersion,
+    int? versionCode,
     String? expectedSha256,
     void Function(int received, int? total)? onProgress,
   }) async {
@@ -69,10 +70,16 @@ class AppUpdateService {
     final file = File(
       '${directory.path}${Platform.pathSeparator}njust_schedule_$normalizedVersion.apk',
     );
-    final downloadUrl = downloadUrlTemplate.replaceAll(
+    var downloadUrl = downloadUrlTemplate.replaceAll(
       '{new_version}',
       remoteVersion,
     );
+    // 远端若给了构建号，同时支持 {versionCode} 占位符；没有值时保留占位符原样
+    // （宁可让地址明显不可用，也不要静默拼出一个错误地址）。
+    final code = versionCode;
+    if (code != null) {
+      downloadUrl = downloadUrl.replaceAll('{versionCode}', code.toString());
+    }
 
     await _downloadFile(downloadUrl, file, onProgress);
 
