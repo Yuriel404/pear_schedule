@@ -11,6 +11,7 @@ import '../models/remote_notice.dart';
 import '../services/ids_login_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
+import '../widgets/animated_ellipsis.dart';
 import '../widgets/semester_selector.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
@@ -1188,13 +1189,11 @@ class _LoginCardState extends State<LoginCard> {
                       backgroundColor: AppColors.primaryDeep,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
-                    child: Text(
-                      viewModel.isLoading
-                          ? (viewModel.hasSavedCredentials
-                                ? '恢复中...'
-                                : '同步中...')
-                          : '登录',
-                    ),
+                    child: viewModel.isLoading
+                        ? AnimatedEllipsis(
+                            text: viewModel.hasSavedCredentials ? '恢复中' : '同步中',
+                          )
+                        : const Text('登录'),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1374,11 +1373,9 @@ class _LoggedInPanel extends StatelessWidget {
               backgroundColor: AppColors.primaryDeep,
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
-            child: Text(
-              isLoading
-                  ? '同步中...'
-                  : (isGraduateAccount ? '重新同步课表' : '重新同步课表与成绩'),
-            ),
+            child: isLoading
+                ? const AnimatedEllipsis(text: '同步中')
+                : Text(isGraduateAccount ? '重新同步课表' : '重新同步课表与成绩'),
           ),
         ),
         const SizedBox(height: 12),
