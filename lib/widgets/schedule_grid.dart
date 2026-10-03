@@ -29,6 +29,7 @@ class ScheduleGrid extends StatefulWidget {
     this.transitionKey = 0,
     this.transitionDirection = 1,
     this.onEmptySlotLongPress,
+    required this.onRefresh,
   });
 
   final List<String> days;
@@ -46,6 +47,14 @@ class ScheduleGrid extends StatefulWidget {
   final int transitionDirection;
   final FutureOr<void> Function(int dayIndex, int startSection)?
   onEmptySlotLongPress;
+
+  /// 下拉刷新回调：课表区域的下拉手势最终交给它处理。
+  ///
+  /// 课表内容的高度恒等于视口高度（rowHeight 由视口高度反推，见下方推导），
+  /// 因此滚动范围始终是 0：滚动视图换成 [AlwaysScrollableScrollPhysics] 后，
+  /// 下拉只产生 overscroll（课表内容不会真的被滚走），正好由 RefreshIndicator
+  /// 接管，也不存在与课表自身滚动抢手势的问题。
+  final Future<void> Function() onRefresh;
 
   @override
   State<ScheduleGrid> createState() => _ScheduleGridState();
@@ -805,11 +814,16 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         return Scrollbar(
           controller: _verticalController,
           thumbVisibility: true,
-          child: SingleChildScrollView(
-            controller: _verticalController,
-            primary: false,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
+          child: RefreshIndicator(
+            onRefresh: widget.onRefresh,
+            child: SingleChildScrollView(
+              controller: _verticalController,
+              primary: false,
+              // 课表内容高度恒等于视口高度（没有可滚动区间），换成
+              // AlwaysScrollable 后下拉只产生 overscroll，供 RefreshIndicator 判定。
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
               onLongPressStart: (details) {
                 _handleLongPressAtPosition(
                   details.localPosition,
@@ -1800,6 +1814,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 ),
               ),
             ),
+          ),
           ),
         );
       },
