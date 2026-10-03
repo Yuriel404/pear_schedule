@@ -10,10 +10,12 @@ abstract class ExamsRepository extends Repository {
   List<ExamEntry> get exams;
   bool get hasExamsCache;
   Future<void> restore();
+  /// [jitter] 默认 false：查考试是用户点出来的操作（切学期、手动刷新），
+  /// 不该人为延后；只有后台静默补拉会显式传 true。
   Future<void> refresh({
     required String semesterName,
     required bool isGraduateAccount,
-    bool jitter = true,
+    bool jitter = false,
   });
   Future<void> clearRemoteState();
 }
@@ -47,7 +49,7 @@ class LocalExamsRepository extends ExamsRepository {
   Future<void> refresh({
     required String semesterName,
     required bool isGraduateAccount,
-    bool jitter = true,
+    bool jitter = false,
   }) async {
     if (_isRefreshing) return;
     _isRefreshing = true;

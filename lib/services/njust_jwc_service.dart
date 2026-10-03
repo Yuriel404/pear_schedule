@@ -142,8 +142,13 @@ class NjustJwcService {
 
   /// 业务请求前的随机前导延时：错峰，避免频繁集中打教务服务器。
   ///
-  /// [jitter] 为 false 时跳过（首屏冷启动需要尽快拿到课表与考试，不人为延后）。
-  Future<void> _randomJitterDelay({bool jitter = true}) async {
+  /// **默认不延时**。延时只对明确属于「后台静默错峰」的调用显式打开（回到前台
+  /// 的 TTL 刷新、后台补拉成绩）：那些请求用户看不见，晚几秒无所谓。凡是用户
+  /// 看得见的操作——点刷新、切学期、查蹭课 / 空闲教室 / 教师课表、同步开学日
+  /// 期——一律点下去就发请求，人为拖延没有任何风控收益，只会让人以为卡住了。
+  ///
+  /// [jitter] 为 false 时跳过。
+  Future<void> _randomJitterDelay({bool jitter = false}) async {
     if (!jitter) return;
     final ms =
         _jitterMinMs + _jitterRandom.nextInt(_jitterMaxMs - _jitterMinMs + 1);
@@ -356,7 +361,7 @@ class NjustJwcService {
     await persistence.write(username: username, cookies: cookies);
   }
 
-  Future<List<ScoreEntry>> fetchScores({bool jitter = true}) {
+  Future<List<ScoreEntry>> fetchScores({bool jitter = false}) {
     return _withSessionRecovery(_fetchScores, label: '成绩', jitter: jitter);
   }
 
@@ -419,7 +424,7 @@ class NjustJwcService {
     return entries;
   }
 
-  Future<CetScoreEntry?> fetchBestCetScore({bool jitter = true}) {
+  Future<CetScoreEntry?> fetchBestCetScore({bool jitter = false}) {
     return _withSessionRecovery(
       _fetchBestCetScore,
       label: '四六级成绩',
@@ -480,7 +485,7 @@ class NjustJwcService {
 
   Future<ScheduleResult> fetchSchedule({
     String? semesterName,
-    bool jitter = true,
+    bool jitter = false,
   }) {
     return _withSessionRecovery(
       () => _fetchSchedule(semesterName: semesterName),
@@ -793,7 +798,7 @@ class NjustJwcService {
 
   Future<List<ExamEntry>> fetchExams({
     required String semesterName,
-    bool jitter = true,
+    bool jitter = false,
   }) {
     return _withSessionRecovery(
       () => _fetchExams(semesterName: semesterName),
@@ -1652,7 +1657,9 @@ class NjustJwcService {
   Future<T> _withSessionRecovery<T>(
     Future<T> Function() action, {
     String label = '',
-    bool jitter = true,
+    // 默认不延时：绝大多数调用都是用户点出来的（查询、同步、刷新），
+    // 只有后台静默路径会显式传 true。详见 [_randomJitterDelay]。
+    bool jitter = false,
   }) async {
     await _randomJitterDelay(jitter: jitter);
     for (var attempt = 0; ; attempt++) {

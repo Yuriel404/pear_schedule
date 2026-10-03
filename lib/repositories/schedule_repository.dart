@@ -27,7 +27,9 @@ abstract class ScheduleRepository extends Repository {
   Future<void> useAccount(String studentId);
 
   Future<void> clearRemoteState();
-  Future<void> refresh({String? semesterName, bool jitter = true});
+  /// [jitter] 默认 false：课表请求大多是用户点出来的（登录、切学期、手动刷新），
+  /// 不该人为延后；只有后台静默错峰会显式传 true。
+  Future<void> refresh({String? semesterName, bool jitter = false});
   Future<void> addCustomCourse(CourseBlockData course);
   Future<void> updateCustomCourse(CourseBlockData course);
   Future<CourseBlockData> updateCourseNote(
@@ -261,7 +263,7 @@ class LocalScheduleRepository extends ScheduleRepository {
   }
 
   @override
-  Future<void> refresh({String? semesterName, bool jitter = true}) async {
+  Future<void> refresh({String? semesterName, bool jitter = false}) async {
     if (_isRefreshing) return;
     _isRefreshing = true;
     _lastError = null;
@@ -548,7 +550,7 @@ class LocalScheduleRepository extends ScheduleRepository {
 
   Future<void> _refreshRemoteData({
     String? requestedTerm,
-    bool jitter = true,
+    bool jitter = false,
   }) async {
     final requestedSemester = requestedTerm ?? _semesterName;
 

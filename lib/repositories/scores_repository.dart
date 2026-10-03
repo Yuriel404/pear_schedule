@@ -16,9 +16,11 @@ abstract class ScoresRepository extends Repository {
   /// [spacing] 非空时，在「成绩」与「四六级」两次请求之间等待该时长。
   ///
   /// 启动批量刷新用 1s 错峰，避免连着打教务处。
+  /// [jitter] 默认 false：查成绩是用户点出来的操作，不该人为延后；
+  /// 只有后台静默补拉会显式传 true。
   Future<void> refresh({
     required bool isGraduateAccount,
-    bool jitter = true,
+    bool jitter = false,
     Duration? spacing,
   });
   Future<void> clearRemoteState();
@@ -57,7 +59,7 @@ class LocalScoresRepository extends ScoresRepository {
   @override
   Future<void> refresh({
     required bool isGraduateAccount,
-    bool jitter = true,
+    bool jitter = false,
     Duration? spacing,
   }) async {
     if (_isRefreshing) return;

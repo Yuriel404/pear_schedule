@@ -63,7 +63,8 @@ class SessionActions extends ChangeNotifier {
   Future<bool> _refresh({
     String? semester,
     bool refreshScores = true,
-    bool jitter = true,
+    // 默认不延时：调用方没说要错峰，就按「用户点出来的」处理，立即发请求。
+    bool jitter = false,
   }) async {
     // 记录本次同步尝试时间（含失败）。
     _lastSyncAttemptAt = DateTime.now();
@@ -131,7 +132,8 @@ class SessionActions extends ChangeNotifier {
     String captcha = '',
     bool persistCredentials = true,
     bool refreshScores = true,
-    bool jitter = true,
+    // 登录本身就是用户点出来的：默认立即拉取，只有后台静默路径显式传 true。
+    bool jitter = false,
   }) async {
     final isGraduateAccount =
         AccountType.fromStudentId(username) == AccountType.graduate;
