@@ -568,7 +568,8 @@ Widget _buildSettingCard(
   );
 }
 
-/// 「课表行高」设置卡片：模式（自适应 / 自定义比例）+ 自定义模式下的倍率。
+/// 「课表行高」设置卡片：模式（自适应 / 均分 / 自定义比例）+ 自定义模式下
+/// 的倍率。
 ///
 /// 行高决定每一节横格有多高，直接决定课程卡片能显示几行字，所以放在
 /// 「时间轴与网格」里，和格子相关的开关挨在一起。
@@ -602,6 +603,10 @@ Widget _buildRowHeightCard(BuildContext context) {
               ButtonSegment<ScheduleRowHeightMode>(
                 value: ScheduleRowHeightMode.adaptive,
                 label: Text('自适应'),
+              ),
+              ButtonSegment<ScheduleRowHeightMode>(
+                value: ScheduleRowHeightMode.even,
+                label: Text('均分'),
               ),
               ButtonSegment<ScheduleRowHeightMode>(
                 value: ScheduleRowHeightMode.custom,

@@ -801,6 +801,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           // 用户自己定倍率：想看多大就多大，与内容无关。
           ScheduleRowHeightMode.custom =>
             baseRowHeight * AppScope.of(context).settings.scheduleRowHeightScale,
+          // 均分：一律不拉长，课表刚好铺满一屏（行高可配置之前的原始行为）。
+          ScheduleRowHeightMode.even => baseRowHeight,
           // 自适应：内容放得下就完全不动，放不下才等比拉长。
           ScheduleRowHeightMode.adaptive => requiredRowHeightForFullContent(
             cards: _fitRequests(sectionUnits, compactMode: compactMode),
