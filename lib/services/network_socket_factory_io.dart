@@ -37,6 +37,18 @@ class NetworkSocketFactory {
       return Socket.startConnect(proxyHost, proxyPort ?? 80);
     }
 
+    // 关键（踩过的坑）：一旦设置了 connectionFactory，dart:io 的 HttpClient
+    // **不会**再做 TLS 升级（见 dart-sdk lib/_http/http_impl.dart：只有非工厂
+    // 分支才走 SecureSocket.startConnect）。https 必须在这里就拿到安全连接，
+    // 否则浏览器/服务端会收到明文 HTTP —— 表现为
+    // “400 The plain HTTP request was sent to HTTPS port”。
+    if (url.scheme == 'https' && proxyHost == null) {
+      // ConnectionTask 是 final class，无法把「自选 IP + 自己升级的 TLS」
+      // 包装成 ConnectionTask 交回去，所以 https 只能按主机名建连：
+      // SNI 与严格证书校验都在，只是不走自选 IP。
+      return SecureSocket.startConnect(url.host, port);
+    }
+
     final config = _resolver.config;
     final answers = await _resolver.resolve(host);
     final order = _resolver
