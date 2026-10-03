@@ -172,7 +172,153 @@ class AppUpdateService {
     return documentsDirectory.path;
   }
 
+  /// 分段下载的门槛与上限：每段至少约 2MB，最多 4 段。
+  static const _minSegmentBytes = 2 * 1024 * 1024;
+  static const _maxSegments = 4;
+
+  /// 分块上报进度的节流阈值（分段并发时回调很密）。
+  static const _progressStepBytes = 256 * 1024;
+
   Future<void> _downloadFile(
+    String url,
+    File file,
+    void Function(int received, int? total)? onProgress,
+  ) async {
+    // 先探测服务端是否支持 Range 分段：支持则并发分段下载，弱网/限速下更快；
+    // 不支持（或分段中途失败）则回退到单连接整包下载。
+    final total = await _probeTotalLength(url);
+    final segments = total == null ? 1 : _segmentsFor(total);
+    if (segments > 1) {
+      try {
+        await _downloadMultipart(
+          url,
+          file,
+          total: total!,
+          segments: segments,
+          onProgress: onProgress,
+        );
+        return;
+      } catch (_) {
+        // 分段失败（Range 被拒、中途断连等）：清理交给单连接路径整包重下。
+      }
+    }
+    await _downloadSingle(url, file, onProgress);
+  }
+
+  /// 分段数：每段至少约 [_minSegmentBytes]，最多 [_maxSegments] 段；
+  /// 太小（不足两段）就不分段，避免并发开销得不偿失。
+  int _segmentsFor(int total) {
+    if (total < _minSegmentBytes * 2) return 1;
+    final bySize = total ~/ _minSegmentBytes;
+    return bySize.clamp(2, _maxSegments).toInt();
+  }
+
+  /// 用 `Range: bytes=0-0` 探测总长度：返回 206 且能从 `Content-Range` 解析出
+  /// 总长才算支持分段；其余（200 / 缺头 / 异常）返回 null。
+  Future<int?> _probeTotalLength(String url) async {
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', Uri.parse(url));
+      request.headers['Range'] = 'bytes=0-0';
+      final response = await client.send(request);
+      // 不读完响应体连接不会释放；探测本身只取 1 字节。
+      await response.stream.drain<void>();
+      if (response.statusCode != 206) return null;
+      final contentRange = response.headers['content-range'];
+      if (contentRange == null) return null;
+      // 形如 `bytes 0-0/12345`。
+      final slash = contentRange.lastIndexOf('/');
+      if (slash < 0) return null;
+      final value = int.tryParse(contentRange.substring(slash + 1).trim());
+      return (value != null && value > 0) ? value : null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// 分段并发下载：先把文件预分配到最终长度，各段定位写入自己的区间。
+  Future<void> _downloadMultipart(
+    String url,
+    File file, {
+    required int total,
+    required int segments,
+    void Function(int received, int? total)? onProgress,
+  }) async {
+    final prealloc = await file.open(mode: FileMode.write);
+    try {
+      // truncate(长度) 既截断也扩展到指定长度，等于预分配。
+      await prealloc.truncate(total);
+    } finally {
+      await prealloc.close();
+    }
+
+    final segmentSize = (total + segments - 1) ~/ segments;
+    var received = 0;
+    var lastReported = 0;
+    onProgress?.call(0, total);
+
+    void report() {
+      if (received - lastReported >= _progressStepBytes || received >= total) {
+        lastReported = received;
+        onProgress?.call(received, total);
+      }
+    }
+
+    final futures = <Future<void>>[];
+    for (var index = 0; index < segments; index++) {
+      final start = index * segmentSize;
+      if (start >= total) break;
+      final end = (start + segmentSize - 1).clamp(0, total - 1).toInt();
+      futures.add(
+        _downloadSegment(
+          url,
+          file,
+          start: start,
+          end: end,
+          onBytes: (count) {
+            received += count;
+            report();
+          },
+        ),
+      );
+    }
+    await Future.wait(futures);
+    onProgress?.call(total, total);
+  }
+
+  Future<void> _downloadSegment(
+    String url,
+    File file, {
+    required int start,
+    required int end,
+    required void Function(int count) onBytes,
+  }) async {
+    final client = http.Client();
+    RandomAccessFile? raf;
+    try {
+      final request = http.Request('GET', Uri.parse(url));
+      request.headers['Range'] = 'bytes=$start-$end';
+      final response = await client.send(request);
+      if (response.statusCode != 206) {
+        throw Exception('分段下载失败 (${response.statusCode})');
+      }
+      // 每段各持一个句柄、定位到自己的偏移写入，彼此区间不重叠。
+      raf = await file.open(mode: FileMode.writeOnly);
+      await raf.setPosition(start);
+      await for (final chunk in response.stream) {
+        await raf.writeFrom(chunk);
+        onBytes(chunk.length);
+      }
+    } finally {
+      await raf?.close();
+      client.close();
+    }
+  }
+
+  /// 单连接顺序下载（不支持分段或分段失败时的回退路径）。
+  Future<void> _downloadSingle(
     String url,
     File file,
     void Function(int received, int? total)? onProgress,
