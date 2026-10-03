@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../models/schedule_row_height_mode.dart';
 import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
 import 'storage_cleanup_page.dart';
@@ -567,6 +568,87 @@ Widget _buildSettingCard(
   );
 }
 
+/// 「课表行高」设置卡片：模式（自适应 / 自定义比例）+ 自定义模式下的倍率。
+///
+/// 行高决定每一节横格有多高，直接决定课程卡片能显示几行字，所以放在
+/// 「时间轴与网格」里，和格子相关的开关挨在一起。
+Widget _buildRowHeightCard(BuildContext context) {
+  final settings = AppScope.of(context).settings;
+  final mode = settings.scheduleRowHeightMode;
+  final scale = settings.scheduleRowHeightScale;
+  final divisions =
+      ((ScheduleRowHeightScale.max - ScheduleRowHeightScale.min) /
+              ScheduleRowHeightScale.step)
+          .round();
+  return _buildSettingCard(
+    context,
+    title: '课表行高',
+    description: mode.description,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          mode.description,
+          style: TextStyle(
+            color: AppColors.textSecondary(context),
+            fontSize: 13,
+          ),
+        ),
+        const SizedBox(height: 14),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<ScheduleRowHeightMode>(
+            segments: const [
+              ButtonSegment<ScheduleRowHeightMode>(
+                value: ScheduleRowHeightMode.adaptive,
+                label: Text('自适应'),
+              ),
+              ButtonSegment<ScheduleRowHeightMode>(
+                value: ScheduleRowHeightMode.custom,
+                label: Text('自定义比例'),
+              ),
+            ],
+            selected: <ScheduleRowHeightMode>{mode},
+            onSelectionChanged: (selection) =>
+                settings.setScheduleRowHeightMode(selection.first),
+          ),
+        ),
+        // 倍率只在自定义模式下有意义：自适应模式自己算，不给它一个"看起来
+        // 能调其实没用"的滑杆。
+        if (mode == ScheduleRowHeightMode.custom) ...[
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Slider(
+                  value: scale,
+                  min: ScheduleRowHeightScale.min,
+                  max: ScheduleRowHeightScale.max,
+                  divisions: divisions,
+                  label: '${scale.toStringAsFixed(1)}×',
+                  onChanged: settings.setScheduleRowHeightScale,
+                ),
+              ),
+              SizedBox(
+                width: 52,
+                child: Text(
+                  '${scale.toStringAsFixed(1)}×',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    color: AppColors.textPrimary(context),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
 /// 「当前时刻指示」二级设置页。
 ///
 /// 进度横线、今天列全列底色、进度底色与列描边共同决定课表「今天」列如何
@@ -1041,6 +1123,8 @@ class TimelineGridSettingsPage extends StatelessWidget {
                         context,
                       ).settings.setShowGridHorizontalLines,
                     ),
+                    const SizedBox(height: 16),
+                    _buildRowHeightCard(context),
                   ],
                 ),
               ),
