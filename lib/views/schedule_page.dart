@@ -44,10 +44,9 @@ class _SchedulePageState extends State<SchedulePage> {
       return;
     }
     viewModel.changeWeek(delta);
-    AppScope.of(context).diagnostics.addAction(
-      '切换周次',
-      detail: '第 ${viewModel.selectedWeek} 周',
-    );
+    AppScope.of(
+      context,
+    ).diagnostics.addAction('切换周次', detail: '第 ${viewModel.selectedWeek} 周');
   }
 
   Future<void> _openCustomCourseEditorAtSlot(
@@ -101,7 +100,7 @@ class _SchedulePageState extends State<SchedulePage> {
     await dependencies.login.resync();
     if (!mounted) return;
     final error = dependencies.login.lastError;
-    show(error == null ? '课表已更新' : '同步失败：$error');
+    show(error == null ? '课表已同步' : '同步失败：$error');
   }
 
   Future<void> _openSemesterStartDateSettings() async {
@@ -200,12 +199,13 @@ class _SchedulePageState extends State<SchedulePage> {
                                                 viewModel.hideStudentName =
                                                     !viewModel.hideStudentName;
                                               });
-                                              AppScope.of(context).diagnostics
-                                                  .addAction(
-                                                    viewModel.hideStudentName
-                                                        ? '隐藏学号姓名'
-                                                        : '显示学号姓名',
-                                                  );
+                                              AppScope.of(
+                                                context,
+                                              ).diagnostics.addAction(
+                                                viewModel.hideStudentName
+                                                    ? '隐藏学号姓名'
+                                                    : '显示学号姓名',
+                                              );
                                             },
                                             radius: compact ? 14 : 16,
                                             containedInkWell: false,
@@ -269,12 +269,13 @@ class _SchedulePageState extends State<SchedulePage> {
                                               viewModel.showWholeSemester =
                                                   !viewModel.showWholeSemester;
                                             });
-                                            AppScope.of(context).diagnostics
-                                                .addAction(
-                                                  viewModel.showWholeSemester
-                                                      ? '切换为整学期课表'
-                                                      : '切换为单周课表',
-                                                );
+                                            AppScope.of(
+                                              context,
+                                            ).diagnostics.addAction(
+                                              viewModel.showWholeSemester
+                                                  ? '切换为整学期课表'
+                                                  : '切换为单周课表',
+                                            );
                                             // 切换后给一句即时确认：两种视图
                                             // 的差别不一定一眼能看出来（整学
                                             // 期视图要滚动才能察觉），提示文
@@ -513,29 +514,29 @@ class _SchedulePlaceholder extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.all(28),
                     child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 42, color: AppColors.primaryDeep),
-              const SizedBox(height: 14),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary(context),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.5,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 42, color: AppColors.primaryDeep),
+                        const SizedBox(height: 14),
+                        Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary(context),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          message,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.5,
+                            color: AppColors.textSecondary(context),
+                          ),
+                        ),
                       ],
                     ),
                   ),
