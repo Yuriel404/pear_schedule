@@ -102,6 +102,9 @@ class AppViewModel extends ViewModel {
         step: '启动同步已跳过',
         detail: '本地已有课表缓存，按当前课表同步策略不自动更新',
       );
+      // 课表不动，但考试/成绩与课表解耦：它们时效敏感（考试随时公布、成绩陆续
+      // 出分），每次启动都静默刷一次，相邻请求间隔 1s。
+      unawaited(_session.refreshExamsAndScoresQuietly());
       return;
     }
     // 启动同步期间的登录态变化不强行切页：进课表交给 onDataChanged 的

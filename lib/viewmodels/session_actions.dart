@@ -275,11 +275,64 @@ class SessionActions extends ChangeNotifier {
     return DateTime.now().difference(last) >= interval;
   }
 
-  /// 后台静默补拉成绩：不计入 running，也不改变启动同步的结果。
-  Future<void> _refreshScoresQuietly() async {
-    if (!_account.isLoggedIn) return;
+  /// 启动批量刷新里相邻两个请求的间隔：考试 → 成绩 → 四六级。
+  ///
+  /// 1s 足以错开时间戳、避开「同一秒连发」的限流特征，又不会让用户干等——
+  /// 这里刻意不用后台路径的 3~5s 随机前导延时：用户刚打开 App，考试与成绩
+  /// 是他最想看的内容之一。
+  static const _startupRequestSpacing = Duration(seconds: 1);
+
+  /// 启动时静默刷新考试与成绩（与「课表同步策略」解耦）。
+  ///
+  /// 课表在退补选后基本稳定，默认不自动拉是合理的；但考试安排会在学期中随时
+  /// 公布或调整、成绩也会陆续出分，"漏看"的代价大得多。因此每次冷启动都直接
+  /// 拉一次：立即发第一个请求，相邻请求间隔 [_startupRequestSpacing]。
+  ///
+  /// 静默语义：不计入 running、不改变界面状态，失败只落诊断日志。
+  Future<void> refreshExamsAndScoresQuietly() async {
+    if (_running) return;
+    // 用户已手动退出（凭据被清）时不打扰；有凭据但会话过期由请求层静默重登。
+    if (!_account.hasSavedCredentials) return;
+    _diagnostics?.add(
+      step: '启动静默刷新考试与成绩',
+      detail: '与课表同步策略无关，每次启动都拉；相邻请求间隔 1s',
+    );
+    await _refreshExamsQuietly();
+    await Future<void>.delayed(_startupRequestSpacing);
+    await _refreshScoresQuietly(jitter: false, spacing: _startupRequestSpacing);
+  }
+
+  /// 后台静默补拉考试安排：不计入 running，也不改变启动同步的结果。
+  Future<void> _refreshExamsQuietly() async {
+    if (!_account.hasSavedCredentials) return;
     try {
-      await _scores.refresh(isGraduateAccount: _account.isGraduateAccount);
+      await _exams.refresh(
+        semesterName: _schedule.semesterName ?? '',
+        isGraduateAccount: _account.isGraduateAccount,
+        jitter: false,
+      );
+      _recordFailure('同步考试安排', _exams.lastError);
+      _account.invalidateSession(_exams.lastError);
+    } catch (_) {
+      // 后台补拉失败不影响已经拿到的课表数据。
+    }
+  }
+
+  /// 后台静默补拉成绩：不计入 running，也不改变启动同步的结果。
+  ///
+  /// [jitter] 默认为 true（沿用后台路径的 3~5s 错峰）；启动批量刷新传 false，
+  /// 只靠调用方安排的 [_startupRequestSpacing] 间隔错开。
+  Future<void> _refreshScoresQuietly({
+    bool jitter = true,
+    Duration? spacing,
+  }) async {
+    if (!_account.hasSavedCredentials) return;
+    try {
+      await _scores.refresh(
+        isGraduateAccount: _account.isGraduateAccount,
+        jitter: jitter,
+        spacing: spacing,
+      );
       _recordFailure('同步成绩', _scores.lastError);
       _account.invalidateSession(_scores.lastError);
     } catch (_) {

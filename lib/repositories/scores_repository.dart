@@ -12,7 +12,15 @@ abstract class ScoresRepository extends Repository {
   List<ScoreEntry> get scores;
   bool get hasScoresCache;
   Future<void> restore();
-  Future<void> refresh({required bool isGraduateAccount, bool jitter = true});
+
+  /// [spacing] 非空时，在「成绩」与「四六级」两次请求之间等待该时长。
+  ///
+  /// 启动批量刷新用 1s 错峰，避免连着打教务处。
+  Future<void> refresh({
+    required bool isGraduateAccount,
+    bool jitter = true,
+    Duration? spacing,
+  });
   Future<void> clearRemoteState();
 }
 
@@ -50,6 +58,7 @@ class LocalScoresRepository extends ScoresRepository {
   Future<void> refresh({
     required bool isGraduateAccount,
     bool jitter = true,
+    Duration? spacing,
   }) async {
     if (_isRefreshing) return;
     _isRefreshing = true;
@@ -57,6 +66,10 @@ class LocalScoresRepository extends ScoresRepository {
     notifyListeners();
     try {
       _scores = await _service.fetchScores(jitter: jitter);
+      if (spacing != null && !isGraduateAccount) {
+        // 两次请求之间留出间隔（研究生没有四六级，不必等）。
+        await Future<void>.delayed(spacing);
+      }
       _cetScore = isGraduateAccount
           ? null
           : await _service.fetchBestCetScore(jitter: jitter);
