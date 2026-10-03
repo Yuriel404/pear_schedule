@@ -596,28 +596,7 @@ Widget _buildRowHeightCard(BuildContext context) {
           ),
         ),
         const SizedBox(height: 14),
-        SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<ScheduleRowHeightMode>(
-            segments: const [
-              ButtonSegment<ScheduleRowHeightMode>(
-                value: ScheduleRowHeightMode.adaptive,
-                label: Text('自适应'),
-              ),
-              ButtonSegment<ScheduleRowHeightMode>(
-                value: ScheduleRowHeightMode.even,
-                label: Text('均分'),
-              ),
-              ButtonSegment<ScheduleRowHeightMode>(
-                value: ScheduleRowHeightMode.custom,
-                label: Text('自定义比例'),
-              ),
-            ],
-            selected: <ScheduleRowHeightMode>{mode},
-            onSelectionChanged: (selection) =>
-                settings.setScheduleRowHeightMode(selection.first),
-          ),
-        ),
+        _rowHeightChips(context),
         // 倍率只在自定义模式下有意义：自适应模式自己算，不给它一个"看起来
         // 能调其实没用"的滑杆。
         if (mode == ScheduleRowHeightMode.custom) ...[
@@ -651,6 +630,31 @@ Widget _buildRowHeightCard(BuildContext context) {
         ],
       ],
     ),
+  );
+}
+
+/// 课表行高的三个选项：与「进度底色」「今天列描边」同一套 ChoiceChip 样式。
+///
+/// 用 Wrap 而不是 SegmentedButton：三个选项等宽排下来会把标签挤成两行，
+/// Chip 则按内容宽度排列，窄屏上自动换行。
+Widget _rowHeightChips(BuildContext context) {
+  final settings = AppScope.of(context).settings;
+  return Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final mode in const [
+        ScheduleRowHeightMode.adaptive,
+        ScheduleRowHeightMode.even,
+        ScheduleRowHeightMode.custom,
+      ])
+        ChoiceChip(
+          label: Text(mode.label),
+          selected: settings.scheduleRowHeightMode == mode,
+          onSelected: (_) => settings.setScheduleRowHeightMode(mode),
+          selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
+        ),
+    ],
   );
 }
 
