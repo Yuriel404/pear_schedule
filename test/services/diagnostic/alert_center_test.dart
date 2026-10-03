@@ -22,6 +22,17 @@ void main() {
       expect(levelForEvent('log_write_failed'), LogLevel.warn);
     });
 
+    test('更新类：回退与前置拦截是 WARN，校验/下载/安装失败是 ERROR', () {
+      expect(levelForEvent('update_multipart_fallback'), LogLevel.warn);
+      expect(levelForEvent('update_download_blocked'), LogLevel.warn);
+      expect(levelForEvent('update_sha256_mismatch'), LogLevel.error);
+      expect(levelForEvent('update_download_failed'), LogLevel.error);
+      expect(levelForEvent('update_install_open_failed'), LogLevel.error);
+      expect(levelForEvent('update_download_reused'), LogLevel.info);
+      expect(levelForEvent('update_download_started'), LogLevel.info);
+      expect(levelForEvent('update_download_finished'), LogLevel.info);
+    });
+
     test('未登记的事件按 INFO 处理', () {
       expect(levelForEvent('something_new'), LogLevel.info);
     });

@@ -106,7 +106,7 @@ class AppDependencies {
       diagnostics: diagnostics,
     );
     final metadata = AppMetadataService();
-    final updateInstaller = AppUpdateService();
+    final updateInstaller = AppUpdateService(diagnostics: diagnostics);
     final updates = UpdateRepository(metadata, updateInstaller);
     about = AboutViewModel(updates);
     // 更新信息与公告是两个独立接口：各自请求、各自解析、各自失败。

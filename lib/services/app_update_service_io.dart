@@ -6,12 +6,19 @@ import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'diagnostic/diagnostic_level.dart';
+import 'diagnostic_log.dart';
 import 'update_apk_file.dart';
 
 class AppUpdateService {
+  AppUpdateService({DiagnosticLog? diagnostics}) : _diagnostics = diagnostics;
+
   static const _updateInstallerChannel = MethodChannel(
     'njust_schedule/update_installer',
   );
+
+  /// 诊断日志：为空时不记录（只关心下载结果的测试场景）。
+  final DiagnosticLog? _diagnostics;
 
   bool get shouldShowApkUpdate => true;
 
@@ -19,6 +26,11 @@ class AppUpdateService {
     String remoteVersion,
   ) async {
     if (!Platform.isAndroid) {
+      _logEvent(
+        eventType: 'update_download_blocked',
+        step: '当前平台不支持自动下载安装 APK',
+        detail: Platform.operatingSystem,
+      );
       return const UpdateDownloadPreparation(
         canDownloadAndInstall: false,
         message: '当前平台不支持自动下载安装 APK。',
@@ -27,6 +39,10 @@ class AppUpdateService {
 
     final downloadDirectoryPath = await _resolveAndroidUpdateDirectoryPath();
     if (downloadDirectoryPath == null || downloadDirectoryPath.isEmpty) {
+      _logEvent(
+        eventType: 'update_download_blocked',
+        step: '定位不到可写入的安装包目录',
+      );
       return const UpdateDownloadPreparation(
         canDownloadAndInstall: false,
         message: '当前设备无法定位可写入的安装包目录，不能自动下载安装 APK。',
@@ -35,6 +51,10 @@ class AppUpdateService {
 
     final canInstallApk = await _canRequestPackageInstalls();
     if (!canInstallApk) {
+      _logEvent(
+        eventType: 'update_download_blocked',
+        step: '未获授权安装未知来源应用',
+      );
       await _openManageUnknownAppSources();
       return const UpdateDownloadPreparation(
         canDownloadAndInstall: false,
@@ -60,6 +80,8 @@ class AppUpdateService {
   }) async {
     final directory = Directory(downloadDirectoryPath);
     await directory.create(recursive: true);
+    // 整条链路的耗时：报告里"下载花了多久"是判断"是不是卡住了"的第一手信息。
+    final stopwatch = Stopwatch()..start();
 
     final normalizedVersion = normalizeVersion(
       remoteVersion,
@@ -77,6 +99,12 @@ class AppUpdateService {
       );
       final cached = File('${directory.path}${Platform.pathSeparator}$cachedName');
       if (await cached.exists() && await _matchesSha256(cached, expected)) {
+        final size = await cached.length();
+        _logEvent(
+          eventType: 'update_download_reused',
+          step: '本地已有校验一致的安装包，直接安装',
+          detail: '${_fileNameOf(cached)} · ${size}B',
+        );
         return openDownloadedApk(cached, reused: true);
       }
     }
@@ -103,9 +131,25 @@ class AppUpdateService {
       downloadUrl = downloadUrl.replaceAll('{versionCode}', code.toString());
     }
 
+    final shaLabel = (expected == null || expected.isEmpty)
+        ? '远端未提供摘要'
+        : '期望 sha256 ${shortSha256(expected)}';
+    _logEvent(
+      eventType: 'update_download_started',
+      step: '开始下载安装包',
+      detail:
+          '${_versionLabel(normalizedVersion, code)} · $shaLabel · $downloadUrl',
+    );
+
     try {
       await _downloadFile(downloadUrl, tempFile, onProgress);
-    } catch (_) {
+    } catch (error) {
+      _logEvent(
+        eventType: 'update_download_failed',
+        step: '安装包下载失败',
+        detail:
+            '${_describe(error)} · 已删除临时包 · ${stopwatch.elapsedMilliseconds}ms',
+      );
       // 失败即删：临时名里带着版本与构建号，留在公共下载目录里像个能装的包，容易被
       // 误点，也白占几十 MB（下次更新虽然会清掉，但不必等到那时候）。
       await deleteQuietly(tempFile);
@@ -114,14 +158,33 @@ class AppUpdateService {
 
     // 算本地摘要 →（远端给了值就）与远端比对 → 改名成「版本_构建号_短摘要」。
     // 同一个版本号重发的不同构建因此各有名字，不会撞车、也不会互相认错。
-    final file = await finalizeDownloadedApk(
-      tempFile,
-      normalizedVersion: normalizedVersion,
-      versionCode: versionCode,
-      expectedSha256: expectedSha256,
-    );
+    late final File file;
+    try {
+      file = await finalizeDownloadedApk(
+        tempFile,
+        normalizedVersion: normalizedVersion,
+        versionCode: versionCode,
+        expectedSha256: expectedSha256,
+      );
+    } on UpdateApkChecksumException catch (error) {
+      _logEvent(
+        eventType: 'update_sha256_mismatch',
+        step: '安装包校验失败，已删除下载的文件',
+        detail:
+            '期望 ${shortSha256(error.expected)} · 实际 ${shortSha256(error.actual)}',
+      );
+      rethrow;
+    }
 
-    return openDownloadedApk(file, reused: false);
+    final message = await openDownloadedApk(file, reused: false);
+    _logEvent(
+      eventType: 'update_download_finished',
+      step: '安装包已就绪并交给系统安装器',
+      detail:
+          '${_fileNameOf(file)} · ${await file.length()}B · '
+          '${stopwatch.elapsedMilliseconds}ms',
+    );
+    return message;
   }
 
   /// 打开已落盘的安装包，返回给用户看的提示。
@@ -131,6 +194,11 @@ class AppUpdateService {
   Future<String> openDownloadedApk(File file, {required bool reused}) async {
     final openResult = await OpenFilex.open(file.path);
     if (openResult.type != ResultType.done) {
+      _logEvent(
+        eventType: 'update_install_open_failed',
+        step: '拉不起系统安装器',
+        detail: '${_fileNameOf(file)} · ${openResult.message}',
+      );
       throw Exception('安装包已下载到 ${file.path}，但无法自动打开：${openResult.message}');
     }
     return reused
@@ -146,6 +214,35 @@ class AppUpdateService {
       return false;
     }
   }
+
+  /// 记录一条更新链路的诊断事件；级别由 `diagnosticEventLevels` 决定，WARN / ERROR
+  /// 会进告警流。日志未打开时 `DiagnosticLog.addEvent` 自己会把记录丢掉。
+  void _logEvent({
+    required String eventType,
+    required String step,
+    String detail = '',
+  }) {
+    _diagnostics?.addEvent(
+      module: LogModule.update,
+      eventType: eventType,
+      step: step,
+      detail: detail,
+    );
+  }
+
+  /// 日志里只写文件名：完整路径太长，报告里已有足够信息定位。
+  String _fileNameOf(File file) =>
+      file.path.split(Platform.pathSeparator).last;
+
+  /// 版本 + 构建号的展示写法。
+  String _versionLabel(String normalizedVersion, int? versionCode) {
+    final base = 'v$normalizedVersion';
+    return versionCode == null ? base : '$base+$versionCode';
+  }
+
+  /// 异常信息进日志前去掉 `Exception: ` 前缀（与网络层同一处理）。
+  String _describe(Object error) =>
+      error.toString().replaceFirst('Exception: ', '');
 
   /// 已下载安装包的占用字节数。
   Future<int> downloadedUpdatesBytes() =>
@@ -183,7 +280,7 @@ class AppUpdateService {
 
   /// 是否是本应用留在下载目录里的文件（成品、临时包或分片）。
   bool _isOwnUpdateFile(File file) {
-    final name = file.path.split(Platform.pathSeparator).last;
+    final name = _fileNameOf(file);
     return isUpdateApkFileName(name) || isUpdateApkPartFileName(name);
   }
 
@@ -252,8 +349,14 @@ class AppUpdateService {
           onProgress: onProgress,
         );
         return;
-      } catch (_) {
+      } catch (error) {
         // 分段失败（Range 被拒、中途断连等）：清理交给单连接路径整包重下。
+        // 最终也许照样成功，但"过程不正常"必须留痕，否则弱网抖动永远查不出来。
+        _logEvent(
+          eventType: 'update_multipart_fallback',
+          step: '分段下载失败，改用单连接整包下载',
+          detail: '$segments 段 · ${_describe(error)}',
+        );
       }
     }
     await _downloadSingle(url, file, onProgress);

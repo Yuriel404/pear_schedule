@@ -3,6 +3,11 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/services/app_update_service.dart';
+import 'package:njust_schedule/services/diagnostic/alert_center.dart';
+import 'package:njust_schedule/services/diagnostic/diagnostic_level.dart';
+import 'package:njust_schedule/services/diagnostic_log.dart';
+import 'package:njust_schedule/services/diagnostic_store_types.dart';
+import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/services/update_apk_file.dart';
 
 const _version = '1.1.8';
@@ -21,7 +26,12 @@ String _pathIn(Directory directory, String name) =>
 
 /// 回环地址上的假安装包服务端：可控是否支持 Range、是否提前断开。
 class _FakeApkServer {
-  _FakeApkServer(this.bytes, {this.supportsRange = true, this.truncate = false});
+  _FakeApkServer(
+    this.bytes, {
+    this.supportsRange = true,
+    this.truncate = false,
+    this.truncateSegments = false,
+  });
 
   final List<int> bytes;
 
@@ -30,6 +40,9 @@ class _FakeApkServer {
 
   /// 声明完整长度却只发一半就断开，模拟中间层"干净地提前结束"。
   final bool truncate;
+
+  /// Range 分段响应只发一半：分段校验必然失败，从而走"回退单连接"。
+  final bool truncateSegments;
 
   late final HttpServer _server;
   int requestCount = 0;
@@ -71,6 +84,15 @@ class _FakeApkServer {
         'bytes $start-$end/${bytes.length}',
       );
       response.contentLength = body.length;
+      // 探测请求只要 1 字节（bytes=0-0）：必须正常返回，否则连"服务端支持 Range"
+      // 都探测不出来，就不是在测回退了。
+      if (truncateSegments && body.length > 1) {
+        final socket = await response.detachSocket();
+        socket.add(body.sublist(0, body.length ~/ 2));
+        await socket.flush();
+        await socket.close();
+        return;
+      }
       response.add(body);
     } else {
       response.statusCode = HttpStatus.ok;
@@ -94,6 +116,8 @@ class _FakeApkServer {
 /// 测试替身：拦下"打开安装包"（否则 `flutter test` 会真的去拉起系统安装器），
 /// 并把清理调用记账，用于验证"命中缓存时不会再清目录、也不会再请求网络"。
 class _TestUpdateService extends AppUpdateService {
+  _TestUpdateService({super.diagnostics});
+
   final List<String> openedPaths = [];
   final List<bool> reusedFlags = [];
   int clearCalls = 0;
@@ -112,6 +136,69 @@ class _TestUpdateService extends AppUpdateService {
   }
 }
 
+/// 诊断日志的假依赖：内存里的偏好设置与日志段。
+class _FakeStorage implements PreferencesService {
+  final Map<String, Object?> values = {};
+
+  @override
+  Future<PreferencesService> open() async => this;
+  @override
+  String? getString(String key) => values[key] as String?;
+  @override
+  bool? getBool(String key) => values[key] as bool?;
+  @override
+  double? getDouble(String key) => (values[key] as num?)?.toDouble();
+  @override
+  Future<bool> setString(String key, String value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setBool(String key, bool value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setDouble(String key, double value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    values.remove(key);
+    return true;
+  }
+}
+
+class _MemoryStore extends DiagnosticStore {
+  final Map<String, String> segments = {};
+
+  @override
+  Future<List<DiagnosticSegment>> listSegments() async => const [];
+
+  @override
+  Future<String> readSegment(String id) async => segments[id] ?? '';
+
+  @override
+  Future<void> appendSegment(String id, String chunk) async {
+    segments[id] = (segments[id] ?? '') + chunk;
+  }
+
+  @override
+  Future<void> deleteSegment(String id) async {
+    segments.remove(id);
+  }
+}
+
+List<String> _events(DiagnosticLog log) =>
+    log.entries.map((entry) => entry.eventType).toList();
+
+DiagnosticEntry _lastEvent(DiagnosticLog log, String eventType) =>
+    log.entries.lastWhere((entry) => entry.eventType == eventType);
+
 Future<List<File>> _filesIn(Directory directory, bool Function(String) match) async {
   final result = <File>[];
   await for (final entity in directory.list()) {
@@ -124,11 +211,20 @@ Future<List<File>> _filesIn(Directory directory, bool Function(String) match) as
 
 void main() {
   late Directory directory;
+  late DiagnosticLog log;
   late _TestUpdateService service;
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('apk_download');
-    service = _TestUpdateService();
+    // 必须显式给告警中心：不给的话 WARN / ERROR 只进日志、不进告警流，
+    // 那就测不出"这类事件会提醒用户"。
+    log = DiagnosticLog(
+      _FakeStorage(),
+      _MemoryStore(),
+      alerts: DiagnosticAlertCenter(),
+    );
+    await log.setEnabled(true);
+    service = _TestUpdateService(diagnostics: log);
   });
 
   tearDown(() async {
@@ -303,6 +399,114 @@ void main() {
 
       expect(server.requestedPaths, isNotEmpty);
       expect(server.requestedPaths.first, '/$_version/$_code/app.apk');
+    });
+  });
+
+  group('下载链路的诊断日志', () {
+    test('成功下载记录「开始」与「就绪」，且不产生告警', () async {
+      final bytes = _payload(32 * 1024);
+      final digest = _digestOf(bytes);
+      final server = _FakeApkServer(bytes);
+      await server.start();
+      addTearDown(server.stop);
+
+      await download(url: server.uri, expectedSha256: digest);
+
+      expect(_events(log), contains('update_download_started'));
+      expect(_events(log), contains('update_download_finished'));
+      final finished = _lastEvent(log, 'update_download_finished');
+      expect(finished.module, LogModule.update.name);
+      expect(finished.effectiveLevel, LogLevel.info);
+      // 报告里要能看出最终落盘的是哪个文件。
+      expect(finished.detail, contains(finalName(digest)));
+      expect(finished.detail, contains('ms'));
+      expect(log.alerts, isEmpty);
+
+      final started = _lastEvent(log, 'update_download_started');
+      expect(started.detail, contains('v$_version+$_code'));
+      expect(started.detail, contains(shortSha256(digest)));
+    });
+
+    test('命中已下载的包只记「复用」，不记「开始下载」', () async {
+      final bytes = _payload(32 * 1024);
+      final digest = _digestOf(bytes);
+      await File(_pathIn(directory, finalName(digest))).writeAsBytes(bytes);
+      final server = _FakeApkServer(bytes);
+      await server.start();
+      addTearDown(server.stop);
+
+      await download(url: server.uri, expectedSha256: digest);
+
+      expect(_events(log), contains('update_download_reused'));
+      expect(_events(log), isNot(contains('update_download_started')));
+      expect(_lastEvent(log, 'update_download_reused').detail, contains(finalName(digest)));
+    });
+
+    test('分段失败回退单连接记 WARN 并进告警流，回退后照样成功', () async {
+      final bytes = _payload(_multipartBytes);
+      final digest = _digestOf(bytes);
+      final server = _FakeApkServer(bytes, truncateSegments: true);
+      await server.start();
+      addTearDown(server.stop);
+
+      await download(url: server.uri, expectedSha256: digest);
+
+      final fallback = _lastEvent(log, 'update_multipart_fallback');
+      expect(fallback.effectiveLevel, LogLevel.warn);
+      expect(fallback.detail, contains('2 段'));
+      expect(
+        log.alerts.map((alert) => alert.eventType),
+        contains('update_multipart_fallback'),
+      );
+      // 回退之后仍然下完并安装。
+      expect(_events(log), contains('update_download_finished'));
+      expect(service.openedPaths, [ _pathIn(directory, finalName(digest)) ]);
+    });
+
+    test('sha256 不符记 ERROR（带期望与实际前缀）并进告警流', () async {
+      final server = _FakeApkServer(_payload(16 * 1024));
+      await server.start();
+      addTearDown(server.stop);
+      final wrong = _digestOf([1, 2, 3]);
+
+      await expectLater(
+        download(url: server.uri, expectedSha256: wrong),
+        throwsA(isA<Exception>()),
+      );
+
+      final mismatch = _lastEvent(log, 'update_sha256_mismatch');
+      expect(mismatch.effectiveLevel, LogLevel.error);
+      expect(mismatch.detail, contains(shortSha256(wrong)));
+      expect(
+        log.alerts.map((alert) => alert.eventType),
+        contains('update_sha256_mismatch'),
+      );
+    });
+
+    test('下载失败记 ERROR，并注明已删除临时包', () async {
+      final server = _FakeApkServer(_payload(16 * 1024), truncate: true);
+      await server.start();
+      addTearDown(server.stop);
+
+      await expectLater(download(url: server.uri), throwsA(isA<Object>()));
+
+      final failed = _lastEvent(log, 'update_download_failed');
+      expect(failed.effectiveLevel, LogLevel.error);
+      expect(failed.detail, contains('已删除临时包'));
+      expect(
+        log.alerts.map((alert) => alert.eventType),
+        contains('update_download_failed'),
+      );
+    });
+
+    test('前置条件不满足时记「无法自动安装更新」', () async {
+      // 测试宿主机不是 Android，正好走"平台不支持"这条分支。
+      final preparation = await service.prepareUpdateDownload(_version);
+
+      expect(preparation.canDownloadAndInstall, isFalse);
+      final blocked = _lastEvent(log, 'update_download_blocked');
+      expect(blocked.effectiveLevel, LogLevel.warn);
+      expect(blocked.step, contains('平台'));
     });
   });
 }

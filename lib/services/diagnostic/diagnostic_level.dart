@@ -19,7 +19,7 @@ extension LogLevelLabel on LogLevel {
 }
 
 /// 日志模块标签，用于过滤与告警去重。
-enum LogModule { ui, http, parse, sync, db }
+enum LogModule { ui, http, parse, sync, db, update }
 
 /// 事件类型 → 级别。
 ///
@@ -48,6 +48,17 @@ const Map<String, LogLevel> diagnosticEventLevels = {
   'decision': LogLevel.info,
   'user_action': LogLevel.info,
   'sync_result': LogLevel.info,
+  // 更新与安装：下载链路的每一步都要能复盘，否则"更新装不上"只能靠猜。
+  // 被前置条件拦住 = WARN（用户点了更新但没能继续，报告里要看得见）；
+  // 分段回退 = WARN（最终可能成功，但过程不正常）；校验失败/下载失败 = ERROR。
+  'update_download_blocked': LogLevel.warn,
+  'update_multipart_fallback': LogLevel.warn,
+  'update_download_reused': LogLevel.info,
+  'update_download_started': LogLevel.info,
+  'update_download_finished': LogLevel.info,
+  'update_sha256_mismatch': LogLevel.error,
+  'update_download_failed': LogLevel.error,
+  'update_install_open_failed': LogLevel.error,
 };
 
 /// 事件类型的中文说明，用于告警条与报告标题。
@@ -68,6 +79,14 @@ const Map<String, String> diagnosticEventTitles = {
   'decision': '决策',
   'user_action': '用户操作',
   'sync_result': '同步结果',
+  'update_download_blocked': '无法自动安装更新',
+  'update_multipart_fallback': '分段下载回退单连接',
+  'update_download_reused': '复用已下载的安装包',
+  'update_download_started': '开始下载安装包',
+  'update_download_finished': '安装包已就绪',
+  'update_sha256_mismatch': '安装包校验失败',
+  'update_download_failed': '安装包下载失败',
+  'update_install_open_failed': '安装包无法打开',
 };
 
 /// 取事件应使用的级别；未登记的事件按 INFO 处理。

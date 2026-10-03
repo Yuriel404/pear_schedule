@@ -93,6 +93,26 @@ Future<String> sha256OfFile(File file) async {
   return digest.toString();
 }
 
+/// 校验失败：下载到的字节与远端公布的 SHA-256 不一致（文件已删除）。
+///
+/// 单独定义类型，是为了让调用方能把它跟"下载过程本身出错"分开记录——两者对用户
+/// 的含义不同：前者是包不对，后者是没下下来。
+class UpdateApkChecksumException implements Exception {
+  const UpdateApkChecksumException({
+    required this.expected,
+    required this.actual,
+  });
+
+  /// 远端公布的值（小写十六进制）。
+  final String expected;
+
+  /// 本地重算出来的值（小写十六进制）。
+  final String actual;
+
+  @override
+  String toString() => '安装包校验失败（SHA-256 不匹配），已删除，请重试';
+}
+
 /// 收尾三步：算摘要 →（远端给了值就）与远端比对 → 改名成
 /// 「版本_构建号_短摘要」。
 ///
@@ -101,8 +121,8 @@ Future<String> sha256OfFile(File file) async {
 /// [expectedSha256] 为空表示远端没提供参照值：此时仍按本地摘要命名，但那只能
 /// 说明"内容此后没变过"，**不构成**可信校验——别把两件事混为一谈。
 ///
-/// 校验不通过会删掉文件并抛错；改名失败则退回原名（仍是可安装的完整包）——
-/// 内容已经过校验，不值得因为改名失败让用户重下一遍。
+/// 校验不通过会删掉文件并抛 [UpdateApkChecksumException]；改名失败则退回原名
+/// （仍是可安装的完整包）——内容已经过校验，不值得因为改名失败让用户重下一遍。
 Future<File> finalizeDownloadedApk(
   File file, {
   required String normalizedVersion,
@@ -113,7 +133,7 @@ Future<File> finalizeDownloadedApk(
   final expected = expectedSha256?.toLowerCase();
   if (expected != null && expected.isNotEmpty && digest != expected) {
     await deleteQuietly(file);
-    throw Exception('安装包校验失败（SHA-256 不匹配），已删除，请重试');
+    throw UpdateApkChecksumException(expected: expected, actual: digest);
   }
   return _renameToFinal(file, normalizedVersion, versionCode, digest);
 }

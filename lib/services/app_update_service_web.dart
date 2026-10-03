@@ -1,6 +1,11 @@
 import '../models/update_info.dart';
+import 'diagnostic_log.dart';
 
 class AppUpdateService {
+  /// Web 端没有 APK 下载流程，诊断日志不参与记录；参数与原生端保持一致，
+  /// 这样两端共享的装配代码写法相同。
+  const AppUpdateService({DiagnosticLog? diagnostics});
+
   bool get shouldShowApkUpdate => false;
 
   Future<UpdateDownloadPreparation> prepareUpdateDownload(
