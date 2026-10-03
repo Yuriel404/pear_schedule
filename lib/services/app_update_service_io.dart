@@ -1,11 +1,12 @@
 import '../models/update_info.dart';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
+
+import 'update_apk_file.dart';
 
 class AppUpdateService {
   static const _updateInstallerChannel = MethodChannel(
@@ -60,15 +61,36 @@ class AppUpdateService {
     final directory = Directory(downloadDirectoryPath);
     await directory.create(recursive: true);
 
-    // 先清掉上次下载残留（没装成或装完没删）的安装包：否则这次可能误打开
-    // 之前那一版，用户看到的是"装了却还是旧版本"。
-    await clearDownloadedUpdates();
-
     final normalizedVersion = normalizeVersion(
       remoteVersion,
     ).replaceAll('+', '-').replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
-    final file = File(
-      '${directory.path}${Platform.pathSeparator}njust_schedule_$normalizedVersion.apk',
+
+    // 远端给了 SHA-256 时，最终文件名在下载前就算得出来：若这份包已经躺在目录里
+    // （上次下完没装成、用户先取消又点了重试），直接拿它安装，省掉整包重下。
+    // 名字由内容摘要决定，但"名字对"不等于"内容对"——复用前本地再验一遍摘要。
+    final expected = expectedSha256?.toLowerCase();
+    if (expected != null && expected.isNotEmpty) {
+      final cachedName = updateApkFinalName(
+        normalizedVersion,
+        versionCode: versionCode,
+        sha256Hex: expected,
+      );
+      final cached = File('${directory.path}${Platform.pathSeparator}$cachedName');
+      if (await cached.exists() && await _matchesSha256(cached, expected)) {
+        return _openDownloadedApk(cached, reused: true);
+      }
+    }
+
+    // 清掉上次下载残留（没装成或装完没删）的安装包与分片：纯粹为省磁盘。
+    // 正确性不再依赖这一步——最终文件名带内容短摘要，残留包不可能被误当成
+    // 这次的包打开（见 finalizeDownloadedApk）。
+    await clearDownloadedUpdates();
+
+    // 先落到"版本名（+构建号）"的临时文件，下完算过摘要再改名
+    // （见下方 finalizeDownloadedApk）。
+    final tempFile = File(
+      '${directory.path}${Platform.pathSeparator}'
+      '${updateApkWorkingName(normalizedVersion, versionCode: versionCode)}',
     );
     var downloadUrl = downloadUrlTemplate.replaceAll(
       '{new_version}',
@@ -81,18 +103,38 @@ class AppUpdateService {
       downloadUrl = downloadUrl.replaceAll('{versionCode}', code.toString());
     }
 
-    await _downloadFile(downloadUrl, file, onProgress);
+    await _downloadFile(downloadUrl, tempFile, onProgress);
 
-    // 远端提供了 SHA-256 才校验：不匹配说明下载被截断或篡改，删掉让用户重试。
-    if (expectedSha256 != null && expectedSha256.isNotEmpty) {
-      await _verifySha256(file, expectedSha256);
-    }
+    // 算本地摘要 →（远端给了值就）与远端比对 → 改名成「版本_构建号_短摘要」。
+    // 同一个版本号重发的不同构建因此各有名字，不会撞车、也不会互相认错。
+    final file = await finalizeDownloadedApk(
+      tempFile,
+      normalizedVersion: normalizedVersion,
+      versionCode: versionCode,
+      expectedSha256: expectedSha256,
+    );
 
+    return _openDownloadedApk(file, reused: false);
+  }
+
+  /// 打开已落盘的安装包，返回给用户看的提示。
+  Future<String> _openDownloadedApk(File file, {required bool reused}) async {
     final openResult = await OpenFilex.open(file.path);
     if (openResult.type != ResultType.done) {
       throw Exception('安装包已下载到 ${file.path}，但无法自动打开：${openResult.message}');
     }
-    return '安装包已下载到：${file.path}';
+    return reused
+        ? '安装包已在设备上，直接安装：${file.path}'
+        : '安装包已下载到：${file.path}';
+  }
+
+  /// 本地重算摘要，确认这次要复用的旧包内容没错。
+  Future<bool> _matchesSha256(File file, String expected) async {
+    try {
+      return await sha256OfFile(file) == expected;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   /// 已下载安装包的占用字节数。
@@ -101,8 +143,9 @@ class AppUpdateService {
 
   /// 删除已下载但尚未安装（或装完残留）的安装包，返回释放的字节数。
   ///
-  /// 只认应用自己的文件名（`njust_schedule_<version>.apk`）：下载目录是公共
-  /// 目录，绝不能顺手删掉别人的文件。
+  /// 只认应用自己的文件（下载中的 `njust_schedule_<version>[_<code>].apk`、下载完成的
+  /// `njust_schedule_<version>[_<code>]_<短摘要>.apk`，以及分段下载留下的
+  /// `.apk.part<序号>` 分片）：下载目录是公共目录，绝不能顺手删掉别人的文件。
   Future<int> clearDownloadedUpdates() => _scanUpdateFiles(delete: true);
 
   Future<int> _scanUpdateFiles({required bool delete}) async {
@@ -113,7 +156,7 @@ class AppUpdateService {
         final entities = await directory.list().toList();
         for (final entity in entities) {
           if (entity is! File) continue;
-          if (!_isUpdateApk(entity)) continue;
+          if (!_isOwnUpdateFile(entity)) continue;
           try {
             total += await entity.length();
             if (delete) await entity.delete();
@@ -128,9 +171,10 @@ class AppUpdateService {
     return total;
   }
 
-  bool _isUpdateApk(File file) {
+  /// 是否是本应用留在下载目录里的文件（成品、临时包或分片）。
+  bool _isOwnUpdateFile(File file) {
     final name = file.path.split(Platform.pathSeparator).last;
-    return name.startsWith('njust_schedule_') && name.endsWith('.apk');
+    return isUpdateApkFileName(name) || isUpdateApkPartFileName(name);
   }
 
   /// 更新时可能落盘的全部目录：公共下载目录、应用私有 updates、文档目录。
@@ -238,7 +282,12 @@ class AppUpdateService {
     }
   }
 
-  /// 分段并发下载：先把文件预分配到最终长度，各段定位写入自己的区间。
+  /// 分段并发下载：各段先各自下到一个临时分片文件，全部完成后再按顺序拼接成
+  /// 最终文件。
+  ///
+  /// 不用「同一文件多句柄定位写入」，是因为 Dart 没有「不截断且可随机写」的打开
+  /// 模式：`FileMode.writeOnly` 会截断、`writeOnlyAppend` 走 O_APPEND 会忽略定位，
+  /// 两者都会写坏文件（真机实测安装时报「解析包出现问题」）。分片 + 拼接没有这些坑。
   Future<void> _downloadMultipart(
     String url,
     File file, {
@@ -246,15 +295,8 @@ class AppUpdateService {
     required int segments,
     void Function(int received, int? total)? onProgress,
   }) async {
-    final prealloc = await file.open(mode: FileMode.write);
-    try {
-      // truncate(长度) 既截断也扩展到指定长度，等于预分配。
-      await prealloc.truncate(total);
-    } finally {
-      await prealloc.close();
-    }
-
     final segmentSize = (total + segments - 1) ~/ segments;
+    final partFiles = <File>[];
     var received = 0;
     var lastReported = 0;
     onProgress?.call(0, total);
@@ -266,37 +308,65 @@ class AppUpdateService {
       }
     }
 
-    final futures = <Future<void>>[];
-    for (var index = 0; index < segments; index++) {
-      final start = index * segmentSize;
-      if (start >= total) break;
-      final end = (start + segmentSize - 1).clamp(0, total - 1).toInt();
-      futures.add(
-        _downloadSegment(
-          url,
-          file,
-          start: start,
-          end: end,
-          onBytes: (count) {
-            received += count;
-            report();
-          },
-        ),
-      );
+    try {
+      final futures = <Future<void>>[];
+      for (var index = 0; index < segments; index++) {
+        final start = index * segmentSize;
+        if (start >= total) break;
+        final end = (start + segmentSize - 1).clamp(0, total - 1).toInt();
+        final part = File('${file.path}.part$index');
+        partFiles.add(part);
+        futures.add(
+          _downloadSegment(
+            url,
+            part,
+            start: start,
+            end: end,
+            onBytes: (count) {
+              received += count;
+              report();
+            },
+          ),
+        );
+      }
+      await Future.wait(futures);
+
+      // 按分片顺序拼接成最终文件。
+      final sink = file.openWrite();
+      try {
+        for (final part in partFiles) {
+          await sink.addStream(part.openRead());
+        }
+      } finally {
+        await sink.close();
+      }
+
+      // 结构完整性兜底：长度不符就当失败，交给单连接整包重下。
+      if (await file.length() != total) {
+        throw Exception('分段下载拼接后长度不符');
+      }
+      onProgress?.call(total, total);
+    } finally {
+      // 清理临时分片（成功或失败都要清）。
+      for (final part in partFiles) {
+        try {
+          if (await part.exists()) await part.delete();
+        } on FileSystemException {
+          // 清理失败不影响结果。
+        }
+      }
     }
-    await Future.wait(futures);
-    onProgress?.call(total, total);
   }
 
+  /// 下载单个区间 [start]-[end]（含）到 [part]，并校验收到的字节数正好等于区间长度。
   Future<void> _downloadSegment(
     String url,
-    File file, {
+    File part, {
     required int start,
     required int end,
     required void Function(int count) onBytes,
   }) async {
     final client = http.Client();
-    RandomAccessFile? raf;
     try {
       final request = http.Request('GET', Uri.parse(url));
       request.headers['Range'] = 'bytes=$start-$end';
@@ -304,15 +374,22 @@ class AppUpdateService {
       if (response.statusCode != 206) {
         throw Exception('分段下载失败 (${response.statusCode})');
       }
-      // 每段各持一个句柄、定位到自己的偏移写入，彼此区间不重叠。
-      raf = await file.open(mode: FileMode.writeOnly);
-      await raf.setPosition(start);
-      await for (final chunk in response.stream) {
-        await raf.writeFrom(chunk);
-        onBytes(chunk.length);
+      var written = 0;
+      final sink = part.openWrite();
+      try {
+        await for (final chunk in response.stream) {
+          sink.add(chunk);
+          written += chunk.length;
+          onBytes(chunk.length);
+        }
+      } finally {
+        await sink.close();
+      }
+      final expected = end - start + 1;
+      if (written != expected) {
+        throw Exception('分段长度不符（收到 $written，应为 $expected）');
       }
     } finally {
-      await raf?.close();
       client.close();
     }
   }
@@ -349,22 +426,14 @@ class AppUpdateService {
       } finally {
         await sink.close();
       }
+      // 与分段路径同一条底线：响应流可能"干净地提前结束"（中间层断连却不抛异常），
+      // 所以按收到的字节数与 Content-Length 对账，少了就当失败——宁可让用户重试，
+      // 也别把残缺包送去安装。（服务端不给长度时无从对账，此时只有远端 SHA-256 兜底。）
+      if (total != null && received != total) {
+        throw Exception('安装包下载不完整（收到 $received 字节，应为 $total）');
+      }
     } finally {
       client.close();
-    }
-  }
-
-  /// 校验已下载文件的 SHA-256；不匹配则删除文件并抛异常。
-  Future<void> _verifySha256(File file, String expected) async {
-    final bytes = await file.readAsBytes();
-    final actual = sha256.convert(bytes).toString();
-    if (actual.toLowerCase() != expected.toLowerCase()) {
-      try {
-        await file.delete();
-      } on FileSystemException {
-        // 删不掉也不影响"判定失败"这个结论。
-      }
-      throw Exception('安装包校验失败（SHA-256 不匹配），已删除，请重试');
     }
   }
 
