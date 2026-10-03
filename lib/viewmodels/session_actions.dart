@@ -197,20 +197,24 @@ class SessionActions extends ChangeNotifier {
     }
   }
 
-  /// 自动同步（冷启动、下拉刷新、点刷新都会走这里）。
+  /// 同步（冷启动、回前台静默刷新、用户点刷新都会走这里）。
   ///
   /// 只等课表与考试——它们决定用户打开 App 后第一眼看到的内容；
   /// 成绩与课表无关，放到最后静默补拉，不占用“同步中”状态。
-  Future<void> resync({bool initial = false}) async {
+  ///
+  /// [userInitiated] 为真表示由用户主动操作触发（点刷新、下拉刷新）：此时
+  /// **不发随机前导延时**——用户已经在盯着进度条，人为拖延没有任何风控收益。
+  Future<void> resync({bool initial = false, bool userInitiated = false}) async {
     if (_running) return;
     if (!_account.hasSavedCredentials) {
       _error = '本地未保存账号信息，请重新登录';
       notifyListeners();
       return;
     }
-    // 首屏（冷启动）要尽快拿到课表与考试，跳过随机前导延时；其余场景（手动
-    // 刷新、回到前台、切学期）加延时错峰，降低频繁请求教务处触发风控的概率。
-    final jitter = !initial;
+    // 随机前导延时只给**静默**触发用（回到前台 TTL 刷新、后台补拉），用于错峰
+    // 降低触发教务处风控的概率；首屏（冷启动）要尽快出内容，用户主动操作更
+    // 不该等——两者都跳过。
+    final jitter = !initial && !userInitiated;
     if (_account.isGraduateAccount && _account.isLoggedIn) {
       _error = null;
       _setRunning(true);
@@ -341,6 +345,7 @@ class SessionActions extends ChangeNotifier {
   }
 
   Future<void> selectSemester(String value) async {
+    // 用户主动切换学期：立即发起，不加错峰延时。
     if (_running) return;
     if (!_account.isLoggedIn) {
       _error = '登录状态已失效，请重新登录';
@@ -354,7 +359,7 @@ class SessionActions extends ChangeNotifier {
     try {
       // Clear the previous term's exam cache before changing terms.
       await _exams.clearRemoteState();
-      await _refresh(semester: value, refreshScores: false);
+      await _refresh(semester: value, refreshScores: false, jitter: false);
     } finally {
       _setRunning(false);
     }
