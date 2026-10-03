@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../services/preferences_service.dart';
 import '../services/image_picker_service.dart';
-import '../services/network_dns_settings.dart';
 
 /// 课表「自动更新间隔」策略。
 ///
@@ -171,20 +170,6 @@ abstract class SettingsRepository extends Repository {
   /// 开关入口藏在「长按应用页『设置』卡片」的构建信息面板里，不对外显眼。
   bool get receiveBetaUpdates;
   Future<void> setReceiveBetaUpdates(bool value);
-
-  /// 是否**优先**使用加密 DNS（DoH）。
-  ///
-  /// false（默认）时系统解析优先、DoH 只在系统解析失败/超时时兜底——校园网
-  /// 里系统解析能给出内网地址，比公网 DoH 更准；DNS 被污染或解析不稳定时
-  /// 由用户在设置里打开。
-  bool get preferDnsOverHttps;
-  Future<void> setPreferDnsOverHttps(bool value);
-
-  /// 是否使用 IPv6 地址。
-  ///
-  /// 个别用户网络 IPv6 半通（能解析到 v6 但连不出去），关掉后只走 IPv4。
-  bool get ipv6Enabled;
-  Future<void> setIpv6Enabled(bool value);
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -260,19 +245,11 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   bool get receiveBetaUpdates => _receiveBetaUpdates;
 
-  @override
-  bool get preferDnsOverHttps => _preferDnsOverHttps;
-
-  @override
-  bool get ipv6Enabled => _ipv6Enabled;
-
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
   final ImagePickerService _images;
   String _themeMode = 'system';
   bool _floatingSnackBar = true;
-  bool _preferDnsOverHttps = false;
-  bool _ipv6Enabled = true;
   bool _hasAcceptedUserAgreement = false;
   Uint8List? _scheduleBackgroundBytes;
   double _scheduleBackgroundOpacity = 0.32;
@@ -315,13 +292,6 @@ class LocalSettingsRepository extends SettingsRepository {
     _themeMode = prefs.getString(_themeModeValueKey) ??
         (legacyDark == null ? 'system' : legacyDark ? 'dark' : 'light');
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
-    _preferDnsOverHttps = prefs.getBool(_preferDnsOverHttpsKey) ?? false;
-    _ipv6Enabled = prefs.getBool(_ipv6EnabledKey) ?? true;
-    // 恢复出来就生效：解析偏好在冷启动第一次请求前必须已经就位。
-    applyNetworkDnsPreferences(
-      preferDoh: _preferDnsOverHttps,
-      ipv6Enabled: _ipv6Enabled,
-    );
     _hasAcceptedUserAgreement =
         prefs.getBool(_userAgreementAcceptedKey) ?? false;
     _lastFreeClassroomCampus = prefs.getString(_freeClassroomCampusKey);
@@ -425,8 +395,6 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _themeModeKey = 'is_dark_theme';
   static const _themeModeValueKey = 'theme_mode';
   static const _floatingSnackBarKey = 'snackbar_floating';
-  static const _preferDnsOverHttpsKey = 'network_prefer_doh';
-  static const _ipv6EnabledKey = 'network_ipv6_enabled';
 
   /// 合法的主题模式值。
   static const _themeModeValues = {'light', 'dark', 'system'};
@@ -486,34 +454,6 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_floatingSnackBarKey, value);
-  }
-
-  @override
-  Future<void> setPreferDnsOverHttps(bool value) async {
-    if (_preferDnsOverHttps == value) return;
-    _preferDnsOverHttps = value;
-    notifyListeners();
-    applyNetworkDnsPreferences(
-      preferDoh: _preferDnsOverHttps,
-      ipv6Enabled: _ipv6Enabled,
-    );
-
-    final prefs = await _storage.open();
-    await prefs.setBool(_preferDnsOverHttpsKey, value);
-  }
-
-  @override
-  Future<void> setIpv6Enabled(bool value) async {
-    if (_ipv6Enabled == value) return;
-    _ipv6Enabled = value;
-    notifyListeners();
-    applyNetworkDnsPreferences(
-      preferDoh: _preferDnsOverHttps,
-      ipv6Enabled: _ipv6Enabled,
-    );
-
-    final prefs = await _storage.open();
-    await prefs.setBool(_ipv6EnabledKey, value);
   }
 
   @override

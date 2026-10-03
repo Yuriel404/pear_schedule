@@ -61,16 +61,6 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setFloatingSnackBar =>
       _settings.setFloatingSnackBar;
 
-  /// 网络：是否优先使用加密 DNS（DoH），以及是否使用 IPv6。
-  ///
-  /// 生效动作在 Repository 里做（恢复与改动都会把它应用到解析器），
-  /// 这里只做透传。
-  bool get preferDnsOverHttps => _settings.preferDnsOverHttps;
-  Future<void> Function(bool) get setPreferDnsOverHttps =>
-      _settings.setPreferDnsOverHttps;
-  bool get ipv6Enabled => _settings.ipv6Enabled;
-  Future<void> Function(bool) get setIpv6Enabled => _settings.setIpv6Enabled;
-
   /// 是否在每次启动时自动同步课表。
   bool get syncScheduleOnLaunch => _settings.syncScheduleOnLaunch;
   Future<void> Function(bool) get setSyncScheduleOnLaunch =>
