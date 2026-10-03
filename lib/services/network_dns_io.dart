@@ -79,17 +79,21 @@ class IoDnsResolver {
       if (usable.isEmpty) continue;
 
       final ttl = config.cacheSecondsFor(usable, source);
-      _cache[host] = DnsResolution(
-        host: host,
-        source: source,
-        answers: usable,
-        ttlSeconds: ttl,
-        now: _now(),
-      );
+      // ttl 为 0 表示这次结果不进缓存（DoH 可配置为不缓存）。
+      if (ttl > 0) {
+        _cache[host] = DnsResolution(
+          host: host,
+          source: source,
+          answers: usable,
+          ttlSeconds: ttl,
+          now: _now(),
+        );
+      }
       _diagnostics?.addAction(
         'DNS 解析',
         detail:
-            '$host 来源=${source.name} IP=${usable.map((a) => a.address).join(',')} TTL=${ttl}s',
+            '$host 来源=${source.name} IP=${usable.map((a) => a.address).join(',')} '
+            '${ttl > 0 ? '缓存${ttl}s' : '不缓存'}',
       );
       return usable;
     }
@@ -230,6 +234,9 @@ class IoDnsResolver {
           systemCacheSeconds:
               (section['systemCacheSeconds'] as num?)?.toInt() ??
               config.systemCacheSeconds,
+          dohCacheSeconds:
+              (section['dohCacheSeconds'] as num?)?.toInt() ??
+              config.dohCacheSeconds,
           maxCacheSeconds:
               (section['maxCacheSeconds'] as num?)?.toInt() ??
               config.maxCacheSeconds,

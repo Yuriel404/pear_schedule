@@ -296,6 +296,45 @@ void main() {
       expect(answers.map((a) => a.address), <String>['10.0.0.1']);
     });
 
+    test('DoH 结果按 dohCacheSeconds 上限缓存（换 IP 的陈旧窗口可控）', () async {
+      var now = DateTime(2026, 10, 1, 12);
+      var dohCalls = 0;
+      final resolver = IoDnsResolver(
+        client: _FakeHttpClient((uri) {
+          dohCalls++;
+          return _dohResponse(_aliyunBody);
+        }),
+        // TTL 300，但上限压到 60：实际只缓存 60 秒。
+        config: const NetworkDnsConfig(preferDoh: true, dohCacheSeconds: 60),
+        systemLookup: (host, {required ipv6Enabled}) async => const <DnsAnswer>[],
+        now: () => now,
+      );
+
+      await resolver.resolve('h.example');
+      await resolver.resolve('h.example');
+      expect(dohCalls, 2, reason: '一次解析含 A/AAAA 两次查询');
+
+      now = now.add(const Duration(seconds: 61));
+      await resolver.resolve('h.example');
+      expect(dohCalls, 4, reason: '超过 60s 上限后应重新走 DoH');
+    });
+
+    test('dohCacheSeconds=0 时完全不缓存 DoH 结果', () async {
+      var dohCalls = 0;
+      final resolver = IoDnsResolver(
+        client: _FakeHttpClient((uri) {
+          dohCalls++;
+          return _dohResponse(_aliyunBody);
+        }),
+        config: const NetworkDnsConfig(preferDoh: true, dohCacheSeconds: 0),
+        systemLookup: (host, {required ipv6Enabled}) async => const <DnsAnswer>[],
+      );
+
+      await resolver.resolve('h.example');
+      await resolver.resolve('h.example');
+      expect(dohCalls, 4, reason: '不缓存时每次解析都应重新问 DoH');
+    });
+
     test('所有来源都失败时返回空列表（由调用方转网络失败）', () async {
       final resolver = IoDnsResolver(
         client: _FakeHttpClient((uri) => http.Response('x', 500)),

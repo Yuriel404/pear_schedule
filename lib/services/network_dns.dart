@@ -61,7 +61,7 @@ class NetworkDnsConfig {
     this.preferDoh = false,
     this.ipv6Enabled = true,
     this.systemCacheSeconds = 60,
-    this.minCacheSeconds = 30,
+    this.dohCacheSeconds = 60,
     this.maxCacheSeconds = 600,
     this.dohTimeout = const Duration(seconds: 2),
     this.perIpConnectTimeout = const Duration(seconds: 5),
@@ -83,7 +83,13 @@ class NetworkDnsConfig {
 
   /// 系统解析结果的缓存时长——`dart:io` 的 lookup 不返回 TTL，只能自己定。
   final int systemCacheSeconds;
-  final int minCacheSeconds;
+
+  /// DoH 结果的缓存**上限**（秒）。
+  ///
+  /// DoH 响应自带真实 TTL，这里再压一道上限：缓存越短，服务器换 IP 后的
+  /// 陈旧窗口越小（真正的兜底是「连接失败即作废缓存」，见 IoDnsResolver）。
+  /// 设为 0 表示**完全不缓存** DoH 结果，每次都问一次 DoH。
+  final int dohCacheSeconds;
   final int maxCacheSeconds;
   final Duration dohTimeout;
 
@@ -116,16 +122,21 @@ class NetworkDnsConfig {
         .replaceAll('{type}', ipv6 ? 'AAAA' : 'A'),
   );
 
-  /// 缓存时长：取解析结果里最短的 TTL，并夹在配置区间内。
+  /// 缓存时长（秒），0 表示不缓存。
+  ///
+  /// DoH：取「响应 TTL 与 [dohCacheSeconds] 的较小值」，绝不超过上限；
+  /// 拿不到 TTL 时也不缓存——宁可多问一次，也不冒险用过期地址。
+  /// 系统解析：没有 TTL，直接用 [systemCacheSeconds]。
   int cacheSecondsFor(List<DnsAnswer> answers, DnsSource source) {
-    if (source == DnsSource.system) return systemCacheSeconds;
-    var ttl = answers
+    final cap = source == DnsSource.doh ? dohCacheSeconds : systemCacheSeconds;
+    if (cap <= 0) return 0;
+    if (source == DnsSource.system) return cap;
+
+    final ttl = answers
         .map((answer) => answer.ttlSeconds)
         .where((value) => value > 0)
-        .fold<int>(systemCacheSeconds, (min, value) => value < min ? value : min);
-    if (ttl < minCacheSeconds) ttl = minCacheSeconds;
-    if (ttl > maxCacheSeconds) ttl = maxCacheSeconds;
-    return ttl;
+        .fold<int>(cap, (min, value) => value < min ? value : min);
+    return ttl > maxCacheSeconds ? maxCacheSeconds : ttl;
   }
 }
 

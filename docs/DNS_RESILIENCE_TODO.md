@@ -4,6 +4,10 @@
 > `network_socket_factory_io.dart`）：
 > - `network_dns.dart`：纯逻辑层——`DnsAnswer` / `DnsResolution` / `NetworkDnsConfig` /
 >   `parseDnsJsonAnswers`（RFC 8427 DNS JSON）/ `orderAddresses`（择优排序）。
+> - **DoH 缓存策略**（2026-10-03）：DoH 结果缓存取「响应 TTL 与 `dohCacheSeconds`
+>   的较小值」，默认上限 60s；`dohCacheSeconds: 0` = 完全不缓存。真正的兜底是
+>   **失败即失效**——连接失败立刻作废缓存并重新解析，所以换 IP 的实际影响只有
+>   一次请求，缓存只是省一次解析延迟。
 > - `network_dns_io.dart`：`IoDnsResolver`——系统解析与 DoH 二选一优先、失败自动降级、
 >   按 TTL 缓存、**失败即失效**（连接失败立刻作废缓存，服务器换 IP 可自愈）、
 >   IP 熔断与耗时统计、`runtime_config.json` 的 `network` 段配置。
