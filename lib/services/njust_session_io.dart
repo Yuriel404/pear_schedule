@@ -15,7 +15,8 @@ import 'session_cookie_jar.dart';
 /// 带来的行为：解析支持 DoH 可选优先、多 IP 择优与竞速、per-IP 独立超时、
 /// 失败 IP 熔断，服务器换 IP 时靠「失败即作废缓存」自愈。
 HttpClient _createHttpClient(DiagnosticLog? diagnostics) {
-  final resolver = IoDnsResolver(diagnostics: diagnostics);
+  // 用共享实例：设置页的网络偏好（DoH 优先 / IPv6）才能作用到这里。
+  final resolver = networkDnsResolver;
   return HttpClient()
     ..connectionFactory =
         NetworkSocketFactory(

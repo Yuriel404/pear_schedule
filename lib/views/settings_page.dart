@@ -232,6 +232,55 @@ class SettingsPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
+                      '网络',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _buildSwitchCard(
+                      context,
+                      title: '优先使用加密 DNS（DoH）',
+                      description:
+                          '校园网 DNS 被污染或解析不稳定时打开；默认关闭，由系统解析（能拿到校内地址），失败时才用 DoH 兜底',
+                      value: AppScope.of(context).settings.preferDnsOverHttps,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setPreferDnsOverHttps,
+                    ),
+                    const SizedBox(height: 10),
+                    _buildSwitchCard(
+                      context,
+                      title: '使用 IPv6',
+                      description:
+                          '网络 IPv6 半通（能解析到 v6 却连不出去）时关闭，只走 IPv4',
+                      value: AppScope.of(context).settings.ipv6Enabled,
+                      onChanged: AppScope.of(context).settings.setIpv6Enabled,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
                       '课表显示',
                       style: TextStyle(
                         color: AppColors.textPrimary(context),

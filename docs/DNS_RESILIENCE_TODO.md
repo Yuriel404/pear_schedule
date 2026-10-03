@@ -16,8 +16,12 @@
 >   （`ConnectionTask` 是 final class，不能自己实现）。
 > - 接入点：`NjustSession` 的默认 `HttpClient` 设置 `connectionFactory`；
 >   HTTP 报文与 TLS（SNI + 严格证书校验）仍由 dart:io 负责，**没有自建 HTTP 层**。
-> - 仍待做：设置页「网络」分组的开关 UI（IPv6 / DoH 优先）——等 `app_scope.dart`
->   与设置相关改动提交后再接，现在改会与进行中的工作冲突。
+> - **前台开关已接（2026-10-03）**：设置页新增「网络」分组，两个开关
+>   「优先使用加密 DNS（DoH）」「使用 IPv6」；`SettingsRepository` 负责持久化
+>   （`network_prefer_doh` / `network_ipv6_enabled`），在 `restore()` 与 setter 里
+>   通过 `network_dns_settings.dart`（平台化：io 生效、Web 空实现）把偏好写进
+>   **共享解析器**（`IoDnsResolver` 单例，不能各自 new）。赋 config 会清空解析
+>   缓存，所以切换后下一次请求立即按新偏好解析。
 
 背景：用户环境容易遇到 DNS 问题（解析超时 / 被劫持），以及多 IP 服务器
 个别 IP 超时拖垮请求。2026-09-28 已商讨方案，结论记录如下，动手前先读完

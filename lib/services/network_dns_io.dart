@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 
@@ -10,6 +11,18 @@ import 'network_dns.dart';
 /// 系统解析的函数签名（注入以便离线单测）。
 typedef SystemLookup =
     Future<List<DnsAnswer>> Function(String host, {required bool ipv6Enabled});
+
+IoDnsResolver? _networkDnsResolver;
+
+/// 进程内共享的解析器。
+///
+/// 设置页改网络偏好改的就是它，所以 `NjustSession` 一律复用这个实例，
+/// 不能各自 new 一个（否则开关改不到实际发请求的那份）。
+IoDnsResolver get networkDnsResolver => _networkDnsResolver ??= IoDnsResolver();
+
+/// 仅供测试注入（替换解析来源）。
+@visibleForTesting
+set networkDnsResolverForTest(IoDnsResolver value) => _networkDnsResolver = value;
 
 /// 移动 / 桌面端的域名解析：系统解析与 DoH 二选一优先、失败自动降级。
 ///

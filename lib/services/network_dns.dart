@@ -122,6 +122,35 @@ class NetworkDnsConfig {
         .replaceAll('{type}', ipv6 ? 'AAAA' : 'A'),
   );
 
+  /// 复制一份配置，只覆盖传入的字段（供设置页改偏好时使用）。
+  NetworkDnsConfig copyWith({
+    bool? preferDoh,
+    bool? ipv6Enabled,
+    int? systemCacheSeconds,
+    int? dohCacheSeconds,
+    int? maxCacheSeconds,
+    Duration? dohTimeout,
+    Duration? perIpConnectTimeout,
+    Duration? raceDelay,
+    Duration? breakerCooldown,
+    int? maxParallelAttempts,
+    List<String>? dohEndpoints,
+  }) {
+    return NetworkDnsConfig(
+      preferDoh: preferDoh ?? this.preferDoh,
+      ipv6Enabled: ipv6Enabled ?? this.ipv6Enabled,
+      systemCacheSeconds: systemCacheSeconds ?? this.systemCacheSeconds,
+      dohCacheSeconds: dohCacheSeconds ?? this.dohCacheSeconds,
+      maxCacheSeconds: maxCacheSeconds ?? this.maxCacheSeconds,
+      dohTimeout: dohTimeout ?? this.dohTimeout,
+      perIpConnectTimeout: perIpConnectTimeout ?? this.perIpConnectTimeout,
+      raceDelay: raceDelay ?? this.raceDelay,
+      breakerCooldown: breakerCooldown ?? this.breakerCooldown,
+      maxParallelAttempts: maxParallelAttempts ?? this.maxParallelAttempts,
+      dohEndpoints: dohEndpoints ?? this.dohEndpoints,
+    );
+  }
+
   /// 缓存时长（秒），0 表示不缓存。
   ///
   /// DoH：取「响应 TTL 与 [dohCacheSeconds] 的较小值」，绝不超过上限；
