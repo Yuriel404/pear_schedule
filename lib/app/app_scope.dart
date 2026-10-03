@@ -11,6 +11,8 @@ import '../services/diagnostic_store.dart';
 import '../services/external_link_service.dart';
 import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
+import '../services/exam_score_alerts.dart';
+import '../services/notification_service.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
@@ -97,12 +99,19 @@ class AppDependencies {
       _api,
       createTeacherDirectoryStore(preferences),
     );
+    // 考试 / 成绩「新增提醒」的判定与去重；与账号无关，全局一份。
+    // 要在 session 之前建好：SessionActions.restoreCaches 结束时会用它把
+    // 本地缓存登记为提醒基线。
+    alerts = ExamScoreAlertService(preferences);
+    // 系统通知（考试安排、成绩出分）；平台不支持时自动静默。
+    notifications = AppNotificationService(diagnostics: diagnostics);
     session = SessionActions(
       account,
       scheduleRepository,
       scoresRepository,
       examsRepository,
       settingsRepository,
+      alerts: alerts,
       diagnostics: diagnostics,
     );
     final metadata = AppMetadataService();
@@ -229,6 +238,12 @@ class AppDependencies {
   late final ExamsRepository examsRepository;
   late final SessionActions session;
   late final SettingsRepository settingsRepository;
+
+  /// 考试 / 成绩的新增提醒（判定 + 已读去重）。
+  late final ExamScoreAlertService alerts;
+
+  /// 系统通知（考试安排、成绩出分）。
+  late final AppNotificationService notifications;
 
   /// 学期开学日期的云端同步：保存开关、云端校历缓存与用户已经做过的决定。
   late final SemesterSyncRepository semesterSyncRepository;

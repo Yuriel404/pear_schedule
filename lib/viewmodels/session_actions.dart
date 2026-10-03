@@ -9,6 +9,7 @@ import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/diagnostic/diagnostic_level.dart';
 import '../services/diagnostic_log.dart';
+import '../services/exam_score_alerts.dart';
 
 class SessionActions extends ChangeNotifier {
   SessionActions(
@@ -17,13 +18,16 @@ class SessionActions extends ChangeNotifier {
     this._scores,
     this._exams,
     this._settings, {
+    ExamScoreAlertService? alerts,
     DiagnosticLog? diagnostics,
-  }) : _diagnostics = diagnostics;
+  }) : _alerts = alerts,
+       _diagnostics = diagnostics;
   final AccountRepository _account;
   final ScheduleRepository _schedule;
   final ScoresRepository _scores;
   final ExamsRepository _exams;
   final SettingsRepository _settings;
+  final ExamScoreAlertService? _alerts;
   final DiagnosticLog? _diagnostics;
   bool _running = false;
   bool get running => _running;
@@ -58,6 +62,14 @@ class SessionActions extends ChangeNotifier {
       _scores.restore(),
       _exams.restore(),
     ]);
+    // 缓存刚恢复完、还没联网：把"本地已经有的"登记成提醒基线（详见
+    // ExamScoreAlertService.seedBaseline）。新生 / 清过数据的设备此刻是空的，
+    // 于是第一批联网数据会全部提醒一次；老用户则是缓存里的历史不重弹。
+    await _alerts?.seedBaseline(
+      exams: _exams.exams,
+      scores: _scores.scores,
+      currentSemester: _schedule.semesterName,
+    );
   }
 
   Future<bool> _refresh({
