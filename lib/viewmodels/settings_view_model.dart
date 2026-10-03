@@ -1,4 +1,5 @@
 import 'view_model.dart';
+import '../models/schedule_row_height_mode.dart';
 import '../repositories/settings_repository.dart';
 
 class SettingsViewModel extends ViewModel {
@@ -17,6 +18,13 @@ class SettingsViewModel extends ViewModel {
   bool get showCardSectionRange => _settings.showCardSectionRange;
   bool get showGridVerticalLines => _settings.showGridVerticalLines;
   bool get showGridHorizontalLines => _settings.showGridHorizontalLines;
+  ScheduleRowHeightMode get scheduleRowHeightMode =>
+      _settings.scheduleRowHeightMode;
+  double get scheduleRowHeightScale => _settings.scheduleRowHeightScale;
+  Future<void> Function(ScheduleRowHeightMode) get setScheduleRowHeightMode =>
+      _settings.setScheduleRowHeightMode;
+  Future<void> Function(double) get setScheduleRowHeightScale =>
+      _settings.setScheduleRowHeightScale;
   Future<void> Function(bool) get setShowGridVerticalLines =>
       _settings.setShowGridVerticalLines;
   Future<void> Function(bool) get setShowGridHorizontalLines =>

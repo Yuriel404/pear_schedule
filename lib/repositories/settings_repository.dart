@@ -1,6 +1,7 @@
 import 'repository.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import '../models/schedule_row_height_mode.dart';
 import '../services/preferences_service.dart';
 import '../services/image_picker_service.dart';
 
@@ -77,6 +78,14 @@ abstract class SettingsRepository extends Repository {
   /// 课表网格的横向分隔线是否显示。
   bool get showGridHorizontalLines;
   Future<void> setShowGridHorizontalLines(bool value);
+
+  /// 课表行高的取值方式：自适应（内容放不下才拉长）或自定义比例。
+  ScheduleRowHeightMode get scheduleRowHeightMode;
+  Future<void> setScheduleRowHeightMode(ScheduleRowHeightMode value);
+
+  /// 自定义比例模式下的拉伸倍率；1.0 就是不拉长（按屏幕高度均分）。
+  double get scheduleRowHeightScale;
+  Future<void> setScheduleRowHeightScale(double value);
 
   /// 时间重叠的课程是否自动错位显示，避免互相完全遮挡。
   bool get overlapOffsetEnabled;
@@ -219,6 +228,12 @@ class LocalSettingsRepository extends SettingsRepository {
   String get progressFillStyle => _progressFillStyle;
 
   @override
+  ScheduleRowHeightMode get scheduleRowHeightMode => _scheduleRowHeightMode;
+
+  @override
+  double get scheduleRowHeightScale => _scheduleRowHeightScale;
+
+  @override
   String get todayColumnEdge => _todayColumnEdge;
 
   @override
@@ -264,6 +279,8 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _todayColumnTint = true;
   String _progressFillStyle = 'none';
   String _todayColumnEdge = 'on';
+  ScheduleRowHeightMode _scheduleRowHeightMode = ScheduleRowHeightMode.adaptive;
+  double _scheduleRowHeightScale = ScheduleRowHeightScale.defaultValue;
 
   /// 合法的进度底色值。
   static const _progressFillStyleValues = {'none', 'solid', 'gradient'};
@@ -306,6 +323,13 @@ class LocalSettingsRepository extends SettingsRepository {
     _showGridHorizontalLines =
         prefs.getBool(_showGridHorizontalLinesKey) ?? true;
     _overlapOffsetEnabled = prefs.getBool(_overlapOffsetEnabledKey) ?? true;
+    _scheduleRowHeightMode = ScheduleRowHeightMode.fromStorage(
+      prefs.getString(_scheduleRowHeightModeKey),
+    );
+    _scheduleRowHeightScale = ScheduleRowHeightScale.clampValue(
+      prefs.getDouble(_scheduleRowHeightScaleKey) ??
+          ScheduleRowHeightScale.defaultValue,
+    );
     _showNowIndicator = prefs.getBool(_showNowIndicatorKey) ?? true;
     // 迁移：旧「四选一方案」拆分为「全列底色开关 + 进度底色」两个正交选项。
     final legacyStyle = prefs.getString(_todayColumnStyleKey);
@@ -416,6 +440,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _todayColumnTintKey = 'today_column_tint';
   static const _progressFillStyleKey = 'progress_fill_style';
   static const _todayColumnEdgeKey = 'today_column_edge';
+  static const _scheduleRowHeightModeKey = 'schedule_row_height_mode';
+  static const _scheduleRowHeightScaleKey = 'schedule_row_height_scale';
   static const _showNoteStarKey = 'show_note_star';
   static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
@@ -595,6 +621,29 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_overlapOffsetEnabledKey, value);
+  }
+
+  @override
+  Future<void> setScheduleRowHeightMode(ScheduleRowHeightMode value) async {
+    if (_scheduleRowHeightMode == value) return;
+    _scheduleRowHeightMode = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_scheduleRowHeightModeKey, value.storageValue);
+  }
+
+  @override
+  Future<void> setScheduleRowHeightScale(double value) async {
+    // 倍率来自滑杆，可能带浮点误差；先归一到合法区间再比较，
+    // 免得"值没变"也写一遍存档。
+    final normalized = ScheduleRowHeightScale.clampValue(value);
+    if ((_scheduleRowHeightScale - normalized).abs() < 0.001) return;
+    _scheduleRowHeightScale = normalized;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setDouble(_scheduleRowHeightScaleKey, normalized);
   }
 
   @override

@@ -9,9 +9,11 @@ import '../viewmodels/schedule_view_model.dart';
 import '../views/custom_courses_page.dart';
 import '../app/app_colors.dart';
 import '../models/course_block_data.dart';
+import '../models/schedule_row_height_mode.dart';
 import 'app_confirm_dialog.dart';
 import 'course_text_display.dart';
 import 'detail_row.dart';
+import 'schedule_row_height.dart';
 import 'text_fit.dart';
 
 class ScheduleGrid extends StatefulWidget {
@@ -66,6 +68,26 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   DateTime _now = DateTime.now();
   Timer? _nowTicker;
 
+  /// 设置对象（行高模式/倍率在设置页改，改完要立刻重建课表）。
+  Listenable? _settings;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 不监听的话，用户在设置页改完行高要退出课表页重进才看得到效果——
+    // 那样根本没法"边拖滑杆边看"。
+    final settings = AppScope.maybeOf(context)?.settings;
+    if (!identical(settings, _settings)) {
+      _settings?.removeListener(_onSettingsChanged);
+      _settings = settings;
+      settings?.addListener(_onSettingsChanged);
+    }
+  }
+
+  void _onSettingsChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
@@ -79,6 +101,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
 
   @override
   void dispose() {
+    _settings?.removeListener(_onSettingsChanged);
     _nowTicker?.cancel();
     _verticalController.dispose();
     super.dispose();
@@ -569,6 +592,51 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     );
   }
 
+  /// 一门课占多少个「节高单位」（连堂按实际跨度累加，"网课"行算 1.8）。
+  double _unitsOf(List<double> sectionUnits, CourseBlockData course) {
+    var units = 0.0;
+    final end = (course.startSection + course.sectionCount).clamp(
+      0,
+      sectionUnits.length,
+    );
+    for (var index = course.startSection; index < end; index++) {
+      if (index < 0) continue;
+      units += sectionUnits[index];
+    }
+    return units;
+  }
+
+  /// 自适应行高的输入：每张卡片「完整显示」需要多少高度。
+  ///
+  /// 文本取的是**显示层最终文案**（去掉「江阴」、全角括号转半角）——按原始
+  /// 数据去量会与卡片上真正画出来的字不一致，行数算多算少都会让自适应失效。
+  List<ScheduleCardFitRequest> _fitRequests(
+    List<double> sectionUnits, {
+    required bool compactMode,
+  }) {
+    final settings = AppScope.of(context).settings;
+    final halfWidth = settings.halfWidthBracketsInSchedule;
+    final hideJiangyin = settings.hideJiangyinInSchedule;
+    return [
+      for (final course in widget.courses)
+        if (_unitsOf(sectionUnits, course) > 0)
+          ScheduleCardFitRequest(
+            title: scheduleCardText(course.title, halfWidthBrackets: halfWidth),
+            location: scheduleCardText(
+              _scheduleCardLocation(
+                course.location,
+                hideJiangyin: hideJiangyin,
+              ),
+              halfWidthBrackets: halfWidth,
+            ),
+            units: _unitsOf(sectionUnits, course),
+            hasOverlap: _hasOverlappingCourse(course),
+            // 备注行只在非紧凑模式下显示（与卡片渲染的判断保持一致）。
+            hasNote: !compactMode && course.hasNoteForWeek(widget.currentWeek),
+          ),
+    ];
+  }
+
   bool _sameCourseIdentity(CourseBlockData left, CourseBlockData right) {
     if (left.id.isNotEmpty && right.id.isNotEmpty) {
       return left.id == right.id;
@@ -715,7 +783,38 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                       : (compactMode ? 38.0 : 50.0),
                 )
                 .toDouble();
-        final rowHeight = (viewportHeight - headerHeight) / totalSectionUnits;
+        // —— 字号只取决于列宽，与行高无关，先定下来：自适应模式算行高时要用到。
+        final titleFontSize = (dayColumnWidth * (compactMode ? 0.17 : 0.13))
+            .clamp(compactMode ? 8.5 : 12.0, compactMode ? 12.0 : 15.0)
+            .toDouble();
+        final bodyFontSize = (dayColumnWidth * (compactMode ? 0.14 : 0.1))
+            .clamp(compactMode ? 7.5 : 10.0, compactMode ? 10.0 : 12.5)
+            .toDouble();
+        // 教室与下方「x-x节」共用同一字号，保持卡片内的信息层级一致。
+        final metaFontSize = bodyFontSize + (compactMode ? 0.6 : 1.0);
+        // —— 行高：基准是「课表刚好铺满一屏」，再按设置决定要不要拉长。
+        //    拉长后 totalHeight 超过视口，由外层的 SingleChildScrollView 接管滚动。
+        final baseRowHeight = (viewportHeight - headerHeight) / totalSectionUnits;
+        final rowHeight = switch (AppScope.of(context)
+            .settings
+            .scheduleRowHeightMode) {
+          // 用户自己定倍率：想看多大就多大，与内容无关。
+          ScheduleRowHeightMode.custom =>
+            baseRowHeight * AppScope.of(context).settings.scheduleRowHeightScale,
+          // 自适应：内容放得下就完全不动，放不下才等比拉长。
+          ScheduleRowHeightMode.adaptive => requiredRowHeightForFullContent(
+            cards: _fitRequests(sectionUnits, compactMode: compactMode),
+            baseRowHeight: baseRowHeight,
+            dayColumnWidth: dayColumnWidth,
+            titleFontSize: titleFontSize,
+            metaFontSize: metaFontSize,
+            bodyFontSize: bodyFontSize,
+            compactMode: compactMode,
+            showCardSectionRange: viewModel.showCardSectionRange,
+            textScaler: MediaQuery.textScalerOf(context),
+            textDirection: Directionality.of(context),
+          ),
+        };
         final totalWidth = viewportWidth;
         final totalHeight = headerHeight + totalSectionUnits * rowHeight;
         double sectionTop(int sectionIndex) {
@@ -750,14 +849,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           6.0,
           8.0,
         );
-        final titleFontSize = (dayColumnWidth * (compactMode ? 0.17 : 0.13))
-            .clamp(compactMode ? 8.5 : 12.0, compactMode ? 12.0 : 15.0)
-            .toDouble();
-        final bodyFontSize = (dayColumnWidth * (compactMode ? 0.14 : 0.1))
-            .clamp(compactMode ? 7.5 : 10.0, compactMode ? 10.0 : 12.5)
-            .toDouble();
-        // 教室与下方「x-x节」共用同一字号，保持卡片内的信息层级一致。
-        final metaFontSize = bodyFontSize + (compactMode ? 0.6 : 1.0);
         final overlapIndicatorColor = AppColors.isDark(context)
             ? const Color(0xFFFFFFFF)
             : const Color(0xFFFFFFFF);
