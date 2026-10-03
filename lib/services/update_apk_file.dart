@@ -112,7 +112,7 @@ Future<File> finalizeDownloadedApk(
   final digest = await sha256OfFile(file);
   final expected = expectedSha256?.toLowerCase();
   if (expected != null && expected.isNotEmpty && digest != expected) {
-    await _deleteQuietly(file);
+    await deleteQuietly(file);
     throw Exception('安装包校验失败（SHA-256 不匹配），已删除，请重试');
   }
   return _renameToFinal(file, normalizedVersion, versionCode, digest);
@@ -132,21 +132,27 @@ Future<File> _renameToFinal(
   final target = File('${file.parent.path}${Platform.pathSeparator}$name');
   if (target.path == file.path) return file;
   try {
-    // 同版本同构建同内容的目标已存在（重复下载同一个包）：留下它，删掉临时文件就行。
+    // 同名目标一律以这次校验过的文件为准，直接覆盖。
+    // 不能"看到同名就留下它、丢掉自己这份"：同名只说明名字里那串摘要一样，磁盘上那份
+    // 可能被换过或损坏（名字对、内容不对），那样等于把刚校验过的包换成一个坏包。
     if (await target.exists()) {
-      await _deleteQuietly(file);
-      return target;
+      await deleteQuietly(target);
     }
     return await file.rename(target.path);
   } on FileSystemException {
+    // 改名失败就退回临时名：内容已经算过摘要、可以安装，不值得让用户重下一遍。
     return file;
   }
 }
 
-Future<void> _deleteQuietly(File file) async {
+/// 删掉文件；删不掉也不抛错。
+///
+/// 清理动作（校验失败、覆盖同名旧包、下载失败）本身不该变成新的报错来源：
+/// 没删掉最坏的后果只是多占一点空间，下次更新还会再清一遍。
+Future<void> deleteQuietly(File file) async {
   try {
     await file.delete();
   } on FileSystemException {
-    // 删不掉不影响"校验失败"这个结论，也没必要把它变成另一种报错。
+    // 忽略：没删掉不影响判定结论。
   }
 }

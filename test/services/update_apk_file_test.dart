@@ -248,7 +248,7 @@ void main() {
       }
     });
 
-    test('同版本同构建同内容的目标已存在时，留下它并删掉临时文件', () async {
+    test('同名目标已存在时以这次校验过的文件为准（覆盖，不信任磁盘上那份）', () async {
       final bytes = _sampleBytes();
       final digest = _digestOf(bytes);
       final existing = await _writeFile(

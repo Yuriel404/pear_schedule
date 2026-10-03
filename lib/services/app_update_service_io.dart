@@ -77,7 +77,7 @@ class AppUpdateService {
       );
       final cached = File('${directory.path}${Platform.pathSeparator}$cachedName');
       if (await cached.exists() && await _matchesSha256(cached, expected)) {
-        return _openDownloadedApk(cached, reused: true);
+        return openDownloadedApk(cached, reused: true);
       }
     }
 
@@ -103,7 +103,14 @@ class AppUpdateService {
       downloadUrl = downloadUrl.replaceAll('{versionCode}', code.toString());
     }
 
-    await _downloadFile(downloadUrl, tempFile, onProgress);
+    try {
+      await _downloadFile(downloadUrl, tempFile, onProgress);
+    } catch (_) {
+      // 失败即删：临时名里带着版本与构建号，留在公共下载目录里像个能装的包，容易被
+      // 误点，也白占几十 MB（下次更新虽然会清掉，但不必等到那时候）。
+      await deleteQuietly(tempFile);
+      rethrow;
+    }
 
     // 算本地摘要 →（远端给了值就）与远端比对 → 改名成「版本_构建号_短摘要」。
     // 同一个版本号重发的不同构建因此各有名字，不会撞车、也不会互相认错。
@@ -114,11 +121,14 @@ class AppUpdateService {
       expectedSha256: expectedSha256,
     );
 
-    return _openDownloadedApk(file, reused: false);
+    return openDownloadedApk(file, reused: false);
   }
 
   /// 打开已落盘的安装包，返回给用户看的提示。
-  Future<String> _openDownloadedApk(File file, {required bool reused}) async {
+  ///
+  /// 不是私有方法：测试替身会覆写它，以便在单测里把"拉起系统安装器"这一步换成
+  /// 记账（否则 `flutter test` 会真的去打开一个 APK 文件）。生产路径照旧。
+  Future<String> openDownloadedApk(File file, {required bool reused}) async {
     final openResult = await OpenFilex.open(file.path);
     if (openResult.type != ResultType.done) {
       throw Exception('安装包已下载到 ${file.path}，但无法自动打开：${openResult.message}');
