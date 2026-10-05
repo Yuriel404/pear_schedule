@@ -286,6 +286,7 @@ class CourseLocationViewModel extends CourseQueryViewModel {
           title: entry.courseName,
           location: entry.hasLocation ? entry.location : '地点未安排',
           teacher: entry.teacher,
+          className: entry.classesText,
           dayIndex: entry.dayIndex,
           startSection: entry.startSection,
           sectionCount: entry.sectionCount,

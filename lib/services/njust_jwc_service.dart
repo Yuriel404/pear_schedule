@@ -1169,6 +1169,10 @@ class NjustJwcService {
     }
 
     final entries = <TeacherCourseEntry>[];
+    // 跨页去重：翻页期间数据变动时，同一行可能出现在相邻两页，直接 addAll
+    // 会让用户看到两门一模一样的课。
+    final seenRows = <String>{};
+    String? previousFingerprint;
     for (var page = 1; page <= _maxTeacherSchedulePages; page++) {
       final uri = Uri.parse(_teacherScheduleUrl).replace(
         queryParameters: {
@@ -1186,20 +1190,37 @@ class NjustJwcService {
       _ensureLoggedIn(body, response: response);
 
       final pager = parseTeacherSchedulePager(body);
-      // 表格结构缺失又看不到分页信息 → 页面被踢回来了（多为登录失效/拒绝访问），
-      // 交由界面提示，而不是当成"该教师没有课"。
+      // 表格结构缺失又看不到分页信息 → 页面被踢回来了（多为登录失效/拒绝访问）。
+      // 只有**第一页**这样才报错；后面几页异常只当"没有更多"，否则一次翻页
+      // 失败会把前面已经拿到的课全丢掉。
       if (pager == null && !hasTeacherScheduleTable(body)) {
-        throw Exception(
-          '未找到教师课表数据表格（${_responseSummary(response, body)}）\n'
-          '$_diagnosticHint',
-        );
+        if (page == 1) {
+          throw Exception(
+            '未找到教师课表数据表格（${_responseSummary(response, body)}）\n'
+            '$_diagnosticHint',
+          );
+        }
+        break;
       }
       final pageEntries = parseTeacherScheduleHtml(body);
-      entries.addAll(pageEntries);
+      final fingerprint = pageEntries.map(_rowFingerprint).join('|');
+      // 页码越过最后一页时，教务可能回第一页的内容而不是空页：与上一页完全
+      // 相同就到此为止，否则会把第一页的课再收一遍。
+      if (page > 1 && fingerprint == previousFingerprint) {
+        break;
+      }
+      previousFingerprint = fingerprint;
+      for (final entry in pageEntries) {
+        if (seenRows.add(_rowFingerprint(entry))) {
+          entries.add(entry);
+        }
+      }
       if (pageEntries.isEmpty) {
         break;
       }
-      if (pager == null || page >= pager.pages) {
+      // 有分页文案时以它为准；**没有**（文案改版、或页面换了写法）时靠下一页
+      // 「空或重复」收尾，不再默认只有一页——那样遇上多页课表会静默漏课。
+      if (pager != null && page >= pager.pages) {
         break;
       }
     }
@@ -1236,6 +1257,16 @@ class NjustJwcService {
       return null;
     }
     return (pages: pages, count: count);
+  }
+
+  /// 一行课表的指纹：用于跨页去重、以及判断「翻页翻到底了」。
+  ///
+  /// 刻意**不含序号**：同一行在第 2 页的序号是接着往下数的，带上它会让同一门课
+  /// 被当成两行。
+  static String _rowFingerprint(TeacherCourseEntry entry) {
+    return '${entry.courseCode}|${entry.className}|${entry.timeCode}|'
+        '${entry.location}|${entry.weeksText}|${entry.oddEvenText}|'
+        '${entry.groupName}';
   }
 
   /// 教师课表的 `#dataList` 表格：12 列结构化结果。

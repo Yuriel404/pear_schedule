@@ -819,6 +819,9 @@ void showCourseQueryDetails(
                 ),
                 DetailRow(label: '上课地点', value: block.location),
                 DetailRow(label: '授课教师', value: block.teacher),
+                // 蹭课时「这门课是哪个班的」很有用（合班课能看到自己班在不在）。
+                if (block.className.isNotEmpty)
+                  DetailRow(label: '上课班级', value: block.className),
                 DetailRow(
                   label: '上课周次',
                   value: formatWeeksLabel(block.activeWeeks),
