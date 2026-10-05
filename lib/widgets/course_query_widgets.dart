@@ -496,6 +496,78 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
   /// 手机上要把 14 行挤进一屏会看不清字，给一个最小行高让它纵向滚动。
   static const double _minRowHeight = 44.0;
 
+  /// 没有课的行最多压到基准行高的这个比例。
+  ///
+  /// 空行本来就没有内容，压扁不影响读课表，省下的高度让给有课的行；留一半
+  /// 是为了还看得出「这一节是空的」，不至于挤成一条线。
+  static const double _emptyRowScale = 0.5;
+
+  /// 格子四周的缝隙（上下左右各留一份）。
+  static const double blockInset = 2.5;
+
+  /// 课程卡片的内边距；行高计算要按同一个数扣，否则"算出来的高度"和
+  /// "画出来的高度"会对不上。
+  static const double cardPaddingH = 5.0;
+  static const double cardPaddingV = 4.0;
+
+  /// 课程名与上课地点之间的间距。
+  static const double locationGap = 2.0;
+
+  /// 课程名样式；行高测量与卡片渲染共用，见 [requiredBlockHeight]。
+  static TextStyle titleStyleOf(BuildContext context) => TextStyle(
+    fontSize: 11,
+    height: 1.2,
+    fontWeight: FontWeight.w700,
+    color: AppColors.textPrimary(context),
+  );
+
+  /// 上课地点样式，规则同 [titleStyleOf]。
+  static TextStyle locationStyleOf(BuildContext context) => TextStyle(
+    fontSize: 10,
+    height: 1.25,
+    fontWeight: FontWeight.w500,
+    color: AppColors.textSecondary(context),
+  );
+
+  /// 一个格子**完整显示**课程名与上课地点所需要的高度（含卡片内边距）。
+  ///
+  /// 整张课表本来就是可以滚动的，所以行高按需要长高、把字显示全，而不是把
+  /// 课程名压成两行加省略号。
+  static double requiredBlockHeight({
+    required CourseBlockData block,
+    required double textWidth,
+    required TextStyle titleStyle,
+    required TextStyle locationStyle,
+    required TextScaler scaler,
+  }) {
+    final titleLineHeight = measureLineHeight(
+      style: titleStyle,
+      textScaler: scaler,
+    );
+    final titleLines = measureNeededLines(
+      text: block.title,
+      style: titleStyle,
+      maxWidth: textWidth,
+      textScaler: scaler,
+    );
+    final hasLocation = block.location.trim().isNotEmpty;
+    final locationLines = hasLocation
+        ? measureNeededLines(
+            text: block.location,
+            style: locationStyle,
+            maxWidth: textWidth,
+            textScaler: scaler,
+          )
+        : 0;
+    final locationLineHeight = measureLineHeight(
+      style: locationStyle,
+      textScaler: scaler,
+    );
+    return cardPaddingV * 2 +
+        titleLines * titleLineHeight +
+        (hasLocation ? locationGap + locationLines * locationLineHeight : 0.0);
+  }
+
   @override
   Widget build(BuildContext context) {
     final dayCount = scheduleDays.length;
@@ -509,35 +581,64 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
           (width * 0.09).clamp(30.0, 38.0),
         );
         final columnWidth = (width - timeColumnWidth) / dayCount;
-        final rowHeight = math.max(
+        // 基准行高：一屏放得下就均分，放不下就用最小行高、整张表纵向滚动。
+        final baseRowHeight = math.max(
           _minRowHeight,
           (constraints.maxHeight - _headerHeight) / rowCount,
         );
-        final totalHeight = _headerHeight + rowHeight * rowCount;
-        final sectionUnits = <double>[
-          for (final time in scheduleTimes) time == '网课' ? 1.6 : 1.0,
-        ];
-        final totalUnits = sectionUnits.fold<double>(
-          0.0,
-          (sum, value) => sum + value,
-        );
-        final unitHeight = (totalHeight - _headerHeight) / totalUnits;
-
-        double topOf(int section) {
-          var units = 0.0;
-          for (var index = 0; index < section && index < rowCount; index++) {
-            units += sectionUnits[index];
+        // 每行需要多高：由覆盖这一行的课程决定（跨多节的课把需求摊到每一行）。
+        final scaler = MediaQuery.textScalerOf(context);
+        final titleStyle = titleStyleOf(context);
+        final locationStyle = locationStyleOf(context);
+        final textWidth = columnWidth - blockInset * 2 - cardPaddingH * 2;
+        final neededHeights = List<double>.filled(rowCount, 0.0);
+        for (final block in blocks) {
+          final required = requiredBlockHeight(
+            block: block,
+            textWidth: textWidth,
+            titleStyle: titleStyle,
+            locationStyle: locationStyle,
+            scaler: scaler,
+          );
+          final perRow = required / block.sectionCount;
+          for (var index = block.startSection;
+              index < block.startSection + block.sectionCount &&
+                  index < rowCount;
+              index++) {
+            if (perRow > neededHeights[index]) {
+              neededHeights[index] = perRow;
+            }
           }
-          return _headerHeight + units * unitHeight;
         }
+        final rowHeights = <double>[
+          for (var index = 0; index < rowCount; index++)
+            math.max(
+              // 有课的行至少是基准行高（「网课」那一行按老规矩高一些），
+              // 不够就把行拉高到内容需要的高度；没课的行压到一半。
+              baseRowHeight *
+                  (scheduleTimes[index] == '网课' ? 1.6 : 1.0) *
+                  (neededHeights[index] > 0 ? 1.0 : _emptyRowScale),
+              neededHeights[index],
+            ),
+        ];
+        final rowTops = <double>[];
+        var cursor = _headerHeight;
+        for (final height in rowHeights) {
+          rowTops.add(cursor);
+          cursor += height;
+        }
+        final totalHeight = cursor;
+
+        double topOf(int section) =>
+            section < rowCount ? rowTops[section] : totalHeight;
 
         double heightOf(int section, int count) {
-          var units = 0.0;
           final end = (section + count).clamp(0, rowCount);
+          var total = 0.0;
           for (var index = section; index < end; index++) {
-            units += sectionUnits[index];
+            total += rowHeights[index];
           }
-          return units * unitHeight;
+          return total;
         }
 
         return Container(
@@ -621,11 +722,15 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                     ),
                   for (final block in blocks)
                     Positioned(
-                      left: timeColumnWidth + block.dayIndex * columnWidth + 2.5,
-                      top: topOf(block.startSection) + 2.5,
-                      width: columnWidth - 5,
+                      left:
+                          timeColumnWidth +
+                          block.dayIndex * columnWidth +
+                          blockInset,
+                      top: topOf(block.startSection) + blockInset,
+                      width: columnWidth - blockInset * 2,
                       height:
-                          heightOf(block.startSection, block.sectionCount) - 5,
+                          heightOf(block.startSection, block.sectionCount) -
+                          blockInset * 2,
                       child: _ReadOnlyCourseCard(
                         block: block,
                         onTap: () => onTap(block),
@@ -653,25 +758,14 @@ class _ReadOnlyCourseCard extends StatelessWidget {
   final CourseBlockData block;
   final VoidCallback onTap;
 
-  /// 课程名与上课地点之间的间距；对齐主课表 `locationGap` 的量级。
-  static const double _locationGap = 2.0;
-
   @override
   Widget build(BuildContext context) {
-    final titleStyle = TextStyle(
-      fontSize: 11,
-      height: 1.2,
-      fontWeight: FontWeight.w700,
-      color: AppColors.textPrimary(context),
-    );
+    // 样式与内边距都取网格上的那一份：行高是按这些数算出来的，
+    // 卡片再按另一套数画，就会出现"算够了却还是被截断"。
+    final titleStyle = ReadOnlyScheduleGrid.titleStyleOf(context);
     // 与主课表的「教室行」同一套三级让步：字号永不缩小 → 有富余高度就折行 →
     // 折行仍放不下才省略（见 `ScheduleGrid._buildMetaLine`）。
-    final locationStyle = TextStyle(
-      fontSize: 10,
-      height: 1.25,
-      fontWeight: FontWeight.w500,
-      color: AppColors.textSecondary(context),
-    );
+    final locationStyle = ReadOnlyScheduleGrid.locationStyleOf(context);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -684,7 +778,10 @@ class _ReadOnlyCourseCard extends StatelessWidget {
             color: AppColors.courseCardColor(context, block.color),
             borderRadius: BorderRadius.circular(8),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+          padding: const EdgeInsets.symmetric(
+            horizontal: ReadOnlyScheduleGrid.cardPaddingH,
+            vertical: ReadOnlyScheduleGrid.cardPaddingV,
+          ),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final scaler = MediaQuery.textScalerOf(context);
@@ -696,9 +793,11 @@ class _ReadOnlyCourseCard extends StatelessWidget {
                 style: locationStyle,
                 textScaler: scaler,
               );
-              // 扣掉卡片内边距（左右各 5、上下各 4）后才是文本真正能用的空间。
-              final textWidth = constraints.maxWidth - 10;
-              final availableHeight = constraints.maxHeight - 8;
+              // 扣掉卡片内边距后才是文本真正能用的空间。
+              final textWidth =
+                  constraints.maxWidth - ReadOnlyScheduleGrid.cardPaddingH * 2;
+              final availableHeight =
+                  constraints.maxHeight - ReadOnlyScheduleGrid.cardPaddingV * 2;
               final hasLocation = block.location.trim().isNotEmpty;
               final neededTitleLines = measureNeededLines(
                 text: block.title,
@@ -720,7 +819,7 @@ class _ReadOnlyCourseCard extends StatelessWidget {
                 subLineHeight: locationLineHeight,
                 neededTitleLines: neededTitleLines,
                 neededSubLines: neededLocationLines,
-                gap: _locationGap,
+                gap: ReadOnlyScheduleGrid.locationGap,
                 hasSub: hasLocation,
               );
               final title = Text(
@@ -742,7 +841,7 @@ class _ReadOnlyCourseCard extends StatelessWidget {
                 children: [
                   Flexible(child: title),
                   if (allocation.subLines > 0) ...[
-                    const SizedBox(height: _locationGap),
+                    const SizedBox(height: ReadOnlyScheduleGrid.locationGap),
                     Text(
                       block.location,
                       // 教室同样能折行：行数由可用高度分配，不再写死 1 行。
