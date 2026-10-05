@@ -435,6 +435,18 @@
       "bytes": 41839368,
       "verified": "ok",
       "sha256": "aa2a3eed89037cbaae0fe21dbd9f209937a69a7f35e06d3f242d0fc1a5dbcdde"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10112,
+      "action": "保持当前编号",
+      "at": "2026-10-06T02:56:46.424017",
+      "commit": "6fbe7cd",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 22801014,
+      "verified": "ok",
+      "sha256": "e6887c2b1968fbf66ff8bf56286c001cbe8a5c1f6a18df110a3d631e25aac0e0"
     }
   ]
 }
