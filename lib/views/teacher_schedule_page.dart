@@ -303,7 +303,9 @@ class _TeacherScheduleResultPageState
                 blocks: viewModel.blocksOfTeacherCourses(
                   viewModel.visibleTeacherCourses,
                 ),
-                emptyMessage: '该教师本学期没有查询到排课记录',
+                // 空态把「谁 + 哪个学期 + 哪一周」写清楚：否则用户分不清是
+                // 这位老师真没课，还是被周次 / 学期条件筛掉了。
+                emptyMessage: viewModel.emptyCoursesMessageFor(teacher),
                 listBuilder: (context) =>
                     _TeacherCourseList(viewModel: viewModel),
               );

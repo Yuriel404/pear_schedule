@@ -65,6 +65,17 @@ class TeacherScheduleViewModel extends CourseQueryViewModel {
   String? departmentNameOfTeacher(TeacherRef teacher) =>
       departmentNameOf(teacher.departmentCode);
 
+  /// 空态文案：说清楚**查的是谁、哪个学期、哪一周**。
+  ///
+  /// 「该教师本学期没有排课」太空——用户分不清是这位老师真的没课，还是学期 /
+  /// 周次筛选把它筛掉了。把条件写进句子里，一眼能看出该改哪一个。
+  String emptyCoursesMessageFor(TeacherRef teacher) {
+    final semester = semesterName?.trim() ?? '';
+    final week = selectedWeek == null ? '全部周次' : '第 $selectedWeek 周';
+    return '没有查询${teacher.name}在'
+        '${semester.isEmpty ? '本学期' : semester} $week的排课记录';
+  }
+
   /// 结果页标题，形如「机械工程学院 任杰老师 课表」。
   ///
   /// 院系查不到时退回「任杰老师 课表」：宁可短一点，也不要把 `001` 这种编号
