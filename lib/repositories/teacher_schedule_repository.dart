@@ -2,14 +2,16 @@ import 'dart:convert';
 
 import '../models/course_location_entry.dart';
 import '../models/course_location_filter.dart';
+import '../models/department_ref.dart';
 import '../models/teacher_course_entry.dart';
+import '../models/teacher_directory.dart';
 import '../models/teacher_ref.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/teacher_directory_store_types.dart';
 import 'repository.dart';
 
-/// 拉取全校教师名单的回调；测试用它换掉网络。
-typedef TeacherDirectoryFetcher = Future<List<TeacherRef>> Function();
+/// 拉取全校教师名单（含院系表）的回调；测试用它换掉网络。
+typedef TeacherDirectoryFetcher = Future<TeacherDirectory> Function();
 
 /// 一次教师名单同步的结果。
 ///
@@ -50,6 +52,18 @@ abstract class TeacherScheduleRepository extends Repository {
   bool get lastSyncSucceeded;
 
   List<TeacherRef> get teachers;
+
+  /// 「院系编号 → 名称」表，来自教师名单页的院系下拉（实时抓取，不写死）。
+  List<DepartmentRef> get departments;
+
+  /// 院系编号 → 名称；查不到（或这次没抓到院系表）返回 null。
+  String? departmentNameOf(String? code);
+
+  /// 记住某位教师所在的院系编号，并落盘。
+  ///
+  /// 名单下拉里没有院系，只有查过他的课表才知道（课表结果里有「教师所在院系」
+  /// 列）。记下来之后，搜索同一位老师就能直接显示院系，不必再查一次。
+  Future<void> rememberTeacherDepartment(String teacherId, String code);
 
   Future<void> restore();
 
@@ -99,13 +113,13 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   bool _lastSyncSucceeded = false;
   String? _syncFeedback;
   DateTime? _syncedAt;
-  List<TeacherRef>? _teachers;
+  TeacherDirectory _directory = const TeacherDirectory();
 
   @override
   bool get isReady => _restored;
 
   @override
-  bool get hasCache => _teachers != null && _teachers!.isNotEmpty;
+  bool get hasCache => _directory.teachers.isNotEmpty;
 
   @override
   DateTime? get syncedAt => _syncedAt;
@@ -120,8 +134,32 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   bool get lastSyncSucceeded => _lastSyncSucceeded;
 
   @override
-  List<TeacherRef> get teachers =>
-      _teachers == null ? const [] : List.unmodifiable(_teachers!);
+  List<TeacherRef> get teachers => List.unmodifiable(_directory.teachers);
+
+  @override
+  List<DepartmentRef> get departments =>
+      List.unmodifiable(_directory.departments);
+
+  @override
+  String? departmentNameOf(String? code) => _directory.departmentNameOf(code);
+
+  @override
+  Future<void> rememberTeacherDepartment(String teacherId, String code) async {
+    final cached = _directory.teachers;
+    final index = cached.indexWhere((item) => item.id == teacherId);
+    if (index < 0) return;
+    final current = cached[index];
+    if (current.departmentCode == code) return;
+    final updated = List<TeacherRef>.of(cached)
+      ..[index] = current.withDepartmentCode(code);
+    _directory = TeacherDirectory(
+      teachers: updated,
+      departments: _directory.departments,
+    );
+    // 名单有 4190 条、约 170KB：只在真的补上了新信息时才落盘。
+    await _store.writeDocument(_encodeDocument());
+    notifyListeners();
+  }
 
   @override
   Future<void> restore() async {
@@ -142,7 +180,10 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
       await _store.clear();
       return;
     }
-    _teachers = document.teachers;
+    _directory = TeacherDirectory(
+      teachers: document.teachers,
+      departments: document.departments,
+    );
     _syncedAt = document.syncedAt;
     notifyListeners();
   }
@@ -150,7 +191,11 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   @override
   Future<void> syncIfMissing() async {
     await restore();
-    if (hasCache || _syncing) return;
+    // 名单与院系表是同一个页面里一起抓的，缺哪一个都要补一次。
+    // 院系表是后加的字段：老缓存只有教师、没有院系表，这里会顺带补上，
+    // 用户不必手动点「同步名单」才能看到院系名。
+    final complete = hasCache && _directory.departments.isNotEmpty;
+    if (complete || _syncing) return;
     // 自动路径：与公告 / 校历同一套契约，失败不打扰用户。
     await _runSync(manual: false);
   }
@@ -176,7 +221,7 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
     try {
       final fetched = await (_fetchDirectory?.call() ??
           _service.fetchTeacherDirectory());
-      if (fetched.isEmpty) {
+      if (fetched.teachers.isEmpty) {
         _lastSyncSucceeded = false;
         final message = '教师名单为空，可能未登录或教务页面已改版';
         _syncFeedback = manual ? message : null;
@@ -186,14 +231,14 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
           succeeded: false,
         );
       }
-      _teachers = fetched;
+      _directory = fetched;
       _syncedAt = DateTime.now();
       await _store.writeDocument(_encodeDocument());
       _lastSyncSucceeded = true;
-      _syncFeedback = '已同步 ${fetched.length} 名教师';
+      _syncFeedback = '已同步 ${fetched.teacherCount} 名教师';
       notifyListeners();
       return TeacherDirectorySyncResult(
-        count: fetched.length,
+        count: fetched.teacherCount,
         message: _syncFeedback!,
         succeeded: true,
       );
@@ -218,8 +263,8 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
     int limit = _searchResultLimit,
   }) {
     final trimmed = keyword.trim();
-    final cached = _teachers;
-    if (trimmed.isEmpty || cached == null) {
+    final cached = _directory.teachers;
+    if (trimmed.isEmpty || cached.isEmpty) {
       return const [];
     }
     final matches = <TeacherRef>[];
@@ -275,7 +320,10 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   String _encodeDocument() {
     return jsonEncode({
       'syncedAt': _syncedAt?.toIso8601String(),
-      'teachers': [for (final teacher in _teachers ?? const []) teacher.toJson()],
+      'teachers': [for (final teacher in _directory.teachers) teacher.toJson()],
+      'departments': [
+        for (final department in _directory.departments) department.toJson(),
+      ],
     });
   }
 
@@ -295,9 +343,21 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
           teachers.add(teacher);
         }
       }
+      // 院系表是后加的字段：老缓存里没有，读到空就当没抓到，下次同步会补上。
+      final departments = <DepartmentRef>[];
+      final rawDepartments = decoded['departments'];
+      if (rawDepartments is List) {
+        for (final item in rawDepartments) {
+          final department = DepartmentRef.fromJson(item);
+          if (department != null) {
+            departments.add(department);
+          }
+        }
+      }
       if (teachers.isEmpty) return null;
       return _TeacherDirectoryDocument(
         teachers: teachers,
+        departments: departments,
         syncedAt: DateTime.tryParse(decoded['syncedAt']?.toString() ?? ''),
       );
     } on FormatException {
@@ -321,9 +381,11 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
 class _TeacherDirectoryDocument {
   const _TeacherDirectoryDocument({
     required this.teachers,
+    required this.departments,
     required this.syncedAt,
   });
 
   final List<TeacherRef> teachers;
+  final List<DepartmentRef> departments;
   final DateTime? syncedAt;
 }

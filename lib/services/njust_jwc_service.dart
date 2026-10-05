@@ -12,12 +12,14 @@ import 'package:http/http.dart' as http;
 import '../data/course_color_palette.dart';
 import '../models/cet_score_entry.dart';
 import '../models/course_location_entry.dart';
+import '../models/department_ref.dart';
 import '../models/course_location_filter.dart';
 import '../models/course_location_search_guard.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/semester_date_catalog.dart';
 import '../models/course_block_data.dart';
 import '../models/teacher_course_entry.dart';
+import '../models/teacher_directory.dart';
 import '../models/teacher_ref.dart';
 import '../models/exam_entry.dart';
 import '../models/free_classroom_entry.dart';
@@ -1071,11 +1073,11 @@ class NjustJwcService {
   ///
   /// 教务不提供服务端关键词搜索，名单页的下拉框里就是全部教师；
   /// 这是一次性（长缓存）请求，由仓库决定是否要发起。
-  Future<List<TeacherRef>> fetchTeacherDirectory() {
+  Future<TeacherDirectory> fetchTeacherDirectory() {
     return _withSessionRecovery(_fetchTeacherDirectory, label: '教师名单');
   }
 
-  Future<List<TeacherRef>> _fetchTeacherDirectory() async {
+  Future<TeacherDirectory> _fetchTeacherDirectory() async {
     if (isGraduatePortal) {
       throw Exception('研究生暂不支持教师课表查询');
     }
@@ -1087,24 +1089,34 @@ class NjustJwcService {
     final body = _decodeResponseBody(response.bodyBytes);
     _ensureLoggedIn(body, response: response);
 
-    final teachers = parseTeacherDirectoryHtml(body);
+    final directory = parseTeacherDirectoryHtml(body);
     // 名单是本地检索的唯一数据来源：拉空等于功能不可用，必须报错让用户能看到。
-    if (teachers.isEmpty) {
+    if (directory.teachers.isEmpty) {
       throw Exception(
         '未能解析到教师名单（${_responseSummary(response, body)}）\n$_diagnosticHint',
       );
     }
-    _recordParsed('解析教师名单', '共 ${teachers.length} 名教师');
-    return teachers;
+    _recordParsed(
+      '解析教师名单',
+      '共 ${directory.teachers.length} 名教师 · '
+          '院系 ${directory.departments.length} 项',
+    );
+    return directory;
   }
 
-  /// 名单页的 `<select name="jg0101id">`：value 是教师编号，文本是姓名。
+  /// 名单页里的两个下拉框：
+  /// - `<select name="jg0101id">`：教师，value 是内部编号、文本是姓名；
+  /// - `<select name="skyx">`：院系，**编号取自选项文本里的 `[065]`**——后来新增的
+  ///   院系 value 换成了随机串（`[065]中法工程师学院` 的 value 是 `0VfOo4Byom`），
+  ///   只有文本里的编号才对得上教师课表「教师所在院系」那一列给的值。
+  ///
+  /// 院系会增删改名，所以每次同步名单都一起刷新，不在代码里写死。
   @visibleForTesting
-  static List<TeacherRef> parseTeacherDirectoryHtml(String html) {
+  static TeacherDirectory parseTeacherDirectoryHtml(String html) {
     final document = html_parser.parse(html);
     final select = document.querySelector('select[name="jg0101id"]');
     if (select == null) {
-      return const [];
+      return const TeacherDirectory();
     }
     final teachers = <TeacherRef>[];
     final seenIds = <String>{};
@@ -1119,7 +1131,11 @@ class NjustJwcService {
         teachers.add(TeacherRef(id: id, name: name));
       }
     }
-    return teachers;
+    final departments = <DepartmentRef>[
+      for (final option in _parseFilterSelect(document, 'skyx'))
+        ?DepartmentRef.fromOption(option.value, option.label),
+    ];
+    return TeacherDirectory(teachers: teachers, departments: departments);
   }
 
   /// 查询某教师本学期全部课程（一次 GET，通常只有一页）。

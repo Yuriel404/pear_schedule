@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:njust_schedule/models/department_ref.dart';
+import 'package:njust_schedule/models/teacher_directory.dart';
 import 'package:njust_schedule/models/teacher_ref.dart';
 import 'package:njust_schedule/repositories/teacher_schedule_repository.dart';
 import 'package:njust_schedule/services/njust_jwc_service.dart';
@@ -34,12 +36,23 @@ const _teachers = [
   TeacherRef(id: 'wj0001', name: '王小明'),
 ];
 
+/// 院系表：编号取自选项文本里的 `[001]`，与 value 未必相同。
+const _departments = [
+  DepartmentRef(code: '000', name: '教务处'),
+  DepartmentRef(code: '001', name: '机械工程学院'),
+];
+
+final _directory = TeacherDirectory(
+  teachers: _teachers,
+  departments: _departments,
+);
+
 void main() {
   late _MemoryTeacherDirectoryStore store;
 
   /// 构造一个「未经 restore」的仓库；[fetch] 为空时走注入的替身。
   LocalTeacherScheduleRepository build({
-    required Future<List<TeacherRef>> Function() fetch,
+    required Future<TeacherDirectory> Function() fetch,
   }) {
     return LocalTeacherScheduleRepository(
       NjustJwcService(),
@@ -64,7 +77,7 @@ void main() {
       final repository = build(
         fetch: () async {
           fetchCalls++;
-          return _teachers;
+          return _directory;
         },
       );
 
@@ -79,7 +92,7 @@ void main() {
 
     test('损坏的存档按没有缓存处理并清掉，不留脏数据', () async {
       store.document = '{这不是 JSON';
-      final repository = build(fetch: () async => _teachers);
+      final repository = build(fetch: () async => _directory);
 
       await repository.restore();
 
@@ -89,7 +102,7 @@ void main() {
 
     test('空名单的存档同样视为没有缓存', () async {
       store.document = jsonEncode({'syncedAt': null, 'teachers': []});
-      final repository = build(fetch: () async => _teachers);
+      final repository = build(fetch: () async => _directory);
 
       await repository.restore();
 
@@ -103,7 +116,7 @@ void main() {
       final repository = build(
         fetch: () async {
           fetchCalls++;
-          return _teachers;
+          return _directory;
         },
       );
 
@@ -129,7 +142,7 @@ void main() {
     });
 
     test('手动同步成功：回显条数', () async {
-      final repository = build(fetch: () async => _teachers);
+      final repository = build(fetch: () async => _directory);
 
       final result = await repository.syncDirectory();
 
@@ -155,7 +168,7 @@ void main() {
     });
 
     test('名单为空视为失败：没有名单等于功能不可用', () async {
-      final repository = build(fetch: () async => const []);
+      final repository = build(fetch: () async => const TeacherDirectory());
 
       final result = await repository.syncDirectory();
 
@@ -166,7 +179,7 @@ void main() {
     });
 
     test('同步中重复点击：返回正在同步，不并发两次请求', () async {
-      final completer = Completer<List<TeacherRef>>();
+      final completer = Completer<TeacherDirectory>();
       final repository = build(fetch: () => completer.future);
 
       final pending = repository.syncDirectory();
@@ -178,14 +191,14 @@ void main() {
       expect(duplicate.succeeded, isFalse);
       expect(duplicate.message, '正在同步教师名单，请稍候');
 
-      completer.complete(_teachers);
+      completer.complete(_directory);
       await pending;
       expect(repository.isSyncing, isFalse);
       expect(repository.teachers.length, 3);
     });
 
     test('同步成功后写盘的文档能被下一次 restore 读回', () async {
-      final repository = build(fetch: () async => _teachers);
+      final repository = build(fetch: () async => _directory);
       await repository.syncDirectory();
 
       final reloaded = build(fetch: () async => throw StateError('不应再次请求'));
@@ -198,7 +211,7 @@ void main() {
 
   group('本地检索', () {
     test('按姓名匹配；内部编号不参与短关键词匹配', () async {
-      final repository = build(fetch: () async => _teachers);
+      final repository = build(fetch: () async => _directory);
       await repository.syncDirectory();
 
       expect(repository.searchTeachers('宗'), [
@@ -218,12 +231,14 @@ void main() {
 
     test('足够长的编号片段仍可反查（≥ 8 位）', () async {
       final repository = build(
-        fetch: () async => [
-          const TeacherRef(
-            id: '4328BDEA112C4D418CBDF59B59408BF5',
-            name: '成灵妍',
-          ),
-        ],
+        fetch: () async => const TeacherDirectory(
+          teachers: [
+            TeacherRef(
+              id: '4328BDEA112C4D418CBDF59B59408BF5',
+              name: '成灵妍',
+            ),
+          ],
+        ),
       );
       await repository.syncDirectory();
 
@@ -237,7 +252,9 @@ void main() {
         for (var index = 0; index < 500; index++)
           TeacherRef(id: 'N$index', name: '王$index'),
       ];
-      final repository = build(fetch: () async => many);
+      final repository = build(
+        fetch: () async => TeacherDirectory(teachers: many),
+      );
       await repository.syncDirectory();
 
       expect(repository.searchTeachers('王').length, 60);
@@ -245,7 +262,7 @@ void main() {
     });
 
     test('没有缓存时检索返回空，不抛异常', () async {
-      final repository = build(fetch: () async => _teachers);
+      final repository = build(fetch: () async => _directory);
       await repository.restore();
 
       expect(repository.searchTeachers('宗'), isEmpty);

@@ -53,6 +53,28 @@ class TeacherScheduleViewModel extends CourseQueryViewModel {
   /// 本地名单里的教师总数，用于同步结果回显。
   int get totalTeacherCount => _repository.teachers.length;
 
+  /// 院系编号 → 名称；编号为空、或这份名单没抓到院系表时返回 null。
+  ///
+  /// 院系表来自教师名单页的院系下拉（实时抓取，不写死），见 [DepartmentRef]。
+  String? departmentNameOf(String? code) => _repository.departmentNameOf(code);
+
+  /// 某位教师所在院系的名称。
+  ///
+  /// 名单下拉里没有院系，只有查过他的课表才知道——所以第一次查之前是 null，
+  /// 查过之后就一直有（院系编号回填进了名单缓存）。
+  String? departmentNameOfTeacher(TeacherRef teacher) =>
+      departmentNameOf(teacher.departmentCode);
+
+  /// 结果页标题，形如「机械工程学院 任杰老师 课表」。
+  ///
+  /// 院系查不到时退回「任杰老师 课表」：宁可短一点，也不要把 `001` 这种编号
+  /// 当成院系名显示出来。
+  String resultTitleFor(TeacherRef teacher) {
+    final department = departmentNameOfTeacher(teacher);
+    final suffix = '${teacher.name}老师 课表';
+    return department == null ? suffix : '$department $suffix';
+  }
+
   /// 名单常驻内存，过滤全在本地，输入即时刷新。
   List<TeacherRef> get teacherResults =>
       _repository.searchTeachers(teacherQuery);
@@ -137,6 +159,15 @@ class TeacherScheduleViewModel extends CourseQueryViewModel {
       );
       if (isDisposed || requestVersion != _teacherRequestVersion) return;
       teacherCourses = entries;
+      // 课表结果里有「教师所在院系」列：把它记回名单缓存，之后搜索同一位老师
+      // 就能直接显示院系，不必再查一次课表。
+      final departmentCode = _firstDepartmentCode(entries);
+      if (departmentCode != null) {
+        unawaited(_repository.rememberTeacherDepartment(
+          teacher.id,
+          departmentCode,
+        ));
+      }
       isLoadingTeacherCourses = false;
       notifyListeners();
     } catch (error) {
@@ -146,6 +177,17 @@ class TeacherScheduleViewModel extends CourseQueryViewModel {
       teacherCoursesError = error.toString().replaceFirst('Exception: ', '');
       notifyListeners();
     }
+  }
+
+  /// 课表结果里第一条非空的「教师所在院系」编号。
+  ///
+  /// 同一位教师的多门课院系列应该一致，取第一条够用；全为空（教务没给）返回 null。
+  static String? _firstDepartmentCode(List<TeacherCourseEntry> entries) {
+    for (final entry in entries) {
+      final code = entry.department.trim();
+      if (code.isNotEmpty) return code;
+    }
+    return null;
   }
 
   /// 教师课程 → 课表格子。

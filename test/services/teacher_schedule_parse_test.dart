@@ -23,7 +23,7 @@ void main() {
           '<option value="wj0001">章文杰</option>'
           '</select></td></tr></table></form></body>';
 
-      final teachers = NjustJwcService.parseTeacherDirectoryHtml(html);
+      final teachers = NjustJwcService.parseTeacherDirectoryHtml(html).teachers;
 
       expect(teachers.length, 3);
       expect(teachers[0], const TeacherRef(id: '30047', name: '宗士增'));
@@ -42,17 +42,55 @@ void main() {
           '<select name="jg0101id">'
           '<option value="30048">王&nbsp;小明</option>'
           '</select>';
-      final teachers = NjustJwcService.parseTeacherDirectoryHtml(html);
+      final teachers = NjustJwcService.parseTeacherDirectoryHtml(html).teachers;
       expect(teachers.single.name, '王 小明');
 
-      expect(NjustJwcService.parseTeacherDirectoryHtml('<html></html>'), isEmpty);
+      expect(
+        NjustJwcService.parseTeacherDirectoryHtml('<html></html>').teachers,
+        isEmpty,
+      );
       // 登录页被拦下来时没有下拉框：解析为空，仓库会按「拉不到」处理。
       expect(
         NjustJwcService.parseTeacherDirectoryHtml(
           '<html><body>authserver/login</body></html>',
-        ),
+        ).teachers,
         isEmpty,
       );
+    });
+
+    test('院系下拉：编号取自选项文本的 [xxx]，不拿 value 当编号', () {
+      // 教务的院系 value 分两代：老院系 value 就是编号（001），后来新增的院系
+      // value 换成了随机串（065 → 0VfOo4Byom）。教师课表「教师所在院系」列给的
+      // 是**编号**，所以只能从文本里的 [xxx] 取，拿 value 会对不上。
+      const html =
+          '<select name="jg0101id"><option value="30047">宗士增</option></select>'
+          '<select id="skyx" name="skyx">'
+          '<option value="">-请选择-</option>'
+          '<option value="001">[001]机械工程学院</option>'
+          '<option value="0VfOo4Byom">[065]中法工程师学院</option>'
+          '<option value="2YiUM8jmHl">[381]紫金战略研究院</option>'
+          '</select>';
+      final directory = NjustJwcService.parseTeacherDirectoryHtml(html);
+
+      expect(directory.departments.map((item) => item.code), [
+        '001',
+        '065',
+        '381',
+      ]);
+      expect(directory.departmentNameOf('001'), '机械工程学院');
+      expect(directory.departmentNameOf('065'), '中法工程师学院');
+      // 查不到就返回 null：让界面决定显示还是不显示，不要把编号当院系名。
+      expect(directory.departmentNameOf('999'), isNull);
+      expect(directory.departmentNameOf(''), isNull);
+    });
+
+    test('院系文本没有 [编号] 前缀时退回用 value 当编号', () {
+      const html =
+          '<select name="jg0101id"><option value="1">甲</option></select>'
+          '<select name="skyx"><option value="003">化学与化工学院</option></select>';
+      final directory = NjustJwcService.parseTeacherDirectoryHtml(html);
+
+      expect(directory.departmentNameOf('003'), '化学与化工学院');
     });
   });
 

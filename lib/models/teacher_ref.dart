@@ -4,7 +4,7 @@
 /// 不提供服务端关键词搜索：App 抓一次后在本地检索，
 /// 由 `TeacherScheduleRepository` 负责缓存与同步。
 class TeacherRef {
-  const TeacherRef({required this.id, required this.name});
+  const TeacherRef({required this.id, required this.name, this.departmentCode});
 
   /// 教务内部教师编号，即下拉框 `<option value="...">` 的值。
   ///
@@ -17,6 +17,19 @@ class TeacherRef {
 
   /// 展示用的短编号：只用于在列表里区分同名教师，编号本身对用户没有含义。
   String get displayId => id.length <= 8 ? id : '${id.substring(0, 8)}…';
+
+  /// 「教师所在院系」的**编号**（如 `001`）。
+  ///
+  /// 名单下拉框里没有这一项——只有查过这位教师的课表，教务才在结果里给出
+  /// 院系列。查过之后回填到名单缓存里，之后搜索同一位老师就能直接显示院系。
+  /// 编号到名称的翻译见 `DepartmentRef`。
+  ///
+  /// 刻意**不参与 [operator ==]**：它是后来补上的附加信息，不是教师身份的一部分，
+  /// 名单去重只认 ID。
+  final String? departmentCode;
+
+  TeacherRef withDepartmentCode(String? code) =>
+      TeacherRef(id: id, name: name, departmentCode: code);
 
   /// 是否命中关键词。
   ///
@@ -35,7 +48,12 @@ class TeacherRef {
     return trimmed.length >= 8 && id.contains(trimmed);
   }
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+  /// 缓存时只在有院系时写这个键：没有就不写，老存档的格式也不会变。
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    if (departmentCode != null) 'dept': departmentCode,
+  };
 
   /// 读回一条缓存；缺少任一字段（或为空）视为无效数据丢弃。
   static TeacherRef? fromJson(Object? raw) {
@@ -47,7 +65,11 @@ class TeacherRef {
     if (id.isEmpty || name.isEmpty) {
       return null;
     }
-    return TeacherRef(id: id, name: name);
+    return TeacherRef(
+      id: id,
+      name: name,
+      departmentCode: raw['dept']?.toString().trim(),
+    );
   }
 
   @override

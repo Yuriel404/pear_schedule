@@ -195,16 +195,7 @@ class CourseQueryResultPanel extends StatelessWidget {
                   ),
                 ),
                 CourseQueryWeekFilter(viewModel: viewModel),
-                IconButton(
-                  icon: Icon(
-                    viewModel.showScheduleGrid
-                        ? Icons.view_list_rounded
-                        : Icons.grid_on_rounded,
-                    size: 20,
-                  ),
-                  tooltip: viewModel.showScheduleGrid ? '列表视图' : '课表视图',
-                  onPressed: viewModel.toggleResultView,
-                ),
+                _ViewSwitchButton(viewModel: viewModel),
               ],
             ),
           ),
@@ -273,6 +264,42 @@ class CourseQueryResultPanel extends StatelessWidget {
     if (week == null || current == null || week != current) return null;
     // DateTime.weekday 是 1=周一…7=周日，比 dayIndex 大 1。
     return DateTime.now().weekday - 1;
+  }
+}
+
+/// 「列表 / 课表」切换按钮。
+///
+/// 首次进入结果时（[CourseQueryViewModel.viewSwitchHintVisible]）外面套一圈高亮
+/// ——与 ChoiceChip 选中态同一套观感——提示这里可以切换；同时 ViewModel 会让
+/// 按钮自己变化一次，光有高亮用户未必知道点下去会发生什么。
+class _ViewSwitchButton extends StatelessWidget {
+  const _ViewSwitchButton({required this.viewModel});
+
+  final CourseQueryViewModel viewModel;
+
+  @override
+  Widget build(BuildContext context) {
+    final highlighted = viewModel.viewSwitchHintVisible;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      decoration: BoxDecoration(
+        color: highlighted
+            ? AppColors.primaryDeep.withValues(alpha: 0.18)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: IconButton(
+        icon: Icon(
+          viewModel.showScheduleGrid
+              ? Icons.view_list_rounded
+              : Icons.grid_on_rounded,
+          size: 20,
+          color: highlighted ? AppColors.primaryDeep : null,
+        ),
+        tooltip: viewModel.showScheduleGrid ? '列表视图' : '课表视图',
+        onPressed: viewModel.toggleResultView,
+      ),
+    );
   }
 }
 

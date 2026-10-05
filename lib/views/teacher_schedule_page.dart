@@ -152,6 +152,19 @@ class _DirectorySyncRow extends StatelessWidget {
   }
 }
 
+/// 教师条目副标题：院系（查过这位老师的课表之后才有）+ 教务编号。
+///
+/// 院系来自课表结果里的「教师所在院系」列，查过一次就记在名单缓存里；
+/// 没查过就只显示编号，不凭空编一个院系出来。
+String _teacherSubtitle(
+  TeacherScheduleViewModel viewModel,
+  TeacherRef teacher,
+) {
+  final department = viewModel.departmentNameOfTeacher(teacher);
+  final id = '教务编号 ${teacher.displayId}';
+  return department == null ? id : '$department · $id';
+}
+
 /// 教师搜索结果：名单常驻内存，过滤全在本地，输入即时刷新。
 class _TeacherSearchResults extends StatelessWidget {
   const _TeacherSearchResults({required this.viewModel});
@@ -202,7 +215,7 @@ class _TeacherSearchResults extends StatelessWidget {
             ),
           ),
           subtitle: Text(
-            '教务编号 ${teacher.displayId}',
+            _teacherSubtitle(viewModel, teacher),
             style: TextStyle(
               fontSize: 12,
               color: AppColors.textSecondary(context),
@@ -258,6 +271,9 @@ class _TeacherScheduleResultPageState
     // 每次进入都拉一次：换教师、或改了周次 / 学期后回来都是当前这份结果。
     // 请求带版本号，中途返回再进别人不会串台。
     unawaited(viewModel.loadTeacherCourses(widget.teacher));
+    // 第一次看蹭课结果时引导一次「列表 / 课表」切换（高亮 + 按钮自己变一次），
+    // 之后不再出现。
+    unawaited(viewModel.maybeStartViewSwitchHint());
   }
 
   @override
@@ -280,7 +296,8 @@ class _TeacherScheduleResultPageState
             builder: (context, child) {
               return CourseQueryResultPanel(
                 viewModel: viewModel,
-                title: '${teacher.name} 的课表',
+                // 「机械工程学院 任杰老师 课表」；院系未知时退回「任杰老师 课表」。
+                title: viewModel.resultTitleFor(teacher),
                 isLoading: viewModel.isLoadingTeacherCourses,
                 errorMessage: viewModel.teacherCoursesError,
                 blocks: viewModel.blocksOfTeacherCourses(
