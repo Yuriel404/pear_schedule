@@ -206,7 +206,7 @@ class AppDependencies {
       settingsRepository,
       teacherScheduleRepository,
     );
-    // 与「查找教师课表」并列的另一个入口：按课程名 / 院系查上课地点。
+    // 与「教师课表查询」并列的另一个入口：按课程名 / 院系查上课地点。
     // 两者共用教师名单缓存与两条查询通路（同一个 repository），但页面状态
     // 各自独立——入口、页面、ViewModel 都是分开的。
     courseLocation = CourseLocationViewModel(
@@ -265,10 +265,10 @@ class AppDependencies {
   late final AppsViewModel apps;
   late final FreeClassroomsViewModel freeClassrooms;
 
-  /// 查找教师课表（按教师姓名；教务下拉不提供工号）。
+  /// 教师课表查询（按教师姓名；教务下拉不提供工号）。
   late final TeacherScheduleViewModel teacherSchedule;
 
-  /// 查询上课地点（按课程名 / 院系 / 课程属性）。
+  /// 课程查询（按课程名 / 院系 / 课程属性）。
   late final CourseLocationViewModel courseLocation;
 
   /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务）。

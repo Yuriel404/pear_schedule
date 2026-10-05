@@ -9,9 +9,9 @@ import '../models/teacher_ref.dart';
 import '../viewmodels/teacher_schedule_view_model.dart';
 import '../widgets/course_query_widgets.dart';
 
-/// 查找教师课表（蹭课查询）：**按教师**。
+/// 教师课表查询（蹭课查询）：**按教师**。
 ///
-/// 与「查询上课地点」（按课程名 / 院系）是两个独立入口、两个独立页面：
+/// 与「课程查询」（按课程名 / 院系）是两个独立入口、两个独立页面：
 /// 起点不同——一个是你知道老师名字，一个是你知道课程名——输入与追问都不同，
 /// 所以各自成页，不再挤在一个页面的两个标签里。
 ///
@@ -44,7 +44,7 @@ class _TeacherSchedulePageState extends State<TeacherSchedulePage> {
         final hint = viewModel.blockedHint;
         return Scaffold(
           appBar: AppBar(
-            title: const Text('查找教师课表'),
+            title: const Text('教师课表查询'),
             backgroundColor: Colors.transparent,
           ),
           body: SafeArea(

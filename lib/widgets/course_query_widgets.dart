@@ -496,6 +496,9 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
   /// 手机上要把 14 行挤进一屏会看不清字，给一个最小行高让它纵向滚动。
   static const double _minRowHeight = 44.0;
 
+  /// 行高的硬下限里给节次序号留的上下留白（各一份）。
+  static const double _rowLabelPadding = 4.0;
+
   /// 没有课的行最多压到基准行高的这个比例。
   ///
   /// 空行本来就没有内容，压扁不影响读课表，省下的高度让给有课的行；留一半
@@ -526,6 +529,13 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
     fontSize: 10,
     height: 1.25,
     fontWeight: FontWeight.w500,
+    color: AppColors.textSecondary(context),
+  );
+
+  /// 左侧时间列的节次序号样式。
+  static TextStyle sectionLabelStyleOf(BuildContext context) => TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
     color: AppColors.textSecondary(context),
   );
 
@@ -610,23 +620,52 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
             }
           }
         }
+        // 行再压也不能把左侧的节次序号挤没：至少留出行号文本的高度，再加一点留白。
+        final minReadableRowHeight =
+            measureLineHeight(
+              style: sectionLabelStyleOf(context),
+              textScaler: scaler,
+            ) +
+            _rowLabelPadding * 2;
         final rowHeights = <double>[
           for (var index = 0; index < rowCount; index++)
             math.max(
-              // 有课的行至少是基准行高（「网课」那一行按老规矩高一些），
-              // 不够就把行拉高到内容需要的高度；没课的行压到一半。
-              baseRowHeight *
-                  (scheduleTimes[index] == '网课' ? 1.6 : 1.0) *
-                  (neededHeights[index] > 0 ? 1.0 : _emptyRowScale),
-              neededHeights[index],
+              math.max(
+                // 有课的行至少是基准行高（「网课」那一行按老规矩高一些），
+                // 不够就把行拉高到内容需要的高度；没课的行压到一半——
+                // 但压完若放不下节次序号，就以「放得下」为准（只会更高，不会更矮）。
+                baseRowHeight *
+                    (scheduleTimes[index] == '网课' ? 1.6 : 1.0) *
+                    (neededHeights[index] > 0 ? 1.0 : _emptyRowScale),
+                neededHeights[index],
+              ),
+              minReadableRowHeight,
             ),
         ];
+        // 压完若比可用空间矮，把富余的高度摊回每一行：网格背景必须铺满整块
+        // 可用区域，否则底部会空出一条，看着像"课表少了一截"。
+        // 高度无界时（被塞进别的滚动容器）不做填充，按内容高度来。
+        if (constraints.hasBoundedHeight) {
+          final availableForRows = constraints.maxHeight - _headerHeight;
+          var rowsHeight = rowHeights.fold<double>(
+            0.0,
+            (sum, value) => sum + value,
+          );
+          if (rowsHeight < availableForRows && rowCount > 0) {
+            final extra = (availableForRows - rowsHeight) / rowCount;
+            for (var index = 0; index < rowCount; index++) {
+              rowHeights[index] += extra;
+            }
+          }
+        }
+
         final rowTops = <double>[];
         var cursor = _headerHeight;
         for (final height in rowHeights) {
           rowTops.add(cursor);
           cursor += height;
         }
+        // 比可用空间高就交给 SingleChildScrollView 上下滚动，不再往回压。
         final totalHeight = cursor;
 
         double topOf(int section) =>
@@ -712,11 +751,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                       child: Center(
                         child: Text(
                           '${index + 1}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textSecondary(context),
-                          ),
+                          style: sectionLabelStyleOf(context),
                         ),
                       ),
                     ),

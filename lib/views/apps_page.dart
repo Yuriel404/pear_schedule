@@ -69,13 +69,13 @@ class _AppsPageState extends State<AppsPage> {
             ),
           if (!viewModel.isGraduateAccount)
             const QuickEntryData(
-              '查找教师课表',
+              '教师课表查询',
               Icons.person_search_outlined,
               Color(0xFFDCCFFF),
             ),
           if (!viewModel.isGraduateAccount)
             const QuickEntryData(
-              '查询上课地点',
+              '课程查询',
               Icons.place_outlined,
               Color(0xFFE0D7FF),
             ),
@@ -254,16 +254,16 @@ class _AppsPageState extends State<AppsPage> {
           return '设置开学日期后可用';
         }
         return '空闲教室查询';
-      case '查找教师课表':
+      case '教师课表查询':
         if (!viewModel.isLoggedIn) {
           return '登录后可用';
         }
         return '按教师姓名查其课表';
-      case '查询上课地点':
+      case '课程查询':
         if (!viewModel.isLoggedIn) {
           return '登录后可用';
         }
-        return '按课程名查上课时间与教室';
+        return '查询课程上课时间和地点';
       case '设置':
         return '常用设置';
       default:
@@ -419,7 +419,7 @@ class _AppsPageState extends State<AppsPage> {
       return;
     }
 
-    if (label == '查找教师课表') {
+    if (label == '教师课表查询') {
       // 该功能必须登录才能查（接口要教务会话），但页面本身可以在未登录时打开
       // 并给出提示——这里只是省掉一次必然失败的请求。
       if (!viewModel.isLoggedIn) {
@@ -443,8 +443,8 @@ class _AppsPageState extends State<AppsPage> {
       return;
     }
 
-    if (label == '查询上课地点') {
-      // 与「查找教师课表」同一套拦截：两个接口都要已登录的本科教务会话。
+    if (label == '课程查询') {
+      // 与「教师课表查询」同一套拦截：两个接口都要已登录的本科教务会话。
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
         ScaffoldMessenger.of(

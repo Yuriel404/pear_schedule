@@ -10,9 +10,9 @@ import '../models/course_location_search_guard.dart';
 import '../viewmodels/course_location_view_model.dart';
 import '../widgets/course_query_widgets.dart';
 
-/// 查询上课地点（蹭课查询）：**按课程名 / 院系**。
+/// 课程查询（蹭课查询）：**按课程名 / 院系**。
 ///
-/// 与「查找教师课表」是两个独立入口、两个独立页面：起点不同——这里你知道的
+/// 与「教师课表查询」是两个独立入口、两个独立页面：起点不同——这里你知道的
 /// 是课程名（或只知道院系 / 课程属性），输入与追问都不一样。
 ///
 /// 关键词与高级搜索的筛选至少要有一个，否则会退化成「把全校课程拉回来」。
@@ -43,7 +43,7 @@ class _CourseLocationPageState extends State<CourseLocationPage> {
         final hint = viewModel.blockedHint;
         return Scaffold(
           appBar: AppBar(
-            title: const Text('查询上课地点'),
+            title: const Text('课程查询'),
             backgroundColor: Colors.transparent,
           ),
           body: SafeArea(
