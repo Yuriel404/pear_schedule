@@ -1,3 +1,4 @@
+import '../repositories/course_teacher_repository.dart';
 import '../repositories/scores_repository.dart';
 import 'session_actions.dart';
 import '../models/cet_score_entry.dart';
@@ -8,11 +9,29 @@ import '../repositories/account_repository.dart';
 class ScoresViewModel extends ViewModel {
   final ScoresRepository _scores;
   final SessionActions _session;
-  ScoresViewModel(this._account, this._scores, this._session)
-    : super([_session, _account, _scores]) {
+  final CourseTeacherRepository _courseTeachers;
+  ScoresViewModel(
+    this._account,
+    this._scores,
+    this._session,
+    this._courseTeachers,
+  ) : super([_session, _account, _scores, _courseTeachers]) {
     _syncSelectedEntries(notify: false);
   }
   final AccountRepository _account;
+
+  /// 某门课的任课教师。
+  ///
+  /// 教务成绩表不保证有教师列，所以主力是选课列表页抓来的对照表
+  /// （课程号 → 教师，固化在本地）；成绩里自带教师时优先用它。
+  /// 查不到返回 null，界面就只显示课程名。
+  String? teacherOf(ScoreEntry entry) {
+    if (entry.teacher.isNotEmpty) return entry.teacher;
+    return _courseTeachers.teacherOf(entry.courseCode);
+  }
+
+  /// 进入成绩页时补一次对照表：**只在没有缓存时才抓**，失败静默。
+  Future<void> ensureCourseTeachers() => _courseTeachers.syncIfMissing();
   CetScoreEntry? get cetScore => _scores.cetScore;
   bool get hasScoresCache => _scores.hasScoresCache;
   bool get isGraduateAccount => _account.isGraduateAccount;

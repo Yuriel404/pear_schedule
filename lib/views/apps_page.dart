@@ -253,13 +253,13 @@ class _AppsPageState extends State<AppsPage> {
         if (!viewModel.hasSemesterStartDate) {
           return '设置开学日期后可用';
         }
-        return '空闲教室查询';
-      case '教师课表查询':
+        return '查询空闲教室';
+      case '教师课表':
         if (!viewModel.isLoggedIn) {
           return '登录后可用';
         }
-        return '按教师姓名查其课表';
-      case '课程查询':
+        return '查询教师课表';
+      case '课程信息':
         if (!viewModel.isLoggedIn) {
           return '登录后可用';
         }
@@ -322,7 +322,10 @@ class _AppsPageState extends State<AppsPage> {
             subtitleLines * subtitleLineHeight,
       );
     }
-    return _cardPadding * 2 + _cardIconExtent + _cardIconTextGap + maxTextHeight;
+    return _cardPadding * 2 +
+        _cardIconExtent +
+        _cardIconTextGap +
+        maxTextHeight;
   }
 
   /// 长按「设置」卡片的隐藏入口：展示本机安装版本的构建信息。
@@ -515,4 +518,3 @@ const int _maxCardLabelLines = 2;
 /// 行数上限是兜底：宽度与字体缩放都在正常范围内时，卡片会自己变高把文字放下；
 /// 只有到了极端字号才会用省略号收场，任何情况下都不让文字溢出卡片。
 const int _maxCardSubtitleLines = 2;
-

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -16,6 +18,13 @@ class ScoresPage extends StatefulWidget {
 
 class _ScoresPageState extends State<ScoresPage> {
   late final ScoresViewModel viewModel = AppScope.of(context).scores;
+
+  @override
+  void initState() {
+    super.initState();
+    // 课程号 → 教师对照表：只在没有缓存时才抓一次（成绩表本身没有教师列）。
+    unawaited(viewModel.ensureCourseTeachers());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -350,7 +359,10 @@ class _ScoreRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isGraduateAccount = AppScope.of(context).scores.isGraduateAccount;
+    final viewModel = AppScope.of(context).scores;
+    final isGraduateAccount = viewModel.isGraduateAccount;
+    // 「改革开放史 · （张娜）」：教师按课程号从对照表里查；查不到就只显示课程名。
+    final teacher = viewModel.teacherOf(entry);
     final numericScore = parseScoreNumber(entry.score);
     final metaItems = <String>[
       if (!isGraduateAccount && numericScore != null)
@@ -379,7 +391,7 @@ class _ScoreRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                entry.title,
+                teacher == null ? entry.title : '${entry.title} · （$teacher）',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

@@ -25,6 +25,7 @@ StorageCleanupService createStorageCleanupService({
   required DiagnosticLog diagnostics,
   required AppUpdateService updates,
   required Future<void> Function() clearRemoteDataCache,
+  List<StorageCleanupExtraItem> extraItems = const [],
   Future<Directory> Function()? tempDirectoryProvider,
 }) =>
     _IoStorageCleanupService(
@@ -32,6 +33,7 @@ StorageCleanupService createStorageCleanupService({
       diagnostics: diagnostics,
       updates: updates,
       clearRemoteDataCache: clearRemoteDataCache,
+      extraItems: extraItems,
       tempDirectoryProvider: tempDirectoryProvider ?? getTemporaryDirectory,
     );
 
@@ -41,17 +43,20 @@ class _IoStorageCleanupService extends StorageCleanupService {
     required DiagnosticLog diagnostics,
     required AppUpdateService updates,
     required Future<void> Function() clearRemoteDataCache,
+    required List<StorageCleanupExtraItem> extraItems,
     required Future<Directory> Function() tempDirectoryProvider,
   }) : _preferences = preferences,
        _diagnostics = diagnostics,
        _updates = updates,
        _clearRemoteDataCache = clearRemoteDataCache,
+       _extraItems = extraItems,
        _tempDirectoryProvider = tempDirectoryProvider;
 
   final PreferencesService _preferences;
   final DiagnosticLog _diagnostics;
   final AppUpdateService _updates;
   final Future<void> Function() _clearRemoteDataCache;
+  final List<StorageCleanupExtraItem> _extraItems;
   final Future<Directory> Function() _tempDirectoryProvider;
 
   @override
@@ -92,6 +97,15 @@ class _IoStorageCleanupService extends StorageCleanupService {
         description: '应用运行过程中产生的临时文件',
         bytes: await _tempBytes(),
       ),
+      // 各仓库自己登记的缓存项（教师名单、课程教师对照…）。
+      for (final extra in _extraItems)
+        StorageCleanupItem(
+          target: extra.target,
+          title: extra.title,
+          description: extra.description,
+          bytes: await _measure(extra.measure),
+          note: extra.note,
+        ),
     ];
   }
 
@@ -112,6 +126,13 @@ class _IoStorageCleanupService extends StorageCleanupService {
           await _clearRemoteDataCache();
         case StorageCleanupTarget.tempFiles:
           freed += await _clearTempFiles();
+        // 各仓库自己登记的缓存项：先量再清，量出来的就是这次释放的。
+        default:
+          for (final extra in _extraItems) {
+            if (extra.target != target) continue;
+            freed += await _measure(extra.measure);
+            await extra.clear();
+          }
       }
     }
     return freed;

@@ -27,6 +27,7 @@ import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../repositories/semester_sync_repository.dart';
 import '../repositories/classroom_repository.dart';
+import '../repositories/course_teacher_repository.dart';
 import '../repositories/teacher_schedule_repository.dart';
 import '../services/teacher_directory_store.dart';
 import '../viewmodels/session_actions.dart';
@@ -132,6 +133,9 @@ class AppDependencies {
     buildInfo = BuildInfoService();
     // 存储清理：清掉之后都能自动恢复的项目（图片缓存、日志、安装包、教务缓存、
     // 临时文件）。清空教务缓存要走仓库自己的 clearRemoteState，界面才能同步变空。
+    // 课程号 → 任课教师：成绩表本身没有教师列，这份对照来自选课列表页
+    // （`xskb_list.do`）；抓一次固化在本地，除非用户主动重新同步或清掉缓存。
+    courseTeachers = LocalCourseTeacherRepository(_api, preferences);
     storageCleanup = createStorageCleanupService(
       preferences: preferences,
       diagnostics: diagnostics,
@@ -141,6 +145,26 @@ class AppDependencies {
         await scoresRepository.clearRemoteState();
         await examsRepository.clearRemoteState();
       },
+      // 后加的两种缓存（教师名单、课程教师对照）由各自的仓库自己报账：
+      // 统计与清空都写在仓库里，以后再加缓存不必改清理服务的签名。
+      extraItems: [
+        StorageCleanupExtraItem(
+          target: StorageCleanupTarget.teacherDirectoryCache,
+          title: '教师名单缓存',
+          description: '蹭课查询用的全校教师名单与院系对照',
+          note: '清除后下次查询会重新同步一次',
+          measure: teacherScheduleRepository.cacheBytes,
+          clear: teacherScheduleRepository.clearCache,
+        ),
+        StorageCleanupExtraItem(
+          target: StorageCleanupTarget.courseTeacherCache,
+          title: '课程教师对照',
+          description: '成绩页显示教师用的「课程号 → 教师」表',
+          note: '清除后进入成绩页会重新抓一次',
+          measure: courseTeachers.cacheBytes,
+          clear: courseTeachers.clearCache,
+        ),
+      ],
     );
     // 云端校历：一个 JSON 里放着全部学期的开学日期。
     // 它（像公告一样）随时可能拉不到，失败只记日志，不产生任何用户可见的反馈。
@@ -177,7 +201,12 @@ class AppDependencies {
       examsRepository,
       settingsRepository,
     );
-    scores = ScoresViewModel(account, scoresRepository, session);
+    scores = ScoresViewModel(
+      account,
+      scoresRepository,
+      session,
+      courseTeachers,
+    );
     exams = ExamsViewModel(
       account,
       scheduleRepository,
@@ -251,6 +280,9 @@ class AppDependencies {
 
   /// 教师名单缓存与两条查询通路（找教师课表 / 蹭课查询）。
   late final TeacherScheduleRepository teacherScheduleRepository;
+
+  /// 课程号 → 任课教师对照（成绩页用它把教师补上）。
+  late final CourseTeacherRepository courseTeachers;
   late final AppViewModel root;
   late final LoginViewModel login;
   late final ScheduleViewModel schedule;

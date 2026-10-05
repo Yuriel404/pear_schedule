@@ -59,6 +59,12 @@ abstract class TeacherScheduleRepository extends Repository {
   /// 院系编号 → 名称；查不到（或这次没抓到院系表）返回 null。
   String? departmentNameOf(String? code);
 
+  /// 缓存文档占用的字符数（「存储与清理」统计用）。
+  Future<int> cacheBytes();
+
+  /// 清掉本地名单缓存：内存与磁盘一起清，清完不必重启应用。
+  Future<void> clearCache();
+
   /// 记住某位教师所在的院系编号，并落盘。
   ///
   /// 名单下拉里没有院系，只有查过他的课表才知道（课表结果里有「教师所在院系」
@@ -166,6 +172,24 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
     if (_restored) return;
     _restored = true;
     await _readCache();
+  }
+
+  @override
+  Future<int> cacheBytes() async {
+    final raw = await _store.readDocument();
+    return raw?.length ?? 0;
+  }
+
+  @override
+  Future<void> clearCache() async {
+    _directory = const TeacherDirectory();
+    _syncedAt = null;
+    try {
+      await _store.clear();
+    } catch (_) {
+      // 清不掉就当没有缓存：内存已经清空，界面照常，下次同步会重写。
+    }
+    notifyListeners();
   }
 
   Future<void> _readCache() async {
