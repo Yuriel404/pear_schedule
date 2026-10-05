@@ -32,6 +32,9 @@ class ScoresViewModel extends ViewModel {
 
   /// 进入成绩页时补一次对照表：**只在没有缓存时才抓**，失败静默。
   Future<void> ensureCourseTeachers() => _courseTeachers.syncIfMissing();
+
+  /// 用户主动重新同步课程教师对照；结果由调用方回显。
+  Future<CourseTeacherSyncResult> syncCourseTeachers() => _courseTeachers.sync();
   CetScoreEntry? get cetScore => _scores.cetScore;
   bool get hasScoresCache => _scores.hasScoresCache;
   bool get isGraduateAccount => _account.isGraduateAccount;

@@ -26,6 +26,24 @@ class _ScoresPageState extends State<ScoresPage> {
     unawaited(viewModel.ensureCourseTeachers());
   }
 
+  bool _syncingTeachers = false;
+
+  /// 用户主动重新同步课程教师：结果（条数 / 失败原因）用提示条回显。
+  Future<void> _syncCourseTeachers() async {
+    if (_syncingTeachers) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _syncingTeachers = true);
+    try {
+      final result = await viewModel.syncCourseTeachers();
+      if (!mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(result.message)));
+    } finally {
+      if (mounted) setState(() => _syncingTeachers = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -41,6 +59,15 @@ class _ScoresPageState extends State<ScoresPage> {
           appBar: AppBar(
             title: Text(hasCachedScores ? '成绩查询（缓存）' : '成绩查询'),
             backgroundColor: Colors.transparent,
+            actions: [
+              // 教师对照表平时用本地缓存；这里给一个手动重抓的入口，
+              // 用户主动操作必须回显结果（成功给条数、失败给原因）。
+              IconButton(
+                tooltip: '重新同步课程教师',
+                icon: const Icon(Icons.sync_rounded),
+                onPressed: _syncingTeachers ? null : _syncCourseTeachers,
+              ),
+            ],
           ),
           body: Padding(
             padding: EdgeInsets.fromLTRB(
