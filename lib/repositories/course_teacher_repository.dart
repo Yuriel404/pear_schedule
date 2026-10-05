@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import '../models/course_block_data.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
 import 'repository.dart';
@@ -40,9 +39,12 @@ abstract class CourseTeacherRepository extends Repository {
   Future<void> restore();
 
   /// 同步课表后调用：记下这一学期的「课程号 → 教师」。
+  ///
+  /// [teachers] 来自课表页的列表表格（`ScheduleResult.courseTeachers`）——
+  /// 不是课表网格里那份（那里的教师可能缺失）。
   Future<void> rememberSemester({
     required String semester,
-    required List<CourseBlockData> courses,
+    required Map<String, String> teachers,
   });
 
   /// 抓**当前（默认）学期**的课表并更新对照；用户主动操作，结果要回显。
@@ -111,12 +113,13 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
   @override
   Future<void> rememberSemester({
     required String semester,
-    required List<CourseBlockData> courses,
+    required Map<String, String> teachers,
   }) async {
     final semesterKey = semester.trim();
     if (semesterKey.isEmpty) return;
     await restore();
-    final map = courseTeacherMapOf(courses);
+    final map = _usableTeachers(teachers);
+    // 空的不覆盖：课表解析万一出岔子（教师列全空），不该把之前攒好的抹掉。
     if (map.isEmpty) return;
     final previous = _bySemester[semesterKey];
     if (previous != null && _sameMap(previous, map)) return;
@@ -130,21 +133,21 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
     await restore();
     try {
       final result = await _service.fetchSchedule();
-      final map = courseTeacherMapOf(result.courses);
-      if (map.isEmpty) {
+      final teachers = _usableTeachers(result.courseTeachers);
+      await rememberSemester(
+        semester: result.semesterName,
+        teachers: result.courseTeachers,
+      );
+      if (teachers.isEmpty) {
         return const CourseTeacherSyncResult(
           count: 0,
-          message: '这一学期的课表里没有可用的课程教师信息',
+          message: '这一学期的课表里没有教师信息',
           succeeded: false,
         );
       }
-      await rememberSemester(
-        semester: result.semesterName,
-        courses: result.courses,
-      );
       return CourseTeacherSyncResult(
-        count: map.length,
-        message: '已同步 ${map.length} 门课的教师',
+        count: teachers.length,
+        message: '已同步 ${teachers.length} 门课的教师',
         succeeded: true,
       );
     } catch (error) {
@@ -183,7 +186,7 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
           final result = await _service.fetchSchedule(
             semesterName: missing[index],
           );
-          final map = courseTeacherMapOf(result.courses);
+          final map = _usableTeachers(result.courseTeachers);
           // 抓到就算「看过这个学期了」：哪怕一个教师都没解析出来也要记下来
           // （空映射），否则下次启动又会把它当成"缺的"再翻一遍——白跑一趟
           // 还反复改教务的当前学期。
@@ -217,7 +220,7 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
         );
         await rememberSemester(
           semester: result.semesterName,
-          courses: result.courses,
+          teachers: result.courseTeachers,
         );
       } catch (_) {
         // 切不回去也不至于报错：下次用户操作时本来就会带学期。
@@ -240,18 +243,17 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
     notifyListeners();
   }
 
-  /// 从一份课表里抽出「课程号 → 教师」。
+  /// 去掉不可用的项：课程号或教师为空的不进对照表。
   ///
-  /// 教师为「未知」的（教务没给）不进对照表：把"未知"当成教师显示出来只会
-  /// 让成绩页更难看。同一课程号出现多次时保留第一个非空教师。
-  static Map<String, String> courseTeacherMapOf(List<CourseBlockData> courses) {
+  /// 「未知」这种占位（课表网格里教师缺失时的写法）也一并挡掉——把"未知"当成
+  /// 教师显示出来只会让成绩页更难看。同一课程号保留第一个（解析那边已经这么
+  /// 做了，这里再兜一层）。
+  static Map<String, String> _usableTeachers(Map<String, String> teachers) {
     final result = <String, String>{};
-    for (final course in courses) {
-      final code = course.courseCode.trim();
-      final teacher = course.teacher.trim();
+    for (final entry in teachers.entries) {
+      final code = entry.key.trim();
+      final teacher = entry.value.trim();
       if (code.isEmpty || teacher.isEmpty || teacher == '未知') continue;
-      // 课程名带分组（如「体育-篮球」）时 title 与成绩表对不上，但课程号是准的，
-      // 这里只认课程号，所以不受影响。
       result.putIfAbsent(code, () => teacher);
     }
     return result;

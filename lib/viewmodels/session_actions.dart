@@ -341,7 +341,7 @@ class SessionActions extends ChangeNotifier {
     try {
       await courseTeachers.rememberSemester(
         semester: semester,
-        courses: _schedule.scheduleCourses,
+        teachers: _schedule.courseTeachers,
       );
     } catch (_) {
       // 记不上不影响课表同步本身；下次同步会再试。

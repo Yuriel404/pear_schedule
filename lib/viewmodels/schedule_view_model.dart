@@ -52,6 +52,9 @@ class ScheduleViewModel extends ViewModel {
   double get scheduleBackgroundOpacity => _settings.scheduleBackgroundOpacity;
   List<CourseBlockData> get scheduleCourses => _schedule.scheduleCourses;
   String? get semesterName => _schedule.semesterName;
+
+  /// 当前学期「课程号 → 教师」；同步完课表后由 SessionActions 记进对照表。
+  Map<String, String> get courseTeachers => _schedule.courseTeachers;
   DateTime? get semesterStartDate => _settings.semesterStartDate;
   String? get studentName => _schedule.studentName;
   Future<CourseBlockData> Function(

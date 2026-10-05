@@ -633,6 +633,8 @@ class NjustJwcService {
       semesterName: selectedSemester,
       courses: courses,
       semesterNames: semesterNames,
+      // 课程号 → 教师取自列表表格：成绩页显示教师靠它，课表网格里的教师不可靠。
+      courseTeachers: _teachersOfDataList(dataList),
     );
   }
 
@@ -1261,6 +1263,43 @@ class NjustJwcService {
       return null;
     }
     return (pages: pages, count: count);
+  }
+
+  /// 从课表页解析「课程号 → 教师」。
+  ///
+  /// 来源是**列表**表格 `#dataList`（不是课表网格）：那里每一行的课程号与教师
+  /// 是并列的，列顺序为
+  /// 序号 / 课程号 / 课序号 / 课程名称 / 教师 / 时间 / 学分 / 地点 / 课程属性 / 选课阶段。
+  /// 课表网格里的教师则可能缺失（统一写成「未知」），所以不能拿它当来源。
+  @visibleForTesting
+  static Map<String, String> parseCourseTeacherMapHtml(String html) {
+    final dataList = html_parser.parse(html).querySelector('#dataList');
+    if (dataList == null) {
+      return const {};
+    }
+    return _teachersOfDataList(dataList);
+  }
+
+  /// 同 [parseCourseTeacherMapHtml]，但直接吃已经解析好的表格（课表抓取内部用，
+  /// 省一次 HTML 解析）。
+  ///
+  /// 同一课程号出现多次（多个课序号）时保留第一个非空教师：成绩面按课程号查，
+  /// 结果才稳定。
+  static Map<String, String> _teachersOfDataList(dom.Element dataList) {
+    final result = <String, String>{};
+    for (final row in dataList.querySelectorAll('tr').skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 5) {
+        continue;
+      }
+      final code = _normalizeWhitespaceStatic(cells[1].text);
+      final teacher = _normalizeWhitespaceStatic(cells[4].text);
+      if (code.isEmpty || teacher.isEmpty) {
+        continue;
+      }
+      result.putIfAbsent(code, () => teacher);
+    }
+    return result;
   }
 
   /// 一行课表的指纹：用于跨页去重、以及判断「翻页翻到底了」。
