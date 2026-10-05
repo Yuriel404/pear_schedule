@@ -183,8 +183,9 @@ const String releaseNotesMarkdown = r'''
 
 ## 安装说明
 
-- **Android**：本版为 arm + arm64 双架构包（约 40MB），1.1.4 及之后可直接覆盖更新；
-  更早版本请先卸载（签名已更换）。安装包 SHA-256 见 `release/package_info.json`。
+- **Android**：本版为 **arm64 单架构包（约 22MB）**，仅支持 64 位设备；1.1.4 及
+  之后可直接覆盖更新，更早版本请先卸载（签名已更换）。安装包 SHA-256 见
+  `release/package_info.json`。
 - **Web**：将 `build/web/` 目录整体部署到任意静态服务器即可访问。
 
 ---
