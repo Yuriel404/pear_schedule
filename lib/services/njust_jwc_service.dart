@@ -62,11 +62,7 @@ class NjustJwcService {
   static const _examUrl = 'https://bkjw.njust.edu.cn/njlgdx/xsks/xsksap_list';
   static const _freeClassroomUrl =
       'https://bkjw.njust.edu.cn/njlgdx/kbxx/jsjy_query2';
-  // 选课（已选课程）列表：成绩表里没有教师列，这张表有。列顺序为
-  // 序号 / 课程号 / 课序号 / 课程名称 / 教师 / 时间 / 学分 / 地点 / 课程属性 / 选课阶段。
-  static const _courseTeacherMapUrl =
-      'https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do'
-      '?Ves632DSdyV=NEW_XSD_PYGL';
+
   // 教师课表三件套：名单页（含 <select name="jg0101id">）、按教师的课表 ifr、
   // 按课程名的上课位置 ifr。三者同域同 `/njlgdx/kbcx/` 前缀，代理无需改动。
   static const _teacherDirectoryUrl =
@@ -1265,56 +1261,6 @@ class NjustJwcService {
       return null;
     }
     return (pages: pages, count: count);
-  }
-
-  /// 拉取「课程号 → 任课教师」对照表（来自选课列表页）。
-  ///
-  /// 成绩表没有教师列，这张表有；成绩页据此把教师补上。
-  Future<Map<String, String>> fetchCourseTeacherMap() {
-    return _withSessionRecovery(_fetchCourseTeacherMap, label: '课程教师对照');
-  }
-
-  Future<Map<String, String>> _fetchCourseTeacherMap() async {
-    if (isGraduatePortal) {
-      return const {};
-    }
-    final response = await _get(
-      _courseTeacherMapUrl,
-      referer: _courseTeacherMapUrl,
-      label: '选课列表页',
-    );
-    final body = _decodeResponseBody(response.bodyBytes);
-    _ensureLoggedIn(body, response: response);
-    final map = parseCourseTeacherMapHtml(body);
-    _recordParsed('解析课程教师对照', '${map.length} 门课有教师');
-    return map;
-  }
-
-  /// 解析选课列表页的 `#dataList`：**课程号 → 教师**。
-  ///
-  /// 以课程号为准：同一课程号出现多次（多个课序号）时保留第一次拿到的非空教师，
-  /// 后面再遇到同一个课程号不再覆盖——成绩页按课程号查，结果才是稳定的。
-  @visibleForTesting
-  static Map<String, String> parseCourseTeacherMapHtml(String html) {
-    final document = html_parser.parse(html);
-    final table = document.querySelector('#dataList');
-    if (table == null) {
-      return const {};
-    }
-    final result = <String, String>{};
-    for (final row in table.querySelectorAll('tr')) {
-      final cells = row.querySelectorAll('td');
-      if (cells.length < 5) {
-        continue;
-      }
-      final code = _normalizeWhitespaceStatic(cells[1].text);
-      final teacher = _normalizeWhitespaceStatic(cells[4].text);
-      if (code.isEmpty || teacher.isEmpty) {
-        continue;
-      }
-      result.putIfAbsent(code, () => teacher);
-    }
-    return result;
   }
 
   /// 一行课表的指纹：用于跨页去重、以及判断「翻页翻到底了」。

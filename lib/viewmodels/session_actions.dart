@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/account_type.dart';
 import '../repositories/account_repository.dart';
+import '../repositories/course_teacher_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
 import '../repositories/exams_repository.dart';
@@ -18,15 +19,20 @@ class SessionActions extends ChangeNotifier {
     this._scores,
     this._exams,
     this._settings, {
+    CourseTeacherRepository? courseTeachers,
     ExamScoreAlertService? alerts,
     DiagnosticLog? diagnostics,
-  }) : _alerts = alerts,
+  }) : _courseTeachers = courseTeachers,
+       _alerts = alerts,
        _diagnostics = diagnostics;
   final AccountRepository _account;
   final ScheduleRepository _schedule;
   final ScoresRepository _scores;
   final ExamsRepository _exams;
   final SettingsRepository _settings;
+
+  /// 课程号 → 教师对照（成绩页显示教师用）；可空，便于测试只关心其余部分。
+  final CourseTeacherRepository? _courseTeachers;
   final ExamScoreAlertService? _alerts;
   final DiagnosticLog? _diagnostics;
   bool _running = false;
@@ -56,11 +62,12 @@ class SessionActions extends ChangeNotifier {
   }
 
   Future<void> restoreCaches() async {
-    // 三份缓存互不依赖，并行读取可以少等两个往返。
+    // 几份缓存互不依赖，并行读取可以少等几个往返。
     await Future.wait([
       _schedule.restore(),
       _scores.restore(),
       _exams.restore(),
+      if (_courseTeachers != null) _courseTeachers.restore(),
     ]);
     // 缓存刚恢复完、还没联网：把"本地已经有的"登记成提醒基线（详见
     // ExamScoreAlertService.seedBaseline）。新生 / 清过数据的设备此刻是空的，
@@ -84,6 +91,9 @@ class SessionActions extends ChangeNotifier {
     if (_schedule.lastError == null) {
       // 课表同步成功即刷新「上次同步时间」：自动更新间隔从这里开始计。
       await _settings.markScheduleSynced(DateTime.now());
+      // 顺手把这一学期的「课程号 → 教师」记进对照表：课表本身就带这两个字段，
+      // 不额外请求；成绩页显示教师就靠它。
+      await _rememberCourseTeachersOfCurrentSchedule();
     }
     if (_schedule.lastError != null) {
       _error = _schedule.lastError;
@@ -318,6 +328,61 @@ class SessionActions extends ChangeNotifier {
     await _refreshExamsQuietly();
     await Future<void>.delayed(_startupRequestSpacing);
     await _refreshScoresQuietly(jitter: false, spacing: _startupRequestSpacing);
+    // 成绩拿到之后才知道"有哪些学期"，这时再补课程教师对照：
+    // 放在启动后台做，用户点开成绩页时直接读缓存，不必干等。
+    unawaited(backfillCourseTeachers());
+  }
+
+  /// 把当前课表的「课程号 → 教师」记进对照表。
+  Future<void> _rememberCourseTeachersOfCurrentSchedule() async {
+    final courseTeachers = _courseTeachers;
+    final semester = _schedule.semesterName;
+    if (courseTeachers == null || semester == null || semester.isEmpty) return;
+    try {
+      await courseTeachers.rememberSemester(
+        semester: semester,
+        courses: _schedule.scheduleCourses,
+      );
+    } catch (_) {
+      // 记不上不影响课表同步本身；下次同步会再试。
+    }
+  }
+
+  /// 补齐成绩里出现、但本地还没有课程教师的学期。
+  ///
+  /// 数据来源是各学期的课表（课表页本身带课程号与教师），因此要逐个学期拉课表，
+  /// 每拉一个都会改教务的"当前学期"——所以按 [interval] 拉开间隔，并在最后
+  /// 把教务切回用户当前学期。整个过程在后台，失败静默：查成绩读的是本地缓存，
+  /// 没有教师就只显示课程名，不让用户等。
+  Future<int> backfillCourseTeachers({
+    Duration interval = const Duration(seconds: 5),
+  }) async {
+    final courseTeachers = _courseTeachers;
+    if (courseTeachers == null || !_account.hasSavedCredentials) return 0;
+    final semesters = <String>{
+      for (final entry in _scores.scores)
+        if (entry.semester.trim().isNotEmpty) entry.semester.trim(),
+    };
+    if (semesters.isEmpty) return 0;
+    try {
+      final filled = await courseTeachers.backfill(
+        semesters: semesters,
+        currentSemester: _schedule.semesterName ?? '',
+        interval: interval,
+        // 用户中途自己同步（下拉刷新、切学期…）时让路：两边都在改教务的
+        // "当前学期"，跑下去只会互相打架。
+        shouldStop: () => _running,
+      );
+      if (filled > 0) {
+        _diagnostics?.add(
+          step: '补齐课程教师对照',
+          detail: '新增 $filled 个学期的课程教师',
+        );
+      }
+      return filled;
+    } catch (_) {
+      return 0;
+    }
   }
 
   /// 后台静默补拉考试安排：不计入 running，也不改变启动同步的结果。

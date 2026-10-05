@@ -19,22 +19,18 @@ class ScoresPage extends StatefulWidget {
 class _ScoresPageState extends State<ScoresPage> {
   late final ScoresViewModel viewModel = AppScope.of(context).scores;
 
-  @override
-  void initState() {
-    super.initState();
-    // 课程号 → 教师对照表：只在没有缓存时才抓一次（成绩表本身没有教师列）。
-    unawaited(viewModel.ensureCourseTeachers());
-  }
-
   bool _syncingTeachers = false;
 
-  /// 用户主动重新同步课程教师：结果（条数 / 失败原因）用提示条回显。
+  /// 用户主动重新抓当前学期的课程教师：结果（条数 / 失败原因）用提示条回显。
+  ///
+  /// 不在这里触发历史学期的补齐——那是启动后的后台任务（每学期 5 秒间隔），
+  /// 放前台会让人对着进度条干等。
   Future<void> _syncCourseTeachers() async {
     if (_syncingTeachers) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _syncingTeachers = true);
     try {
-      final result = await viewModel.syncCourseTeachers();
+      final result = await viewModel.refreshCourseTeachers();
       if (!mounted) return;
       messenger
         ..hideCurrentSnackBar()

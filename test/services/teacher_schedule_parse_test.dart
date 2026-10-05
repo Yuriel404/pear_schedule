@@ -94,51 +94,6 @@ void main() {
     });
   });
 
-  group('选课列表页（课程号 → 教师）', () {
-    test('按课程号取教师；同一课程号只保留第一次拿到的那个', () {
-      const html =
-          '<table id="dataList"><tr>'
-          '<th>序号</th><th>课程号</th><th>课序号</th><th>课程名称</th><th>教师</th>'
-          '<th>时间</th><th>学分</th><th>地点</th><th>课程属性</th><th>选课阶段</th>'
-          '</tr>'
-          '<tr><td>1</td><td align="center">36600002</td><td align="center">3</td>'
-          '<td align="center">形势与政策（Ⅵ）</td><td align="center">张娜</td>'
-          '<td align="center">星期二(14-14小节)</td><td align="center">0.2</td>'
-          '<td align="center"></td><td align="center">必修</td>'
-          '<td align="center">预置</td></tr>'
-          '<tr><td>2</td><td>36600002</td><td>4</td><td>形势与政策（Ⅵ）</td>'
-          '<td>李四</td><td>星期三</td><td>0.2</td><td></td><td>必修</td>'
-          '<td>预置</td></tr>'
-          '</table>';
-      final map = NjustJwcService.parseCourseTeacherMapHtml(html);
-
-      // 成绩页按课程号查，同一课程号保留第一次的教师，结果才稳定。
-      expect(map['36600002'], '张娜');
-    });
-
-    test('没有表格、缺列、教师为空都不炸', () {
-      expect(
-        NjustJwcService.parseCourseTeacherMapHtml('<html></html>'),
-        isEmpty,
-      );
-      // 只有两列（连课程名都没有）：整行跳过，而不是越界崩溃。
-      expect(
-        NjustJwcService.parseCourseTeacherMapHtml(
-          '<table id="dataList"><tr><td>1</td><td>36600002</td></tr></table>',
-        ),
-        isEmpty,
-      );
-      // 教师列为空：这门课不进对照表。
-      expect(
-        NjustJwcService.parseCourseTeacherMapHtml(
-          '<table id="dataList"><tr><td>1</td><td>36600002</td><td>3</td>'
-          '<td>形势与政策</td><td></td></tr></table>',
-        ),
-        isEmpty,
-      );
-    });
-  });
-
   group('教师课表表格（#dataList）', () {
     const row1 =
         '<tr><td>1</td><td>临班1</td><td>30</td>'

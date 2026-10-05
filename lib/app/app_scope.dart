@@ -106,12 +106,17 @@ class AppDependencies {
     alerts = ExamScoreAlertService(preferences);
     // 系统通知（考试安排、成绩出分）；平台不支持时自动静默。
     notifications = AppNotificationService(diagnostics: diagnostics);
+    // 课程号 → 任课教师（成绩表没有教师列，课表里有）：课表同步时顺手记录，
+    // 成绩里出现、本地却没有的学期由 SessionActions 在启动后补齐。
+    // 要在 session 之前建好。
+    courseTeachers = LocalCourseTeacherRepository(_api, preferences);
     session = SessionActions(
       account,
       scheduleRepository,
       scoresRepository,
       examsRepository,
       settingsRepository,
+      courseTeachers: courseTeachers,
       alerts: alerts,
       diagnostics: diagnostics,
     );
@@ -133,9 +138,6 @@ class AppDependencies {
     buildInfo = BuildInfoService();
     // 存储清理：清掉之后都能自动恢复的项目（图片缓存、日志、安装包、教务缓存、
     // 临时文件）。清空教务缓存要走仓库自己的 clearRemoteState，界面才能同步变空。
-    // 课程号 → 任课教师：成绩表本身没有教师列，这份对照来自选课列表页
-    // （`xskb_list.do`）；抓一次固化在本地，除非用户主动重新同步或清掉缓存。
-    courseTeachers = LocalCourseTeacherRepository(_api, preferences);
     storageCleanup = createStorageCleanupService(
       preferences: preferences,
       diagnostics: diagnostics,

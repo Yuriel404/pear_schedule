@@ -22,19 +22,20 @@ class ScoresViewModel extends ViewModel {
 
   /// 某门课的任课教师。
   ///
-  /// 教务成绩表不保证有教师列，所以主力是选课列表页抓来的对照表
-  /// （课程号 → 教师，固化在本地）；成绩里自带教师时优先用它。
-  /// 查不到返回 null，界面就只显示课程名。
+  /// 教务成绩表不保证有教师列，所以主力是课表里攒下的对照表
+  /// （按学期存「课程号 → 教师」，见 `CourseTeacherRepository`）；
+  /// 成绩里自带教师时优先用它。查不到返回 null，界面就只显示课程名。
   String? teacherOf(ScoreEntry entry) {
     if (entry.teacher.isNotEmpty) return entry.teacher;
-    return _courseTeachers.teacherOf(entry.courseCode);
+    return _courseTeachers.teacherOf(entry.semester, entry.courseCode);
   }
 
-  /// 进入成绩页时补一次对照表：**只在没有缓存时才抓**，失败静默。
-  Future<void> ensureCourseTeachers() => _courseTeachers.syncIfMissing();
-
-  /// 用户主动重新同步课程教师对照；结果由调用方回显。
-  Future<CourseTeacherSyncResult> syncCourseTeachers() => _courseTeachers.sync();
+  /// 用户主动重新抓**当前学期**的课表并更新教师对照；结果由调用方回显。
+  ///
+  /// 历史学期不在这里抓：那要逐个学期拉课表、每次 5 秒间隔，由启动后的
+  /// 后台补齐负责，免得用户在成绩页干等。
+  Future<CourseTeacherSyncResult> refreshCourseTeachers() =>
+      _courseTeachers.refreshCurrentSemester();
   CetScoreEntry? get cetScore => _scores.cetScore;
   bool get hasScoresCache => _scores.hasScoresCache;
   bool get isGraduateAccount => _account.isGraduateAccount;

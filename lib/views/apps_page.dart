@@ -253,13 +253,13 @@ class _AppsPageState extends State<AppsPage> {
         if (!viewModel.hasSemesterStartDate) {
           return '设置开学日期后可用';
         }
-        return '查询空闲教室';
-      case '教师课表':
+        return '空闲教室查询';
+      case '教师课表查询':
         if (!viewModel.isLoggedIn) {
           return '登录后可用';
         }
-        return '查询教师课表';
-      case '课程信息':
+        return '按教师姓名查其课表';
+      case '课程查询':
         if (!viewModel.isLoggedIn) {
           return '登录后可用';
         }
