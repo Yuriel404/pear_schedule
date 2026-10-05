@@ -149,7 +149,7 @@ https://course-cdn.njust.store/NJUSTSchedule/notice.json
 
 #### 网页端不做更新检查（约定，勿改回）
 
-**Web 端没有、也不应该有「检测版本更新」入口和更新提示。** 这不是遗漏，是刻意设计：
+**Web 端没有、也不应该有「检查更新」入口和更新提示。** 这不是遗漏，是刻意设计：
 
 - 网页端没有"安装新版本"这回事——用户刷新页面就是最新的，比对版本号没有意义；
 - 若照样比对，就会弹出一个「立即更新」点了也装不了的更新弹窗（以及右上角「发现新版本」胶囊），属于纯干扰。
@@ -158,7 +158,7 @@ https://course-cdn.njust.store/NJUSTSchedule/notice.json
 
 | 位置 | 行为 |
 | --- | --- |
-| `AppUpdateService.shouldShowApkUpdate`（`app_update_service_web.dart`） | Web 端为 `false`，关于页据此隐藏「检测版本更新」按钮 |
+| `AppUpdateService.shouldShowApkUpdate`（`app_update_service_web.dart`） | Web 端为 `false`，关于页据此隐藏「检查更新」按钮 |
 | `NoticeViewModel.checksForUpdates` | Web 端为 `false`：**连请求都不发**，也不产出 `pendingUpdate` / `availableUpdate` |
 | 右上角「发现新版本」胶囊（`login_page.dart`） | 取 `availableUpdate`，Web 端恒为空，因此不会出现 |
 | 公告（`RemoteNotice`） | 与更新互不影响，Web 端照常展示 |

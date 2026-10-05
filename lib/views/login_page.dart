@@ -16,7 +16,6 @@ import '../widgets/collapsible_release_notes.dart';
 import '../widgets/semester_selector.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
-import '../widgets/update_progress_view.dart';
 import 'diagnostic_page.dart';
 import 'feedback_group_page.dart';
 import 'network_diagnostic_page.dart';
@@ -55,17 +54,34 @@ class _LoginPageState extends State<LoginPage> {
   /// 启动时的自动弹窗展示过后 [NoticeViewModel.pendingUpdate] 已被清空，
   /// 这里用 [NoticeViewModel.availableUpdate] 兜底，保证「立即更新」可用；
   /// 弹窗关闭后照常记下「这一版已提示过」，避免下次启动再自动弹一遍。
-  Future<void> _openUpdateDialog(RemoteUpdate update) async {
-    AppScope.of(context).diagnostics.addAction('打开更新弹窗', detail: '右上角胶囊');
-    _notices.pendingUpdate ??= update;
-    await showUpdateDialog(
-      context,
-      update: update,
-      onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
-      downloadProgress: _notices.downloadProgress,
+  /// [dismissBefore] 非空时，先把那一层弹窗（「关于」）关掉再弹更新弹窗：
+  /// 「关于」本身就是弹窗，不关就会叠成两层。
+  Future<void> _openUpdateDialog(
+    RemoteUpdate update, {
+    BuildContext? dismissBefore,
+  }) async {
+    // 与 root_page 的自动提示共用同一把锁：同一个「发现新版本」弹窗别叠成两层。
+    // 先抢到锁再关「关于」——抢不到说明已经有一个在展示，这时保持「关于」不动，
+    // 免得用户看到"点了检查更新、关于却自己关了"。
+    if (!_notices.beginUpdatePrompt()) return;
+    AppScope.of(context).diagnostics.addAction(
+      '打开更新弹窗',
+      detail: dismissBefore == null ? '右上角胶囊' : '关于 · 检查更新',
     );
-    if (!mounted) return;
-    await _notices.markUpdateShown();
+    _notices.pendingUpdate ??= update;
+    try {
+      if (dismissBefore != null) Navigator.of(dismissBefore).pop();
+      await showUpdateDialog(
+        context,
+        update: update,
+        onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
+        downloadProgress: _notices.downloadProgress,
+      );
+      if (!mounted) return;
+      await _notices.markUpdateShown();
+    } finally {
+      _notices.endUpdatePrompt();
+    }
   }
 
   Future<void> _showAboutDialog(BuildContext context) async {
@@ -120,6 +136,15 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 12),
                       _AboutSection(title: '当前版本', items: [localVersion]),
+                      // 点过「检查更新」才出现：与本机版本并列，一眼看出远端指针
+                      // 实际是多少（排查「为什么没提示更新」时最有用）。
+                      if (about.remoteVersionLabel != null) ...[
+                        const SizedBox(height: 12),
+                        _AboutSection(
+                          title: '远端版本',
+                          items: [about.remoteVersionLabel!],
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 10,
@@ -128,22 +153,28 @@ class _LoginPageState extends State<LoginPage> {
                         children: [
                           if (about.shouldShowApkUpdate)
                             FilledButton.icon(
-                              onPressed:
-                                  about.isCheckingUpdate ||
-                                      about.isDownloadingUpdate
+                              onPressed: about.isCheckingUpdate
                                   ? null
-                                  : () {
+                                  : () async {
                                       AppScope.of(
                                         dialogContext,
                                       ).diagnostics.addAction(
-                                        '检测版本更新',
+                                        '检查更新',
                                         detail: localVersion,
                                       );
-                                      about.checkAndInstall(localVersion);
+                                      final update =
+                                          await about.checkForUpdate();
+                                      if (!dialogContext.mounted) return;
+                                      // 没有更新：结论留在「关于」里即可，不动弹窗。
+                                      if (update == null) return;
+                                      // 有更新：交回统一的更新弹窗（它会先关掉
+                                      // 「关于」，避免两层弹窗叠着）。
+                                      await _openUpdateDialog(
+                                        update,
+                                        dismissBefore: dialogContext,
+                                      );
                                     },
-                              icon:
-                                  about.isCheckingUpdate ||
-                                      about.isDownloadingUpdate
+                              icon: about.isCheckingUpdate
                                   ? const SizedBox(
                                       width: 16,
                                       height: 16,
@@ -154,11 +185,7 @@ class _LoginPageState extends State<LoginPage> {
                                     )
                                   : const Icon(Icons.system_update_alt_rounded),
                               label: Text(
-                                about.isCheckingUpdate
-                                    ? '检测中...'
-                                    : about.isDownloadingUpdate
-                                    ? '下载中...'
-                                    : '检测版本更新',
+                                about.isCheckingUpdate ? '检测中...' : '检查更新',
                               ),
                             ),
                           // 诊断日志不常显，入口放在「关于」里，需要时再查看/导出。
@@ -214,10 +241,6 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                         ],
                       ),
-                      if (about.isDownloadingUpdate) ...[
-                        const SizedBox(height: 10),
-                        UpdateProgressView(progress: about.downloadProgress),
-                      ],
                       if (about.updateMessage?.isNotEmpty ?? false) ...[
                         const SizedBox(height: 10),
                         Text(

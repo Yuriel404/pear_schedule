@@ -20,52 +20,6 @@ class UpdateRepository {
     return 'v1.1.5-10105';
   }
 
-  Future<VersionCheckResult> checkVersionUpdate(String localVersion) async {
-    final remote = await _metadata.remoteInfo();
-    final remoteVersion = remote.version;
-
-    // 优先按 versionCode 判断（远端与本机都拿得到构建号时）。
-    final remoteCode = remote.versionCode;
-    if (remoteCode != null) {
-      final localCode = await _metadata.localBuildNumber();
-      if (localCode != null) {
-        if (remoteCode <= localCode) {
-          return VersionCheckResult(
-            message: '当前已是最新版本：$localVersion',
-            hasUpdate: false,
-          );
-        }
-        return VersionCheckResult(
-          message: '检测到新版本：$remoteVersion',
-          hasUpdate: true,
-          remoteVersion: remoteVersion,
-          remoteSha256: remote.sha256,
-          remoteVersionCode: remote.versionCode,
-          remoteDownloadUrl: remote.downloadUrl,
-        );
-      }
-    }
-
-    // 回退到版本名比较。
-    final normalizedLocal = _normalizeVersion(localVersion);
-    final normalizedRemote = _normalizeVersion(remoteVersion);
-    final compareResult = _compareVersions(normalizedRemote, normalizedLocal);
-    if (compareResult <= 0) {
-      return VersionCheckResult(
-        message: '当前已是最新版本：$localVersion',
-        hasUpdate: false,
-      );
-    }
-    return VersionCheckResult(
-      message: '检测到新版本：$remoteVersion',
-      hasUpdate: true,
-      remoteVersion: remoteVersion,
-      remoteSha256: remote.sha256,
-      remoteVersionCode: remote.versionCode,
-      remoteDownloadUrl: remote.downloadUrl,
-    );
-  }
-
   Future<UpdateDownloadPreparation> prepareUpdateDownload(
     String remoteVersion,
   ) {
@@ -94,7 +48,4 @@ class UpdateRepository {
   }
 
   String _normalizeVersion(String version) => normalizeAppVersion(version);
-
-  int _compareVersions(String left, String right) =>
-      compareAppVersions(left, right);
 }

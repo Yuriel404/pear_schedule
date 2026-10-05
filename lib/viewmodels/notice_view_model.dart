@@ -27,6 +27,25 @@ class NoticeViewModel extends ViewModel {
   /// 待展示的更新；null 表示没有。
   RemoteUpdate? pendingUpdate;
 
+  /// 更新弹窗是否正在展示。
+  ///
+  /// 「启动 / 状态变化自动提示」（root_page）与「发现新版本」胶囊（login_page）是
+  /// **两个独立的入口**：各自判断"该不该弹"就够了，但缺一把共同的锁时两者会各弹
+  /// 一次、叠成两层同名弹窗。这里提供两处共用的展示权：抢占失败就直接跳过。
+  bool updatePromptShowing = false;
+
+  /// 尝试抢占更新弹窗的展示权；返回 false 表示已经有一个在展示，调用方应跳过。
+  bool beginUpdatePrompt() {
+    if (updatePromptShowing) return false;
+    updatePromptShowing = true;
+    return true;
+  }
+
+  /// 弹窗关闭后释放展示权。
+  void endUpdatePrompt() {
+    updatePromptShowing = false;
+  }
+
   /// 当前可用的更新（不看「是否已提示过」），供「有新版本」胶囊入口使用。
   RemoteUpdate? _availableUpdate;
 
@@ -173,7 +192,7 @@ class NoticeViewModel extends ViewModel {
     isInstalling = true;
     installMessage = null;
     downloadProgress.value = null;
-    // 统一用 tracker 把裸字节回调转成带速度的进度快照（与「关于」页同一套）。
+    // 统一用 tracker 把裸字节回调转成带速度的进度快照（更新弹窗 / 胶囊共用）。
     final tracker = UpdateProgressTracker(
       onProgress: (progress) => downloadProgress.value = progress,
     );

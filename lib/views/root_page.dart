@@ -247,6 +247,8 @@ class _RootPageState extends State<RootPage> {
       return;
     }
     final dependencies = AppScope.of(context);
+    // 与「发现新版本」胶囊共用同一把锁：已经有弹窗在展示就不再弹第二层。
+    if (!_notices.beginUpdatePrompt()) return;
     _promptVisible = true;
     try {
       final update = _notices.pendingUpdate;
@@ -274,6 +276,7 @@ class _RootPageState extends State<RootPage> {
       }
     } finally {
       _promptVisible = false;
+      _notices.endUpdatePrompt();
     }
   }
 

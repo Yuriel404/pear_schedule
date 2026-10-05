@@ -8,23 +8,22 @@
 - `_showAboutDialog`（`lib/views/login_page.dart`）是一个弹窗，三类内容混在一起：
   - 关于信息：赞助卡片、`当前版本`、反馈链接、`软件日志`（v1.1.5 起逐版列出的
     更新条目，弹窗内占比最大的一块）；
-  - 更新操作：`检测版本更新` 按钮，点下去直接由 `AboutViewModel.checkAndInstall`
-    完成"检查 → 下载 → 拉起系统安装"，下载中的文案（`about.updateMessage`）
-    也挂在同一弹窗里；
+  - 更新操作：`检查更新` 按钮。**2026-10-06 已收敛**：只做检查
+    （`AboutViewModel.checkForUpdate`），检查到新版本就**关掉「关于」**、拉起与
+    胶囊同一个 `showUpdateDialog`；下载与安装全部交给
+    `NoticeViewModel.installPendingUpdate`，「关于」里不再有下载状态。
   - 排障与其它入口：诊断日志、网络诊断、反馈交流群。
   结果是"想看版本历史"与"想更新"共用一个弹窗，弹窗内还要承担下载的等待状态。
-- 更新入口共三处，行为与状态各自独立：
-  1. 关于弹窗的 `检测版本更新` 按钮（`AboutViewModel`）；
+- 更新入口共三处。2026-10-06 起三处的**下载与进度已收敛到同一套**：
+  1. 关于弹窗的 `检查更新` 按钮（检查 → 关关于 → 同一个弹窗）；
   2. 个人页右上角「发现新版本」胶囊（`_UpdateCapsule` → `showUpdateDialog`）；
   3. 启动 / 回前台自动检查后的更新弹窗（`NoticeViewModel.refreshIfStale`）。
-- 下载编排有两套，仓储调用相同但状态各管各的：
-  - `AboutViewModel.checkAndInstall`：`checkVersionUpdate` → `prepareUpdateDownload`
-    → `downloadAndOpenUpdateApk`，状态只有 `isCheckingUpdate` / `isDownloadingUpdate`
-    / `updateMessage` 三件；
-  - `NoticeViewModel.installPendingUpdate`：只走 `prepareUpdateDownload` +
-    `downloadAndOpenUpdateApk`，状态是 `isInstalling` / `installMessage`。
-  两处都不向外暴露字节数或速度，UI 只能显示"下载中..."和不定长进度条
-  （`lib/widgets/update_dialog.dart` 里那句 `LinearProgressIndicator(minHeight: 2)`）。
+- 下载编排只剩一套（`NoticeViewModel.installPendingUpdate`）：`AboutViewModel`
+  不再持有 `isDownloadingUpdate` / `downloadProgress`，也不再调
+  `prepareUpdateDownload` / `downloadAndOpenUpdateApk`；弹窗与胶囊共用同一把
+  展示锁（`beginUpdatePrompt`），不会出现两层同名弹窗。
+- 进度与速度已统一（2026-10-06）：`UpdateProgressTracker` 采样算速率，
+  `UpdateProgressView` 显示"进度条 + 已下载 XX% + 网速 + 剩余时间"。
 - 下载实现 `lib/services/app_update_service_io.dart` 的 `_downloadFile`：
   `client.send(request)` 后直接 `response.stream.pipe(sink)`，中途不统计任何字节；
   总大小 `response.contentLength` 也没被使用。
@@ -46,8 +45,10 @@
 - [ ] 自动检查发现新版本时的弹窗（`showUpdateDialog`）保留，但其中「立即更新」
       要么复用同一份进度状态，要么跳转到更新页继续——不允许出现"弹窗里下载中、
       更新页毫不知情"的两份状态。
-- [ ] 更新页需要能显示"当前已是最新版本"的确切结论（`checkVersionUpdate` 已有
-      `VersionCheckResult.message`，直接用，不要另写一套比较逻辑）。
+- [ ] 更新页需要能显示"当前已是最新版本"的确切结论：用
+      `NoticeRepository.remoteUpdate()` 取远端指针、`hasNewerVersion()` 判断本机
+      是否落后（`checkVersionUpdate` / `VersionCheckResult` 已随收敛删除），
+      不要另写一套比较逻辑。
 
 ### 2. 进度与速度的数据层
 

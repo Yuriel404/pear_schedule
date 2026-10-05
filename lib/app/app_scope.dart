@@ -117,17 +117,17 @@ class AppDependencies {
     final metadata = AppMetadataService();
     final updateInstaller = AppUpdateService(diagnostics: diagnostics);
     final updates = UpdateRepository(metadata, updateInstaller);
-    about = AboutViewModel(updates);
     // 更新信息与公告是两个独立接口：各自请求、各自解析、各自失败。
     // 任一环节出问题都只返回空结果，界面据此静默跳过，不做任何提示。
-    notices = NoticeViewModel(
-      NoticeRepository(
-        RemoteContentService(diagnostics: diagnostics),
-        metadata,
-        preferences,
-      ),
-      updates,
+    final noticeRepository = NoticeRepository(
+      RemoteContentService(diagnostics: diagnostics),
+      metadata,
+      preferences,
     );
+    // 「关于」里的检查更新也读同一份远端指针，因此与公告 / 胶囊共用这个仓储：
+    // 判断"有没有更新"的口径处处一致，不会一处说有、另一处说没有。
+    about = AboutViewModel(updates, noticeRepository);
+    notices = NoticeViewModel(noticeRepository, updates);
     links = LinksViewModel(LinksRepository(ExternalLinkService()));
     buildInfo = BuildInfoService();
     // 存储清理：清掉之后都能自动恢复的项目（图片缓存、日志、安装包、教务缓存、
@@ -265,7 +265,7 @@ class AppDependencies {
   late final AppsViewModel apps;
   late final FreeClassroomsViewModel freeClassrooms;
 
-  /// 查找教师课表（按教师姓名 / 工号）。
+  /// 查找教师课表（按教师姓名；教务下拉不提供工号）。
   late final TeacherScheduleViewModel teacherSchedule;
 
   /// 查询上课地点（按课程名 / 院系 / 课程属性）。

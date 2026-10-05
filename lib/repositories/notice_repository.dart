@@ -36,17 +36,23 @@ class NoticeRepository {
   final AppMetadataService _metadata;
   final PreferencesService _storage;
 
+  /// 远端当前的更新信息（**不比较本机版本**，也不看是否已提示过）。
+  ///
+  /// 供「关于 → 检查更新」这种"只想知道远端是多少"的入口使用：无论远端比本机
+  /// 新不新都返回它，拉取 / 解析失败才返回 null。
+  Future<RemoteUpdate?> remoteUpdate() => _remote.fetchUpdate();
+
   /// 当前是否存在比本机新的远端版本（**不看**「是否已提示过」）。
   ///
   /// 供「有新版本」胶囊入口使用：用户关掉更新弹窗、点了「以后再说」都不影响
   /// 胶囊显示——它要等到用户真正装上新版本（下次启动时本机版本 ≥ 远端）
   /// 才会消失。返回 null 的情形与 [pendingUpdate] 相同（拉取失败、无新版本等）。
   Future<RemoteUpdate?> availableUpdate() async {
-    final update = await _remote.fetchUpdate();
+    final update = await remoteUpdate();
     if (update == null) return null;
 
     // 先判断本机是否确实落后于远端（优先 versionCode，回退版本名）。
-    if (!await _hasNewerVersion(update)) return null;
+    if (!await hasNewerVersion(update)) return null;
 
     // 测试版（灰度）更新只推给开启了「接收测试版」的客户端：其余客户端当作
     // 没有更新，直到远端撤下测试标记。
@@ -55,7 +61,10 @@ class NoticeRepository {
   }
 
   /// 本机版本是否落后于 [update]：优先 versionCode，其次版本名。
-  Future<bool> _hasNewerVersion(RemoteUpdate update) async {
+  ///
+  /// 对外开放：「关于 → 检查更新」拿到远端信息后用**同一套口径**判断要不要提示，
+  /// 避免"胶囊说有更新、关于说已是最新"这种两处结论打架。
+  Future<bool> hasNewerVersion(RemoteUpdate update) async {
     final remoteCode = update.versionCode;
     if (remoteCode != null) {
       final localCode = await _localBuildNumber();
