@@ -76,13 +76,16 @@ double requiredRowHeightForFullContent({
       8.0,
     );
     final cardPadding = courseInset * 1.6;
-    final textWidth = dayColumnWidth - courseInset * 2 - cardPadding * 2;
-    if (textWidth <= 0) return baseRowHeight;
+    final baseTextWidth = dayColumnWidth - courseInset * 2 - cardPadding * 2;
+    if (baseTextWidth <= 0) return baseRowHeight;
 
+    // 与 schedule_grid.dart 里卡片标题的样式**必须逐字一致**（含下面的 height）：
+    // 这里是"算"，那边是"画"，两边不一致就会出现"算出来放得下、画出来还是挤"。
+    // 行距比原来宽一半：空白 = 行高 - 1，即 0.28→0.42、紧凑 0.08→0.12。
     final titleStyle = TextStyle(
       fontSize: compactMode ? titleFontSize - 0.4 : titleFontSize,
       fontWeight: FontWeight.w700,
-      height: compactMode ? 1.08 : 1.28,
+      height: compactMode ? 1.12 : 1.42,
     );
     final metaStyle = TextStyle(
       fontSize: metaFontSize,
@@ -104,12 +107,32 @@ double requiredRowHeightForFullContent({
     final sectionGap = courseInset * (compactMode ? 0.2 : 0.4);
     final locationGap = courseInset * (compactMode ? 0.2 : 0.35);
     // 节次行（如「1-2节」）与备注行是"必显示区"，渲染时先预留，这里照算。
-    final sectionReserve = showCardSectionRange ? metaLineHeight + sectionGap : 0.0;
+    final sectionReserve = showCardSectionRange
+        ? metaLineHeight + sectionGap
+        : 0.0;
 
     var required = baseRowHeight;
     for (final card in cards) {
       if (card.units <= 0) continue;
-      final noteReserve = card.hasNote ? bodyFontSize * 1.25 + courseInset * 0.28 : 0.0;
+      // 与渲染一致：课程名（含教室行）「只差一点点」就换行时，渲染侧会把左右
+      // 内边距收一点把它挤回当前行。这里按同一个算法、逐卡片算出文本宽度，
+      // 否则会"算着要两行、画出来只有一行"，行高被白白拉高。
+      final textFit = fitCardTextWidth(
+        cardWidth: math.max(1.0, dayColumnWidth - courseInset * 2),
+        basePaddingH: cardPadding,
+        minPaddingH: minScheduleCardPadding,
+        texts: [
+          FittedText(text: card.title, style: titleStyle),
+          if (card.hasLocation)
+            FittedText(text: card.location, style: metaStyle),
+        ],
+        textScaler: textScaler,
+        textDirection: textDirection,
+      );
+      final textWidth = textFit.textWidth;
+      final noteReserve = card.hasNote
+          ? bodyFontSize * 1.25 + courseInset * 0.28
+          : 0.0;
       final neededTitleLines = measureNeededLines(
         text: card.title,
         style: titleStyle,
@@ -166,10 +189,16 @@ double requiredRowHeightForFullContent({
   }
   // 半像素余量：抵消测量与真实排版之间那一点舍入差异，宁可多一点点空白，
   // 也不要"算着正好、画出来还是省略"。
-  return rowHeight <= baseRowHeight
-      ? baseRowHeight
-      : rowHeight + _safetySlack;
+  return rowHeight <= baseRowHeight ? baseRowHeight : rowHeight + _safetySlack;
 }
+
+/// 课表卡片左右内边距的下限（像素）。
+///
+/// 默认内边距是 `courseInset × 1.6`，两种「边缘值」会让它临时收窄：
+/// 底部节次行（如「1-2节」）放不下时，以及课程名只差一点点就换行时——
+/// 先让边距，再考虑缩字号 / 折行。渲染（`schedule_grid`）与行高计算
+/// （本文件）共用这一个值，两边收窄的口径才一致。
+const double minScheduleCardPadding = 2.0;
 
 /// 重叠角标的高度上限（渲染里是 clamp(4, 7) 的结果，取上限偏保守）。
 const double _overlapIndicatorHeight = 7.0;

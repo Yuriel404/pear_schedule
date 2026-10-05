@@ -2,7 +2,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/widgets/text_fit.dart';
 
-const _style = TextStyle(fontSize: 14, height: 1.28, fontWeight: FontWeight.w700);
+const _style = TextStyle(
+  fontSize: 14,
+  height: 1.28,
+  fontWeight: FontWeight.w700,
+);
 
 void main() {
   const lineHeight = 17.92; // 14 * 1.28
@@ -32,7 +36,12 @@ void main() {
   group('measureNeededLines', () {
     test('短文本一行', () {
       expect(
-        measureNeededLines(text: '体育', style: _style, maxWidth: 100, textScaler: scaler),
+        measureNeededLines(
+          text: '体育',
+          style: _style,
+          maxWidth: 100,
+          textScaler: scaler,
+        ),
         1,
       );
     });
@@ -57,7 +66,12 @@ void main() {
 
     test('空文本按一行处理', () {
       expect(
-        measureNeededLines(text: '', style: _style, maxWidth: 100, textScaler: scaler),
+        measureNeededLines(
+          text: '',
+          style: _style,
+          maxWidth: 100,
+          textScaler: scaler,
+        ),
         1,
       );
     });
@@ -160,7 +174,10 @@ void main() {
 
     test('字体放大后行数自动减少，不溢出', () {
       const bigScaler = TextScaler.linear(2);
-      final bigLineHeight = measureLineHeight(style: _style, textScaler: bigScaler);
+      final bigLineHeight = measureLineHeight(
+        style: _style,
+        textScaler: bigScaler,
+      );
       final lines = resolveTextLines(
         text: '毛泽东思想和中国特色社会主义理论体系概论',
         style: _style,
@@ -170,7 +187,113 @@ void main() {
         lineHeight: bigLineHeight,
       );
       expect(lines, lessThanOrEqualTo(2));
-      expect(lines * bigLineHeight, lessThanOrEqualTo(bigLineHeight * 2 + 0.001));
+      expect(
+        lines * bigLineHeight,
+        lessThanOrEqualTo(bigLineHeight * 2 + 0.001),
+      );
+    });
+  });
+
+  group('fitCardTextWidth', () {
+    const basePaddingH = 5.0;
+    const minPaddingH = 2.0;
+
+    // 单个字的宽度：测试环境字体是等宽的，用「整串宽度 ÷ 字数」得到，
+    // 避免把字体度量写死进测试（换了字体用例仍成立）。
+    double charWidth(String text) =>
+        measureTextWidth(text: text, style: _style, textScaler: scaler) /
+        text.runes.length;
+
+    test('只差不到一个字时收窄内边距，把课程名挤回当前行', () {
+      const title = '高等数学';
+      final unit = charWidth(title);
+      // 4 个字只给 3.8 个字宽：第 4 个字被挤到下一行——正是用户报的场景。
+      final cardWidth = 3.8 * unit + basePaddingH * 2;
+      expect(
+        measureNeededLines(
+          text: title,
+          style: _style,
+          maxWidth: cardWidth - basePaddingH * 2,
+          textScaler: scaler,
+        ),
+        2,
+      );
+
+      final fit = fitCardTextWidth(
+        cardWidth: cardWidth,
+        basePaddingH: basePaddingH,
+        minPaddingH: minPaddingH,
+        texts: const [FittedText(text: title, style: _style)],
+        textScaler: scaler,
+      );
+
+      // 内边距确实收窄了，但没有收到下限以下。
+      expect(fit.paddingH, lessThan(basePaddingH));
+      expect(fit.paddingH, greaterThanOrEqualTo(minPaddingH));
+      // 文本宽度与内边距始终自洽：卡片宽度 = 文本宽度 + 两侧内边距。
+      expect(fit.paddingH, closeTo((cardWidth - fit.textWidth) / 2, 0.001));
+      // 关键：换来的是**少一行**，而不是白挤内边距。
+      expect(
+        measureNeededLines(
+          text: title,
+          style: _style,
+          maxWidth: fit.textWidth,
+          textScaler: scaler,
+        ),
+        1,
+      );
+    });
+
+    test('本来一行就放得下：不动内边距', () {
+      final fit = fitCardTextWidth(
+        cardWidth: 200,
+        basePaddingH: basePaddingH,
+        minPaddingH: minPaddingH,
+        texts: const [FittedText(text: '体育', style: _style)],
+        textScaler: scaler,
+      );
+      expect(fit.paddingH, basePaddingH);
+      expect(fit.textWidth, 200 - basePaddingH * 2);
+    });
+
+    test('文本明显过长：收到下限也少不了一行，保持原样', () {
+      final fit = fitCardTextWidth(
+        cardWidth: 60,
+        basePaddingH: basePaddingH,
+        minPaddingH: minPaddingH,
+        texts: const [FittedText(text: '毛泽东思想和中国特色社会主义理论体系概论', style: _style)],
+        textScaler: scaler,
+      );
+      expect(fit.paddingH, basePaddingH);
+      expect(fit.textWidth, 60 - basePaddingH * 2);
+    });
+
+    test('课程名与教室行共用宽度：教室行因此少一行也值得收窄', () {
+      const title = '高等数学';
+      const location = '第四教学楼';
+      final unit = charWidth(location);
+      // 课程名 4 个字一行放得下；教室行 5 个字差一点点。
+      final cardWidth = 4.5 * unit + 8.0 * 2;
+      final fit = fitCardTextWidth(
+        cardWidth: cardWidth,
+        basePaddingH: 8.0,
+        minPaddingH: minPaddingH,
+        texts: const [
+          FittedText(text: title, style: _style),
+          FittedText(text: location, style: _style),
+        ],
+        textScaler: scaler,
+      );
+      expect(fit.paddingH, lessThan(8.0));
+      expect(
+        measureNeededLines(
+          text: location,
+          style: _style,
+          maxWidth: fit.textWidth,
+          textScaler: scaler,
+        ),
+        1,
+      );
     });
   });
 }

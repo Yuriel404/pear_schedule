@@ -94,10 +94,7 @@ InputDecoration querySearchDecoration(
   return InputDecoration(
     prefixIcon: const Icon(Icons.search_rounded),
     hintText: hintText,
-    hintStyle: TextStyle(
-      fontSize: 14,
-      color: AppColors.textSecondary(context),
-    ),
+    hintStyle: TextStyle(fontSize: 14, color: AppColors.textSecondary(context)),
     suffixIcon: hasValue && onClear != null
         ? IconButton(icon: const Icon(Icons.close_rounded), onPressed: onClear)
         : null,
@@ -248,11 +245,8 @@ class CourseQueryResultPanel extends StatelessWidget {
       child: ReadOnlyScheduleGrid(
         blocks: blocks,
         highlightedDayIndex: _todayIndex(viewModel),
-        onTap: (block) => showCourseQueryDetails(
-          context,
-          viewModel: viewModel,
-          block: block,
-        ),
+        onTap: (block) =>
+            showCourseQueryDetails(context, viewModel: viewModel, block: block),
       ),
     );
   }
@@ -343,11 +337,7 @@ class CourseQueryWeekFilter extends StatelessWidget {
 
 /// 判定某个格子是否与学生本人课表冲突的函数签名。
 typedef ConflictLookup =
-    CourseBlockData? Function(
-      int dayIndex,
-      int startSection,
-      int sectionCount,
-    );
+    CourseBlockData? Function(int dayIndex, int startSection, int sectionCount);
 
 /// 一门课（一个格子）的列表条目，带「可蹭 / 冲突」标记。
 class CourseQueryLessonTile extends StatelessWidget {
@@ -513,13 +503,22 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
   static const double cardPaddingH = 5.0;
   static const double cardPaddingV = 4.0;
 
+  /// 课程卡片左右内边距的下限：课程名「只差一点点」就换行时，内边距会从
+  /// [cardPaddingH] 临时收窄到这里，把那一个字挤回当前行（见 `fitCardTextWidth`）。
+  /// 上下内边距不参与这种收缩——课表的高度本来就紧张，不该再被文字挤掉。
+  static const double minCardPaddingH = 2.0;
+
   /// 课程名与上课地点之间的间距。
   static const double locationGap = 2.0;
 
   /// 课程名样式；行高测量与卡片渲染共用，见 [requiredBlockHeight]。
+  ///
+  /// 行距与主课表一致地放宽（空白 = 行高 - 1，0.2→0.3）：课程名折行时行与行
+  /// 贴太近很难扫读。这份样式只有一处定义，量高度和画文字都用它，所以不存在
+  /// "算够了画不下"的分叉。
   static TextStyle titleStyleOf(BuildContext context) => TextStyle(
     fontSize: 11,
-    height: 1.2,
+    height: 1.3,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary(context),
   );
@@ -600,21 +599,36 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
         final scaler = MediaQuery.textScalerOf(context);
         final titleStyle = titleStyleOf(context);
         final locationStyle = locationStyleOf(context);
-        final textWidth = columnWidth - blockInset * 2 - cardPaddingH * 2;
+        final cardWidth = columnWidth - blockInset * 2;
         final neededHeights = List<double>.filled(rowCount, 0.0);
         for (final block in blocks) {
+          // 逐卡片算左右内边距：课程名「只差一点点」就换行的那张卡会把边距收
+          // 一点，文本宽度随之变宽。渲染侧（_ReadOnlyCourseCard）用同一个算法
+          // 得到同一个宽度，两边不会"算一行、画两行"。
+          final textFit = fitCardTextWidth(
+            cardWidth: cardWidth,
+            basePaddingH: cardPaddingH,
+            minPaddingH: minCardPaddingH,
+            texts: [
+              FittedText(text: block.title, style: titleStyle),
+              if (block.location.trim().isNotEmpty)
+                FittedText(text: block.location, style: locationStyle),
+            ],
+            textScaler: scaler,
+          );
           final required = requiredBlockHeight(
             block: block,
-            textWidth: textWidth,
+            textWidth: textFit.textWidth,
             titleStyle: titleStyle,
             locationStyle: locationStyle,
             scaler: scaler,
           );
           final perRow = required / block.sectionCount;
-          for (var index = block.startSection;
-              index < block.startSection + block.sectionCount &&
-                  index < rowCount;
-              index++) {
+          for (
+            var index = block.startSection;
+            index < block.startSection + block.sectionCount && index < rowCount;
+            index++
+          ) {
             if (perRow > neededHeights[index]) {
               neededHeights[index] = perRow;
             }
@@ -813,13 +827,25 @@ class _ReadOnlyCourseCard extends StatelessWidget {
             color: AppColors.courseCardColor(context, block.color),
             borderRadius: BorderRadius.circular(8),
           ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: ReadOnlyScheduleGrid.cardPaddingH,
-            vertical: ReadOnlyScheduleGrid.cardPaddingV,
-          ),
+          // 内边距不在这里给：左右内边距要按「课程名差多少」动态收窄
+          // （见下面的 textFit），改由内容外侧的 Padding 施加。
           child: LayoutBuilder(
             builder: (context, constraints) {
               final scaler = MediaQuery.textScalerOf(context);
+              // 课程名（连同地点）「只差一点点」就换行时，把左右内边距各收一点，
+              // 把那一个字挤回当前行。算法与行高计算侧
+              // （ReadOnlyScheduleGrid.build）完全一致，两边得到同一个宽度。
+              final textFit = fitCardTextWidth(
+                cardWidth: constraints.maxWidth,
+                basePaddingH: ReadOnlyScheduleGrid.cardPaddingH,
+                minPaddingH: ReadOnlyScheduleGrid.minCardPaddingH,
+                texts: [
+                  FittedText(text: block.title, style: titleStyle),
+                  if (block.location.trim().isNotEmpty)
+                    FittedText(text: block.location, style: locationStyle),
+                ],
+                textScaler: scaler,
+              );
               final titleLineHeight = measureLineHeight(
                 style: titleStyle,
                 textScaler: scaler,
@@ -828,9 +854,7 @@ class _ReadOnlyCourseCard extends StatelessWidget {
                 style: locationStyle,
                 textScaler: scaler,
               );
-              // 扣掉卡片内边距后才是文本真正能用的空间。
-              final textWidth =
-                  constraints.maxWidth - ReadOnlyScheduleGrid.cardPaddingH * 2;
+              final textWidth = textFit.textWidth;
               final availableHeight =
                   constraints.maxHeight - ReadOnlyScheduleGrid.cardPaddingV * 2;
               final hasLocation = block.location.trim().isNotEmpty;
@@ -867,25 +891,37 @@ class _ReadOnlyCourseCard extends StatelessWidget {
                 overflow: TextOverflow.clip,
                 style: titleStyle,
               );
+              // 内边距在内容外侧施加：左右用（可能已收窄的）textFit.paddingH，
+              // 文字才真正用得上让出来的那点宽度。
+              final contentPadding = EdgeInsets.symmetric(
+                horizontal: textFit.paddingH,
+                vertical: ReadOnlyScheduleGrid.cardPaddingV,
+              );
               // 极端矮格子（连一行都放不下）：只画课程名并裁剪，避免露出半截。
               if (availableHeight < titleLineHeight) {
-                return ClipRect(child: title);
+                return Padding(
+                  padding: contentPadding,
+                  child: ClipRect(child: title),
+                );
               }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Flexible(child: title),
-                  if (allocation.subLines > 0) ...[
-                    const SizedBox(height: ReadOnlyScheduleGrid.locationGap),
-                    Text(
-                      block.location,
-                      // 教室同样能折行：行数由可用高度分配，不再写死 1 行。
-                      maxLines: allocation.subLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: locationStyle,
-                    ),
+              return Padding(
+                padding: contentPadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(child: title),
+                    if (allocation.subLines > 0) ...[
+                      const SizedBox(height: ReadOnlyScheduleGrid.locationGap),
+                      Text(
+                        block.location,
+                        // 教室同样能折行：行数由可用高度分配，不再写死 1 行。
+                        maxLines: allocation.subLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: locationStyle,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               );
             },
           ),

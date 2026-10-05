@@ -272,3 +272,105 @@ const int _maxCacheEntries = 256;
 const double _widthSafetySlack = 1.0;
 
 final Map<String, int> _neededLinesCache = <String, int>{};
+
+/// 参与「卡片内边距弹性收缩」的一条文本。
+///
+/// 同一张卡片里的课程名与教室行共用同一个可用宽度，所以要放在一起看：任意一条
+/// 因此少一行，收缩就有收益。
+class FittedText {
+  const FittedText({required this.text, required this.style});
+
+  final String text;
+  final TextStyle style;
+}
+
+/// 卡片左右内边距（可能已收缩）与由此得到的文本可用宽度。
+class CardTextFit {
+  const CardTextFit({required this.paddingH, required this.textWidth});
+
+  /// 实际使用的左右内边距。
+  final double paddingH;
+
+  /// 文本实际可用宽度 = 卡片宽度 - [paddingH] × 2。
+  final double textWidth;
+}
+
+/// 文本「只差一点点」就放不下时，收紧卡片左右内边距，把它挤回当前行。
+///
+/// ## 它解决的问题
+/// 中文课程名以 4~8 字为主，列宽常常差零点几个字——需要 4 个字宽、只给到 3.8，
+/// 第 4 个字被挤到下一行：白占一行高度（课表里一行很贵），还容易被硬截断。
+/// 这时把文字距卡片左右边缘的留白各收一点，那一个字就回来了，而留白这点变化
+/// 肉眼几乎看不出。
+///
+/// 判定标准是**确实能减少总行数**，否则原样返回（[CardTextFit.paddingH] 等于
+/// [basePaddingH]）：只是想省点边距、却没换来一行，那属于白挤。
+///
+/// 调用方必须把返回的 [CardTextFit.paddingH] 真正用在渲染的左右内边距上。
+/// 只按更宽的 [CardTextFit.textWidth] 去量、却仍按原内边距画，文字会溢出到
+/// 卡片边缘外。
+CardTextFit fitCardTextWidth({
+  required double cardWidth,
+  required double basePaddingH,
+  required double minPaddingH,
+  required List<FittedText> texts,
+  required TextScaler textScaler,
+  TextDirection textDirection = TextDirection.ltr,
+}) {
+  final baseTextWidth = math.max(1.0, cardWidth - basePaddingH * 2);
+  CardTextFit unchanged() =>
+      CardTextFit(paddingH: basePaddingH, textWidth: baseTextWidth);
+
+  // 能借的宽度：左右各一份，最多把内边距收到下限。
+  final budget = math.max(0.0, basePaddingH - minPaddingH) * 2;
+  if (cardWidth <= 0 || budget <= 0 || texts.isEmpty) return unchanged();
+
+  int linesAt(double extra) {
+    final width = baseTextWidth + extra;
+    var total = 0;
+    for (final item in texts) {
+      if (item.text.isEmpty) continue;
+      total += measureNeededLines(
+        text: item.text,
+        style: item.style,
+        maxWidth: width,
+        textScaler: textScaler,
+        textDirection: textDirection,
+      );
+    }
+    return total;
+  }
+
+  final baseLines = linesAt(0);
+  // 每条文本都已经是一行：没有「换行」可省，别去动内边距。
+  if (baseLines <= 1) return unchanged();
+  // 内边距收到下限也少不了一行：文本确实长，交给正常折行 / 截断。
+  if (linesAt(budget) >= baseLines) return unchanged();
+
+  // 行数对宽度是阶梯函数：二分收敛到「第一个能少一行的宽度」，再补一点余量，
+  // 避免停在临界点上——[measureNeededLines] 自己也留了 [_widthSafetySlack]。
+  var lo = 0.0;
+  var hi = budget;
+  for (var round = 0; round < _fitSearchRounds; round++) {
+    final mid = (lo + hi) / 2;
+    if (linesAt(mid) < baseLines) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  final extra = math.min(budget, hi + _fitWidthSlack);
+  final paddingH = basePaddingH - extra / 2;
+  return CardTextFit(
+    paddingH: paddingH,
+    textWidth: math.max(1.0, cardWidth - paddingH * 2),
+  );
+}
+
+/// 二分「刚好能少一行」的宽度时的迭代轮数：范围最多几个像素，5 轮已收敛到
+/// 零点几像素，足够。
+const int _fitSearchRounds = 5;
+
+/// 收缩后补的宽度余量（像素）：测量本身留了 [_widthSafetySlack] 的余量，
+/// 这里再补一点，确保真实排版时那一个字确实落在当前行。
+const double _fitWidthSlack = 1.5;
