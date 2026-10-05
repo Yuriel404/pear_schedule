@@ -1517,16 +1517,20 @@ class _PersonalDataTile extends StatelessWidget {
               color: AppColors.textPrimary(context),
             ),
           ),
-          if (item.displaySubInfo.isNotEmpty)
-            Text(
-              item.displaySubInfo,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                color: AppColors.textSecondary(context),
-              ),
+          // 小字这一行**始终占位**，没有内容时放一个空格。
+          //
+          // 只把 if 判断去掉是不够的：`Text('')` 的高度是 0，占不住这一行；
+          // 放一个空格才有真实行高。这样数据回来时条目不会突然长高，
+          // 上下两块半屏的对齐也不会跟着跳。
+          Text(
+            item.displaySubInfo.isEmpty ? ' ' : item.displaySubInfo,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary(context),
             ),
+          ),
         ],
       ),
     );
