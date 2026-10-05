@@ -5,7 +5,7 @@
     "1.1.5": 10106,
     "1.1.6": 10107,
     "1.1.7": 10110,
-    "1.1.8": 10111
+    "1.1.8": 10112
   },
   "history": [
     {
@@ -423,6 +423,18 @@
       "action": "保持当前编号",
       "at": "2026-10-05T22:51:39.007527",
       "commit": "bd74221"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10112,
+      "action": "当前值 +1",
+      "at": "2026-10-06T02:49:17.948091",
+      "commit": "e10be72",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 41839368,
+      "verified": "ok",
+      "sha256": "aa2a3eed89037cbaae0fe21dbd9f209937a69a7f35e06d3f242d0fc1a5dbcdde"
     }
   ]
 }
