@@ -174,6 +174,7 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
 
     _filling = true;
     var filled = 0;
+    var changed = false;
     try {
       for (var index = 0; index < missing.length; index++) {
         // 用户自己开始同步了：立刻让路——两边同时改教务的"当前学期"会互相打架。
@@ -183,19 +184,22 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
             semesterName: missing[index],
           );
           final map = courseTeacherMapOf(result.courses);
-          if (map.isNotEmpty) {
-            _bySemester = {..._bySemester, missing[index]: map};
-            filled++;
-          }
+          // 抓到就算「看过这个学期了」：哪怕一个教师都没解析出来也要记下来
+          // （空映射），否则下次启动又会把它当成"缺的"再翻一遍——白跑一趟
+          // 还反复改教务的当前学期。
+          _bySemester = {..._bySemester, missing[index]: map};
+          changed = true;
+          if (map.isNotEmpty) filled++;
         } catch (_) {
-          // 单个学期拿不到就跳过：下次启动还会再试，不影响别的学期。
+          // 失败**不记**：网络抖动、会话过期这类问题不该让某个学期被永久跳过，
+          // 下次启动还会重试。
         }
         // 学期之间拉开间隔：这是在后台替用户"翻旧账"，别把教务压出问题。
         if (index != missing.length - 1) {
           await Future<void>.delayed(interval);
         }
       }
-      if (filled > 0) {
+      if (changed) {
         await _write();
         notifyListeners();
       }
