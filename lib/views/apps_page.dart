@@ -258,7 +258,7 @@ class _AppsPageState extends State<AppsPage> {
         if (!viewModel.isLoggedIn) {
           return '登录后可用';
         }
-        return '按教师姓名 / 工号查其课表';
+        return '按教师姓名查其课表';
       case '查询上课地点':
         if (!viewModel.isLoggedIn) {
           return '登录后可用';

@@ -6,6 +6,7 @@ import '../data/course_color_palette.dart';
 import '../models/course_block_data.dart';
 import '../models/course_location_entry.dart';
 import '../models/course_location_filter.dart';
+import '../models/course_location_search_guard.dart';
 import '../repositories/teacher_schedule_repository.dart';
 import 'course_query_view_model.dart';
 
@@ -26,8 +27,6 @@ class CourseLocationViewModel extends CourseQueryViewModel {
   });
 
   final TeacherScheduleRepository _repository;
-
-  static const int _minCourseKeywordLength = 2;
 
   // —— 关键词与结果 ——
   String courseNameQuery = '';
@@ -78,11 +77,11 @@ class CourseLocationViewModel extends CourseQueryViewModel {
 
   /// 查询范围的守卫：关键词和筛选**至少要有一个**。
   ///
-  /// 两者都空 = 向服务端要全校全部课程（几千条），必须挡下来；反过来，
-  /// 空关键词 + 有筛选是正常用法（「某院系的必修课」），要放行。
+  /// 规则只有一份，见 [CourseLocationSearchGuard]——界面与服务层共用它，
+  /// 两处各写一份就是「按钮能点、请求却被拦」这类分叉的来源。
   bool get canSearchCourseLocations =>
-      courseNameQuery.trim().length >= _minCourseKeywordLength ||
-      !courseFilters.isEmpty;
+      CourseLocationSearchGuard.blockerFor(courseNameQuery, courseFilters) ==
+      null;
 
   /// 已启用的筛选条件数，用于高级搜索按钮上的角标。
   int get activeCourseFilterCount => courseFilters.activeCount;
@@ -229,9 +228,12 @@ class CourseLocationViewModel extends CourseQueryViewModel {
     }
     if (!canSearchCourseLocations) {
       isLoadingCourseLocations = false;
-      courseLocationsError =
-          '课程名关键词至少 $_minCourseKeywordLength 个字，'
-          '或者到「高级搜索」里选一个筛选条件';
+      // 走到这里 [blockerFor] 必然非空：要么两个都空，要么没用筛选且关键词太短，
+      // 两种情况的说明都由守卫给出，界面不再自己拼一句。
+      courseLocationsError = CourseLocationSearchGuard.blockerFor(
+        courseNameQuery,
+        courseFilters,
+      );
       notifyListeners();
       return;
     }

@@ -197,20 +197,39 @@ void main() {
   });
 
   group('本地检索', () {
-    test('姓名 / 工号包含匹配；前缀更靠前', () async {
+    test('按姓名匹配；内部编号不参与短关键词匹配', () async {
       final repository = build(fetch: () async => _teachers);
       await repository.syncDirectory();
 
       expect(repository.searchTeachers('宗'), [
         const TeacherRef(id: '30047', name: '宗士增'),
       ]);
-      expect(repository.searchTeachers('wj'), [
+      expect(repository.searchTeachers('王'), [
         const TeacherRef(id: 'wj0001', name: '王小明'),
       ]);
-      expect(repository.searchTeachers('30').length, 2);
+      // 教务下拉里只有「姓名 + 内部编号」（32 位 GUID 之类），**没有工号**：
+      // 短关键词不再拿编号兜底，否则输入工号数字会在 GUID 片段上误命中一片人。
+      expect(repository.searchTeachers('wj'), isEmpty);
+      expect(repository.searchTeachers('30'), isEmpty);
       // 空关键词不发也不返回任何东西。
       expect(repository.searchTeachers(''), isEmpty);
       expect(repository.searchTeachers('不存在的老师'), isEmpty);
+    });
+
+    test('足够长的编号片段仍可反查（≥ 8 位）', () async {
+      final repository = build(
+        fetch: () async => [
+          const TeacherRef(
+            id: '4328BDEA112C4D418CBDF59B59408BF5',
+            name: '成灵妍',
+          ),
+        ],
+      );
+      await repository.syncDirectory();
+
+      expect(repository.searchTeachers('4328BDEA').single.name, '成灵妍');
+      // 短于 8 位就不当编号处理：真人不会这么搜，误命中的代价却很大。
+      expect(repository.searchTeachers('4328'), isEmpty);
     });
 
     test('结果条数受 limit 约束，避免一次渲染上千条', () async {

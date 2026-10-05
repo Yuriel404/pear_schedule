@@ -7,6 +7,7 @@ import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
 import '../viewmodels/course_query_view_model.dart';
 import 'detail_row.dart';
+import 'text_fit.dart';
 
 /// 「别人的课」两类查询（按教师 / 按课程名）共用的展示件。
 ///
@@ -122,6 +123,9 @@ TextEditingController queryTextController(String text) {
 /// 刻意**不套外层卡片**：内容本身就是一条条圆角卡片（列表条目 / 课表网格），
 /// 外面再包一层圆角描边的大框就成了「大框套小框」。这里只留头部的返回 /
 /// 周次 / 视图切换，内容直接落在页面底色上——与「常用链接」等列表页一个路子。
+///
+/// [onBack] 为空表示结果本身就是一个独立页面（返回交给系统返回键 / AppBar），
+/// 头部不再显示返回箭头。
 class CourseQueryResultPanel extends StatelessWidget {
   const CourseQueryResultPanel({
     super.key,
@@ -131,7 +135,7 @@ class CourseQueryResultPanel extends StatelessWidget {
     required this.errorMessage,
     required this.blocks,
     required this.emptyMessage,
-    required this.onBack,
+    this.onBack,
     required this.listBuilder,
   });
 
@@ -141,7 +145,7 @@ class CourseQueryResultPanel extends StatelessWidget {
   final String? errorMessage;
   final List<CourseBlockData> blocks;
   final String emptyMessage;
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
   final WidgetBuilder listBuilder;
 
   @override
@@ -160,11 +164,12 @@ class CourseQueryResultPanel extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(0, 10, 0, 6),
             child: Row(
               children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                  tooltip: '返回搜索',
-                  onPressed: onBack,
-                ),
+                if (onBack != null)
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                    tooltip: '返回搜索',
+                    onPressed: onBack,
+                  ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -609,14 +614,37 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
   }
 }
 
+/// 只读课表里的一门课（一个格子）。
+///
+/// 文本行数**复用主课表那套「先量后画」**（`text_fit`）：先量出文本在真实宽度下
+/// 需要几行，再按格子可用高度分配（课程名保底 1 行、教室优先、富余各加一行
+/// 缓冲）。不再有「课程名最多 3 行、教室固定 1 行」这类写死的上限——那正是
+/// 空间够也省略、地点永远不换行的根源。
 class _ReadOnlyCourseCard extends StatelessWidget {
   const _ReadOnlyCourseCard({required this.block, required this.onTap});
 
   final CourseBlockData block;
   final VoidCallback onTap;
 
+  /// 课程名与上课地点之间的间距；对齐主课表 `locationGap` 的量级。
+  static const double _locationGap = 2.0;
+
   @override
   Widget build(BuildContext context) {
+    final titleStyle = TextStyle(
+      fontSize: 11,
+      height: 1.2,
+      fontWeight: FontWeight.w700,
+      color: AppColors.textPrimary(context),
+    );
+    // 与主课表的「教室行」同一套三级让步：字号永不缩小 → 有富余高度就折行 →
+    // 折行仍放不下才省略（见 `ScheduleGrid._buildMetaLine`）。
+    final locationStyle = TextStyle(
+      fontSize: 10,
+      height: 1.25,
+      fontWeight: FontWeight.w500,
+      color: AppColors.textSecondary(context),
+    );
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -630,33 +658,75 @@ class _ReadOnlyCourseCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Flexible(
-                child: Text(
-                  block.title,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    height: 1.2,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary(context),
-                  ),
-                ),
-              ),
-              Text(
-                block.location,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final scaler = MediaQuery.textScalerOf(context);
+              final titleLineHeight = measureLineHeight(
+                style: titleStyle,
+                textScaler: scaler,
+              );
+              final locationLineHeight = measureLineHeight(
+                style: locationStyle,
+                textScaler: scaler,
+              );
+              // 扣掉卡片内边距（左右各 5、上下各 4）后才是文本真正能用的空间。
+              final textWidth = constraints.maxWidth - 10;
+              final availableHeight = constraints.maxHeight - 8;
+              final hasLocation = block.location.trim().isNotEmpty;
+              final neededTitleLines = measureNeededLines(
+                text: block.title,
+                style: titleStyle,
+                maxWidth: textWidth,
+                textScaler: scaler,
+              );
+              final neededLocationLines = hasLocation
+                  ? measureNeededLines(
+                      text: block.location,
+                      style: locationStyle,
+                      maxWidth: textWidth,
+                      textScaler: scaler,
+                    )
+                  : 0;
+              final allocation = allocateLines(
+                availableHeight: availableHeight,
+                titleLineHeight: titleLineHeight,
+                subLineHeight: locationLineHeight,
+                neededTitleLines: neededTitleLines,
+                neededSubLines: neededLocationLines,
+                gap: _locationGap,
+                hasSub: hasLocation,
+              );
+              final title = Text(
+                block.title,
+                // 行数由「文本实际需要」与「格子能装下多少」共同决定：空间够时
+                // 不再被 3 行截断。
+                maxLines: allocation.titleLines,
+                // 与主课表一致：超出部分硬截断而不是打省略号——
+                // 「…」自己要占掉一个多字的宽度，截断能把这点宽度还给正文。
+                overflow: TextOverflow.clip,
+                style: titleStyle,
+              );
+              // 极端矮格子（连一行都放不下）：只画课程名并裁剪，避免露出半截。
+              if (availableHeight < titleLineHeight) {
+                return ClipRect(child: title);
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Flexible(child: title),
+                  if (allocation.subLines > 0) ...[
+                    const SizedBox(height: _locationGap),
+                    Text(
+                      block.location,
+                      // 教室同样能折行：行数由可用高度分配，不再写死 1 行。
+                      maxLines: allocation.subLines,
+                      overflow: TextOverflow.ellipsis,
+                      style: locationStyle,
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
         ),
       ),

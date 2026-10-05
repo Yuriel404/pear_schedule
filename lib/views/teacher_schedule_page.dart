@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
+import '../models/teacher_ref.dart';
 import '../viewmodels/teacher_schedule_view_model.dart';
 import '../widgets/course_query_widgets.dart';
 
@@ -77,7 +78,7 @@ class _TeacherSearchPane extends StatelessWidget {
             controller: queryTextController(viewModel.teacherQuery),
             decoration: querySearchDecoration(
               context,
-              hintText: '搜索教师姓名或工号',
+              hintText: '搜索教师姓名',
               hasValue: viewModel.teacherQuery.isNotEmpty,
               onClear: viewModel.clearTeacherQuery,
             ),
@@ -86,23 +87,7 @@ class _TeacherSearchPane extends StatelessWidget {
           const SizedBox(height: 10),
           _DirectorySyncRow(viewModel: viewModel),
           const SizedBox(height: 10),
-          Expanded(
-            child: viewModel.selectedTeacher == null
-                ? _TeacherSearchResults(viewModel: viewModel)
-                : CourseQueryResultPanel(
-                    viewModel: viewModel,
-                    title: '${viewModel.selectedTeacher!.name} 的课表',
-                    isLoading: viewModel.isLoadingTeacherCourses,
-                    errorMessage: viewModel.teacherCoursesError,
-                    blocks: viewModel.blocksOfTeacherCourses(
-                      viewModel.visibleTeacherCourses,
-                    ),
-                    emptyMessage: '该教师本学期没有查询到排课记录',
-                    onBack: viewModel.clearSelection,
-                    listBuilder: (context) =>
-                        _TeacherCourseList(viewModel: viewModel),
-                  ),
-          ),
+          Expanded(child: _TeacherSearchResults(viewModel: viewModel)),
         ],
       ),
     );
@@ -177,7 +162,7 @@ class _TeacherSearchResults extends StatelessWidget {
   Widget build(BuildContext context) {
     final results = viewModel.teacherResults;
     if (viewModel.teacherQuery.trim().isEmpty) {
-      return const QueryPlaceholderPanel(message: '输入教师姓名或工号开始搜索');
+      return const QueryPlaceholderPanel(message: '输入教师姓名开始搜索');
     }
     if (!viewModel.hasDirectoryCache) {
       return QueryPlaceholderPanel(
@@ -217,7 +202,7 @@ class _TeacherSearchResults extends StatelessWidget {
             ),
           ),
           subtitle: Text(
-            '工号 ${teacher.id}',
+            '教务编号 ${teacher.displayId}',
             style: TextStyle(
               fontSize: 12,
               color: AppColors.textSecondary(context),
@@ -229,10 +214,86 @@ class _TeacherSearchResults extends StatelessWidget {
               '查询教师课表',
               detail: '${teacher.name}（${teacher.id}）',
             );
-            unawaited(viewModel.loadTeacherCourses(teacher));
+            // 结果是**独立子页面**：搜索页永远只做搜索，换一个老师靠系统返回键。
+            // 早先是"结果盖在同一页的搜索框下面"，那时再输入姓名也不会回到
+            // 搜索列表（界面只看有没有选中教师），看起来就像查完一个就卡住了。
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => _TeacherScheduleResultPage(teacher: teacher),
+              ),
+            );
           },
         );
       },
+    );
+  }
+}
+
+/// 教师课表结果：**独立的子页面**。
+///
+/// 刻意不放在搜索页里切换一块区域——结果态下搜索框还挂在顶上，用户会以为能
+/// 继续输入换人，但那时输入任何内容都不会回到搜索列表（界面只看「有没有选中
+/// 教师」），看起来就像查完一个老师就卡住了、只能退出重进。
+///
+/// 做成子页面后边界清楚：搜索页永远只做搜索，换一个老师用系统返回键回去再选。
+class _TeacherScheduleResultPage extends StatefulWidget {
+  const _TeacherScheduleResultPage({required this.teacher});
+
+  final TeacherRef teacher;
+
+  @override
+  State<_TeacherScheduleResultPage> createState() =>
+      _TeacherScheduleResultPageState();
+}
+
+class _TeacherScheduleResultPageState
+    extends State<_TeacherScheduleResultPage> {
+  late final TeacherScheduleViewModel viewModel = AppScope.of(
+    context,
+  ).teacherSchedule;
+
+  @override
+  void initState() {
+    super.initState();
+    // 每次进入都拉一次：换教师、或改了周次 / 学期后回来都是当前这份结果。
+    // 请求带版本号，中途返回再进别人不会串台。
+    unawaited(viewModel.loadTeacherCourses(widget.teacher));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final teacher = widget.teacher;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('教师课表'),
+        backgroundColor: Colors.transparent,
+      ),
+      body: SafeArea(
+        // 结果面板**刻意不带左右内缩**：它原本是搜索页里的一块区域，缩进由
+        // 搜索页的 Padding(16) 提供。这里它自己就是一整页，缩进必须在这里补上，
+        // 否则标题、周次筛选、冲突筛选、列表与课表会一路贴到屏幕左右边缘。
+        // 数值与搜索页保持一致，两个页面看起来才是同一套边距。
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: ListenableBuilder(
+            listenable: viewModel,
+            builder: (context, child) {
+              return CourseQueryResultPanel(
+                viewModel: viewModel,
+                title: '${teacher.name} 的课表',
+                isLoading: viewModel.isLoadingTeacherCourses,
+                errorMessage: viewModel.teacherCoursesError,
+                blocks: viewModel.blocksOfTeacherCourses(
+                  viewModel.visibleTeacherCourses,
+                ),
+                emptyMessage: '该教师本学期没有查询到排课记录',
+                listBuilder: (context) =>
+                    _TeacherCourseList(viewModel: viewModel),
+              );
+            },
+          ),
+        ),
+      ),
     );
   }
 }

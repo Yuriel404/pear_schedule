@@ -59,7 +59,7 @@ abstract class TeacherScheduleRepository extends Repository {
   /// 用户主动同步；结果要回显给界面。
   Future<TeacherDirectorySyncResult> syncDirectory();
 
-  /// 本地检索教师（姓名 / 工号包含匹配）。
+  /// 本地检索教师（按姓名匹配；教务下拉只给姓名与内部编号，没有工号）。
   List<TeacherRef> searchTeachers(String keyword, {int limit});
 
   Future<List<TeacherCourseEntry>> fetchTeacherSchedule({
@@ -228,7 +228,7 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
       matches.add(teacher);
       if (matches.length >= limit) break;
     }
-    // 同姓名/同工号前缀的结果很多，把「以关键词开头」的排在前面更符合直觉。
+    // 同名 / 同前缀的结果很多，把「以关键词开头」的排在前面更符合直觉。
     matches.sort((left, right) {
       final leftStartsWith = left.name.startsWith(trimmed) ? 0 : 1;
       final rightStartsWith = right.name.startsWith(trimmed) ? 0 : 1;

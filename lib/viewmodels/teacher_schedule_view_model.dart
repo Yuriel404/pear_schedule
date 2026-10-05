@@ -11,8 +11,9 @@ import 'course_query_view_model.dart';
 
 /// 「按教师」查课表的页面状态。
 ///
-/// 流程：教师名单在本地（先同步一次，全局缓存）→ 输入姓名 / 工号本地过滤 →
-/// 点选教师后**一次 GET** 拉该教师本学期全部课程，之后都在本地筛选。
+/// 流程：教师名单在本地（先同步一次，全局缓存）→ 输入姓名本地过滤 →
+/// 点选教师后进入结果子页面，**一次 GET** 拉该教师本学期全部课程，之后都在本地
+/// 筛选。教务下拉里只有姓名与内部编号（不是工号），因此只支持按姓名检索。
 ///
 /// 未登录或研究生账号一律不发请求：该接口需要已登录的本科教务会话。
 /// 与「按课程名查上课地点」是两个独立入口，共用部分见 [CourseQueryViewModel]。
@@ -100,15 +101,6 @@ class TeacherScheduleViewModel extends CourseQueryViewModel {
   void clearTeacherQuery() {
     if (teacherQuery.isEmpty) return;
     teacherQuery = '';
-    notifyListeners();
-  }
-
-  /// 返回搜索态（清掉已选教师与其课程）。
-  void clearSelection() {
-    selectedTeacher = null;
-    teacherCourses = const [];
-    teacherCoursesError = null;
-    isLoadingTeacherCourses = false;
     notifyListeners();
   }
 

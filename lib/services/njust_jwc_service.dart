@@ -13,6 +13,7 @@ import '../data/course_color_palette.dart';
 import '../models/cet_score_entry.dart';
 import '../models/course_location_entry.dart';
 import '../models/course_location_filter.dart';
+import '../models/course_location_search_guard.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/semester_date_catalog.dart';
 import '../models/course_block_data.dart';
@@ -117,13 +118,6 @@ class NjustJwcService {
 
   /// 教师课表最多翻取的页数；按教师查询通常只有 1 页，这里只是兜住极端情况。
   static const _maxTeacherSchedulePages = 10;
-
-  /// 课程名关键词的最短长度。
-  ///
-  /// `kc` 为空就等于「不加过滤的全量查询」，服务端会一次性返回全校全部课程；
-  /// 唯一的例外是用户至少选了一个筛选条件——那时范围由筛选决定，量级可控
-  /// （见 [_fetchCourseLocations] 的校验与 docs/TEACHER_SCHEDULE_TODO.md）。
-  static const _minCourseKeywordLength = 2;
 
   /// 教师课表 `#dataList` 的列数（序号起，到分组名止）。
   static const _teacherScheduleColumnCount = 12;
@@ -1394,14 +1388,10 @@ class NjustJwcService {
       throw Exception('当前学期信息缺失，请先同步课表');
     }
     final key = keyword.trim();
-    if (key.isEmpty && filters.isEmpty) {
-      throw Exception('请填写课程名关键词，或至少选择一个筛选条件');
-    }
-    if (key.isNotEmpty && key.length < _minCourseKeywordLength) {
-      throw Exception(
-        '课程名关键词至少 $_minCourseKeywordLength 个字，请填写得更具体一些',
-      );
-    }
+    // 准入规则只有一份（界面与服务层共用 [CourseLocationSearchGuard]）：
+    // 两处各写一份，就是"按钮能点、请求却被拦"这类分叉的来源。
+    final blocker = CourseLocationSearchGuard.blockerFor(keyword, filters);
+    if (blocker != null) throw Exception(blocker);
     if (!filters.hasValidRanges) {
       throw Exception('周次 / 节次范围填写有误：起始不能大于结束');
     }

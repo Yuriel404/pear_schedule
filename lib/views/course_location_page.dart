@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
 import '../models/course_location_filter.dart';
+import '../models/course_location_search_guard.dart';
 import '../viewmodels/course_location_view_model.dart';
 import '../widgets/course_query_widgets.dart';
 
@@ -120,8 +121,7 @@ class _CourseSearchPane extends StatelessWidget {
           ],
           const SizedBox(height: 8),
           Text(
-            '可以只按课程名查，也可以到「高级搜索」里加院系 / 周次 / 节次'
-            '缩小范围；两者至少要填一个。',
+            CourseLocationSearchGuard.conditionHint,
             style: TextStyle(
               fontSize: 12,
               color: AppColors.textSecondary(context),
