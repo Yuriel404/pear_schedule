@@ -49,10 +49,14 @@ abstract class SettingsRepository extends Repository {
   String get themeMode;
   Future<void> setThemeMode(String value);
 
-  /// 底部提示条（SnackBar）是否使用「浮动小黑条」样式（floating）。
+  /// 提示条是否使用悬浮的 **Toast** 形态（对应 `SnackBarBehavior.floating`）。
   ///
-  /// false 为贴底条状（fixed）：撑满宽度、贴在底部边缘。两种样式都在
-  /// 主题里全局生效，切换入口在设置 → 主题。
+  /// false 为贴底的 **SnackBar** 形态（`SnackBarBehavior.fixed`）：撑满宽度、
+  /// 贴在底部边缘。两种形态都在主题里全局生效，切换入口在设置 → 主题 → 提示条样式。
+  ///
+  /// 注：字段名沿用 `floatingSnackBar`（偏好键 `snackbar_floating`），与界面上的
+  /// 「Toast / SnackBar」是同一件事的两种叫法；改名只动展示文案，不动存储，避免
+  /// 影响已保存的用户偏好。
   bool get floatingSnackBar;
   Future<void> setFloatingSnackBar(bool value);
 

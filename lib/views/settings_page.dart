@@ -900,9 +900,9 @@ class LocationDisplaySettingsPage extends StatelessWidget {
 
 /// 「主题」二级设置页。
 ///
-/// 目前包含两项外观设置：深色模式与底部提示条（SnackBar）的弹出形态。
-/// 提示条样式写进主题（snackBarTheme）全局生效——「浮动小黑条」悬浮于
-/// 内容上方，「贴底条状」撑满宽度贴在底部边缘；两项都即时生效并持久化。
+/// 目前包含两项外观设置：深色模式与提示条的弹出形态。
+/// 提示条样式写进主题（snackBarTheme）全局生效——Toast 悬浮于内容上方，
+/// SnackBar 贴底并撑满宽度；两项都即时生效并持久化。
 /// 后续再有主题相关的选项（配色、字号等）也放进这一页。
 class ThemeSettingsPage extends StatelessWidget {
   const ThemeSettingsPage({super.key});
@@ -970,8 +970,9 @@ class ThemeSettingsPage extends StatelessWidget {
                       context,
                       title: '提示条样式',
                       description:
-                          '应用内所有从底部弹出的提示（保存结果、复制成功、'
-                          '开学日期同步提醒等）统一使用同一种形态。',
+                          '应用内所有提示（保存结果、复制成功、开学日期同步'
+                          '提醒等）统一使用同一种形态：Toast 悬浮在内容上方，'
+                          'SnackBar 贴底并撑满宽度。',
                       child: _snackBarStyleChips(context),
                     ),
                   ],
@@ -1013,9 +1014,12 @@ Widget _snackBarStyleChips(BuildContext context) {
     spacing: 8,
     runSpacing: 8,
     children: [
+      // floating = Toast：悬浮于内容上方的小条；fixed = SnackBar：贴底并撑满宽度。
+      // 存储字段仍叫 floatingSnackBar（见 SettingsRepository），改名只动展示文案，
+      // 免得动到已持久化的偏好键。
       for (final option in const [
-        ('floating', '浮动小黑条'),
-        ('fixed', '贴底条状'),
+        ('floating', 'Toast'),
+        ('fixed', 'SnackBar'),
       ])
         ChoiceChip(
           label: Text(option.$2),
