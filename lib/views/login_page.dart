@@ -1325,13 +1325,36 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     }
   }
 
+  /// 占位条目：加载中 / 拿不到数据时也把四个格子画出来。
+  ///
+  /// 用真实的数据模型走同一条渲染路径——加载完成后只是文字从占位换成实际值，
+  /// 布局零变化；这正是「始终显示」能避免跳动的前提。
+  static List<Ehall2PersonalDataItem> _placeholderItems(String info) {
+    return [
+      for (final wid in Ehall2PersonalDataItem.widgetIds)
+        Ehall2PersonalDataItem(
+          wid: wid,
+          title: Ehall2PersonalDataItem.displayTitles[wid] ?? '',
+          mainInfo: info,
+          subInfo: '',
+          needRetrieve: '0',
+          extraInfo: '',
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final items = _items;
-    // 加载中或没有可用数据（未登录/失败/被平台限制）时不占位、不报错。
-    if (kIsWeb || items == null || items.isEmpty) {
+    // 这块一旦出现就不再消失：加载中、失败都渲染同一套骨架（只是文字不同），
+    // 免得数据回来时下方内容突然被顶下去——界面频繁变动比「暂时没有数据」
+    // 更让人难受。
+    if (kIsWeb) {
       return const SizedBox.shrink();
     }
+    final items = _items;
+    final displayItems = (items == null || items.isEmpty)
+        ? _placeholderItems(items == null ? '加载中…' : '暂无数据')
+        : items;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(top: 4, bottom: 4),
@@ -1343,7 +1366,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var i = 0; i < items.length; i += 2)
+          for (var i = 0; i < displayItems.length; i += 2)
             Padding(
               padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
               child: Row(
@@ -1351,20 +1374,16 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
                 children: [
                   Expanded(
                     child: _PersonalDataTile(
-                      item: items[i],
-                      onTap: items[i].wid == '4'
-                          ? () => _showEmailDialog(context, items[i])
-                          : null,
+                      item: displayItems[i],
+                      onTap: _tapActionFor(context, displayItems[i]),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: i + 1 < items.length
+                    child: i + 1 < displayItems.length
                         ? _PersonalDataTile(
-                            item: items[i + 1],
-                            onTap: items[i + 1].wid == '4'
-                                ? () => _showEmailDialog(context, items[i + 1])
-                                : null,
+                            item: displayItems[i + 1],
+                            onTap: _tapActionFor(context, displayItems[i + 1]),
                           )
                         : const SizedBox(),
                   ),
@@ -1372,6 +1391,47 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// 各条目点击后做的事；没有对应动作的条目返回 null（不可点）。
+  ///
+  /// 目前有两个条目有点击动作：校园网（认证 / 充值 / 账单指引）与邮箱
+  /// （开户 / 绑定 / 登录）。其余条目（一卡通、图书馆）只展示数据。
+  VoidCallback? _tapActionFor(
+    BuildContext context,
+    Ehall2PersonalDataItem item,
+  ) {
+    return switch (item.wid) {
+      '2' => () => _showCampusNetworkDialog(context, item),
+      '4' => () => _showEmailDialog(context, item),
+      _ => null,
+    };
+  }
+
+  /// 校园网条目点击弹窗：认证、充值、账单三个指引。
+  ///
+  /// 与邮箱弹窗同一套路子：应用只负责把入口和步骤讲清楚、给直达链接，
+  /// 认证与缴费本身都在学校的页面 / 微信里完成。
+  Future<void> _showCampusNetworkDialog(
+    BuildContext context,
+    Ehall2PersonalDataItem item,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => _CampusNetworkDialog(
+        item: item,
+        onOpenAuth: () => _openExternalLink(
+          context,
+          Ehall2PersonalDataItem.campusNetworkAuthUrl,
+          '打开校园网认证页',
+        ),
+        onOpenBill: () => _openExternalLink(
+          context,
+          Ehall2PersonalDataItem.campusNetworkBillUrl,
+          '打开校园网自助服务（账单详情）',
+        ),
       ),
     );
   }
@@ -1385,34 +1445,22 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     BuildContext context,
     Ehall2PersonalDataItem item,
   ) async {
-    final dependencies = AppScope.of(context);
-    Future<void> open(String url, String action) async {
-      // 在 await 之前捕获，避免跨异步间隙使用 BuildContext。
-      final navigator = Navigator.of(context);
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      dependencies.diagnostics.addAction(action, detail: url);
-      navigator.pop();
-      final ok = await dependencies.links.open(url);
-      if (ok) return;
-      dependencies.diagnostics.addAction(
-        '$action · 失败',
-        detail: url,
-        isError: true,
-      );
-      messenger
-        ?..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
-    }
-
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => _EmailDialog(
         item: item,
-        onOpenPortal: () =>
-            open(Ehall2PersonalDataItem.ehall2PortalUrl, '打开智慧理工服务门户（邮箱开户）'),
-        onOpenMailbox: () =>
-            open(Ehall2PersonalDataItem.schoolMailUrl, '打开学校邮箱登录页'),
-        onOpenAccountSecurity: () => open(
+        onOpenPortal: () => _openExternalLink(
+          context,
+          Ehall2PersonalDataItem.ehall2PortalUrl,
+          '打开智慧理工服务门户（邮箱开户）',
+        ),
+        onOpenMailbox: () => _openExternalLink(
+          context,
+          Ehall2PersonalDataItem.schoolMailUrl,
+          '打开学校邮箱登录页',
+        ),
+        onOpenAccountSecurity: () => _openExternalLink(
+          context,
           Ehall2PersonalDataItem.accountSecurityUrl,
           '打开统一身份认证账号安全页（绑定邮箱）',
         ),
@@ -1481,6 +1529,106 @@ class _PersonalDataTile extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// 打开外部链接；先把当前弹窗关掉，失败时提示并写诊断日志。
+///
+/// 「邮箱」「校园网」两个条目的弹窗共用。[Navigator] 与 [ScaffoldMessenger]
+/// 在 await 之前捕获，避免跨异步间隙使用 BuildContext。
+Future<void> _openExternalLink(
+  BuildContext context,
+  String url,
+  String action,
+) async {
+  final dependencies = AppScope.of(context);
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  dependencies.diagnostics.addAction(action, detail: url);
+  navigator.pop();
+  final ok = await dependencies.links.open(url);
+  if (ok) return;
+  dependencies.diagnostics.addAction(
+    '$action · 失败',
+    detail: url,
+    isError: true,
+  );
+  messenger
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
+}
+
+/// 校园网条目点击弹窗：认证、充值、账单三个指引。
+///
+/// 充值入口在微信企业号里，应用给不出链接，那一项只做说明、不可点。
+class _CampusNetworkDialog extends StatelessWidget {
+  const _CampusNetworkDialog({required this.item, this.onOpenAuth, this.onOpenBill});
+
+  final Ehall2PersonalDataItem item;
+  final VoidCallback? onOpenAuth;
+  final VoidCallback? onOpenBill;
+
+  @override
+  Widget build(BuildContext context) {
+    final textPrimary = AppColors.textPrimary(context);
+    final textSecondary = AppColors.textSecondary(context);
+    return AlertDialog(
+      backgroundColor: AppColors.card(context),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
+      contentPadding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 12, 24, 16),
+      title: Row(
+        children: [
+          Icon(Icons.wifi_rounded, size: 20, color: AppColors.primaryDeep),
+          const SizedBox(width: 8),
+          Text(
+            '校园网',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: textPrimary,
+            ),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 余额在个人页的条目上已经显示，这里不再重复——加载中 / 暂无数据时
+          // 点进来也不会看到占位文字被当成余额。
+          _EmailDialogOption(
+            icon: Icons.wifi_tethering_rounded,
+            title: '校园网认证',
+            description: '连上校园网后打开 m.njust.edu.cn 完成认证。',
+            onTap: onOpenAuth,
+          ),
+          const SizedBox(height: 10),
+          _EmailDialogOption(
+            icon: Icons.payments_rounded,
+            title: '校园网充值',
+            description: '在微信企业号里找「校园网充值」进行充值。',
+            // 充值入口在微信里，给不出链接：只做说明，不可点。
+          ),
+          const SizedBox(height: 10),
+          _EmailDialogOption(
+            icon: Icons.receipt_long_rounded,
+            title: '账单详情',
+            description: '打开自助服务，查看流量使用与缴费明细。',
+            onTap: onOpenBill,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: textSecondary),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
     );
   }
 }
@@ -1629,11 +1777,14 @@ class _EmailDialogOption extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: AppColors.textSecondary(context),
-              ),
+              // 纯说明、点不动的条目（如「校园网充值」只有操作路径、没有链接）
+              // 不显示箭头，免得看起来像可点却没反应。
+              if (onTap != null)
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: AppColors.textSecondary(context),
+                ),
             ],
           ),
         ),
