@@ -393,6 +393,36 @@
       "action": "当前值 +1",
       "at": "2026-10-01T00:32:49.792205",
       "commit": "4e73924"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10111,
+      "action": "保持当前编号",
+      "at": "2026-10-05T22:43:44.457617",
+      "commit": "bd74221",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 22735278,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10111,
+      "action": "保持当前编号",
+      "at": "2026-10-05T22:50:27.161425",
+      "commit": "bd74221",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 22735278,
+      "verified": "ok",
+      "sha256": "e02316429989d2e5d2c9e8eefc139cb06945f88eeca7cf29856a936423725d20"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10111,
+      "action": "保持当前编号",
+      "at": "2026-10-05T22:51:39.007527",
+      "commit": "bd74221"
     }
   ]
 }

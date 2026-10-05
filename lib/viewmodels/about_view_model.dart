@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
 import 'view_model.dart';
+import '../models/update_progress.dart';
 import '../repositories/update_repository.dart';
+import '../services/update_progress_tracker.dart';
 
 class AboutViewModel extends ViewModel {
   AboutViewModel(this._updates) : super([]);
@@ -10,8 +12,9 @@ class AboutViewModel extends ViewModel {
   bool isDownloadingUpdate = false;
   String? updateMessage;
 
-  /// 下载进度（0..1）；null 表示未下载或总量未知。
-  final ValueNotifier<double?> downloadProgress = ValueNotifier<double?>(null);
+  /// 下载进度（含速度）；null 表示未开始或总量未知。
+  final ValueNotifier<UpdateProgress?> downloadProgress =
+      ValueNotifier<UpdateProgress?>(null);
 
   @override
   void dispose() {
@@ -38,6 +41,9 @@ class AboutViewModel extends ViewModel {
           isCheckingUpdate = false;
           isDownloadingUpdate = true;
           downloadProgress.value = null;
+          final tracker = UpdateProgressTracker(
+            onProgress: (progress) => downloadProgress.value = progress,
+          );
           notifyListeners();
           final message = await _updates.downloadAndOpenUpdateApk(
             result.remoteVersion!,
@@ -45,11 +51,7 @@ class AboutViewModel extends ViewModel {
             downloadUrl: result.remoteDownloadUrl,
             versionCode: result.remoteVersionCode,
             expectedSha256: result.remoteSha256,
-            onProgress: (received, total) {
-              downloadProgress.value = (total != null && total > 0)
-                  ? received / total
-                  : null;
-            },
+            onProgress: tracker.update,
           );
           updateMessage = '${result.message}\n$message';
         }

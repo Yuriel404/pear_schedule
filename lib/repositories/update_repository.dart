@@ -1,14 +1,14 @@
 import '../models/app_version.dart';
 import '../models/update_info.dart';
-import '../services/app_update_service.dart';
 import '../services/app_metadata_service.dart';
+import '../services/app_update_service.dart';
+import '../services/remote_endpoints.dart';
 
 class UpdateRepository {
   UpdateRepository(this._metadata, this._installer);
   final AppMetadataService _metadata;
   final AppUpdateService _installer;
-  static const _apkDownloadUrlTemplate =
-      'https://course-cdn.njust.store/NJUSTSchedule/releases/download/{new_version}/app-release.apk';
+  static const _apkDownloadUrlTemplate = RemoteEndpoints.apkUrlTemplate;
   bool get shouldShowApkUpdate => _installer.shouldShowApkUpdate;
   Future<String> localVersion() async {
     try {

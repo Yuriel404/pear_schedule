@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../models/remote_notice.dart';
 import '../models/semester_date_catalog.dart';
 import 'diagnostic_log.dart';
+import 'remote_endpoints.dart';
 
 /// 远端内容（更新信息、公告）的读取。
 ///
@@ -22,18 +23,14 @@ class RemoteContentService {
        _diagnostics = diagnostics;
 
   /// 更新信息（`version` / `notes`）。
-  static final Uri updateUri = Uri.parse(
-    'https://course-cdn.njust.store/NJUSTSchedule/package_info.json',
-  );
+  static final Uri updateUri = Uri.parse(RemoteEndpoints.packageInfoUrl);
 
   /// 公告列表。
-  static final Uri noticeUri = Uri.parse(
-    'https://course-cdn.njust.store/NJUSTSchedule/notice.json',
-  );
+  static final Uri noticeUri = Uri.parse(RemoteEndpoints.noticeUrl);
 
   /// 云端校历：一个文件里包含全部学期的开学日期。
   static final Uri semesterDateUri = Uri.parse(
-    'https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json',
+    RemoteEndpoints.semesterDatesUrl,
   );
 
   /// 外部传入的 HTTP 客户端；为空时每次请求自建并及时关闭（便于测试注入）。

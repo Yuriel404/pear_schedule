@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'remote_endpoints.dart';
+
 /// 远端版本指针（`package_info.json`）里我们关心的字段。
 class RemoteVersionInfo {
   const RemoteVersionInfo({
@@ -26,9 +28,7 @@ class RemoteVersionInfo {
 
 class AppMetadataService {
   /// 远端版本指针；与 [RemoteContentService.updateUri] 指向同一份文件。
-  static final Uri _packageInfoUri = Uri.parse(
-    'https://course-cdn.njust.store/NJUSTSchedule/package_info.json',
-  );
+  static final Uri _packageInfoUri = Uri.parse(RemoteEndpoints.packageInfoUrl);
 
   Future<String> localVersion() async {
     final info = await PackageInfo.fromPlatform();

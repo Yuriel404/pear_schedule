@@ -4,6 +4,20 @@
 
 按照 [Flutter 官方架构指南](https://docs.flutter.dev/app-architecture/guide) 将应用分为 View、ViewModel、Repository、Services 四层。保留原有业务功能；按用户要求统一 IDS 登录，并修复课表卡片文字溢出及横向滚动。左侧小节与时间始终一起布局，高度不足时整体缩放。
 
+## 版本更新说明
+
+当前版本 **v1.1.8**（构建号 10111，dev 测试中，尚未正式发布）。本版主线是蹭课查询
+（新拆的「查找教师课表」/「查询上课地点」两个入口）与「导出到日历」，另含课表页
+下拉刷新、课表行高与「课表同步」设置、考试 / 成绩提醒、更新链路加固等。
+
+完整的逐项更新日志、版本对照与发布状态见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+面向用户的更新提示文案分布在三处，措辞与 RELEASE_NOTES 保持一致：
+
+- `RELEASE_NOTES.md`：完整的、按「新增功能 / 优化与调整 / 问题修复」分类的更新日志；
+- `release/package_info.json`：远端版本指针，其 `version` / `versionCode` 与 `notes`
+  驱动应用内「发现新版本」弹窗；
+- `release/notice.json`：应用内公告（发布后展示的「欢迎使用 vX.Y.Z」提示）。
+
 ## 启动与本地缓存
 
 已同意使用协议时，应用先恢复本地课表、自定义课程、成绩、考试和设置；有课表缓存便立即展示课表。保存了账号时继续后台登录与同步，成功后更新数据，失败时仍保留缓存，后台认证状态变化不会打断用户正在查看的页面。没有缓存时先展示个人页面，首次同步取得课表后进入课表；如果用户已经主动切换页面，则保留其选择。
@@ -99,6 +113,7 @@ dart run tool/release.dart --bump             # 强制递增（同一版本需�
 dart run tool/release.dart --no-bump          # 不递增，仅使用已有编号
 dart run tool/release.dart --format=appbundle # 改为构建 AAB（也可用 both）
 dart run tool/release.dart --target-platform=android-arm64  # 只打 arm64，约 21MB（默认约 38MB）
+dart run tool/release.dart --no-package-info  # 构建但不改 release/package_info.json
 dart run tool/release.dart --start=<N> --step=<N>
 dart run tool/release.dart --dry-run          # 只打印将要发生的变化，不写文件
 dart run tool/release.dart --verify           # 校验 pubspec 与状态是否一致（适合 CI）
@@ -109,7 +124,9 @@ dart run tool/release.dart --verify           # 校验 pubspec 与状态是否�
 规则：
 
 - 编号与历史存放在 `tool/release_version.json`（起始值、步长、每个版本对应的编号、发布历史），**随版本一起提交**以便追溯
+- **同一个 versionCode 不得分配给两个不同版本**（脚本在分配前查历史，撞号直接失败）；编号本身**允许跳号**，只要不与历史重复、且比已安装用户的更大即可
 - 每次运行默认在当前编号上 `+步长`（默认 1）；同一版本号重复构建**不会**复用编号，需要沿用当前编号请显式加 `--no-bump`
+- 构建 APK 后自动把 `version` / `versionCode` / `sha256` 写进 `release/package_info.json`（保留 `notes`），并回读校验摘要与产物一致；不想改指针时加 `--no-package-info`（地址不必写进指针：App 内置按版本名拼接的模板）
 - 不走脚本的 `flutter build apk --release` **不会**改动任何版本号，日常调试不受影响
 - 构建完成后会用 aapt2 读取产物实际的 versionCode，与分配值比对
 - 默认只为 `android-arm` / `android-arm64` 构建（约 38MB）；`x86_64` 只有模拟器需要，放进发布包会多占约 21MB。**注意**：控制在 `build.gradle.kts` 里配 `ndk.abiFilters` 是无效的，会被 Flutter 的 `--target-platform` 覆盖，必须走脚本参数

@@ -12,9 +12,11 @@ import '../services/ids_login_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
+import '../widgets/collapsible_release_notes.dart';
 import '../widgets/semester_selector.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
+import '../widgets/update_progress_view.dart';
 import 'diagnostic_page.dart';
 import 'feedback_group_page.dart';
 import 'network_diagnostic_page.dart';
@@ -214,15 +216,7 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       if (about.isDownloadingUpdate) ...[
                         const SizedBox(height: 10),
-                        ValueListenableBuilder<double?>(
-                          valueListenable: about.downloadProgress,
-                          builder: (context, value, _) => value == null
-                              ? const LinearProgressIndicator(minHeight: 3)
-                              : LinearProgressIndicator(
-                                  value: value.clamp(0.0, 1.0),
-                                  minHeight: 3,
-                                ),
-                        ),
+                        UpdateProgressView(progress: about.downloadProgress),
                       ],
                       if (about.updateMessage?.isNotEmpty ?? false) ...[
                         const SizedBox(height: 10),
@@ -237,147 +231,7 @@ class _LoginPageState extends State<LoginPage> {
                         url: _feedbackUrl,
                       ),
                       const SizedBox(height: 20),
-                      Text(
-                        '软件日志',
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.7',
-                        items: const [
-                          '⭐设置页重构：「课表显示」的 8 个选项收敛为 4 个二级页（时间轴与网格、课程卡片、当前时刻指示、地点显示），「主题」与「存储」合并为「外观与存储」，外层一屏扫完。',
-                          '⭐设置页全部条目文案精简为「功能清单」式描述，解释性长文移入对应二级页。',
-                          '⭐背景图片透明度移入「课表背景」页：与选择、清除、实时预览在同一页面调整，所见即所得。',
-                          '⭐主题支持三态切换：浅色 / 暗色 / 跟随系统，系统切换深浅色时全局即时跟随。',
-                          '⭐底部提示条样式可切换：浮动小黑条 / 贴底条状。',
-                          '⭐课表网格横线、竖线支持分别开关。',
-                          '修复了 JY 开头学号的学生无法正常使用的问题。',
-                          '修复了重装、换号或退出重登后开学日期同步弹窗不再出现的问题：登录完成并拿到新学期课表后会自动弹出确认。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.6',
-                        items: const [
-                          '⭐开学日期现在可以直接从教务处教学周历获取：新学期的第 1 周周一不用再自己数，云端校历没有收录的老学期（如 2019-2020-2）也能拿到。',
-                          '⭐教务处与云端校历并列为「参考日期」：两个来源一致时一键采用；不一致时会把「教务处系统 / 云端校历 / 当前设置」并列展示差异，由你决定用哪一个。你自己的设置永远优先，不会被静默覆盖。',
-                          '⭐设置页新增「查看校历」入口，可直达校历图片对照核对开学日期。',
-                          '⭐课表课程支持本地编辑：教务课程也能改名称 / 时间 / 地点（保存为本地覆盖，重同步后依旧生效）；备注改为标签列表，可同时维护全学期备注与多段按周备注，新备注与已有按周备注冲突时会先把后果说明白。',
-                          '⭐新增「网络诊断」（关于页）：校园网异常时可分层检查 DNS / TCP / TLS / HTTP；校园网偶发连接被提前关闭时应用会自动重试，不再因为一次网络抖动就报错。',
-                          '修复了采用教务处同步回来的早期学期日期（如 2014-09-01）后，「修改开始日期」按钮点了没反应的问题。',
-                          '统一了各页面确认弹窗的样式（删除课程、清空设置等）。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.5',
-                        items: const [
-                          '⭐课程备注升级：现在可为指定周次（支持 1,3-5,7-12 范围写法）单独设置备注；有备注的课程卡片右上角显示星标，课程详情中清晰标注「第 x 周备注」；设置备注时新增覆盖提示，避免同周次重复设置被覆盖。',
-                          '⭐设置页新增「课表显示」分组：可开关小节起止时间、重叠课程错位、备注星标等。',
-                          '⭐课程详情新增课程号、学分信息，弹窗改为高度自适应。',
-                          '⭐空闲教室查询：校区更名为「钟山校区」，并自动记住上次选择的校区与教学楼。',
-                          '⭐状态栏样式跟随主题，浅色主题使用深色状态栏图标。',
-                          '⭐体育课等带分组名课程显示「课程名 - 分组名」；学号输入满 12 位或失焦时自动查询验证码，登录与冷启动体验整体优化。',
-                          '关于页的版本号现在会同时显示版本名与构建号（例如 v1.1.5-10105）。',
-                          '⚠️更换了应用签名：从 1.1.3 及更早版本升级，请先卸载旧版再安装本版；1.1.4 可直接更新。',
-                          '⭐校园工具（校历、地图）优化：支持下拉刷新重新加载；长按图片可保存到系统相册；图片会缓存到本地，重复查看不再重复下载，并按显示尺寸解码以降低内存占用。',
-                          '⭐新增诊断功能：登录或同步出错时，可在关于页一键导出包含操作记录与网络报文的诊断日志文件，通过系统分享直接发给作者排障。',
-                          '修复了学期切换的问题。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.4',
-                        items: const [
-                          '⭐本科生与研究生统一改用统一身份认证系统登录，本科教务同步改用 HTTPS 连接。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.3',
-                        items: const ['⭐添加了空闲教室查询功能 (仅限本科生)'],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.2',
-                        items: const [
-                          '⭐现在长按课程表空白区域可以快捷添加自定义课程了。',
-                          '⭐现在考试信息会展示在课表中了。',
-                          '更新登录界面，修复了 JY 开头学号不能登录的 BUG。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.1',
-                        items: const [
-                          '支持博士生登录。',
-                          '修改本科成绩自动选择逻辑（去除了通用英语）。',
-                          '修改部分文本。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.0',
-                        items: const [
-                          '⭐现在软件支持研究生账号登录了。',
-                          '现在支持在课表页面隐藏自己的学号了。',
-                          '添加了常用链接入口。',
-                          '添加了校历和校园地图图片入口。',
-                          '添加了学期课程总览的功能。',
-                          '修复了重修成绩被原先成绩覆盖的 BUG。',
-                          '优化显示逻辑，现在课程卡片颜色不容易重复了。',
-                          '优化显示逻辑，现在每张课程卡片拥有自己的边框了。',
-                          '优化显示逻辑，现在时间上重叠的课程会显示角标了。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.0.2+rc1',
-                        items: const [
-                          '修复 ImagePicker 权限的 BUG。',
-                          '修复透明度相关逻辑的 BUG。',
-                          '修复有些课程小节错位的 BUG。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.0.2',
-                        items: const [
-                          '⭐支持缓存，离线仍可查看课表成绩考试信息。',
-                          '⭐添加校历设置，设置学期起始时间即可自动跳转周次和显示周次日历。',
-                          '添加背景图片透明度调整。',
-                          '现在所有课程都支持添加备注了。',
-                          '修复了成绩中会有重复课程的 BUG。',
-                          '修复了课表在调课后显示错误的 BUG。',
-                          '优化显示逻辑，现在课程卡片在详情页之外也会显示课程地点了。',
-                          '优化显示逻辑，现在课程卡片会更完整地显示课程名称。',
-                          '优化显示逻辑，现在课程卡片会随着暗色模式切换颜色。',
-                          '优化显示逻辑，现在当日课程会得到高亮。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.0.1',
-                        items: const [
-                          '⭐添加考试时间地点查询功能。',
-                          '⭐添加不同学期课程查询功能。',
-                          '添加自定义背景功能。',
-                          '添加自定义课程添加功能。',
-                          '添加关于按钮。',
-                          '优化显示逻辑，提供明暗主题切换。',
-                          '优化显示逻辑，同一学期成绩现在会合并。',
-                          '优化显示逻辑，现在未登录会自动跳转到个人界面',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.0.0',
-                        items: const ['添加课表查询功能。', '添加成绩查询功能。'],
-                      ),
+                      const CollapsibleReleaseNotes(),
                       const SizedBox(height: 16),
                       Text(
                         '感谢列表 (排名不分先后)',

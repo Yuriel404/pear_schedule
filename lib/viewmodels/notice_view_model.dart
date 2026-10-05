@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/remote_notice.dart';
+import '../models/update_progress.dart';
 import '../repositories/notice_repository.dart';
 import '../repositories/update_repository.dart';
+import '../services/update_progress_tracker.dart';
 import 'view_model.dart';
 
 /// 更新提示与公告的编排：什么时候去拉、要不要展示、展示过之后记什么。
@@ -37,8 +39,9 @@ class NoticeViewModel extends ViewModel {
   /// 是否正在下载 / 准备安装。
   bool isInstalling = false;
 
-  /// 下载进度（0..1）；null 表示未下载或总量未知（界面回退到不确定进度）。
-  final ValueNotifier<double?> downloadProgress = ValueNotifier<double?>(null);
+  /// 下载进度（含速度）；null 表示未开始或总量未知（界面回退到不确定进度）。
+  final ValueNotifier<UpdateProgress?> downloadProgress =
+      ValueNotifier<UpdateProgress?>(null);
 
   /// 安装过程的提示文案；只在用户主动更新后产生。
   String? installMessage;
@@ -170,6 +173,10 @@ class NoticeViewModel extends ViewModel {
     isInstalling = true;
     installMessage = null;
     downloadProgress.value = null;
+    // 统一用 tracker 把裸字节回调转成带速度的进度快照（与「关于」页同一套）。
+    final tracker = UpdateProgressTracker(
+      onProgress: (progress) => downloadProgress.value = progress,
+    );
     notifyListeners();
     try {
       final preparation = await _updates.prepareUpdateDownload(update.version);
@@ -180,11 +187,7 @@ class NoticeViewModel extends ViewModel {
               downloadUrl: update.downloadUrl,
               versionCode: update.versionCode,
               expectedSha256: update.sha256,
-              onProgress: (received, total) {
-                downloadProgress.value = (total != null && total > 0)
-                    ? received / total
-                    : null;
-              },
+              onProgress: tracker.update,
             )
           : preparation.message;
       installMessage = message;
