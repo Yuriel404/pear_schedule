@@ -307,9 +307,19 @@ class DiagnosticLog extends ChangeNotifier {
   }) : _alerts = alerts {
     // 告警变化要驱动界面刷新；让界面只订阅日志本身，订阅点越少越不容易漏刷。
     _alerts?.addListener(notifyListeners);
+    current = this;
   }
 
   static const _enabledStorageKey = 'diagnostic_enabled';
+
+  /// 当前活跃实例，只为「把外部 SDK 的输出转投进来」而存在。
+  ///
+  /// Clarity 用它自己的 `print` 打日志（`[Clarity] X: ...`），没有回调接口；
+  /// 要让它出现在应用内诊断日志里，唯一入口是在 `main()` 拦当前 Zone 的
+  /// print——而那里拿不到 BuildContext、也就够不到 AppScope 持有的实例，
+  /// 所以留这么一个静态入口：随构造写入，随 [dispose] 清空（比对 identity，
+  /// 避免把后继实例误清掉）。
+  static DiagnosticLog? current;
 
   final PreferencesService _storage;
   final DiagnosticStore _store;
@@ -352,6 +362,7 @@ class DiagnosticLog extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _alerts?.removeListener(notifyListeners);
+    if (identical(current, this)) current = null;
     super.dispose();
   }
 
@@ -459,6 +470,45 @@ class DiagnosticLog extends ChangeNotifier {
   /// 失败原因放在 [detail] 里，避免出现“点了没反应但日志里什么都没有”。
   void addAction(String action, {String detail = '', bool isError = false}) {
     add(step: action, detail: detail, isError: isError, isAction: true);
+  }
+
+  /// Clarity 的日志行形如 `[Clarity] I: Clarity activated! ...`。
+  static final RegExp _clarityLine = RegExp(
+    r'^\[Clarity\] ([A-Z]): (.*)$',
+    dotAll: true,
+  );
+
+  /// 把 Clarity SDK 的一行输出转投进诊断日志。
+  ///
+  /// 只认 `[Clarity]` 前缀：Zone 的 print 钩子会收到**所有** print（包括
+  /// Flutter 框架自己的），不筛就会往业务日志里掺无关内容。
+  ///
+  /// `V`（verbose）级直接丢弃——SDK 会逐帧打印「Ignoring RenderXxx」，
+  /// 实测十几秒就能刷出上百条，把内存窗口（[maxEntries] 条）冲垮却毫无排障
+  /// 价值。其余 `D` / `I` / `W` / `E` / `A` 照收：「Clarity activated!」是
+  /// 一条 `I`，凭它就能判断初始化成功与否。
+  void addClarityLine(String line) {
+    if (!_enabled) return;
+    final match = _clarityLine.firstMatch(line.trim());
+    if (match == null) return;
+    final flag = match.group(1)!;
+    if (flag == 'V') return;
+    final detail = match.group(2)!.trim();
+    if (detail.isEmpty) return;
+    _push(
+      DiagnosticEntry(
+        at: DateTime.now(),
+        step: 'Clarity',
+        detail: detail,
+        isError: flag == 'E',
+        level: switch (flag) {
+          'E' => LogLevel.error,
+          'W' => LogLevel.warn,
+          'D' => LogLevel.debug,
+          _ => LogLevel.info,
+        },
+      ),
+    );
   }
 
   /// 记录一条结构化事件：级别由 [diagnosticEventLevels] 决定，WARN / ERROR 会

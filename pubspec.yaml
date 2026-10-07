@@ -60,6 +60,10 @@ dependencies:
   # 安装包下载后的 SHA-256 校验（此前作为间接依赖已存在于 lock）。
   crypto: ^3.0.7
   flutter_local_notifications: ^22.3.1
+  clarity_flutter: ^1.10.0
+  firebase_core: ^4.15.0
+  firebase_analytics: ^12.6.0
+  firebase_crashlytics: ^5.4.0
 
 dev_dependencies:
   flutter_test:
