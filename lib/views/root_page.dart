@@ -5,8 +5,11 @@ import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../models/exam_entry.dart';
+import '../models/score_entry.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
+import '../widgets/exam_score_alert_dialog.dart';
 import '../widgets/notice_dialog.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
@@ -41,29 +44,125 @@ class _RootPageState extends State<RootPage> {
   /// 记录上次点击底部「课表」的时间，用于检测双击。
   DateTime? _lastScheduleTap;
 
+  /// 考试 / 成绩提醒弹窗是否正在展示（与公告弹窗互斥，避免叠窗口）。
+  bool _alertPromptVisible = false;
+
+  /// 提醒检查是否正在跑：数据层每变一次都会触发，别并发跑两遍。
+  bool _alertsChecking = false;
+
   @override
   void initState() {
     super.initState();
     viewModel.addListener(_handleLoginStateChanged);
     _notices.addListener(_handleNoticeStateChanged);
+    // 考试与成绩是「数据到了才谈得上提醒」：监听它们自己的变化，冷启动的
+    // 静默刷新（不经过 isAutoSyncing）也能覆盖到。
+    AppScope.of(context).exams.addListener(_handleDataChanged);
+    AppScope.of(context).scores.addListener(_handleDataChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowAgreementDialog();
       _refreshRemotePrompts();
       unawaited(_prefetchSemesterDates());
+      // 本地缓存也先过一遍：此时只为建立「已读基线」，不会弹任何东西。
+      unawaited(_checkDataAlerts());
     });
   }
 
   @override
   void dispose() {
+    AppScope.of(context).exams.removeListener(_handleDataChanged);
+    AppScope.of(context).scores.removeListener(_handleDataChanged);
     _notices.removeListener(_handleNoticeStateChanged);
     viewModel.removeListener(_handleLoginStateChanged);
     super.dispose();
+  }
+
+  void _handleDataChanged() {
+    unawaited(_checkDataAlerts());
+  }
+
+  /// 检查有没有「该提醒的新增」：考试要未来的，成绩要当前学期的，两者都
+  /// 只提醒本地没提示过的（见 ExamScoreAlertService）。
+  ///
+  /// 触发点：首帧（拿缓存建基线）、考试 / 成绩数据变化（冷启动静默刷新、
+  /// 自动同步、手动刷新都会走到）。没登录、协议没同意、已有弹窗在展示时
+  /// 一律不打扰。
+  Future<void> _checkDataAlerts() async {
+    if (!mounted ||
+        _alertsChecking ||
+        _alertPromptVisible ||
+        _promptVisible ||
+        _agreementDialogVisible ||
+        _agreementDeclined ||
+        !viewModel.hasAcceptedUserAgreement ||
+        !viewModel.isLoggedIn) {
+      return;
+    }
+    _alertsChecking = true;
+    try {
+      final dependencies = AppScope.of(context);
+      final semester = dependencies.schedule.semesterName;
+      final newExams = await dependencies.alerts.pendingExams(
+        dependencies.exams.exams,
+      );
+      if (!mounted) return;
+      if (newExams.isNotEmpty) {
+        await _presentExamAlert(newExams);
+      }
+      if (!mounted) return;
+      final newScores = await dependencies.alerts.pendingScores(
+        dependencies.scores.scores,
+        currentSemester: semester,
+      );
+      if (!mounted || newScores.isEmpty) return;
+      await _presentScoreAlert(newScores, semester: semester);
+    } finally {
+      _alertsChecking = false;
+    }
+  }
+
+  /// 展示考试提醒：先发系统通知（通知栏随时能看见），再弹窗。
+  Future<void> _presentExamAlert(List<ExamEntry> exams) async {
+    final dependencies = AppScope.of(context);
+    _alertPromptVisible = true;
+    try {
+      await dependencies.notifications.notifyExams(exams);
+      if (!mounted) return;
+      await showExamAlertDialog(context, exams);
+    } finally {
+      _alertPromptVisible = false;
+    }
+    if (!mounted) return;
+    // 弹窗真的展示过之后才登记已读：中途被打断（页面销毁、被别的弹窗挤掉）
+    // 下次还会再提示一次，不会静默丢掉提醒。
+    await dependencies.alerts.markExamsShown(exams);
+  }
+
+  /// 展示成绩提醒（仅当前学期）：与考试同一套流程。
+  Future<void> _presentScoreAlert(
+    List<ScoreEntry> scores, {
+    String? semester,
+  }) async {
+    final dependencies = AppScope.of(context);
+    _alertPromptVisible = true;
+    try {
+      await dependencies.notifications.notifyScores(scores, semester: semester);
+      if (!mounted) return;
+      await showScoreAlertDialog(context, scores, semester: semester);
+    } finally {
+      _alertPromptVisible = false;
+    }
+    if (!mounted) return;
+    await dependencies.alerts.markScoresShown(scores);
   }
 
   void _handleLoginStateChanged() {
     _maybeShowAgreementDialog();
     // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
     unawaited(_presentPendingPrompt());
+    // 刚登录成功时考试 / 成绩可能已经在仓库里了，但仓库自身的通知早于本页
+    // 监听，这里补一次检查。
+    unawaited(_checkDataAlerts());
     _handleStartDateSync();
   }
 
@@ -148,6 +247,8 @@ class _RootPageState extends State<RootPage> {
       return;
     }
     final dependencies = AppScope.of(context);
+    // 与「发现新版本」胶囊共用同一把锁：已经有弹窗在展示就不再弹第二层。
+    if (!_notices.beginUpdatePrompt()) return;
     _promptVisible = true;
     try {
       final update = _notices.pendingUpdate;
@@ -156,6 +257,7 @@ class _RootPageState extends State<RootPage> {
           context,
           update: update,
           onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
+          downloadProgress: _notices.downloadProgress,
         );
         if (!mounted) return;
         await _notices.markUpdateShown();
@@ -174,6 +276,7 @@ class _RootPageState extends State<RootPage> {
       }
     } finally {
       _promptVisible = false;
+      _notices.endUpdatePrompt();
     }
   }
 

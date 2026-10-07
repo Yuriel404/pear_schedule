@@ -1,14 +1,14 @@
 import '../models/app_version.dart';
 import '../models/update_info.dart';
-import '../services/app_update_service.dart';
 import '../services/app_metadata_service.dart';
+import '../services/app_update_service.dart';
+import '../services/remote_endpoints.dart';
 
 class UpdateRepository {
   UpdateRepository(this._metadata, this._installer);
   final AppMetadataService _metadata;
   final AppUpdateService _installer;
-  static const _apkDownloadUrlTemplate =
-      'https://course-cdn.njust.store/NJUSTSchedule/releases/download/{new_version}/app-release.apk';
+  static const _apkDownloadUrlTemplate = RemoteEndpoints.apkUrlTemplate;
   bool get shouldShowApkUpdate => _installer.shouldShowApkUpdate;
   Future<String> localVersion() async {
     try {
@@ -20,24 +20,6 @@ class UpdateRepository {
     return 'v1.1.5-10105';
   }
 
-  Future<VersionCheckResult> checkVersionUpdate(String localVersion) async {
-    final remoteVersion = await _metadata.remoteVersion();
-    final normalizedLocal = _normalizeVersion(localVersion);
-    final normalizedRemote = _normalizeVersion(remoteVersion);
-    final compareResult = _compareVersions(normalizedRemote, normalizedLocal);
-    if (compareResult <= 0) {
-      return VersionCheckResult(
-        message: '当前已是最新版本：$localVersion',
-        hasUpdate: false,
-      );
-    }
-    return VersionCheckResult(
-      message: '检测到新版本：$remoteVersion',
-      hasUpdate: true,
-      remoteVersion: remoteVersion,
-    );
-  }
-
   Future<UpdateDownloadPreparation> prepareUpdateDownload(
     String remoteVersion,
   ) {
@@ -46,18 +28,24 @@ class UpdateRepository {
 
   Future<String> downloadAndOpenUpdateApk(
     String remoteVersion,
-    String downloadDirectoryPath,
-  ) {
+    String downloadDirectoryPath, {
+    String? downloadUrl,
+    int? versionCode,
+    String? expectedSha256,
+    void Function(int received, int? total)? onProgress,
+  }) {
     return _installer.downloadAndOpenUpdateApk(
       remoteVersion,
-      downloadUrlTemplate: _apkDownloadUrlTemplate,
+      // 远端指定了下载地址就直接用它（仍支持其中的 {new_version}/{versionCode}
+      // 占位符）；否则回退到按版本名拼接的内置地址模板。
+      downloadUrlTemplate: downloadUrl ?? _apkDownloadUrlTemplate,
       downloadDirectoryPath: downloadDirectoryPath,
       normalizeVersion: _normalizeVersion,
+      versionCode: versionCode,
+      expectedSha256: expectedSha256,
+      onProgress: onProgress,
     );
   }
 
   String _normalizeVersion(String version) => normalizeAppVersion(version);
-
-  int _compareVersions(String left, String right) =>
-      compareAppVersions(left, right);
 }

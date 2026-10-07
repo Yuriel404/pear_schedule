@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../models/remote_notice.dart';
+import '../models/update_progress.dart';
+import 'update_progress_view.dart';
 
 /// 检测到新版本时的弹窗：只讲"更新了什么"，以及要不要现在装。
 ///
@@ -13,20 +16,31 @@ Future<bool> showUpdateDialog(
   BuildContext context, {
   required RemoteUpdate update,
   Future<String> Function()? onInstall,
+  ValueListenable<UpdateProgress?>? downloadProgress,
 }) async {
   final installed = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) =>
-        _UpdateDialog(update: update, onInstall: onInstall),
+    builder: (dialogContext) => _UpdateDialog(
+      update: update,
+      onInstall: onInstall,
+      downloadProgress: downloadProgress,
+    ),
   );
   return installed ?? false;
 }
 
 class _UpdateDialog extends StatefulWidget {
-  const _UpdateDialog({required this.update, this.onInstall});
+  const _UpdateDialog({
+    required this.update,
+    this.onInstall,
+    this.downloadProgress,
+  });
 
   final RemoteUpdate update;
   final Future<String> Function()? onInstall;
+
+  /// 下载进度（含速度）；为 null 时显示不确定进度条。
+  final ValueListenable<UpdateProgress?>? downloadProgress;
 
   @override
   State<_UpdateDialog> createState() => _UpdateDialogState();
@@ -80,7 +94,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               ),
             if (_installing) ...[
               const SizedBox(height: 16),
-              const LinearProgressIndicator(minHeight: 2),
+              UpdateProgressView(progress: widget.downloadProgress),
             ],
             if (_result != null) ...[
               const SizedBox(height: 16),
@@ -108,3 +122,5 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     );
   }
 }
+
+

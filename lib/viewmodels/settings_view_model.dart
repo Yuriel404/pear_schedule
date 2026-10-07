@@ -1,4 +1,5 @@
 import 'view_model.dart';
+import '../models/schedule_row_height_mode.dart';
 import '../repositories/settings_repository.dart';
 
 class SettingsViewModel extends ViewModel {
@@ -14,8 +15,16 @@ class SettingsViewModel extends ViewModel {
       _settings.setSemesterStartDate;
   bool get showSectionStartTime => _settings.showSectionStartTime;
   bool get showSectionEndTime => _settings.showSectionEndTime;
+  bool get showCardSectionRange => _settings.showCardSectionRange;
   bool get showGridVerticalLines => _settings.showGridVerticalLines;
   bool get showGridHorizontalLines => _settings.showGridHorizontalLines;
+  ScheduleRowHeightMode get scheduleRowHeightMode =>
+      _settings.scheduleRowHeightMode;
+  double get scheduleRowHeightScale => _settings.scheduleRowHeightScale;
+  Future<void> Function(ScheduleRowHeightMode) get setScheduleRowHeightMode =>
+      _settings.setScheduleRowHeightMode;
+  Future<void> Function(double) get setScheduleRowHeightScale =>
+      _settings.setScheduleRowHeightScale;
   Future<void> Function(bool) get setShowGridVerticalLines =>
       _settings.setShowGridVerticalLines;
   Future<void> Function(bool) get setShowGridHorizontalLines =>
@@ -28,6 +37,10 @@ class SettingsViewModel extends ViewModel {
   bool get showNoteStar => _settings.showNoteStar;
   bool get hideJiangyinInSchedule => _settings.hideJiangyinInSchedule;
   bool get showBuildingHintInDetail => _settings.showBuildingHintInDetail;
+  bool get halfWidthBracketsInSchedule =>
+      _settings.halfWidthBracketsInSchedule;
+  Future<void> Function(bool) get setHalfWidthBracketsInSchedule =>
+      _settings.setHalfWidthBracketsInSchedule;
   Future<void> Function(bool) get setShowNoteStar =>
       _settings.setShowNoteStar;
   Future<void> Function(bool) get setHideJiangyinInSchedule =>
@@ -38,6 +51,8 @@ class SettingsViewModel extends ViewModel {
       _settings.setShowSectionStartTime;
   Future<void> Function(bool) get setShowSectionEndTime =>
       _settings.setShowSectionEndTime;
+  Future<void> Function(bool) get setShowCardSectionRange =>
+      _settings.setShowCardSectionRange;
   Future<void> Function(bool) get setOverlapOffsetEnabled =>
       _settings.setOverlapOffsetEnabled;
   Future<void> Function(bool) get setShowNowIndicator =>
@@ -53,4 +68,23 @@ class SettingsViewModel extends ViewModel {
   bool get floatingSnackBar => _settings.floatingSnackBar;
   Future<void> Function(bool) get setFloatingSnackBar =>
       _settings.setFloatingSnackBar;
+
+  /// 是否在每次启动时自动同步课表。
+  bool get syncScheduleOnLaunch => _settings.syncScheduleOnLaunch;
+  Future<void> Function(bool) get setSyncScheduleOnLaunch =>
+      _settings.setSyncScheduleOnLaunch;
+
+  /// 课表自动更新的最小间隔。
+  ScheduleSyncInterval get scheduleSyncInterval =>
+      _settings.scheduleSyncInterval;
+  Future<void> Function(ScheduleSyncInterval) get setScheduleSyncInterval =>
+      _settings.setScheduleSyncInterval;
+
+  /// 最近一次课表同步成功的时间。
+  DateTime? get lastScheduleSyncAt => _settings.lastScheduleSyncAt;
+
+  /// 是否接收测试版更新（灰度）。
+  bool get receiveBetaUpdates => _settings.receiveBetaUpdates;
+  Future<void> Function(bool) get setReceiveBetaUpdates =>
+      _settings.setReceiveBetaUpdates;
 }

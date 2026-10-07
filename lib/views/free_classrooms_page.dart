@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/animated_ellipsis.dart';
 import '../viewmodels/free_classrooms_view_model.dart';
 import '../models/free_classroom_entry.dart';
 
@@ -200,7 +201,9 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          child: Text(viewModel.isRefreshing ? '查询中...' : '查询'),
+                          child: viewModel.isRefreshing
+                              ? const AnimatedEllipsis(text: '查询中')
+                              : const Text('查询'),
                         ),
                       ),
                     ],
@@ -324,21 +327,29 @@ class _ResultsPanel extends StatelessWidget {
                   horizontal: 18,
                   vertical: 14,
                 ),
-                child: Text(
-                  isRefreshing
-                      ? '正在查询...'
-                      : hintMessage?.trim().isNotEmpty == true
-                      ? hintMessage!.trim()
-                      : hasQueried
-                      ? '没有符合查询条件的空闲教室'
-                      : '只能查询当天的空闲教室 请点击查询按钮',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
+                child: isRefreshing
+                    ? AnimatedEllipsis(
+                        text: '正在查询',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary(context),
+                        ),
+                      )
+                    : Text(
+                        hintMessage?.trim().isNotEmpty == true
+                            ? hintMessage!.trim()
+                            : hasQueried
+                            ? '没有符合查询条件的空闲教室'
+                            : '只能查询当天的空闲教室 请点击查询按钮',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary(context),
+                        ),
+                      ),
               ),
             )
           : LayoutBuilder(

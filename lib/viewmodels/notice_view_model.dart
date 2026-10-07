@@ -1,6 +1,10 @@
+import 'package:flutter/foundation.dart';
+
 import '../models/remote_notice.dart';
+import '../models/update_progress.dart';
 import '../repositories/notice_repository.dart';
 import '../repositories/update_repository.dart';
+import '../services/update_progress_tracker.dart';
 import 'view_model.dart';
 
 /// 更新提示与公告的编排：什么时候去拉、要不要展示、展示过之后记什么。
@@ -23,6 +27,25 @@ class NoticeViewModel extends ViewModel {
   /// 待展示的更新；null 表示没有。
   RemoteUpdate? pendingUpdate;
 
+  /// 更新弹窗是否正在展示。
+  ///
+  /// 「启动 / 状态变化自动提示」（root_page）与「发现新版本」胶囊（login_page）是
+  /// **两个独立的入口**：各自判断"该不该弹"就够了，但缺一把共同的锁时两者会各弹
+  /// 一次、叠成两层同名弹窗。这里提供两处共用的展示权：抢占失败就直接跳过。
+  bool updatePromptShowing = false;
+
+  /// 尝试抢占更新弹窗的展示权；返回 false 表示已经有一个在展示，调用方应跳过。
+  bool beginUpdatePrompt() {
+    if (updatePromptShowing) return false;
+    updatePromptShowing = true;
+    return true;
+  }
+
+  /// 弹窗关闭后释放展示权。
+  void endUpdatePrompt() {
+    updatePromptShowing = false;
+  }
+
   /// 当前可用的更新（不看「是否已提示过」），供「有新版本」胶囊入口使用。
   RemoteUpdate? _availableUpdate;
 
@@ -35,8 +58,18 @@ class NoticeViewModel extends ViewModel {
   /// 是否正在下载 / 准备安装。
   bool isInstalling = false;
 
+  /// 下载进度（含速度）；null 表示未开始或总量未知（界面回退到不确定进度）。
+  final ValueNotifier<UpdateProgress?> downloadProgress =
+      ValueNotifier<UpdateProgress?>(null);
+
   /// 安装过程的提示文案；只在用户主动更新后产生。
   String? installMessage;
+
+  @override
+  void dispose() {
+    downloadProgress.dispose();
+    super.dispose();
+  }
 
   /// 是否有需要展示的内容。
   bool get hasPending => pendingUpdate != null || pendingNotices.isNotEmpty;
@@ -158,6 +191,11 @@ class NoticeViewModel extends ViewModel {
     if (update == null || isInstalling) return '';
     isInstalling = true;
     installMessage = null;
+    downloadProgress.value = null;
+    // 统一用 tracker 把裸字节回调转成带速度的进度快照（更新弹窗 / 胶囊共用）。
+    final tracker = UpdateProgressTracker(
+      onProgress: (progress) => downloadProgress.value = progress,
+    );
     notifyListeners();
     try {
       final preparation = await _updates.prepareUpdateDownload(update.version);
@@ -165,6 +203,10 @@ class NoticeViewModel extends ViewModel {
           ? await _updates.downloadAndOpenUpdateApk(
               update.version,
               preparation.downloadDirectoryPath!,
+              downloadUrl: update.downloadUrl,
+              versionCode: update.versionCode,
+              expectedSha256: update.sha256,
+              onProgress: tracker.update,
             )
           : preparation.message;
       installMessage = message;
@@ -175,6 +217,7 @@ class NoticeViewModel extends ViewModel {
       return message;
     } finally {
       isInstalling = false;
+      downloadProgress.value = null;
       notifyListeners();
     }
   }

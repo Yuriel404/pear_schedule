@@ -24,12 +24,14 @@ StorageCleanupService createStorageCleanupService({
   required DiagnosticLog diagnostics,
   required AppUpdateService updates,
   required Future<void> Function() clearRemoteDataCache,
+  List<StorageCleanupExtraItem> extraItems = const [],
   Object? tempDirectoryProvider,
 }) =>
     _WebStorageCleanupService(
       preferences: preferences,
       diagnostics: diagnostics,
       clearRemoteDataCache: clearRemoteDataCache,
+      extraItems: extraItems,
     );
 
 class _WebStorageCleanupService extends StorageCleanupService {
@@ -37,13 +39,16 @@ class _WebStorageCleanupService extends StorageCleanupService {
     required PreferencesService preferences,
     required DiagnosticLog diagnostics,
     required Future<void> Function() clearRemoteDataCache,
+    required List<StorageCleanupExtraItem> extraItems,
   }) : _preferences = preferences,
        _diagnostics = diagnostics,
-       _clearRemoteDataCache = clearRemoteDataCache;
+       _clearRemoteDataCache = clearRemoteDataCache,
+       _extraItems = extraItems;
 
   final PreferencesService _preferences;
   final DiagnosticLog _diagnostics;
   final Future<void> Function() _clearRemoteDataCache;
+  final List<StorageCleanupExtraItem> _extraItems;
 
   @override
   Future<List<StorageCleanupItem>> scan() async {
@@ -84,6 +89,16 @@ class _WebStorageCleanupService extends StorageCleanupService {
         bytes: 0,
         clearable: false,
       ),
+      // 各仓库自己登记的缓存项（教师名单、课程教师对照…）——Web 端存在浏览器
+      // 存储里，同样可以清。
+      for (final extra in _extraItems)
+        StorageCleanupItem(
+          target: extra.target,
+          title: extra.title,
+          description: extra.description,
+          bytes: await _measureExtra(extra),
+          note: extra.note,
+        ),
     ];
   }
 
@@ -103,9 +118,25 @@ class _WebStorageCleanupService extends StorageCleanupService {
         case StorageCleanupTarget.downloadedUpdates:
         case StorageCleanupTarget.tempFiles:
           break;
+        // 各仓库自己登记的缓存项：先量再清。
+        default:
+          for (final extra in _extraItems) {
+            if (extra.target != target) continue;
+            freed += await _measureExtra(extra);
+            await extra.clear();
+          }
       }
     }
     return freed;
+  }
+
+  /// 统计外部缓存项；量不出来按 0 处理（清理页只是辅助功能，不该整页不可用）。
+  Future<int> _measureExtra(StorageCleanupExtraItem extra) async {
+    try {
+      return await extra.measure();
+    } catch (_) {
+      return 0;
+    }
   }
 
   Future<int> _remoteDataBytes() async {

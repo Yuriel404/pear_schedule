@@ -65,8 +65,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             'system' => ThemeMode.system,
             _ => ThemeMode.light,
           };
-          // 提示条弹出形态：floating = 悬浮于内容上方的小黑条；
-          // fixed = 贴底撑满宽度的条状。
+          // 提示条弹出形态：floating = Toast，悬浮于内容上方；
+          // fixed = SnackBar，贴底并撑满宽度。
           final snackBarTheme = SnackBarThemeData(
             behavior: dependencies.settings.floatingSnackBar
                 ? SnackBarBehavior.floating

@@ -19,8 +19,42 @@ enum StorageCleanupTarget {
   /// 从教务同步来的课表 / 学期 / 成绩 / 考试缓存。
   remoteDataCache,
 
+  /// 蹭课查询用的全校教师名单与院系对照。
+  teacherDirectoryCache,
+
+  /// 成绩页显示教师用的「课程号 → 教师」对照表。
+  courseTeacherCache,
+
   /// 应用运行过程中产生的临时文件。
   tempFiles,
+}
+
+/// 由各仓库自己提供的缓存项：统计与清理都由调用方给。
+///
+/// 有了它，以后新增一种本地缓存只要在自己的仓库上实现「算大小 / 清空」两个方法，
+/// 再在装配处登记一条，不必每次都去改清理服务的构造签名。
+class StorageCleanupExtraItem {
+  const StorageCleanupExtraItem({
+    required this.target,
+    required this.title,
+    required this.description,
+    required this.measure,
+    required this.clear,
+    this.note,
+  });
+
+  final StorageCleanupTarget target;
+  final String title;
+  final String description;
+
+  /// 当前占用字节数。
+  final Future<int> Function() measure;
+
+  /// 清空这一项。
+  final Future<void> Function() clear;
+
+  /// 清理后的后果说明。
+  final String? note;
 }
 
 /// 「存储与清理」里的一行。

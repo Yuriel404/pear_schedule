@@ -4,6 +4,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/network_diagnostic.dart';
 import '../viewmodels/network_diagnostic_view_model.dart';
+import '../widgets/bottom_safe_area.dart';
 
 /// 「网络诊断」页面。
 ///
@@ -47,7 +48,12 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
         listenable: viewModel,
         builder: (context, child) {
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              24 + bottomSafePadding(context),
+            ),
             children: [
               _buildSummaryCard(context, viewModel),
               const SizedBox(height: 16),

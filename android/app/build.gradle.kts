@@ -42,6 +42,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // flutter_local_notifications 用到 java.time 等 Java 8+ API，
+        // 在低版本 Android 上靠 desugaring 提供（缺了它 :app:checkDebugAarMetadata 会直接失败）。
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -95,6 +98,12 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    // 与上面的 isCoreLibraryDesugaringEnabled 配套：为低版本 Android 补上
+    // java.time 等 Java 8+ API（flutter_local_notifications 依赖它）。
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 
 flutter {

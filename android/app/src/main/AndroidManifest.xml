@@ -2,6 +2,9 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 13（API 33）起发通知需要显式申请；更老的版本上这条会被忽略。
+         用于「考试安排 / 成绩出分」的系统通知。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 只用 image_picker 选图片做课表背景，因此只要图片的读权限。 -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission

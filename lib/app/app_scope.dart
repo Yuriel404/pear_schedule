@@ -11,6 +11,8 @@ import '../services/diagnostic_store.dart';
 import '../services/external_link_service.dart';
 import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
+import '../services/exam_score_alerts.dart';
+import '../services/notification_service.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
@@ -25,10 +27,14 @@ import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../repositories/semester_sync_repository.dart';
 import '../repositories/classroom_repository.dart';
+import '../repositories/course_teacher_repository.dart';
+import '../repositories/teacher_schedule_repository.dart';
+import '../services/teacher_directory_store.dart';
 import '../viewmodels/session_actions.dart';
 import '../viewmodels/root_view_model.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/schedule_view_model.dart';
+import '../viewmodels/course_location_view_model.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../viewmodels/custom_courses_view_model.dart';
@@ -38,6 +44,7 @@ import '../viewmodels/background_settings_view_model.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../viewmodels/free_classrooms_view_model.dart';
 import '../viewmodels/network_diagnostic_view_model.dart';
+import '../viewmodels/teacher_schedule_view_model.dart';
 
 /// Composition root. No process-global mutable application state.
 class AppDependencies {
@@ -87,27 +94,46 @@ class AppDependencies {
       images ?? ImagePickerService(),
     );
     classrooms = ClassroomRepository(_api);
+    // 教师名单缓存：约 4190 条 JSON，落在应用支持目录（Web 端退化为 localStorage），
+    // 与学期无关，全局一份；名单抓不到时不影响其余功能。
+    teacherScheduleRepository = LocalTeacherScheduleRepository(
+      _api,
+      createTeacherDirectoryStore(preferences),
+    );
+    // 考试 / 成绩「新增提醒」的判定与去重；与账号无关，全局一份。
+    // 要在 session 之前建好：SessionActions.restoreCaches 结束时会用它把
+    // 本地缓存登记为提醒基线。
+    alerts = ExamScoreAlertService(preferences);
+    // 系统通知（考试安排、成绩出分）；平台不支持时自动静默。
+    notifications = AppNotificationService(diagnostics: diagnostics);
+    // 课程号 → 任课教师（成绩表没有教师列，课表里有）：课表同步时顺手记录，
+    // 成绩里出现、本地却没有的学期由 SessionActions 在启动后补齐。
+    // 要在 session 之前建好。
+    courseTeachers = LocalCourseTeacherRepository(_api, preferences);
     session = SessionActions(
       account,
       scheduleRepository,
       scoresRepository,
       examsRepository,
+      settingsRepository,
+      courseTeachers: courseTeachers,
+      alerts: alerts,
       diagnostics: diagnostics,
     );
     final metadata = AppMetadataService();
-    final updateInstaller = AppUpdateService();
+    final updateInstaller = AppUpdateService(diagnostics: diagnostics);
     final updates = UpdateRepository(metadata, updateInstaller);
-    about = AboutViewModel(updates);
     // 更新信息与公告是两个独立接口：各自请求、各自解析、各自失败。
     // 任一环节出问题都只返回空结果，界面据此静默跳过，不做任何提示。
-    notices = NoticeViewModel(
-      NoticeRepository(
-        RemoteContentService(diagnostics: diagnostics),
-        metadata,
-        preferences,
-      ),
-      updates,
+    final noticeRepository = NoticeRepository(
+      RemoteContentService(diagnostics: diagnostics),
+      metadata,
+      preferences,
     );
+    // 「关于」里的检查更新也读同一份远端指针，因此与公告 / 胶囊共用这个仓储：
+    // 判断"有没有更新"的口径处处一致，不会一处说有、另一处说没有。
+    about = AboutViewModel(updates, noticeRepository);
+    notices = NoticeViewModel(noticeRepository, updates);
     links = LinksViewModel(LinksRepository(ExternalLinkService()));
     buildInfo = BuildInfoService();
     // 存储清理：清掉之后都能自动恢复的项目（图片缓存、日志、安装包、教务缓存、
@@ -121,6 +147,26 @@ class AppDependencies {
         await scoresRepository.clearRemoteState();
         await examsRepository.clearRemoteState();
       },
+      // 后加的两种缓存（教师名单、课程教师对照）由各自的仓库自己报账：
+      // 统计与清空都写在仓库里，以后再加缓存不必改清理服务的签名。
+      extraItems: [
+        StorageCleanupExtraItem(
+          target: StorageCleanupTarget.teacherDirectoryCache,
+          title: '教师名单缓存',
+          description: '蹭课查询用的全校教师名单与院系对照',
+          note: '清除后下次查询会重新同步一次',
+          measure: teacherScheduleRepository.cacheBytes,
+          clear: teacherScheduleRepository.clearCache,
+        ),
+        StorageCleanupExtraItem(
+          target: StorageCleanupTarget.courseTeacherCache,
+          title: '课程教师对照',
+          description: '成绩页显示教师用的「课程号 → 教师」表',
+          note: '清除后进入成绩页会重新抓一次',
+          measure: courseTeachers.cacheBytes,
+          clear: courseTeachers.clearCache,
+        ),
+      ],
     );
     // 云端校历：一个 JSON 里放着全部学期的开学日期。
     // 它（像公告一样）随时可能拉不到，失败只记日志，不产生任何用户可见的反馈。
@@ -157,7 +203,12 @@ class AppDependencies {
       examsRepository,
       settingsRepository,
     );
-    scores = ScoresViewModel(account, scoresRepository, session);
+    scores = ScoresViewModel(
+      account,
+      scoresRepository,
+      session,
+      courseTeachers,
+    );
     exams = ExamsViewModel(
       account,
       scheduleRepository,
@@ -179,6 +230,21 @@ class AppDependencies {
       scheduleRepository,
       settingsRepository,
       classrooms,
+    );
+    teacherSchedule = TeacherScheduleViewModel(
+      account,
+      scheduleRepository,
+      settingsRepository,
+      teacherScheduleRepository,
+    );
+    // 与「教师课表查询」并列的另一个入口：按课程名 / 院系查上课地点。
+    // 两者共用教师名单缓存与两条查询通路（同一个 repository），但页面状态
+    // 各自独立——入口、页面、ViewModel 都是分开的。
+    courseLocation = CourseLocationViewModel(
+      account,
+      scheduleRepository,
+      settingsRepository,
+      teacherScheduleRepository,
     );
     // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
     networkDiagnostic = NetworkDiagnosticViewModel();
@@ -204,9 +270,21 @@ class AppDependencies {
   late final SessionActions session;
   late final SettingsRepository settingsRepository;
 
+  /// 考试 / 成绩的新增提醒（判定 + 已读去重）。
+  late final ExamScoreAlertService alerts;
+
+  /// 系统通知（考试安排、成绩出分）。
+  late final AppNotificationService notifications;
+
   /// 学期开学日期的云端同步：保存开关、云端校历缓存与用户已经做过的决定。
   late final SemesterSyncRepository semesterSyncRepository;
   late final ClassroomRepository classrooms;
+
+  /// 教师名单缓存与两条查询通路（找教师课表 / 蹭课查询）。
+  late final TeacherScheduleRepository teacherScheduleRepository;
+
+  /// 课程号 → 任课教师对照（成绩页用它把教师补上）。
+  late final CourseTeacherRepository courseTeachers;
   late final AppViewModel root;
   late final LoginViewModel login;
   late final ScheduleViewModel schedule;
@@ -220,6 +298,12 @@ class AppDependencies {
   late final BackgroundSettingsViewModel backgroundSettings;
   late final AppsViewModel apps;
   late final FreeClassroomsViewModel freeClassrooms;
+
+  /// 教师课表查询（按教师姓名；教务下拉不提供工号）。
+  late final TeacherScheduleViewModel teacherSchedule;
+
+  /// 课程查询（按课程名 / 院系 / 课程属性）。
+  late final CourseLocationViewModel courseLocation;
 
   /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务）。
   late final NetworkDiagnosticViewModel networkDiagnostic;
@@ -235,6 +319,8 @@ class AppDependencies {
     backgroundSettings.dispose();
     apps.dispose();
     freeClassrooms.dispose();
+    teacherSchedule.dispose();
+    courseLocation.dispose();
     networkDiagnostic.dispose();
     about.dispose();
     notices.dispose();
@@ -244,6 +330,7 @@ class AppDependencies {
     scoresRepository.dispose();
     examsRepository.dispose();
     settingsRepository.dispose();
+    teacherScheduleRepository.dispose();
     semesterSyncRepository.dispose();
     diagnostics.dispose();
     alertCenter.dispose();

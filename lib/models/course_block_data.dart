@@ -13,6 +13,7 @@ class CourseBlockData {
     required this.teacher,
     this.courseCode = '',
     this.credit = '',
+    this.className = '',
     required this.dayIndex,
     required this.startSection,
     required this.sectionCount,
@@ -36,6 +37,12 @@ class CourseBlockData {
   final String courseCode;
   /// 学分，例如 0.5；自定义课程/考试为空。
   final String credit;
+
+  /// 上课班级；合班课时是「、」连接的多个班。
+  ///
+  /// 只有蹭课查询（按教师 / 按课程名）拿得到——学生本人课表里没有这一项，
+  /// 因此默认是空串，界面按"没有"处理。
+  final String className;
   final int dayIndex;
   final int startSection;
   final int sectionCount;
@@ -99,6 +106,7 @@ class CourseBlockData {
     String? teacher,
     String? courseCode,
     String? credit,
+    String? className,
     int? dayIndex,
     int? startSection,
     int? sectionCount,
@@ -115,6 +123,7 @@ class CourseBlockData {
       teacher: teacher ?? this.teacher,
       courseCode: courseCode ?? this.courseCode,
       credit: credit ?? this.credit,
+      className: className ?? this.className,
       dayIndex: dayIndex ?? this.dayIndex,
       startSection: startSection ?? this.startSection,
       sectionCount: sectionCount ?? this.sectionCount,
@@ -137,6 +146,7 @@ class CourseBlockData {
       'teacher': teacher,
       'courseCode': courseCode,
       'credit': credit,
+      'className': className,
       'dayIndex': dayIndex,
       'startSection': startSection,
       'sectionCount': sectionCount,
@@ -159,6 +169,7 @@ class CourseBlockData {
       teacher: json['teacher']?.toString() ?? '',
       courseCode: json['courseCode']?.toString() ?? '',
       credit: json['credit']?.toString() ?? '',
+      className: json['className']?.toString() ?? '',
       dayIndex: (json['dayIndex'] as num?)?.toInt() ?? 0,
       startSection: (json['startSection'] as num?)?.toInt() ?? 0,
       sectionCount: (json['sectionCount'] as num?)?.toInt() ?? 1,

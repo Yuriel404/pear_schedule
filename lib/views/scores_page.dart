@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -5,6 +7,7 @@ import '../app/app_scope.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
+import '../widgets/bottom_safe_area.dart';
 
 class ScoresPage extends StatefulWidget {
   const ScoresPage({super.key});
@@ -15,6 +18,27 @@ class ScoresPage extends StatefulWidget {
 
 class _ScoresPageState extends State<ScoresPage> {
   late final ScoresViewModel viewModel = AppScope.of(context).scores;
+
+  bool _syncingTeachers = false;
+
+  /// 用户主动重新抓当前学期的课程教师：结果（条数 / 失败原因）用提示条回显。
+  ///
+  /// 不在这里触发历史学期的补齐——那是启动后的后台任务（每学期 5 秒间隔），
+  /// 放前台会让人对着进度条干等。
+  Future<void> _syncCourseTeachers() async {
+    if (_syncingTeachers) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _syncingTeachers = true);
+    try {
+      final result = await viewModel.refreshCourseTeachers();
+      if (!mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(result.message)));
+    } finally {
+      if (mounted) setState(() => _syncingTeachers = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,9 +55,23 @@ class _ScoresPageState extends State<ScoresPage> {
           appBar: AppBar(
             title: Text(hasCachedScores ? '成绩查询（缓存）' : '成绩查询'),
             backgroundColor: Colors.transparent,
+            actions: [
+              // 教师对照表平时用本地缓存；这里给一个手动重抓的入口，
+              // 用户主动操作必须回显结果（成功给条数、失败给原因）。
+              IconButton(
+                tooltip: '重新同步课程教师',
+                icon: const Icon(Icons.sync_rounded),
+                onPressed: _syncingTeachers ? null : _syncCourseTeachers,
+              ),
+            ],
           ),
           body: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             child: _buildBody(
               context: context,
               semesters: semesters,
@@ -344,7 +382,10 @@ class _ScoreRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isGraduateAccount = AppScope.of(context).scores.isGraduateAccount;
+    final viewModel = AppScope.of(context).scores;
+    final isGraduateAccount = viewModel.isGraduateAccount;
+    // 「改革开放史 · （张娜）」：教师按课程号从对照表里查；查不到就只显示课程名。
+    final teacher = viewModel.teacherOf(entry);
     final numericScore = parseScoreNumber(entry.score);
     final metaItems = <String>[
       if (!isGraduateAccount && numericScore != null)
@@ -373,7 +414,7 @@ class _ScoreRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                entry.title,
+                teacher == null ? entry.title : '${entry.title} · （$teacher）',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

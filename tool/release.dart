@@ -1,19 +1,27 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
+import 'gen_release_notes.dart';
+
 /// 发布构建脚本：管理 Android versionCode 的递增，并触发 release 构建。
 ///
 /// versionCode 取自 pubspec.yaml 的 `version: <名称>+<编号>`，由 Flutter 写入
 /// APK / AAB。本脚本负责：
 ///
 /// - 为新版本分配 versionCode：取 pubspec.yaml 中当前编号 + 步长（默认 1）
-/// - 每次正式构建默认递增 1，保证每次出包 versionCode 唯一递增
+/// - **硬约束：同一个 versionCode 不得分配给两个不同版本**（重复会让升级判定
+///   出错）。编号本身允许跳号——只要不与历史重复、且比已安装用户的更大即可
 /// - `--no-bump` 可保持当前编号（用于同版本重新打包 / 重签名）
 /// - pubspec.yaml 未带 `+编号` 时按「历史已分配的最大编号 + 步长」分配，
 ///   不会退回起始值——否则 versionCode 会变小，已安装用户装不上新包
 /// - 把每次发布写入版本历史，便于追溯
 /// - 为构建注入 `BUILD_TIME`（App 内长按应用页「设置」卡片可查看）
 /// - 构建后校验产物中的 versionCode 是否与分配值一致
+/// - 构建出 APK 后自动计算 SHA-256 并写入 `release/package_info.json`
+///   （版本指针源副本：version / versionCode / sha256，保留 notes 等人工字段）；
+///   可用 `--no-package-info` 关闭
 /// - 默认只为 `android-arm` / `android-arm64` 构建；`x86_64` 只存在于模拟器，
 ///   放进发布包会白占约 21MB（可用 `--target-platform` 覆盖）
 ///
@@ -34,6 +42,7 @@ const String _usage = '''
   --bump              递增 versionCode（默认行为：当前值 + 步长）
   --no-bump           不递增，保持 pubspec.yaml 当前编号（同版本重打包/重签名）
   --no-build          只更新版本号，不执行构建
+  --no-package-info   构建 APK 后不改写 release/package_info.json
   --format=<格式>     apk（默认）| appbundle | both
   --target-platform=<列表>
                       逗号分隔，默认 $_defaultTargetPlatform
@@ -50,7 +59,12 @@ const String _usage = '''
   RELEASE_BUMP=1      等价于 --bump
   RELEASE_BUMP=0      等价于 --no-bump
 
+规则：同一个 versionCode 只能对应一个版本（禁止重复）；编号允许跳号。
+
 状态与历史保存在 tool/release_version.json，随版本一起提交以便追溯。
+构建 APK 后会自动把 version / versionCode / sha256 写入
+release/package_info.json（保留 notes 等人工字段）。下载地址不必写进指针：
+App 内置了按版本名拼接的地址模板，确有特例时再手工加 downloadUrl。
 ''';
 
 Future<void> main(List<String> args) async {
@@ -108,6 +122,21 @@ Future<void> main(List<String> args) async {
     action = '当前值 +$step';
   }
 
+  // 硬约束：同一个 versionCode 不能分配给两个不同版本（允许跳号，但禁止重复）。
+  final reusedBy = codes.entries
+      .where(
+        (MapEntry<String, int> e) => e.value == target && e.key != versionName,
+      )
+      .map((MapEntry<String, int> e) => e.key)
+      .toList();
+  if (reusedBy.isNotEmpty) {
+    stderr.writeln(
+      '!! versionCode $target 已被版本 ${reusedBy.join('、')} 占用，禁止重复分配。\n'
+      '   编号允许跳号，但不能与历史版本重复；请改用未使用过的编号。',
+    );
+    exit(65);
+  }
+
   stdout.writeln('版本           : $versionName');
   stdout.writeln('versionCode    : $target  （$action，步长 $step）');
   stdout.writeln('pubspec.yaml   : version: $versionName+$target');
@@ -137,6 +166,9 @@ Future<void> main(List<String> args) async {
     return;
   }
 
+  // 构建前把 RELEASE_NOTES.md 同步进 App：内页「软件日志」展示的就是它全文。
+  generateReleaseNotes(root);
+
   for (final format in options.formats) {
     final artifact = await _buildRelease(root, format, options.targetPlatform);
     if (artifact == null) continue;
@@ -145,6 +177,19 @@ Future<void> main(List<String> args) async {
     entry['bytes'] = artifact.bytes;
     if (format == 'apk') {
       entry['verified'] = _verifyApkVersionCode(artifact.path, target);
+      if (!options.noPackageInfo) {
+        // 版本指针的 sha256 必须来自「这次要发布的那个包」：当场算、当场写、
+        // 当场回读校验，不靠人记、也不依赖 CI 里另写一段脚本。
+        final digest = await _sha256OfFile(File(artifact.path));
+        entry['sha256'] = digest;
+        await _writePackageInfo(
+          File(_join(root.path, 'release', 'package_info.json')),
+          versionName: versionName,
+          versionCode: target,
+          sha256Hex: digest,
+        );
+        stdout.writeln('已写入 release/package_info.json（sha256=$digest）');
+      }
     }
     _writeState(stateFile, state);
   }
@@ -377,6 +422,54 @@ void _writeState(File stateFile, Map<String, Object?> state) {
   stateFile.writeAsStringSync('${encoder.convert(state)}\n', encoding: utf8);
 }
 
+/// 计算文件的 SHA-256（小写十六进制）。
+Future<String> _sha256OfFile(File file) async {
+  final digest = await sha256.bind(file.openRead()).first;
+  return digest.toString();
+}
+
+/// 把版本 / 构建号 / 摘要写进版本指针源副本，保留其余字段（如 notes）。
+///
+/// 不写 `downloadUrl`：App 内置了按版本名拼接的地址模板，指针里不必重复；
+/// 确有特例时再手工加。
+///
+/// 写入后**回读校验**：写进去的 sha256 必须与本次产物一致，否则直接失败——
+/// 宁可不发布，也不要让 App 拿着错的摘要去校验下载。
+Future<void> _writePackageInfo(
+  File file, {
+  required String versionName,
+  required int versionCode,
+  required String sha256Hex,
+}) async {
+  final existing = <String, Object?>{};
+  if (file.existsSync()) {
+    final decoded = jsonDecode(file.readAsStringSync(encoding: utf8));
+    if (decoded is Map) {
+      existing.addAll(Map<String, Object?>.from(decoded));
+    }
+  }
+  // 机器维护的字段排前面；notes 等人工字段保持原有顺序与内容。
+  final ordered = <String, Object?>{
+    'version': 'v$versionName',
+    'versionCode': versionCode,
+    'sha256': sha256Hex,
+  };
+  for (final MapEntry<String, Object?> item in existing.entries) {
+    if (ordered.containsKey(item.key)) continue;
+    ordered[item.key] = item.value;
+  }
+  const encoder = JsonEncoder.withIndent('  ');
+  await file.parent.create(recursive: true);
+  file.writeAsStringSync('${encoder.convert(ordered)}\n', encoding: utf8);
+
+  final roundTrip = jsonDecode(file.readAsStringSync(encoding: utf8));
+  final written = roundTrip is Map ? roundTrip['sha256'] : null;
+  if (written != sha256Hex) {
+    stderr.writeln('!! package_info.json 回读的 sha256 与产物不一致，已中止');
+    exit(70);
+  }
+}
+
 Future<String?> _gitCommit(Directory root) async {
   try {
     final result = await Process.run(
@@ -416,6 +509,7 @@ class _Options {
   const _Options({
     required this.bump,
     required this.noBuild,
+    required this.noPackageInfo,
     required this.dryRun,
     required this.verify,
     required this.formats,
@@ -428,6 +522,7 @@ class _Options {
   /// null = 自动；true = 强制递增；false = 不递增。
   final bool? bump;
   final bool noBuild;
+  final bool noPackageInfo;
   final bool dryRun;
   final bool verify;
   final List<String> formats;
@@ -445,6 +540,7 @@ class _Options {
     if (envBump == '0') bumpOverride = false;
 
     var noBuild = false;
+    var noPackageInfo = false;
     var dryRun = false;
     var verify = false;
     var showHelp = false;
@@ -461,6 +557,8 @@ class _Options {
         bump = false;
       } else if (arg == '--no-build') {
         noBuild = true;
+      } else if (arg == '--no-package-info') {
+        noPackageInfo = true;
       } else if (arg == '--dry-run') {
         dryRun = true;
       } else if (arg == '--verify') {
@@ -489,6 +587,7 @@ class _Options {
     return _Options(
       bump: bump,
       noBuild: noBuild,
+      noPackageInfo: noPackageInfo,
       dryRun: dryRun,
       verify: verify,
       formats: formats,

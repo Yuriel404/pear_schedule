@@ -24,6 +24,14 @@ class Ehall2PersonalDataItem {
   /// 学校邮箱登录地址。
   static const schoolMailUrl = 'https://mail.njust.edu.cn';
 
+  /// 校园网认证门户：连上校园网后在这里认证上网。
+  ///
+  /// 刻意保持 http：学校这个认证页就是 http 的（且常在校内 DNS 下才可达）。
+  static const campusNetworkAuthUrl = 'http://m.njust.edu.cn';
+
+  /// 校园网自助服务：查流量与账单明细。
+  static const campusNetworkBillUrl = 'https://jnaas.njust.edu.cn/selfservice/';
+
   /// 统一身份认证「账号安全」：绑定 / 解绑邮箱的入口。
   static const accountSecurityUrl =
       'https://ids.njust.edu.cn/personalInfo/personCenter/index.html'

@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../models/schedule_row_height_mode.dart';
+import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
 import 'storage_cleanup_page.dart';
+import '../repositories/settings_repository.dart';
 import '../widgets/semester_start_date_hint.dart';
+import '../widgets/bottom_safe_area.dart';
 import '../widgets/semester_start_date_sync.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -29,7 +33,12 @@ class SettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -234,6 +243,17 @@ class SettingsPage extends StatelessWidget {
                     const SizedBox(height: 20),
                     _buildNavCard(
                       context,
+                      title: '课表同步',
+                      description: '自动更新策略、启动时同步、上次同步时间',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ScheduleSyncSettingsPage(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
                       title: '时间轴与网格',
                       description: '小节起止时间、网格横线与竖线',
                       onTap: () => Navigator.of(context).push(
@@ -246,7 +266,7 @@ class SettingsPage extends StatelessWidget {
                     _buildNavCard(
                       context,
                       title: '课程卡片',
-                      description: '重叠课程偏移、备注星标',
+                      description: '重叠课程偏移、备注星标、节次显示',
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const CourseCardSettingsPage(),
@@ -274,6 +294,22 @@ class SettingsPage extends StatelessWidget {
                           builder: (_) => const LocationDisplaySettingsPage(),
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
+                      title: '导出到日历',
+                      description: '生成 .ics 日历文件，交给系统日历导入',
+                      onTap: () {
+                        AppScope.of(
+                          context,
+                        ).diagnostics.addAction('打开导出到日历');
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const CalendarExportPage(),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -532,6 +568,96 @@ Widget _buildSettingCard(
   );
 }
 
+/// 「课表行高」设置卡片：模式（自适应 / 均分 / 自定义比例）+ 自定义模式下
+/// 的倍率。
+///
+/// 行高决定每一节横格有多高，直接决定课程卡片能显示几行字，所以放在
+/// 「时间轴与网格」里，和格子相关的开关挨在一起。
+Widget _buildRowHeightCard(BuildContext context) {
+  final settings = AppScope.of(context).settings;
+  final mode = settings.scheduleRowHeightMode;
+  final scale = settings.scheduleRowHeightScale;
+  final divisions =
+      ((ScheduleRowHeightScale.max - ScheduleRowHeightScale.min) /
+              ScheduleRowHeightScale.step)
+          .round();
+  return _buildSettingCard(
+    context,
+    title: '课表行高',
+    description: mode.description,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          mode.description,
+          style: TextStyle(
+            color: AppColors.textSecondary(context),
+            fontSize: 13,
+          ),
+        ),
+        const SizedBox(height: 14),
+        _rowHeightChips(context),
+        // 倍率只在自定义模式下有意义：自适应模式自己算，不给它一个"看起来
+        // 能调其实没用"的滑杆。
+        if (mode == ScheduleRowHeightMode.custom) ...[
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Slider(
+                  value: scale,
+                  min: ScheduleRowHeightScale.min,
+                  max: ScheduleRowHeightScale.max,
+                  divisions: divisions,
+                  label: '${scale.toStringAsFixed(1)}×',
+                  onChanged: settings.setScheduleRowHeightScale,
+                ),
+              ),
+              SizedBox(
+                width: 52,
+                child: Text(
+                  '${scale.toStringAsFixed(1)}×',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    color: AppColors.textPrimary(context),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+/// 课表行高的三个选项：与「进度底色」「今天列描边」同一套 ChoiceChip 样式。
+///
+/// 用 Wrap 而不是 SegmentedButton：三个选项等宽排下来会把标签挤成两行，
+/// Chip 则按内容宽度排列，窄屏上自动换行。
+Widget _rowHeightChips(BuildContext context) {
+  final settings = AppScope.of(context).settings;
+  return Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final mode in const [
+        ScheduleRowHeightMode.adaptive,
+        ScheduleRowHeightMode.even,
+        ScheduleRowHeightMode.custom,
+      ])
+        ChoiceChip(
+          label: Text(mode.label),
+          selected: settings.scheduleRowHeightMode == mode,
+          onSelected: (_) => settings.setScheduleRowHeightMode(mode),
+          selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
+        ),
+    ],
+  );
+}
+
 /// 「当前时刻指示」二级设置页。
 ///
 /// 进度横线、今天列全列底色、进度底色与列描边共同决定课表「今天」列如何
@@ -550,7 +676,12 @@ class TodayIndicatorSettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -692,7 +823,12 @@ class LocationDisplaySettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -764,9 +900,9 @@ class LocationDisplaySettingsPage extends StatelessWidget {
 
 /// 「主题」二级设置页。
 ///
-/// 目前包含两项外观设置：深色模式与底部提示条（SnackBar）的弹出形态。
-/// 提示条样式写进主题（snackBarTheme）全局生效——「浮动小黑条」悬浮于
-/// 内容上方，「贴底条状」撑满宽度贴在底部边缘；两项都即时生效并持久化。
+/// 目前包含两项外观设置：深色模式与提示条的弹出形态。
+/// 提示条样式写进主题（snackBarTheme）全局生效——Toast 悬浮于内容上方，
+/// SnackBar 贴底并撑满宽度；两项都即时生效并持久化。
 /// 后续再有主题相关的选项（配色、字号等）也放进这一页。
 class ThemeSettingsPage extends StatelessWidget {
   const ThemeSettingsPage({super.key});
@@ -782,7 +918,12 @@ class ThemeSettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -829,8 +970,9 @@ class ThemeSettingsPage extends StatelessWidget {
                       context,
                       title: '提示条样式',
                       description:
-                          '应用内所有从底部弹出的提示（保存结果、复制成功、'
-                          '开学日期同步提醒等）统一使用同一种形态。',
+                          '应用内所有提示（保存结果、复制成功、开学日期同步'
+                          '提醒等）统一使用同一种形态：Toast 悬浮在内容上方，'
+                          'SnackBar 贴底并撑满宽度。',
                       child: _snackBarStyleChips(context),
                     ),
                   ],
@@ -872,9 +1014,12 @@ Widget _snackBarStyleChips(BuildContext context) {
     spacing: 8,
     runSpacing: 8,
     children: [
+      // floating = Toast：悬浮于内容上方的小条；fixed = SnackBar：贴底并撑满宽度。
+      // 存储字段仍叫 floatingSnackBar（见 SettingsRepository），改名只动展示文案，
+      // 免得动到已持久化的偏好键。
       for (final option in const [
-        ('floating', '浮动小黑条'),
-        ('fixed', '贴底条状'),
+        ('floating', 'Toast'),
+        ('fixed', 'SnackBar'),
       ])
         ChoiceChip(
           label: Text(option.$2),
@@ -907,7 +1052,12 @@ class TimelineGridSettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -986,6 +1136,8 @@ class TimelineGridSettingsPage extends StatelessWidget {
                         context,
                       ).settings.setShowGridHorizontalLines,
                     ),
+                    const SizedBox(height: 16),
+                    _buildRowHeightCard(context),
                   ],
                 ),
               ),
@@ -999,7 +1151,7 @@ class TimelineGridSettingsPage extends StatelessWidget {
 
 /// 「课程卡片」二级设置页。
 ///
-/// 课程块的呈现行为：重叠错位与备注星标。
+/// 课程块的呈现行为：重叠错位、备注星标与节次行。
 class CourseCardSettingsPage extends StatelessWidget {
   const CourseCardSettingsPage({super.key});
 
@@ -1014,7 +1166,12 @@ class CourseCardSettingsPage extends StatelessWidget {
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
               Container(
                 width: double.infinity,
@@ -1067,6 +1224,28 @@ class CourseCardSettingsPage extends StatelessWidget {
                       value: AppScope.of(context).settings.showNoteStar,
                       onChanged: AppScope.of(context).settings.setShowNoteStar,
                     ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '显示节次',
+                      description: '课程卡片底部显示「1-2节」；关闭后课程名可用空间更大',
+                      value: AppScope.of(context).settings.showCardSectionRange,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowCardSectionRange,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '全角括号转半角',
+                      description: '课表卡片把「（）」显示成「()」，同一行能多放几个字',
+                      value: AppScope.of(
+                        context,
+                      ).settings.halfWidthBracketsInSchedule,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setHalfWidthBracketsInSchedule,
+                    ),
                   ],
                 ),
               ),
@@ -1076,4 +1255,133 @@ class CourseCardSettingsPage extends StatelessWidget {
       },
     );
   }
+}
+
+/// 「课表同步」二级设置页。
+///
+/// 教务课表在开学前 1~2 周频繁变动，退补选结束后基本稳定。这里让用户决定应用
+/// 何时自动更新课表：默认「不自动更新」——本地已有本学期课表时不主动联网打扰
+/// 教务处；也可开启「启动时同步」或按 1/3/7 天的间隔更新。无论怎么设置，
+/// 手动刷新（下拉、按钮）始终可用。
+class ScheduleSyncSettingsPage extends StatelessWidget {
+  const ScheduleSyncSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppScope.of(context).settings,
+      builder: (context, child) {
+        final settings = AppScope.of(context).settings;
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('课表同步'),
+            backgroundColor: Colors.transparent,
+          ),
+          body: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '课表同步',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '默认本地已有本学期课表时不再自动更新；没有课表时会立即拉取。'
+                      '随时可以下拉刷新或点按钮手动更新。',
+                      style: TextStyle(
+                        color: AppColors.textSecondary(context),
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _buildSwitchCard(
+                      context,
+                      title: '启动时同步',
+                      description: '每次打开应用都联网更新一次课表',
+                      value: settings.syncScheduleOnLaunch,
+                      onChanged: settings.setSyncScheduleOnLaunch,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSettingCard(
+                      context,
+                      title: '自动更新间隔',
+                      description: '距上次同步超过所选间隔后，打开应用会自动更新课表',
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final option in ScheduleSyncInterval.values)
+                            ChoiceChip(
+                              label: Text(option.label),
+                              selected:
+                                  settings.scheduleSyncInterval == option,
+                              onSelected: (_) =>
+                                  settings.setScheduleSyncInterval(option),
+                              selectedColor: AppColors.primaryDeep.withValues(
+                                alpha: 0.18,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSettingCard(
+                      context,
+                      title: '上次同步',
+                      description: '手动或自动更新课表成功的时间',
+                      child: Text(
+                        _formatLastSyncTime(settings.lastScheduleSyncAt),
+                        style: TextStyle(
+                          color: AppColors.textPrimary(context),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 把「上次同步时间」格式化为本地时间的可读文本；为空时提示尚未同步。
+String _formatLastSyncTime(DateTime? time) {
+  if (time == null) return '尚未同步';
+  final local = time.toLocal();
+  final month = local.month.toString().padLeft(2, '0');
+  final day = local.day.toString().padLeft(2, '0');
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '${local.year}-$month-$day $hour:$minute';
 }

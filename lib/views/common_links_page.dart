@@ -3,6 +3,7 @@ import '../app/app_scope.dart';
 
 import '../app/app_colors.dart';
 import '../services/favicon_url.dart';
+import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
 
 /// 常用链接页：按服务类型分组展示。
@@ -24,7 +25,12 @@ class CommonLinksPage extends StatelessWidget {
         backgroundColor: Colors.transparent,
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          24 + bottomSafePadding(context),
+        ),
         children: [
           for (final group in _linkGroups) ...[
             _GroupHeader(title: group.title),

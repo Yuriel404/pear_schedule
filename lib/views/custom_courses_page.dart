@@ -8,6 +8,7 @@ import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
 import '../models/week_spec.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/bottom_safe_area.dart';
 
 class CustomCoursesPage extends StatelessWidget {
   const CustomCoursesPage({super.key});
@@ -24,15 +25,24 @@ class CustomCoursesPage extends StatelessWidget {
             title: const Text('自定义课程'),
             backgroundColor: Colors.transparent,
           ),
-          floatingActionButton: FloatingActionButton.extended(
-            onPressed: () => openCustomCourseEditor(context),
-            backgroundColor: AppColors.primaryDeep,
-            foregroundColor: Colors.white,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('添加课程'),
+          // 悬浮按钮贴着屏幕底部，同样要给三键导航的系统栏让位。
+          floatingActionButton: Padding(
+            padding: EdgeInsets.only(bottom: bottomSafePadding(context)),
+            child: FloatingActionButton.extended(
+              onPressed: () => openCustomCourseEditor(context),
+              backgroundColor: AppColors.primaryDeep,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('添加课程'),
+            ),
           ),
           body: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             child: courses.isEmpty
                 ? const _EmptyCustomCourseView()
                 : ListView(
@@ -382,7 +392,12 @@ class _CustomCourseEditorPageState extends State<CustomCourseEditorPage> {
           backgroundColor: Colors.transparent,
         ),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            20 + bottomSafePadding(context),
+          ),
           children: [
             _CustomCourseEditorForm(
               initialCourse: widget.initialCourse,
