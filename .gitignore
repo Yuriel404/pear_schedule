@@ -12,6 +12,9 @@
 .swiftpm/
 migrate_working_dir/
 
+/subprojects/
+.env
+
 # IntelliJ related
 *.iml
 *.ipr
@@ -54,3 +57,4 @@ app.*.map.json
 
 /.codebuddy
 /.codebuddy/
+subprojects/announce-platform/.env
