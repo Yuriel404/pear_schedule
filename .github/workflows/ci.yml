@@ -7,11 +7,11 @@ on:
     branches: ['**']
     paths-ignore:
       - '**.md'
-      - 'announce-platform/**'
+      - 'subprojects/announce-platform/**'
   pull_request:
     paths-ignore:
       - '**.md'
-      - 'announce-platform/**'
+      - 'subprojects/announce-platform/**'
   workflow_dispatch:
 
 # 同一个分支连续 push 时取消上一次，省 runner 时间。

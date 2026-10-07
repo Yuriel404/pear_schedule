@@ -38,6 +38,9 @@ class ScheduleViewModel extends ViewModel {
   bool get hasSemesterStartDate => _settings.hasSemesterStartDate;
   bool get showSectionStartTime => _settings.showSectionStartTime;
   bool get showSectionEndTime => _settings.showSectionEndTime;
+
+  /// 课表卡片底部是否显示节次行（如「1-2节」）。
+  bool get showCardSectionRange => _settings.showCardSectionRange;
   bool get overlapOffsetEnabled => _settings.overlapOffsetEnabled;
   bool get showNowIndicator => _settings.showNowIndicator;
   bool get todayColumnTint => _settings.todayColumnTint;
@@ -49,6 +52,9 @@ class ScheduleViewModel extends ViewModel {
   double get scheduleBackgroundOpacity => _settings.scheduleBackgroundOpacity;
   List<CourseBlockData> get scheduleCourses => _schedule.scheduleCourses;
   String? get semesterName => _schedule.semesterName;
+
+  /// 当前学期「课程号 → 教师」；同步完课表后由 SessionActions 记进对照表。
+  Map<String, String> get courseTeachers => _schedule.courseTeachers;
   DateTime? get semesterStartDate => _settings.semesterStartDate;
   String? get studentName => _schedule.studentName;
   Future<CourseBlockData> Function(

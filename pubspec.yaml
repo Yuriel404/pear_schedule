@@ -17,14 +17,17 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 #
-# build-number 就是 Android 的 versionCode，必须逐次递增，否则已安装用户无法正常
-# 升级（此前一直是 1）。不要手工修改它，改用发布脚本自动分配：
+# build-number 就是 Android 的 versionCode：**不得重复**（同一个编号不能对应两个
+# 版本，否则升级判定会出错），但**允许跳号**——只要不与历史重复、且比已安装用户
+# 的更大即可。不要手工修改它，改用发布脚本自动分配：
 #   dart run tool/release.dart           构建 release，并按需分配 versionCode
 #   dart run tool/release.dart --help    查看全部选项
 # 每次运行默认在当前编号上 +步长；要沿用当前编号请显式加 --no-bump。
 # 编号留空时按「历史已分配的最大编号 + 步长」分配，不会退回起始值。
 # 编号与历史记录保存在 tool/release_version.json。
-version: 1.1.7+10110
+# 构建 APK 后脚本会自动把 version / versionCode / sha256 写入
+# release/package_info.json（版本指针源副本，保留 notes）。
+version: 1.1.8+10112
 environment:
   sdk: ^3.11.4
 
@@ -54,6 +57,9 @@ dependencies:
   path_provider: ^2.1.5
   open_filex: ^4.7.0
   share_plus: ^12.0.2
+  # 安装包下载后的 SHA-256 校验（此前作为间接依赖已存在于 lock）。
+  crypto: ^3.0.7
+  flutter_local_notifications: ^22.3.1
 
 dev_dependencies:
   flutter_test:

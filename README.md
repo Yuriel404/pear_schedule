@@ -4,6 +4,20 @@
 
 按照 [Flutter 官方架构指南](https://docs.flutter.dev/app-architecture/guide) 将应用分为 View、ViewModel、Repository、Services 四层。保留原有业务功能；按用户要求统一 IDS 登录，并修复课表卡片文字溢出及横向滚动。左侧小节与时间始终一起布局，高度不足时整体缩放。
 
+## 版本更新说明
+
+当前版本 **v1.1.8**（构建号 10111，dev 测试中，尚未正式发布）。本版主线是蹭课查询
+（新拆的「教师课表查询」/「课程查询」两个入口）与「导出到日历」，另含课表页
+下拉刷新、课表行高与「课表同步」设置、考试 / 成绩提醒、更新链路加固等。
+
+完整的逐项更新日志、版本对照与发布状态见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+面向用户的更新提示文案分布在三处，措辞与 RELEASE_NOTES 保持一致：
+
+- `RELEASE_NOTES.md`：完整的、按「新增功能 / 优化与调整 / 问题修复」分类的更新日志；
+- `release/package_info.json`：远端版本指针，其 `version` / `versionCode` 与 `notes`
+  驱动应用内「发现新版本」弹窗；
+- `release/notice.json`：应用内公告（发布后展示的「欢迎使用 vX.Y.Z」提示）。
+
 ## 启动与本地缓存
 
 已同意使用协议时，应用先恢复本地课表、自定义课程、成绩、考试和设置；有课表缓存便立即展示课表。保存了账号时继续后台登录与同步，成功后更新数据，失败时仍保留缓存，后台认证状态变化不会打断用户正在查看的页面。没有缓存时先展示个人页面，首次同步取得课表后进入课表；如果用户已经主动切换页面，则保留其选择。
@@ -99,6 +113,7 @@ dart run tool/release.dart --bump             # 强制递增（同一版本需�
 dart run tool/release.dart --no-bump          # 不递增，仅使用已有编号
 dart run tool/release.dart --format=appbundle # 改为构建 AAB（也可用 both）
 dart run tool/release.dart --target-platform=android-arm64  # 只打 arm64，约 21MB（默认约 38MB）
+dart run tool/release.dart --no-package-info  # 构建但不改 release/package_info.json
 dart run tool/release.dart --start=<N> --step=<N>
 dart run tool/release.dart --dry-run          # 只打印将要发生的变化，不写文件
 dart run tool/release.dart --verify           # 校验 pubspec 与状态是否一致（适合 CI）
@@ -109,7 +124,9 @@ dart run tool/release.dart --verify           # 校验 pubspec 与状态是否�
 规则：
 
 - 编号与历史存放在 `tool/release_version.json`（起始值、步长、每个版本对应的编号、发布历史），**随版本一起提交**以便追溯
+- **同一个 versionCode 不得分配给两个不同版本**（脚本在分配前查历史，撞号直接失败）；编号本身**允许跳号**，只要不与历史重复、且比已安装用户的更大即可
 - 每次运行默认在当前编号上 `+步长`（默认 1）；同一版本号重复构建**不会**复用编号，需要沿用当前编号请显式加 `--no-bump`
+- 构建 APK 后自动把 `version` / `versionCode` / `sha256` 写进 `release/package_info.json`（保留 `notes`），并回读校验摘要与产物一致；不想改指针时加 `--no-package-info`（地址不必写进指针：App 内置按版本名拼接的模板）
 - 不走脚本的 `flutter build apk --release` **不会**改动任何版本号，日常调试不受影响
 - 构建完成后会用 aapt2 读取产物实际的 versionCode，与分配值比对
 - 默认只为 `android-arm` / `android-arm64` 构建（约 38MB）；`x86_64` 只有模拟器需要，放进发布包会多占约 21MB。**注意**：控制在 `build.gradle.kts` 里配 `ndk.abiFilters` 是无效的，会被 Flutter 的 `--target-platform` 覆盖，必须走脚本参数
@@ -121,17 +138,18 @@ dart run tool/release.dart --verify           # 校验 pubspec 与状态是否�
 
 ### 版本指针（发布给用户）
 
-用户端检测更新所用的 `package_info.json` **不在仓库里**，位于 CDN：
+用户端检测更新与公告分别读 CDN 上的 `package_info.json` 与 `notice.json`（**App 运行时只认 CDN，不读仓库**）：
 
 ```text
 https://course-cdn.njust.store/NJUSTSchedule/package_info.json
+https://course-cdn.njust.store/NJUSTSchedule/notice.json
 ```
 
-发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把该文件的 `version` 改成新版本（例如 `v1.1.5`），并**刷新该路径的 CDN 缓存** —— 其响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。本地可在 `deploy/`（已被忽略）保留一份待上传的副本。
+这两个文件的**源副本**放在仓库 `release/` 下：它们是人工维护、随版本提交的发布输入（便于追溯公告文案改动），发布时改完再上传到 CDN。发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把 `release/package_info.json` 的 `version` 改成新版本（例如 `v1.1.5`），并**刷新该路径的 CDN 缓存** —— 其响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。`deploy/`（已被忽略）只用于临时存放构建出来的 APK。
 
 #### 网页端不做更新检查（约定，勿改回）
 
-**Web 端没有、也不应该有「检测版本更新」入口和更新提示。** 这不是遗漏，是刻意设计：
+**Web 端没有、也不应该有「检查更新」入口和更新提示。** 这不是遗漏，是刻意设计：
 
 - 网页端没有"安装新版本"这回事——用户刷新页面就是最新的，比对版本号没有意义；
 - 若照样比对，就会弹出一个「立即更新」点了也装不了的更新弹窗（以及右上角「发现新版本」胶囊），属于纯干扰。
@@ -140,7 +158,7 @@ https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 
 | 位置 | 行为 |
 | --- | --- |
-| `AppUpdateService.shouldShowApkUpdate`（`app_update_service_web.dart`） | Web 端为 `false`，关于页据此隐藏「检测版本更新」按钮 |
+| `AppUpdateService.shouldShowApkUpdate`（`app_update_service_web.dart`） | Web 端为 `false`，关于页据此隐藏「检查更新」按钮 |
 | `NoticeViewModel.checksForUpdates` | Web 端为 `false`：**连请求都不发**，也不产出 `pendingUpdate` / `availableUpdate` |
 | 右上角「发现新版本」胶囊（`login_page.dart`） | 取 `availableUpdate`，Web 端恒为空，因此不会出现 |
 | 公告（`RemoteNotice`） | 与更新互不影响，Web 端照常展示 |
@@ -242,13 +260,27 @@ https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
 
 `pubspec.lock` 记录的是 pub.dev 官方源。若环境中设置了 `PUB_HOSTED_URL` 指向镜像，`pub get` 会把上百个包的地址改写成镜像地址，产生大量无关改动。提交前请确认 `pubspec.lock` 中只出现 `https://pub.dev`。
 
+## 导出到日历（约定）
+
+设置 → 课表显示 → 导出到日历：把当前学期的教务课程、自定义课程与考试生成标准 iCalendar（.ics）文件，交给系统分享面板由日历应用导入（实现见 `lib/services/calendar_export_service.dart`）。
+
+不直接写系统日历是有意的：那需要申请日历读写权限、Web 端完全不可用，且各家系统日历行为差异很大；导出 .ics 则是一份纯 Dart 代码覆盖 Android / iOS / 桌面 / Web，也不需要任何权限。改这条链路前请确认不会把 Web 端落下。
+
+- 日期由「学期开始日期」推算：`第 N 周星期 X = 学期开始日期 + (N-1)×7 天 + 星期序号`（0 = 周一）。没有设置开学日期时不提供导出，避免算出错误日期。
+- 每门课按生效周次展开成具体日期的 VEVENT，不用 `RRULE` 描述「每周重复」：单双周、中途停课这类不连续周次用重复规则表达很容易被日历应用算错。
+- 时间写成 `TZID=Asia/Shanghai` 并附带 VTIMEZONE，设备跨时区也不会错点。
+- UID 由「课程 ID + 周次」生成且保持稳定：重复导入同一份课表覆盖旧日程，不会叠出重复课表。
+- 第 14 小节是「网课」，没有钟点，退化为全天日程且不设闹钟。
+- 描述（周次、节次、教师、地点、备注）默认每条一行：换行按 RFC 5545 写成 `\n`，华为、Google、Apple 日历都能还原成真实换行。导出页另有「单行 · 分隔」一档，给不还原 `\n`、会把字面量 `\n` 显示出来的日历应用兜底。
+- 页面底部的按钮与末项内容都要叠一层 `bottomSafePadding(context)`（`lib/widgets/bottom_safe_area.dart`）：老式三键导航会在屏幕底部压掉一条系统栏，不留出来按钮会被盖住或点错。已有 `SafeArea` 的 `root_page` / `teacher_schedule_page` / `free_classrooms_page` 不用重复处理。
+
 ## 统一登录
 
 本科生、研究生共用学号与 IDS 密码输入，不再手动选择身份。去除学号两端空白后，首字符为 `9` 使用本科教务，其余（含 `JY` 等字母前缀）使用研究生教务。旧缓存中的身份选项不再决定登录入口。
 
 认证流程参考 `D:\wkspace\njust_sso_dart`：先通过 IDS 登录服务大厅，本科再访问 `http://bkjw.njust.edu.cn/njlgdx/indexsso.jsp`，消费 CAS 票据和教务服务端生成的一次性令牌，确认进入个人主页。研究生沿用服务大厅授权及研究生入口。两类账号均支持验证码；密码被拒绝后停止提交，重新操作时获取新的认证上下文。
 
-本科业务接口统一使用 `bkjw.njust.edu.cn`。虽然它与原 `202.119.81.112:9080` 指向同一服务器，Cookie 仍按域名隔离，因此请求不混用这两个地址。本地 Dart 代理已增加本科域名，并与原生客户端共用 Cookie/跳转处理；自建代理可选 Go 版（`go_proxy/`）或 Cloudflare Workers 版（`cf-proxy/`），两者协议一致。自定义远程代理也必须能访问本科域名。
+本科业务接口统一使用 `bkjw.njust.edu.cn`。虽然它与原 `202.119.81.112:9080` 指向同一服务器，Cookie 仍按域名隔离，因此请求不混用这两个地址。本地 Dart 代理已增加本科域名，并与原生客户端共用 Cookie/跳转处理；自建代理可选 Go 版（`subprojects/go_proxy/`）或 Cloudflare Workers 版（`subprojects/cf-proxy/`），两者协议一致。自定义远程代理也必须能访问本科域名。
 
 已保存的本科密码若属于旧教务系统且与 IDS 密码不同，需在统一登录页面改填 IDS 密码。
 
@@ -287,4 +319,4 @@ flutter build web --no-pub
 
 为保留升级兼容性，Dart 包名、原生应用标识和持久化键延续原项目；新目录并不意味着设备上的独立应用身份。账号存储方式也保持原有 SharedPreferences 实现。
 
-Web 通用代理的服务端实现见 [go_proxy/README.md](go_proxy/README.md)（Go 版）与 [cf-proxy/README.md](cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。
+Web 通用代理的服务端实现见 [subprojects/go_proxy/README.md](subprojects/go_proxy/README.md)（Go 版）与 [subprojects/cf-proxy/README.md](subprojects/cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。

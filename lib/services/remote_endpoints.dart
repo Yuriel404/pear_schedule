@@ -1,0 +1,45 @@
+/// 远端内容（更新信息、公告、校历、安装包）的地址。
+///
+/// 正式构建一律使用默认值（CDN）。本地联调「检测更新」时可用 `--dart-define`
+/// 把它们指向本机静态服务器，**无需改动代码**：
+///
+/// ```powershell
+/// flutter run -d emulator-5554 `
+///   --dart-define=UPDATE_INFO_URL=http://10.0.2.2:8080/package_info.json `
+///   --dart-define=UPDATE_APK_URL=http://10.0.2.2:8080/app-release.apk
+/// ```
+///
+/// 注意：
+/// - Android 模拟器访问宿主机要用 `10.0.2.2`（不是 `127.0.0.1`）；
+/// - 本应用 AndroidManifest 已设 `usesCleartextTraffic="true"`，明文 http 可用；
+/// - 这些是编译期常量，改 `--dart-define` 后要**重新构建/重启**才生效（热重载不算）。
+class RemoteEndpoints {
+  const RemoteEndpoints._();
+
+  /// 版本指针（更新信息）；App 只认这一份，运行时不会读仓库里的副本。
+  static const String packageInfoUrl = String.fromEnvironment(
+    'UPDATE_INFO_URL',
+    defaultValue:
+        'https://course-cdn.njust.store/NJUSTSchedule/package_info.json',
+  );
+
+  /// 公告列表。
+  static const String noticeUrl = String.fromEnvironment(
+    'NOTICE_URL',
+    defaultValue: 'https://course-cdn.njust.store/NJUSTSchedule/notice.json',
+  );
+
+  /// 云端校历。
+  static const String semesterDatesUrl = String.fromEnvironment(
+    'SEMESTER_DATES_URL',
+    defaultValue:
+        'https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json',
+  );
+
+  /// 安装包下载地址模板；支持 `{new_version}` 与 `{versionCode}` 占位符。
+  static const String apkUrlTemplate = String.fromEnvironment(
+    'UPDATE_APK_URL',
+    defaultValue:
+        'https://course-cdn.njust.store/NJUSTSchedule/releases/download/{new_version}/app-release.apk',
+  );
+}

@@ -10,6 +10,7 @@ class ScoreEntry {
     required this.assessmentMethod,
     required this.courseAttribute,
     required this.courseNature,
+    this.teacher = '',
   });
 
   final String semester;
@@ -22,6 +23,12 @@ class ScoreEntry {
   final String assessmentMethod;
   final String courseAttribute;
   final String courseNature;
+
+  /// 任课教师。
+  ///
+  /// 教务成绩表**不保证**有这一列（有就取回来，没有就是空串）；界面会用本人
+  /// 课表里同名课程的教师兜底，见 `ScoresViewModel.teacherOf`。
+  final String teacher;
 
   String get title => courseName.isEmpty ? '未命名课程' : courseName;
 
@@ -37,6 +44,7 @@ class ScoreEntry {
       'assessmentMethod': assessmentMethod,
       'courseAttribute': courseAttribute,
       'courseNature': courseNature,
+      'teacher': teacher,
     };
   }
 
@@ -52,6 +60,7 @@ class ScoreEntry {
       assessmentMethod: json['assessmentMethod']?.toString() ?? '',
       courseAttribute: json['courseAttribute']?.toString() ?? '',
       courseNature: json['courseNature']?.toString() ?? '',
+      teacher: json['teacher']?.toString() ?? '',
     );
   }
 

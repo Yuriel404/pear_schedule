@@ -10,6 +10,12 @@ abstract class ScheduleRepository extends Repository {
   List<CourseBlockData> get customCourses;
   List<CourseBlockData> get onlineCourses;
   List<String> get semesterNames;
+
+  /// 当前学期「课程号 → 教师」；来自课表页的列表表格。
+  ///
+  /// 只在内存里：它由 CourseTeacherRepository 落盘，这里只是让同步流程
+  /// 拿到刚抓回来的那份，顺手记进对照表。
+  Map<String, String> get courseTeachers;
   String? get studentName;
   String? get semesterName;
   String? get lastError;
@@ -27,7 +33,9 @@ abstract class ScheduleRepository extends Repository {
   Future<void> useAccount(String studentId);
 
   Future<void> clearRemoteState();
-  Future<void> refresh({String? semesterName});
+  /// [jitter] 默认 false：课表请求大多是用户点出来的（登录、切学期、手动刷新），
+  /// 不该人为延后；只有后台静默错峰会显式传 true。
+  Future<void> refresh({String? semesterName, bool jitter = false});
   Future<void> addCustomCourse(CourseBlockData course);
   Future<void> updateCustomCourse(CourseBlockData course);
   Future<CourseBlockData> updateCourseNote(
@@ -77,6 +85,9 @@ class LocalScheduleRepository extends ScheduleRepository {
   List<String> get semesterNames => List.unmodifiable(_semesterNames);
 
   @override
+  Map<String, String> get courseTeachers => Map.unmodifiable(_courseTeachers);
+
+  @override
   String? get studentName => _studentName;
 
   @override
@@ -107,6 +118,7 @@ class LocalScheduleRepository extends ScheduleRepository {
   String? _studentName;
   List<String> _semesterNames = const [];
   List<CourseBlockData> _onlineCourses = const [];
+  Map<String, String> _courseTeachers = const {};
   List<CourseBlockData> _customCourses = const [];
 
   /// 当前存档归属的学号（即分档命名空间）。
@@ -261,13 +273,13 @@ class LocalScheduleRepository extends ScheduleRepository {
   }
 
   @override
-  Future<void> refresh({String? semesterName}) async {
+  Future<void> refresh({String? semesterName, bool jitter = false}) async {
     if (_isRefreshing) return;
     _isRefreshing = true;
     _lastError = null;
     notifyListeners();
     try {
-      await _refreshRemoteData(requestedTerm: semesterName);
+      await _refreshRemoteData(requestedTerm: semesterName, jitter: jitter);
     } finally {
       _isRefreshing = false;
       notifyListeners();
@@ -546,7 +558,10 @@ class LocalScheduleRepository extends ScheduleRepository {
     );
   }
 
-  Future<void> _refreshRemoteData({String? requestedTerm}) async {
+  Future<void> _refreshRemoteData({
+    String? requestedTerm,
+    bool jitter = false,
+  }) async {
     final requestedSemester = requestedTerm ?? _semesterName;
 
     try {
@@ -563,10 +578,12 @@ class LocalScheduleRepository extends ScheduleRepository {
       };
       final result = await _service.fetchSchedule(
         semesterName: requestedSemester,
+        jitter: jitter,
       );
       _studentName = result.studentName;
       _semesterName = result.semesterName;
       _semesterNames = result.semesterNames;
+      _courseTeachers = result.courseTeachers;
       _onlineCourses = result.courses.map((course) {
         final identityKey = _courseIdentityKey(course);
         final stored = storedNotes[identityKey];
@@ -751,6 +768,7 @@ class LocalScheduleRepository extends ScheduleRepository {
     _semesterNames = const [];
     _studentName = null;
     _onlineCourses = const [];
+    _courseTeachers = const {};
   }
 }
 

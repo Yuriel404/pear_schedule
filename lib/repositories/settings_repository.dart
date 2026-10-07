@@ -1,8 +1,40 @@
 import 'repository.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import '../models/schedule_row_height_mode.dart';
 import '../services/preferences_service.dart';
 import '../services/image_picker_service.dart';
+
+/// 课表「自动更新间隔」策略。
+///
+/// 教务课表通常在开学前 1~2 周频繁变动，退补选结束后基本稳定。因此默认
+/// [never]：本地已有本学期课表时不主动联网打扰教务处，把更新主动权交给用户的
+/// 手动刷新；确有需要时，用户可以改为按固定间隔自动更新，或每次启动都更新。
+enum ScheduleSyncInterval {
+  never('never', '不自动更新', null),
+  daily('daily', '每 1 天', Duration(days: 1)),
+  every3Days('every3Days', '每 3 天', Duration(days: 3)),
+  every7Days('every7Days', '每 7 天', Duration(days: 7));
+
+  const ScheduleSyncInterval(this.storageValue, this.label, this.interval);
+
+  /// 持久化用的稳定字符串值（不随文案变化）。
+  final String storageValue;
+
+  /// 设置页展示文案。
+  final String label;
+
+  /// 自动更新所需的最小间隔；null 表示从不自动更新。
+  final Duration? interval;
+
+  /// 把存档里的字符串还原为枚举；未知值一律回退到 [never]。
+  static ScheduleSyncInterval fromStorage(String? raw) {
+    for (final value in values) {
+      if (value.storageValue == raw) return value;
+    }
+    return never;
+  }
+}
 
 abstract class SettingsRepository extends Repository {
   DateTime? get semesterStartDate;
@@ -17,12 +49,22 @@ abstract class SettingsRepository extends Repository {
   String get themeMode;
   Future<void> setThemeMode(String value);
 
-  /// 底部提示条（SnackBar）是否使用「浮动小黑条」样式（floating）。
+  /// 提示条是否使用悬浮的 **Toast** 形态（对应 `SnackBarBehavior.floating`）。
   ///
-  /// false 为贴底条状（fixed）：撑满宽度、贴在底部边缘。两种样式都在
-  /// 主题里全局生效，切换入口在设置 → 主题。
+  /// false 为贴底的 **SnackBar** 形态（`SnackBarBehavior.fixed`）：撑满宽度、
+  /// 贴在底部边缘。两种形态都在主题里全局生效，切换入口在设置 → 主题 → 提示条样式。
+  ///
+  /// 注：字段名沿用 `floatingSnackBar`（偏好键 `snackbar_floating`），与界面上的
+  /// 「Toast / SnackBar」是同一件事的两种叫法；改名只动展示文案，不动存储，避免
+  /// 影响已保存的用户偏好。
   bool get floatingSnackBar;
   Future<void> setFloatingSnackBar(bool value);
+
+  /// 是否已经引导过「列表 / 课表」切换按钮（蹭课查询结果区）。
+  ///
+  /// 只引导一次：第一次进入结果时高亮那个按钮并让它自己变化一次，之后不再打扰。
+  bool get courseQueryViewHintShown;
+  Future<void> setCourseQueryViewHintShown(bool value);
 
   bool get hasScheduleBackground;
   bool get hasSemesterStartDate;
@@ -33,6 +75,12 @@ abstract class SettingsRepository extends Repository {
   /// 课表时间轴是否显示每个小节的结束时间。
   bool get showSectionEndTime;
 
+  /// 课表卡片底部是否显示节次行（如「1-2节」）。
+  ///
+  /// 关掉后卡片不再为这一行预留高度，多出来的空间全部让给课程名与教室，
+  /// 适合「只关心上什么课、不关心第几节」的用法。
+  bool get showCardSectionRange;
+
   /// 课表网格的竖向分隔线是否显示。
   bool get showGridVerticalLines;
   Future<void> setShowGridVerticalLines(bool value);
@@ -40,6 +88,14 @@ abstract class SettingsRepository extends Repository {
   /// 课表网格的横向分隔线是否显示。
   bool get showGridHorizontalLines;
   Future<void> setShowGridHorizontalLines(bool value);
+
+  /// 课表行高的取值方式：自适应（内容放不下才拉长）或自定义比例。
+  ScheduleRowHeightMode get scheduleRowHeightMode;
+  Future<void> setScheduleRowHeightMode(ScheduleRowHeightMode value);
+
+  /// 自定义比例模式下的拉伸倍率；1.0 就是不拉长（按屏幕高度均分）。
+  double get scheduleRowHeightScale;
+  Future<void> setScheduleRowHeightScale(double value);
 
   /// 时间重叠的课程是否自动错位显示，避免互相完全遮挡。
   bool get overlapOffsetEnabled;
@@ -69,6 +125,13 @@ abstract class SettingsRepository extends Repository {
 
   /// 详情页地点含 I/II/III/IV（或罗马数字）时，是否补注「（南京 第X教学楼）」。
   bool get showBuildingHintInDetail;
+
+  /// 课表卡片上的全角括号「（）」是否显示成半角「()」。
+  ///
+  /// 教务的课程名与地点里大量使用全角括号，两个字宽换成半个字宽能给
+  /// 狭窄的课表格子省出可观的行宽。只影响课表卡片显示：详情页、编辑器、
+  /// 日历导出看到的仍是存档里的原文。
+  bool get halfWidthBracketsInSchedule;
   Future<void> restore();
   Future<void> acceptUserAgreement();
   Future<void> pickScheduleBackground();
@@ -88,11 +151,13 @@ abstract class SettingsRepository extends Repository {
   Future<void> ackStartRule(String term);
   Future<void> setShowSectionStartTime(bool value);
   Future<void> setShowSectionEndTime(bool value);
+  Future<void> setShowCardSectionRange(bool value);
   Future<void> setOverlapOffsetEnabled(bool value);
   Future<void> setShowNowIndicator(bool value);
   Future<void> setShowNoteStar(bool value);
   Future<void> setHideJiangyinInSchedule(bool value);
   Future<void> setShowBuildingHintInDetail(bool value);
+  Future<void> setHalfWidthBracketsInSchedule(bool value);
 
   /// 空闲教室查询：用户上次查询选择的校区与教学楼，用于下次回显。
   String? get lastFreeClassroomCampus;
@@ -101,6 +166,29 @@ abstract class SettingsRepository extends Repository {
     required String campus,
     required String building,
   });
+
+  /// 是否在每次冷启动时自动同步课表。
+  ///
+  /// 默认 false：有课表缓存时不打扰教务处，仅在用户手动刷新时更新。
+  bool get syncScheduleOnLaunch;
+  Future<void> setSyncScheduleOnLaunch(bool value);
+
+  /// 课表自动更新的最小间隔；默认 [ScheduleSyncInterval.never]（不自动更新）。
+  ScheduleSyncInterval get scheduleSyncInterval;
+  Future<void> setScheduleSyncInterval(ScheduleSyncInterval value);
+
+  /// 最近一次课表同步成功的时间，用于按 [scheduleSyncInterval] 判断是否到期。
+  DateTime? get lastScheduleSyncAt;
+
+  /// 记录一次课表同步成功（更新 [lastScheduleSyncAt]）。
+  Future<void> markScheduleSynced(DateTime time);
+
+  /// 是否额外接收测试版更新（灰度）。
+  ///
+  /// 默认 false：只提示正式版；开启后，正式版与标注为测试版的版本都会提示。
+  /// 开关入口藏在「长按应用页『设置』卡片」的构建信息面板里，不对外显眼。
+  bool get receiveBetaUpdates;
+  Future<void> setReceiveBetaUpdates(bool value);
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -123,10 +211,16 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get floatingSnackBar => _floatingSnackBar;
 
   @override
+  bool get courseQueryViewHintShown => _courseQueryViewHintShown;
+
+  @override
   bool get showSectionStartTime => _showSectionStartTime;
 
   @override
   bool get showSectionEndTime => _showSectionEndTime;
+
+  @override
+  bool get showCardSectionRange => _showCardSectionRange;
 
   @override
   bool get showGridVerticalLines => _showGridVerticalLines;
@@ -147,6 +241,12 @@ class LocalSettingsRepository extends SettingsRepository {
   String get progressFillStyle => _progressFillStyle;
 
   @override
+  ScheduleRowHeightMode get scheduleRowHeightMode => _scheduleRowHeightMode;
+
+  @override
+  double get scheduleRowHeightScale => _scheduleRowHeightScale;
+
+  @override
   String get todayColumnEdge => _todayColumnEdge;
 
   @override
@@ -158,17 +258,34 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   bool get showBuildingHintInDetail => _showBuildingHintInDetail;
 
+  @override
+  bool get halfWidthBracketsInSchedule => _halfWidthBracketsInSchedule;
+
+  @override
+  bool get syncScheduleOnLaunch => _syncScheduleOnLaunch;
+
+  @override
+  ScheduleSyncInterval get scheduleSyncInterval => _scheduleSyncInterval;
+
+  @override
+  DateTime? get lastScheduleSyncAt => _lastScheduleSyncAt;
+
+  @override
+  bool get receiveBetaUpdates => _receiveBetaUpdates;
+
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
   final ImagePickerService _images;
   String _themeMode = 'system';
   bool _floatingSnackBar = true;
+  bool _courseQueryViewHintShown = false;
   bool _hasAcceptedUserAgreement = false;
   Uint8List? _scheduleBackgroundBytes;
   double _scheduleBackgroundOpacity = 0.32;
   DateTime? _semesterStartDate;
   bool _showSectionStartTime = true;
   bool _showSectionEndTime = true;
+  bool _showCardSectionRange = true;
   bool _showGridVerticalLines = true;
   bool _showGridHorizontalLines = true;
   bool _overlapOffsetEnabled = true;
@@ -176,6 +293,8 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _todayColumnTint = true;
   String _progressFillStyle = 'none';
   String _todayColumnEdge = 'on';
+  ScheduleRowHeightMode _scheduleRowHeightMode = ScheduleRowHeightMode.adaptive;
+  double _scheduleRowHeightScale = ScheduleRowHeightScale.defaultValue;
 
   /// 合法的进度底色值。
   static const _progressFillStyleValues = {'none', 'solid', 'gradient'};
@@ -185,6 +304,11 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _showNoteStar = true;
   bool _hideJiangyinInSchedule = false;
   bool _showBuildingHintInDetail = true;
+  bool _halfWidthBracketsInSchedule = false;
+  bool _syncScheduleOnLaunch = false;
+  ScheduleSyncInterval _scheduleSyncInterval = ScheduleSyncInterval.never;
+  DateTime? _lastScheduleSyncAt;
+  bool _receiveBetaUpdates = false;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
   @override
@@ -205,12 +329,23 @@ class LocalSettingsRepository extends SettingsRepository {
     _lastFreeClassroomBuilding = prefs.getString(_freeClassroomBuildingKey);
     // 课表显示偏好与主题一样，未同意协议时也照常恢复。
     _showSectionStartTime = prefs.getBool(_showSectionStartTimeKey) ?? true;
+    _courseQueryViewHintShown =
+        prefs.getBool(_courseQueryViewHintShownKey) ?? false;
     _showSectionEndTime = prefs.getBool(_showSectionEndTimeKey) ?? true;
+    _showCardSectionRange =
+        prefs.getBool(_showCardSectionRangeKey) ?? true;
     _showGridVerticalLines =
         prefs.getBool(_showGridVerticalLinesKey) ?? true;
     _showGridHorizontalLines =
         prefs.getBool(_showGridHorizontalLinesKey) ?? true;
     _overlapOffsetEnabled = prefs.getBool(_overlapOffsetEnabledKey) ?? true;
+    _scheduleRowHeightMode = ScheduleRowHeightMode.fromStorage(
+      prefs.getString(_scheduleRowHeightModeKey),
+    );
+    _scheduleRowHeightScale = ScheduleRowHeightScale.clampValue(
+      prefs.getDouble(_scheduleRowHeightScaleKey) ??
+          ScheduleRowHeightScale.defaultValue,
+    );
     _showNowIndicator = prefs.getBool(_showNowIndicatorKey) ?? true;
     // 迁移：旧「四选一方案」拆分为「全列底色开关 + 进度底色」两个正交选项。
     final legacyStyle = prefs.getString(_todayColumnStyleKey);
@@ -231,6 +366,19 @@ class LocalSettingsRepository extends SettingsRepository {
         prefs.getBool(_hideJiangyinInScheduleKey) ?? false;
     _showBuildingHintInDetail =
         prefs.getBool(_showBuildingHintInDetailKey) ?? true;
+    _halfWidthBracketsInSchedule =
+        prefs.getBool(_halfWidthBracketsInScheduleKey) ?? false;
+    // 课表同步策略同样是本地偏好，未同意协议时也照常恢复。
+    _syncScheduleOnLaunch =
+        prefs.getBool(_syncScheduleOnLaunchKey) ?? false;
+    _scheduleSyncInterval = ScheduleSyncInterval.fromStorage(
+      prefs.getString(_scheduleSyncIntervalKey),
+    );
+    final rawLastSync = prefs.getString(_lastScheduleSyncAtKey);
+    _lastScheduleSyncAt = rawLastSync == null
+        ? null
+        : DateTime.tryParse(rawLastSync);
+    _receiveBetaUpdates = prefs.getBool(_receiveBetaUpdatesKey) ?? false;
     // Respect agreement before restoring personal settings.
     if (_hasAcceptedUserAgreement) {
       final raw = prefs.getString(_scheduleBackgroundKey);
@@ -287,6 +435,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _themeModeKey = 'is_dark_theme';
   static const _themeModeValueKey = 'theme_mode';
   static const _floatingSnackBarKey = 'snackbar_floating';
+  static const _courseQueryViewHintShownKey = 'course_query_view_hint_shown';
 
   /// 合法的主题模式值。
   static const _themeModeValues = {'light', 'dark', 'system'};
@@ -298,6 +447,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _freeClassroomBuildingKey = 'free_classrooms_building';
   static const _showSectionStartTimeKey = 'show_section_start_time';
   static const _showSectionEndTimeKey = 'show_section_end_time';
+  static const _showCardSectionRangeKey = 'show_card_section_range';
   static const _showGridVerticalLinesKey = 'show_grid_vertical_lines';
   static const _showGridHorizontalLinesKey = 'show_grid_horizontal_lines';
   static const _overlapOffsetEnabledKey = 'overlap_offset_enabled';
@@ -307,9 +457,17 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _todayColumnTintKey = 'today_column_tint';
   static const _progressFillStyleKey = 'progress_fill_style';
   static const _todayColumnEdgeKey = 'today_column_edge';
+  static const _scheduleRowHeightModeKey = 'schedule_row_height_mode';
+  static const _scheduleRowHeightScaleKey = 'schedule_row_height_scale';
   static const _showNoteStarKey = 'show_note_star';
   static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
+  static const _halfWidthBracketsInScheduleKey =
+      'half_width_brackets_in_schedule';
+  static const _syncScheduleOnLaunchKey = 'schedule_sync_on_launch';
+  static const _scheduleSyncIntervalKey = 'schedule_sync_interval';
+  static const _lastScheduleSyncAtKey = 'schedule_last_sync_at';
+  static const _receiveBetaUpdatesKey = 'receive_beta_updates';
 
   String? _lastFreeClassroomCampus;
   String? _lastFreeClassroomBuilding;
@@ -339,6 +497,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_floatingSnackBarKey, value);
+  }
+
+  @override
+  Future<void> setCourseQueryViewHintShown(bool value) async {
+    if (_courseQueryViewHintShown == value) return;
+    _courseQueryViewHintShown = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_courseQueryViewHintShownKey, value);
   }
 
   @override
@@ -443,6 +611,16 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   @override
+  Future<void> setShowCardSectionRange(bool value) async {
+    if (_showCardSectionRange == value) return;
+    _showCardSectionRange = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showCardSectionRangeKey, value);
+  }
+
+  @override
   Future<void> setShowGridVerticalLines(bool value) async {
     if (_showGridVerticalLines == value) return;
     _showGridVerticalLines = value;
@@ -470,6 +648,29 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_overlapOffsetEnabledKey, value);
+  }
+
+  @override
+  Future<void> setScheduleRowHeightMode(ScheduleRowHeightMode value) async {
+    if (_scheduleRowHeightMode == value) return;
+    _scheduleRowHeightMode = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_scheduleRowHeightModeKey, value.storageValue);
+  }
+
+  @override
+  Future<void> setScheduleRowHeightScale(double value) async {
+    // 倍率来自滑杆，可能带浮点误差；先归一到合法区间再比较，
+    // 免得"值没变"也写一遍存档。
+    final normalized = ScheduleRowHeightScale.clampValue(value);
+    if ((_scheduleRowHeightScale - normalized).abs() < 0.001) return;
+    _scheduleRowHeightScale = normalized;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setDouble(_scheduleRowHeightScaleKey, normalized);
   }
 
   @override
@@ -542,6 +743,55 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_showBuildingHintInDetailKey, value);
+  }
+
+  @override
+  Future<void> setHalfWidthBracketsInSchedule(bool value) async {
+    if (_halfWidthBracketsInSchedule == value) return;
+    _halfWidthBracketsInSchedule = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_halfWidthBracketsInScheduleKey, value);
+  }
+
+  @override
+  Future<void> setSyncScheduleOnLaunch(bool value) async {
+    if (_syncScheduleOnLaunch == value) return;
+    _syncScheduleOnLaunch = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_syncScheduleOnLaunchKey, value);
+  }
+
+  @override
+  Future<void> setScheduleSyncInterval(ScheduleSyncInterval value) async {
+    if (_scheduleSyncInterval == value) return;
+    _scheduleSyncInterval = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_scheduleSyncIntervalKey, value.storageValue);
+  }
+
+  @override
+  Future<void> markScheduleSynced(DateTime time) async {
+    _lastScheduleSyncAt = time;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_lastScheduleSyncAtKey, time.toIso8601String());
+  }
+
+  @override
+  Future<void> setReceiveBetaUpdates(bool value) async {
+    if (_receiveBetaUpdates == value) return;
+    _receiveBetaUpdates = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_receiveBetaUpdatesKey, value);
   }
 
   DateTime? _decodeDate(String? raw) {

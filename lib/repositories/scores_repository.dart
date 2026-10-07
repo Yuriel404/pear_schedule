@@ -12,7 +12,17 @@ abstract class ScoresRepository extends Repository {
   List<ScoreEntry> get scores;
   bool get hasScoresCache;
   Future<void> restore();
-  Future<void> refresh({required bool isGraduateAccount});
+
+  /// [spacing] 非空时，在「成绩」与「四六级」两次请求之间等待该时长。
+  ///
+  /// 启动批量刷新用 1s 错峰，避免连着打教务处。
+  /// [jitter] 默认 false：查成绩是用户点出来的操作，不该人为延后；
+  /// 只有后台静默补拉会显式传 true。
+  Future<void> refresh({
+    required bool isGraduateAccount,
+    bool jitter = false,
+    Duration? spacing,
+  });
   Future<void> clearRemoteState();
 }
 
@@ -47,14 +57,24 @@ class LocalScoresRepository extends ScoresRepository {
   }
 
   @override
-  Future<void> refresh({required bool isGraduateAccount}) async {
+  Future<void> refresh({
+    required bool isGraduateAccount,
+    bool jitter = false,
+    Duration? spacing,
+  }) async {
     if (_isRefreshing) return;
     _isRefreshing = true;
     _lastError = null;
     notifyListeners();
     try {
-      _scores = await _service.fetchScores();
-      _cetScore = isGraduateAccount ? null : await _service.fetchBestCetScore();
+      _scores = await _service.fetchScores(jitter: jitter);
+      if (spacing != null && !isGraduateAccount) {
+        // 两次请求之间留出间隔（研究生没有四六级，不必等）。
+        await Future<void>.delayed(spacing);
+      }
+      _cetScore = isGraduateAccount
+          ? null
+          : await _service.fetchBestCetScore(jitter: jitter);
       await _persist();
     } catch (error) {
       _lastError = error.toString().replaceFirst('Exception: ', '');

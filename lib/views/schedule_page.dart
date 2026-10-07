@@ -44,10 +44,9 @@ class _SchedulePageState extends State<SchedulePage> {
       return;
     }
     viewModel.changeWeek(delta);
-    AppScope.of(context).diagnostics.addAction(
-      '切换周次',
-      detail: '第 ${viewModel.selectedWeek} 周',
-    );
+    AppScope.of(
+      context,
+    ).diagnostics.addAction('切换周次', detail: '第 ${viewModel.selectedWeek} 周');
   }
 
   Future<void> _openCustomCourseEditorAtSlot(
@@ -65,6 +64,43 @@ class _SchedulePageState extends State<SchedulePage> {
       initialWeeks: [viewModel.selectedWeek],
       useDialog: true,
     );
+  }
+
+  /// 下拉刷新：与个人页「重新同步课表与成绩」按钮走同一条通路
+  /// （`LoginViewModel.resync`），即「用户主动发起」级别——不加随机前导延时，
+  /// 课表、考试、成绩一起重新拉取一遍。
+  ///
+  /// 结果无论成败都给一句提示：下拉手势没有别的反馈渠道，而同步失败时界面
+  /// 仍会继续展示本地缓存，不说的话看起来跟刷新成功一模一样。
+  Future<void> _handleRefresh() async {
+    final dependencies = AppScope.of(context);
+    dependencies.diagnostics.addAction('下拉刷新课表');
+    void show(String message) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+    }
+
+    // 已经有一轮同步在跑（冷启动自动同步、上一次下拉）时 resync 会直接返回，
+    // 既没有新的成功也没有新的失败，不能当成「已更新」来提示。
+    if (dependencies.login.isLoading) {
+      show('正在同步中，请稍候');
+      return;
+    }
+    // 本地没有账号密码（未登录 / 已退出）时无从同步，提示去登录页。
+    if (!dependencies.login.hasSavedCredentials) {
+      show('请先登录教务系统');
+      return;
+    }
+    await dependencies.login.resync();
+    if (!mounted) return;
+    final error = dependencies.login.lastError;
+    show(error == null ? '课表已同步' : '同步失败：$error');
   }
 
   Future<void> _openSemesterStartDateSettings() async {
@@ -163,12 +199,13 @@ class _SchedulePageState extends State<SchedulePage> {
                                                 viewModel.hideStudentName =
                                                     !viewModel.hideStudentName;
                                               });
-                                              AppScope.of(context).diagnostics
-                                                  .addAction(
-                                                    viewModel.hideStudentName
-                                                        ? '隐藏学号姓名'
-                                                        : '显示学号姓名',
-                                                  );
+                                              AppScope.of(
+                                                context,
+                                              ).diagnostics.addAction(
+                                                viewModel.hideStudentName
+                                                    ? '隐藏学号姓名'
+                                                    : '显示学号姓名',
+                                              );
                                             },
                                             radius: compact ? 14 : 16,
                                             containedInkWell: false,
@@ -232,12 +269,13 @@ class _SchedulePageState extends State<SchedulePage> {
                                               viewModel.showWholeSemester =
                                                   !viewModel.showWholeSemester;
                                             });
-                                            AppScope.of(context).diagnostics
-                                                .addAction(
-                                                  viewModel.showWholeSemester
-                                                      ? '切换为整学期课表'
-                                                      : '切换为单周课表',
-                                                );
+                                            AppScope.of(
+                                              context,
+                                            ).diagnostics.addAction(
+                                              viewModel.showWholeSemester
+                                                  ? '切换为整学期课表'
+                                                  : '切换为单周课表',
+                                            );
                                             // 切换后给一句即时确认：两种视图
                                             // 的差别不一定一眼能看出来（整学
                                             // 期视图要滚动才能察觉），提示文
@@ -378,6 +416,7 @@ class _SchedulePageState extends State<SchedulePage> {
                                 message: '登录成功后显示当前周课表。',
                                 backgroundOverlay:
                                     scheduleBackgroundBytes != null,
+                                onRefresh: _handleRefresh,
                               )
                             : showEmptyHint
                             ? _SchedulePlaceholder(
@@ -386,6 +425,7 @@ class _SchedulePageState extends State<SchedulePage> {
                                 message: '当前账号还没有同步到课表内容，请稍后重新同步。',
                                 backgroundOverlay:
                                     scheduleBackgroundBytes != null,
+                                onRefresh: _handleRefresh,
                               )
                             : GestureDetector(
                                 behavior: HitTestBehavior.opaque,
@@ -415,6 +455,7 @@ class _SchedulePageState extends State<SchedulePage> {
                                   backgroundImageBytes: scheduleBackgroundBytes,
                                   backgroundImageOpacity:
                                       scheduleBackgroundOpacity,
+                                  onRefresh: _handleRefresh,
                                   transitionKey: viewModel.selectedWeek,
                                   transitionDirection:
                                       viewModel.weekTransitionDirection,
@@ -446,46 +487,63 @@ class _SchedulePlaceholder extends StatelessWidget {
     required this.title,
     required this.message,
     required this.backgroundOverlay,
+    required this.onRefresh,
   });
 
   final IconData icon;
   final String title;
   final String message;
   final bool backgroundOverlay;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       color: backgroundOverlay ? AppColors.scheduleOverlay(context) : null,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 42, color: AppColors.primaryDeep),
-              const SizedBox(height: 14),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary(context),
+      // 占位内容本身不可滚动，这里补一层「只能下拉」的滚动视图：高度撑满卡片
+      // 以便内容继续垂直居中，下拉产生的 overscroll 交给 RefreshIndicator。
+      child: RefreshIndicator(
+        onRefresh: onRefresh,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 42, color: AppColors.primaryDeep),
+                        const SizedBox(height: 14),
+                        Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary(context),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          message,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.5,
+                            color: AppColors.textSecondary(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.5,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

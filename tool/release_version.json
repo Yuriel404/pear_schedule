@@ -4,7 +4,8 @@
   "codes": {
     "1.1.5": 10106,
     "1.1.6": 10107,
-    "1.1.7": 10110
+    "1.1.7": 10110,
+    "1.1.8": 10112
   },
   "history": [
     {
@@ -385,6 +386,67 @@
       "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
       "bytes": 40671075,
       "verified": "ok"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10111,
+      "action": "当前值 +1",
+      "at": "2026-10-01T00:32:49.792205",
+      "commit": "4e73924"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10111,
+      "action": "保持当前编号",
+      "at": "2026-10-05T22:43:44.457617",
+      "commit": "bd74221",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 22735278,
+      "verified": "ok"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10111,
+      "action": "保持当前编号",
+      "at": "2026-10-05T22:50:27.161425",
+      "commit": "bd74221",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 22735278,
+      "verified": "ok",
+      "sha256": "e02316429989d2e5d2c9e8eefc139cb06945f88eeca7cf29856a936423725d20"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10111,
+      "action": "保持当前编号",
+      "at": "2026-10-05T22:51:39.007527",
+      "commit": "bd74221"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10112,
+      "action": "当前值 +1",
+      "at": "2026-10-06T02:49:17.948091",
+      "commit": "e10be72",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 41839368,
+      "verified": "ok",
+      "sha256": "aa2a3eed89037cbaae0fe21dbd9f209937a69a7f35e06d3f242d0fc1a5dbcdde"
+    },
+    {
+      "versionName": "1.1.8",
+      "versionCode": 10112,
+      "action": "保持当前编号",
+      "at": "2026-10-06T02:56:46.424017",
+      "commit": "6fbe7cd",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 22801014,
+      "verified": "ok",
+      "sha256": "e6887c2b1968fbf66ff8bf56286c001cbe8a5c1f6a18df110a3d631e25aac0e0"
     }
   ]
 }

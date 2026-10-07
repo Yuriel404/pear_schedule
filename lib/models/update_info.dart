@@ -10,14 +10,3 @@ class UpdateDownloadPreparation {
   final String? downloadDirectoryPath;
 }
 
-class VersionCheckResult {
-  const VersionCheckResult({
-    required this.message,
-    required this.hasUpdate,
-    this.remoteVersion,
-  });
-
-  final String message;
-  final bool hasUpdate;
-  final String? remoteVersion;
-}

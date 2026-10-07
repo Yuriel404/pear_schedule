@@ -11,6 +11,8 @@ import '../models/remote_notice.dart';
 import '../services/ids_login_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
+import '../widgets/animated_ellipsis.dart';
+import '../widgets/collapsible_release_notes.dart';
 import '../widgets/semester_selector.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
@@ -52,16 +54,34 @@ class _LoginPageState extends State<LoginPage> {
   /// 启动时的自动弹窗展示过后 [NoticeViewModel.pendingUpdate] 已被清空，
   /// 这里用 [NoticeViewModel.availableUpdate] 兜底，保证「立即更新」可用；
   /// 弹窗关闭后照常记下「这一版已提示过」，避免下次启动再自动弹一遍。
-  Future<void> _openUpdateDialog(RemoteUpdate update) async {
-    AppScope.of(context).diagnostics.addAction('打开更新弹窗', detail: '右上角胶囊');
-    _notices.pendingUpdate ??= update;
-    await showUpdateDialog(
-      context,
-      update: update,
-      onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
+  /// [dismissBefore] 非空时，先把那一层弹窗（「关于」）关掉再弹更新弹窗：
+  /// 「关于」本身就是弹窗，不关就会叠成两层。
+  Future<void> _openUpdateDialog(
+    RemoteUpdate update, {
+    BuildContext? dismissBefore,
+  }) async {
+    // 与 root_page 的自动提示共用同一把锁：同一个「发现新版本」弹窗别叠成两层。
+    // 先抢到锁再关「关于」——抢不到说明已经有一个在展示，这时保持「关于」不动，
+    // 免得用户看到"点了检查更新、关于却自己关了"。
+    if (!_notices.beginUpdatePrompt()) return;
+    AppScope.of(context).diagnostics.addAction(
+      '打开更新弹窗',
+      detail: dismissBefore == null ? '右上角胶囊' : '关于 · 检查更新',
     );
-    if (!mounted) return;
-    await _notices.markUpdateShown();
+    _notices.pendingUpdate ??= update;
+    try {
+      if (dismissBefore != null) Navigator.of(dismissBefore).pop();
+      await showUpdateDialog(
+        context,
+        update: update,
+        onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
+        downloadProgress: _notices.downloadProgress,
+      );
+      if (!mounted) return;
+      await _notices.markUpdateShown();
+    } finally {
+      _notices.endUpdatePrompt();
+    }
   }
 
   Future<void> _showAboutDialog(BuildContext context) async {
@@ -116,6 +136,15 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 12),
                       _AboutSection(title: '当前版本', items: [localVersion]),
+                      // 点过「检查更新」才出现：与本机版本并列，一眼看出远端指针
+                      // 实际是多少（排查「为什么没提示更新」时最有用）。
+                      if (about.remoteVersionLabel != null) ...[
+                        const SizedBox(height: 12),
+                        _AboutSection(
+                          title: '远端版本',
+                          items: [about.remoteVersionLabel!],
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 10,
@@ -124,22 +153,28 @@ class _LoginPageState extends State<LoginPage> {
                         children: [
                           if (about.shouldShowApkUpdate)
                             FilledButton.icon(
-                              onPressed:
-                                  about.isCheckingUpdate ||
-                                      about.isDownloadingUpdate
+                              onPressed: about.isCheckingUpdate
                                   ? null
-                                  : () {
+                                  : () async {
                                       AppScope.of(
                                         dialogContext,
                                       ).diagnostics.addAction(
-                                        '检测版本更新',
+                                        '检查更新',
                                         detail: localVersion,
                                       );
-                                      about.checkAndInstall(localVersion);
+                                      final update =
+                                          await about.checkForUpdate();
+                                      if (!dialogContext.mounted) return;
+                                      // 没有更新：结论留在「关于」里即可，不动弹窗。
+                                      if (update == null) return;
+                                      // 有更新：交回统一的更新弹窗（它会先关掉
+                                      // 「关于」，避免两层弹窗叠着）。
+                                      await _openUpdateDialog(
+                                        update,
+                                        dismissBefore: dialogContext,
+                                      );
                                     },
-                              icon:
-                                  about.isCheckingUpdate ||
-                                      about.isDownloadingUpdate
+                              icon: about.isCheckingUpdate
                                   ? const SizedBox(
                                       width: 16,
                                       height: 16,
@@ -150,11 +185,7 @@ class _LoginPageState extends State<LoginPage> {
                                     )
                                   : const Icon(Icons.system_update_alt_rounded),
                               label: Text(
-                                about.isCheckingUpdate
-                                    ? '检测中...'
-                                    : about.isDownloadingUpdate
-                                    ? '下载中...'
-                                    : '检测版本更新',
+                                about.isCheckingUpdate ? '检测中...' : '检查更新',
                               ),
                             ),
                           // 诊断日志不常显，入口放在「关于」里，需要时再查看/导出。
@@ -223,147 +254,7 @@ class _LoginPageState extends State<LoginPage> {
                         url: _feedbackUrl,
                       ),
                       const SizedBox(height: 20),
-                      Text(
-                        '软件日志',
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.7',
-                        items: const [
-                          '⭐设置页重构：「课表显示」的 8 个选项收敛为 4 个二级页（时间轴与网格、课程卡片、当前时刻指示、地点显示），「主题」与「存储」合并为「外观与存储」，外层一屏扫完。',
-                          '⭐设置页全部条目文案精简为「功能清单」式描述，解释性长文移入对应二级页。',
-                          '⭐背景图片透明度移入「课表背景」页：与选择、清除、实时预览在同一页面调整，所见即所得。',
-                          '⭐主题支持三态切换：浅色 / 暗色 / 跟随系统，系统切换深浅色时全局即时跟随。',
-                          '⭐底部提示条样式可切换：浮动小黑条 / 贴底条状。',
-                          '⭐课表网格横线、竖线支持分别开关。',
-                          '修复了 JY 开头学号的学生无法正常使用的问题。',
-                          '修复了重装、换号或退出重登后开学日期同步弹窗不再出现的问题：登录完成并拿到新学期课表后会自动弹出确认。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.6',
-                        items: const [
-                          '⭐开学日期现在可以直接从教务处教学周历获取：新学期的第 1 周周一不用再自己数，云端校历没有收录的老学期（如 2019-2020-2）也能拿到。',
-                          '⭐教务处与云端校历并列为「参考日期」：两个来源一致时一键采用；不一致时会把「教务处系统 / 云端校历 / 当前设置」并列展示差异，由你决定用哪一个。你自己的设置永远优先，不会被静默覆盖。',
-                          '⭐设置页新增「查看校历」入口，可直达校历图片对照核对开学日期。',
-                          '⭐课表课程支持本地编辑：教务课程也能改名称 / 时间 / 地点（保存为本地覆盖，重同步后依旧生效）；备注改为标签列表，可同时维护全学期备注与多段按周备注，新备注与已有按周备注冲突时会先把后果说明白。',
-                          '⭐新增「网络诊断」（关于页）：校园网异常时可分层检查 DNS / TCP / TLS / HTTP；校园网偶发连接被提前关闭时应用会自动重试，不再因为一次网络抖动就报错。',
-                          '修复了采用教务处同步回来的早期学期日期（如 2014-09-01）后，「修改开始日期」按钮点了没反应的问题。',
-                          '统一了各页面确认弹窗的样式（删除课程、清空设置等）。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.5',
-                        items: const [
-                          '⭐课程备注升级：现在可为指定周次（支持 1,3-5,7-12 范围写法）单独设置备注；有备注的课程卡片右上角显示星标，课程详情中清晰标注「第 x 周备注」；设置备注时新增覆盖提示，避免同周次重复设置被覆盖。',
-                          '⭐设置页新增「课表显示」分组：可开关小节起止时间、重叠课程错位、备注星标等。',
-                          '⭐课程详情新增课程号、学分信息，弹窗改为高度自适应。',
-                          '⭐空闲教室查询：校区更名为「钟山校区」，并自动记住上次选择的校区与教学楼。',
-                          '⭐状态栏样式跟随主题，浅色主题使用深色状态栏图标。',
-                          '⭐体育课等带分组名课程显示「课程名 - 分组名」；学号输入满 12 位或失焦时自动查询验证码，登录与冷启动体验整体优化。',
-                          '关于页的版本号现在会同时显示版本名与构建号（例如 v1.1.5-10105）。',
-                          '⚠️更换了应用签名：从 1.1.3 及更早版本升级，请先卸载旧版再安装本版；1.1.4 可直接更新。',
-                          '⭐校园工具（校历、地图）优化：支持下拉刷新重新加载；长按图片可保存到系统相册；图片会缓存到本地，重复查看不再重复下载，并按显示尺寸解码以降低内存占用。',
-                          '⭐新增诊断功能：登录或同步出错时，可在关于页一键导出包含操作记录与网络报文的诊断日志文件，通过系统分享直接发给作者排障。',
-                          '修复了学期切换的问题。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.4',
-                        items: const [
-                          '⭐本科生与研究生统一改用统一身份认证系统登录，本科教务同步改用 HTTPS 连接。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.3',
-                        items: const ['⭐添加了空闲教室查询功能 (仅限本科生)'],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.2',
-                        items: const [
-                          '⭐现在长按课程表空白区域可以快捷添加自定义课程了。',
-                          '⭐现在考试信息会展示在课表中了。',
-                          '更新登录界面，修复了 JY 开头学号不能登录的 BUG。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.1',
-                        items: const [
-                          '支持博士生登录。',
-                          '修改本科成绩自动选择逻辑（去除了通用英语）。',
-                          '修改部分文本。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.1.0',
-                        items: const [
-                          '⭐现在软件支持研究生账号登录了。',
-                          '现在支持在课表页面隐藏自己的学号了。',
-                          '添加了常用链接入口。',
-                          '添加了校历和校园地图图片入口。',
-                          '添加了学期课程总览的功能。',
-                          '修复了重修成绩被原先成绩覆盖的 BUG。',
-                          '优化显示逻辑，现在课程卡片颜色不容易重复了。',
-                          '优化显示逻辑，现在每张课程卡片拥有自己的边框了。',
-                          '优化显示逻辑，现在时间上重叠的课程会显示角标了。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.0.2+rc1',
-                        items: const [
-                          '修复 ImagePicker 权限的 BUG。',
-                          '修复透明度相关逻辑的 BUG。',
-                          '修复有些课程小节错位的 BUG。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.0.2',
-                        items: const [
-                          '⭐支持缓存，离线仍可查看课表成绩考试信息。',
-                          '⭐添加校历设置，设置学期起始时间即可自动跳转周次和显示周次日历。',
-                          '添加背景图片透明度调整。',
-                          '现在所有课程都支持添加备注了。',
-                          '修复了成绩中会有重复课程的 BUG。',
-                          '修复了课表在调课后显示错误的 BUG。',
-                          '优化显示逻辑，现在课程卡片在详情页之外也会显示课程地点了。',
-                          '优化显示逻辑，现在课程卡片会更完整地显示课程名称。',
-                          '优化显示逻辑，现在课程卡片会随着暗色模式切换颜色。',
-                          '优化显示逻辑，现在当日课程会得到高亮。',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.0.1',
-                        items: const [
-                          '⭐添加考试时间地点查询功能。',
-                          '⭐添加不同学期课程查询功能。',
-                          '添加自定义背景功能。',
-                          '添加自定义课程添加功能。',
-                          '添加关于按钮。',
-                          '优化显示逻辑，提供明暗主题切换。',
-                          '优化显示逻辑，同一学期成绩现在会合并。',
-                          '优化显示逻辑，现在未登录会自动跳转到个人界面',
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: 'v1.0.0',
-                        items: const ['添加课表查询功能。', '添加成绩查询功能。'],
-                      ),
+                      const CollapsibleReleaseNotes(),
                       const SizedBox(height: 16),
                       Text(
                         '感谢列表 (排名不分先后)',
@@ -1175,13 +1066,11 @@ class _LoginCardState extends State<LoginCard> {
                       backgroundColor: AppColors.primaryDeep,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
-                    child: Text(
-                      viewModel.isLoading
-                          ? (viewModel.hasSavedCredentials
-                                ? '恢复中...'
-                                : '同步中...')
-                          : '登录',
-                    ),
+                    child: viewModel.isLoading
+                        ? AnimatedEllipsis(
+                            text: viewModel.hasSavedCredentials ? '恢复中' : '同步中',
+                          )
+                        : const Text('登录'),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1361,11 +1250,9 @@ class _LoggedInPanel extends StatelessWidget {
               backgroundColor: AppColors.primaryDeep,
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
-            child: Text(
-              isLoading
-                  ? '同步中...'
-                  : (isGraduateAccount ? '重新同步课表' : '重新同步课表与成绩'),
-            ),
+            child: isLoading
+                ? const AnimatedEllipsis(text: '同步中')
+                : Text(isGraduateAccount ? '重新同步课表' : '重新同步课表与成绩'),
           ),
         ),
         const SizedBox(height: 12),
@@ -1438,13 +1325,36 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     }
   }
 
+  /// 占位条目：加载中 / 拿不到数据时也把四个格子画出来。
+  ///
+  /// 用真实的数据模型走同一条渲染路径——加载完成后只是文字从占位换成实际值，
+  /// 布局零变化；这正是「始终显示」能避免跳动的前提。
+  static List<Ehall2PersonalDataItem> _placeholderItems(String info) {
+    return [
+      for (final wid in Ehall2PersonalDataItem.widgetIds)
+        Ehall2PersonalDataItem(
+          wid: wid,
+          title: Ehall2PersonalDataItem.displayTitles[wid] ?? '',
+          mainInfo: info,
+          subInfo: '',
+          needRetrieve: '0',
+          extraInfo: '',
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final items = _items;
-    // 加载中或没有可用数据（未登录/失败/被平台限制）时不占位、不报错。
-    if (kIsWeb || items == null || items.isEmpty) {
+    // 这块一旦出现就不再消失：加载中、失败都渲染同一套骨架（只是文字不同），
+    // 免得数据回来时下方内容突然被顶下去——界面频繁变动比「暂时没有数据」
+    // 更让人难受。
+    if (kIsWeb) {
       return const SizedBox.shrink();
     }
+    final items = _items;
+    final displayItems = (items == null || items.isEmpty)
+        ? _placeholderItems(items == null ? '加载中…' : '暂无数据')
+        : items;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(top: 4, bottom: 4),
@@ -1456,7 +1366,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var i = 0; i < items.length; i += 2)
+          for (var i = 0; i < displayItems.length; i += 2)
             Padding(
               padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
               child: Row(
@@ -1464,20 +1374,16 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
                 children: [
                   Expanded(
                     child: _PersonalDataTile(
-                      item: items[i],
-                      onTap: items[i].wid == '4'
-                          ? () => _showEmailDialog(context, items[i])
-                          : null,
+                      item: displayItems[i],
+                      onTap: _tapActionFor(context, displayItems[i]),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: i + 1 < items.length
+                    child: i + 1 < displayItems.length
                         ? _PersonalDataTile(
-                            item: items[i + 1],
-                            onTap: items[i + 1].wid == '4'
-                                ? () => _showEmailDialog(context, items[i + 1])
-                                : null,
+                            item: displayItems[i + 1],
+                            onTap: _tapActionFor(context, displayItems[i + 1]),
                           )
                         : const SizedBox(),
                   ),
@@ -1485,6 +1391,47 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// 各条目点击后做的事；没有对应动作的条目返回 null（不可点）。
+  ///
+  /// 目前有两个条目有点击动作：校园网（认证 / 充值 / 账单指引）与邮箱
+  /// （开户 / 绑定 / 登录）。其余条目（一卡通、图书馆）只展示数据。
+  VoidCallback? _tapActionFor(
+    BuildContext context,
+    Ehall2PersonalDataItem item,
+  ) {
+    return switch (item.wid) {
+      '2' => () => _showCampusNetworkDialog(context, item),
+      '4' => () => _showEmailDialog(context, item),
+      _ => null,
+    };
+  }
+
+  /// 校园网条目点击弹窗：认证、充值、账单三个指引。
+  ///
+  /// 与邮箱弹窗同一套路子：应用只负责把入口和步骤讲清楚、给直达链接，
+  /// 认证与缴费本身都在学校的页面 / 微信里完成。
+  Future<void> _showCampusNetworkDialog(
+    BuildContext context,
+    Ehall2PersonalDataItem item,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => _CampusNetworkDialog(
+        item: item,
+        onOpenAuth: () => _openExternalLink(
+          context,
+          Ehall2PersonalDataItem.campusNetworkAuthUrl,
+          '打开校园网认证页',
+        ),
+        onOpenBill: () => _openExternalLink(
+          context,
+          Ehall2PersonalDataItem.campusNetworkBillUrl,
+          '打开校园网自助服务（账单详情）',
+        ),
       ),
     );
   }
@@ -1498,34 +1445,22 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     BuildContext context,
     Ehall2PersonalDataItem item,
   ) async {
-    final dependencies = AppScope.of(context);
-    Future<void> open(String url, String action) async {
-      // 在 await 之前捕获，避免跨异步间隙使用 BuildContext。
-      final navigator = Navigator.of(context);
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      dependencies.diagnostics.addAction(action, detail: url);
-      navigator.pop();
-      final ok = await dependencies.links.open(url);
-      if (ok) return;
-      dependencies.diagnostics.addAction(
-        '$action · 失败',
-        detail: url,
-        isError: true,
-      );
-      messenger
-        ?..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
-    }
-
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => _EmailDialog(
         item: item,
-        onOpenPortal: () =>
-            open(Ehall2PersonalDataItem.ehall2PortalUrl, '打开智慧理工服务门户（邮箱开户）'),
-        onOpenMailbox: () =>
-            open(Ehall2PersonalDataItem.schoolMailUrl, '打开学校邮箱登录页'),
-        onOpenAccountSecurity: () => open(
+        onOpenPortal: () => _openExternalLink(
+          context,
+          Ehall2PersonalDataItem.ehall2PortalUrl,
+          '打开智慧理工服务门户（邮箱开户）',
+        ),
+        onOpenMailbox: () => _openExternalLink(
+          context,
+          Ehall2PersonalDataItem.schoolMailUrl,
+          '打开学校邮箱登录页',
+        ),
+        onOpenAccountSecurity: () => _openExternalLink(
+          context,
           Ehall2PersonalDataItem.accountSecurityUrl,
           '打开统一身份认证账号安全页（绑定邮箱）',
         ),
@@ -1582,18 +1517,122 @@ class _PersonalDataTile extends StatelessWidget {
               color: AppColors.textPrimary(context),
             ),
           ),
-          if (item.displaySubInfo.isNotEmpty)
-            Text(
-              item.displaySubInfo,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                color: AppColors.textSecondary(context),
-              ),
+          // 小字这一行**始终占位**，没有内容时放一个空格。
+          //
+          // 只把 if 判断去掉是不够的：`Text('')` 的高度是 0，占不住这一行；
+          // 放一个空格才有真实行高。这样数据回来时条目不会突然长高，
+          // 上下两块半屏的对齐也不会跟着跳。
+          Text(
+            item.displaySubInfo.isEmpty ? ' ' : item.displaySubInfo,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary(context),
             ),
+          ),
         ],
       ),
+    );
+  }
+}
+
+/// 打开外部链接；先把当前弹窗关掉，失败时提示并写诊断日志。
+///
+/// 「邮箱」「校园网」两个条目的弹窗共用。[Navigator] 与 [ScaffoldMessenger]
+/// 在 await 之前捕获，避免跨异步间隙使用 BuildContext。
+Future<void> _openExternalLink(
+  BuildContext context,
+  String url,
+  String action,
+) async {
+  final dependencies = AppScope.of(context);
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  dependencies.diagnostics.addAction(action, detail: url);
+  navigator.pop();
+  final ok = await dependencies.links.open(url);
+  if (ok) return;
+  dependencies.diagnostics.addAction(
+    '$action · 失败',
+    detail: url,
+    isError: true,
+  );
+  messenger
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
+}
+
+/// 校园网条目点击弹窗：认证、充值、账单三个指引。
+///
+/// 充值入口在微信企业号里，应用给不出链接，那一项只做说明、不可点。
+class _CampusNetworkDialog extends StatelessWidget {
+  const _CampusNetworkDialog({required this.item, this.onOpenAuth, this.onOpenBill});
+
+  final Ehall2PersonalDataItem item;
+  final VoidCallback? onOpenAuth;
+  final VoidCallback? onOpenBill;
+
+  @override
+  Widget build(BuildContext context) {
+    final textPrimary = AppColors.textPrimary(context);
+    final textSecondary = AppColors.textSecondary(context);
+    return AlertDialog(
+      backgroundColor: AppColors.card(context),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
+      contentPadding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 12, 24, 16),
+      title: Row(
+        children: [
+          Icon(Icons.wifi_rounded, size: 20, color: AppColors.primaryDeep),
+          const SizedBox(width: 8),
+          Text(
+            '校园网',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: textPrimary,
+            ),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 余额在个人页的条目上已经显示，这里不再重复——加载中 / 暂无数据时
+          // 点进来也不会看到占位文字被当成余额。
+          _EmailDialogOption(
+            icon: Icons.wifi_tethering_rounded,
+            title: '校园网认证',
+            description: '连上校园网后打开 m.njust.edu.cn 完成认证。',
+            onTap: onOpenAuth,
+          ),
+          const SizedBox(height: 10),
+          _EmailDialogOption(
+            icon: Icons.payments_rounded,
+            title: '校园网充值',
+            description: '在微信企业号里找「校园网充值」进行充值。',
+            // 充值入口在微信里，给不出链接：只做说明，不可点。
+          ),
+          const SizedBox(height: 10),
+          _EmailDialogOption(
+            icon: Icons.receipt_long_rounded,
+            title: '账单详情',
+            description: '打开自助服务，查看流量使用与缴费明细。',
+            onTap: onOpenBill,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: textSecondary),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
     );
   }
 }
@@ -1742,11 +1781,14 @@ class _EmailDialogOption extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: AppColors.textSecondary(context),
-              ),
+              // 纯说明、点不动的条目（如「校园网充值」只有操作路径、没有链接）
+              // 不显示箭头，免得看起来像可点却没反应。
+              if (onTap != null)
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: AppColors.textSecondary(context),
+                ),
             ],
           ),
         ),

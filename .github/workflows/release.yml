@@ -115,9 +115,10 @@ jobs:
           EOF
           echo "已恢复 android/key.properties 与 keystore（内容不打印）"
 
-      - name: 构建 release APK
+      - name: 构建 release APK（仅 arm64）
         # --no-bump：沿用已提交的 versionCode；RELEASE_BUMP=0 亦等价。
-        run: dart run tool/release.dart --no-bump --format=apk
+        # 只打 android-arm64（约 21MB）：覆盖绝大多数在用真机，正式包不必带 32 位 ARM。
+        run: dart run tool/release.dart --no-bump --format=apk --target-platform=android-arm64
 
       - name: 核对签名证书指纹
         run: |
@@ -132,11 +133,28 @@ jobs:
             exit 1
           fi
 
+      - name: 核对 package_info.json 的 SHA-256
+        # 版本指针由 `tool/release.dart` 在构建后自动写入（本地与 CI 同一套逻辑，
+        # 不再依赖 CI 里另写脚本）。这里再独立算一遍产物摘要对账，防止工具输出
+        # 与产物不一致时把坏摘要发出去。
+        id: sha
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          actual=$(sha256sum "$apk" | awk '{print $1}')
+          declared=$(jq -r '.sha256' release/package_info.json)
+          echo "sha256=$declared" >> "$GITHUB_OUTPUT"
+          echo "产物摘要: $actual"
+          echo "指针摘要: $declared"
+          [ "$declared" = "$actual" ] || { echo "::error::package_info.json 的 sha256 与产物不一致"; exit 1; }
+          cat release/package_info.json
+
       - name: 上传产物（内测可下载）
         uses: actions/upload-artifact@v4
         with:
           name: app-release-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            release/package_info.json
           if-no-files-found: error
 
       - name: 创建 GitHub Release
@@ -145,9 +163,12 @@ jobs:
         with:
           tag_name: v${{ steps.version.outputs.name }}
           name: v${{ steps.version.outputs.name }}
-          # 发布说明沿用仓库里维护的 RELEASE_NOTES.md。
+          # 发布说明沿用仓库里维护的 RELEASE_NOTES.md（面向用户，只写已发布特性）。
+          # 开发向内容在 DEV_NOTES.md：不进发布页、也不进 App。
           body_path: RELEASE_NOTES.md
-          files: build/app/outputs/flutter-apk/app-release.apk
+          files: |
+            build/app/outputs/flutter-apk/app-release.apk
+            release/package_info.json
           fail_on_unmatched_files: true
 
       - name: 写入发布后续步骤
@@ -159,12 +180,14 @@ jobs:
             echo "## v${version} 构建完成"
             echo ""
             echo "- APK：本次 run 的 Artifacts（tag 触发时同时挂在 GitHub Release 上）"
+            echo "- APK SHA-256：\`${{ steps.sha.outputs.sha256 }}\`"
+            echo "- \`package_info.json\`：已写入 \`version=v${version}\`、\`versionCode\`、\`sha256\`，并随产物上传（可直接作为 CDN 版本指针）"
             echo "- CDN 下载地址（按 README「版本指针」的路径约定）："
             echo "  \`https://course-cdn.njust.store/NJUSTSchedule/releases/download/v${version}/app-release.apk\`"
             echo ""
             echo "### 仍需人工完成"
             echo "1. 确认上述 CDN 地址可下载到本次 APK（若 CDN 未镜像 GitHub Release，需手动上传）。"
-            echo "2. 把 \`package_info.json\` 的 \`version\` 改为 \`v${version}\`。"
+            echo "2. 把本 run 产出的 \`package_info.json\`（已含 sha256）上传到 CDN 的版本指针路径。"
             echo "3. 刷新该路径的 CDN 缓存（响应为 \`Cache-Control: max-age=3600\`，不刷新用户最迟一小时后才看到）。"
           } >> "$GITHUB_STEP_SUMMARY"
 

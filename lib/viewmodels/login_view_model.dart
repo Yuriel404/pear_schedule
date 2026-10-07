@@ -52,6 +52,8 @@ class LoginViewModel extends ViewModel {
       password: password,
       captcha: captcha,
       persistCredentials: persistCredentials,
+      // 用户点「登录」是主动操作：登录后的首次拉取立即发起，不加错峰延时。
+      jitter: false,
     );
   }
 
@@ -68,7 +70,9 @@ class LoginViewModel extends ViewModel {
         username,
         isGraduateAccount: isGraduateStudent(username),
       );
-  Future<void> Function() get resync => _session.resync;
+  /// 个人页的「刷新」按钮：用户主动操作，立即发起、不加错峰延时。
+  Future<void> Function() get resync =>
+      () => _session.resync(userInitiated: true);
   bool get savedIsGraduateAccount => _account.savedIsGraduateAccount;
   String? get savedPassword => _account.savedPassword;
   String? get savedUsername => _account.savedUsername;

@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/storage_cleanup.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/bottom_safe_area.dart';
 
 /// 「存储与清理」：把各处能自动恢复的缓存与临时文件集中到一页。
 ///
@@ -118,7 +119,12 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                16 + bottomSafePadding(context),
+              ),
               children: [
                 Container(
                   width: double.infinity,

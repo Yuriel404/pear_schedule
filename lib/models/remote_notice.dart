@@ -11,6 +11,10 @@ class RemoteUpdate {
     required this.notes,
     this.url,
     this.force = false,
+    this.test = false,
+    this.versionCode,
+    this.sha256,
+    this.downloadUrl,
   });
 
   /// 远端版本号，例如 `1.1.6-10107`。
@@ -24,6 +28,29 @@ class RemoteUpdate {
 
   /// 是否强制更新。
   final bool force;
+
+  /// 是否为测试版（灰度）更新。
+  ///
+  /// 为 true 时，只有开启了「同时接收测试版」的客户端才会看到这条更新提示；
+  /// 其余客户端当作没有更新。正式版（该字段为 false）对所有客户端可见。
+  final bool test;
+
+  /// 远端构建号 / Android versionCode；远端没提供时为 null。
+  ///
+  /// 提供时按它判断「有没有更新」比按版本名更精确（尤其同一版本名下的
+  /// 多次构建）；缺失时回退到版本名比较。
+  final int? versionCode;
+
+  /// 远端给出的安装包 SHA-256（小写十六进制，64 位）；没有则为 null。
+  ///
+  /// 下载完成后据此校验安装包完整性；缺失时跳过校验。
+  final String? sha256;
+
+  /// 安装包下载地址；提供时直接从这里下载，不再按版本名拼固定地址模板。
+  ///
+  /// 可含 `{new_version}` 占位符（会被替换成版本号）；不含则原样使用。
+  /// 缺失时回退到内置的 CDN 地址模板（按版本名拼接）。
+  final String? downloadUrl;
 
   /// 解析一条更新信息；不是对象、缺 `version`、或版本号不像版本号时返回 null。
   static RemoteUpdate? tryParse(Object? raw) {
@@ -42,6 +69,15 @@ class RemoteUpdate {
           '',
       url: _readNonEmpty(raw['url']),
       force: raw['force'] == true || raw['mandatory'] == true,
+      test: raw['test'] == true || raw['beta'] == true,
+      versionCode: _readInt(raw['versionCode'] ?? raw['version_code']),
+      sha256: _readSha256(raw['sha256'] ?? raw['sha'] ?? raw['hash']),
+      downloadUrl: _readNonEmpty(
+        raw['downloadUrl'] ??
+            raw['download_url'] ??
+            raw['apkUrl'] ??
+            raw['apk_url'],
+      ),
     );
   }
 }
@@ -163,6 +199,23 @@ String? _readVersion(Object? raw) {
   final text = _readNonEmpty(raw);
   if (text == null || !_looksLikeVersion(text)) return null;
   return normalizeAppVersion(text);
+}
+
+/// 整数字段（构建号）：数字、或能解析成数字的字符串才采纳，否则当作没写。
+int? _readInt(Object? raw) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.toInt();
+  if (raw is String) return int.tryParse(raw.trim());
+  return null;
+}
+
+/// SHA-256 字段：规整为小写十六进制；长度不是 64 位就当作没写（避免拿写错的
+/// 值去校验，反而把好包判坏）。
+String? _readSha256(Object? raw) {
+  final text = _readNonEmpty(raw);
+  if (text == null) return null;
+  final normalized = text.toLowerCase().replaceAll(RegExp(r'[^0-9a-f]'), '');
+  return normalized.length == 64 ? normalized : null;
 }
 
 /// 从 `1.1.7-10109` / `1.1.7+10109` / `v1.1.7` 里取出 `1.1.7` 这样的版本名部分；

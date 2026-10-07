@@ -6,6 +6,7 @@ import '../app/app_scope.dart';
 import '../services/diagnostic_export_service.dart';
 import '../services/diagnostic_log.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/bottom_safe_area.dart';
 
 /// 把响应正文的说明性信息渲染成详情页可读文本。
 ///
@@ -158,7 +159,12 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           ),
           // 用 builder 惰性构建：内存窗口较大时也不会一次性建出所有卡片。
           body: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+            padding: EdgeInsets.fromLTRB(
+              12,
+              12,
+              12,
+              24 + bottomSafePadding(context),
+            ),
             itemCount:
                 (entries.isEmpty ? 2 : entries.length + 1) +
                 (_log.hasAlerts ? 1 : 0),
@@ -604,7 +610,12 @@ class _DiagnosticTextPage extends StatelessWidget {
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          8,
+          14,
+          24 + bottomSafePadding(context),
+        ),
         child: SelectableText(
           text,
           style: TextStyle(

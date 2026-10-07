@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/bottom_safe_area.dart';
 
 /// 反馈交流群提示页：说明用途、给出群号，并提供一键加入的链接。
 ///
@@ -55,7 +56,12 @@ class FeedbackGroupPage extends StatelessWidget {
         title: const Text('反馈交流群'),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          24 + bottomSafePadding(context),
+        ),
         children: [
           Container(
             width: double.infinity,

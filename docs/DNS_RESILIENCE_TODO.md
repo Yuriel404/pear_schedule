@@ -1,4 +1,23 @@
-# DNS 韧性改造 TODO（暂缓，未排期）
+# DNS 韧性改造 TODO（已评估并放弃）
+
+> **2026-10-03 最终决定：整个方案移除，回退到原生 `HttpClient`。**
+>
+> 第一期曾通过 `HttpClient.connectionFactory` 接入自选 IP（多 IP 竞速、熔断、
+> DoH 可选优先），实测暴露出 Dart 平台的两个硬限制，导致方案不可行：
+>
+> 1. 一旦设置 connectionFactory，HttpClient **不再做 TLS 升级**（见
+>    `dart-sdk/lib/_http/http_impl.dart`：只有非工厂分支才走
+>    `SecureSocket.startConnect`）——工厂返回裸 TCP 会被以明文打到 443，
+>    登录直接报「400 The plain HTTP request was sent to HTTPS port」；
+> 2. `ConnectionTask` 是 final class，无法把「自选 IP + 自行升级的 TLS socket」
+>    包装回 ConnectionTask 交回 HttpClient——所以 https 永远拿不到自选 IP。
+>
+> 曾评估的替代方案也均不采纳：自建 HTTP 层（重定向/Cookie/GBK/chunked 全要
+> 自己背，IDS 登录链路风险不可控）；进程内 CONNECT 隧道代理（可行但约
+> 200–300 行 + 生命周期与降级管理，用户判断过于复杂）。
+>
+> 本文档保留接口分析与结论，供未来 Dart 提供可行扩展点（或出现真实强需求）
+> 时参考。明文 UDP DNS 与内网 DNS 已明确不做。
 
 背景：用户环境容易遇到 DNS 问题（解析超时 / 被劫持），以及多 IP 服务器
 个别 IP 超时拖垮请求。2026-09-28 已商讨方案，结论记录如下，动手前先读完
@@ -21,12 +40,12 @@
 
 | 方案 | 结论 |
 | --- | --- |
-| 应用内 DoH 兜底解析（阿里 223.5.5.5 / DNSPod doh.pub，JSON API） | **做**（第二期） |
+| 应用内 DoH 解析（阿里 223.5.5.5 / DNSPod doh.pub，JSON API） | 随方案放弃（曾实现并验证可用，因 connectionFactory 不兼容 https 而回退） |
 | 「使用 IPv6」开关（默认开；关=仅 IPv4，解决个别用户 v6 半通） | **做**（第一期，依赖 connectionFactory 接入点） |
 | 多 IP Happy Eyeballs 竞速 + per-IP 超时 + 失败熔断（RFC 8305 风格） | **做**（第一期，不依赖 DoH） |
 | Android「私人 DNS」用户侧指引（dns.alidns.com / dot.pub） | **做**（零代码，可先行） |
 | 应用内 DoT（853 + 自实现二进制报文） | 不做（Dart 无成熟库，成本高收益同 DoH） |
-| 明文 UDP 指定 DNS 服务器（RawDatagramSocket 手写报文） | 不做（明文 53 正是劫持重灾区） |
+| 明文 UDP 指定 DNS 服务器（RawDatagramSocket 手写报文） | **不做**（明文 53 正是劫持重灾区）。2026-10-01 重新确认：即便存在「直接查校内 DNS 拿内网 IP」的诉求也放弃——自实现二进制报文（事务 ID、压缩指针、TC 回退）成本高，而校内场景系统解析本就返回内网 IP，收益不成立。解析来源固定为：系统解析 → DoH 兜底 |
 | 移动端默认走代理 | 不做（代理是新单点，仅作为既有可选项） |
 
 ## 任务清单

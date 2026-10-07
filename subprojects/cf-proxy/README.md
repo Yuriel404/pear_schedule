@@ -1,6 +1,6 @@
 # CF Proxy
 
-教务代理的 **Cloudflare Workers** 版本，与 `go_proxy/main.go` **协议完全一致**，Dart 侧无需改动。
+教务代理的 **Cloudflare Workers** 版本，与 `subprojects/go_proxy/main.go` **协议完全一致**，Dart 侧无需改动。
 
 > 为什么不是 Go：Workers 运行在 V8 isolate 上，只有 JS/TS（另有 Python/Rust）。
 > Go 编成 WASM 也拿不到 socket，`net/http` 不可用，所以这一份是 TypeScript 重写。
@@ -25,7 +25,7 @@
 ## 部署
 
 ```bash
-cd cf-proxy
+cd subprojects/cf-proxy
 npm install
 npx wrangler login          # 首次
 npx wrangler deploy
