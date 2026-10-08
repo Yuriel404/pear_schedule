@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../background/background_sync_scheduler.dart';
 import 'app_colors.dart';
 import '../views/root_page.dart';
 import 'app_scope.dart';
@@ -34,6 +35,18 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     dependencies.root.initialize();
+    // 后台周期检查：初始化 WorkManager，并按当前设置 / 登录态对齐注册状态。
+    // 这一步失败（平台不支持、插件异常）不影响任何前台功能。
+    unawaited(_setupBackgroundSync());
+  }
+
+  Future<void> _setupBackgroundSync() async {
+    try {
+      await initializeBackgroundSync();
+      await dependencies.backgroundSyncController.sync();
+    } catch (_) {
+      // 后台调度属于"有就用"的能力，装不上就当没有。
+    }
   }
 
   /// 回到前台时按 TTL 决定是否静默刷新数据（课程/成绩更新）。
@@ -43,6 +56,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    // 回到前台时顺带对齐一次后台任务的注册状态：设置可能是在别处改的
+    // （例如系统把 App 杀掉又恢复），这里补一次，重复注册是幂等的。
+    unawaited(dependencies.backgroundSyncController.sync());
     unawaited(dependencies.session.refreshIfStale());
     // 更新与公告也顺带看一眼：拉不到、没有新内容都只是「什么都不做」，
     // 真的有待展示的内容时由 RootPage 负责弹窗。

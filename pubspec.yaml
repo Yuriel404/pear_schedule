@@ -60,6 +60,9 @@ dependencies:
   # 安装包下载后的 SHA-256 校验（此前作为间接依赖已存在于 lock）。
   crypto: ^3.0.7
   flutter_local_notifications: ^22.3.1
+  # 后台周期任务（Android WorkManager / iOS BGTaskScheduler）。
+  # 只用它做「系统允许时定期检查考试与成绩」，不做常驻、不做高频轮询。
+  workmanager: ^0.10.10
   clarity_flutter: ^1.10.0
   firebase_core: ^4.15.0
   firebase_analytics: ^12.6.0

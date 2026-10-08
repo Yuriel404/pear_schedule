@@ -185,7 +185,7 @@ class LocalScheduleRepository extends ScheduleRepository {
     }
 
     _onlineCourses = _decodeCourses(prefs.getString(_onlineCoursesKey));
-    _semesterName = prefs.getString(_semesterNameKey);
+    _semesterName = prefs.getString(semesterStorageKey);
     _semesterNames = _decodeStringList(prefs.getString(_semesterNamesKey));
     _studentName = prefs.getString(_studentNameKey);
     // 旧版本把备注直接写在课表里，第一次升级后把它们补进备注存档，
@@ -294,7 +294,11 @@ class LocalScheduleRepository extends ScheduleRepository {
   static const _courseAdjustmentsBaseKey = 'course_adjustments';
   static const _courseOverridesBaseKey = 'course_overrides';
 
-  static const _semesterNameKey = 'semester_name';
+  /// 当前学期名的本地缓存键。
+  ///
+  /// **公开**是为了让后台同步在无界面的 isolate 里直接读出"当前学期"
+  /// （判断哪些成绩属于本学期），不必为了拿学期名再多打一次教务处。
+  static const semesterStorageKey = 'semester_name';
   static const _semesterNamesKey = 'semester_names';
   static const _studentNameKey = 'student_name';
 
@@ -613,9 +617,9 @@ class LocalScheduleRepository extends ScheduleRepository {
       jsonEncode(_onlineCourses.map((course) => course.toJson()).toList()),
     );
     if (_semesterName != null) {
-      await prefs.setString(_semesterNameKey, _semesterName!);
+      await prefs.setString(semesterStorageKey, _semesterName!);
     } else {
-      await prefs.remove(_semesterNameKey);
+      await prefs.remove(semesterStorageKey);
     }
     await prefs.setString(_semesterNamesKey, jsonEncode(_semesterNames));
     if (_studentName != null) {

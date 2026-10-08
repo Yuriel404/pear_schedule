@@ -1,0 +1,549 @@
+import 'dart:async';
+import 'dart:convert';
+
+import '../models/exam_entry.dart';
+import '../models/score_entry.dart';
+import '../repositories/account_repository.dart';
+import '../repositories/exams_repository.dart';
+import '../repositories/schedule_repository.dart';
+import '../repositories/scores_repository.dart';
+import '../repositories/settings_repository.dart';
+import '../services/diagnostic/diagnostic_level.dart';
+import '../services/diagnostic_log.dart';
+import '../services/exam_score_alerts.dart';
+import '../services/njust_jwc_service.dart';
+import '../services/notification_service.dart';
+import '../services/preferences_service.dart';
+import 'background_sync_state.dart';
+
+/// 一次后台同步的结果。
+class BackgroundSyncOutcome {
+  const BackgroundSyncOutcome({
+    required this.failure,
+    required this.ranAt,
+    this.message = '',
+    this.examChecked = false,
+    this.scoreChecked = false,
+    this.newExams = 0,
+    this.newScores = 0,
+  });
+
+  final BackgroundSyncFailure failure;
+  final DateTime ranAt;
+  final String message;
+
+  /// 本次是否真的完成了一次考试 / 成绩查询。
+  final bool examChecked;
+  final bool scoreChecked;
+  final int newExams;
+  final int newScores;
+
+  bool get succeeded => failure == BackgroundSyncFailure.none;
+
+  /// 是否交给 WorkManager 退避重试（见 [shouldRetryBackgroundSync]）。
+  bool get shouldRetry => shouldRetryBackgroundSync(failure);
+}
+
+/// 后台同步：在用户没打开 App 时检查新的考试与成绩，有新增就发通知。
+///
+/// ## 它只做编排，不重新实现任何既有能力
+/// 登录与会话恢复用 [NjustJwcService]（含静默重登与重放）、新增判定用
+/// [ExamScoreAlertService]、通知用 [AppNotificationService]、存档用既有的
+/// [PreferencesService]。因此后台同步与前台页面看到的是**同一份**考试与成绩，
+/// 去重口径也完全一致——不会出现"后台又提醒一遍旧成绩"。
+///
+/// ## 失败不是错误，是一种结果
+/// 网络抖动、会话过期、验证码、页面改版都会正常返回 [BackgroundSyncOutcome]，
+/// 由调用方（WorkManager 回调）决定要不要重试。这里从不抛异常给上层，
+/// 也从不因为一次失败就停用后台同步。
+///
+/// ## 日志边界
+/// 只记"发生了什么"（成功、会话失效、网络不可用），**不记**学号、密码、
+/// Cookie、完整考试 / 成绩列表。
+class BackgroundSyncService {
+  BackgroundSyncService({
+    required PreferencesService storage,
+    required NjustJwcService api,
+    required AccountRepository account,
+    required ExamScoreAlertService alerts,
+    required AppNotificationService notifications,
+    BackgroundSyncStateStore? state,
+    DiagnosticLog? diagnostics,
+    DateTime Function()? now,
+    Duration timeout = const Duration(minutes: 3),
+    Duration requestSpacing = const Duration(seconds: 1),
+  }) : _storage = storage,
+       _api = api,
+       _account = account,
+       _alerts = alerts,
+       _notifications = notifications,
+       _state = state ?? BackgroundSyncStateStore(storage),
+       _diagnostics = diagnostics,
+       _now = now ?? DateTime.now,
+       _timeout = timeout,
+       _requestSpacing = requestSpacing;
+
+  final PreferencesService _storage;
+  final NjustJwcService _api;
+  final AccountRepository _account;
+  final ExamScoreAlertService _alerts;
+  final AppNotificationService _notifications;
+  final BackgroundSyncStateStore _state;
+  final DiagnosticLog? _diagnostics;
+
+  final DateTime Function() _now;
+
+  /// 整体超时：WorkManager 给单个任务的时间上限是 10 分钟，这里留足余量。
+  ///
+  /// 教务偶发挂起时不能一直占着任务槽，超时就安全结束，交给系统下次调度。
+  final Duration _timeout;
+
+  /// 两次查询（考试 → 成绩）之间的间隔，与启动批量刷新同一套错峰习惯。
+  final Duration _requestSpacing;
+
+  static const _tag = '[BackgroundSync]';
+
+  /// 执行一次后台同步。
+  ///
+  /// 返回的 [BackgroundSyncOutcome.shouldRetry] 告诉调用方要不要让
+  /// WorkManager 退避重试：只有网络类失败与超时返回 true。
+  Future<BackgroundSyncOutcome> run() async {
+    final started = _now();
+    BackgroundSyncOutcome outcome;
+    try {
+      outcome = await _execute(started: started).timeout(
+        _timeout,
+        onTimeout: () => BackgroundSyncOutcome(
+          failure: BackgroundSyncFailure.timeout,
+          ranAt: started,
+          message: '任务超时，已安全结束',
+        ),
+      );
+    } catch (error) {
+      // 兜底：任何没被下面分类接住的异常都按"未知失败"处理，
+      // 绝不把异常抛给 WorkManager（那会让系统以为任务崩溃）。
+      outcome = BackgroundSyncOutcome(
+        failure: BackgroundSyncFailure.unknown,
+        ranAt: started,
+        message: _safeMessage(error),
+      );
+    }
+    await _persist(outcome);
+    _log(outcome);
+    return outcome;
+  }
+
+  Future<BackgroundSyncOutcome> _execute({required DateTime started}) async {
+    // 1) 用户有没有同意后台检查。没开就在最前面退出，一次请求都不发。
+    final enabled = await _readBool(LocalSettingsRepository.backgroundSyncEnabledKey);
+    if (enabled != true) {
+      return BackgroundSyncOutcome(
+        failure: BackgroundSyncFailure.disabled,
+        ranAt: started,
+        message: '后台检查已关闭',
+      );
+    }
+    // 协议都没同意时 App 本身不可用，不该替用户发出任何教务请求。
+    final agreed = await _readBool(LocalSettingsRepository.userAgreementAcceptedKey);
+    if (agreed != true) {
+      return BackgroundSyncOutcome(
+        failure: BackgroundSyncFailure.signedOut,
+        ranAt: started,
+        message: '尚未同意使用协议',
+      );
+    }
+
+    // 2) 恢复本地账号信息（只读存档，不联网）。
+    await _account.restore();
+    if (!_account.hasSavedCredentials) {
+      // 用户已退出登录：静默结束，等他重新登录后再由界面重新注册任务。
+      return BackgroundSyncOutcome(
+        failure: BackgroundSyncFailure.signedOut,
+        ranAt: started,
+        message: '本地未保存账号信息',
+      );
+    }
+
+    // 3) 当前学期：读本地缓存即可，不必为了它再打一次教务处。
+    final semester = await _readSemester();
+    if (semester.isEmpty) {
+      return BackgroundSyncOutcome(
+        failure: BackgroundSyncFailure.missingSemester,
+        ranAt: started,
+        message: '本地还没有学期信息',
+      );
+    }
+
+    // 4) 恢复登录态：优先复用本地会话，失效时用保存的账号密码静默重登。
+    //    需要验证码 / 密码失效时 login 返回 false —— 静默结束，不弹窗、不重试。
+    _api.silentReloginCredentialsProvider = () {
+      if (!_account.hasSavedCredentials) return null;
+      return SilentReloginCredentials(
+        username: _account.savedUsername!,
+        password: _account.savedPassword!,
+        isGraduateAccount: _account.isGraduateAccount,
+      );
+    };
+    final loggedIn = await _loginQuietly();
+    if (!loggedIn) {
+      return BackgroundSyncOutcome(
+        failure: BackgroundSyncFailure.sessionUnavailable,
+        ranAt: started,
+        message: '无法静默恢复登录',
+      );
+    }
+
+    // 5) 查考试。jitter=true：后台请求用户看不见，沿用既有的 3~5s 错峰。
+    final examOutcome = await _syncExams(semester: semester, started: started);
+    if (examOutcome != null) return examOutcome;
+
+    if (_requestSpacing > Duration.zero) {
+      await Future<void>.delayed(_requestSpacing);
+    }
+
+    // 6) 查成绩。
+    final scoreOutcome = await _syncScores(semester: semester, started: started);
+    if (scoreOutcome != null) return scoreOutcome;
+
+    return BackgroundSyncOutcome(
+      failure: BackgroundSyncFailure.none,
+      ranAt: started,
+      examChecked: true,
+      scoreChecked: true,
+      newExams: _newExams,
+      newScores: _newScores,
+    );
+  }
+
+  int _newExams = 0;
+  int _newScores = 0;
+
+  Future<bool> _loginQuietly() async {
+    try {
+      return await _api.login(
+        username: _account.savedUsername!,
+        password: _account.savedPassword!,
+        isGraduateAccount: _account.isGraduateAccount,
+      );
+    } catch (error) {
+      // 登录过程本身出错（网络、页面改版）同样静默：记分类，交给下一轮。
+      _diagnostics?.addAction(
+        '后台同步 · 登录失败',
+        detail: '$_tag ${_classify(error).name}',
+        isError: true,
+      );
+      return false;
+    }
+  }
+
+  /// 同步考试安排；返回 null 表示可以继续下一步（查成绩）。
+  Future<BackgroundSyncOutcome?> _syncExams({
+    required String semester,
+    required DateTime started,
+  }) async {
+    final previous = await _readExams();
+    List<ExamEntry> latest;
+    try {
+      latest = await _api.fetchExams(semesterName: semester, jitter: true);
+    } catch (error) {
+      return _failed(error, started: started, step: '考试');
+    }
+
+    // 空列表保护：教务偶发返回空页时，绝不能把本地已有的考试抹掉。
+    // 只有"本地本来就是空的"或"确实查到了数据"才覆盖存档。
+    if (latest.isEmpty && previous.isNotEmpty) {
+      _diagnostics?.addAction(
+        '后台同步 · 考试返回空列表',
+        detail: '$_tag 本地有 ${previous.length} 条，未覆盖',
+        isError: false,
+      );
+      return BackgroundSyncOutcome(
+        failure: BackgroundSyncFailure.server,
+        ranAt: started,
+        message: '考试查询返回空列表，已保留本地数据',
+      );
+    }
+
+    await _writeExams(latest);
+
+    final pending = await _alerts.pendingExams(latest);
+    if (pending.isEmpty) {
+      return null;
+    }
+    // 区分「新增一场考试」与「已排好的考试改了时间 / 地点」：
+    // 两者都值得提醒，但文案不同——把调整说成"新考试"会让人以为多了一门。
+    final diff = _diffExams(pending, previous);
+    final notified = await _notifyExams(diff);
+    if (notified) {
+      // 通知真的发出去了才登记已读：权限被拒时留给前台弹窗再提示一次。
+      await _alerts.markExamsShown(pending);
+    }
+    _newExams = pending.length;
+    return null;
+  }
+
+  Future<bool> _notifyExams(_ExamDiff diff) async {
+    if (diff.added.isEmpty && diff.updated.isEmpty) return false;
+    final updatedOnly = diff.added.isEmpty;
+    final entries = updatedOnly ? diff.updated : diff.added;
+    final ok = await _notifications.notifyExams(entries, updated: updatedOnly);
+    // 新增与调整同时存在时，调整这一批单独再发一条（不同 id，不互相覆盖）。
+    if (!updatedOnly && diff.updated.isNotEmpty) {
+      await _notifications.notifyExams(diff.updated, updated: true);
+    }
+    return ok;
+  }
+
+  /// 同步成绩；返回 null 表示本次同步成功完成。
+  Future<BackgroundSyncOutcome?> _syncScores({
+    required String semester,
+    required DateTime started,
+  }) async {
+    final previous = await _readScores();
+    List<ScoreEntry> latest;
+    try {
+      latest = await _api.fetchScores(jitter: true);
+    } catch (error) {
+      return _failed(error, started: started, step: '成绩');
+    }
+
+    if (latest.isEmpty && previous.isNotEmpty) {
+      _diagnostics?.addAction(
+        '后台同步 · 成绩返回空列表',
+        detail: '$_tag 本地有 ${previous.length} 条，未覆盖',
+        isError: false,
+      );
+      return BackgroundSyncOutcome(
+        failure: BackgroundSyncFailure.server,
+        ranAt: started,
+        message: '成绩查询返回空列表，已保留本地数据',
+      );
+    }
+
+    await _writeScores(latest);
+
+    final pending = await _alerts.pendingScores(
+      latest,
+      currentSemester: semester,
+    );
+    if (pending.isEmpty) {
+      return null;
+    }
+    final diff = _diffScores(pending, previous);
+    final updatedOnly = diff.added.isEmpty;
+    final entries = updatedOnly ? diff.updated : diff.added;
+    final ok = await _notifications.notifyScores(
+      entries,
+      semester: semester,
+      updated: updatedOnly,
+    );
+    if (!updatedOnly && diff.updated.isNotEmpty) {
+      await _notifications.notifyScores(
+        diff.updated,
+        semester: semester,
+        updated: true,
+      );
+    }
+    if (ok) {
+      await _alerts.markScoresShown(pending);
+    }
+    _newScores = pending.length;
+    return null;
+  }
+
+  /// 把一次查询异常翻译成结果（不抛给上层）。
+  BackgroundSyncOutcome _failed(
+    Object error, {
+    required DateTime started,
+    required String step,
+  }) {
+    final failure = _classify(error);
+    return BackgroundSyncOutcome(
+      failure: failure,
+      ranAt: started,
+      message: '$step查询失败：$failure',
+    );
+  }
+
+  /// 网络类 → 可重试；会话失效 / 业务错误 → 不重试。
+  ///
+  /// 验证码、密码错误、页面改版都属于"再试一次也不会变"的失败，
+  /// 反复重放还可能触发学校风控，因此一律不重试。
+  BackgroundSyncFailure _classify(Object error) {
+    if (error is SessionExpiredException) {
+      return BackgroundSyncFailure.sessionUnavailable;
+    }
+    if (error is FormatException) {
+      return BackgroundSyncFailure.parse;
+    }
+    if (looksLikeNetworkFailure(error.toString())) {
+      return BackgroundSyncFailure.network;
+    }
+    return BackgroundSyncFailure.server;
+  }
+
+  /// 错误信息里的一句结论：去掉异常类名前缀，也不拼接任何凭据。
+  String _safeMessage(Object error) =>
+      error.toString().replaceFirst('Exception: ', '');
+
+  Future<void> _persist(BackgroundSyncOutcome outcome) async {
+    final current = await _state.read();
+    await _state.write(
+      current.copyWith(
+        lastRunAt: outcome.ranAt,
+        lastExamSyncAt: outcome.examChecked ? outcome.ranAt : null,
+        lastScoreSyncAt: outcome.scoreChecked ? outcome.ranAt : null,
+        failure: outcome.failure,
+        message: outcome.message,
+        newExams: outcome.newExams,
+        newScores: outcome.newScores,
+        studentId: _account.lastLoginStudentId ?? current.studentId,
+      ),
+    );
+  }
+
+  /// 只写必要的一条：发生了什么，不含任何名单 / 凭据。
+  void _log(BackgroundSyncOutcome outcome) {
+    final detail = switch (outcome.failure) {
+      BackgroundSyncFailure.none => 'success（考试 ${outcome.newExams} · 成绩 ${outcome.newScores}）',
+      BackgroundSyncFailure.sessionUnavailable => 'session expired',
+      BackgroundSyncFailure.network => 'network unavailable',
+      BackgroundSyncFailure.timeout => 'timeout',
+      BackgroundSyncFailure.disabled => 'disabled',
+      BackgroundSyncFailure.signedOut => 'signed out',
+      _ => outcome.failure.name,
+    };
+    _diagnostics?.addAction(
+      '后台同步',
+      detail: '$_tag $detail',
+      isError: !outcome.succeeded && outcome.failure != BackgroundSyncFailure.disabled,
+    );
+  }
+
+  Future<bool?> _readBool(String key) async {
+    final prefs = await _storage.open();
+    return prefs.getBool(key);
+  }
+
+  Future<String> _readSemester() async {
+    final prefs = await _storage.open();
+    return prefs.getString(LocalScheduleRepository.semesterStorageKey)?.trim() ??
+        '';
+  }
+
+  Future<List<ExamEntry>> _readExams() async {
+    final prefs = await _storage.open();
+    final raw = prefs.getString(LocalExamsRepository.storageKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return [
+        for (final item in list)
+          ExamEntry.fromJson(Map<String, dynamic>.from(item as Map)),
+      ];
+    } catch (_) {
+      // 存档坏了就当作没有历史：最坏的结果是多提醒一次。
+      return const [];
+    }
+  }
+
+  Future<void> _writeExams(List<ExamEntry> exams) async {
+    final prefs = await _storage.open();
+    await prefs.setString(
+      LocalExamsRepository.storageKey,
+      jsonEncode([for (final entry in exams) entry.toJson()]),
+    );
+  }
+
+  Future<List<ScoreEntry>> _readScores() async {
+    final prefs = await _storage.open();
+    final raw = prefs.getString(LocalScoresRepository.storageKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return [
+        for (final item in list)
+          ScoreEntry.fromJson(Map<String, dynamic>.from(item as Map)),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _writeScores(List<ScoreEntry> scores) async {
+    final prefs = await _storage.open();
+    await prefs.setString(
+      LocalScoresRepository.storageKey,
+      jsonEncode([for (final entry in scores) entry.toJson()]),
+    );
+  }
+}
+
+/// 待提醒的考试按「新增 / 调整」分开。
+typedef _ExamDiff = ({List<ExamEntry> added, List<ExamEntry> updated});
+
+/// 一场考试的"身份"：课程号 + 名称。
+///
+/// 教务没有给考试 ID，用这两个字段认人；课程号为空时退回课程名。
+/// 时间、地点、座位**不进身份**：它们变了才叫调整，否则会误判成一场新考试。
+String _examIdentity(ExamEntry exam) =>
+    exam.courseCode.trim().isEmpty
+        ? exam.courseName.trim()
+        : '${exam.courseCode.trim()}|${exam.courseName.trim()}';
+
+_ExamDiff _diffExams(List<ExamEntry> pending, List<ExamEntry> previous) {
+  final previousByIdentity = {
+    for (final exam in previous) _examIdentity(exam): exam,
+  };
+  final added = <ExamEntry>[];
+  final updated = <ExamEntry>[];
+  for (final exam in pending) {
+    final old = previousByIdentity[_examIdentity(exam)];
+    if (old == null) {
+      added.add(exam);
+      continue;
+    }
+    final changed =
+        old.examTime.trim() != exam.examTime.trim() ||
+        old.examRoom.trim() != exam.examRoom.trim() ||
+        old.seatNumber.trim() != exam.seatNumber.trim();
+    if (changed) {
+      updated.add(exam);
+    }
+    // 完全相同的情况理论上不会出现：ExamScoreAlertService 的 key 已含
+    // 时间地点，完全一致会被判为"提示过"。
+  }
+  return (added: added, updated: updated);
+}
+
+typedef _ScoreDiff = ({List<ScoreEntry> added, List<ScoreEntry> updated});
+
+/// 一门成绩的"身份"：学期 + 课程号 + 名称。
+///
+/// 分数与修读方式**不进身份**：出分、改分、补考 / 重修成绩都属于"同一门课的
+/// 成绩变化"，不是一门全新的课程。
+String _scoreIdentity(ScoreEntry entry) => [
+  entry.semester.trim(),
+  entry.courseCode.trim().isEmpty ? entry.courseName.trim() : entry.courseCode.trim(),
+  entry.courseName.trim(),
+].join('|');
+
+_ScoreDiff _diffScores(List<ScoreEntry> pending, List<ScoreEntry> previous) {
+  final previousByIdentity = {
+    for (final entry in previous) _scoreIdentity(entry): entry,
+  };
+  final added = <ScoreEntry>[];
+  final updated = <ScoreEntry>[];
+  for (final entry in pending) {
+    final old = previousByIdentity[_scoreIdentity(entry)];
+    if (old == null) {
+      added.add(entry);
+      continue;
+    }
+    if (old.score.trim() != entry.score.trim() ||
+        old.scoreFlag.trim() != entry.scoreFlag.trim()) {
+      updated.add(entry);
+    }
+  }
+  return (added: added, updated: updated);
+}

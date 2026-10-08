@@ -11,6 +11,7 @@ import '../services/diagnostic_store.dart';
 import '../services/external_link_service.dart';
 import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
+import '../background/background_sync_controller.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/notification_service.dart';
 import '../viewmodels/about_view_model.dart';
@@ -106,6 +107,14 @@ class AppDependencies {
     alerts = ExamScoreAlertService(preferences);
     // 系统通知（考试安排、成绩出分）；平台不支持时自动静默。
     notifications = AppNotificationService(diagnostics: diagnostics);
+    // 后台周期检查（考试 / 成绩）的注册状态机：它只负责"注册还是取消"，
+    // 真正的同步逻辑在 lib/background/background_sync_service.dart。
+    backgroundSyncController = BackgroundSyncController(
+      settingsRepository,
+      account,
+      alerts,
+      storage: preferences,
+    );
     // 课程号 → 任课教师（成绩表没有教师列，课表里有）：课表同步时顺手记录，
     // 成绩里出现、本地却没有的学期由 SessionActions 在启动后补齐。
     // 要在 session 之前建好。
@@ -275,6 +284,9 @@ class AppDependencies {
 
   /// 系统通知（考试安排、成绩出分）。
   late final AppNotificationService notifications;
+
+  /// 后台周期任务的注册 / 取消（按设置与登录态对齐）。
+  late final BackgroundSyncController backgroundSyncController;
 
   /// 学期开学日期的云端同步：保存开关、云端校历缓存与用户已经做过的决定。
   late final SemesterSyncRepository semesterSyncRepository;

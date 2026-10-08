@@ -93,6 +93,11 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setDataCollectionEnabled =>
       _settings.setDataCollectionEnabled;
 
+  /// 是否允许在后台检查新的考试与成绩（默认关闭，需用户明确打开）。
+  bool get backgroundSyncEnabled => _settings.backgroundSyncEnabled;
+  Future<void> Function(bool) get setBackgroundSyncEnabled =>
+      _settings.setBackgroundSyncEnabled;
+
   /// 用户已同意的政策版本（0 = 从未同意）。
   int get acceptedPolicyVersion => _settings.acceptedPolicyVersion;
 

@@ -203,6 +203,18 @@ abstract class SettingsRepository extends Repository {
   bool get dataCollectionEnabled;
   Future<void> setDataCollectionEnabled(bool value);
 
+  /// 是否允许在后台（App 没打开时）检查新的考试与成绩。
+  ///
+  /// **默认 false**：与数据收集一样按 opt-in 处理——后台联网属于"用户没看着
+  /// 的时候替他发请求"，必须本人打开才算同意。
+  ///
+  /// 它与 [dataCollectionEnabled] 是**两件事**，不要混为一谈：
+  /// - 后台检查查的是用户**自己的**考试与成绩，属于应用功能，数据只进本机；
+  /// - 数据收集是匿名使用统计与崩溃上报，会上报到第三方。
+  /// 关掉数据收集不影响后台检查，反之亦然。
+  bool get backgroundSyncEnabled;
+  Future<void> setBackgroundSyncEnabled(bool value);
+
   /// 用户已同意的政策版本；0 表示从未同意过。
   int get acceptedPolicyVersion;
 
@@ -302,6 +314,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get dataCollectionEnabled => _dataCollectionEnabled;
 
   @override
+  bool get backgroundSyncEnabled => _backgroundSyncEnabled;
+
+  @override
   int get acceptedPolicyVersion => _acceptedPolicyVersion;
 
   @override
@@ -345,6 +360,7 @@ class LocalSettingsRepository extends SettingsRepository {
   DateTime? _lastScheduleSyncAt;
   bool _receiveBetaUpdates = false;
   bool _dataCollectionEnabled = false;
+  bool _backgroundSyncEnabled = false;
   int _acceptedPolicyVersion = 0;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
@@ -361,7 +377,7 @@ class LocalSettingsRepository extends SettingsRepository {
         (legacyDark == null ? 'system' : legacyDark ? 'dark' : 'light');
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
     _hasAcceptedUserAgreement =
-        prefs.getBool(_userAgreementAcceptedKey) ?? false;
+        prefs.getBool(userAgreementAcceptedKey) ?? false;
     _lastFreeClassroomCampus = prefs.getString(_freeClassroomCampusKey);
     _lastFreeClassroomBuilding = prefs.getString(_freeClassroomBuildingKey);
     // 课表显示偏好与主题一样，未同意协议时也照常恢复。
@@ -418,6 +434,9 @@ class LocalSettingsRepository extends SettingsRepository {
     _receiveBetaUpdates = prefs.getBool(_receiveBetaUpdatesKey) ?? false;
     // 数据收集授权：存档里没有这个键 = 从未同意过 = 关闭（默认不收集）。
     _dataCollectionEnabled = prefs.getBool(dataCollectionEnabledKey) ?? false;
+    // 后台检查同样是 opt-in：存档里没有这个键 = 从未同意过 = 关闭。
+    _backgroundSyncEnabled =
+        prefs.getBool(backgroundSyncEnabledKey) ?? false;
     // 政策版本：老存档只有 user_agreement_accepted 布尔、没有版本号，读出来是 0，
     // 于是「已同意旧版协议」的老用户也会再看到一次新版政策弹窗——这正是我们要的。
     _acceptedPolicyVersion =
@@ -461,7 +480,7 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   Future<void> acceptCurrentPolicy({required bool dataCollection}) async {
     final prefs = await _storage.open();
-    await prefs.setBool(_userAgreementAcceptedKey, true);
+    await prefs.setBool(userAgreementAcceptedKey, true);
     await prefs.setString(
       _userAgreementVersionKey,
       '${SettingsRepository.currentPolicyVersion}',
@@ -488,7 +507,10 @@ class LocalSettingsRepository extends SettingsRepository {
 
   /// 合法的主题模式值。
   static const _themeModeValues = {'light', 'dark', 'system'};
-  static const _userAgreementAcceptedKey = 'user_agreement_accepted';
+  /// 是否已同意《使用协议与隐私政策》。**公开**的原因同
+  /// [backgroundSyncEnabledKey]：后台任务在没有界面的 isolate 里，未同意协议
+  /// 时不应替用户发出任何教务请求。
+  static const userAgreementAcceptedKey = 'user_agreement_accepted';
   static const _scheduleBackgroundKey = 'schedule_background_base64';
   static const _scheduleBackgroundOpacityKey = 'schedule_background_opacity';
   static const _semesterStartDateKey = 'semester_start_date';
@@ -522,6 +544,10 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 直接读这个键，决定要不要初始化 Clarity / Firebase——那时 AppDependencies
   /// 还没装好，拿不到仓库实例，只能按键名直接读存档。
   static const dataCollectionEnabledKey = 'data_collection_enabled';
+
+  /// 后台检查考试与成绩的开关。**刻意公开**：后台任务跑在没有界面的 isolate
+  /// 里，那时拿不到仓库实例，只能按键名直接读一次这个 bool 来决定要不要继续。
+  static const backgroundSyncEnabledKey = 'background_sync_enabled';
 
   /// 已同意政策的版本号（以字符串存档：PreferencesService 只有 String/Bool/Double）。
   static const _userAgreementVersionKey = 'user_agreement_version';
@@ -859,6 +885,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(dataCollectionEnabledKey, value);
+  }
+
+  @override
+  Future<void> setBackgroundSyncEnabled(bool value) async {
+    if (_backgroundSyncEnabled == value) return;
+    _backgroundSyncEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(backgroundSyncEnabledKey, value);
   }
 
   DateTime? _decodeDate(String? raw) {

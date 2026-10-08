@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/deferred_navigation.dart';
 import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
 import '../viewmodels/notice_view_model.dart';
@@ -14,9 +15,14 @@ import '../widgets/exam_score_alert_dialog.dart';
 import '../widgets/notice_dialog.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
+import '../services/notification_service.dart';
 import 'apps_page.dart';
+// 成绩与考试页只由「点通知」进入，改成 deferred：Web 端切出主 chunk，加载与
+// 压栈统一走 pushDeferredPage（见 _openNotificationTarget）。
+import 'exams_page.dart' deferred as exams_page;
 import 'login_page.dart';
 import 'schedule_page.dart';
+import 'scores_page.dart' deferred as scores_page;
 
 class RootPage extends StatefulWidget {
   const RootPage({super.key});
@@ -60,17 +66,72 @@ class _RootPageState extends State<RootPage> {
     // 静默刷新（不经过 isAutoSyncing）也能覆盖到。
     AppScope.of(context).exams.addListener(_handleDataChanged);
     AppScope.of(context).scores.addListener(_handleDataChanged);
+    // 通知点击：App 本来就在前台时走这条监听。
+    AppScope.of(context).notifications.tapPayload.addListener(
+      _handleNotificationTap,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowPolicyDialog();
       _refreshRemotePrompts();
       unawaited(_prefetchSemesterDates());
       // 本地缓存也先过一遍：此时只为建立「已读基线」，不会弹任何东西。
       unawaited(_checkDataAlerts());
+      // App 是被通知拉起来的：直接进对应页面。
+      unawaited(_handleNotificationLaunch());
     });
+  }
+
+  /// 应用是被通知点击拉起的：读出 payload 并跳到对应页面。
+  ///
+  /// 后台同步发的通知点进来应该直接看到考试 / 成绩，而不是停在课表让用户自己找。
+  Future<void> _handleNotificationLaunch() async {
+    if (!mounted) return;
+    final payload = await AppScope.of(context).notifications.takeLaunchPayload();
+    if (!mounted || payload == null) return;
+    _openNotificationTarget(payload);
+  }
+
+  /// App 在前台时用户点了通知栏里的通知。
+  void _handleNotificationTap() {
+    if (!mounted) return;
+    final notifier = AppScope.of(context).notifications.tapPayload;
+    final payload = notifier.value;
+    if (payload == null) return;
+    // 先清空：同一次点击不应被处理两次。
+    notifier.value = null;
+    _openNotificationTarget(payload);
+  }
+
+  void _openNotificationTarget(String payload) {
+    // 未登录时考试 / 成绩页没有内容可看，跳转反而令人困惑。
+    if (!viewModel.isLoggedIn) return;
+    // 这两个页面都是延迟加载的库：先把 chunk 拉下来再压栈。用户此刻已经点过
+    // 通知，不需要额外的过渡界面。
+    switch (payload) {
+      case AppNotificationService.scorePayload:
+        unawaited(
+          pushDeferredPage(
+            context,
+            load: scores_page.loadLibrary,
+            builder: () => scores_page.ScoresPage(),
+          ),
+        );
+      case AppNotificationService.examPayload:
+        unawaited(
+          pushDeferredPage(
+            context,
+            load: exams_page.loadLibrary,
+            builder: () => exams_page.ExamsPage(),
+          ),
+        );
+    }
   }
 
   @override
   void dispose() {
+    AppScope.of(context).notifications.tapPayload.removeListener(
+      _handleNotificationTap,
+    );
     AppScope.of(context).exams.removeListener(_handleDataChanged);
     AppScope.of(context).scores.removeListener(_handleDataChanged);
     _notices.removeListener(_handleNoticeStateChanged);
@@ -158,6 +219,9 @@ class _RootPageState extends State<RootPage> {
   }
 
   void _handleLoginStateChanged() {
+    // 登录 / 退出 / 换号都会走到这里：顺带把后台任务的注册状态对齐
+    // （退出登录会取消任务，换号会清掉上一个账号的提醒记录）。
+    unawaited(AppScope.of(context).backgroundSyncController.sync());
     _maybeShowPolicyDialog();
     // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
     unawaited(_presentPendingPrompt());
