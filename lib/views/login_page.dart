@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/deferred_navigation.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/remote_notice.dart';
 import '../services/ids_login_failure_hint.dart';
@@ -17,10 +18,12 @@ import '../widgets/collapsible_release_notes.dart';
 import '../widgets/semester_selector.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
-import 'diagnostic_page.dart';
-import 'feedback_group_page.dart';
-import 'network_diagnostic_page.dart';
-import 'scores_page.dart';
+// 这四个页面只有点进去才用得到（成绩、诊断日志、网络诊断、反馈群），改成
+// deferred 导入让 Web 端把它们切出主 chunk；跳转统一走 pushDeferredPage。
+import 'diagnostic_page.dart' deferred as diagnostic_page;
+import 'feedback_group_page.dart' deferred as feedback_group_page;
+import 'network_diagnostic_page.dart' deferred as network_diagnostic_page;
+import 'scores_page.dart' deferred as scores_page;
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -195,9 +198,12 @@ class _LoginPageState extends State<LoginPage> {
                               AppScope.of(
                                 dialogContext,
                               ).diagnostics.addAction('打开诊断日志');
-                              Navigator.of(dialogContext).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const DiagnosticPage(),
+                              unawaited(
+                                pushDeferredPage(
+                                  dialogContext,
+                                  load: diagnostic_page.loadLibrary,
+                                  builder: () =>
+                                      diagnostic_page.DiagnosticPage(),
                                 ),
                               );
                             },
@@ -213,9 +219,11 @@ class _LoginPageState extends State<LoginPage> {
                               AppScope.of(
                                 dialogContext,
                               ).diagnostics.addAction('打开网络诊断');
-                              Navigator.of(dialogContext).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const NetworkDiagnosticPage(),
+                              unawaited(
+                                pushDeferredPage(
+                                  dialogContext,
+                                  load: network_diagnostic_page.loadLibrary,
+                                  builder: () => network_diagnostic_page.NetworkDiagnosticPage(),
                                 ),
                               );
                             },
@@ -231,9 +239,12 @@ class _LoginPageState extends State<LoginPage> {
                               AppScope.of(
                                 dialogContext,
                               ).diagnostics.addAction('打开反馈交流群');
-                              Navigator.of(dialogContext).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const FeedbackGroupPage(),
+                              unawaited(
+                                pushDeferredPage(
+                                  dialogContext,
+                                  load: feedback_group_page.loadLibrary,
+                                  builder: () =>
+                                      feedback_group_page.FeedbackGroupPage(),
                                 ),
                               );
                             },
@@ -415,7 +426,7 @@ class _LoginPageState extends State<LoginPage> {
                     listenable: _notices,
                     builder: (context, _) {
                       final update = _notices.availableUpdate;
-                      if (update == null) return const SizedBox.shrink();
+                      if (update == null) return SizedBox.shrink();
                       return Padding(
                         padding: const EdgeInsets.only(right: 4),
                         child: _UpdateCapsule(
@@ -947,10 +958,11 @@ class _LoginCardState extends State<LoginCard> {
 
   Future<void> _openScoresPage() async {
     AppScope.of(context).diagnostics.addAction('打开成绩页');
-    AppScope.of(context).diagnostics.addAction('打开成绩页');
-    await Navigator.of(
+    await pushDeferredPage(
       context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const ScoresPage()));
+      load: scores_page.loadLibrary,
+      builder: () => scores_page.ScoresPage(),
+    );
   }
 
   @override
@@ -1362,7 +1374,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     // 免得数据回来时下方内容突然被顶下去——界面频繁变动比「暂时没有数据」
     // 更让人难受。
     if (kIsWeb) {
-      return const SizedBox.shrink();
+      return SizedBox.shrink();
     }
     final items = _items;
     final displayItems = (items == null || items.isEmpty)

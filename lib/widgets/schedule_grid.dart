@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 
 import '../app/app_scope.dart';
 import '../viewmodels/schedule_view_model.dart';
-import '../views/custom_courses_page.dart';
+// 自定义课程编辑器只在用户编辑课程时才需要，改成 deferred 导入让 Web 端把它切出
+// 主 chunk（课表网格本身在首屏）。调用前先 loadLibrary，见 _editCourse。
+import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
 import '../models/course_block_data.dart';
 import '../models/schedule_row_height_mode.dart';
@@ -437,7 +439,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         : (viewModel.courseOverrideOf(course) ??
               viewModel.originalCourseOf(course) ??
               course);
-    final updated = await openCustomCourseEditor(
+    // 编辑器所在的库是延迟加载的（Web 端独立 chunk），先把 chunk 拉下来再打开。
+    await custom_courses_page.loadLibrary();
+    if (!mounted) return null;
+    final updated = await custom_courses_page.openCustomCourseEditor(
       context,
       initialCourse: baseCourse,
       useDialog: true,

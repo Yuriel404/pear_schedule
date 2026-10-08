@@ -210,6 +210,11 @@ jobs:
       - name: 拉取依赖
         run: flutter pub get
 
+      # 加载页显示的版本号取自 web/manifest.json，事实来源是 pubspec.yaml：
+      # 构建前同步一遍，避免发出去的产物带着旧号（见 tool/sync_web_version.dart）。
+      - name: 同步 Web 版本号
+        run: dart run tool/sync_web_version.dart
+
       - name: 构建 Web
         run: flutter build web --no-pub
 

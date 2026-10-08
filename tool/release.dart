@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import 'gen_release_notes.dart';
+import 'sync_web_version.dart';
 
 /// 发布构建脚本：管理 Android versionCode 的递增，并触发 release 构建。
 ///
@@ -160,6 +161,10 @@ Future<void> main(List<String> args) async {
   state['history'] = history;
   _writeState(stateFile, state);
   stdout.writeln('已更新         : pubspec.yaml 与 tool/$_stateFileName');
+
+  // Web 加载页显示的版本号取自 web/manifest.json，事实来源同样是 pubspec.yaml，
+  // 顺手同步掉：这一步过去靠手工维护，实际漏过一次（加载页显示的是旧号）。
+  syncWebVersionFromPubspec(root: root);
 
   if (options.noBuild) {
     stdout.writeln('\n已跳过构建（--no-build）。');
