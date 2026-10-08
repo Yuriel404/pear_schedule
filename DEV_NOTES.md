@@ -51,6 +51,19 @@
 - v1.1.4 及更早版本的发布说明原先只在 App 内维护，现已补录进 `RELEASE_NOTES.md`
   （旧条目保持原样，未改写），使其成为**用户可见内容的唯一来源**。
 
+## UI 组件与弹窗
+
+- **新增 MD3 通用弹窗**：`lib/widgets/app_dialog.dart`（`AppDialog` / `showAppDialog`），
+  实现 MD3 的圆角（28dp）、层级（6dp，同时给 `surfaceTint`）、响应式宽度
+  （`min(560, 屏宽-48)`、不小于 280）、窄屏按钮堆叠规则、emphasized 动效曲线与
+  `scopesRoute` 无障碍；测试见 `test/widgets/app_dialog_test.dart`（8 项行为契约）。
+- **存量弹窗尚未迁移**：确认框、更新、公告、考试/成绩提醒、开学日期规则与同步、构建信息、
+  协议与隐私政策，以及登录页与自定义课程页里的内联弹窗，目前仍是各自的 `AlertDialog`。
+  统一迁移的方案、批次与坑（**尤其是 `AppColors` 与 `ColorScheme` 两套色板必须先决策，
+  标题字号 17sp 与 `headlineSmall` 也不一致**）记录在
+  [`docs/DIALOG_MIGRATION_TODO.md`](docs/DIALOG_MIGRATION_TODO.md)，状态为**未开始**。
+- 底部抽屉（`showModalBottomSheet`）不在迁移范围：形态不同，不改成弹窗。
+
 ## 数据收集与隐私（约定）
 
 - **默认关闭、必须显式授权**：存档键 `data_collection_enabled`（默认 false）决定 Clarity 与
