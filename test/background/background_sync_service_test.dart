@@ -62,8 +62,9 @@ void main() {
     courseNature: '通识',
   );
 
-  BackgroundSyncService build() {
+  BackgroundSyncService build({bool devBuild = false}) {
     return BackgroundSyncService(
+      devBuildProbe: () async => devBuild,
       storage: storage,
       api: api,
       account: account,
@@ -227,6 +228,42 @@ void main() {
     // 数据仍然写回本地，进 App 就能看到。
     final prefs = await storage.open();
     expect(prefs.getString(LocalExamsRepository.storageKey), isNotEmpty);
+  });
+
+  test('正式包不发「后台同步记录」通知', () async {
+    await alerts.seedBaseline(
+      exams: const [],
+      scores: const [],
+      currentSemester: semester,
+    );
+    api.exams = [exam()];
+    await build(devBuild: false).run();
+    expect(notifications.traceCalls, isEmpty);
+  });
+
+  test('开发包每次运行都发一条记录通知（无论有没有新增）', () async {
+    await alerts.seedBaseline(
+      exams: const [],
+      scores: const [],
+      currentSemester: semester,
+    );
+    api.exams = [exam()];
+    api.scores = [score()];
+    await build(devBuild: true).run();
+    // 第二次：抓到的是同一批数据 → 没有新增，但记录通知照发。
+    await build(devBuild: true).run();
+    expect(notifications.traceCalls, hasLength(2));
+    // 记录里要能看出"抓到了什么"，而不只是"有没有新增"。
+    expect(notifications.traceCalls.first, contains('抓到 考试 1 / 成绩 1'));
+    expect(notifications.traceCalls.last, contains('抓到 考试 1 / 成绩 1'));
+    expect(notifications.traceCalls.last, contains('无新增'));
+  });
+
+  test('开发包同步失败时也留一条记录通知', () async {
+    api.examError = const SocketException('failed host lookup');
+    await build(devBuild: true).run();
+    expect(notifications.traceCalls, hasLength(1));
+    expect(notifications.traceCalls.first, contains('network'));
   });
 
   test('每次运行都留下一条可查的运行记录', () async {
@@ -497,6 +534,9 @@ class _FakeNotifications extends AppNotificationService {
   final List<bool> examUpdatedFlags = [];
   final List<bool> scoreUpdatedFlags = [];
 
+  /// 开发包专用的「后台同步记录」通知。
+  final List<String> traceCalls = [];
+
   /// 模拟"通知权限被拒"：此时同步照常，只是发不出通知。
   bool deliver = true;
 
@@ -505,6 +545,15 @@ class _FakeNotifications extends AppNotificationService {
     if (exams.isEmpty) return false;
     examCalls.add(exams);
     examUpdatedFlags.add(updated);
+    return deliver;
+  }
+
+  @override
+  Future<bool> notifyBackgroundSyncTrace({
+    required bool succeeded,
+    required String detail,
+  }) async {
+    traceCalls.add(detail);
     return deliver;
   }
 

@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
 import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
 import '../repositories/account_repository.dart';
@@ -25,6 +28,8 @@ class BackgroundSyncOutcome {
     this.message = '',
     this.examChecked = false,
     this.scoreChecked = false,
+    this.fetchedExams = 0,
+    this.fetchedScores = 0,
     this.newExams = 0,
     this.newScores = 0,
   });
@@ -36,6 +41,13 @@ class BackgroundSyncOutcome {
   /// 本次是否真的完成了一次考试 / 成绩查询。
   final bool examChecked;
   final bool scoreChecked;
+
+  /// 本次**抓到**的考试 / 成绩条数（不是新增条数）。
+  ///
+  /// 开发版用它做"后台到底抓没抓到东西"的记录——有没有新内容是另一回事。
+  final int fetchedExams;
+  final int fetchedScores;
+
   final int newExams;
   final int newScores;
 
@@ -72,6 +84,9 @@ class BackgroundSyncService {
     BackgroundSyncRunLog? runLog,
     DiagnosticLog? diagnostics,
     DateTime Function()? now,
+    // 「是不是开发包」可注入：默认读版本名，测试里直接给定值，
+    // 免得单元测试去调平台插件。
+    Future<bool> Function()? devBuildProbe,
     Duration timeout = const Duration(minutes: 3),
     Duration requestSpacing = const Duration(seconds: 1),
   }) : _storage = storage,
@@ -83,6 +98,7 @@ class BackgroundSyncService {
        _runLog = runLog ?? BackgroundSyncRunLog(storage),
        _diagnostics = diagnostics,
        _now = now ?? DateTime.now,
+       _devBuildProbe = devBuildProbe ?? _isDevBuildDefault,
        _timeout = timeout,
        _requestSpacing = requestSpacing;
 
@@ -96,6 +112,9 @@ class BackgroundSyncService {
   final DiagnosticLog? _diagnostics;
 
   final DateTime Function() _now;
+
+  /// 判定当前是不是开发包（见 [_traceRunIfDevBuild]）。
+  final Future<bool> Function() _devBuildProbe;
 
   /// 整体超时：WorkManager 给单个任务的时间上限是 10 分钟，这里留足余量。
   ///
@@ -136,8 +155,89 @@ class BackgroundSyncService {
     _log(outcome);
     // 每次运行都留一条可查的记录：后台跑完没人看见，"怎么没提醒我"只能靠它回答。
     await _recordRun(outcome, startedAt: started);
+    await _traceRunIfDevBuild(outcome, startedAt: started);
     return outcome;
   }
+
+  /// 开发包才有的「后台同步记录」通知。
+  ///
+  /// 目的很单纯：**确认后台真的跑了、跑到哪一步、抓到了什么**。正式包里后台
+  /// 是安静的（只在该提醒时才出声），但开发包需要这条痕迹来验收调度，否则只能
+  /// 靠 adb 抓日志。
+  ///
+  /// 无论有没有新增考试 / 成绩都会发——"抓到了 3 门考试、0 条新增"同样是有效
+  /// 记录。失败也发一条，方便当场看到停在哪个环节。
+  Future<void> _traceRunIfDevBuild(
+    BackgroundSyncOutcome outcome, {
+    required DateTime startedAt,
+  }) async {
+    if (!await _devBuildProbe()) return;
+    try {
+      await _notifications.notifyBackgroundSyncTrace(
+        succeeded: outcome.succeeded,
+        detail: _traceDetail(outcome, startedAt: startedAt),
+      );
+    } catch (_) {
+      // 记录通知发不出去无所谓：它本来就是旁路。
+    }
+  }
+
+  String _traceDetail(
+    BackgroundSyncOutcome outcome, {
+    required DateTime startedAt,
+  }) {
+    final time =
+        '${_pad2(startedAt.hour)}:${_pad2(startedAt.minute)}';
+    final elapsed =
+        '${(_now().difference(startedAt).inMilliseconds / 1000).toStringAsFixed(1)}s';
+    final fetched = <String>[
+      if (outcome.examChecked) '考试 ${outcome.fetchedExams}',
+      if (outcome.scoreChecked) '成绩 ${outcome.fetchedScores}',
+    ];
+    if (outcome.succeeded) {
+      final total = outcome.newExams + outcome.newScores;
+      return [
+        time,
+        if (fetched.isEmpty) '未查询' else '抓到 ${fetched.join(' / ')}',
+        total == 0 ? '无新增' : '新增 $total',
+        elapsed,
+      ].join(' · ');
+    }
+    return [
+      time,
+      outcome.failure.name,
+      if (outcome.message.isNotEmpty) outcome.message,
+      elapsed,
+    ].join(' · ');
+  }
+
+  String _pad2(int value) => value.toString().padLeft(2, '0');
+
+  /// 是不是开发包。
+  ///
+  /// 判据：本地 debug 运行（`kDebugMode`），或版本名里带 `-dev`（dev 包的版本名
+  /// 形如 `1.1.8-dev.20260928.ab12cd`，由 dev 构建流水线生成）。正式包两者都不满足。
+  static bool? _devBuildCached;
+
+  /// 默认判定：给构造器的 [devBuildProbe] 用（顶层/静态，才能出现在初始化列表里）。
+  static Future<bool> _isDevBuildDefault() async {
+    final cached = _devBuildCached;
+    if (cached != null) return cached;
+    var dev = kDebugMode;
+    if (!dev) {
+      try {
+        final info = await PackageInfo.fromPlatform();
+        dev = info.version.contains('-dev');
+      } catch (_) {
+        // 读不到版本就当正式包：宁可少发一条记录，也不要在正式包里弹通知。
+        dev = false;
+      }
+    }
+    _devBuildCached = dev;
+    return dev;
+  }
+
+
 
   /// 把本次运行写进运行日志（失败也不影响同步结果）。
   Future<void> _recordRun(
@@ -261,6 +361,8 @@ class BackgroundSyncService {
       ranAt: started,
       examChecked: examEnabled,
       scoreChecked: scoreEnabled,
+      fetchedExams: examEnabled ? _fetchedExams : 0,
+      fetchedScores: scoreEnabled ? _fetchedScores : 0,
       newExams: _newExams,
       newScores: _newScores,
     );
@@ -268,6 +370,10 @@ class BackgroundSyncService {
 
   int _newExams = 0;
   int _newScores = 0;
+
+  /// 本次抓到的条数（开发版记录用，见 [_traceRunIfDevBuild]）。
+  int _fetchedExams = 0;
+  int _fetchedScores = 0;
 
   Future<bool> _loginQuietly() async {
     try {
@@ -315,6 +421,7 @@ class BackgroundSyncService {
       );
     }
 
+    _fetchedExams = latest.length;
     await _writeExams(latest);
 
     // 只挑"还没发过通知"的：同一条考试/成绩不会因为每 15 分钟跑一次就重复弹通知。
@@ -382,6 +489,7 @@ class BackgroundSyncService {
       );
     }
 
+    _fetchedScores = latest.length;
     await _writeScores(latest);
 
     final pending = await _alerts.pendingScoreNotifications(

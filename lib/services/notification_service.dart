@@ -41,6 +41,11 @@ class AppNotificationService {
   static const int examUpdateNotificationId = 3703;
   static const int scoreUpdateNotificationId = 3704;
 
+  /// 开发包专用的「后台同步记录」通知：只用于确认后台确实跑了、抓到了什么。
+  ///
+  /// 正式包永远不出现（见 `BackgroundSyncService._traceRunIfDevBuild`）。
+  static const int backgroundSyncTraceNotificationId = 3705;
+
   /// 点击通知时要去的页面：考试页 / 成绩页。
   ///
   /// 通知只在通知栏里说"有新的考试"，点进去应该直接落在对应页面上，
@@ -63,6 +68,33 @@ class AppNotificationService {
     name: '成绩通知',
     description: '当前学期有新成绩公布时提醒',
   );
+
+  /// 后台同步记录（**只有开发包会用到**）。
+  ///
+  /// 独立通道是为了让用户可以单独关掉它而不影响考试 / 成绩提醒——开发包天天
+  /// 弹记录通知很吵，但那正是它存在的意义，所以给一个能单独关闭的通道。
+  static const _backgroundSyncTraceChannel = (
+    id: 'background_sync_trace',
+    name: '后台同步记录（开发版）',
+    description: '开发包记录后台每次同步的结果，正式包不会出现',
+  );
+
+  /// 发一条后台同步记录（开发包专用）。
+  ///
+  /// 它**不受**「发送系统通知」开关影响：那是给用户的功能开关，而这条是给
+  /// 开发者的记录——但要受系统通知权限约束，权限没授予就发不出去（返回 false）。
+  Future<bool> notifyBackgroundSyncTrace({
+    required bool succeeded,
+    required String detail,
+  }) {
+    return _show(
+      id: backgroundSyncTraceNotificationId,
+      channel: _backgroundSyncTraceChannel,
+      title: succeeded ? '后台同步记录' : '后台同步记录（未成功）',
+      body: detail,
+      step: '发送后台同步记录',
+    );
+  }
 
   /// 发一条「考试安排」通知。
   ///
