@@ -18,6 +18,13 @@ class NjustSession {
 
   bool get hasActiveLogin => _cookies.hasSession;
 
+  /// 探测「本地 CookieJar 是否已有登录态」。
+  ///
+  /// io 端的会话只能来自 [importSessionCookies]（落盘文件），而新建的实例默认是
+  /// 空的，因此这里必然是 false——保留同名方法只为让两端（条件导入）对上层
+  /// 暴露同一套接口，[NjustJwcService] 无需区分平台。
+  Future<bool> probeExistingLogin() async => hasActiveLogin;
+
   /// 导出当前会话 Cookie，供下次启动免重复登录（见 [NjustJwcService]）。
   List<Map<String, dynamic>> exportSessionCookies() => _cookies.toJson();
 

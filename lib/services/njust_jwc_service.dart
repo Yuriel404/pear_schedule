@@ -205,6 +205,19 @@ class NjustJwcService {
       return true;
     }
 
+    // Web 端：上游登录态保存在代理服务端，本地没有可落盘的会话可复用，但服务端
+    // 很可能还登录着（同一浏览器刷新页面、或同一浏览器的另一个标签页刚登录过）。
+    // 主动探测一次，命中就同样跳过整段统一身份认证。
+    // io 端的探测恒为 false（新建实例的 CookieJar 为空），因此这条分支对原生端
+    // 没有任何行为变化。
+    if (captcha.trim().isEmpty &&
+        await _tryReuseServerSession(
+          username: normalizedUsername,
+          accountType: accountType,
+        )) {
+      return true;
+    }
+
     return _loginIds(
       username: normalizedUsername,
       password: password,
@@ -291,6 +304,64 @@ class NjustJwcService {
         eventType: 'session_reuse_anomaly',
         step: '复用本地会话异常，改走账号密码登录',
         detail: error.toString().replaceFirst('Exception: ', ''),
+      );
+      return false;
+    }
+  }
+
+  /// 尝试复用「代理服务端已有的登录态」。
+  ///
+  /// 与 [_tryReuseSession] 的区别：那条读的是**本地落盘的 Cookie**（Web 端恒为空），
+  /// 这条问的是**代理服务端还认不认当前会话**。Web 端刷新页面后上游 JSESSIONID
+  /// 往往仍然有效，复用它可以省掉整段 IDS 登录（含验证码与若干次跳转）。
+  ///
+  /// 任何一步不成立都静默返回 false，交回调用方走正常登录——探测失败不该变成
+  /// 用户可见的错误。
+  Future<bool> _tryReuseServerSession({
+    required String username,
+    required _PortalType accountType,
+  }) async {
+    final session = _sessionFactory();
+    try {
+      if (!await session.probeExistingLogin()) {
+        session.close();
+        return false;
+      }
+      // 本科有轻量探测页（课表页）；研究生没有，交给下面的门户初始化验证。
+      if (accountType != _PortalType.graduate &&
+          !await _verifyUndergraduateSession(session)) {
+        session.close();
+        _recordSessionReuse('代理侧会话已失效，改走账号密码登录');
+        return false;
+      }
+    } catch (error) {
+      session.close();
+      _recordSessionReuse(
+        '探测代理侧会话失败（${error.toString().replaceFirst('Exception: ', '')}），'
+        '改走账号密码登录',
+      );
+      return false;
+    }
+
+    // 接管会话；之后的失败与 [_tryReuseSession] 一样按「登录态不可用」处理。
+    _session?.close();
+    _session = session;
+    _portalType = accountType;
+    _graduateCourseQueryUrl = null;
+    _graduateScoreQueryUrl = null;
+    _pendingIdsAuth = null;
+
+    try {
+      if (accountType == _PortalType.graduate) {
+        await _initializeGraduatePortal(username);
+      }
+      _recordSessionReuse('复用代理侧会话成功，跳过统一身份认证');
+      return true;
+    } catch (error) {
+      clearSession();
+      _recordSessionReuse(
+        '复用代理侧会话失败（${error.toString().replaceFirst('Exception: ', '')}），'
+        '改走账号密码登录',
       );
       return false;
     }

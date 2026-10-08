@@ -48,6 +48,29 @@ class NjustSession {
 
   bool get hasActiveLogin => _hasActiveLogin;
 
+  /// 探测「代理服务端是否已保持登录态」。
+  ///
+  /// Web 端的上游登录态保存在代理服务端（Worker 的 CookieJar 里），本地既不落盘
+  /// 会话、也无从判断，只能主动问一次代理。这一步会触发
+  /// `POST /__proxy__/session`（`reset: false`，仅创建 / 续期），**有网络副作用**，
+  /// 因此只在需要决定「要不要走完整登录」时调用。
+  ///
+  /// 失败（代理不可达等）返回 false 而不是抛异常：调用方据此降级为正常登录流程，
+  /// 不该把「探测失败」变成用户可见的错误。
+  Future<bool> probeExistingLogin() async {
+    try {
+      await _ensureProxySession();
+      return _hasActiveLogin;
+    } catch (error) {
+      _diagnostics?.add(
+        step: '探测代理登录态失败',
+        detail: '$error',
+        isError: true,
+      );
+      return false;
+    }
+  }
+
   /// Web 端 Cookie 由浏览器维护，应用侧无法导出，冷启动复用不适用。
   List<Map<String, dynamic>> exportSessionCookies() => const [];
 

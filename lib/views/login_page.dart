@@ -9,6 +9,7 @@ import '../app/app_scope.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/remote_notice.dart';
 import '../services/ids_login_failure_hint.dart';
+import '../services/web_proxy_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
@@ -1087,6 +1088,18 @@ class _LoginCardState extends State<LoginCard> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+                // 疑似网页代理失败（出口被学校屏蔽 / 代理不可达 / 页面结构变了）：
+                // 说清「不是你的账号问题」并给出反馈入口——这类故障重试也不会好。
+                if (viewModel.webProxyFailureKind != WebProxyFailureKind.none) ...[
+                  const SizedBox(height: 10),
+                  _WebProxyFailureReminders(
+                    kind: viewModel.webProxyFailureKind,
+                    onOpenGroup: () => _openExternalUrl(
+                      WebProxyFailureHint.groupUrl,
+                      '打开反馈群',
+                    ),
+                  ),
+                ],
                 // 疑似「账号密码错误 / 账户未激活」时，引导用户检查 IDS 账户
                 // 状态与「单浏览器登录」偏好；纯静态提醒，应用不代为操作。
                 if (viewModel.showIdsLoginFailureHint) ...[
@@ -2089,6 +2102,93 @@ class _IdsFailureReminders extends StatelessWidget {
             decoration: TextDecoration.underline,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 网页代理失败时的排查提醒（文案见 [WebProxyFailureHint]）。
+///
+/// 这类故障的原因在服务端，用户端怎么操作都不会好，所以只做两件事：
+/// 说清「不是你的账号问题」，并给一个反馈入口（QQ 群）。
+class _WebProxyFailureReminders extends StatelessWidget {
+  const _WebProxyFailureReminders({
+    required this.kind,
+    required this.onOpenGroup,
+  });
+
+  final WebProxyFailureKind kind;
+  final VoidCallback onOpenGroup;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark(context);
+    final linkColor = isDark ? AppColors.primary : AppColors.primaryDeep;
+    final accent = const Color(0xFFB45309);
+    final baseStyle = TextStyle(
+      fontSize: 12,
+      height: 1.5,
+      color: AppColors.textSecondary(context),
+    );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : const Color(0xFFFFF7E8),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : const Color(0xFFF0D9A6),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.cloud_off_outlined, size: 16, color: accent),
+              const SizedBox(width: 6),
+              Text(
+                '网页代理异常',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(WebProxyFailureHint.message(kind), style: baseStyle),
+          const SizedBox(height: 6),
+          Text.rich(
+            TextSpan(
+              style: baseStyle,
+              children: [
+                const TextSpan(text: '加群反馈：'),
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.baseline,
+                  baseline: TextBaseline.alphabetic,
+                  child: GestureDetector(
+                    onTap: onOpenGroup,
+                    child: Text(
+                      '${WebProxyFailureHint.groupNumber} 群（点此加群）',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: linkColor,
+                        fontWeight: FontWeight.w700,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
