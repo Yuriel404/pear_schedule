@@ -29,6 +29,12 @@
   / 设置项与「网络」分组均已删除，结论记录在 `docs/DNS_RESILIENCE_TODO.md`。**最终网络
   层与 v1.1.7 一致**，对用户没有网络行为变化，因此不写进 RELEASE_NOTES。
 - 附属项目归入 `subprojects/`，发布输入入库 `release/`；任务稿归位 `docs/`。
+- **新增 `lib/background/`（Android 后台同步）**：用 WorkManager 在 App 没打开时周期性
+  检查新的考试与成绩（**默认关闭**，需用户在「设置 → 隐私」里打开）。设计、调度参数、
+  失败分类、去重与生命周期的全部细节与踩坑记录在
+  [`docs/BACKGROUND_SYNC.md`](docs/BACKGROUND_SYNC.md)；本文件只记与隐私约定相关的部分
+  （见「后台检查与隐私」）。新增依赖 `workmanager ^0.10.10`（要求 Flutter ≥ 3.38，当前
+  3.47 满足）。
 
 ## 发布 / 构建
 
@@ -110,3 +116,23 @@
   （术语化、偏负面）。弹窗复选框用「参加用户体验改进计划」，设置页开关用「允许数据收集」，
   按钮用「同意并继续 / 不同意并退出」（而不是「同意 / 拒绝」——后者会让人误以为拒绝就
   不能用应用）。
+
+## 后台检查与隐私（约定）
+
+- **与「数据收集」是两件事，不要混为一谈**：后台检查查的是用户**自己的**考试与成绩，
+  数据只进本机、不上传；数据收集是匿名使用统计与崩溃上报。两个开关相互独立
+  （`background_sync_enabled` 与 `data_collection_enabled`），关掉其中一个不影响另一个。
+  设置页把两者放在同一页（「设置 → 隐私 → 数据收集与隐私政策」）但表述必须分开，
+  文案见 `views/settings_page.dart` 的 `backgroundSyncSwitchTitle` /
+  `backgroundSyncSwitchDescription`。
+- **同样默认关闭、按 opt-in 处理**：后台联网属于“用户没看着的时候替他发请求”，
+  必须本人打开才算同意。未开启时后台任务一个请求都不发（在 `BackgroundSyncService`
+  的第一步就退出）。
+- **未同意协议时不发任何教务请求**：后台直接读存档键
+  `user_agreement_accepted`（`SettingsRepository.userAgreementAcceptedKey`）。
+- **后台日志只记分类**：`success` / `session expired` / `network unavailable` /
+  `timeout` / `disabled` / `signed out`，不含学号、密码、Cookie、完整考试与成绩列表。
+- **退出登录会连带清掉与账号相关的同步状态**（同步时间戳 + 已读记录），换号时先清再注册，
+  杜绝 A 的“已提醒过”串到 B 名下。
+- **待办：隐私政策网页尚未补充「后台检查」说明**。按上面的约定，详细说明只在网页维护
+  （`privacyPolicyUrl`），需要产品确认文案后同步更新——改口径时不要只在应用内改。

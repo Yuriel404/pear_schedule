@@ -302,7 +302,8 @@ https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
 - 生命周期：关闭开关或退出登录都会取消任务；换号先清掉上一个账号的同步状态再注册，绝不把 A 的成绩提醒串到 B 名下。
 - 权限：不申请电池优化豁免、自启动、后台定位，不使用前台服务（Manifest 里的 `FOREGROUND_SERVICE` 是 `workmanager` 插件合并进来的，本应用未开启前台服务）。
 
-实现与约定见 [ARCHITECTURE.md](ARCHITECTURE.md)「后台同步（Android WorkManager）」。
+实现与约定见 [ARCHITECTURE.md](ARCHITECTURE.md)「后台同步（Android WorkManager）」；
+调度参数、失败分类、去重规则与真机验证步骤见 [docs/BACKGROUND_SYNC.md](docs/BACKGROUND_SYNC.md)。
 
 ## 代码入口
 
