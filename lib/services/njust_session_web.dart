@@ -20,6 +20,32 @@ class NjustSession {
   bool _hasActiveLogin = false;
   bool _didInitializeProxySession = false;
 
+  /// 代理会话初始化的 in-flight 句柄（并发去重）。
+  ///
+  /// 冷启动会并发发出多个业务请求（考试 / 成绩 / 四六级），它们会同时走到
+  /// [_ensureProxySession]；没有这个句柄就会连发多次 `POST /session` —— 每次
+  /// reset 都会清空 Worker 侧的上游 CookieJar，重复发会放大登录态丢失。
+  Future<void>? _proxySessionInit;
+
+  /// 下一次建立代理会话时是否先清空上游登录态（`reset: true`）。
+  ///
+  /// **进程级（static）而不是实例级**：换号 / 退出登录后 `NjustJwcService` 会把
+  /// 整个 `NjustSession` 换掉（旧的 close、新的接管），实例上的标记传不过去，
+  /// 而这个语义本来就是「一次性指令」。
+  ///
+  /// 默认 false。浏览器刷新页面时，Worker 侧的上游登录态（JSESSIONID）往往还是
+  /// 好的；无条件 reset 会把它清掉，表现为「每次刷新都要重新登录」。只有明确
+  /// 换号 / 主动重登时才置 true（见 [requestProxySessionReset]）。
+  static bool _resetOnNextInit = false;
+
+  /// 请求在下一次初始化代理会话时先 `reset: true`，丢掉上一个账号的上游登录态。
+  ///
+  /// 调用点：退出登录、会话彻底失效（`NjustJwcService.clearSession`）。
+  /// **不要**在「登录流程内部替换会话」时调用 —— 那时刚建立的上游登录态还要用。
+  static void requestProxySessionReset() {
+    _resetOnNextInit = true;
+  }
+
   bool get hasActiveLogin => _hasActiveLogin;
 
   /// Web 端 Cookie 由浏览器维护，应用侧无法导出，冷启动复用不适用。
@@ -236,23 +262,43 @@ class NjustSession {
     return http.Response.fromStream(await _client.send(request));
   }
 
-  Future<void> _ensureProxySession() async {
-    if (_didInitializeProxySession) {
-      return;
+  /// 建立 / 复用代理侧会话：**幂等 + 并发去重 + 默认不复位**。
+  Future<void> _ensureProxySession() {
+    if (_didInitializeProxySession) return Future<void>.value();
+    return _proxySessionInit ??= _initializeProxySession();
+  }
+
+  Future<void> _initializeProxySession() async {
+    try {
+      final proxyConfig = await getWebProxyConfig();
+      // 默认只创建 / 续期会话（reset: false）：浏览器刷新后 Worker 侧的上游
+      // 登录态往往仍然有效，复位会让用户被迫重新登录。只有明确换号 / 主动重登
+      // （[requestProxySessionReset]）才复位。
+      final reset = _resetOnNextInit;
+      final response = await _client.post(
+        proxyConfig.sessionUri,
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({'reset': reset}),
+      );
+      if (response.statusCode != 200) {
+        final message = _extractProxyErrorMessage(response.body);
+        throw Exception(message);
+      }
+      // 成功之后才清标记：失败时保留它，下一次重试仍会复位（重复复位无害）。
+      _resetOnNextInit = false;
+      _didInitializeProxySession = true;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      _hasActiveLogin = data['hasActiveLogin'] == true;
+    } catch (error) {
+      // 不保留失败的 in-flight 结果，否则后续请求会一直复用同一个错误。
+      _proxySessionInit = null;
+      _diagnostics?.add(
+        step: '代理会话初始化失败',
+        detail: '$error',
+        isError: true,
+      );
+      rethrow;
     }
-    final proxyConfig = await getWebProxyConfig();
-    final response = await _client.post(
-      proxyConfig.sessionUri,
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({'reset': true}),
-    );
-    if (response.statusCode != 200) {
-      final message = _extractProxyErrorMessage(response.body);
-      throw Exception(message);
-    }
-    _didInitializeProxySession = true;
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    _hasActiveLogin = data['hasActiveLogin'] == true;
   }
 
   String _extractProxyErrorMessage(String rawBody) {
@@ -269,6 +315,7 @@ class NjustSession {
   void close() {
     _hasActiveLogin = false;
     _didInitializeProxySession = false;
+    _proxySessionInit = null;
     _client.close();
   }
 }

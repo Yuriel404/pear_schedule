@@ -1688,6 +1688,11 @@ class NjustJwcService {
   void clearSession({bool clearPersisted = true}) {
     _session?.close();
     _session = null;
+    // Web 端：上游登录态保存在代理服务端（Worker 的 CookieJar），不在本进程里，
+    // 光 close 掉本地会话并不会让它失效 —— 换号时下一个会话会直接复用上一个
+    // 账号的登录态。这里显式要求下一次建立代理会话时先复位。
+    // io 端是空实现（CookieJar 在本地，close 时已清空）。
+    NjustSession.requestProxySessionReset();
     _portalType = null;
     _reusedScheduleResponse = null;
     _reusedScheduleSession = null;

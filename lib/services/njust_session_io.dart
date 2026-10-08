@@ -195,4 +195,11 @@ class NjustSession {
     _cookies.clear();
     _client.close(force: true);
   }
+
+  /// Web 端专用：那边的登录态保存在代理服务端，换号时需要显式复位。
+  ///
+  /// io 端的 CookieJar 就在本地，[close] 已经把它清空了，无需额外动作；这里保留
+  /// 同名空实现，是为了让两端（条件导入）对上层暴露同一套接口。
+  static void requestProxySessionReset() {}
+
 }
