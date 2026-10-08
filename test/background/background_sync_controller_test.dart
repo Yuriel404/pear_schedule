@@ -51,6 +51,8 @@ void main() {
       storage: storage,
       register: () async => registered++,
       cancel: () async => cancelled++,
+      // 显式打开：测试环境的 defaultTargetPlatform 不一定是 Android。
+      supported: true,
     );
   });
 

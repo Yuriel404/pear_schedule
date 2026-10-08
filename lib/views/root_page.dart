@@ -84,27 +84,35 @@ class _RootPageState extends State<RootPage> {
   /// 应用是被通知点击拉起的：读出 payload 并跳到对应页面。
   ///
   /// 后台同步发的通知点进来应该直接看到考试 / 成绩，而不是停在课表让用户自己找。
+  ///
+  /// 启动时自动登录往往还没跑完，这时先记下来，等登录态就绪再跳
+  /// （见 [_consumeNotificationPayload]）。
   Future<void> _handleNotificationLaunch() async {
     if (!mounted) return;
     final payload = await AppScope.of(context).notifications.takeLaunchPayload();
     if (!mounted || payload == null) return;
-    _openNotificationTarget(payload);
+    AppScope.of(context).notifications.tapPayload.value = payload;
+    _consumeNotificationPayload();
   }
 
   /// App 在前台时用户点了通知栏里的通知。
-  void _handleNotificationTap() {
+  void _handleNotificationTap() => _consumeNotificationPayload();
+
+  /// 消费一次通知点击：登录态就绪才跳，否则留着等下一次状态变化。
+  void _consumeNotificationPayload() {
     if (!mounted) return;
     final notifier = AppScope.of(context).notifications.tapPayload;
     final payload = notifier.value;
     if (payload == null) return;
+    // 未登录（含自动登录还没完成）时先不跳：考试 / 成绩页此刻没有内容可看，
+    // 跳过去只会看到空页面。payload 留着，登录态变化时再试一次。
+    if (!viewModel.isLoggedIn) return;
     // 先清空：同一次点击不应被处理两次。
     notifier.value = null;
     _openNotificationTarget(payload);
   }
 
   void _openNotificationTarget(String payload) {
-    // 未登录时考试 / 成绩页没有内容可看，跳转反而令人困惑。
-    if (!viewModel.isLoggedIn) return;
     // 这两个页面都是延迟加载的库：先把 chunk 拉下来再压栈。用户此刻已经点过
     // 通知，不需要额外的过渡界面。
     switch (payload) {
@@ -228,6 +236,8 @@ class _RootPageState extends State<RootPage> {
     // 刚登录成功时考试 / 成绩可能已经在仓库里了，但仓库自身的通知早于本页
     // 监听，这里补一次检查。
     unawaited(_checkDataAlerts());
+    // 登录态刚就绪：补一次通知点击跳转（自动登录比首帧慢时会走到这里）。
+    _consumeNotificationPayload();
     _handleStartDateSync();
   }
 

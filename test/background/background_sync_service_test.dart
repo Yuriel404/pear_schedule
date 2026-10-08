@@ -94,7 +94,7 @@ void main() {
       LocalSettingsRepository.backgroundSyncEnabledKey,
       false,
     );
-    final service = await build();
+    final service = build();
     final outcome = await service.run();
     expect(outcome.failure, BackgroundSyncFailure.disabled);
     expect(api.loginCalls, 0);
@@ -104,7 +104,7 @@ void main() {
 
   test('退出登录（本地无凭据）时静默结束', () async {
     account.credentials = false;
-    final service = await build();
+    final service = build();
     final outcome = await service.run();
     expect(outcome.failure, BackgroundSyncFailure.signedOut);
     expect(outcome.shouldRetry, isFalse);
@@ -113,7 +113,7 @@ void main() {
 
   test('需要验证码时按"无法静默恢复登录"结束，不重试', () async {
     api.loginResult = false;
-    final service = await build();
+    final service = build();
     final outcome = await service.run();
     expect(outcome.failure, BackgroundSyncFailure.sessionUnavailable);
     expect(outcome.shouldRetry, isFalse);
@@ -122,7 +122,7 @@ void main() {
 
   test('本地没有学期信息时跳过本次同步', () async {
     await storage.setString(LocalScheduleRepository.semesterStorageKey, '');
-    final service = await build();
+    final service = build();
     final outcome = await service.run();
     expect(outcome.failure, BackgroundSyncFailure.missingSemester);
     expect(api.examCalls, 0);
@@ -136,7 +136,7 @@ void main() {
     );
     api.exams = [exam()];
 
-    final service = await build();
+    final service = build();
     final first = await service.run();
     expect(first.succeeded, isTrue);
     expect(notifications.examCalls, hasLength(1));
@@ -144,7 +144,7 @@ void main() {
     expect(first.newExams, 1);
 
     // 第二次：教务返回完全相同的一场考试 → 不得再通知。
-    final second = await build();
+    final second = build();
     final outcome = await second.run();
     expect(outcome.succeeded, isTrue);
     expect(notifications.examCalls, hasLength(1));
@@ -161,7 +161,7 @@ void main() {
     await _writeExams(storage, [exam(time: '2030-01-12 09:00~11:00')]);
     api.exams = [exam(time: '2030-01-12 14:00~16:00')];
 
-    final service = await build();
+    final service = build();
     final outcome = await service.run();
     expect(outcome.newExams, 1);
     expect(notifications.examUpdatedFlags, [true]);
@@ -175,7 +175,7 @@ void main() {
     );
     api.scores = [score()];
 
-    final first = await build();
+    final first = build();
     final outcome = await first.run();
     expect(outcome.newScores, 1);
     expect(notifications.scoreUpdatedFlags, [false]);
@@ -183,7 +183,7 @@ void main() {
     // 同一门课改分：本地存档里已有旧分数 → 走"更新"而不是"新成绩"。
     await _writeScores(storage, [score(value: '60')]);
     api.scores = [score(value: '92')];
-    final second = await build();
+    final second = build();
     final updated = await second.run();
     expect(updated.newScores, 1);
     expect(notifications.scoreUpdatedFlags, [false, true]);
@@ -198,7 +198,7 @@ void main() {
     );
     api.exams = const [];
 
-    final service = await build();
+    final service = build();
     final outcome = await service.run();
     expect(outcome.failure, BackgroundSyncFailure.server);
     // 本地存档没被清掉。
@@ -209,7 +209,7 @@ void main() {
 
   test('网络失败 → 允许 WorkManager 退避重试', () async {
     api.examError = const SocketException('failed host lookup');
-    final service = await build();
+    final service = build();
     final outcome = await service.run();
     expect(outcome.failure, BackgroundSyncFailure.network);
     expect(outcome.shouldRetry, isTrue);
@@ -217,7 +217,7 @@ void main() {
 
   test('会话失效且无法静默恢复 → 不重试、不发错误通知', () async {
     api.examError = SessionExpiredException('会话已失效');
-    final service = await build();
+    final service = build();
     final outcome = await service.run();
     expect(outcome.failure, BackgroundSyncFailure.sessionUnavailable);
     expect(outcome.shouldRetry, isFalse);
@@ -232,7 +232,7 @@ void main() {
     );
     api.exams = [exam()];
     api.scores = [score()];
-    final service = await build();
+    final service = build();
     await service.run();
     expect(api.examCalls, 1);
     expect(api.scoreCalls, 1);
@@ -244,7 +244,7 @@ void main() {
       scores: const [],
       currentSemester: semester,
     );
-    final service = await build();
+    final service = build();
     final outcome = await service.run();
     final snapshot = await state.read();
     expect(snapshot.succeeded, isTrue);
@@ -369,6 +369,7 @@ class _FakeApi extends NjustJwcService {
 }
 
 class _FakeAccount extends LocalAccountRepository {
+  // ignore: use_super_parameters
   _FakeAccount(NjustJwcService api, PreferencesService storage) : super(api, storage);
 
   bool credentials = true;

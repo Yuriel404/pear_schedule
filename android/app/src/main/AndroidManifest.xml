@@ -21,6 +21,17 @@
         android:name="android.permission.READ_MEDIA_AUDIO"
         tools:node="remove" />
 
+    <!-- 后台周期检查（考试 / 成绩）走 WorkManager：任务注册、约束与调度全部由
+         系统决定，App 不需要常驻，也不需要下面这些"绕过限制"的手段——
+         刻意不申请 REQUEST_IGNORE_BATTERY_OPTIMIZATIONS、后台定位与自启动权限。
+
+         注意：`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SHORT_SERVICE` 与
+         androidx.work.impl.foreground.SystemForegroundService 是 workmanager
+         插件在它自己的 Manifest 里合并进来的（expedited work 走 shortService），
+         不是本项目申请的：本应用既不传 foregroundServiceConfig，也不开
+         enableDataSyncForegroundService，不会启动任何前台服务。保持插件默认值，
+         避免它内部初始化失败。 -->
+
     <application
         android:label="梨课程"
         android:name="${applicationName}"

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/exam_score_alerts.dart';
@@ -26,9 +28,14 @@ class BackgroundSyncController {
     // 不必真的去调 WorkManager（那需要平台通道）。
     Future<void> Function()? register,
     Future<void> Function()? cancel,
+    // 后台周期检查是 **Android 的能力**：iOS 的 BGTaskScheduler 不提供可控的
+    // 周期任务（只有系统自行决定的 background refresh），桌面与 Web 更没有。
+    // 因此非 Android 平台一律不注册，避免出现"看起来在跑、其实跑不了"的行为。
+    bool? supported,
   }) : _state = storage == null ? null : BackgroundSyncStateStore(storage),
        _register = register ?? registerBackgroundSync,
-       _cancel = cancel ?? cancelBackgroundSync;
+       _cancel = cancel ?? cancelBackgroundSync,
+       _supported = supported ?? (defaultTargetPlatform == TargetPlatform.android);
 
   final SettingsRepository _settings;
   final AccountRepository _account;
@@ -36,9 +43,14 @@ class BackgroundSyncController {
   final BackgroundSyncStateStore? _state;
   final Future<void> Function() _register;
   final Future<void> Function() _cancel;
+  final bool _supported;
+
+  /// 本平台是否支持后台周期检查（Android 才是 true）。
+  bool get supported => _supported;
 
   /// 按当前设置与登录态对齐任务注册状态。
   Future<void> sync() async {
+    if (!_supported) return;
     final enabled = _settings.backgroundSyncEnabled;
     final usable = _account.hasSavedCredentials && _account.isLoggedIn;
     if (!enabled || !usable) {

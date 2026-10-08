@@ -83,10 +83,41 @@ Web 端刻意没有「检测版本更新」入口与更新提示（网页刷新�
 - 会话中途失效时，若本地仍保存凭据则静默重登重放请求；用户已手动退出则不重登。
 - 诊断日志**原样保留完整响应体**（不做脱敏摘要），供 `views/diagnostic_page.dart` 与网络诊断页排查。
 
-### 5. 版本号
+### 5. Web 代理
+
+Web 端受浏览器同源策略约束，必须经代理访问教务系统（原生端直连即可）。代理是**信封式 RPC**
+而非通用反代：浏览器 `POST` 一个 JSON 信封到 `/__proxy__/request`，目标 `method`/`url`/`headers`/`body`
+都在信封里，上游 Cookie 只存服务端。协议规范与三份实现（`subprojects/go_proxy`、
+`subprojects/cf-proxy`、`tool/web_server.dart`）的逐项对照见 [docs/WEB_PROXY.md](docs/WEB_PROXY.md)。
+
+改协议等于改三方契约：Go / CF / Dart 本地版三份实现与 `lib/services/njust_session_web.dart` 必须同步改。
+
+### 6. 版本号
 
 `pubspec.yaml` 的 `+编号` 由 `tool/release.dart` 统一管理，不要手改；规则与发布流程见 README「发布与签名」。
 
+### 7. 后台同步（Android WorkManager）
+
+目录在 `lib/background/`，只服务一件事：**App 没打开时，在系统允许的条件下定期检查新的考试与成绩**。
+
+| 文件 | 职责 |
+| --- | --- |
+| `background_sync_config.dart` | 任务名 `njust_background_sync` 与周期（15 分钟，WorkManager 硬下限） |
+| `background_sync_scheduler{,_io,_stub}.dart` | 注册 / 取消与顶层 `callbackDispatcher`（非原生平台是空实现） |
+| `background_sync_service.dart` | 编排：开关 → 恢复登录 → 查考试 / 成绩 → 比对 → 通知 → 落盘 |
+| `background_sync_state.dart` | 同步状态存档（最近同步时间、结果、失败分类、归属学号），带 schema version |
+| `background_sync_controller.dart` | 注册状态机：开 / 关、登录、退出、换号 |
+| `background_sync_bootstrap.dart` | 后台 isolate 里装配最小依赖（没有界面，拿不到 `AppScope`） |
+
+四条不许违反的约定：
+
+1. **不重新实现既有能力**：登录与会话恢复用 `NjustJwcService`（含静默重登重放），新增判定用 `ExamScoreAlertService`，通知用 `AppNotificationService`，模型与存档用 `ExamEntry` / `ScoreEntry` 和既有的 `exam_entries` / `score_entries`。前后台共用同一份数据与同一套去重口径，不出现 `BackgroundExamModel`。
+2. **失败是结果，不是异常**：`run()` 永远返回 `BackgroundSyncOutcome`，只有网络类失败与超时允许 WorkManager 退避重试；无凭据、需要验证码、会话失效、5xx、解析失败都安全结束，不无限重试，也**不因一次失败停用后台同步**。
+3. **空列表不是"没有数据"**：教务返回空列表而本地有数据时判定为异常，不覆盖本地存档、不发通知，避免把历史考试 / 成绩抹掉。
+4. **不绕过系统限制**：不用前台 Service、不申请电池优化豁免 / 自启动 / 后台定位、不做高频轮询。`FOREGROUND_SERVICE` 与 `SystemForegroundService` 是 `workmanager` 插件自己合并进 Manifest 的（本应用未开启 dataSync 前台服务），保持插件默认即可。
+
+开关是 `SettingsRepository.backgroundSyncEnabled`（键 `background_sync_enabled`，**默认关闭**，与 `dataCollectionEnabled` 完全独立），入口在「设置 → 隐私 → 数据收集与隐私政策」。后台只查用户自己的考试与成绩、只存本机，日志只记 `success` / `session expired` / `network unavailable` 这类分类，绝不含学号、密码、Cookie 与完整列表。
+
 ## 测试布局
 
-`test/` 与 `lib/` 镜像分层：`test/models/`、`test/repositories/`、`test/services/`、`test/viewmodels/`、`test/widgets/`。全部离线运行——内存存储替身、模拟教务服务与真实 HTML 样本；需要真实账号、学校网络或目标设备的行为（登录、连通性、图片选择、APK 安装）不在单测覆盖内。
+`test/` 与 `lib/` 镜像分层：`test/models/`、`test/repositories/`、`test/services/`、`test/viewmodels/`、`test/widgets/`、`test/background/`。全部离线运行——内存存储替身、模拟教务服务与真实 HTML 样本；需要真实账号、学校网络或目标设备的行为（登录、连通性、图片选择、APK 安装）不在单测覆盖内。

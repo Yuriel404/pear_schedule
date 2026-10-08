@@ -55,11 +55,14 @@ flutter run
 Web 构建和本地服务：
 
 ```powershell
+dart run tool/sync_web_version.dart   # 同步加载页显示的版本号（见下）
 flutter build web
 dart run tool/web_server.dart --host=127.0.0.1 --port=8080
 ```
 
-打开 `http://127.0.0.1:8080`。`assets/runtime_config.json` 继承了原项目的自定义代理地址；如需使用上述服务器内置代理，将该文件配置为 `{"useCustomProxy": false, "proxyBaseUrl": ""}` 后重新构建。单独运行 Flutter Web 开发服务器并不会提供 `__proxy__` 接口。
+打开 `http://127.0.0.1:8080`。
+
+`web/manifest.json` 的 `version` 决定加载页上「梨课程网页版 x.y.z」显示什么，以 `pubspec.yaml` 为唯一事实来源，由 `tool/sync_web_version.dart` 写入：`tool/release.dart` 发版时会自动调用，CI 的 Web 构建也已前置该步骤，不必再手工维护。脚本沿用文件原有的缩进与行尾风格，值相同时不写盘，不会留下无意义的 diff。`assets/runtime_config.json` 继承了原项目的自定义代理地址；如需使用上述服务器内置代理，将该文件配置为 `{"useCustomProxy": false, "proxyBaseUrl": ""}` 后重新构建。单独运行 Flutter Web 开发服务器并不会提供 `__proxy__` 接口。
 
 ### Web 产物体积的两处坑（图标与字体）
 
@@ -286,6 +289,21 @@ https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
 
 本地保存的凭据不做明文落盘：学号明文（非机密，便于排查与兼容旧版本），密码经混淆后存储（`lib/services/credential_obfuscation.dart`）。会话与凭据均绑定学号，杜绝账号间串用。
 
+## 后台检查（Android）
+
+考试安排会在学期中随时公布或调整、成绩也会陆续出分，只靠"打开 App 时刷新"容易漏看。因此 Android 端增加了一条后台通道：**在系统允许的条件下周期性检查考试与成绩，发现新增就发通知**。
+
+- 开关：设置 → 隐私 → 数据收集与隐私政策 →「允许后台检查」，**默认关闭**（需用户本人打开）。它与「允许数据收集」是两件独立的事：后台查的是用户自己的考试与成绩、只存本机，不涉及匿名统计上报。
+- 调度：`workmanager` 插件 + Android WorkManager，唯一任务名 `njust_background_sync`，周期 15 分钟（系统硬下限）并带 5 分钟 flex，只在有网络时运行。**实际执行时机完全由系统决定**：省电策略、Doze、应用待机分组都会让它延后，可能几小时才跑一次；不承诺"每 15 分钟一定执行"，也不用高频 Timer / 前台 Service 去逼近它。
+- 请求量：每次执行只发两次请求（一次考试、一次成绩），沿用既有的错峰延时；不会轮询、不会常驻后台。
+- 登录：只用本地保存的凭据静默登录（优先复用本地会话，失效则静默重登）。需要验证码或凭据失效时**静默结束**本次任务——不弹窗、不发错误通知、不循环重试，等下一次系统调度。
+- 去重：复用前台同一套"新增判定"（`ExamScoreAlertService`），提示过的不再提示；考试改时间 / 改地点、成绩改分单独识别为"调整 / 更新"，用不同文案，不会被说成一场新考试或一门新出分的课。
+- 失败处理：网络抖动与超时才让 WorkManager 退避重试；其余失败安全结束。教务返回空列表而本地有数据时判定为异常，**不覆盖本地存档**，不会把历史考试 / 成绩抹掉。
+- 生命周期：关闭开关或退出登录都会取消任务；换号先清掉上一个账号的同步状态再注册，绝不把 A 的成绩提醒串到 B 名下。
+- 权限：不申请电池优化豁免、自启动、后台定位，不使用前台服务（Manifest 里的 `FOREGROUND_SERVICE` 是 `workmanager` 插件合并进来的，本应用未开启前台服务）。
+
+实现与约定见 [ARCHITECTURE.md](ARCHITECTURE.md)「后台同步（Android WorkManager）」。
+
 ## 代码入口
 
 ```text
@@ -293,6 +311,7 @@ lib/
   main.dart                    启动应用（不等待网络）
   app/app.dart                 应用主题与根界面
   app/app_scope.dart           构造、注入、释放依赖
+  background/                  后台周期同步（Android WorkManager）
   views/                       页面、路由、弹窗、输入控制器
   widgets/                     可复用界面组件与课表布局
   viewmodels/                  页面状态、筛选、计算、用户命令
@@ -319,4 +338,6 @@ flutter build web --no-pub
 
 为保留升级兼容性，Dart 包名、原生应用标识和持久化键延续原项目；新目录并不意味着设备上的独立应用身份。账号存储方式也保持原有 SharedPreferences 实现。
 
-Web 通用代理的服务端实现见 [subprojects/go_proxy/README.md](subprojects/go_proxy/README.md)（Go 版）与 [subprojects/cf-proxy/README.md](subprojects/cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。
+Web 通用代理的**完整说明**（协议规范、会话模型、CORS 处理、三份实现逐项对照、客户端接入与排障）见 [docs/WEB_PROXY.md](docs/WEB_PROXY.md)。服务端实现见 [subprojects/go_proxy/README.md](subprojects/go_proxy/README.md)（Go 版）与 [subprojects/cf-proxy/README.md](subprojects/cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；另有 [tool/web_server.dart](tool/web_server.dart) 提供静态站托管 + 内置代理一体的 Dart 本地版。Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。
+
+注意三份实现的**目标域名限制并不一致**：Dart 本地版硬编码白名单、CF 版读 `ALLOWED_HOSTS`、**Go 版没有任何白名单**（公网裸跑即开放代理），详见 [docs/WEB_PROXY.md](docs/WEB_PROXY.md) 第 5.1 节。其它附属服务见 [subprojects/README.md](subprojects/README.md)。
