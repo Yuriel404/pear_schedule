@@ -98,6 +98,26 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setBackgroundSyncEnabled =>
       _settings.setBackgroundSyncEnabled;
 
+  /// 后台检查里要不要查考试（默认开）。
+  bool get backgroundExamCheckEnabled => _settings.backgroundExamCheckEnabled;
+  Future<void> Function(bool) get setBackgroundExamCheckEnabled =>
+      _settings.setBackgroundExamCheckEnabled;
+
+  /// 后台检查里要不要查成绩（默认开；出分提醒比较打扰，可单独关）。
+  bool get backgroundScoreCheckEnabled => _settings.backgroundScoreCheckEnabled;
+  Future<void> Function(bool) get setBackgroundScoreCheckEnabled =>
+      _settings.setBackgroundScoreCheckEnabled;
+
+  /// 发现新的考试 / 成绩时，打开应用要不要弹窗提醒（默认开）。
+  bool get alertPopupEnabled => _settings.alertPopupEnabled;
+  Future<void> Function(bool) get setAlertPopupEnabled =>
+      _settings.setAlertPopupEnabled;
+
+  /// 发现新的考试 / 成绩时，要不要发系统通知（默认开）。
+  bool get alertNotificationEnabled => _settings.alertNotificationEnabled;
+  Future<void> Function(bool) get setAlertNotificationEnabled =>
+      _settings.setAlertNotificationEnabled;
+
   /// 用户已同意的政策版本（0 = 从未同意）。
   int get acceptedPolicyVersion => _settings.acceptedPolicyVersion;
 

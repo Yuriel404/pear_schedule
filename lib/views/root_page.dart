@@ -171,6 +171,11 @@ class _RootPageState extends State<RootPage> {
     _alertsChecking = true;
     try {
       final dependencies = AppScope.of(context);
+      // 「贴脸提醒」这一层由用户说了算：关掉之后数据照常同步，只是不打断
+      // 当前操作。这里刻意**不**标记已读——下次打开开关时这次的变动还会提醒。
+      if (!dependencies.settings.alertPopupEnabled) {
+        return;
+      }
       final semester = dependencies.schedule.semesterName;
       final newExams = await dependencies.alerts.pendingExams(
         dependencies.exams.exams,
@@ -191,12 +196,20 @@ class _RootPageState extends State<RootPage> {
     }
   }
 
-  /// 展示考试提醒：先发系统通知（通知栏随时能看见），再弹窗。
+  /// 展示考试提醒：通知只在"还没通知过"时发（后台可能已经发过一次），
+  /// 弹窗则一定要给——用户点开 App 就该看到变动，而不是只剩通知栏一条。
   Future<void> _presentExamAlert(List<ExamEntry> exams) async {
     final dependencies = AppScope.of(context);
     _alertPromptVisible = true;
+    List<ExamEntry> notified = const [];
     try {
-      await dependencies.notifications.notifyExams(exams);
+      // 通知也是一层独立开关：关掉的人只想进 App 时看弹窗，不想被通知栏打扰。
+      notified = dependencies.settings.alertNotificationEnabled
+          ? await dependencies.alerts.pendingExamNotifications(exams)
+          : const [];
+      if (notified.isNotEmpty) {
+        await dependencies.notifications.notifyExams(notified);
+      }
       if (!mounted) return;
       await showExamAlertDialog(context, exams);
     } finally {
@@ -206,17 +219,33 @@ class _RootPageState extends State<RootPage> {
     // 弹窗真的展示过之后才登记已读：中途被打断（页面销毁、被别的弹窗挤掉）
     // 下次还会再提示一次，不会静默丢掉提醒。
     await dependencies.alerts.markExamsShown(exams);
+    if (notified.isNotEmpty) {
+      await dependencies.alerts.markExamsNotified(notified);
+    }
   }
 
-  /// 展示成绩提醒（仅当前学期）：与考试同一套流程。
+  /// 展示成绩提醒（仅当前学期）：与考试同一套流程——通知按"已通知"去重，
+  /// 弹窗则每次进来都给一次。
   Future<void> _presentScoreAlert(
     List<ScoreEntry> scores, {
     String? semester,
   }) async {
     final dependencies = AppScope.of(context);
     _alertPromptVisible = true;
+    List<ScoreEntry> notified = const [];
     try {
-      await dependencies.notifications.notifyScores(scores, semester: semester);
+      notified = dependencies.settings.alertNotificationEnabled
+          ? await dependencies.alerts.pendingScoreNotifications(
+              scores,
+              currentSemester: semester,
+            )
+          : const [];
+      if (notified.isNotEmpty) {
+        await dependencies.notifications.notifyScores(
+          notified,
+          semester: semester,
+        );
+      }
       if (!mounted) return;
       await showScoreAlertDialog(context, scores, semester: semester);
     } finally {
@@ -224,6 +253,9 @@ class _RootPageState extends State<RootPage> {
     }
     if (!mounted) return;
     await dependencies.alerts.markScoresShown(scores);
+    if (notified.isNotEmpty) {
+      await dependencies.alerts.markScoresNotified(notified);
+    }
   }
 
   void _handleLoginStateChanged() {

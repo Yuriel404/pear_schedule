@@ -12,6 +12,8 @@ import '../services/external_link_service.dart';
 import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
 import '../background/background_sync_controller.dart';
+import '../background/background_sync_run_log.dart';
+import '../background/background_sync_service.dart';
 import '../background/background_sync_state.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/notification_service.dart';
@@ -56,9 +58,12 @@ class AppDependencies {
     ImagePickerService? images,
   }) {
     final preferences = storage ?? SharedPreferencesService();
+    _preferences = preferences;
     // 后台同步写回磁盘后，前台内存里的副本会过期（App 一直在后台时尤其明显），
     // 回到前台按这里的时间戳补一次本地读取。
     _backgroundSyncState = BackgroundSyncStateStore(preferences);
+    // 后台每次运行的记录（"到底跑没跑、为什么停"就靠它回答），设置页可查看。
+    backgroundSyncRunLog = BackgroundSyncRunLog(preferences);
     // 告警中心与日志实例在这里装配：日志负责落盘，告警负责"要不要打扰用户"。
     alertCenter = DiagnosticAlertCenter();
     diagnostics = DiagnosticLog(
@@ -118,6 +123,7 @@ class AppDependencies {
       account,
       alerts,
       storage: preferences,
+      runLog: backgroundSyncRunLog,
     );
     // 课程号 → 任课教师（成绩表没有教师列，课表里有）：课表同步时顺手记录，
     // 成绩里出现、本地却没有的学期由 SessionActions 在启动后补齐。
@@ -263,6 +269,27 @@ class AppDependencies {
     networkDiagnostic = NetworkDiagnosticViewModel();
   }
 
+  /// 手动跑一次后台同步（设置页「立即检查一次」）。
+  ///
+  /// 与 WorkManager 触发的那次是**同一套代码**、同一份日志，所以用户不必等
+  /// 15 分钟也能验证"后台同步到底能不能跑通"，排查时也能立刻拿到一条运行记录。
+  ///
+  /// 它复用前台已登录的会话，不额外做别的动作；失败也照常返回 [BackgroundSyncOutcome]，
+  /// 不向界面抛异常。
+  Future<BackgroundSyncOutcome> runBackgroundSyncNow() {
+    final service = BackgroundSyncService(
+      storage: _preferences,
+      api: _api,
+      account: account,
+      alerts: alerts,
+      notifications: notifications,
+      state: _backgroundSyncState,
+      runLog: backgroundSyncRunLog,
+      diagnostics: diagnostics,
+    );
+    return service.run();
+  }
+
   /// 后台同步写回磁盘后，把最新的考试 / 成绩读回内存。
   ///
   /// 后台任务跑在**另一个 isolate** 里，它更新的是磁盘上的 `exam_entries` /
@@ -302,7 +329,11 @@ class AppDependencies {
   late final DiagnosticLog diagnostics;
   late final DiagnosticAlertCenter alertCenter;
   late final NjustJwcService _api;
+  late final PreferencesService _preferences;
   late final BackgroundSyncStateStore _backgroundSyncState;
+
+  /// 后台同步的运行记录（最近若干次），设置页可查看。
+  late final BackgroundSyncRunLog backgroundSyncRunLog;
 
   /// 前台最后一次把考试 / 成绩存档读进内存的时间（用于与后台同步比对）。
   DateTime? _lastLoadedExamSyncAt;

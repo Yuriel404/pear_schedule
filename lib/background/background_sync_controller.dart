@@ -4,6 +4,7 @@ import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/preferences_service.dart';
+import 'background_sync_run_log.dart';
 import 'background_sync_scheduler.dart';
 import 'background_sync_state.dart';
 
@@ -24,6 +25,7 @@ class BackgroundSyncController {
     this._account,
     this._alerts, {
     PreferencesService? storage,
+    BackgroundSyncRunLog? runLog,
     // 注册 / 取消这两个动作可注入：单元测试里换成计数器即可，
     // 不必真的去调 WorkManager（那需要平台通道）。
     Future<void> Function()? register,
@@ -35,12 +37,14 @@ class BackgroundSyncController {
   }) : _state = storage == null ? null : BackgroundSyncStateStore(storage),
        _register = register ?? registerBackgroundSync,
        _cancel = cancel ?? cancelBackgroundSync,
+       _runLog = runLog ?? (storage == null ? null : BackgroundSyncRunLog(storage)),
        _supported = supported ?? (defaultTargetPlatform == TargetPlatform.android);
 
   final SettingsRepository _settings;
   final AccountRepository _account;
   final ExamScoreAlertService _alerts;
   final BackgroundSyncStateStore? _state;
+  final BackgroundSyncRunLog? _runLog;
   final Future<void> Function() _register;
   final Future<void> Function() _cancel;
   final bool _supported;
@@ -53,7 +57,12 @@ class BackgroundSyncController {
     if (!_supported) return;
     final enabled = _settings.backgroundSyncEnabled;
     final usable = _account.hasSavedCredentials && _account.isLoggedIn;
-    if (!enabled || !usable) {
+    // 考试与成绩两个子开关都关掉时没有可查的东西：连请求都不必发，
+    // 直接把任务撤掉，等用户重新打开其中一项。
+    final hasTarget =
+        _settings.backgroundExamCheckEnabled ||
+        _settings.backgroundScoreCheckEnabled;
+    if (!enabled || !usable || !hasTarget) {
       await _cancel();
       // 退出登录后与账号相关的状态一并清掉：下次登录的是别人时，
       // 不该留着上一个账号的"已提醒过"。
@@ -90,5 +99,7 @@ class BackgroundSyncController {
     // 把用户已经看到的考试安排删掉。
     await _alerts.reset();
     await _state?.clear();
+    // 运行日志属于上一个账号，一并清掉。
+    await _runLog?.clear();
   }
 }

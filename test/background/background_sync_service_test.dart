@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:njust_schedule/background/background_sync_run_log.dart';
 import 'package:njust_schedule/background/background_sync_service.dart';
 import 'package:njust_schedule/background/background_sync_state.dart';
 import 'package:njust_schedule/repositories/account_repository.dart';
@@ -25,6 +26,7 @@ void main() {
   late ExamScoreAlertService alerts;
   late _FakeNotifications notifications;
   late BackgroundSyncStateStore state;
+  late BackgroundSyncRunLog runLog;
 
   const semester = '2026-2027-1';
   const future = '2030-01-12 09:00~11:00';
@@ -68,6 +70,7 @@ void main() {
       alerts: alerts,
       notifications: notifications,
       state: state,
+      runLog: runLog,
       requestSpacing: Duration.zero,
     );
   }
@@ -80,6 +83,7 @@ void main() {
     alerts = ExamScoreAlertService(storage);
     notifications = _FakeNotifications();
     state = BackgroundSyncStateStore(storage);
+    runLog = BackgroundSyncRunLog(storage);
     // 默认：用户开了后台检查、同意过协议、本地有学期名。
     await storage.setBool(
       LocalSettingsRepository.backgroundSyncEnabledKey,
@@ -149,6 +153,96 @@ void main() {
     expect(outcome.succeeded, isTrue);
     expect(notifications.examCalls, hasLength(1));
     expect(outcome.newExams, 0);
+  });
+
+  test('后台已通知过 → 不再通知，但进 App 仍会弹窗提醒', () async {
+    await alerts.seedBaseline(
+      exams: const [],
+      scores: const [],
+      currentSemester: semester,
+    );
+    api.exams = [exam()];
+    await build().run();
+    expect(notifications.examCalls, hasLength(1));
+
+    // 「已通知」与「已弹窗」是两套状态：通知发过了，但用户还没打开 App，
+    // 所以弹窗判定必须仍然认为这是"没提示过"。
+    final forDialog = await alerts.pendingExams(api.exams);
+    expect(forDialog, hasLength(1));
+    final forNotification = await alerts.pendingExamNotifications(api.exams);
+    expect(forNotification, isEmpty);
+  });
+
+  test('关掉成绩子开关 → 只查考试，不查成绩', () async {
+    await storage.setBool(
+      LocalSettingsRepository.backgroundScoreCheckEnabledKey,
+      false,
+    );
+    await alerts.seedBaseline(
+      exams: const [],
+      scores: const [],
+      currentSemester: semester,
+    );
+    api.exams = [exam()];
+    api.scores = [score()];
+
+    final outcome = await build().run();
+    expect(outcome.succeeded, isTrue);
+    expect(api.examCalls, 1);
+    expect(api.scoreCalls, 0);
+    expect(notifications.scoreCalls, isEmpty);
+  });
+
+  test('两个子开关都关 → 一个请求都不发', () async {
+    await storage.setBool(
+      LocalSettingsRepository.backgroundExamCheckEnabledKey,
+      false,
+    );
+    await storage.setBool(
+      LocalSettingsRepository.backgroundScoreCheckEnabledKey,
+      false,
+    );
+    final outcome = await build().run();
+    expect(outcome.failure, BackgroundSyncFailure.disabled);
+    expect(api.loginCalls, 0);
+    expect(api.examCalls, 0);
+    expect(api.scoreCalls, 0);
+  });
+
+  test('关闭通知开关 → 数据照常同步，但不发通知', () async {
+    await storage.setBool(
+      LocalSettingsRepository.alertNotificationEnabledKey,
+      false,
+    );
+    await alerts.seedBaseline(
+      exams: const [],
+      scores: const [],
+      currentSemester: semester,
+    );
+    api.exams = [exam()];
+
+    final outcome = await build().run();
+    expect(outcome.succeeded, isTrue);
+    expect(notifications.examCalls, isEmpty);
+    // 数据仍然写回本地，进 App 就能看到。
+    final prefs = await storage.open();
+    expect(prefs.getString(LocalExamsRepository.storageKey), isNotEmpty);
+  });
+
+  test('每次运行都留下一条可查的运行记录', () async {
+    await alerts.seedBaseline(
+      exams: const [],
+      scores: const [],
+      currentSemester: semester,
+    );
+    api.exams = [exam()];
+    await build().run();
+
+    final records = await runLog.read();
+    expect(records, hasLength(1));
+    expect(records.first.succeeded, isTrue);
+    expect(records.first.newExams, 1);
+    expect(records.first.examChecked, isTrue);
   });
 
   test('考试时间被调整 → 按"调整"通知，不说成新考试', () async {

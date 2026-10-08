@@ -215,6 +215,38 @@ abstract class SettingsRepository extends Repository {
   bool get backgroundSyncEnabled;
   Future<void> setBackgroundSyncEnabled(bool value);
 
+  /// 后台检查里要不要查**考试**（默认 true）。
+  ///
+  /// 只有总开关 [backgroundSyncEnabled] 打开时它才有意义；关掉之后后台不再
+  /// 查考试、也不会发考试相关的通知，打开 App 时照常能看到考试安排。
+  bool get backgroundExamCheckEnabled;
+  Future<void> setBackgroundExamCheckEnabled(bool value);
+
+  /// 后台检查里要不要查**成绩**（默认 true）。
+  ///
+  /// 出分提醒是比较打扰的一类通知，因此单独给一个开关：只想被提醒考试的人
+  /// 可以只关成绩。关掉之后后台不再查成绩、不发成绩通知，打开 App 时成绩
+  /// 页面照常可用（它本来就每次启动都会静默刷新）。
+  bool get backgroundScoreCheckEnabled;
+  Future<void> setBackgroundScoreCheckEnabled(bool value);
+
+  /// 发现新的考试 / 成绩时，**打开应用**要不要弹窗提醒（默认 true）。
+  ///
+  /// 这是"贴脸提醒"那一层：用户点开 App 时把变动直接摆到眼前。关掉之后
+  /// 数据照常同步，只是不再打断当前操作。
+  bool get alertPopupEnabled;
+  Future<void> setAlertPopupEnabled(bool value);
+
+  /// 发现新的考试 / 成绩时，要不要发**系统通知**（默认 true）。
+  ///
+  /// 这一层独立于弹窗：只想安静的人可以关掉通知、只保留进 App 时的弹窗，
+  /// 也可以反过来只留通知。关掉后后台同步照常跑，只是不再往通知栏推。
+  ///
+  /// 注意它不等于系统通知权限（Android 13+ 由系统控制）：这里是应用内的
+  /// 意愿开关，权限没授予时本来也发不出去。
+  bool get alertNotificationEnabled;
+  Future<void> setAlertNotificationEnabled(bool value);
+
   /// 用户已同意的政策版本；0 表示从未同意过。
   int get acceptedPolicyVersion;
 
@@ -317,6 +349,18 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get backgroundSyncEnabled => _backgroundSyncEnabled;
 
   @override
+  bool get backgroundExamCheckEnabled => _backgroundExamCheckEnabled;
+
+  @override
+  bool get backgroundScoreCheckEnabled => _backgroundScoreCheckEnabled;
+
+  @override
+  bool get alertPopupEnabled => _alertPopupEnabled;
+
+  @override
+  bool get alertNotificationEnabled => _alertNotificationEnabled;
+
+  @override
   int get acceptedPolicyVersion => _acceptedPolicyVersion;
 
   @override
@@ -361,6 +405,13 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _receiveBetaUpdates = false;
   bool _dataCollectionEnabled = false;
   bool _backgroundSyncEnabled = false;
+  // 两个子项默认都开：用户既然打开了后台检查，默认就是"考试和成绩都想知道"，
+  // 想少被打扰的人自己关掉其中一项（尤其是成绩）。
+  bool _backgroundExamCheckEnabled = true;
+  bool _backgroundScoreCheckEnabled = true;
+  // 提醒的两层默认都开：这是用户装这个应用最想要的功能。
+  bool _alertPopupEnabled = true;
+  bool _alertNotificationEnabled = true;
   int _acceptedPolicyVersion = 0;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
@@ -435,8 +486,14 @@ class LocalSettingsRepository extends SettingsRepository {
     // 数据收集授权：存档里没有这个键 = 从未同意过 = 关闭（默认不收集）。
     _dataCollectionEnabled = prefs.getBool(dataCollectionEnabledKey) ?? false;
     // 后台检查同样是 opt-in：存档里没有这个键 = 从未同意过 = 关闭。
-    _backgroundSyncEnabled =
-        prefs.getBool(backgroundSyncEnabledKey) ?? false;
+    _backgroundSyncEnabled = prefs.getBool(backgroundSyncEnabledKey) ?? false;
+    _backgroundExamCheckEnabled =
+        prefs.getBool(backgroundExamCheckEnabledKey) ?? true;
+    _backgroundScoreCheckEnabled =
+        prefs.getBool(backgroundScoreCheckEnabledKey) ?? true;
+    _alertPopupEnabled = prefs.getBool(alertPopupEnabledKey) ?? true;
+    _alertNotificationEnabled =
+        prefs.getBool(alertNotificationEnabledKey) ?? true;
     // 政策版本：老存档只有 user_agreement_accepted 布尔、没有版本号，读出来是 0，
     // 于是「已同意旧版协议」的老用户也会再看到一次新版政策弹窗——这正是我们要的。
     _acceptedPolicyVersion =
@@ -548,6 +605,18 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 后台检查考试与成绩的开关。**刻意公开**：后台任务跑在没有界面的 isolate
   /// 里，那时拿不到仓库实例，只能按键名直接读一次这个 bool 来决定要不要继续。
   static const backgroundSyncEnabledKey = 'background_sync_enabled';
+
+  /// 「后台检查考试」子开关（公开的原因同 [backgroundSyncEnabledKey]）。
+  static const backgroundExamCheckEnabledKey = 'background_sync_exam_enabled';
+
+  /// 「后台检查成绩」子开关：出分提醒比较打扰，单独给一个开关。
+  static const backgroundScoreCheckEnabledKey = 'background_sync_score_enabled';
+
+  /// 「打开应用时弹窗提醒」开关（公开：后台任务也要读它，见通知那一步）。
+  static const alertPopupEnabledKey = 'alert_popup_enabled';
+
+  /// 「发送系统通知」开关（公开的原因同上：后台 isolate 里直接读）。
+  static const alertNotificationEnabledKey = 'alert_notification_enabled';
 
   /// 已同意政策的版本号（以字符串存档：PreferencesService 只有 String/Bool/Double）。
   static const _userAgreementVersionKey = 'user_agreement_version';
@@ -895,6 +964,46 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(backgroundSyncEnabledKey, value);
+  }
+
+  @override
+  Future<void> setBackgroundExamCheckEnabled(bool value) async {
+    if (_backgroundExamCheckEnabled == value) return;
+    _backgroundExamCheckEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(backgroundExamCheckEnabledKey, value);
+  }
+
+  @override
+  Future<void> setBackgroundScoreCheckEnabled(bool value) async {
+    if (_backgroundScoreCheckEnabled == value) return;
+    _backgroundScoreCheckEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(backgroundScoreCheckEnabledKey, value);
+  }
+
+  @override
+  Future<void> setAlertPopupEnabled(bool value) async {
+    if (_alertPopupEnabled == value) return;
+    _alertPopupEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(alertPopupEnabledKey, value);
+  }
+
+  @override
+  Future<void> setAlertNotificationEnabled(bool value) async {
+    if (_alertNotificationEnabled == value) return;
+    _alertNotificationEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(alertNotificationEnabledKey, value);
   }
 
   DateTime? _decodeDate(String? raw) {

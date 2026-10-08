@@ -10,16 +10,11 @@ import 'campus_tools_page.dart';
 import 'storage_cleanup_page.dart';
 import '../repositories/settings_repository.dart';
 import '../widgets/data_collection_consent.dart';
+import '../widgets/alert_channel_card.dart';
+import '../widgets/background_sync_card.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/semester_start_date_sync.dart';
-
-/// 「后台检查」开关的文案（与数据收集那一条刻意分开表述，避免被当成同一件事）。
-const String backgroundSyncSwitchTitle = '允许后台检查';
-const String backgroundSyncSwitchDescription =
-    'App 没打开时，在系统允许的情况下定期检查新的考试与成绩，'
-    '有更新时发通知。查询的是你自己的教务数据，只保存在本机，'
-    '与上面的「允许数据收集」不是同一件事。';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -623,49 +618,12 @@ class DataPrivacySettingsPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.shadow(context),
-                      blurRadius: 18,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '后台检查',
-                      style: TextStyle(
-                        color: AppColors.textPrimary(context),
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      backgroundSyncSwitchDescription,
-                      style: TextStyle(
-                        color: AppColors.textSecondary(context),
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildSwitchRow(
-                      context,
-                      title: backgroundSyncSwitchTitle,
-                      value: AppScope.of(context).settings.backgroundSyncEnabled,
-                      onChanged: (value) => _setBackgroundSync(context, value),
-                    ),
-                  ],
-                ),
-              ),
+              // 后台检查：总开关 + 考试 / 成绩两个子开关 + 运行记录。
+              // 收在单独的 widget 里（它有自己的"立即检查一次"进行中状态）。
+              const BackgroundSyncCard(),
+              const SizedBox(height: 16),
+              // 提醒方式：弹窗（进 App 贴脸）与系统通知分别开关。
+              const AlertChannelCard(),
             ],
           ),
         );
@@ -722,15 +680,6 @@ class DataPrivacySettingsPage extends StatelessWidget {
 
   /// 切换「后台检查」：落盘之后立刻对齐 WorkManager 的注册状态
   /// （开 → 注册周期任务，关 → 取消）。考试与成绩数据本身不动。
-  void _setBackgroundSync(BuildContext context, bool value) {
-    final dependencies = AppScope.of(context);
-    dependencies.diagnostics.addAction(
-      value ? '开启后台检查' : '关闭后台检查',
-    );
-    dependencies.settings.setBackgroundSyncEnabled(value);
-    unawaited(dependencies.backgroundSyncController.sync());
-  }
-
   /// 用系统浏览器打开隐私政策；打不开时给出提示（与项目里其它外链同一套做法）。
   Future<void> _openPrivacyPolicy(BuildContext context) async {
     final dependencies = AppScope.of(context);

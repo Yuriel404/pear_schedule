@@ -14,6 +14,7 @@ import '../services/exam_score_alerts.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/notification_service.dart';
 import '../services/preferences_service.dart';
+import 'background_sync_run_log.dart';
 import 'background_sync_state.dart';
 
 /// 一次后台同步的结果。
@@ -68,6 +69,7 @@ class BackgroundSyncService {
     required ExamScoreAlertService alerts,
     required AppNotificationService notifications,
     BackgroundSyncStateStore? state,
+    BackgroundSyncRunLog? runLog,
     DiagnosticLog? diagnostics,
     DateTime Function()? now,
     Duration timeout = const Duration(minutes: 3),
@@ -78,6 +80,7 @@ class BackgroundSyncService {
        _alerts = alerts,
        _notifications = notifications,
        _state = state ?? BackgroundSyncStateStore(storage),
+       _runLog = runLog ?? BackgroundSyncRunLog(storage),
        _diagnostics = diagnostics,
        _now = now ?? DateTime.now,
        _timeout = timeout,
@@ -89,6 +92,7 @@ class BackgroundSyncService {
   final ExamScoreAlertService _alerts;
   final AppNotificationService _notifications;
   final BackgroundSyncStateStore _state;
+  final BackgroundSyncRunLog _runLog;
   final DiagnosticLog? _diagnostics;
 
   final DateTime Function() _now;
@@ -130,7 +134,32 @@ class BackgroundSyncService {
     }
     await _persist(outcome);
     _log(outcome);
+    // 每次运行都留一条可查的记录：后台跑完没人看见，"怎么没提醒我"只能靠它回答。
+    await _recordRun(outcome, startedAt: started);
     return outcome;
+  }
+
+  /// 把本次运行写进运行日志（失败也不影响同步结果）。
+  Future<void> _recordRun(
+    BackgroundSyncOutcome outcome, {
+    required DateTime startedAt,
+  }) async {
+    try {
+      await _runLog.append(
+        BackgroundSyncRunRecord(
+          at: startedAt,
+          failure: outcome.failure,
+          message: outcome.message,
+          examChecked: outcome.examChecked,
+          scoreChecked: outcome.scoreChecked,
+          newExams: outcome.newExams,
+          newScores: outcome.newScores,
+          durationMs: _now().difference(startedAt).inMilliseconds,
+        ),
+      );
+    } catch (_) {
+      // 日志写不进去不影响同步本身。
+    }
   }
 
   Future<BackgroundSyncOutcome> _execute({required DateTime started}) async {
@@ -153,7 +182,23 @@ class BackgroundSyncService {
       );
     }
 
-    // 2) 恢复本地账号信息（只读存档，不联网）。
+    // 2) 两个子开关：考试与成绩可以分别关掉（关掉成绩的人只是不想被出分打扰）。
+    //    两项都关就没有任何事可做——**放在登录之前**，连一次教务请求都不发。
+    final examEnabled =
+        await _readBool(LocalSettingsRepository.backgroundExamCheckEnabledKey) ??
+        true;
+    final scoreEnabled =
+        await _readBool(LocalSettingsRepository.backgroundScoreCheckEnabledKey) ??
+        true;
+    if (!examEnabled && !scoreEnabled) {
+      return BackgroundSyncOutcome(
+        failure: BackgroundSyncFailure.disabled,
+        ranAt: started,
+        message: '考试与成绩的后台检查都已关闭',
+      );
+    }
+
+    // 3) 恢复本地账号信息（只读存档，不联网）。
     await _account.restore();
     if (!_account.hasSavedCredentials) {
       // 用户已退出登录：静默结束，等他重新登录后再由界面重新注册任务。
@@ -193,23 +238,29 @@ class BackgroundSyncService {
       );
     }
 
-    // 5) 查考试。jitter=true：后台请求用户看不见，沿用既有的 3~5s 错峰。
-    final examOutcome = await _syncExams(semester: semester, started: started);
-    if (examOutcome != null) return examOutcome;
-
-    if (_requestSpacing > Duration.zero) {
-      await Future<void>.delayed(_requestSpacing);
+    // 6) 查考试。jitter=true：后台请求用户看不见，沿用既有的 3~5s 错峰。
+    if (examEnabled) {
+      final examOutcome = await _syncExams(semester: semester, started: started);
+      if (examOutcome != null) return examOutcome;
+      if (scoreEnabled && _requestSpacing > Duration.zero) {
+        await Future<void>.delayed(_requestSpacing);
+      }
     }
 
-    // 6) 查成绩。
-    final scoreOutcome = await _syncScores(semester: semester, started: started);
-    if (scoreOutcome != null) return scoreOutcome;
+    // 7) 查成绩。
+    if (scoreEnabled) {
+      final scoreOutcome = await _syncScores(
+        semester: semester,
+        started: started,
+      );
+      if (scoreOutcome != null) return scoreOutcome;
+    }
 
     return BackgroundSyncOutcome(
       failure: BackgroundSyncFailure.none,
       ranAt: started,
-      examChecked: true,
-      scoreChecked: true,
+      examChecked: examEnabled,
+      scoreChecked: scoreEnabled,
       newExams: _newExams,
       newScores: _newScores,
     );
@@ -266,7 +317,9 @@ class BackgroundSyncService {
 
     await _writeExams(latest);
 
-    final pending = await _alerts.pendingExams(latest);
+    // 只挑"还没发过通知"的：同一条考试/成绩不会因为每 15 分钟跑一次就重复弹通知。
+    // 这里**刻意不登记"已弹窗"**——用户还没打开 App，进 App 时仍会贴脸提醒一次。
+    final pending = await _alerts.pendingExamNotifications(latest);
     if (pending.isEmpty) {
       return null;
     }
@@ -275,15 +328,24 @@ class BackgroundSyncService {
     final diff = _diffExams(pending, previous);
     final notified = await _notifyExams(diff);
     if (notified) {
-      // 通知真的发出去了才登记已读：权限被拒时留给前台弹窗再提示一次。
-      await _alerts.markExamsShown(pending);
+      // 通知真的发出去了才登记"已通知"：权限被拒时下次还会再试一次。
+      await _alerts.markExamsNotified(pending);
     }
     _newExams = pending.length;
     return null;
   }
 
+  /// 用户有没有允许"发系统通知"。
+  ///
+  /// 关掉之后后台**照常同步**（数据照样写回本地、进 App 照样弹窗），
+  /// 只是不往通知栏推——不想被打扰的人不必为此放弃后台检查。
+  Future<bool> _notificationsAllowed() async =>
+      await _readBool(LocalSettingsRepository.alertNotificationEnabledKey) ??
+      true;
+
   Future<bool> _notifyExams(_ExamDiff diff) async {
     if (diff.added.isEmpty && diff.updated.isEmpty) return false;
+    if (!await _notificationsAllowed()) return false;
     final updatedOnly = diff.added.isEmpty;
     final entries = updatedOnly ? diff.updated : diff.added;
     final ok = await _notifications.notifyExams(entries, updated: updatedOnly);
@@ -322,7 +384,7 @@ class BackgroundSyncService {
 
     await _writeScores(latest);
 
-    final pending = await _alerts.pendingScores(
+    final pending = await _alerts.pendingScoreNotifications(
       latest,
       currentSemester: semester,
     );
@@ -332,20 +394,23 @@ class BackgroundSyncService {
     final diff = _diffScores(pending, previous);
     final updatedOnly = diff.added.isEmpty;
     final entries = updatedOnly ? diff.updated : diff.added;
-    final ok = await _notifications.notifyScores(
-      entries,
-      semester: semester,
-      updated: updatedOnly,
-    );
-    if (!updatedOnly && diff.updated.isNotEmpty) {
-      await _notifications.notifyScores(
-        diff.updated,
+    var ok = false;
+    if (await _notificationsAllowed()) {
+      ok = await _notifications.notifyScores(
+        entries,
         semester: semester,
-        updated: true,
+        updated: updatedOnly,
       );
+      if (!updatedOnly && diff.updated.isNotEmpty) {
+        await _notifications.notifyScores(
+          diff.updated,
+          semester: semester,
+          updated: true,
+        );
+      }
     }
     if (ok) {
-      await _alerts.markScoresShown(pending);
+      await _alerts.markScoresNotified(pending);
     }
     _newScores = pending.length;
     return null;
