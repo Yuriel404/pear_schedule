@@ -46,6 +46,18 @@ bool shouldRetryBackgroundSync(BackgroundSyncFailure failure) =>
     failure == BackgroundSyncFailure.network ||
     failure == BackgroundSyncFailure.timeout;
 
+/// 后台同步写回数据的时间是否晚于前台最后一次载入本地存档的时间。
+///
+/// App 进程被压在后台时，后台同步直接写的是**磁盘上的** `exam_entries` /
+/// `score_entries`，前台内存里的副本并不会自动更新。回到前台时用它决定要不要
+/// 补一次本地读取（不联网，只是把最新的存档读回内存）。
+///
+/// 两个时间任一为空都不算"更新过"：首次调用没有可比对的基线，不该白读一次。
+bool backgroundSyncWroteNewerData(DateTime? loadedAt, DateTime? syncedAt) {
+  if (loadedAt == null || syncedAt == null) return false;
+  return syncedAt.isAfter(loadedAt);
+}
+
 /// 后台同步最近一次的状态快照。
 ///
 /// 只存**状态**，不存考试与成绩本身：数据本体仍在既有的

@@ -115,6 +115,27 @@ void main() {
     expect((await state.read()).studentId, '923000002');
   });
 
+  test('后台写过更新的数据时才判定为"需要重读本地存档"', () {
+    final base = DateTime(2026, 1, 1);
+    // 没有可比对的基线 → 不算（首次调用不该白读一次）。
+    expect(backgroundSyncWroteNewerData(null, base), isFalse);
+    expect(backgroundSyncWroteNewerData(base, null), isFalse);
+    // 后台同步更晚 → 需要重读。
+    expect(
+      backgroundSyncWroteNewerData(base, base.add(const Duration(minutes: 1))),
+      isTrue,
+    );
+    // 后台没再写过 → 不算。
+    expect(backgroundSyncWroteNewerData(base, base), isFalse);
+    expect(
+      backgroundSyncWroteNewerData(
+        base,
+        base.subtract(const Duration(minutes: 1)),
+      ),
+      isFalse,
+    );
+  });
+
   test('重复调用 sync 不会重复注册', () async {
     await settings.setBackgroundSyncEnabled(true);
     await controller.sync();

@@ -12,6 +12,7 @@ import '../services/external_link_service.dart';
 import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
 import '../background/background_sync_controller.dart';
+import '../background/background_sync_state.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/notification_service.dart';
 import '../viewmodels/about_view_model.dart';
@@ -55,6 +56,9 @@ class AppDependencies {
     ImagePickerService? images,
   }) {
     final preferences = storage ?? SharedPreferencesService();
+    // 后台同步写回磁盘后，前台内存里的副本会过期（App 一直在后台时尤其明显），
+    // 回到前台按这里的时间戳补一次本地读取。
+    _backgroundSyncState = BackgroundSyncStateStore(preferences);
     // 告警中心与日志实例在这里装配：日志负责落盘，告警负责"要不要打扰用户"。
     alertCenter = DiagnosticAlertCenter();
     diagnostics = DiagnosticLog(
@@ -258,6 +262,32 @@ class AppDependencies {
     // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
     networkDiagnostic = NetworkDiagnosticViewModel();
   }
+
+  /// 后台同步写回磁盘后，把最新的考试 / 成绩读回内存。
+  ///
+  /// 后台任务跑在**另一个 isolate** 里，它更新的是磁盘上的 `exam_entries` /
+  /// `score_entries`；前台进程被压在后台时内存里的副本并不会自动跟着变。
+  /// 回到前台时调一次，用户看到的就是最新的——顺带触发考试 / 成绩仓库的
+  /// 通知，提醒检查（弹窗）也就跟着跑一遍。
+  ///
+  /// 只读本地、不联网；首次调用没有可比对的时间戳，直接记基线不做事。
+  Future<void> restoreRemoteCachesIfUpdatedByBackground() async {
+    final snapshot = await _backgroundSyncState.read();
+    final examSynced = snapshot.lastExamSyncAt;
+    final scoreSynced = snapshot.lastScoreSyncAt;
+    final loadedExam = _lastLoadedExamSyncAt;
+    final loadedScore = _lastLoadedScoreSyncAt;
+    _lastLoadedExamSyncAt = examSynced ?? loadedExam;
+    _lastLoadedScoreSyncAt = scoreSynced ?? loadedScore;
+    if (loadedExam != null &&
+        backgroundSyncWroteNewerData(loadedExam, examSynced)) {
+      await examsRepository.restore();
+    }
+    if (loadedScore != null &&
+        backgroundSyncWroteNewerData(loadedScore, scoreSynced)) {
+      await scoresRepository.restore();
+    }
+  }
   late final AboutViewModel about;
 
   /// 存储与清理：统计并清理各类缓存与临时文件。
@@ -272,6 +302,11 @@ class AppDependencies {
   late final DiagnosticLog diagnostics;
   late final DiagnosticAlertCenter alertCenter;
   late final NjustJwcService _api;
+  late final BackgroundSyncStateStore _backgroundSyncState;
+
+  /// 前台最后一次把考试 / 成绩存档读进内存的时间（用于与后台同步比对）。
+  DateTime? _lastLoadedExamSyncAt;
+  DateTime? _lastLoadedScoreSyncAt;
   late final AccountRepository account;
   late final ScheduleRepository scheduleRepository;
   late final ScoresRepository scoresRepository;

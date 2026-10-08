@@ -59,6 +59,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // 回到前台时顺带对齐一次后台任务的注册状态：设置可能是在别处改的
     // （例如系统把 App 杀掉又恢复），这里补一次，重复注册是幂等的。
     unawaited(dependencies.backgroundSyncController.sync());
+    // 后台同步可能已经把最新的考试 / 成绩写进本地存档：先读回内存再联网，
+    // 这样即便这次联网被 TTL 跳过，用户看到的也不是旧数据。
+    unawaited(dependencies.restoreRemoteCachesIfUpdatedByBackground());
     unawaited(dependencies.session.refreshIfStale());
     // 更新与公告也顺带看一眼：拉不到、没有新内容都只是「什么都不做」，
     // 真的有待展示的内容时由 RootPage 负责弹窗。
