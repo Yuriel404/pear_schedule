@@ -41,7 +41,7 @@ class _MemoryStorage implements PreferencesService {
 }
 
 void main() {
-  test('数据收集默认关闭，且默认视为尚未询问过', () async {
+  test('全新安装：数据收集默认关闭，且需要展示政策弹窗', () async {
     final settings = LocalSettingsRepository(
       _MemoryStorage(),
       ImagePickerService(),
@@ -50,50 +50,70 @@ void main() {
 
     // 默认必须是关闭：不是「默认开启、可关闭」，而是必须用户明确同意。
     expect(settings.dataCollectionEnabled, isFalse);
-    // 没问过：首次启动要弹一次询问。
-    expect(settings.dataCollectionAsked, isFalse);
+    expect(settings.acceptedPolicyVersion, 0);
+    expect(settings.needsPolicyConsent, isTrue);
   });
 
-  test('授权后写入存档，重启（换实例）仍然有效', () async {
+  test('同意协议并允许收集：写入版本号，重启后仍然有效', () async {
     final storage = _MemoryStorage();
     final settings = LocalSettingsRepository(storage, ImagePickerService());
     await settings.restore();
 
-    await settings.setDataCollectionEnabled(true);
+    await settings.acceptCurrentPolicy(dataCollection: true);
+
+    expect(settings.hasAcceptedUserAgreement, isTrue);
     expect(settings.dataCollectionEnabled, isTrue);
+    expect(settings.acceptedPolicyVersion, SettingsRepository.currentPolicyVersion);
+    expect(settings.needsPolicyConsent, isFalse);
 
     final reopened = LocalSettingsRepository(storage, ImagePickerService());
     await reopened.restore();
     expect(reopened.dataCollectionEnabled, isTrue);
+    expect(reopened.needsPolicyConsent, isFalse);
   });
 
-  test('撤回授权后写入存档，重启不会偷偷恢复收集', () async {
+  test('同意协议但拒绝收集：协议通过、收集保持关闭，且不再重复弹窗', () async {
     final storage = _MemoryStorage();
     final settings = LocalSettingsRepository(storage, ImagePickerService());
     await settings.restore();
+
+    await settings.acceptCurrentPolicy(dataCollection: false);
+
+    // 关键：同意协议 ≠ 同意收集（两者不绑定）。
+    expect(settings.hasAcceptedUserAgreement, isTrue);
+    expect(settings.dataCollectionEnabled, isFalse);
+    expect(settings.needsPolicyConsent, isFalse);
+    expect(
+      storage.values[LocalSettingsRepository.dataCollectionEnabledKey],
+      false,
+    );
+  });
+
+  test('老用户（已同意旧版协议、没有版本号）也会再看到一次新版政策', () async {
+    final storage = _MemoryStorage();
+    // 模拟上一版留下的存档：只有「已同意协议」布尔，没有政策版本号。
+    storage.values['user_agreement_accepted'] = true;
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+
+    expect(settings.hasAcceptedUserAgreement, isTrue);
+    expect(settings.acceptedPolicyVersion, 0);
+    // 这正是本次改版的目的：改过政策之后，已安装用户也要重新看一遍、重新选一次。
+    expect(settings.needsPolicyConsent, isTrue);
+  });
+
+  test('设置页开关单独改动授权：立即生效并持久化', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+    await settings.acceptCurrentPolicy(dataCollection: false);
+
     await settings.setDataCollectionEnabled(true);
+    expect(settings.dataCollectionEnabled, isTrue);
 
     await settings.setDataCollectionEnabled(false);
     final reopened = LocalSettingsRepository(storage, ImagePickerService());
     await reopened.restore();
-    // 关键：存档里是显式的 false，而不是「没有这个键」——两者都按关闭处理，
-    // 但显式 false 才能证明「用户拒绝过」这件事被记住了。
     expect(reopened.dataCollectionEnabled, isFalse);
-    expect(storage.values[LocalSettingsRepository.dataCollectionEnabledKey], false);
-  });
-
-  test('拒绝授权也记为已询问，避免每次冷启动反复弹窗', () async {
-    final storage = _MemoryStorage();
-    final settings = LocalSettingsRepository(storage, ImagePickerService());
-    await settings.restore();
-
-    // 用户点了「暂不开启」：授权保持关闭，但标记为问过。
-    await settings.markDataCollectionAsked();
-    expect(settings.dataCollectionEnabled, isFalse);
-    expect(settings.dataCollectionAsked, isTrue);
-
-    final reopened = LocalSettingsRepository(storage, ImagePickerService());
-    await reopened.restore();
-    expect(reopened.dataCollectionAsked, isTrue);
   });
 }

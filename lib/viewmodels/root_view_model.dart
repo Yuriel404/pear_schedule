@@ -25,6 +25,12 @@ class AppViewModel extends ViewModel {
   final SessionActions _session;
   final DiagnosticLog? _diagnostics;
   bool get hasAcceptedUserAgreement => _settings.hasAcceptedUserAgreement;
+
+  /// 是否需要展示《使用协议与隐私政策》弹窗。
+  ///
+  /// 判据是**政策版本**而不是「同意过没有」：这样政策改版后，已经同意过旧版的
+  /// 老用户也会再看到一次，重新做出选择。
+  bool get needsPolicyConsent => _settings.needsPolicyConsent;
   bool get hasScheduleCache => _schedule.hasScheduleCache;
   bool get isLoggedIn => _account.isLoggedIn;
 
@@ -123,8 +129,12 @@ class AppViewModel extends ViewModel {
     }
   }
 
-  Future<void> acceptUserAgreement() async {
-    await _settings.acceptUserAgreement();
+  /// 记录一次政策同意：版本号、协议状态与数据收集选择一起落盘。
+  ///
+  /// 与旧版「只记协议」的差别只在于多带一个 [dataCollection] 选择；本地状态恢复
+  /// 与启动同步的时序保持不变（同意之后才恢复个人设置、才发起启动同步）。
+  Future<void> acceptPolicy({required bool dataCollection}) async {
+    await _settings.acceptCurrentPolicy(dataCollection: dataCollection);
     await _restoreLocalState();
     notifyListeners();
     unawaited(_syncAfterStartup());

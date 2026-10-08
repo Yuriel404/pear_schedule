@@ -37,6 +37,13 @@ enum ScheduleSyncInterval {
 }
 
 abstract class SettingsRepository extends Repository {
+  /// 当前《使用协议与隐私政策》版本。
+  ///
+  /// 政策有**实质**变化时把这个数字 +1：所有用户（包括已同意旧版的老用户）
+  /// 下次启动时会再看到一次政策弹窗，重新做出选择；仅措辞微调不必动它。
+  /// 这与「每次启动都弹」是两回事——后者是骚扰，前者是必要的重新告知。
+  static const int currentPolicyVersion = 2;
+
   DateTime? get semesterStartDate;
   double get scheduleBackgroundOpacity;
   Uint8List? get scheduleBackgroundBytes;
@@ -133,7 +140,6 @@ abstract class SettingsRepository extends Repository {
   /// 日历导出看到的仍是存档里的原文。
   bool get halfWidthBracketsInSchedule;
   Future<void> restore();
-  Future<void> acceptUserAgreement();
   Future<void> pickScheduleBackground();
   Future<void> toggleTheme();
   Future<void> clearScheduleBackground();
@@ -192,18 +198,22 @@ abstract class SettingsRepository extends Repository {
 
   /// 是否允许收集匿名使用数据与崩溃信息（Clarity + Firebase）。
   ///
-  /// **默认 false**，而且不是「默认开启、可关闭」：必须先由用户明确同意才开始
-  /// 收集（统计与崩溃上报按 opt-in 处理，见设置 → 数据与隐私）。未授权时 Clarity
-  /// 与 Firebase 都不初始化，不产生任何上报请求。
+  /// **默认 false**：必须先由用户明确同意才开始收集（统计与崩溃上报按 opt-in
+  /// 处理）。未授权时 Clarity 与 Firebase 都不初始化，不产生任何上报请求。
   bool get dataCollectionEnabled;
   Future<void> setDataCollectionEnabled(bool value);
 
-  /// 是否已经就「数据收集」询问过用户（首次启动弹一次，之后不再打扰）。
+  /// 用户已同意的政策版本；0 表示从未同意过。
+  int get acceptedPolicyVersion;
+
+  /// 是否需要向用户展示政策弹窗（从未同意，或同意的版本低于当前版本）。
+  bool get needsPolicyConsent;
+
+  /// 记录一次政策同意：写入版本号与协议状态，同时记录用户对数据收集的选择。
   ///
-  /// 与 [dataCollectionEnabled] 分开记：用户点「暂不开启」也算问过了，
-  /// 不记的话每次冷启动都会再弹一次，属于骚扰。
-  bool get dataCollectionAsked;
-  Future<void> markDataCollectionAsked();
+  /// 两件事在一次交互里完成，但**互不绑定**：用户可以同意协议而拒绝数据收集
+  /// （[dataCollection] 传 false），弹窗上用两个独立按钮体现这一点。
+  Future<void> acceptCurrentPolicy({required bool dataCollection});
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -292,7 +302,11 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get dataCollectionEnabled => _dataCollectionEnabled;
 
   @override
-  bool get dataCollectionAsked => _dataCollectionAsked;
+  int get acceptedPolicyVersion => _acceptedPolicyVersion;
+
+  @override
+  bool get needsPolicyConsent =>
+      _acceptedPolicyVersion < SettingsRepository.currentPolicyVersion;
 
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
@@ -331,7 +345,7 @@ class LocalSettingsRepository extends SettingsRepository {
   DateTime? _lastScheduleSyncAt;
   bool _receiveBetaUpdates = false;
   bool _dataCollectionEnabled = false;
-  bool _dataCollectionAsked = false;
+  int _acceptedPolicyVersion = 0;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
   @override
@@ -404,7 +418,10 @@ class LocalSettingsRepository extends SettingsRepository {
     _receiveBetaUpdates = prefs.getBool(_receiveBetaUpdatesKey) ?? false;
     // 数据收集授权：存档里没有这个键 = 从未同意过 = 关闭（默认不收集）。
     _dataCollectionEnabled = prefs.getBool(dataCollectionEnabledKey) ?? false;
-    _dataCollectionAsked = prefs.getBool(_dataCollectionAskedKey) ?? false;
+    // 政策版本：老存档只有 user_agreement_accepted 布尔、没有版本号，读出来是 0，
+    // 于是「已同意旧版协议」的老用户也会再看到一次新版政策弹窗——这正是我们要的。
+    _acceptedPolicyVersion =
+        int.tryParse(prefs.getString(_userAgreementVersionKey) ?? '') ?? 0;
     // Respect agreement before restoring personal settings.
     if (_hasAcceptedUserAgreement) {
       final raw = prefs.getString(_scheduleBackgroundKey);
@@ -442,9 +459,15 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   @override
-  Future<void> acceptUserAgreement() async {
+  Future<void> acceptCurrentPolicy({required bool dataCollection}) async {
     final prefs = await _storage.open();
     await prefs.setBool(_userAgreementAcceptedKey, true);
+    await prefs.setString(
+      _userAgreementVersionKey,
+      '${SettingsRepository.currentPolicyVersion}',
+    );
+    // 数据收集不跟协议绑定：用户可以同意协议却拒绝收集。
+    await prefs.setBool(dataCollectionEnabledKey, dataCollection);
     await restore();
   }
 
@@ -499,7 +522,9 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 直接读这个键，决定要不要初始化 Clarity / Firebase——那时 AppDependencies
   /// 还没装好，拿不到仓库实例，只能按键名直接读存档。
   static const dataCollectionEnabledKey = 'data_collection_enabled';
-  static const _dataCollectionAskedKey = 'data_collection_asked';
+
+  /// 已同意政策的版本号（以字符串存档：PreferencesService 只有 String/Bool/Double）。
+  static const _userAgreementVersionKey = 'user_agreement_version';
 
   String? _lastFreeClassroomCampus;
   String? _lastFreeClassroomBuilding;
@@ -834,16 +859,6 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(dataCollectionEnabledKey, value);
-  }
-
-  @override
-  Future<void> markDataCollectionAsked() async {
-    if (_dataCollectionAsked) return;
-    _dataCollectionAsked = true;
-    // 刻意不 notifyListeners：这个标记只决定「首次弹窗要不要弹」，
-    // 不参与任何界面渲染，没必要触发全局重建。
-    final prefs = await _storage.open();
-    await prefs.setBool(_dataCollectionAskedKey, true);
   }
 
   DateTime? _decodeDate(String? raw) {

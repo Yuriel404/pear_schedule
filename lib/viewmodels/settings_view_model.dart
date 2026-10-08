@@ -93,8 +93,13 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setDataCollectionEnabled =>
       _settings.setDataCollectionEnabled;
 
-  /// 是否已经问过用户「要不要允许数据收集」。
-  bool get dataCollectionAsked => _settings.dataCollectionAsked;
-  Future<void> Function() get markDataCollectionAsked =>
-      _settings.markDataCollectionAsked;
+  /// 用户已同意的政策版本（0 = 从未同意）。
+  int get acceptedPolicyVersion => _settings.acceptedPolicyVersion;
+
+  /// 是否需要展示政策弹窗（从未同意，或同意的版本低于当前版本）。
+  bool get needsPolicyConsent => _settings.needsPolicyConsent;
+
+  /// 记录一次政策同意（同时记录数据收集选择）。
+  Future<void> Function({required bool dataCollection})
+      get acceptCurrentPolicy => _settings.acceptCurrentPolicy;
 }

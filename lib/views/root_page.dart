@@ -32,9 +32,6 @@ class _RootPageState extends State<RootPage> {
   bool _agreementDialogVisible = false;
   bool _agreementDeclined = false;
 
-  /// 数据收集询问弹窗是否正在展示（与其它弹窗互斥，避免叠层）。
-  bool _dataCollectionDialogVisible = false;
-
   /// 更新 / 公告弹窗是否正在展示，避免重复弹出。
   bool _promptVisible = false;
 
@@ -64,10 +61,7 @@ class _RootPageState extends State<RootPage> {
     AppScope.of(context).exams.addListener(_handleDataChanged);
     AppScope.of(context).scores.addListener(_handleDataChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _maybeShowAgreementDialog();
-      // 数据收集询问独立触发，不挂在「同意协议」之后：已经同意过协议的
-      // 老用户不会再走那个分支，而他们同样需要看到并做出选择。
-      unawaited(_maybeAskDataCollection());
+      _maybeShowPolicyDialog();
       _refreshRemotePrompts();
       unawaited(_prefetchSemesterDates());
       // 本地缓存也先过一遍：此时只为建立「已读基线」，不会弹任何东西。
@@ -100,7 +94,6 @@ class _RootPageState extends State<RootPage> {
         _alertPromptVisible ||
         _promptVisible ||
         _agreementDialogVisible ||
-        _dataCollectionDialogVisible ||
         _agreementDeclined ||
         !viewModel.hasAcceptedUserAgreement ||
         !viewModel.isLoggedIn) {
@@ -165,10 +158,7 @@ class _RootPageState extends State<RootPage> {
   }
 
   void _handleLoginStateChanged() {
-    _maybeShowAgreementDialog();
-    // 状态变化（例如刚同意协议、启动恢复完成）后补一次：首帧那次可能因为
-    // 启动尚未完成、或协议弹窗正在展示而被跳过。
-    unawaited(_maybeAskDataCollection());
+    _maybeShowPolicyDialog();
     // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
     unawaited(_presentPendingPrompt());
     // 刚登录成功时考试 / 成绩可能已经在仓库里了，但仓库自身的通知早于本页
@@ -252,7 +242,6 @@ class _RootPageState extends State<RootPage> {
     if (!mounted ||
         _promptVisible ||
         _agreementDialogVisible ||
-        _dataCollectionDialogVisible ||
         _agreementDeclined ||
         !viewModel.hasAcceptedUserAgreement ||
         !_notices.hasPending) {
@@ -292,104 +281,42 @@ class _RootPageState extends State<RootPage> {
     }
   }
 
-  void _maybeShowAgreementDialog() {
+  /// 展示《使用协议与隐私政策》弹窗。
+  ///
+  /// 判据是**政策版本**（[AppViewModel.needsPolicyConsent]）而不是「同意过没有」：
+  /// 政策有实质改动、版本号 +1 之后，已经同意过旧版的老用户也会再看到一次并重新
+  /// 选择；版本没变就只在首次启动弹这一回。
+  ///
+  /// 协议与数据收集合在同一个弹窗里（用户启动一次只需做一次决定），但**按钮分开**：
+  /// 「同意，不收集」与「同意并允许」是两条独立的路——把同意收集做成同意协议的
+  /// 默认附属属于搭售，不合规。
+  void _maybeShowPolicyDialog() {
     if (!mounted ||
         _agreementDialogVisible ||
         _agreementDeclined ||
         !viewModel.hasCheckedStartup ||
-        viewModel.hasAcceptedUserAgreement) {
+        !viewModel.needsPolicyConsent) {
       return;
     }
     _agreementDialogVisible = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final accepted =
-          await showDialog<bool>(
-            context: context,
-            barrierDismissible: false,
-            builder: (context) {
-              return AlertDialog(
-                backgroundColor: AppColors.card(context),
-                title: const Text('使用协议'),
-                content: const SingleChildScrollView(
-                  child: Text(
-                    '请在使用本应用前仔细阅读以下内容：\n\n'
-                    '1. 本应用为非官方课程表工具，仅用于个人学习信息查询、整理与展示，不代表学校或任何官方机构。\n\n'
-                    '2. 为实现登录、课表、成绩、考试安排等功能，本应用可能在本地处理和保存你主动输入的账号、密码与登录会话凭据（用于下次启动免重复登录），以及学校系统返回的姓名、学号、课表、成绩、考试安排等信息。\n\n'
-                    '3. 上述数据默认仅用于本应用内的登录验证、信息展示、缓存和个性化设置，不会主动上传至开发者服务器；但版本检测、图片加载及学校系统访问等功能会产生必要的网络请求。\n\n'
-                    '4. 本应用展示的数据来源于学校相关系统或用户自行输入内容，开发者不保证数据始终实时、完整或绝对准确，请以学校官方通知和系统信息为准。\n\n'
-                    '5. 因学校系统调整、统一认证策略变化、接口失效、网络异常、验证码机制、第三方资源问题或不可抗力导致的功能异常、登录失败或数据缺失，本应用不承担责任。\n\n'
-                    '6. 用户应妥善保管个人账号、密码及设备安全。因用户自行泄露账号、借用他人账号、在不安全环境中使用或进行不当操作造成的后果，由用户自行承担。\n\n'
-                    '7. 用户不得利用本应用从事任何违法违规行为，不得破坏、绕过或滥用学校相关系统及本应用功能。\n\n'
-                    '8. 点击“同意并继续”即表示你已阅读、理解并同意本隐私政策与免责声明；若不同意，则无法继续使用本应用。',
-                  ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: const Text('不同意'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    child: const Text('同意并继续'),
-                  ),
-                ],
-              );
-            },
-          ) ??
-          false;
+      final decision = await showPolicyDialog(context);
       _agreementDialogVisible = false;
-      if (!mounted) {
+      if (!mounted) return;
+      if (decision == PolicyDecision.declined) {
+        setState(() {
+          _agreementDeclined = true;
+        });
+        await SystemNavigator.pop();
         return;
       }
-      if (accepted) {
-        await viewModel.acceptUserAgreement();
-        // 同意协议之后才去拉更新与公告：应用还用不了的时候不该弹窗打扰。
-        await _refreshRemotePrompts();
-        // 再单独问一次数据收集（只问一次）。与协议分开问：同意协议是「能不能
-        // 用」，数据收集是「愿不愿意帮忙」，混在一个弹窗里会让人以为不授权就
-        // 用不了应用。
-        await _maybeAskDataCollection();
-        return;
-      }
-      setState(() {
-        _agreementDeclined = true;
-      });
-      await SystemNavigator.pop();
+      // 同意协议，并按用户对数据收集的独立选择落盘（两者不绑定）。
+      await viewModel.acceptPolicy(
+        dataCollection: decision == PolicyDecision.agreedWithData,
+      );
+      // 同意之后才去拉更新与公告：应用还用不了的时候不该弹窗打扰。
+      await _refreshRemotePrompts();
     });
-  }
-
-  /// 询问是否允许数据收集：默认关闭，且**只问一次**。
-  ///
-  /// 触发点三处：首帧、启动/登录状态变化、同意使用协议之后。之所以不只挂在
-  /// 「同意协议」之后：已经同意过协议的老用户根本不走那个分支，而这次改版后
-  /// 他们同样需要看到并做出选择——**没被问过的都要问一遍**。
-  ///
-  /// 无论点「允许」还是「暂不开启」都会记下「已问过」；想改随时可以去
-  /// 「设置 → 隐私」。未授权时 Clarity / Firebase 都不会初始化，这一点由
-  /// `telemetry_gate` 保证，不依赖本弹窗的返回值。
-  Future<void> _maybeAskDataCollection() async {
-    if (!mounted ||
-        _dataCollectionDialogVisible ||
-        _agreementDialogVisible ||
-        _agreementDeclined ||
-        _promptVisible ||
-        _alertPromptVisible ||
-        // 启动存档还没恢复完，此时读到的授权状态不可信。
-        !viewModel.hasCheckedStartup ||
-        // 协议还没同意时先弹协议：应用还用不了，问「要不要上报数据」没有意义。
-        !viewModel.hasAcceptedUserAgreement) {
-      return;
-    }
-    final settings = AppScope.of(context).settings;
-    if (settings.dataCollectionAsked) return;
-
-    _dataCollectionDialogVisible = true;
-    final allowed = await askDataCollectionConsent(context);
-    _dataCollectionDialogVisible = false;
-    if (!mounted) return;
-    await settings.markDataCollectionAsked();
-    if (!allowed) return;
-    await settings.setDataCollectionEnabled(true);
   }
 
   Widget _buildAgreementBlockedPage(BuildContext context) {

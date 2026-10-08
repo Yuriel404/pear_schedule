@@ -433,13 +433,12 @@ class SettingsPage extends StatelessWidget {
     return '${date.year}-$month-$day';
   }
 
-  /// 「隐私」卡片：数据收集开关 + 完整说明入口。
+  /// 「隐私」入口卡片。
   ///
-  /// 单独一张卡片，而不是塞进「通用设置」：这一项关系到用户对「应用会拿走
-  /// 什么」的判断，值得显式立一个分节、配一段完整说明，避免被当成普通开关
-  /// 随手划过。开关默认关闭，打开/关闭都即时生效（由 TelemetryGate 落实）。
+  /// 这里只放一个入口：开关、说明、状态、按钮全部收进二级页。全铺在设置首页
+  /// 会让一次滑动里出现四五个与数据收集相关的元素，反而看不清重点；需要决定
+  /// 隐私相关设置时，点进去就是完整的一页。
   Widget _buildPrivacyCard(BuildContext context) {
-    final settings = AppScope.of(context).settings;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
@@ -466,44 +465,192 @@ class SettingsPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          _buildSwitchCard(
+          _buildNavCard(
             context,
-            title: dataCollectionSwitchTitle,
-            description: dataCollectionSwitchDescription,
-            value: settings.dataCollectionEnabled,
-            onChanged: (value) => _setDataCollection(context, value),
-          ),
-          // 授权开着时额外给一个明确的「关闭」按钮。
-          //
-          // 开关本身当然也能关，但隐私相关的操作不该让用户去猜「往哪边拨才是
-          // 关」：把「现在就停止收集」写成一句话的按钮，比一个开关状态更直白，
-          // 用户想撤回时也更容易找到。
-          if (settings.dataCollectionEnabled) ...[
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: () => _setDataCollection(context, false),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                child: const Text('关闭数据收集'),
+            title: '数据收集与隐私政策',
+            description: '数据收集开关、收集内容说明与隐私政策全文',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const DataPrivacySettingsPage(),
               ),
             ),
-          ],
-          const SizedBox(height: 16),
-          _buildNavCard(
-            context,
-            title: '数据收集说明',
-            description: '收集哪些数据、用来做什么、如何关闭',
-            onTap: () => showDataCollectionDetailsDialog(context),
           ),
-          const SizedBox(height: 16),
-          _buildNavCard(
-            context,
-            title: '隐私政策',
-            description: '查看完整的隐私政策（在浏览器中打开）',
-            onTap: () => _openPrivacyPolicy(context),
+        ],
+      ),
+    );
+  }
+
+}
+
+/// 导航行卡片：左侧标题 + 描述，右侧箭头（设置页与二级设置页共用）。
+///
+/// 原本是设置页的私有方法，隐私二级页也要用同一套样式，故提为顶层函数。
+Widget _buildNavCard(
+  BuildContext context, {
+  required String title,
+  required String description,
+  required VoidCallback onTap,
+}) {
+  return Material(
+    color: AppColors.cardSoft(context),
+    borderRadius: BorderRadius.circular(18),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: AppColors.textPrimary(context),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    description,
+                    style: TextStyle(
+                      color: AppColors.textSecondary(context),
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.textSecondary(context),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// 「数据收集与隐私政策」二级页。
+///
+/// 开关、说明入口、隐私政策入口、当前状态与「修改选择」都收在这一页里：设置
+/// 首页只留一个入口，真要决定隐私相关设置时再进来。授权变更后整页重建（监听
+/// settings），所以「当前状态」那行总是跟着开关即时变化。
+class DataPrivacySettingsPage extends StatelessWidget {
+  const DataPrivacySettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppScope.of(context).settings,
+      builder: (context, child) {
+        final enabled = AppScope.of(context).settings.dataCollectionEnabled;
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('数据收集与隐私政策'),
+            backgroundColor: Colors.transparent,
+          ),
+          body: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '数据收集',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      dataCollectionSwitchDescription,
+                      style: TextStyle(
+                        color: AppColors.textSecondary(context),
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSwitchRow(
+                      context,
+                      title: dataCollectionSwitchTitle,
+                      value: enabled,
+                      onChanged: (value) => _setDataCollection(context, value),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
+                      title: '隐私政策',
+                      description: '收集内容与完整政策（在浏览器中打开）',
+                      onTap: () => _openPrivacyPolicy(context),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// 只有标题 + 开关的一行（说明已由页面顶部承担，不重复写第二遍）。
+  Widget _buildSwitchRow(
+    BuildContext context, {
+    required String title,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: AppColors.textPrimary(context),
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch(
+            value: value,
+            onChanged: onChanged,
+            activeThumbColor: AppColors.primaryDeep,
           ),
         ],
       ),
@@ -533,58 +680,6 @@ class SettingsPage extends StatelessWidget {
     );
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('无法打开隐私政策，请检查网络后重试')),
-    );
-  }
-
-  /// 「当前时刻指示」入口卡片：横线、底色、填充、描边收进同一二级页。
-  Widget _buildNavCard(
-    BuildContext context, {
-    required String title,
-    required String description,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: AppColors.cardSoft(context),
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        color: AppColors.textPrimary(context),
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      description,
-                      style: TextStyle(
-                        color: AppColors.textSecondary(context),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.textSecondary(context),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
