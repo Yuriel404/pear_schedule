@@ -87,4 +87,14 @@ class SettingsViewModel extends ViewModel {
   bool get receiveBetaUpdates => _settings.receiveBetaUpdates;
   Future<void> Function(bool) get setReceiveBetaUpdates =>
       _settings.setReceiveBetaUpdates;
+
+  /// 是否允许收集匿名使用数据与崩溃信息（默认关闭，需用户明确同意）。
+  bool get dataCollectionEnabled => _settings.dataCollectionEnabled;
+  Future<void> Function(bool) get setDataCollectionEnabled =>
+      _settings.setDataCollectionEnabled;
+
+  /// 是否已经问过用户「要不要允许数据收集」。
+  bool get dataCollectionAsked => _settings.dataCollectionAsked;
+  Future<void> Function() get markDataCollectionAsked =>
+      _settings.markDataCollectionAsked;
 }

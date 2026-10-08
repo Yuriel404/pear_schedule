@@ -189,6 +189,21 @@ abstract class SettingsRepository extends Repository {
   /// 开关入口藏在「长按应用页『设置』卡片」的构建信息面板里，不对外显眼。
   bool get receiveBetaUpdates;
   Future<void> setReceiveBetaUpdates(bool value);
+
+  /// 是否允许收集匿名使用数据与崩溃信息（Clarity + Firebase）。
+  ///
+  /// **默认 false**，而且不是「默认开启、可关闭」：必须先由用户明确同意才开始
+  /// 收集（统计与崩溃上报按 opt-in 处理，见设置 → 数据与隐私）。未授权时 Clarity
+  /// 与 Firebase 都不初始化，不产生任何上报请求。
+  bool get dataCollectionEnabled;
+  Future<void> setDataCollectionEnabled(bool value);
+
+  /// 是否已经就「数据收集」询问过用户（首次启动弹一次，之后不再打扰）。
+  ///
+  /// 与 [dataCollectionEnabled] 分开记：用户点「暂不开启」也算问过了，
+  /// 不记的话每次冷启动都会再弹一次，属于骚扰。
+  bool get dataCollectionAsked;
+  Future<void> markDataCollectionAsked();
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -273,6 +288,12 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   bool get receiveBetaUpdates => _receiveBetaUpdates;
 
+  @override
+  bool get dataCollectionEnabled => _dataCollectionEnabled;
+
+  @override
+  bool get dataCollectionAsked => _dataCollectionAsked;
+
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
   final ImagePickerService _images;
@@ -309,6 +330,8 @@ class LocalSettingsRepository extends SettingsRepository {
   ScheduleSyncInterval _scheduleSyncInterval = ScheduleSyncInterval.never;
   DateTime? _lastScheduleSyncAt;
   bool _receiveBetaUpdates = false;
+  bool _dataCollectionEnabled = false;
+  bool _dataCollectionAsked = false;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
   @override
@@ -379,6 +402,9 @@ class LocalSettingsRepository extends SettingsRepository {
         ? null
         : DateTime.tryParse(rawLastSync);
     _receiveBetaUpdates = prefs.getBool(_receiveBetaUpdatesKey) ?? false;
+    // 数据收集授权：存档里没有这个键 = 从未同意过 = 关闭（默认不收集）。
+    _dataCollectionEnabled = prefs.getBool(dataCollectionEnabledKey) ?? false;
+    _dataCollectionAsked = prefs.getBool(_dataCollectionAskedKey) ?? false;
     // Respect agreement before restoring personal settings.
     if (_hasAcceptedUserAgreement) {
       final raw = prefs.getString(_scheduleBackgroundKey);
@@ -468,6 +494,12 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _scheduleSyncIntervalKey = 'schedule_sync_interval';
   static const _lastScheduleSyncAtKey = 'schedule_last_sync_at';
   static const _receiveBetaUpdatesKey = 'receive_beta_updates';
+
+  /// 数据收集授权。**刻意公开**（无 `_` 前缀）：`main()` 在 runApp 之前就要
+  /// 直接读这个键，决定要不要初始化 Clarity / Firebase——那时 AppDependencies
+  /// 还没装好，拿不到仓库实例，只能按键名直接读存档。
+  static const dataCollectionEnabledKey = 'data_collection_enabled';
+  static const _dataCollectionAskedKey = 'data_collection_asked';
 
   String? _lastFreeClassroomCampus;
   String? _lastFreeClassroomBuilding;
@@ -792,6 +824,26 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_receiveBetaUpdatesKey, value);
+  }
+
+  @override
+  Future<void> setDataCollectionEnabled(bool value) async {
+    if (_dataCollectionEnabled == value) return;
+    _dataCollectionEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(dataCollectionEnabledKey, value);
+  }
+
+  @override
+  Future<void> markDataCollectionAsked() async {
+    if (_dataCollectionAsked) return;
+    _dataCollectionAsked = true;
+    // 刻意不 notifyListeners：这个标记只决定「首次弹窗要不要弹」，
+    // 不参与任何界面渲染，没必要触发全局重建。
+    final prefs = await _storage.open();
+    await prefs.setBool(_dataCollectionAskedKey, true);
   }
 
   DateTime? _decodeDate(String? raw) {

@@ -26,6 +26,29 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
+        <!-- 数据收集默认关闭。这两条覆盖 Firebase 的默认值：即使 FirebaseApp 已被
+             FirebaseInitProvider 自动初始化，Analytics 与 Crashlytics 也不会采集
+             或上报，直到用户在应用内明确授权后由 Dart 侧显式开启
+             （见 lib/app/telemetry_gate_io.dart）。 -->
+        <meta-data
+            android:name="firebase_analytics_collection_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="false" />
+        <!-- FirebaseApp 级别的默认采集开关，作为第三道保险。 -->
+        <meta-data
+            android:name="firebase_data_collection_default_enabled"
+            android:value="false" />
+
+        <!-- 注意：不要移除 FirebaseInitProvider（google-services 插件注入）。
+             试过用 tools:node="remove" 去掉它，想让未授权时「连初始化都不发生」，
+             结果适得其反：上面两条采集开关是 FirebaseApp 初始化时读取并生效的，
+             FirebaseApp 不存在时 Analytics 会退回默认的「开启」——实测 VERBOSE
+             日志打印 "App measurement collection enabled"，等于恢复到默认采集。
+             结论：保留自动初始化 + 关掉采集，才是真正「不收集」的形态：SDK 被
+             拉起来，但一个事件都不上报（见 lib/app/telemetry_gate_io.dart，
+             用户授权后才会显式把采集打开）。 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

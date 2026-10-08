@@ -50,3 +50,36 @@
 
 - v1.1.4 及更早版本的发布说明原先只在 App 内维护，现已补录进 `RELEASE_NOTES.md`
   （旧条目保持原样，未改写），使其成为**用户可见内容的唯一来源**。
+
+## 数据收集与隐私（约定）
+
+- **默认关闭、必须显式授权**：存档键 `data_collection_enabled`（默认 false）决定 Clarity 与
+  Firebase 是否工作；`data_collection_asked` 只记录「问没问过」，两者分开，所以点过
+  「暂不开启」的用户不会被反复弹窗。首次询问挂在启动流程（`root_page`），**独立于使用协议
+  弹窗**——已同意过协议的老用户不会重走协议分支，必须单独触发，否则他们永远看不到询问。
+- **遥测接入点**：`lib/app/telemetry_gate.dart`（Web 等平台空实现）与
+  `telemetry_gate_io.dart`（Android / iOS 真实实现），取代原先的 `clarity_wrapper*`、
+  `firebase_bootstrap*`。未授权时 **Clarity 连初始化都不发生**（不创建 `ClarityWidget`），
+  授权后动态插入，撤销时 `Clarity.pause()`。
+- **踩坑：不要移除 `FirebaseInitProvider`**。曾用 `tools:node="remove"` 想做到「未授权连
+  初始化都没有」，结果采集反而回到默认开启——采集开关是 FirebaseApp 初始化时读取并生效的，
+  FirebaseApp 不存在时 Analytics 退回默认 `true`（实测 VERBOSE 日志
+  `App measurement collection enabled`）。
+- **踩坑：manifest 的采集开关不足以关掉 Analytics**。`firebase_analytics_collection_enabled`、
+  `firebase_crashlytics_collection_enabled`、`firebase_data_collection_default_enabled`
+  三条全设 false 之后，FA 日志依旧 `collection enabled`。**唯一可验证的关闭方式是 Dart 侧
+  显式调用** `setAnalyticsCollectionEnabled(false)` / `setCrashlyticsCollectionEnabled(false)`
+  （`telemetry_gate_io.dart` 的 `_setCollectionEnabled`）。三条 meta-data 仍然保留，作为
+  声明式保险。验证方法：读
+  `shared_prefs/com.google.android.gms.measurement.prefs.xml` 的 `measurement_enabled=false`
+  与 `shared_prefs/com.google.firebase.crashlytics.xml` 的 `firebase_crashlytics_collection_enabled=false`。
+- **已知窗口**：原生 SDK 在 Dart 之前就会初始化（`FirebaseInitProvider` → 插件注册），
+  Dart 侧的关闭动作约在启动后 1~2 秒执行；这段窗口内 Analytics 可能记录本地事件，但
+  `measurement_enabled=false` 使其不会上传。要彻底消除得在原生 Activity 里提前关闭，
+  当前未做（收益小、且要引入原生代码）。
+- **隐私政策**：外链 `https://m.njust.store/privacy.html`，常量在
+  `lib/widgets/data_collection_consent.dart`，设置页「隐私 → 隐私政策」用系统浏览器打开。
+  同一张卡片还提供一个**显式的「关闭数据收集」按钮**：开关之外再给一个一眼能找到的撤回入口。
+- **文案约定**：不要用「隐私政策变更」（那描述的是政策文本的更新事件）或「信息收集」
+  （术语化、偏负面）。统一用「允许数据收集」；首次弹窗标题「帮助我们改进梨课程」，
+  按钮「允许 / 暂不开启」（而不是「同意 / 拒绝」——后者会让人误以为拒绝就不能用应用）。

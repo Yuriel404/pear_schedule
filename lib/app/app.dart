@@ -7,6 +7,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app_colors.dart';
 import '../views/root_page.dart';
 import 'app_scope.dart';
+// 同 main.dart：遥测只在原生端有实现，Web 端取空实现。
+import 'telemetry_gate.dart' if (dart.library.io) 'telemetry_gate_io.dart';
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key, this.dependencies});
@@ -55,7 +57,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     return AppScope(
       dependencies: dependencies,
       child: ListenableBuilder(
-        listenable: dependencies.root,
+        // 除了全局状态，还要监听设置：数据收集授权变化时要重建 TelemetryGate，
+        // 决定这一刻是否把应用包进 Clarity（以及触发 Firebase 采集开关）。
+        listenable: Listenable.merge([dependencies.root, dependencies.settings]),
         builder: (context, child) {
           // 主题模式由「设置 → 主题」控制（root 监听 settings，切换后从
           // 这里重建 MaterialApp，全局即时生效）。`system` 交给
@@ -118,6 +122,14 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 ),
               ),
               useMaterial3: true,
+            ),
+            // 数据收集授权（默认关闭）：未授权时不包 Clarity——连初始化都不会
+            // 发生，也就没有采集与上报；用户随时开关都即时生效。放在 builder
+            // 里而不是整棵 MaterialApp 之外，是为了让 Clarity 的会话覆盖所有
+            // 路由与弹窗，同时不影响本地化、主题这些 Ability 的初始化顺序。
+            builder: (context, child) => TelemetryGate(
+              enabled: dependencies.settings.dataCollectionEnabled,
+              child: child ?? const SizedBox.shrink(),
             ),
             home: const _SystemUiOverlay(child: RootPage()),
           );

@@ -9,6 +9,7 @@ import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
+import '../widgets/data_collection_consent.dart';
 import '../widgets/exam_score_alert_dialog.dart';
 import '../widgets/notice_dialog.dart';
 import '../widgets/semester_start_date_sync.dart';
@@ -30,6 +31,9 @@ class _RootPageState extends State<RootPage> {
 
   bool _agreementDialogVisible = false;
   bool _agreementDeclined = false;
+
+  /// 数据收集询问弹窗是否正在展示（与其它弹窗互斥，避免叠层）。
+  bool _dataCollectionDialogVisible = false;
 
   /// 更新 / 公告弹窗是否正在展示，避免重复弹出。
   bool _promptVisible = false;
@@ -61,6 +65,9 @@ class _RootPageState extends State<RootPage> {
     AppScope.of(context).scores.addListener(_handleDataChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowAgreementDialog();
+      // 数据收集询问独立触发，不挂在「同意协议」之后：已经同意过协议的
+      // 老用户不会再走那个分支，而他们同样需要看到并做出选择。
+      unawaited(_maybeAskDataCollection());
       _refreshRemotePrompts();
       unawaited(_prefetchSemesterDates());
       // 本地缓存也先过一遍：此时只为建立「已读基线」，不会弹任何东西。
@@ -93,6 +100,7 @@ class _RootPageState extends State<RootPage> {
         _alertPromptVisible ||
         _promptVisible ||
         _agreementDialogVisible ||
+        _dataCollectionDialogVisible ||
         _agreementDeclined ||
         !viewModel.hasAcceptedUserAgreement ||
         !viewModel.isLoggedIn) {
@@ -158,6 +166,9 @@ class _RootPageState extends State<RootPage> {
 
   void _handleLoginStateChanged() {
     _maybeShowAgreementDialog();
+    // 状态变化（例如刚同意协议、启动恢复完成）后补一次：首帧那次可能因为
+    // 启动尚未完成、或协议弹窗正在展示而被跳过。
+    unawaited(_maybeAskDataCollection());
     // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
     unawaited(_presentPendingPrompt());
     // 刚登录成功时考试 / 成绩可能已经在仓库里了，但仓库自身的通知早于本页
@@ -241,6 +252,7 @@ class _RootPageState extends State<RootPage> {
     if (!mounted ||
         _promptVisible ||
         _agreementDialogVisible ||
+        _dataCollectionDialogVisible ||
         _agreementDeclined ||
         !viewModel.hasAcceptedUserAgreement ||
         !_notices.hasPending) {
@@ -333,6 +345,10 @@ class _RootPageState extends State<RootPage> {
         await viewModel.acceptUserAgreement();
         // 同意协议之后才去拉更新与公告：应用还用不了的时候不该弹窗打扰。
         await _refreshRemotePrompts();
+        // 再单独问一次数据收集（只问一次）。与协议分开问：同意协议是「能不能
+        // 用」，数据收集是「愿不愿意帮忙」，混在一个弹窗里会让人以为不授权就
+        // 用不了应用。
+        await _maybeAskDataCollection();
         return;
       }
       setState(() {
@@ -340,6 +356,40 @@ class _RootPageState extends State<RootPage> {
       });
       await SystemNavigator.pop();
     });
+  }
+
+  /// 询问是否允许数据收集：默认关闭，且**只问一次**。
+  ///
+  /// 触发点三处：首帧、启动/登录状态变化、同意使用协议之后。之所以不只挂在
+  /// 「同意协议」之后：已经同意过协议的老用户根本不走那个分支，而这次改版后
+  /// 他们同样需要看到并做出选择——**没被问过的都要问一遍**。
+  ///
+  /// 无论点「允许」还是「暂不开启」都会记下「已问过」；想改随时可以去
+  /// 「设置 → 隐私」。未授权时 Clarity / Firebase 都不会初始化，这一点由
+  /// `telemetry_gate` 保证，不依赖本弹窗的返回值。
+  Future<void> _maybeAskDataCollection() async {
+    if (!mounted ||
+        _dataCollectionDialogVisible ||
+        _agreementDialogVisible ||
+        _agreementDeclined ||
+        _promptVisible ||
+        _alertPromptVisible ||
+        // 启动存档还没恢复完，此时读到的授权状态不可信。
+        !viewModel.hasCheckedStartup ||
+        // 协议还没同意时先弹协议：应用还用不了，问「要不要上报数据」没有意义。
+        !viewModel.hasAcceptedUserAgreement) {
+      return;
+    }
+    final settings = AppScope.of(context).settings;
+    if (settings.dataCollectionAsked) return;
+
+    _dataCollectionDialogVisible = true;
+    final allowed = await askDataCollectionConsent(context);
+    _dataCollectionDialogVisible = false;
+    if (!mounted) return;
+    await settings.markDataCollectionAsked();
+    if (!allowed) return;
+    await settings.setDataCollectionEnabled(true);
   }
 
   Widget _buildAgreementBlockedPage(BuildContext context) {

@@ -7,6 +7,7 @@ import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
 import 'storage_cleanup_page.dart';
 import '../repositories/settings_repository.dart';
+import '../widgets/data_collection_consent.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/semester_start_date_sync.dart';
@@ -370,6 +371,8 @@ class SettingsPage extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+              _buildPrivacyCard(context),
             ],
           ),
         );
@@ -428,6 +431,109 @@ class SettingsPage extends StatelessWidget {
     final month = date.month.toString().padLeft(2, '0');
     final day = date.day.toString().padLeft(2, '0');
     return '${date.year}-$month-$day';
+  }
+
+  /// 「隐私」卡片：数据收集开关 + 完整说明入口。
+  ///
+  /// 单独一张卡片，而不是塞进「通用设置」：这一项关系到用户对「应用会拿走
+  /// 什么」的判断，值得显式立一个分节、配一段完整说明，避免被当成普通开关
+  /// 随手划过。开关默认关闭，打开/关闭都即时生效（由 TelemetryGate 落实）。
+  Widget _buildPrivacyCard(BuildContext context) {
+    final settings = AppScope.of(context).settings;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadow(context),
+            blurRadius: 18,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '隐私',
+            style: TextStyle(
+              color: AppColors.textPrimary(context),
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 20),
+          _buildSwitchCard(
+            context,
+            title: dataCollectionSwitchTitle,
+            description: dataCollectionSwitchDescription,
+            value: settings.dataCollectionEnabled,
+            onChanged: (value) => _setDataCollection(context, value),
+          ),
+          // 授权开着时额外给一个明确的「关闭」按钮。
+          //
+          // 开关本身当然也能关，但隐私相关的操作不该让用户去猜「往哪边拨才是
+          // 关」：把「现在就停止收集」写成一句话的按钮，比一个开关状态更直白，
+          // 用户想撤回时也更容易找到。
+          if (settings.dataCollectionEnabled) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => _setDataCollection(context, false),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: const Text('关闭数据收集'),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          _buildNavCard(
+            context,
+            title: '数据收集说明',
+            description: '收集哪些数据、用来做什么、如何关闭',
+            onTap: () => showDataCollectionDetailsDialog(context),
+          ),
+          const SizedBox(height: 16),
+          _buildNavCard(
+            context,
+            title: '隐私政策',
+            description: '查看完整的隐私政策（在浏览器中打开）',
+            onTap: () => _openPrivacyPolicy(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 切换数据收集授权：留一条操作日志（授权状态属于「事后要能自证」的信息，
+  /// 用户问「我什么时候开的」时日志里得有），再交给设置仓库持久化。
+  void _setDataCollection(BuildContext context, bool value) {
+    final dependencies = AppScope.of(context);
+    dependencies.diagnostics.addAction(
+      value ? '开启数据收集' : '关闭数据收集',
+    );
+    dependencies.settings.setDataCollectionEnabled(value);
+  }
+
+  /// 用系统浏览器打开隐私政策；打不开时给出提示（与项目里其它外链同一套做法）。
+  Future<void> _openPrivacyPolicy(BuildContext context) async {
+    final dependencies = AppScope.of(context);
+    dependencies.diagnostics.addAction('查看隐私政策', detail: privacyPolicyUrl);
+    final ok = await dependencies.links.open(privacyPolicyUrl);
+    if (!context.mounted || ok) return;
+    dependencies.diagnostics.addAction(
+      '查看隐私政策 · 失败',
+      detail: privacyPolicyUrl,
+      isError: true,
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('无法打开隐私政策，请检查网络后重试')),
+    );
   }
 
   /// 「当前时刻指示」入口卡片：横线、底色、填充、描边收进同一二级页。
