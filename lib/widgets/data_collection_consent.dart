@@ -89,89 +89,199 @@ enum PolicyDecision {
 ///
 /// 不可点击遮罩关闭：这是一次必须做出的选择。
 Future<PolicyDecision> showPolicyDialog(BuildContext context) async {
-  var acceptedAgreement = false;
-  var joinedImprovement = false;
   final decision = await showDialog<PolicyDecision>(
     context: context,
     barrierDismissible: false,
-    builder: (context) {
-      return StatefulBuilder(
-        builder: (context, setState) {
-          return AlertDialog(
-            backgroundColor: AppColors.card(context),
-            title: const Text('使用协议与隐私政策'),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 只让协议正文滚动，复选框固定在弹窗底部：否则一段长文本会把
-                  // 复选框顶出屏幕，用户得先滚到底才知道要勾什么。
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            const TextSpan(text: policyBodyHead),
-                            WidgetSpan(
-                              alignment: PlaceholderAlignment.baseline,
-                              baseline: TextBaseline.alphabetic,
-                              child: _buildPolicyLink(context),
-                            ),
-                            const TextSpan(text: '。'),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _buildPolicyCheckbox(
-                    context,
-                    title: '我已阅读并接受《使用协议与隐私政策》',
-                    value: acceptedAgreement,
-                    onChanged: (value) =>
-                        setState(() => acceptedAgreement = value),
-                  ),
-                  _buildPolicyCheckbox(
-                    context,
-                    title: '参加用户体验改进计划',
-                    subtitle:
-                        '可选。收集匿名的使用统计与崩溃信息用于改进应用；'
-                        '可随时在设置中修改偏好',
-                    value: joinedImprovement,
-                    onChanged: (value) =>
-                        setState(() => joinedImprovement = value),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () =>
-                    Navigator.of(context).pop(PolicyDecision.declined),
-                child: const Text('不同意并退出'),
-              ),
-              FilledButton(
-                // 未勾选「接受使用协议」时按钮禁用：禁用本身就是「还差一步」的
-                // 提示，比让用户点一次再弹提示更省事。
-                onPressed: acceptedAgreement
-                    ? () => Navigator.of(context).pop(
-                        joinedImprovement
-                            ? PolicyDecision.agreedWithData
-                            : PolicyDecision.agreedWithoutData,
-                      )
-                    : null,
-                child: const Text('同意并继续'),
-              ),
-            ],
-          );
-        },
-      );
-    },
+    builder: (context) => const _PolicyDialog(),
   );
   // 理论上不会走到 null（不可点遮罩关闭），兜底按「不同意」处理最保守。
   return decision ?? PolicyDecision.declined;
+}
+
+/// 协议弹窗本体。
+///
+/// 单独做成 StatefulWidget（而不是在 [showPolicyDialog] 里用 StatefulBuilder）：
+/// 正文需要一个**长期持有**的 [ScrollController] 来挂常显滚动条，函数式写法
+/// 没有地方在弹窗关闭时 dispose 它。
+class _PolicyDialog extends StatefulWidget {
+  const _PolicyDialog();
+
+  @override
+  State<_PolicyDialog> createState() => _PolicyDialogState();
+}
+
+class _PolicyDialogState extends State<_PolicyDialog> {
+  final ScrollController _scrollController = ScrollController();
+  bool _acceptedAgreement = false;
+  bool _joinedImprovement = false;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.card(context),
+      title: const Text('使用协议与隐私政策'),
+      // 正文自带右侧留白（滚动条位置），这里只控制整体内边距。
+      contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 只让协议正文滚动，两个复选框固定在底部：文字再长也不会把复选框
+            // 顶出屏幕，用户不必先滚到底才知道要勾什么。
+            //
+            // 滚动条**常显**：这段文字一定超出可视区，给一个"下面还有、可以继续
+            // 读"的视觉提示，比让用户自己猜能不能滑要好。
+            //
+            // 样式用 ScrollbarTheme 显式覆盖：主题默认的滚动条是一条很淡的灰线，
+            // 在浅色卡片上几乎看不见（Scrollbar 本身没有 thumbColor 参数）。
+            Flexible(
+              child: ScrollbarTheme(
+                data: ScrollbarThemeData(
+                  thickness: const WidgetStatePropertyAll(5.0),
+                  radius: const Radius.circular(3),
+                  thumbColor: WidgetStatePropertyAll(
+                    AppColors.primaryDeep.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Scrollbar(
+                  controller: _scrollController,
+                  thumbVisibility: true,
+                  child: SingleChildScrollView(
+                    controller: _scrollController,
+                    // 右侧留出滚动条的位置，免得它压住正文最后几个字。
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: policyBodyHead),
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.baseline,
+                            baseline: TextBaseline.alphabetic,
+                            child: _buildPolicyLink(context),
+                          ),
+                          const TextSpan(text: '。'),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const Divider(height: 18, thickness: 0.5),
+            _buildPolicyCheckbox(
+              title: '我已阅读并接受《使用协议与隐私政策》',
+              value: _acceptedAgreement,
+              onChanged: (value) => setState(() => _acceptedAgreement = value),
+            ),
+            _buildPolicyCheckbox(
+              title: '参加用户体验改进计划',
+              subtitle:
+                  '可选。收集匿名的使用统计与崩溃信息用于改进应用；'
+                  '可随时在设置中修改偏好',
+              value: _joinedImprovement,
+              onChanged: (value) => setState(() => _joinedImprovement = value),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(PolicyDecision.declined),
+          child: const Text('不同意并退出'),
+        ),
+        FilledButton(
+          // 未勾选「接受使用协议」时按钮禁用：禁用本身就是「还差一步」的
+          // 提示，比让用户点一次再弹提示更省事。
+          onPressed: _acceptedAgreement
+              ? () => Navigator.of(context).pop(
+                  _joinedImprovement
+                      ? PolicyDecision.agreedWithData
+                      : PolicyDecision.agreedWithoutData,
+                )
+              : null,
+          child: const Text('同意并继续'),
+        ),
+      ],
+    );
+  }
+
+  /// 弹窗里的一个复选框（方框 + 标题 + 可选说明）。
+  ///
+  /// 不用 [CheckboxListTile]：它带固定的最小高度与内边距，两个选项之间会空出
+  /// 一大块，看起来像没排完。这里自己排——**整行可点**（手机上好按），行高跟着
+  /// 文字走，选项之间的间距由各自的 [Padding] 控制，紧凑但不挤。
+  Widget _buildPolicyCheckbox({
+    required String title,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    String? subtitle,
+  }) {
+    return InkWell(
+      onTap: () => onChanged(!value),
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Checkbox 内部自带 Center，放进固定尺寸里就能和首行文字对齐；
+            // shrinkWrap + compact 收掉 Material 默认的 48dp 触摸热区，避免
+            // 方框看起来"浮"在文字左边。
+            SizedBox(
+              width: 28,
+              height: 28,
+              child: Checkbox(
+                value: value,
+                onChanged: (checked) => onChanged(checked ?? false),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+                activeColor: AppColors.primaryDeep,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Padding(
+                // 与方框的视觉基线对齐：文字比方框矮一点。
+                padding: const EdgeInsets.only(top: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          color: AppColors.textSecondary(context),
+                          fontSize: 12,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// 弹窗正文里的行内链接：《隐私政策》。
@@ -194,45 +304,6 @@ Widget _buildPolicyLink(BuildContext context) {
         decorationColor: AppColors.primaryDeep,
       ),
     ),
-  );
-}
-
-/// 弹窗里的一个复选框（标题 + 可选说明 + 方框）。
-///
-/// 用 CheckboxListTile 让**整行都可点**，而不是只有那个小方框可点——手机上前者
-/// 明显更好按。
-Widget _buildPolicyCheckbox(
-  BuildContext context, {
-  required String title,
-  required bool value,
-  required ValueChanged<bool> onChanged,
-  String? subtitle,
-}) {
-  return CheckboxListTile(
-    value: value,
-    onChanged: (checked) => onChanged(checked ?? false),
-    controlAffinity: ListTileControlAffinity.leading,
-    contentPadding: EdgeInsets.zero,
-    dense: true,
-    visualDensity: VisualDensity.compact,
-    title: Text(
-      title,
-      style: TextStyle(
-        color: AppColors.textPrimary(context),
-        fontSize: 14,
-        fontWeight: FontWeight.w600,
-      ),
-    ),
-    subtitle: subtitle == null
-        ? null
-        : Text(
-            subtitle,
-            style: TextStyle(
-              color: AppColors.textSecondary(context),
-              fontSize: 12,
-              height: 1.4,
-            ),
-          ),
   );
 }
 
