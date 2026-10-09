@@ -186,8 +186,7 @@ class BackgroundSyncService {
     BackgroundSyncOutcome outcome, {
     required DateTime startedAt,
   }) {
-    final time =
-        '${_pad2(startedAt.hour)}:${_pad2(startedAt.minute)}';
+    final time = '${_pad2(startedAt.hour)}:${_pad2(startedAt.minute)}';
     final elapsed =
         '${(_now().difference(startedAt).inMilliseconds / 1000).toStringAsFixed(1)}s';
     final fetched = <String>[
@@ -237,8 +236,6 @@ class BackgroundSyncService {
     return dev;
   }
 
-
-
   /// 把本次运行写进运行日志（失败也不影响同步结果）。
   Future<void> _recordRun(
     BackgroundSyncOutcome outcome, {
@@ -264,7 +261,9 @@ class BackgroundSyncService {
 
   Future<BackgroundSyncOutcome> _execute({required DateTime started}) async {
     // 1) 协议都没同意时 App 本身不可用，不该替用户发出任何教务请求。
-    final agreed = await _readBool(LocalSettingsRepository.userAgreementAcceptedKey);
+    final agreed = await _readBool(
+      LocalSettingsRepository.userAgreementAcceptedKey,
+    );
     if (agreed != true) {
       return BackgroundSyncOutcome(
         failure: BackgroundSyncFailure.signedOut,
@@ -277,16 +276,22 @@ class BackgroundSyncService {
     //    界面上打开就不算同意，一项都不查。两项都关就没有任何事可做——放在登录
     //    之前，连一次教务请求都不发。
     final examEnabled =
-        await _readBool(LocalSettingsRepository.backgroundExamCheckEnabledKey) ??
+        await _readBool(
+          LocalSettingsRepository.backgroundExamCheckEnabledKey,
+        ) ??
         false;
     final scoreEnabled =
-        await _readBool(LocalSettingsRepository.backgroundScoreCheckEnabledKey) ??
+        await _readBool(
+          LocalSettingsRepository.backgroundScoreCheckEnabledKey,
+        ) ??
         false;
     if (!examEnabled && !scoreEnabled) {
       return BackgroundSyncOutcome(
         failure: BackgroundSyncFailure.disabled,
         ranAt: started,
-        message: '后台检查未开启',
+        // 此处 message 留空：记录页的标题已经写清"后台检查未开启，请先启用
+        // 至少一项检查"，再来一句短的只是重复。
+        message: '',
       );
     }
 
@@ -332,7 +337,10 @@ class BackgroundSyncService {
 
     // 6) 查考试。jitter=true：后台请求用户看不见，沿用既有的 3~5s 错峰。
     if (examEnabled) {
-      final examOutcome = await _syncExams(semester: semester, started: started);
+      final examOutcome = await _syncExams(
+        semester: semester,
+        started: started,
+      );
       if (examOutcome != null) return examOutcome;
       if (scoreEnabled && _requestSpacing > Duration.zero) {
         await Future<void>.delayed(_requestSpacing);
@@ -439,7 +447,9 @@ class BackgroundSyncService {
   /// 关掉之后后台**照常同步**（数据照样写回本地、进 App 照样弹窗），
   /// 只是不往通知栏推——不想被打扰的人不必为此放弃后台检查。
   Future<bool> _examNotificationsAllowed() async =>
-      await _readBool(LocalSettingsRepository.examAlertNotificationEnabledKey) ??
+      await _readBool(
+        LocalSettingsRepository.examAlertNotificationEnabledKey,
+      ) ??
       true;
 
   /// 用户有没有允许发**成绩**的系统通知（与考试各自独立）。
@@ -577,7 +587,8 @@ class BackgroundSyncService {
   /// 只写必要的一条：发生了什么，不含任何名单 / 凭据。
   void _log(BackgroundSyncOutcome outcome) {
     final detail = switch (outcome.failure) {
-      BackgroundSyncFailure.none => 'success（考试 ${outcome.newExams} · 成绩 ${outcome.newScores}）',
+      BackgroundSyncFailure.none =>
+        'success（考试 ${outcome.newExams} · 成绩 ${outcome.newScores}）',
       BackgroundSyncFailure.sessionUnavailable => 'session expired',
       BackgroundSyncFailure.network => 'network unavailable',
       BackgroundSyncFailure.timeout => 'timeout',
@@ -588,7 +599,9 @@ class BackgroundSyncService {
     _diagnostics?.addAction(
       '后台同步',
       detail: '$_tag $detail',
-      isError: !outcome.succeeded && outcome.failure != BackgroundSyncFailure.disabled,
+      isError:
+          !outcome.succeeded &&
+          outcome.failure != BackgroundSyncFailure.disabled,
     );
   }
 
@@ -599,7 +612,9 @@ class BackgroundSyncService {
 
   Future<String> _readSemester() async {
     final prefs = await _storage.open();
-    return prefs.getString(LocalScheduleRepository.semesterStorageKey)?.trim() ??
+    return prefs
+            .getString(LocalScheduleRepository.semesterStorageKey)
+            ?.trim() ??
         '';
   }
 
@@ -658,10 +673,9 @@ typedef _ExamDiff = ({List<ExamEntry> added, List<ExamEntry> updated});
 ///
 /// 教务没有给考试 ID，用这两个字段认人；课程号为空时退回课程名。
 /// 时间、地点、座位**不进身份**：它们变了才叫调整，否则会误判成一场新考试。
-String _examIdentity(ExamEntry exam) =>
-    exam.courseCode.trim().isEmpty
-        ? exam.courseName.trim()
-        : '${exam.courseCode.trim()}|${exam.courseName.trim()}';
+String _examIdentity(ExamEntry exam) => exam.courseCode.trim().isEmpty
+    ? exam.courseName.trim()
+    : '${exam.courseCode.trim()}|${exam.courseName.trim()}';
 
 _ExamDiff _diffExams(List<ExamEntry> pending, List<ExamEntry> previous) {
   final previousByIdentity = {
@@ -696,7 +710,9 @@ typedef _ScoreDiff = ({List<ScoreEntry> added, List<ScoreEntry> updated});
 /// 成绩变化"，不是一门全新的课程。
 String _scoreIdentity(ScoreEntry entry) => [
   entry.semester.trim(),
-  entry.courseCode.trim().isEmpty ? entry.courseName.trim() : entry.courseCode.trim(),
+  entry.courseCode.trim().isEmpty
+      ? entry.courseName.trim()
+      : entry.courseCode.trim(),
   entry.courseName.trim(),
 ].join('|');
 

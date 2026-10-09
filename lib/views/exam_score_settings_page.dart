@@ -2,9 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../background/background_sync_copy.dart';
 import '../background/background_sync_run_log.dart';
-import '../background/background_sync_service.dart';
-import '../background/background_sync_state.dart';
 import '../widgets/bottom_safe_area.dart';
 import 'background_sync_log_page.dart';
 
@@ -69,68 +68,57 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
             children: [
               _SectionCard(
                 title: '新内容提醒',
-                description:
-                    '发现新的考试或成绩时，用哪种方式告诉你。'
-                    '两列彼此独立：关掉「系统通知」只是不再往通知栏推，'
-                    '关掉「弹窗提醒」只是不再打断你当前的操作——'
-                    '数据照常同步，考试 / 成绩页面随时能看到。',
+                description: '发现新的考试安排或成绩时，选择提醒方式。',
                 children: [
-                  _GroupLabel('考试'),
+                  _GroupLabel('考试安排'),
                   _SwitchRow(
                     title: '弹窗提醒',
-                    subtitle: '打开 App 时把新考试摆到眼前',
+                    subtitle: '打开应用时提醒',
                     value: settings.examAlertPopupEnabled,
                     onChanged: settings.setExamAlertPopupEnabled,
                   ),
                   _SwitchRow(
                     title: '系统通知',
-                    subtitle: '不用打开 App，通知栏直接看到'
-                        '（Android 13+ 还需系统通知权限）',
+                    subtitle: '通过系统通知栏提醒',
                     value: settings.examAlertNotificationEnabled,
                     onChanged: settings.setExamAlertNotificationEnabled,
                   ),
-                  _GroupLabel('成绩'),
+                  _GroupLabel('成绩更新'),
                   _SwitchRow(
                     title: '弹窗提醒',
-                    subtitle: '打开 App 时把新成绩摆到眼前',
+                    subtitle: '打开应用时提醒',
                     value: settings.scoreAlertPopupEnabled,
                     onChanged: settings.setScoreAlertPopupEnabled,
                   ),
                   _SwitchRow(
                     title: '系统通知',
-                    subtitle: '不用打开 App，出分时通知栏直接看到'
-                        '（Android 13+ 还需系统通知权限）',
+                    subtitle: '通过系统通知栏提醒',
                     value: settings.scoreAlertNotificationEnabled,
                     onChanged: settings.setScoreAlertNotificationEnabled,
                   ),
+                  _Footnote('系统通知需要获得设备通知权限。'),
                 ],
               ),
               const SizedBox(height: 16),
               _SectionCard(
-                title: '后台定期检查',
+                title: '后台自动检查',
                 description:
-                    'App 没打开时，在系统允许的情况下替你查一次教务系统'
-                    '（最快 15 分钟一次，具体由系统按电量与网络决定）。'
-                    '查的是你自己的考试与成绩，数据只留在本机，'
-                    '与「允许数据收集」不是一回事；关掉也不影响打开 App 时看到的内容。',
+                    '应用关闭后，系统将根据设备状态定期检查考试安排和成绩。'
+                    '实际检查时间由系统调度。不保证一定可用。',
                 children: [
                   _SwitchRow(
                     title: '检查考试安排',
-                    subtitle: '有新增或改期时提醒你',
+                    subtitle: '自动检查考试安排变更',
                     value: settings.backgroundExamCheckEnabled,
-                    onChanged: (value) => _setBackgroundCheck(
-                      context,
-                      exam: value,
-                    ),
+                    onChanged: (value) =>
+                        _setBackgroundCheck(context, exam: value),
                   ),
                   _SwitchRow(
                     title: '检查成绩',
-                    subtitle: '出分时提醒你（成绩提醒相对打扰，可以只关这一项）',
+                    subtitle: '自动检查成绩更新',
                     value: settings.backgroundScoreCheckEnabled,
-                    onChanged: (value) => _setBackgroundCheck(
-                      context,
-                      score: value,
-                    ),
+                    onChanged: (value) =>
+                        _setBackgroundCheck(context, score: value),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -142,8 +130,8 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                   ),
                   const SizedBox(height: 12),
                   _NavRow(
-                    title: '同步记录',
-                    description: '查看后台每次检查的时间与结果（只记结论，不含科目）',
+                    title: '检查记录',
+                    description: '查看历史检查时间与结果',
                     onTap: () async {
                       await Navigator.of(context).push(
                         MaterialPageRoute<void>(
@@ -165,8 +153,12 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.refresh_rounded, size: 18),
-                      label: Text(_checking ? '正在检查…' : '立即检查一次'),
+                      label: Text(_checking ? '检查中…' : '立即检查'),
                     ),
+                  ),
+                  _Footnote(
+                    '后台检查仅用于发现考试安排和成绩更新。'
+                    '检查结果保存在本机，不会因启用此功能而上传为使用统计数据。',
                   ),
                 ],
               ),
@@ -187,15 +179,11 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
   }) async {
     final dependencies = AppScope.of(context);
     if (exam != null) {
-      dependencies.diagnostics.addAction(
-        exam ? '开启后台检查考试' : '关闭后台检查考试',
-      );
+      dependencies.diagnostics.addAction(exam ? '开启后台检查考试' : '关闭后台检查考试');
       await dependencies.settings.setBackgroundExamCheckEnabled(exam);
     }
     if (score != null) {
-      dependencies.diagnostics.addAction(
-        score ? '开启后台检查成绩' : '关闭后台检查成绩',
-      );
+      dependencies.diagnostics.addAction(score ? '开启后台检查成绩' : '关闭后台检查成绩');
       await dependencies.settings.setBackgroundScoreCheckEnabled(score);
     }
     await dependencies.backgroundSyncController.sync();
@@ -211,68 +199,34 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
       await _loadLatest();
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_outcomeMessage(outcome))),
+        SnackBar(
+          content: Text(
+            backgroundSyncOutcomeText(
+              outcome.failure,
+              outcome.newExams,
+              outcome.newScores,
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _checking = false);
     }
   }
 
+  /// 「最近检查」那一行。
+  ///
+  /// 没有记录时只说"尚无检查记录"：按钮就在下面，不需要再教一遍怎么触发。
+  /// 状态措辞一律来自 [backgroundSyncResultText]，与检查记录页保持一致。
   String _latestLabel(BackgroundSyncRunRecord? record) {
-    if (record == null) {
-      return '还没有后台检查记录。打开上面任意一项后由系统安排执行，'
-          '也可以点「立即检查一次」马上跑一遍。';
-    }
+    if (record == null) return '尚无检查记录';
+    final at = record.at;
     final time =
-        '${record.at.month}月${record.at.day}日 '
-        '${record.at.hour.toString().padLeft(2, '0')}:'
-        '${record.at.minute.toString().padLeft(2, '0')}';
-    final detail = switch (record.failure) {
-      BackgroundSyncFailure.none =>
-        '成功${_foundLabel(record.newExams, record.newScores)}',
-      BackgroundSyncFailure.disabled => '未开启后台检查',
-      BackgroundSyncFailure.signedOut => '未登录',
-      BackgroundSyncFailure.sessionUnavailable => '登录态恢复失败',
-      BackgroundSyncFailure.network => '网络不可用',
-      BackgroundSyncFailure.server => '教务服务异常',
-      BackgroundSyncFailure.parse => '页面解析失败',
-      BackgroundSyncFailure.missingSemester => '缺少学期信息',
-      BackgroundSyncFailure.timeout => '超时',
-      BackgroundSyncFailure.unknown => '未成功',
-    };
-    return '最近一次：$time · $detail';
-  }
-
-  String _foundLabel(int exams, int scores) {
-    if (exams == 0 && scores == 0) return '，没有新内容';
-    final parts = <String>[
-      if (exams > 0) '新考试 $exams',
-      if (scores > 0) '新成绩 $scores',
-    ];
-    return '（${parts.join(' · ')}）';
-  }
-
-  String _outcomeMessage(BackgroundSyncOutcome outcome) {
-    if (outcome.succeeded) {
-      return outcome.newExams == 0 && outcome.newScores == 0
-          ? '检查完成，没有新的考试与成绩'
-          : '检查完成：${_foundLabel(outcome.newExams, outcome.newScores).replaceAll('（', '').replaceAll('）', '')}';
-    }
-    return switch (outcome.failure) {
-      // 成功的情况在上面已经返回，这里只为让 switch 穷尽。
-      BackgroundSyncFailure.none => '检查完成',
-      BackgroundSyncFailure.disabled =>
-        '后台检查未开启：请先打开「检查考试安排」或「检查成绩」',
-      BackgroundSyncFailure.signedOut => '未登录或已退出登录',
-      BackgroundSyncFailure.sessionUnavailable =>
-        '无法静默恢复登录，请打开应用重新登录一次',
-      BackgroundSyncFailure.network => '网络不可用，系统稍后会自动重试',
-      BackgroundSyncFailure.server => '教务服务异常，已保留本地数据，稍后再试',
-      BackgroundSyncFailure.parse => '教务页面结构变化，已保留本地数据',
-      BackgroundSyncFailure.missingSemester => '本地还没有学期信息，请先打开一次课表',
-      BackgroundSyncFailure.timeout => '本次检查超时，系统稍后会自动重试',
-      BackgroundSyncFailure.unknown => '检查未成功：${outcome.message}',
-    };
+        '${at.month}月${at.day}日 '
+        '${at.hour.toString().padLeft(2, '0')}:'
+        '${at.minute.toString().padLeft(2, '0')}';
+    return '最近检查：$time · '
+        '${backgroundSyncResultText(record.failure, record.newExams, record.newScores)}';
   }
 }
 
@@ -472,6 +426,28 @@ class _NavRow extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 卡片底部的一句小字说明：解释性内容，不参与操作，所以比开关副标题还轻一档。
+class _Footnote extends StatelessWidget {
+  const _Footnote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: AppColors.textSecondary(context),
+          fontSize: 12,
+          height: 1.4,
         ),
       ),
     );

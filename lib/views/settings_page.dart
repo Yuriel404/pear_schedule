@@ -305,9 +305,7 @@ class SettingsPage extends StatelessWidget {
                       title: '导出到日历',
                       description: '生成 .ics 日历文件，交给系统日历导入',
                       onTap: () {
-                        AppScope.of(
-                          context,
-                        ).diagnostics.addAction('打开导出到日历');
+                        AppScope.of(context).diagnostics.addAction('打开导出到日历');
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => const CalendarExportPage(),
@@ -361,9 +359,7 @@ class SettingsPage extends StatelessWidget {
                       title: '缓存清理',
                       description: '缓存占用查看、单项或一键清理',
                       onTap: () {
-                        AppScope.of(
-                          context,
-                        ).diagnostics.addAction('打开缓存清理');
+                        AppScope.of(context).diagnostics.addAction('打开缓存清理');
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => const StorageCleanupPage(),
@@ -520,7 +516,7 @@ class SettingsPage extends StatelessWidget {
           _buildNavCard(
             context,
             title: '考试与成绩提醒',
-            description: '新考试 / 新成绩的提醒方式、后台定期检查与同步记录',
+            description: '新考试 / 新成绩的提醒方式、后台自动检查与检查记录',
             onTap: () {
               AppScope.of(context).diagnostics.addAction('打开考试与成绩提醒');
               Navigator.of(context).push(
@@ -716,9 +712,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
   /// 用户问「我什么时候开的」时日志里得有），再交给设置仓库持久化。
   void _setDataCollection(BuildContext context, bool value) {
     final dependencies = AppScope.of(context);
-    dependencies.diagnostics.addAction(
-      value ? '开启数据收集' : '关闭数据收集',
-    );
+    dependencies.diagnostics.addAction(value ? '开启数据收集' : '关闭数据收集');
     dependencies.settings.setDataCollectionEnabled(value);
   }
 
@@ -735,9 +729,9 @@ class DataPrivacySettingsPage extends StatelessWidget {
       detail: privacyPolicyUrl,
       isError: true,
     );
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('无法打开隐私政策，请检查网络后重试')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('无法打开隐私政策，请检查网络后重试')));
   }
 }
 
@@ -1275,10 +1269,7 @@ Widget _snackBarStyleChips(BuildContext context) {
       // floating = Toast：悬浮于内容上方的小条；fixed = SnackBar：贴底并撑满宽度。
       // 存储字段仍叫 floatingSnackBar（见 SettingsRepository），改名只动展示文案，
       // 免得动到已持久化的偏好键。
-      for (final option in const [
-        ('floating', 'Toast'),
-        ('fixed', 'SnackBar'),
-      ])
+      for (final option in const [('floating', 'Toast'), ('fixed', 'SnackBar')])
         ChoiceChip(
           label: Text(option.$2),
           selected:
@@ -1597,8 +1588,7 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
                           for (final option in ScheduleSyncInterval.values)
                             ChoiceChip(
                               label: Text(option.label),
-                              selected:
-                                  settings.scheduleSyncInterval == option,
+                              selected: settings.scheduleSyncInterval == option,
                               onSelected: (_) =>
                                   settings.setScheduleSyncInterval(option),
                               selectedColor: AppColors.primaryDeep.withValues(

@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../background/background_sync_copy.dart';
 import '../background/background_sync_run_log.dart';
-import '../background/background_sync_state.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 后台同步的运行记录。
@@ -40,7 +40,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('同步记录'),
+        title: const Text('检查记录'),
         backgroundColor: Colors.transparent,
       ),
       body: _loading
@@ -56,10 +56,8 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
               ),
               itemCount: _records.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) => _buildRecord(
-                context,
-                _records[index],
-              ),
+              itemBuilder: (context, index) =>
+                  _buildRecord(context, _records[index]),
             ),
     );
   }
@@ -69,8 +67,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 28),
         child: Text(
-          '还没有后台检查记录。\n打开「检查考试安排」或「检查成绩」后由系统安排执行，'
-          '也可以点「立即检查一次」马上跑一遍。',
+          '尚无检查记录',
           textAlign: TextAlign.center,
           style: TextStyle(
             color: AppColors.textSecondary(context),
@@ -146,32 +143,15 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
     );
   }
 
-  String _title(BackgroundSyncRunRecord record) {
-    if (record.succeeded) {
-      if (record.newExams == 0 && record.newScores == 0) {
-        return '检查完成，没有新内容';
-      }
-      final parts = <String>[
-        if (record.newExams > 0) '新考试 ${record.newExams}',
-        if (record.newScores > 0) '新成绩 ${record.newScores}',
-      ];
-      return '检查完成：${parts.join(' · ')}';
-    }
-    final reason = switch (record.failure) {
-      // 成功已在上面返回，这里只为让 switch 穷尽。
-      BackgroundSyncFailure.none => '完成',
-      BackgroundSyncFailure.disabled => '已关闭，未发起请求',
-      BackgroundSyncFailure.signedOut => '未登录',
-      BackgroundSyncFailure.sessionUnavailable => '登录态恢复失败',
-      BackgroundSyncFailure.network => '网络不可用',
-      BackgroundSyncFailure.server => '教务服务异常',
-      BackgroundSyncFailure.parse => '页面解析失败',
-      BackgroundSyncFailure.missingSemester => '缺少学期信息',
-      BackgroundSyncFailure.timeout => '超时',
-      BackgroundSyncFailure.unknown => '未成功',
-    };
-    return '未成功：$reason';
-  }
+  /// 每条记录的标题。
+  ///
+  /// 与设置页"最近检查"那一行共用 [backgroundSyncResultText]：同一次检查在两个
+  /// 页面只能有一个说法，否则用户会以为看到的是两件事。
+  String _title(BackgroundSyncRunRecord record) => backgroundSyncResultText(
+    record.failure,
+    record.newExams,
+    record.newScores,
+  );
 
   String _at(DateTime time) =>
       '${time.year}-${_pad(time.month)}-${_pad(time.day)} '
