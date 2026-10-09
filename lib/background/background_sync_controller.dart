@@ -15,7 +15,7 @@ import 'background_sync_state.dart';
 /// `Workmanager().register...` 该怎么调。
 ///
 /// ## 规则
-/// - 关闭开关 → 取消任务（不删任何考试 / 成绩数据）；
+/// - 考试与成绩的后台检查都关掉 → 取消任务（不删任何考试 / 成绩数据）；
 /// - 退出登录（本地凭据被清）→ 取消任务 + 清掉与账号相关的同步状态；
 /// - 换号 → 先清状态再注册，避免 A 的"已提醒"记录串到 B 名下；
 /// - 其余情况 → 注册（用 `ExistingWorkPolicy.keep`，重复调用不产生新任务）。
@@ -55,14 +55,13 @@ class BackgroundSyncController {
   /// 按当前设置与登录态对齐任务注册状态。
   Future<void> sync() async {
     if (!_supported) return;
-    final enabled = _settings.backgroundSyncEnabled;
     final usable = _account.hasSavedCredentials && _account.isLoggedIn;
-    // 考试与成绩两个子开关都关掉时没有可查的东西：连请求都不必发，
-    // 直接把任务撤掉，等用户重新打开其中一项。
+    // 「后台检查考试 / 成绩」是两个各自 opt-in 的开关：两项都关掉时没有可查
+    // 的东西，连请求都不必发——直接把任务撤掉，等用户重新打开其中一项。
     final hasTarget =
         _settings.backgroundExamCheckEnabled ||
         _settings.backgroundScoreCheckEnabled;
-    if (!enabled || !usable || !hasTarget) {
+    if (!usable || !hasTarget) {
       await _cancel();
       // 退出登录后与账号相关的状态一并清掉：下次登录的是别人时，
       // 不该留着上一个账号的"已提醒过"。

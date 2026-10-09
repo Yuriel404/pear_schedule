@@ -203,49 +203,53 @@ abstract class SettingsRepository extends Repository {
   bool get dataCollectionEnabled;
   Future<void> setDataCollectionEnabled(bool value);
 
-  /// 是否允许在后台（App 没打开时）检查新的考试与成绩。
+  /// 是否允许在后台（App 没打开时）定期检查**考试安排**（默认 false）。
   ///
-  /// **默认 false**：与数据收集一样按 opt-in 处理——后台联网属于"用户没看着
-  /// 的时候替他发请求"，必须本人打开才算同意。
+  /// **opt-in**：后台联网属于"用户没看着的时候替他发请求"，必须本人明确
+  /// 打开才算同意。它与 [backgroundScoreCheckEnabled] 各自独立——只想知道
+  /// 出分的可以只开成绩，只关心考试安排的可以只开考试。
   ///
   /// 它与 [dataCollectionEnabled] 是**两件事**，不要混为一谈：
   /// - 后台检查查的是用户**自己的**考试与成绩，属于应用功能，数据只进本机；
   /// - 数据收集是匿名使用统计与崩溃上报，会上报到第三方。
   /// 关掉数据收集不影响后台检查，反之亦然。
-  bool get backgroundSyncEnabled;
-  Future<void> setBackgroundSyncEnabled(bool value);
-
-  /// 后台检查里要不要查**考试**（默认 true）。
-  ///
-  /// 只有总开关 [backgroundSyncEnabled] 打开时它才有意义；关掉之后后台不再
-  /// 查考试、也不会发考试相关的通知，打开 App 时照常能看到考试安排。
   bool get backgroundExamCheckEnabled;
   Future<void> setBackgroundExamCheckEnabled(bool value);
 
-  /// 后台检查里要不要查**成绩**（默认 true）。
+  /// 是否允许在后台（App 没打开时）定期检查**成绩**（默认 false）。
   ///
-  /// 出分提醒是比较打扰的一类通知，因此单独给一个开关：只想被提醒考试的人
-  /// 可以只关成绩。关掉之后后台不再查成绩、不发成绩通知，打开 App 时成绩
-  /// 页面照常可用（它本来就每次启动都会静默刷新）。
+  /// 默认 false 的理由同 [backgroundExamCheckEnabled]。出分提醒是相对打扰的
+  /// 一类，因此与考试分开控制；关掉之后后台不再查成绩、也不发成绩通知，
+  /// 打开 App 时成绩页面照常可用（它本来就每次启动都会静默刷新）。
   bool get backgroundScoreCheckEnabled;
   Future<void> setBackgroundScoreCheckEnabled(bool value);
 
-  /// 发现新的考试 / 成绩时，**打开应用**要不要弹窗提醒（默认 true）。
+  /// 发现**新考试**时，打开应用要不要弹窗提醒（默认 true）。
   ///
-  /// 这是"贴脸提醒"那一层：用户点开 App 时把变动直接摆到眼前。关掉之后
-  /// 数据照常同步，只是不再打断当前操作。
-  bool get alertPopupEnabled;
-  Future<void> setAlertPopupEnabled(bool value);
+  /// 这是"贴脸提醒"那一层：用户点开 App 时把新考试摆到眼前。关掉之后数据
+  /// 照常同步，只是不再打断当前操作。
+  bool get examAlertPopupEnabled;
+  Future<void> setExamAlertPopupEnabled(bool value);
 
-  /// 发现新的考试 / 成绩时，要不要发**系统通知**（默认 true）。
+  /// 发现**新考试**时，要不要发系统通知（默认 true）。
   ///
-  /// 这一层独立于弹窗：只想安静的人可以关掉通知、只保留进 App 时的弹窗，
-  /// 也可以反过来只留通知。关掉后后台同步照常跑，只是不再往通知栏推。
+  /// 与弹窗是彼此独立的两层：只想安静的人可以关掉通知、只留进 App 时的弹窗，
+  /// 也可以反过来只留通知。
   ///
   /// 注意它不等于系统通知权限（Android 13+ 由系统控制）：这里是应用内的
   /// 意愿开关，权限没授予时本来也发不出去。
-  bool get alertNotificationEnabled;
-  Future<void> setAlertNotificationEnabled(bool value);
+  bool get examAlertNotificationEnabled;
+  Future<void> setExamAlertNotificationEnabled(bool value);
+
+  /// 发现**新成绩**时，打开应用要不要弹窗提醒（默认 true）。语义同
+  /// [examAlertPopupEnabled]，只是管的是成绩。
+  bool get scoreAlertPopupEnabled;
+  Future<void> setScoreAlertPopupEnabled(bool value);
+
+  /// 发现**新成绩**时，要不要发系统通知（默认 true）。语义同
+  /// [examAlertNotificationEnabled]，只是管的是成绩。
+  bool get scoreAlertNotificationEnabled;
+  Future<void> setScoreAlertNotificationEnabled(bool value);
 
   /// 用户已同意的政策版本；0 表示从未同意过。
   int get acceptedPolicyVersion;
@@ -346,19 +350,22 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get dataCollectionEnabled => _dataCollectionEnabled;
 
   @override
-  bool get backgroundSyncEnabled => _backgroundSyncEnabled;
-
-  @override
   bool get backgroundExamCheckEnabled => _backgroundExamCheckEnabled;
 
   @override
   bool get backgroundScoreCheckEnabled => _backgroundScoreCheckEnabled;
 
   @override
-  bool get alertPopupEnabled => _alertPopupEnabled;
+  bool get examAlertPopupEnabled => _examAlertPopupEnabled;
 
   @override
-  bool get alertNotificationEnabled => _alertNotificationEnabled;
+  bool get examAlertNotificationEnabled => _examAlertNotificationEnabled;
+
+  @override
+  bool get scoreAlertPopupEnabled => _scoreAlertPopupEnabled;
+
+  @override
+  bool get scoreAlertNotificationEnabled => _scoreAlertNotificationEnabled;
 
   @override
   int get acceptedPolicyVersion => _acceptedPolicyVersion;
@@ -404,14 +411,16 @@ class LocalSettingsRepository extends SettingsRepository {
   DateTime? _lastScheduleSyncAt;
   bool _receiveBetaUpdates = false;
   bool _dataCollectionEnabled = false;
-  bool _backgroundSyncEnabled = false;
-  // 两个子项默认都开：用户既然打开了后台检查，默认就是"考试和成绩都想知道"，
-  // 想少被打扰的人自己关掉其中一项（尤其是成绩）。
-  bool _backgroundExamCheckEnabled = true;
-  bool _backgroundScoreCheckEnabled = true;
-  // 提醒的两层默认都开：这是用户装这个应用最想要的功能。
-  bool _alertPopupEnabled = true;
-  bool _alertNotificationEnabled = true;
+  // 后台检查：考试与成绩各自 opt-in（默认关）。旧版是一个总开关 + 两个默认
+  // 开的子项，迁移逻辑见 restore()。
+  bool _backgroundExamCheckEnabled = false;
+  bool _backgroundScoreCheckEnabled = false;
+  // 提醒：按「考试 / 成绩」各给弹窗与系统通知一个开关，四个默认都开——
+  // 「新考试 / 新成绩出分」的提醒正是用户装这个应用最想要的功能。
+  bool _examAlertPopupEnabled = true;
+  bool _examAlertNotificationEnabled = true;
+  bool _scoreAlertPopupEnabled = true;
+  bool _scoreAlertNotificationEnabled = true;
   int _acceptedPolicyVersion = 0;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
@@ -485,15 +494,29 @@ class LocalSettingsRepository extends SettingsRepository {
     _receiveBetaUpdates = prefs.getBool(_receiveBetaUpdatesKey) ?? false;
     // 数据收集授权：存档里没有这个键 = 从未同意过 = 关闭（默认不收集）。
     _dataCollectionEnabled = prefs.getBool(dataCollectionEnabledKey) ?? false;
-    // 后台检查同样是 opt-in：存档里没有这个键 = 从未同意过 = 关闭。
-    _backgroundSyncEnabled = prefs.getBool(backgroundSyncEnabledKey) ?? false;
-    _backgroundExamCheckEnabled =
-        prefs.getBool(backgroundExamCheckEnabledKey) ?? true;
-    _backgroundScoreCheckEnabled =
-        prefs.getBool(backgroundScoreCheckEnabledKey) ?? true;
-    _alertPopupEnabled = prefs.getBool(alertPopupEnabledKey) ?? true;
-    _alertNotificationEnabled =
-        prefs.getBool(alertNotificationEnabledKey) ?? true;
+    // 后台检查：考试 / 成绩各自 opt-in（默认关），并负责老存档迁移。
+    await _restoreBackgroundCheck(prefs);
+    // 提醒：四个开关默认都开；老存档只有两个全局开关，新键缺失时用它兜底。
+    _examAlertPopupEnabled = _restoreAlertPref(
+      prefs,
+      examAlertPopupEnabledKey,
+      _legacyAlertPopupEnabledKey,
+    );
+    _examAlertNotificationEnabled = _restoreAlertPref(
+      prefs,
+      examAlertNotificationEnabledKey,
+      _legacyAlertNotificationEnabledKey,
+    );
+    _scoreAlertPopupEnabled = _restoreAlertPref(
+      prefs,
+      scoreAlertPopupEnabledKey,
+      _legacyAlertPopupEnabledKey,
+    );
+    _scoreAlertNotificationEnabled = _restoreAlertPref(
+      prefs,
+      scoreAlertNotificationEnabledKey,
+      _legacyAlertNotificationEnabledKey,
+    );
     // 政策版本：老存档只有 user_agreement_accepted 布尔、没有版本号，读出来是 0，
     // 于是「已同意旧版协议」的老用户也会再看到一次新版政策弹窗——这正是我们要的。
     _acceptedPolicyVersion =
@@ -515,6 +538,49 @@ class LocalSettingsRepository extends SettingsRepository {
     }
     notifyListeners();
   }
+
+  /// 后台检查的两个开关：**opt-in**（默认关），并负责老存档的一次性迁移。
+  ///
+  /// 旧模型是「一个总开关 + 两个默认开的子开关」，新模型是「考试 / 成绩各自
+  /// 一个开关」。迁移口径：
+  /// - 老总开关没打开（键不存在或为 false）→ 两项都关，与旧行为完全一致；
+  /// - 老总开关打开过 → 继承当时的两个子项取值（没存过子项即默认开）。
+  ///
+  /// 迁移完把总开关键删掉，否则下次启动还会当成老存档再迁移一遍。
+  Future<void> _restoreBackgroundCheck(PreferencesService prefs) async {
+    final legacyMaster = prefs.getBool(_legacyBackgroundSyncEnabledKey);
+    if (legacyMaster == null) {
+      _backgroundExamCheckEnabled =
+          prefs.getBool(backgroundExamCheckEnabledKey) ?? false;
+      _backgroundScoreCheckEnabled =
+          prefs.getBool(backgroundScoreCheckEnabledKey) ?? false;
+      return;
+    }
+    _backgroundExamCheckEnabled =
+        legacyMaster && (prefs.getBool(backgroundExamCheckEnabledKey) ?? true);
+    _backgroundScoreCheckEnabled =
+        legacyMaster && (prefs.getBool(backgroundScoreCheckEnabledKey) ?? true);
+    await prefs.setBool(
+      backgroundExamCheckEnabledKey,
+      _backgroundExamCheckEnabled,
+    );
+    await prefs.setBool(
+      backgroundScoreCheckEnabledKey,
+      _backgroundScoreCheckEnabled,
+    );
+    await prefs.remove(_legacyBackgroundSyncEnabledKey);
+  }
+
+  /// 提醒开关的读取：新键优先，缺失时用旧版的全局开关兜底，再缺就默认开。
+  ///
+  /// 旧版把「弹窗」「系统通知」各做成一个全局开关（考试与成绩共用），新版按
+  /// 考试 / 成绩拆开。老用户的选择由此原样继承，不会因为升级被重置。
+  bool _restoreAlertPref(
+    PreferencesService prefs,
+    String key,
+    String legacyKey,
+  ) =>
+      prefs.getBool(key) ?? prefs.getBool(legacyKey) ?? true;
 
   @override
   String? get lastFreeClassroomCampus => _lastFreeClassroomCampus;
@@ -602,21 +668,35 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 还没装好，拿不到仓库实例，只能按键名直接读存档。
   static const dataCollectionEnabledKey = 'data_collection_enabled';
 
-  /// 后台检查考试与成绩的开关。**刻意公开**：后台任务跑在没有界面的 isolate
+  /// 「后台定期检查考试」开关。**刻意公开**：后台任务跑在没有界面的 isolate
   /// 里，那时拿不到仓库实例，只能按键名直接读一次这个 bool 来决定要不要继续。
-  static const backgroundSyncEnabledKey = 'background_sync_enabled';
-
-  /// 「后台检查考试」子开关（公开的原因同 [backgroundSyncEnabledKey]）。
   static const backgroundExamCheckEnabledKey = 'background_sync_exam_enabled';
 
-  /// 「后台检查成绩」子开关：出分提醒比较打扰，单独给一个开关。
+  /// 「后台定期检查成绩」开关（公开的原因同上）。出分提醒相对打扰，因此与
+  /// 考试分开控制，互不影响。
   static const backgroundScoreCheckEnabledKey = 'background_sync_score_enabled';
 
-  /// 「打开应用时弹窗提醒」开关（公开：后台任务也要读它，见通知那一步）。
-  static const alertPopupEnabledKey = 'alert_popup_enabled';
+  /// 旧版「后台检查」总开关：只作为一次性迁移的输入，新代码不再写它。
+  static const _legacyBackgroundSyncEnabledKey = 'background_sync_enabled';
 
-  /// 「发送系统通知」开关（公开的原因同上：后台 isolate 里直接读）。
-  static const alertNotificationEnabledKey = 'alert_notification_enabled';
+  /// 「新考试 · 弹窗提醒」开关（公开：后台任务也要读它，见通知那一步）。
+  static const examAlertPopupEnabledKey = 'alert_exam_popup_enabled';
+
+  /// 「新考试 · 系统通知」开关（公开的原因同上：后台 isolate 里直接读）。
+  static const examAlertNotificationEnabledKey =
+      'alert_exam_notification_enabled';
+
+  /// 「新成绩 · 弹窗提醒」开关。
+  static const scoreAlertPopupEnabledKey = 'alert_score_popup_enabled';
+
+  /// 「新成绩 · 系统通知」开关。
+  static const scoreAlertNotificationEnabledKey =
+      'alert_score_notification_enabled';
+
+  /// 旧版「提醒方式」的两个全局开关（考试与成绩共用）：只作为新键缺失时的
+  /// 兜底，保证老用户升级后不会被悄悄重置成默认值。
+  static const _legacyAlertPopupEnabledKey = 'alert_popup_enabled';
+  static const _legacyAlertNotificationEnabledKey = 'alert_notification_enabled';
 
   /// 已同意政策的版本号（以字符串存档：PreferencesService 只有 String/Bool/Double）。
   static const _userAgreementVersionKey = 'user_agreement_version';
@@ -957,16 +1037,6 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   @override
-  Future<void> setBackgroundSyncEnabled(bool value) async {
-    if (_backgroundSyncEnabled == value) return;
-    _backgroundSyncEnabled = value;
-    notifyListeners();
-
-    final prefs = await _storage.open();
-    await prefs.setBool(backgroundSyncEnabledKey, value);
-  }
-
-  @override
   Future<void> setBackgroundExamCheckEnabled(bool value) async {
     if (_backgroundExamCheckEnabled == value) return;
     _backgroundExamCheckEnabled = value;
@@ -987,23 +1057,43 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   @override
-  Future<void> setAlertPopupEnabled(bool value) async {
-    if (_alertPopupEnabled == value) return;
-    _alertPopupEnabled = value;
+  Future<void> setExamAlertPopupEnabled(bool value) async {
+    if (_examAlertPopupEnabled == value) return;
+    _examAlertPopupEnabled = value;
     notifyListeners();
 
     final prefs = await _storage.open();
-    await prefs.setBool(alertPopupEnabledKey, value);
+    await prefs.setBool(examAlertPopupEnabledKey, value);
   }
 
   @override
-  Future<void> setAlertNotificationEnabled(bool value) async {
-    if (_alertNotificationEnabled == value) return;
-    _alertNotificationEnabled = value;
+  Future<void> setExamAlertNotificationEnabled(bool value) async {
+    if (_examAlertNotificationEnabled == value) return;
+    _examAlertNotificationEnabled = value;
     notifyListeners();
 
     final prefs = await _storage.open();
-    await prefs.setBool(alertNotificationEnabledKey, value);
+    await prefs.setBool(examAlertNotificationEnabledKey, value);
+  }
+
+  @override
+  Future<void> setScoreAlertPopupEnabled(bool value) async {
+    if (_scoreAlertPopupEnabled == value) return;
+    _scoreAlertPopupEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(scoreAlertPopupEnabledKey, value);
+  }
+
+  @override
+  Future<void> setScoreAlertNotificationEnabled(bool value) async {
+    if (_scoreAlertNotificationEnabled == value) return;
+    _scoreAlertNotificationEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(scoreAlertNotificationEnabledKey, value);
   }
 
   DateTime? _decodeDate(String? raw) {

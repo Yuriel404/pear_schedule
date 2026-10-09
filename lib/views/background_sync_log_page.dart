@@ -69,8 +69,8 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 28),
         child: Text(
-          '还没有后台检查记录。\n打开「允许后台检查」后由系统安排执行，'
-          '也可以回到设置页点「立即检查一次」马上跑一遍。',
+          '还没有后台检查记录。\n打开「检查考试安排」或「检查成绩」后由系统安排执行，'
+          '也可以点「立即检查一次」马上跑一遍。',
           textAlign: TextAlign.center,
           style: TextStyle(
             color: AppColors.textSecondary(context),

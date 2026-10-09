@@ -263,16 +263,7 @@ class BackgroundSyncService {
   }
 
   Future<BackgroundSyncOutcome> _execute({required DateTime started}) async {
-    // 1) 用户有没有同意后台检查。没开就在最前面退出，一次请求都不发。
-    final enabled = await _readBool(LocalSettingsRepository.backgroundSyncEnabledKey);
-    if (enabled != true) {
-      return BackgroundSyncOutcome(
-        failure: BackgroundSyncFailure.disabled,
-        ranAt: started,
-        message: '后台检查已关闭',
-      );
-    }
-    // 协议都没同意时 App 本身不可用，不该替用户发出任何教务请求。
+    // 1) 协议都没同意时 App 本身不可用，不该替用户发出任何教务请求。
     final agreed = await _readBool(LocalSettingsRepository.userAgreementAcceptedKey);
     if (agreed != true) {
       return BackgroundSyncOutcome(
@@ -282,19 +273,20 @@ class BackgroundSyncService {
       );
     }
 
-    // 2) 两个子开关：考试与成绩可以分别关掉（关掉成绩的人只是不想被出分打扰）。
-    //    两项都关就没有任何事可做——**放在登录之前**，连一次教务请求都不发。
+    // 2)「后台检查考试 / 成绩」是两个**各自 opt-in 的开关**（默认关）：用户没在
+    //    界面上打开就不算同意，一项都不查。两项都关就没有任何事可做——放在登录
+    //    之前，连一次教务请求都不发。
     final examEnabled =
         await _readBool(LocalSettingsRepository.backgroundExamCheckEnabledKey) ??
-        true;
+        false;
     final scoreEnabled =
         await _readBool(LocalSettingsRepository.backgroundScoreCheckEnabledKey) ??
-        true;
+        false;
     if (!examEnabled && !scoreEnabled) {
       return BackgroundSyncOutcome(
         failure: BackgroundSyncFailure.disabled,
         ranAt: started,
-        message: '考试与成绩的后台检查都已关闭',
+        message: '后台检查未开启',
       );
     }
 
@@ -309,7 +301,7 @@ class BackgroundSyncService {
       );
     }
 
-    // 3) 当前学期：读本地缓存即可，不必为了它再打一次教务处。
+    // 4) 当前学期：读本地缓存即可，不必为了它再打一次教务处。
     final semester = await _readSemester();
     if (semester.isEmpty) {
       return BackgroundSyncOutcome(
@@ -319,7 +311,7 @@ class BackgroundSyncService {
       );
     }
 
-    // 4) 恢复登录态：优先复用本地会话，失效时用保存的账号密码静默重登。
+    // 5) 恢复登录态：优先复用本地会话，失效时用保存的账号密码静默重登。
     //    需要验证码 / 密码失效时 login 返回 false —— 静默结束，不弹窗、不重试。
     _api.silentReloginCredentialsProvider = () {
       if (!_account.hasSavedCredentials) return null;
@@ -442,17 +434,24 @@ class BackgroundSyncService {
     return null;
   }
 
-  /// 用户有没有允许"发系统通知"。
+  /// 用户有没有允许发**考试**的系统通知。
   ///
   /// 关掉之后后台**照常同步**（数据照样写回本地、进 App 照样弹窗），
   /// 只是不往通知栏推——不想被打扰的人不必为此放弃后台检查。
-  Future<bool> _notificationsAllowed() async =>
-      await _readBool(LocalSettingsRepository.alertNotificationEnabledKey) ??
+  Future<bool> _examNotificationsAllowed() async =>
+      await _readBool(LocalSettingsRepository.examAlertNotificationEnabledKey) ??
+      true;
+
+  /// 用户有没有允许发**成绩**的系统通知（与考试各自独立）。
+  Future<bool> _scoreNotificationsAllowed() async =>
+      await _readBool(
+        LocalSettingsRepository.scoreAlertNotificationEnabledKey,
+      ) ??
       true;
 
   Future<bool> _notifyExams(_ExamDiff diff) async {
     if (diff.added.isEmpty && diff.updated.isEmpty) return false;
-    if (!await _notificationsAllowed()) return false;
+    if (!await _examNotificationsAllowed()) return false;
     final updatedOnly = diff.added.isEmpty;
     final entries = updatedOnly ? diff.updated : diff.added;
     final ok = await _notifications.notifyExams(entries, updated: updatedOnly);
@@ -503,7 +502,7 @@ class BackgroundSyncService {
     final updatedOnly = diff.added.isEmpty;
     final entries = updatedOnly ? diff.updated : diff.added;
     var ok = false;
-    if (await _notificationsAllowed()) {
+    if (await _scoreNotificationsAllowed()) {
       ok = await _notifications.notifyScores(
         entries,
         semester: semester,

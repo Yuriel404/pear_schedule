@@ -85,19 +85,26 @@ void main() {
     notifications = _FakeNotifications();
     state = BackgroundSyncStateStore(storage);
     runLog = BackgroundSyncRunLog(storage);
-    // 默认：用户开了后台检查、同意过协议、本地有学期名。
+    // 默认：用户打开了「检查考试安排」与「检查成绩」、同意过协议、本地有学期名。
     await storage.setBool(
-      LocalSettingsRepository.backgroundSyncEnabledKey,
+      LocalSettingsRepository.backgroundExamCheckEnabledKey,
+      true,
+    );
+    await storage.setBool(
+      LocalSettingsRepository.backgroundScoreCheckEnabledKey,
       true,
     );
     await storage.setBool(LocalSettingsRepository.userAgreementAcceptedKey, true);
     await storage.setString(LocalScheduleRepository.semesterStorageKey, semester);
   });
 
-  test('开关关闭时不发任何请求', () async {
-    await storage.setBool(
-      LocalSettingsRepository.backgroundSyncEnabledKey,
-      false,
+  test('用户从未打开过后台检查 → 一个请求都不发', () async {
+    // 「检查考试安排 / 检查成绩」默认都是关的：没在界面上明确打开就不算同意。
+    await storage.remove(
+      LocalSettingsRepository.backgroundExamCheckEnabledKey,
+    );
+    await storage.remove(
+      LocalSettingsRepository.backgroundScoreCheckEnabledKey,
     );
     final service = build();
     final outcome = await service.run();
@@ -210,9 +217,9 @@ void main() {
     expect(api.scoreCalls, 0);
   });
 
-  test('关闭通知开关 → 数据照常同步，但不发通知', () async {
+  test('关闭考试通知开关 → 考试照常同步，但不发通知', () async {
     await storage.setBool(
-      LocalSettingsRepository.alertNotificationEnabledKey,
+      LocalSettingsRepository.examAlertNotificationEnabledKey,
       false,
     );
     await alerts.seedBaseline(

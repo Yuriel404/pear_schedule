@@ -171,20 +171,21 @@ class _RootPageState extends State<RootPage> {
     _alertsChecking = true;
     try {
       final dependencies = AppScope.of(context);
-      // 「贴脸提醒」这一层由用户说了算：关掉之后数据照常同步，只是不打断
-      // 当前操作。这里刻意**不**标记已读——下次打开开关时这次的变动还会提醒。
-      if (!dependencies.settings.alertPopupEnabled) {
-        return;
-      }
+      // 「贴脸提醒」这一层由用户说了算，且**考试与成绩各自独立**：关掉哪一项，
+      // 哪一项就不再打断当前操作（数据照常同步）。这里刻意**不**标记已读——
+      // 下次打开开关时这次的变动还会提醒。
+      final settings = dependencies.settings;
       final semester = dependencies.schedule.semesterName;
-      final newExams = await dependencies.alerts.pendingExams(
-        dependencies.exams.exams,
-      );
-      if (!mounted) return;
-      if (newExams.isNotEmpty) {
-        await _presentExamAlert(newExams);
+      if (settings.examAlertPopupEnabled) {
+        final newExams = await dependencies.alerts.pendingExams(
+          dependencies.exams.exams,
+        );
+        if (!mounted) return;
+        if (newExams.isNotEmpty) {
+          await _presentExamAlert(newExams);
+        }
       }
-      if (!mounted) return;
+      if (!mounted || !settings.scoreAlertPopupEnabled) return;
       final newScores = await dependencies.alerts.pendingScores(
         dependencies.scores.scores,
         currentSemester: semester,
@@ -204,7 +205,7 @@ class _RootPageState extends State<RootPage> {
     List<ExamEntry> notified = const [];
     try {
       // 通知也是一层独立开关：关掉的人只想进 App 时看弹窗，不想被通知栏打扰。
-      notified = dependencies.settings.alertNotificationEnabled
+      notified = dependencies.settings.examAlertNotificationEnabled
           ? await dependencies.alerts.pendingExamNotifications(exams)
           : const [];
       if (notified.isNotEmpty) {
@@ -234,7 +235,7 @@ class _RootPageState extends State<RootPage> {
     _alertPromptVisible = true;
     List<ScoreEntry> notified = const [];
     try {
-      notified = dependencies.settings.alertNotificationEnabled
+      notified = dependencies.settings.scoreAlertNotificationEnabled
           ? await dependencies.alerts.pendingScoreNotifications(
               scores,
               currentSemester: semester,

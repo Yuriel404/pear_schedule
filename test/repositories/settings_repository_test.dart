@@ -116,4 +116,69 @@ void main() {
     await reopened.restore();
     expect(reopened.dataCollectionEnabled, isFalse);
   });
+
+  test('后台检查：默认双关；老存档的「总开关 + 子开关」迁移成两个独立开关', () async {
+    // 1) 全新安装：考试与成绩的后台检查都是关的（各自 opt-in）。
+    final fresh = LocalSettingsRepository(
+      _MemoryStorage(),
+      ImagePickerService(),
+    );
+    await fresh.restore();
+    expect(fresh.backgroundExamCheckEnabled, isFalse);
+    expect(fresh.backgroundScoreCheckEnabled, isFalse);
+
+    // 2) 老存档：总开关开着、成绩子项被关掉 → 迁移后考试开、成绩关。
+    final legacy = _MemoryStorage();
+    legacy.values['background_sync_enabled'] = true;
+    legacy.values[LocalSettingsRepository.backgroundScoreCheckEnabledKey] =
+        false;
+    final migrated = LocalSettingsRepository(legacy, ImagePickerService());
+    await migrated.restore();
+    expect(migrated.backgroundExamCheckEnabled, isTrue);
+    expect(migrated.backgroundScoreCheckEnabled, isFalse);
+    // 总开关键被删掉：否则下次启动还会当成老存档再迁移一遍。
+    expect(legacy.values['background_sync_enabled'], isNull);
+    expect(
+      legacy.values[LocalSettingsRepository.backgroundExamCheckEnabledKey],
+      true,
+    );
+
+    // 3) 老存档：总开关关着 → 两项都不查，与旧行为一致。
+    final legacyOff = _MemoryStorage();
+    legacyOff.values['background_sync_enabled'] = false;
+    final off = LocalSettingsRepository(legacyOff, ImagePickerService());
+    await off.restore();
+    expect(off.backgroundExamCheckEnabled, isFalse);
+    expect(off.backgroundScoreCheckEnabled, isFalse);
+  });
+
+  test('提醒开关：默认四项全开；老存档的两个全局开关会被继承', () async {
+    // 新装用户：四个提醒开关都开。
+    final fresh = LocalSettingsRepository(
+      _MemoryStorage(),
+      ImagePickerService(),
+    );
+    await fresh.restore();
+    expect(fresh.examAlertPopupEnabled, isTrue);
+    expect(fresh.examAlertNotificationEnabled, isTrue);
+    expect(fresh.scoreAlertPopupEnabled, isTrue);
+    expect(fresh.scoreAlertNotificationEnabled, isTrue);
+
+    // 老存档：用户关掉了「发送系统通知」→ 考试与成绩的通知都关，弹窗不受影响。
+    final legacy = _MemoryStorage();
+    legacy.values['alert_notification_enabled'] = false;
+    final migrated = LocalSettingsRepository(legacy, ImagePickerService());
+    await migrated.restore();
+    expect(migrated.examAlertNotificationEnabled, isFalse);
+    expect(migrated.scoreAlertNotificationEnabled, isFalse);
+    expect(migrated.examAlertPopupEnabled, isTrue);
+    expect(migrated.scoreAlertPopupEnabled, isTrue);
+
+    // 新键一旦写入就独立持久化：只改成绩通知，考试通知保持关闭。
+    await migrated.setScoreAlertNotificationEnabled(true);
+    final reopened = LocalSettingsRepository(legacy, ImagePickerService());
+    await reopened.restore();
+    expect(reopened.scoreAlertNotificationEnabled, isTrue);
+    expect(reopened.examAlertNotificationEnabled, isFalse);
+  });
 }

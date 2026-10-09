@@ -81,7 +81,7 @@ class AppNotificationService {
 
   /// 发一条后台同步记录（开发包专用）。
   ///
-  /// 它**不受**「发送系统通知」开关影响：那是给用户的功能开关，而这条是给
+  /// 它**不受**「系统通知」开关影响：那是给用户的功能开关，而这条是给
   /// 开发者的记录——但要受系统通知权限约束，权限没授予就发不出去（返回 false）。
   Future<bool> notifyBackgroundSyncTrace({
     required bool succeeded,

@@ -93,30 +93,37 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setDataCollectionEnabled =>
       _settings.setDataCollectionEnabled;
 
-  /// 是否允许在后台检查新的考试与成绩（默认关闭，需用户明确打开）。
-  bool get backgroundSyncEnabled => _settings.backgroundSyncEnabled;
-  Future<void> Function(bool) get setBackgroundSyncEnabled =>
-      _settings.setBackgroundSyncEnabled;
-
-  /// 后台检查里要不要查考试（默认开）。
+  /// 是否允许在后台定期检查**考试安排**（默认关闭，需用户明确打开）。
   bool get backgroundExamCheckEnabled => _settings.backgroundExamCheckEnabled;
   Future<void> Function(bool) get setBackgroundExamCheckEnabled =>
       _settings.setBackgroundExamCheckEnabled;
 
-  /// 后台检查里要不要查成绩（默认开；出分提醒比较打扰，可单独关）。
+  /// 是否允许在后台定期检查**成绩**（默认关闭，需用户明确打开）。
   bool get backgroundScoreCheckEnabled => _settings.backgroundScoreCheckEnabled;
   Future<void> Function(bool) get setBackgroundScoreCheckEnabled =>
       _settings.setBackgroundScoreCheckEnabled;
 
-  /// 发现新的考试 / 成绩时，打开应用要不要弹窗提醒（默认开）。
-  bool get alertPopupEnabled => _settings.alertPopupEnabled;
-  Future<void> Function(bool) get setAlertPopupEnabled =>
-      _settings.setAlertPopupEnabled;
+  /// 发现新考试时，打开应用要不要弹窗提醒（默认开）。
+  bool get examAlertPopupEnabled => _settings.examAlertPopupEnabled;
+  Future<void> Function(bool) get setExamAlertPopupEnabled =>
+      _settings.setExamAlertPopupEnabled;
 
-  /// 发现新的考试 / 成绩时，要不要发系统通知（默认开）。
-  bool get alertNotificationEnabled => _settings.alertNotificationEnabled;
-  Future<void> Function(bool) get setAlertNotificationEnabled =>
-      _settings.setAlertNotificationEnabled;
+  /// 发现新考试时，要不要发系统通知（默认开）。
+  bool get examAlertNotificationEnabled =>
+      _settings.examAlertNotificationEnabled;
+  Future<void> Function(bool) get setExamAlertNotificationEnabled =>
+      _settings.setExamAlertNotificationEnabled;
+
+  /// 发现新成绩时，打开应用要不要弹窗提醒（默认开）。
+  bool get scoreAlertPopupEnabled => _settings.scoreAlertPopupEnabled;
+  Future<void> Function(bool) get setScoreAlertPopupEnabled =>
+      _settings.setScoreAlertPopupEnabled;
+
+  /// 发现新成绩时，要不要发系统通知（默认开）。
+  bool get scoreAlertNotificationEnabled =>
+      _settings.scoreAlertNotificationEnabled;
+  Future<void> Function(bool) get setScoreAlertNotificationEnabled =>
+      _settings.setScoreAlertNotificationEnabled;
 
   /// 用户已同意的政策版本（0 = 从未同意）。
   int get acceptedPolicyVersion => _settings.acceptedPolicyVersion;

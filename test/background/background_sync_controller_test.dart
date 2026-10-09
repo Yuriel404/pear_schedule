@@ -56,8 +56,9 @@ void main() {
     );
   });
 
-  test('关闭后台检查 → 取消任务，且不清理任何数据', () async {
-    await settings.setBackgroundSyncEnabled(false);
+  test('后台检查都关着 → 取消任务，且不清理任何数据', () async {
+    await settings.setBackgroundExamCheckEnabled(false);
+    await settings.setBackgroundScoreCheckEnabled(false);
     await alerts.seedBaseline(
       exams: [exam],
       scores: const <ScoreEntry>[],
@@ -71,14 +72,14 @@ void main() {
   });
 
   test('打开后台检查且已登录 → 注册任务', () async {
-    await settings.setBackgroundSyncEnabled(true);
+    await settings.setBackgroundExamCheckEnabled(true);
     await controller.sync();
     expect(registered, 1);
     expect(cancelled, 0);
   });
 
   test('退出登录 → 取消任务并清掉与账号相关的同步状态', () async {
-    await settings.setBackgroundSyncEnabled(true);
+    await settings.setBackgroundExamCheckEnabled(true);
     await controller.sync();
     await alerts.seedBaseline(
       exams: [exam],
@@ -97,7 +98,7 @@ void main() {
   });
 
   test('换号登录 → 先清状态再注册，A 的已读记录不会串到 B', () async {
-    await settings.setBackgroundSyncEnabled(true);
+    await settings.setBackgroundExamCheckEnabled(true);
     account.studentId = '923000001';
     await controller.sync();
     await alerts.seedBaseline(
@@ -137,7 +138,7 @@ void main() {
   });
 
   test('重复调用 sync 不会重复注册', () async {
-    await settings.setBackgroundSyncEnabled(true);
+    await settings.setBackgroundExamCheckEnabled(true);
     await controller.sync();
     await controller.sync();
     // 注册次数由 ExistingWorkPolicy.keep 兜底（重复注册也不产生新任务），

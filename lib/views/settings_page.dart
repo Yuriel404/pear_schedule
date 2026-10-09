@@ -7,11 +7,10 @@ import '../app/app_scope.dart';
 import '../models/schedule_row_height_mode.dart';
 import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
+import 'exam_score_settings_page.dart';
 import 'storage_cleanup_page.dart';
 import '../repositories/settings_repository.dart';
 import '../widgets/data_collection_consent.dart';
-import '../widgets/alert_channel_card.dart';
-import '../widgets/background_sync_card.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/semester_start_date_sync.dart';
@@ -376,6 +375,8 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
+              _buildAlertCard(context),
+              const SizedBox(height: 16),
               _buildPrivacyCard(context),
             ],
           ),
@@ -484,6 +485,55 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
+  /// 「提醒」入口卡片：新考试 / 新成绩怎么提醒、要不要在后台定期检查。
+  ///
+  /// 单独成一张卡片而不是并进「隐私」：两者回答的是不同问题——隐私页管的是
+  /// 要不要匿名上报，这里管的是要不要打扰你、要不要在后台替你查一次。
+  /// 后台检查的数据只进本机，与数据收集无关。
+  Widget _buildAlertCard(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadow(context),
+            blurRadius: 18,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '提醒',
+            style: TextStyle(
+              color: AppColors.textPrimary(context),
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 20),
+          _buildNavCard(
+            context,
+            title: '考试与成绩提醒',
+            description: '新考试 / 新成绩的提醒方式、后台定期检查与同步记录',
+            onTap: () {
+              AppScope.of(context).diagnostics.addAction('打开考试与成绩提醒');
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ExamScoreSettingsPage(),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 导航行卡片：左侧标题 + 描述，右侧箭头（设置页与二级设置页共用）。
@@ -542,9 +592,10 @@ Widget _buildNavCard(
 
 /// 「数据收集与隐私政策」二级页。
 ///
-/// 开关、说明入口、隐私政策入口、当前状态与「修改选择」都收在这一页里：设置
-/// 首页只留一个入口，真要决定隐私相关设置时再进来。授权变更后整页重建（监听
-/// settings），所以「当前状态」那行总是跟着开关即时变化。
+/// 这里**只**放与隐私有关的东西：数据收集开关与隐私政策全文。提醒方式与后台
+/// 定期检查已搬到「考试与成绩提醒」（[ExamScoreSettingsPage]）——后台检查只把
+/// 数据留在本机，和"匿名上报给第三方"不是一回事，混在一页会误导用户。
+/// 授权变更后整页重建（监听 settings），所以开关状态总是即时同步。
 class DataPrivacySettingsPage extends StatelessWidget {
   const DataPrivacySettingsPage({super.key});
 
@@ -617,13 +668,6 @@ class DataPrivacySettingsPage extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
-              // 后台检查：总开关 + 考试 / 成绩两个子开关 + 运行记录。
-              // 收在单独的 widget 里（它有自己的"立即检查一次"进行中状态）。
-              const BackgroundSyncCard(),
-              const SizedBox(height: 16),
-              // 提醒方式：弹窗（进 App 贴脸）与系统通知分别开关。
-              const AlertChannelCard(),
             ],
           ),
         );
