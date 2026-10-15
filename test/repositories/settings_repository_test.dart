@@ -63,7 +63,10 @@ void main() {
 
     expect(settings.hasAcceptedUserAgreement, isTrue);
     expect(settings.dataCollectionEnabled, isTrue);
-    expect(settings.acceptedPolicyVersion, SettingsRepository.currentPolicyVersion);
+    expect(
+      settings.acceptedPolicyVersion,
+      SettingsRepository.currentPolicyVersion,
+    );
     expect(settings.needsPolicyConsent, isFalse);
 
     final reopened = LocalSettingsRepository(storage, ImagePickerService());
@@ -245,10 +248,88 @@ void main() {
       final storage = _MemoryStorage()..values['clock_skew_prompted_on'] = '乱码';
       final settings = LocalSettingsRepository(storage, ImagePickerService());
       await settings.restore();
+      expect(settings.shouldPromptClockSkew(DateTime(2026, 10, 15, 9)), isTrue);
+    });
+  });
+
+  group('重叠课程的上下顺序存档', () {
+    test('保存后持久化：重启能读回同一个组合的顺序', () async {
+      final storage = _MemoryStorage();
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      await settings.acceptCurrentPolicy(dataCollection: false);
+
+      await settings.saveCourseOverlapOrder('组合A', const ['id:b', 'id:a']);
+      expect(settings.courseOverlapOrders['组合A'], ['id:b', 'id:a']);
+
+      final reopened = LocalSettingsRepository(storage, ImagePickerService());
+      await reopened.restore();
+      expect(reopened.courseOverlapOrders['组合A'], ['id:b', 'id:a']);
+    });
+
+    test('同一组合再次拖动整体覆盖，其它组合不受影响', () async {
+      final storage = _MemoryStorage();
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      await settings.acceptCurrentPolicy(dataCollection: false);
+
+      await settings.saveCourseOverlapOrder('组合A', const ['id:a', 'id:b']);
+      await settings.saveCourseOverlapOrder('组合B', const ['id:c', 'id:d']);
+      await settings.saveCourseOverlapOrder('组合A', const ['id:b', 'id:a']);
+
+      expect(settings.courseOverlapOrders['组合A'], ['id:b', 'id:a']);
+      expect(settings.courseOverlapOrders['组合B'], ['id:c', 'id:d']);
+    });
+
+    test('空组合键 / 空顺序不写档：不给存档留无意义的空壳', () async {
+      final storage = _MemoryStorage();
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+
+      await settings.saveCourseOverlapOrder('', const ['id:a']);
+      await settings.saveCourseOverlapOrder('组合A', const []);
+
+      expect(settings.courseOverlapOrders, isEmpty);
       expect(
-        settings.shouldPromptClockSkew(DateTime(2026, 10, 15, 9)),
-        isTrue,
+        storage.values[LocalSettingsRepository.courseOverlapOrdersKey],
+        isNull,
       );
+    });
+
+    test('存档损坏时当作没排过顺序（回到默认序），不影响其它设置', () async {
+      final storage = _MemoryStorage()
+        ..values[LocalSettingsRepository.courseOverlapOrdersKey] = '{不是 JSON';
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      await settings.acceptCurrentPolicy(dataCollection: false);
+
+      expect(settings.courseOverlapOrders, isEmpty);
+    });
+
+    test('形状不对的条目被丢弃，正常的条目保留', () async {
+      final storage = _MemoryStorage()
+        ..values[LocalSettingsRepository.courseOverlapOrdersKey] =
+            '{"组合A":["id:b","id:a"],"组合B":"不是列表","组合C":[],'
+            '"组合D":[1,""]}';
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      await settings.acceptCurrentPolicy(dataCollection: false);
+
+      expect(settings.courseOverlapOrders['组合A'], ['id:b', 'id:a']);
+      expect(settings.courseOverlapOrders.containsKey('组合B'), isFalse);
+      expect(settings.courseOverlapOrders.containsKey('组合C'), isFalse);
+      // 非字符串元素转为字符串保留，空串丢弃。
+      expect(settings.courseOverlapOrders['组合D'], ['1']);
+    });
+
+    test('顺序存档与背景图一样在同意协议之后才恢复', () async {
+      // 存档里已经有内容，但本机从未同意协议：不把用户内容读进内存。
+      final storage = _MemoryStorage()
+        ..values[LocalSettingsRepository.courseOverlapOrdersKey] =
+            '{"组合A":["id:b","id:a"]}';
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      expect(settings.courseOverlapOrders, isEmpty);
     });
   });
 }

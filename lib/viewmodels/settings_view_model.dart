@@ -37,12 +37,19 @@ class SettingsViewModel extends ViewModel {
   bool get showNoteStar => _settings.showNoteStar;
   bool get hideJiangyinInSchedule => _settings.hideJiangyinInSchedule;
   bool get showBuildingHintInDetail => _settings.showBuildingHintInDetail;
-  bool get halfWidthBracketsInSchedule =>
-      _settings.halfWidthBracketsInSchedule;
+
+  /// 重叠课程详情面板的上下顺序存档（组合指纹 → 课程身份键顺序）。
+  Map<String, List<String>> get courseOverlapOrders =>
+      _settings.courseOverlapOrders;
+
+  /// 记下某个重叠组合的课程顺序（长按拖动排序后调用）。
+  Future<void> Function(String, List<String>) get saveCourseOverlapOrder =>
+      _settings.saveCourseOverlapOrder;
+
+  bool get halfWidthBracketsInSchedule => _settings.halfWidthBracketsInSchedule;
   Future<void> Function(bool) get setHalfWidthBracketsInSchedule =>
       _settings.setHalfWidthBracketsInSchedule;
-  Future<void> Function(bool) get setShowNoteStar =>
-      _settings.setShowNoteStar;
+  Future<void> Function(bool) get setShowNoteStar => _settings.setShowNoteStar;
   Future<void> Function(bool) get setHideJiangyinInSchedule =>
       _settings.setHideJiangyinInSchedule;
   Future<void> Function(bool) get setShowBuildingHintInDetail =>
@@ -147,5 +154,5 @@ class SettingsViewModel extends ViewModel {
 
   /// 记录一次政策同意（同时记录数据收集选择）。
   Future<void> Function({required bool dataCollection})
-      get acceptCurrentPolicy => _settings.acceptCurrentPolicy;
+  get acceptCurrentPolicy => _settings.acceptCurrentPolicy;
 }

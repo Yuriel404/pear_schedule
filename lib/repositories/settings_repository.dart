@@ -186,6 +186,20 @@ abstract class SettingsRepository extends Repository {
   Future<void> setShowBuildingHintInDetail(bool value);
   Future<void> setHalfWidthBracketsInSchedule(bool value);
 
+  /// 重叠课程详情面板的上下顺序：组合指纹 → 课程身份键的顺序。
+  ///
+  /// 时间重叠的课程在详情面板里上下排列，长按拖动可调整顺序（见
+  /// `widgets/schedule_grid.dart`）。键是组合指纹、值是组内顺序，格式与
+  /// 计算都放在 `models/course_overlap_order.dart`，这里只负责存取——
+  /// 因此**换周次、换学期**（组合不同）互不影响，重新同步课表也仍然对得上
+  /// （课程的 id 是稳定指纹）。
+  Map<String, List<String>> get courseOverlapOrders;
+
+  /// 记下某个重叠组合的课程顺序（[order] 为课程身份键，按展示顺序从上到下）。
+  ///
+  /// 同一组合再次拖动会整体覆盖这份记录。
+  Future<void> saveCourseOverlapOrder(String groupKey, List<String> order);
+
   /// 空闲教室查询：用户上次查询选择的校区与教学楼，用于下次回显。
   String? get lastFreeClassroomCampus;
   String? get lastFreeClassroomBuilding;
@@ -356,6 +370,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showBuildingHintInDetail => _showBuildingHintInDetail;
 
   @override
+  Map<String, List<String>> get courseOverlapOrders => _courseOverlapOrders;
+
+  @override
   bool get halfWidthBracketsInSchedule => _halfWidthBracketsInSchedule;
 
   @override
@@ -432,6 +449,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _hideJiangyinInSchedule = false;
   bool _showBuildingHintInDetail = true;
   bool _halfWidthBracketsInSchedule = false;
+  // 重叠课程详情面板的顺序存档：量级很小（每个被拖过的组合一条），构建列表也
+  // 很短，只读不清理；换学期后旧组合自然不再被访问。
+  Map<String, List<String>> _courseOverlapOrders = const {};
   bool _syncScheduleOnLaunch = false;
   ScheduleSyncInterval _scheduleSyncInterval = ScheduleSyncInterval.never;
   DateTime? _lastScheduleSyncAt;
@@ -459,8 +479,13 @@ class LocalSettingsRepository extends SettingsRepository {
     // is_dark_theme 布尔（getBool 返回 null = 从未设置过主题），有值时
     // 一次性映射进来（true → 暗色，false → 浅色），尊重老用户的选择。
     final legacyDark = prefs.getBool(_themeModeKey);
-    _themeMode = prefs.getString(_themeModeValueKey) ??
-        (legacyDark == null ? 'system' : legacyDark ? 'dark' : 'light');
+    _themeMode =
+        prefs.getString(_themeModeValueKey) ??
+        (legacyDark == null
+            ? 'system'
+            : legacyDark
+            ? 'dark'
+            : 'light');
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
     _clockSkewPromptedOn = prefs.getString(_clockSkewPromptedOnKey);
@@ -473,10 +498,8 @@ class LocalSettingsRepository extends SettingsRepository {
     _courseQueryViewHintShown =
         prefs.getBool(_courseQueryViewHintShownKey) ?? false;
     _showSectionEndTime = prefs.getBool(_showSectionEndTimeKey) ?? true;
-    _showCardSectionRange =
-        prefs.getBool(_showCardSectionRangeKey) ?? true;
-    _showGridVerticalLines =
-        prefs.getBool(_showGridVerticalLinesKey) ?? true;
+    _showCardSectionRange = prefs.getBool(_showCardSectionRangeKey) ?? true;
+    _showGridVerticalLines = prefs.getBool(_showGridVerticalLinesKey) ?? true;
     _showGridHorizontalLines =
         prefs.getBool(_showGridHorizontalLinesKey) ?? true;
     _overlapOffsetEnabled = prefs.getBool(_overlapOffsetEnabledKey) ?? true;
@@ -510,8 +533,7 @@ class LocalSettingsRepository extends SettingsRepository {
     _halfWidthBracketsInSchedule =
         prefs.getBool(_halfWidthBracketsInScheduleKey) ?? false;
     // 课表同步策略同样是本地偏好，未同意协议时也照常恢复。
-    _syncScheduleOnLaunch =
-        prefs.getBool(_syncScheduleOnLaunchKey) ?? false;
+    _syncScheduleOnLaunch = prefs.getBool(_syncScheduleOnLaunchKey) ?? false;
     _scheduleSyncInterval = ScheduleSyncInterval.fromStorage(
       prefs.getString(_scheduleSyncIntervalKey),
     );
@@ -563,6 +585,11 @@ class LocalSettingsRepository extends SettingsRepository {
             1.0,
           );
       _semesterStartDate = _decodeDate(prefs.getString(_semesterStartDateKey));
+      // 顺序存档的键由课程身份拼成（含课程名/地点等），与背景图一样属于
+      // 用户自己的内容，因此同样放在同意协议之后才恢复。
+      _courseOverlapOrders = _decodeCourseOverlapOrders(
+        prefs.getString(courseOverlapOrdersKey),
+      );
     }
     notifyListeners();
   }
@@ -607,8 +634,7 @@ class LocalSettingsRepository extends SettingsRepository {
     PreferencesService prefs,
     String key,
     String legacyKey,
-  ) =>
-      prefs.getBool(key) ?? prefs.getBool(legacyKey) ?? true;
+  ) => prefs.getBool(key) ?? prefs.getBool(legacyKey) ?? true;
 
   @override
   String? get lastFreeClassroomCampus => _lastFreeClassroomCampus;
@@ -662,12 +688,18 @@ class LocalSettingsRepository extends SettingsRepository {
 
   /// 合法的主题模式值。
   static const _themeModeValues = {'light', 'dark', 'system'};
+
   /// 是否已同意《使用协议与隐私政策》。**公开**的原因同
   /// [backgroundSyncEnabledKey]：后台任务在没有界面的 isolate 里，未同意协议
   /// 时不应替用户发出任何教务请求。
   static const userAgreementAcceptedKey = 'user_agreement_accepted';
   static const _scheduleBackgroundKey = 'schedule_background_base64';
   static const _scheduleBackgroundOpacityKey = 'schedule_background_opacity';
+
+  /// 重叠课程详情面板的上下顺序存档（公开：单测按键名直接读写存档，避免
+  /// 字面量散落；将来做备份 / 清理也按同一口径定位它）。
+  static const courseOverlapOrdersKey = 'course_overlap_orders';
+
   static const _semesterStartDateKey = 'semester_start_date';
   static const _freeClassroomCampusKey = 'free_classrooms_campus';
   static const _freeClassroomBuildingKey = 'free_classrooms_building';
@@ -728,7 +760,8 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 旧版「提醒方式」的两个全局开关（考试与成绩共用）：只作为新键缺失时的
   /// 兜底，保证老用户升级后不会被悄悄重置成默认值。
   static const _legacyAlertPopupEnabledKey = 'alert_popup_enabled';
-  static const _legacyAlertNotificationEnabledKey = 'alert_notification_enabled';
+  static const _legacyAlertNotificationEnabledKey =
+      'alert_notification_enabled';
 
   /// 已同意政策的版本号（以字符串存档：PreferencesService 只有 String/Bool/Double）。
   static const _userAgreementVersionKey = 'user_agreement_version';
@@ -1052,6 +1085,52 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_halfWidthBracketsInScheduleKey, value);
+  }
+
+  @override
+  Future<void> saveCourseOverlapOrder(
+    String groupKey,
+    List<String> order,
+  ) async {
+    if (groupKey.isEmpty || order.isEmpty) return;
+    _courseOverlapOrders = {
+      ..._courseOverlapOrders,
+      groupKey: List<String>.unmodifiable(order),
+    };
+    // 不 notifyListeners：面板已经把顺序拿到手了，没有别的界面依赖这份存档，
+    // 为它重建整棵设置相关的子树不值得。
+    final prefs = await _storage.open();
+    await prefs.setString(
+      courseOverlapOrdersKey,
+      jsonEncode(_courseOverlapOrders),
+    );
+  }
+
+  /// 读回顺序存档；空/损坏一律当作「没有排过顺序」（最坏结果只是回到默认序）。
+  ///
+  /// 只接受 `Map<String, List<String>>` 这一种形状，其余条目静默丢弃：老版本
+  /// 没有这个键，手改存档或写入中断的半个 JSON 都不该让课表本身出问题。
+  static Map<String, List<String>> _decodeCourseOverlapOrders(String? raw) {
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      final result = <String, List<String>>{};
+      for (final entry in decoded.entries) {
+        final value = entry.value;
+        if (value is! List) continue;
+        final order = <String>[
+          for (final item in value)
+            if ((item?.toString() ?? '').isNotEmpty) item.toString(),
+        ];
+        if (order.isEmpty) continue;
+        result[entry.key.toString()] = List<String>.unmodifiable(order);
+      }
+      return result;
+    } catch (_) {
+      // 与「开学日期规则确认」同一条原则：坏了就从零开始记。
+      return const {};
+    }
   }
 
   @override
