@@ -28,8 +28,8 @@ import 'package:flutter/widgets.dart';
 // meta-data 都原样留着。以后要用时把这里删掉的初始化逻辑从 git 历史取回，
 // 并删掉 manifest 里那两行 provider 移除即可，不必重新接入。
 //
-// Clarity 不受影响：它是站内可用的会话回放（Android / iOS），仍按用户授权
-// 初始化，也是当前唯一的遥测实现。
+// Clarity 不受影响：它是国内可用的会话回放（Android / iOS），仍按用户授权
+// 初始化，是**原生端**唯一的遥测；网页端的统计另走百度统计（见 telemetry_gate.dart）。
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Clarity 项目 ID（clarity.microsoft.com 项目设置里那个）。

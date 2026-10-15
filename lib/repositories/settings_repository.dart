@@ -231,7 +231,7 @@ abstract class SettingsRepository extends Repository {
   bool get receiveBetaUpdates;
   Future<void> setReceiveBetaUpdates(bool value);
 
-  /// 是否允许收集匿名使用数据（Clarity 的会话回放）。
+  /// 是否允许收集匿名使用数据（原生端 Clarity 的会话回放、Web 端百度统计）。
   ///
   /// **默认 false**：必须先由用户明确同意才开始收集（按 opt-in 处理）。未授权
   /// 时 Clarity 连初始化都不会发生，不产生任何上报请求。

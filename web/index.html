@@ -195,21 +195,22 @@
     }
   </style>
 
-  <!-- 百度统计：Web 端唯一的统计，国内可达。
-       背景：Firebase（Analytics / Crashlytics）已整体停用——关键域名在国内直连
-       不可达（原因见 lib/app/telemetry_gate_io.dart 顶部说明），而 Web 端本来就
-       没有 Firebase 实现，所以统计改用百度统计。
-       注意：这段脚本在 Flutter 引擎启动之前就执行，**不受应用内「数据收集」授权
-       开关约束**（那个开关只在原生端作用于 Clarity）；若要让它跟随授权，需要改成
-       「拿到授权后再动态注入」，而不是在这里写死。 -->
+  <!-- 百度统计：Web 端唯一的统计，国内可达（Firebase 已整体停用，Web 端本来也
+       没有 Firebase 实现）。
+       这里**只定义注入函数、不自动执行**：由 Dart 侧在拿到「数据收集」授权后调用
+       window.__pearInjectBaiduAnalytics() 动态注入——实现见
+       lib/app/telemetry_gate.dart，且只作用于 Web 端（原生端走 Clarity）。
+       未授权时脚本不会被加载，也就没有任何统计请求。 -->
   <script>
-    var _hmt = _hmt || [];
-    (function() {
+    window.__pearInjectBaiduAnalytics = function () {
+      if (window.__pearBaiduAnalyticsInjected) return;
+      window.__pearBaiduAnalyticsInjected = true;
+      var _hmt = window._hmt = window._hmt || [];
       var hm = document.createElement("script");
       hm.src = "https://hm.baidu.com/hm.js?3a257dfc1ac85b4d20bf1ca9a736da95";
       var s = document.getElementsByTagName("script")[0];
       s.parentNode.insertBefore(hm, s);
-    })();
+    };
   </script>
 </head>
 
