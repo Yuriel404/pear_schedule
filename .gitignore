@@ -65,3 +65,6 @@ harmonyos_app/ohos/build/
 harmonyos_app/ohos/entry/build/
 .workbuddy-ai
 .codebuddy
+
+# 风控探测脚本（tool/ratelimit_probe.py）的逐次记录，本地产物不入库
+tool/_probe_out/
