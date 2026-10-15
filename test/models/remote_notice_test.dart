@@ -214,4 +214,120 @@ void main() {
       expect(notice.appliesToVersion('1.1.7'), isTrue);
     });
   });
+
+  group('公告的投放时间窗', () {
+    final start = DateTime(2026, 10, 20, 8);
+    final end = DateTime(2026, 10, 27, 23, 59, 59);
+
+    RemoteNotice notice({DateTime? startAt, DateTime? endAt}) => RemoteNotice(
+      id: 'n',
+      title: 't',
+      body: 'b',
+      startAt: startAt,
+      endAt: endAt,
+    );
+
+    test('两头都没写时不影响展示（与旧行为一致）', () {
+      expect(notice().isActiveAt(DateTime(2026, 1, 1)), isTrue);
+      expect(notice().isActiveAt(DateTime(2099, 1, 1)), isTrue);
+    });
+
+    test('未到 startAt 不生效，到点当刻即生效', () {
+      final timed = notice(startAt: start);
+      expect(
+        timed.isActiveAt(start.subtract(const Duration(seconds: 1))),
+        isFalse,
+      );
+      expect(timed.isActiveAt(start), isTrue);
+      expect(timed.isActiveAt(start.add(const Duration(days: 1))), isTrue);
+    });
+
+    test('过了 endAt 自动下线，endAt 当刻仍生效', () {
+      final timed = notice(endAt: end);
+      expect(timed.isActiveAt(end), isTrue);
+      expect(
+        timed.isActiveAt(end.add(const Duration(seconds: 1))),
+        isFalse,
+      );
+    });
+
+    test('同时写两头时构成区间', () {
+      final timed = notice(startAt: start, endAt: end);
+      expect(
+        timed.isActiveAt(start.subtract(const Duration(days: 1))),
+        isFalse,
+      );
+      expect(timed.isActiveAt(start), isTrue);
+      expect(timed.isActiveAt(end), isTrue);
+      expect(timed.isActiveAt(end.add(const Duration(days: 1))), isFalse);
+    });
+
+    test('只写一头时另一头不限', () {
+      expect(notice(startAt: start).isActiveAt(DateTime(2099, 1, 1)), isTrue);
+      expect(notice(endAt: end).isActiveAt(DateTime(2026, 1, 1)), isTrue);
+    });
+  });
+
+  group('公告时间边界字段的解析', () {
+    test('读取带时区偏移与 UTC 的 ISO-8601', () {
+      final notice =
+          RemoteNotice.tryParse({
+            'title': 'T',
+            'startAt': '2026-10-20T08:00:00+08:00',
+            'endAt': '2026-10-27T00:00:00Z',
+          })!;
+      // 带偏移的边界按绝对时刻比较：北京时间 10-20 08:00 等于 UTC 10-20 00:00。
+      expect(notice.startAt, DateTime.utc(2026, 10, 20));
+      expect(notice.endAt, DateTime.utc(2026, 10, 27));
+      expect(notice.isActiveAt(DateTime.utc(2026, 10, 19, 23, 59)), isFalse);
+      expect(notice.isActiveAt(DateTime.utc(2026, 10, 20)), isTrue);
+    });
+
+    test('不带时区时按设备本地时间解释', () {
+      final notice =
+          RemoteNotice.tryParse({'title': 'T', 'startAt': '2026-10-20 08:00'})!;
+      expect(notice.startAt, DateTime(2026, 10, 20, 8));
+    });
+
+    test('解析不出的值当作没写（宁可不过滤）', () {
+      final notice =
+          RemoteNotice.tryParse({
+            'title': 'T',
+            'startAt': '待定',
+            'endAt': '',
+          })!;
+      expect(notice.startAt, isNull);
+      expect(notice.endAt, isNull);
+      expect(notice.isActiveAt(DateTime(2026, 1, 1)), isTrue);
+    });
+
+    test('数字时间戳与其它类型当作没写', () {
+      final notice =
+          RemoteNotice.tryParse({'title': 'T', 'startAt': 1760000000})!;
+      expect(notice.startAt, isNull);
+    });
+
+    test('兼容下划线写法 start_at / end_at', () {
+      final notice =
+          RemoteNotice.tryParse({
+            'title': 'T',
+            'start_at': '2026-10-20T00:00:00Z',
+            'end_at': '2026-10-21T00:00:00Z',
+          })!;
+      expect(notice.startAt, DateTime.utc(2026, 10, 20));
+      expect(notice.endAt, DateTime.utc(2026, 10, 21));
+    });
+
+    test('两头写反时整体作废，避免这条公告永远不出现', () {
+      final notice =
+          RemoteNotice.tryParse({
+            'title': 'T',
+            'startAt': '2026-10-27T00:00:00Z',
+            'endAt': '2026-10-20T00:00:00Z',
+          })!;
+      expect(notice.startAt, isNull);
+      expect(notice.endAt, isNull);
+      expect(notice.isActiveAt(DateTime(2026, 1, 1)), isTrue);
+    });
+  });
 }

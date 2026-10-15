@@ -92,6 +92,8 @@ class RemoteNotice {
     this.warning = false,
     this.minVersion,
     this.maxVersion,
+    this.startAt,
+    this.endAt,
   });
 
   /// 稳定标识，用于"这条看过了"的去重。缺 `id` 时退化为标题。
@@ -119,6 +121,19 @@ class RemoteNotice {
   /// 与 [minVersion] 搭配即构成「只对某个版本区间投放」。
   final String? maxVersion;
 
+  /// 定时生效时间；null 表示不限（立即生效，默认）。
+  ///
+  /// 用 ISO-8601 字符串书写，**推荐带时区偏移**（`2026-10-20T08:00:00+08:00`）；
+  /// 不写偏移时按用户设备的本地时间解释（`2026-10-20T08:00:00`），写 `Z` 表示
+  /// UTC。比较的是绝对时刻，因此带偏移的写法在任何时区的设备上都在同一瞬间生效。
+  final DateTime? startAt;
+
+  /// 定时下线时间；null 表示不限（不自动下线，默认）。
+  ///
+  /// 语义与 [startAt] 对称：写法相同，同样**含该时刻本身**（`now == endAt` 仍算
+  /// 生效）。写好之后到点自动从「未读公告」里消失，无需再改远端文件。
+  final DateTime? endAt;
+
   /// 这条公告是否适用于 [localVersion] 这个客户端。
   ///
   /// 比较只取版本名部分：本机 `1.1.7-10109` 按 `1.1.7` 参与比较，因此
@@ -140,11 +155,34 @@ class RemoteNotice {
     return true;
   }
 
+  /// 这条公告在 [now] 这一刻是否处于投放时间窗内。
+  ///
+  /// 两端都**含**：`startAt <= now <= endAt`；没写的边界视为不限，因此两个字段
+  /// 都没写时恒为 true（与旧版本行为一致）。与 [appliesToVersion] 一样只做纯
+  /// 判断、时间由调用方传入：调用方负责给"现在"，模型不看时钟，测试可以把时间
+  /// 钉死在任意一刻。
+  bool isActiveAt(DateTime now) {
+    final start = startAt;
+    if (start != null && now.isBefore(start)) return false;
+    final end = endAt;
+    if (end != null && now.isAfter(end)) return false;
+    return true;
+  }
+
   /// 解析一条公告；缺标题这类核心字段时返回 null。
   static RemoteNotice? tryParse(Object? raw) {
     if (raw is! Map) return null;
     final title = _readNonEmpty(raw['title']);
     if (title == null) return null;
+    // 驼峰与下划线两种写法都收：远端当年就是靠 `version_code` 这类别名兼容过来的。
+    var startAt = _readTime(raw['startAt'] ?? raw['start_at']);
+    var endAt = _readTime(raw['endAt'] ?? raw['end_at']);
+    // 两头写反（start 晚于 end）是明显的笔误，会构成一个空区间、让这条公告
+    // 永远不出现。按「宁可多展示一条」的老规矩整体作废，当作没写时间。
+    if (startAt != null && endAt != null && startAt.isAfter(endAt)) {
+      startAt = null;
+      endAt = null;
+    }
     return RemoteNotice(
       // 没有 id 时用标题兜底，保证去重仍然有效。
       id: _readNonEmpty(raw['id']) ?? title,
@@ -154,6 +192,8 @@ class RemoteNotice {
       warning: raw['level'] == 'warning' || raw['level'] == 'warn',
       minVersion: _readVersion(raw['minVersion']),
       maxVersion: _readVersion(raw['maxVersion']),
+      startAt: startAt,
+      endAt: endAt,
     );
   }
 
@@ -199,6 +239,18 @@ String? _readVersion(Object? raw) {
   final text = _readNonEmpty(raw);
   if (text == null || !_looksLikeVersion(text)) return null;
   return normalizeAppVersion(text);
+}
+
+/// 时间边界字段：ISO-8601 文本才采纳，其余（`"待定"`、`"10/20"`、数字时间戳、
+/// 空串）一律当作没写。
+///
+/// 与 [_readVersion] 同样的取舍：写错时间最多是"这条公告没有时间限制、照常
+/// 展示"，而不是让它对所有人消失。接受 `2026-10-20T08:00:00+08:00`、
+/// `2026-10-20 08:00`（按设备本地时间）、`2026-10-20T00:00:00Z`（UTC）等写法。
+DateTime? _readTime(Object? raw) {
+  final text = _readNonEmpty(raw);
+  if (text == null) return null;
+  return DateTime.tryParse(text);
 }
 
 /// 整数字段（构建号）：数字、或能解析成数字的字符串才采纳，否则当作没写。

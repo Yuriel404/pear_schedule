@@ -142,17 +142,23 @@ class NoticeRepository {
     return prompted == normalizeAppVersion(update.version) ? null : update;
   }
 
-  /// 还没给用户看过、且适用于本机版本的公告；拉取失败或没有新公告时返回空列表。
+  /// 还没给用户看过、且此刻适用于本机版本与投放时间窗的公告；
+  /// 拉取失败或没有新公告时返回空列表。
   Future<List<RemoteNotice>> pendingNotices() async {
     final notices = await _remote.fetchNotices();
     if (notices.isEmpty) return const [];
     final seen = _readSeenNoticeIds();
-    // 分版本投放只能由客户端判断：远端是同一个静态 JSON，不区分请求方版本。
-    // 注意被版本挡掉的公告不会进入 [markNoticesSeen]，用户升级到适用版本后仍能看到。
+    // 分版本投放与定时投放都只能由客户端判断：远端是同一个静态 JSON，
+    // 既不区分请求方版本，也不会到点自己改内容。
+    // 注意被版本或时间挡掉的公告不会进入 [markNoticesSeen]：用户升级到适用
+    // 版本、或等到生效时刻后再检查时，仍然能看到。
     final localVersion = await _localVersion();
+    final now = DateTime.now();
     return [
       for (final notice in notices)
-        if (!seen.contains(notice.id) && notice.appliesToVersion(localVersion))
+        if (!seen.contains(notice.id) &&
+            notice.appliesToVersion(localVersion) &&
+            notice.isActiveAt(now))
           notice,
     ];
   }

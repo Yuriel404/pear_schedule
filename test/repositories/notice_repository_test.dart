@@ -292,6 +292,108 @@ void main() {
     });
   });
 
+  group('定时的公告', () {
+    /// 相对现在偏移 [offset] 的 ISO-8601 时间文本（本地时间，与解析口径一致）。
+    String at(Duration offset) => DateTime.now().add(offset).toIso8601String();
+
+    test('未到生效时间的公告不展示', () async {
+      final notices = await _repository(
+        notices: {
+          'items': [
+            {'id': 'now', 'title': '现在'},
+            {
+              'id': 'later',
+              'title': '到点再说',
+              'startAt': at(const Duration(hours: 1)),
+            },
+          ],
+        },
+      ).pendingNotices();
+      expect(notices.map((notice) => notice.id), ['now']);
+    });
+
+    test('已过下线时间的公告不展示', () async {
+      final notices = await _repository(
+        notices: {
+          'items': [
+            {
+              'id': 'gone',
+              'title': '已下线',
+              'endAt': at(const Duration(hours: -1)),
+            },
+          ],
+        },
+      ).pendingNotices();
+      expect(notices, isEmpty);
+    });
+
+    test('未到点的公告不会被记成已读，到点后仍能看到', () async {
+      final storage = _FakeStorage();
+      final before = _repository(
+        notices: {
+          'items': [
+            {
+              'id': 'later',
+              'title': '到点再说',
+              'startAt': at(const Duration(hours: 1)),
+            },
+          ],
+        },
+        storage: storage,
+      );
+      expect(await before.pendingNotices(), isEmpty);
+      // 这次什么也没展示，就什么都不该记。
+      expect(storage.values['seen_notice_ids'], isNull);
+
+      // 等价于"时间到了"：同一条公告的生效时间落在过去。
+      final after = _repository(
+        notices: {
+          'items': [
+            {
+              'id': 'later',
+              'title': '到点再说',
+              'startAt': at(const Duration(hours: -1)),
+            },
+          ],
+        },
+        storage: storage,
+      );
+      expect((await after.pendingNotices()).map((notice) => notice.id), [
+        'later',
+      ]);
+    });
+
+    test('时间窗与版本区间需要同时满足', () async {
+      final notices = await _repository(
+        notices: {
+          'items': [
+            {
+              'id': 'both',
+              'title': '两者都满足',
+              'minVersion': '1.1.5',
+              'startAt': at(const Duration(hours: -1)),
+              'endAt': at(const Duration(hours: 1)),
+            },
+            {
+              'id': 'bad-version',
+              'title': '版本不满足',
+              'minVersion': '9.9.9',
+              'startAt': at(const Duration(hours: -1)),
+            },
+            {
+              'id': 'bad-time',
+              'title': '时间没到',
+              'minVersion': '1.1.5',
+              'startAt': at(const Duration(hours: 1)),
+            },
+          ],
+        },
+        localVersion: '1.1.5-10106',
+      ).pendingNotices();
+      expect(notices.map((notice) => notice.id), ['both']);
+    });
+  });
+
   group('已读记录的上限', () {
     test('能记住远超旧上限（50）的公告，历史公告不会因此重弹', () async {
       final storage = _FakeStorage();
