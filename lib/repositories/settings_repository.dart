@@ -67,6 +67,27 @@ abstract class SettingsRepository extends Repository {
   bool get floatingSnackBar;
   Future<void> setFloatingSnackBar(bool value);
 
+  /// 「课表与开学日期已就绪」提示是否显示。
+  ///
+  /// 默认 true：登录后的启动补同步完成时，用提示条告诉用户当前学期的
+  /// 课表与开学日期已就绪（内容见 `syncSemesterStartDate` 的自动路径）。
+  /// 提示条右侧提供「不再提醒」，点过之后写为 false 不再展示；重新开启的
+  /// 入口在 设置 → 通用设置 →「同步完成提示」。
+  ///
+  /// 只管这一条提示的展示：同步本身、开学日期的读取与写入都不受影响。
+  bool get showSyncReadyNotice;
+  Future<void> setShowSyncReadyNotice(bool value);
+
+  /// 是否该弹「设备时间异常」提示条：**同一天最多一次**（[now] 传校准后的时间，
+  /// 设备时钟本身可能就是错的，不能拿它算"今天是哪天"）。
+  ///
+  /// 它只约束提示条。设置页那条警告卡是状态展示，不受这里影响——偏差还在就一直在，
+  /// 改对了自动消失。
+  bool shouldPromptClockSkew(DateTime now);
+
+  /// 记下"今天已经弹过时间异常提示条"。
+  Future<void> markClockSkewPrompted(DateTime now);
+
   /// 是否已经引导过「列表 / 课表」切换按钮（蹭课查询结果区）。
   ///
   /// 只引导一次：第一次进入结果时高亮那个按钮并让它自己变化一次，之后不再打扰。
@@ -284,6 +305,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get floatingSnackBar => _floatingSnackBar;
 
   @override
+  bool get showSyncReadyNotice => _showSyncReadyNotice;
+
+  @override
   bool get courseQueryViewHintShown => _courseQueryViewHintShown;
 
   @override
@@ -379,6 +403,8 @@ class LocalSettingsRepository extends SettingsRepository {
   final ImagePickerService _images;
   String _themeMode = 'system';
   bool _floatingSnackBar = true;
+  bool _showSyncReadyNotice = true;
+  String? _clockSkewPromptedOn;
   bool _courseQueryViewHintShown = false;
   bool _hasAcceptedUserAgreement = false;
   Uint8List? _scheduleBackgroundBytes;
@@ -436,6 +462,8 @@ class LocalSettingsRepository extends SettingsRepository {
     _themeMode = prefs.getString(_themeModeValueKey) ??
         (legacyDark == null ? 'system' : legacyDark ? 'dark' : 'light');
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
+    _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
+    _clockSkewPromptedOn = prefs.getString(_clockSkewPromptedOnKey);
     _hasAcceptedUserAgreement =
         prefs.getBool(userAgreementAcceptedKey) ?? false;
     _lastFreeClassroomCampus = prefs.getString(_freeClassroomCampusKey);
@@ -626,6 +654,10 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _themeModeKey = 'is_dark_theme';
   static const _themeModeValueKey = 'theme_mode';
   static const _floatingSnackBarKey = 'snackbar_floating';
+  static const _showSyncReadyNoticeKey = 'sync_ready_notice_enabled';
+
+  /// 「设备时间异常」提示条上次弹出的日期（`yyyy-MM-dd`）。键名会被单测钉住。
+  static const _clockSkewPromptedOnKey = 'clock_skew_prompted_on';
   static const _courseQueryViewHintShownKey = 'course_query_view_hint_shown';
 
   /// 合法的主题模式值。
@@ -729,6 +761,41 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_floatingSnackBarKey, value);
+  }
+
+  @override
+  Future<void> setShowSyncReadyNotice(bool value) async {
+    if (_showSyncReadyNotice == value) return;
+    _showSyncReadyNotice = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showSyncReadyNoticeKey, value);
+  }
+
+  @override
+  bool shouldPromptClockSkew(DateTime now) =>
+      _clockSkewPromptedOn != _dayKey(now);
+
+  @override
+  Future<void> markClockSkewPrompted(DateTime now) async {
+    final day = _dayKey(now);
+    if (_clockSkewPromptedOn == day) return;
+    _clockSkewPromptedOn = day;
+    // 不 notifyListeners：没有任何界面依赖这条记录，为"今天弹过了"这笔记账
+    // 去重建整个设置页不值得。
+    final prefs = await _storage.open();
+    await prefs.setString(_clockSkewPromptedOnKey, day);
+  }
+
+  /// 日历日 key（`yyyy-MM-dd`），用来判断"是不是同一天"。
+  ///
+  /// 只按日期比较、不比较时刻：用户想要的"每天最多一次"是"今天别再烦我"，
+  /// 而不是"距上次满 24 小时"。
+  static String _dayKey(DateTime day) {
+    final month = day.month.toString().padLeft(2, '0');
+    final date = day.day.toString().padLeft(2, '0');
+    return '${day.year}-$month-$date';
   }
 
   @override

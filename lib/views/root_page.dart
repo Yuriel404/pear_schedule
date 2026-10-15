@@ -10,6 +10,7 @@ import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
+import '../widgets/clock_skew_notice.dart';
 import '../widgets/data_collection_consent.dart';
 import '../widgets/exam_score_alert_dialog.dart';
 import '../widgets/notice_dialog.dart';
@@ -344,16 +345,27 @@ class _RootPageState extends State<RootPage> {
     }
   }
 
-  /// 展示待提示的更新与公告：两个弹窗分开，依次弹出，互不影响。
+  /// 展示启动后会主动打扰用户的内容：更新 / 公告弹窗，随后是「设备时间异常」提示条。
+  ///
+  /// 顺序是刻意的：时间异常影响的正是公告的定时显示，但它属于旁路提示，不该
+  /// 打断"看公告"这条主线，因此排在两个弹窗之后。
   Future<void> _presentPendingPrompt() async {
     if (!mounted ||
         _promptVisible ||
         _agreementDialogVisible ||
         _agreementDeclined ||
-        !viewModel.hasAcceptedUserAgreement ||
-        !_notices.hasPending) {
+        !viewModel.hasAcceptedUserAgreement) {
       return;
     }
+    if (_notices.hasPending) {
+      await _presentRemotePrompts();
+      if (!mounted) return;
+    }
+    await _maybeShowClockSkewNotice();
+  }
+
+  /// 展示待提示的更新与公告：两个弹窗分开，依次弹出，互不影响。
+  Future<void> _presentRemotePrompts() async {
     final dependencies = AppScope.of(context);
     // 与「发现新版本」胶囊共用同一把锁：已经有弹窗在展示就不再弹第二层。
     if (!_notices.beginUpdatePrompt()) return;
@@ -386,6 +398,28 @@ class _RootPageState extends State<RootPage> {
       _promptVisible = false;
       _notices.endUpdatePrompt();
     }
+  }
+
+  /// 「设备时间异常」提示条：每天最多一次，且不叠在别的弹窗上。
+  ///
+  /// 频次判据用**校准后的此刻**：设备时钟本身可能就是错的，拿它算"今天弹过没有"
+  /// 会让"每天一次"在用户把时间改对之前彻底失效。提示条只给「知道了」——
+  /// 偏差没修好就不该被永久关掉，真想安静的用户可以在设置页看到当前差多少。
+  Future<void> _maybeShowClockSkewNotice() async {
+    if (!mounted || _promptVisible || _alertPromptVisible) return;
+    final dependencies = AppScope.of(context);
+    final clock = dependencies.serverClock;
+    if (!clock.isAbnormal) return;
+    final now = clock.now();
+    if (!dependencies.settings.shouldPromptClockSkew(now)) return;
+    // 先记账再弹：万一弹出的瞬间页面被销毁，也不至于同一天里反复弹。
+    await dependencies.settings.markClockSkewPrompted(now);
+    if (!mounted) return;
+    showClockSkewNotice(
+      context,
+      offset: clock.offset,
+      dependencies: dependencies,
+    );
   }
 
   /// 展示《使用协议与隐私政策》弹窗。

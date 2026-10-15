@@ -131,19 +131,24 @@ void main() {
     });
 
     test('偏差描述取绝对值 + 方向', () {
+      // 偏差是「服务器 − 设备」：正 = 服务器在前 = 设备走慢了。
       expect(
-        ServerClock.describeOffset(const Duration(minutes: -13)),
+        ServerClock.describeOffset(const Duration(minutes: 13)),
         '设备时间比服务器慢 13 分钟',
       );
       expect(
+        ServerClock.describeOffset(const Duration(minutes: -13)),
+        '设备时间比服务器快 13 分钟',
+      );
+      expect(
         ServerClock.describeOffset(
-          const Duration(hours: 2, minutes: 5),
+          const Duration(hours: -2, minutes: -5),
         ),
         '设备时间比服务器快 2 小时 5 分钟',
       );
       expect(
         ServerClock.describeOffset(const Duration(days: 2, hours: 3)),
-        '设备时间比服务器快 2 天 3 小时',
+        '设备时间比服务器慢 2 天 3 小时',
       );
       expect(
         ServerClock.describeOffset(const Duration(seconds: 40)),

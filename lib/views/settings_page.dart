@@ -10,6 +10,7 @@ import 'campus_tools_page.dart';
 import 'exam_score_settings_page.dart';
 import 'storage_cleanup_page.dart';
 import '../repositories/settings_repository.dart';
+import '../widgets/clock_skew_notice.dart';
 import '../widgets/data_collection_consent.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -25,6 +26,8 @@ class SettingsPage extends StatelessWidget {
       listenable: Listenable.merge([
         AppScope.of(context).settings,
         AppScope.of(context).semesterSync,
+        // 设备时钟只在"异常状态翻转"时通知一次，不会让本页在浏览时反复重建。
+        AppScope.of(context).serverClock,
       ]),
       builder: (context, child) {
         final startDate = AppScope.of(context).settings.semesterStartDate;
@@ -44,6 +47,15 @@ class SettingsPage extends StatelessWidget {
               16 + bottomSafePadding(context),
             ),
             children: [
+              // 设备时间异常：常驻状态提示，不提供关闭入口（偏差还在就一直在，
+              // 系统时间改对后自动消失）。提示条那层每天最多一次，这里则是
+              // 用户随时可以回查的"当前差多少"。
+              if (AppScope.of(context).serverClock.isAbnormal) ...[
+                ClockSkewWarningCard(
+                  offset: AppScope.of(context).serverClock.offset,
+                ),
+                const SizedBox(height: 16),
+              ],
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
@@ -214,6 +226,18 @@ class SettingsPage extends StatelessWidget {
                       description: '自动比对校历与云端，询问后更新',
                       value: cloudSyncEnabled,
                       onChanged: AppScope.of(context).semesterSync.setEnabled,
+                    ),
+                    const SizedBox(height: 16),
+                    // 重新开启入口：关闭方式除了这里，还有提示条上的
+                    // 「不再提醒」——两者写的是同一个偏好，所以放同一组里。
+                    _buildSwitchCard(
+                      context,
+                      title: '同步完成提示',
+                      description: '登录后提示「已读取课表和开学日期」，'
+                          '提示条上的「不再提醒」与这里共用同一个开关',
+                      value: AppScope.of(context).settings.showSyncReadyNotice,
+                      onChanged:
+                          AppScope.of(context).settings.setShowSyncReadyNotice,
                     ),
                   ],
                 ),

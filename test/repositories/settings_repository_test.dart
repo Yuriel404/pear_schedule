@@ -181,4 +181,74 @@ void main() {
     expect(reopened.scoreAlertNotificationEnabled, isTrue);
     expect(reopened.examAlertNotificationEnabled, isFalse);
   });
+
+  test('同步完成提示：默认开启；关闭后持久化，重新开启后恢复', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+
+    // 新装用户默认看得到「已读取课表和开学日期」提示。
+    expect(settings.showSyncReadyNotice, isTrue);
+
+    // 提示条上点「不再提醒」= 写 false；重启（重新 restore）后依然关闭。
+    await settings.setShowSyncReadyNotice(false);
+    // 键名显式断言：它是用户已存偏好的锚点，改名会让老用户重新被打扰。
+    expect(storage.values['sync_ready_notice_enabled'], false);
+    final reopened = LocalSettingsRepository(storage, ImagePickerService());
+    await reopened.restore();
+    expect(reopened.showSyncReadyNotice, isFalse);
+
+    // 设置页开关重新打开：立即生效，之后再次重启也保持开启。
+    await reopened.setShowSyncReadyNotice(true);
+    expect(reopened.showSyncReadyNotice, isTrue);
+    final again = LocalSettingsRepository(storage, ImagePickerService());
+    await again.restore();
+    expect(again.showSyncReadyNotice, isTrue);
+  });
+
+  group('设备时间异常的提示频次', () {
+    test('同一天最多一次，跨天重新允许，重启后仍然记得', () async {
+      final storage = _MemoryStorage();
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+
+      final first = DateTime(2026, 10, 15, 8, 30);
+      expect(settings.shouldPromptClockSkew(first), isTrue);
+
+      await settings.markClockSkewPrompted(first);
+      // 键名与取值都显式断言：这是"今天别再烦我"的锚点，改名或改格式都会让
+      // 老用户在同一天里被重复打扰。
+      expect(storage.values['clock_skew_prompted_on'], '2026-10-15');
+
+      // 当天晚些时候再启动：不再弹。
+      expect(
+        settings.shouldPromptClockSkew(DateTime(2026, 10, 15, 21)),
+        isFalse,
+      );
+
+      // 重启（重新 restore）后仍然记得今天弹过。
+      final reopened = LocalSettingsRepository(storage, ImagePickerService());
+      await reopened.restore();
+      expect(
+        reopened.shouldPromptClockSkew(DateTime(2026, 10, 15, 23, 59)),
+        isFalse,
+      );
+
+      // 跨天：重新允许提示。
+      expect(
+        reopened.shouldPromptClockSkew(DateTime(2026, 10, 16, 0, 1)),
+        isTrue,
+      );
+    });
+
+    test('记录损坏时按"没弹过"处理：最多多弹一次，不会崩', () async {
+      final storage = _MemoryStorage()..values['clock_skew_prompted_on'] = '乱码';
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      expect(
+        settings.shouldPromptClockSkew(DateTime(2026, 10, 15, 9)),
+        isTrue,
+      );
+    });
+  });
 }

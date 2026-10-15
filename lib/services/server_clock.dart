@@ -90,11 +90,14 @@ class ServerClock extends ChangeNotifier {
   ///
   /// 提示条与诊断日志共用同一句话，避免两处措辞分叉（差值精确到分钟即可：
   /// 用户要的是"该去对时了"，不是毫秒数）。
+  ///
+  /// 方向按 [offset]（服务器时间 − 设备时间）的符号判断：正值说明服务器在前，
+  /// 也就是**设备走慢了**。
   static String describeOffset(Duration offset) {
     final totalSeconds = offset.inSeconds.abs();
     if (totalSeconds < 60) return '设备时间与服务器相差不足 1 分钟';
     final totalMinutes = (totalSeconds / 60).round();
-    final direction = offset.isNegative ? '慢' : '快';
+    final direction = offset.isNegative ? '快' : '慢';
     final days = totalMinutes ~/ (24 * 60);
     final hours = totalMinutes % (24 * 60) ~/ 60;
     final minutes = totalMinutes % 60;

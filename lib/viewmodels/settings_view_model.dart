@@ -69,6 +69,20 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setFloatingSnackBar =>
       _settings.setFloatingSnackBar;
 
+  /// 「课表与开学日期已就绪」提示是否显示（设置页开关与提示条上的
+  /// 「不再提醒」共用这一个偏好）。
+  bool get showSyncReadyNotice => _settings.showSyncReadyNotice;
+  Future<void> Function(bool) get setShowSyncReadyNotice =>
+      _settings.setShowSyncReadyNotice;
+
+  /// 「设备时间异常」提示条是否该弹（每天最多一次；[now] 传校准后的时间）。
+  bool shouldPromptClockSkew(DateTime now) =>
+      _settings.shouldPromptClockSkew(now);
+
+  /// 记下"今天已经弹过时间异常提示条"。
+  Future<void> Function(DateTime) get markClockSkewPrompted =>
+      _settings.markClockSkewPrompted;
+
   /// 是否在每次启动时自动同步课表。
   bool get syncScheduleOnLaunch => _settings.syncScheduleOnLaunch;
   Future<void> Function(bool) get setSyncScheduleOnLaunch =>
