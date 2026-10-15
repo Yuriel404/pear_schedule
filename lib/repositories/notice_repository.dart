@@ -36,11 +36,56 @@ class NoticeRepository {
   final AppMetadataService _metadata;
   final PreferencesService _storage;
 
+  /// 更新信息的**进程内去重窗口**。
+  ///
+  /// 见 [remoteUpdate]：一次冷启动里同一份 `package_info.json` 会被问三遍
+  /// （弹窗判断、胶囊判断、进「个人」页再核对一次），30 秒足够把它们并成一次，
+  /// 又短到不影响"用户装完新版本回来时胶囊该消失"。
+  static const _updateCacheTtl = Duration(seconds: 30);
+
+  /// 上一次读取的结果；`null` 也可能是"有效答案"（拉取失败），所以另存时间戳。
+  RemoteUpdate? _cachedUpdate;
+  DateTime? _cachedUpdateAt;
+
+  /// 正在路上的那次请求：并发调用共享它，避免同时打两发。
+  Future<RemoteUpdate?>? _updateInFlight;
+
   /// 远端当前的更新信息（**不比较本机版本**，也不看是否已提示过）。
   ///
   /// 供「关于 → 检查更新」这种"只想知道远端是多少"的入口使用：无论远端比本机
   /// 新不新都返回它，拉取 / 解析失败才返回 null。
-  Future<RemoteUpdate?> remoteUpdate() => _remote.fetchUpdate();
+  ///
+  /// [_updateCacheTtl] 内只真正拉一次：弹窗判断（[pendingUpdate]）与胶囊判断
+  /// （[availableUpdate]）读的是**同一份 JSON**，过去各自发一次、还彼此串行，
+  /// 白白多两个往返。这里只抹平"同一屏 / 相邻操作"里的重复，不是业务缓存——
+  /// 用户装完新版本回来时早已超出这个窗口，判断结果依旧按真实数据来。
+  ///
+  /// [force] 供「关于 → 检查更新」这种**用户主动发起**的入口使用：它要的是
+  /// "现在远端到底是什么"，不能拿刚缓存过的结果糊弄；此时若已有请求在路上，
+  /// 仍然复用它（没必要并发打两发）。
+  Future<RemoteUpdate?> remoteUpdate({bool force = false}) async {
+    final cachedAt = _cachedUpdateAt;
+    if (!force &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _updateCacheTtl) {
+      return _cachedUpdate;
+    }
+    final inFlight = _updateInFlight;
+    if (inFlight != null) return inFlight;
+
+    // fetchUpdate 内部把异常都吃掉了，这里不必再包一层 try/catch；
+    // 失败同样算这一小段时间的"答案"，避免抖动时被反复重试。
+    final request = _remote.fetchUpdate();
+    _updateInFlight = request;
+    try {
+      final update = await request;
+      _cachedUpdate = update;
+      _cachedUpdateAt = DateTime.now();
+      return update;
+    } finally {
+      _updateInFlight = null;
+    }
+  }
 
   /// 当前是否存在比本机新的远端版本（**不看**「是否已提示过」）。
   ///

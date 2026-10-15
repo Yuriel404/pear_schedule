@@ -339,4 +339,62 @@ void main() {
       expect(stored, contains('n-519'));
     });
   });
+
+  group('更新信息的进程内去重', () {
+    /// 造一个仓储实例，并给出"真实发出去了几个请求"的计数器。
+    ({NoticeRepository repository, int Function() requests}) buildRepository({
+      Object? update = const {'version': '1.1.6-10107', 'notes': ''},
+    }) {
+      var requests = 0;
+      final repository = NoticeRepository(
+        RemoteContentService(
+          client: MockClient((request) async {
+            requests++;
+            if (update == null) return http.Response('nope', 404);
+            return _json(update);
+          }),
+        ),
+        _FakeMetadata('1.1.5-10106'),
+        _FakeStorage(),
+      );
+      return (repository: repository, requests: () => requests);
+    }
+
+    test('一次冷启动里的三次读取只发一次请求', () async {
+      final built = buildRepository();
+      // 顺序还原真实启动：弹窗判断（内部会先算「有没有可用更新」）→
+      // 胶囊判断 → 进「个人」页时的 force 核对。过去这里是三个请求，
+      // 而且彼此串行。
+      await built.repository.pendingUpdate();
+      await built.repository.availableUpdate();
+      await built.repository.remoteUpdate();
+      expect(built.requests(), 1);
+    });
+
+    test('并发读取共享同一次请求', () async {
+      final built = buildRepository();
+      final results = await Future.wait([
+        built.repository.availableUpdate(),
+        built.repository.availableUpdate(),
+        built.repository.remoteUpdate(),
+      ]);
+      expect(built.requests(), 1);
+      expect(results, everyElement(isNotNull));
+    });
+
+    test('拉取失败同样只在窗口内试一次，不被抖动反复重试', () async {
+      final built = buildRepository(update: null);
+      expect(await built.repository.remoteUpdate(), isNull);
+      expect(await built.repository.pendingUpdate(), isNull);
+      expect(built.requests(), 1);
+    });
+
+    test('force 绕过缓存：「检查更新」这类手动入口拿到的是新请求', () async {
+      final built = buildRepository();
+      await built.repository.remoteUpdate();
+      expect(built.requests(), 1);
+      await built.repository.remoteUpdate(force: true);
+      expect(built.requests(), 2);
+    });
+  });
 }
