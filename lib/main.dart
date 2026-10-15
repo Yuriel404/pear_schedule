@@ -3,23 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'app/app.dart';
-// 遥测（Clarity + Firebase）的接入隔离在条件导入后面：两套 SDK 都依赖
-// 'dart:io'，Web 端编译到就会报 "dart:io is not available on this platform"，
-// 而 import 是编译期解析的、没法用运行时平台判断绕开。原生端取 _io 那一份，
-// 其余平台取空实现（不读授权、不初始化、不包裹）。
-import 'app/telemetry_gate.dart'
-    if (dart.library.io) 'app/telemetry_gate_io.dart';
 import 'services/diagnostic_log.dart';
 
 export 'app/app.dart' show MyApp;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // 数据收集**默认关闭**：只有用户明确授权过（存档里为 true）才初始化遥测。
-  // 未授权时这一步什么都不做，因而不会产生任何采集请求；授权状态以后在
-  // 设置页或首次弹窗里改变时，由 TelemetryGate 动态生效。
-  final dataCollectionEnabled = await readDataCollectionConsent();
-  await initTelemetry(dataCollectionEnabled);
+  // 启动阶段不再初始化任何遥测：Firebase 已整体停用（原因与恢复方式见
+  // app/telemetry_gate_io.dart 顶部注释），Clarity 的初始化放在 [TelemetryGate]
+  // 里——未授权时连初始化都不会发生，授权变化时由它动态生效。
   // 包一层 Zone 只是为了拦 print：Clarity 的日志（`[Clarity] X: ...`）只往
   // stdout 打、没有回调接口，而它打日志时跑的就是这个 Zone。拦住后除了照旧
   // 输出到控制台，再抄一份给应用内「诊断日志」，用户导出报告时就能一起看到。

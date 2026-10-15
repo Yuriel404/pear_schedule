@@ -109,7 +109,7 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setReceiveBetaUpdates =>
       _settings.setReceiveBetaUpdates;
 
-  /// 是否允许收集匿名使用数据与崩溃信息（默认关闭，需用户明确同意）。
+  /// 是否允许收集匿名使用数据（Clarity 会话回放；默认关闭，需明确同意）。
   bool get dataCollectionEnabled => _settings.dataCollectionEnabled;
   Future<void> Function(bool) get setDataCollectionEnabled =>
       _settings.setDataCollectionEnabled;

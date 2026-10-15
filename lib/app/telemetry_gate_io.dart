@@ -2,15 +2,35 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:clarity_flutter/clarity_flutter.dart';
-import 'package:firebase_analytics/firebase_analytics.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import '../firebase_options.dart';
-import '../repositories/settings_repository.dart';
-import '../services/preferences_service.dart';
+// ─────────────────────────────────────────────────────────────────────────────
+// Firebase 已整体停用（2026-10，约定，勿顺手改回）
+//
+// 本项目**任何情况下都不再初始化 Firebase**（Analytics / Crashlytics）：
+// - Dart 侧：initializeApp、采集开关（setXxxCollectionEnabled）与 Crashlytics
+//   错误出口已全部删除，代码里不再出现任何 firebase_* 的调用；
+// - 原生侧：`android/app/src/main/AndroidManifest.xml` 用 tools:node="remove"
+//   去掉了 `com.google.firebase.provider.FirebaseInitProvider`，进程启动时连
+//   FirebaseApp 都不会被创建（详见该文件里的注释）。
+//
+// 原因（2026-10 实测）：Firebase 的关键域名在中国大陆直连不可达——
+// `firebaseinstallations.googleapis.com` 与 `firebaselogging.googleapis.com`
+// 的 TCP 443 超时，直接后果是 Crashlytics 拿不到认证令牌
+// （`IdManager.fetchTrueFid` 等 10 秒超时后放弃上报）、Google 服务框架自身
+// 注册报 AUTHENTICATION_FAILED：国内用户既没有崩溃上报也没有统计，只留下
+// 启动期的白等与注定失败的重试。同时本机代理的规则集会把统计域名
+// （`app-measurement.com`）直接 REJECT，「挂代理就能用」同样不成立。
+//
+// SDK 保留：pubspec 的 firebase_core / firebase_analytics / firebase_crashlytics
+// 依赖、`lib/firebase_options.dart`、Android 的 google-services 配置与三条采集
+// meta-data 都原样留着。以后要用时把这里删掉的初始化逻辑从 git 历史取回，
+// 并删掉 manifest 里那两行 provider 移除即可，不必重新接入。
+//
+// Clarity 不受影响：它是站内可用的会话回放（Android / iOS），仍按用户授权
+// 初始化，也是当前唯一的遥测实现。
+// ─────────────────────────────────────────────────────────────────────────────
 
 /// Clarity 项目 ID（clarity.microsoft.com 项目设置里那个）。
 ///
@@ -24,7 +44,9 @@ const String _clarityProjectId = 'yu11c22alm';
 /// 按 `shouldOverride`（非 debug + 未开这个开关 + 级别 ≤ Error → 降为 None）
 /// 做的，我们显式传 Verbose 不为「让 release 出声」，只为把「开关打开时能看到
 /// 完整日志」这条排查出路留住。
-const bool _clarityReleaseLogging = bool.fromEnvironment('CLARITY_RELEASE_LOGGING');
+const bool _clarityReleaseLogging = bool.fromEnvironment(
+  'CLARITY_RELEASE_LOGGING',
+);
 
 /// Clarity 日志级别策略（按构建模式分档）。
 ///
@@ -35,12 +57,6 @@ const bool _clarityReleaseLogging = bool.fromEnvironment('CLARITY_RELEASE_LOGGIN
 ///   未开 [_clarityReleaseLogging] 时 SDK 自行降为 `None`，一个字符都不打；
 /// - [_clarityReleaseLogging]：强制 `Verbose`——排查「release 包会话传不上去」
 ///   这类问题的唯一入口，勿删。
-///
-/// 历史上这里恒为 `Verbose`，当时的判断是「release 静默交给 SDK 自己降级，
-/// 手动按 kReleaseMode 降级会掐死 CLARITY_RELEASE_LOGGING 排查场景」。该判断
-/// 对 release 成立，但漏掉了 debug 包：`kDebugMode` 下 SDK 不做任何降级，
-/// Verbose 直接刷屏。现在 debug 收 `Info`、release 收 `Error`，排查出路由
-/// [_clarityReleaseLogging] 显式保留，两个诉求不再互斥。
 LogLevel get _clarityLogLevel {
   if (_clarityReleaseLogging) return LogLevel.Verbose;
   if (kReleaseMode || kProfileMode) return LogLevel.Error;
@@ -49,7 +65,8 @@ LogLevel get _clarityLogLevel {
 
 /// 编译期总开关：`--dart-define=TELEMETRY_ENABLED=false` 可整体停用遥测。
 ///
-/// 用于「只是想验证包体」「在无 Firebase 凭据的环境构建」这类场景，不改代码。
+/// 用于「只是想验证包体」「在无 Clarity 凭据的环境构建」这类场景，不改代码。
+/// Firebase 停用后它只作用于 Clarity。
 const bool _telemetryBuilt = bool.fromEnvironment(
   'TELEMETRY_ENABLED',
   defaultValue: true,
@@ -59,110 +76,17 @@ const bool _telemetryBuilt = bool.fromEnvironment(
 bool get _claritySupported =>
     _telemetryBuilt && (Platform.isAndroid || Platform.isIOS);
 
-/// Firebase 目前只注册了 Android 应用（applicationId 见 firebase_options.dart）。
-bool get _firebaseSupported => _telemetryBuilt && Platform.isAndroid;
-
-/// 读取用户授权。存档里没有这个键 = 从未同意 = 不收集。
-Future<bool> readDataCollectionConsent() async {
-  if (!_claritySupported && !_firebaseSupported) return false;
-  final prefs = await SharedPreferencesService().open();
-  return prefs.getBool(LocalSettingsRepository.dataCollectionEnabledKey) ??
-      false;
-}
-
-/// 启动阶段的遥测初始化：**只有拿到授权才会碰 SDK**。
+/// 授权状态变化时即时生效（设置页开关 / 首次启动弹窗）：暂停 / 恢复 Clarity。
 ///
-/// 未授权时这里什么都不做，也就不会有任何初始化请求：Clarity 的初始化会去拉
-/// 远端配置，Firebase 的 Analytics 也会立即发首启事件，都属于「收集」行为。
-Future<void> initTelemetry(bool enabled) async {
-  // 未授权时**显式关一遍采集**，而不是「什么都不做、指望 manifest 默认值」。
-  //
-  // 实测教训：manifest 里的 firebase_analytics_collection_enabled 与
-  // firebase_data_collection_default_enabled 都设成 false 之后，Analytics 的
-  // VERBOSE 日志依旧打印 "App measurement collection enabled"——meta-data 在这条
-  // 链路上不可靠。显式调用 setXxxCollectionEnabled(false) 才是可验证的关闭方式。
-  await _setCollectionEnabled(enabled);
-  debugPrint(
-    enabled
-        ? '[遥测] 已授权：Firebase 采集开启，Clarity 按授权初始化'
-        : '[遥测] 未授权：Firebase 采集已关闭，Clarity 未初始化',
-  );
-}
-
-/// 授权状态变化时即时生效（设置页开关 / 首次启动弹窗）。
-///
-/// - 打开：确保 Firebase 就绪并恢复采集，同时恢复 Clarity；
-/// - 关闭：立即关掉 Firebase 采集并暂停 Clarity。**已上报的数据无法撤回**，
-///   这一点在界面文案里已向用户说明。
+/// - 打开：恢复采集（widget 侧同时会插入 [ClarityWidget] 触发初始化）；
+/// - 关闭：立即暂停。**已上报的数据无法撤回**，这一点在界面文案里已向用户说明。
 Future<void> applyTelemetryConsent(bool enabled) async {
-  await _setCollectionEnabled(enabled);
   if (!_claritySupported) return;
   if (enabled) {
     Clarity.resume();
   } else {
     Clarity.pause();
   }
-}
-
-bool _firebaseReady = false;
-
-/// 建立 FirebaseApp（幂等）并挂上 Flutter 错误出口。**不含采集开关**。
-///
-/// 采集与初始化分开，是因为两者的时机不同：未授权时也要建立（或复用原生
-/// provider 已建立的）FirebaseApp，才能把采集明确关掉；而开启采集只发生在
-/// 用户授权之后。
-Future<void> _ensureFirebase() async {
-  if (_firebaseReady || !_firebaseSupported) return;
-  try {
-    await Firebase.initializeApp(options: DefaultFirebaseOptions.android);
-    _firebaseReady = true;
-    _installFlutterErrorHandler();
-    debugPrint(
-      '[遥测] FirebaseApp 就绪（projectId=${DefaultFirebaseOptions.android.projectId}）',
-    );
-  } catch (e) {
-    // 遥测只是可观测性设施，绝不能影响启动或用户操作。
-    debugPrint('[遥测] Firebase 初始化失败：$e');
-  }
-}
-
-/// 打开 / 关闭 Analytics 与 Crashlytics 的采集。
-///
-/// 调 setXxxCollectionEnabled 之前必须先有 FirebaseApp：firebase_core 的 Dart
-/// 侧只有在 [Firebase.initializeApp] 之后才认得 `[DEFAULT]` app（原生端由
-/// FirebaseInitProvider 建立的那份，Dart 侧并不知情）。这里用 [_ensureFirebase]
-/// 保证幂等：授权时是真正初始化，未授权时只是把 Dart 侧与原生端对齐。
-///
-/// 初始化本身不产生任何上报，采集开关才是「收集与否」的分界。
-Future<void> _setCollectionEnabled(bool enabled) async {
-  if (!_firebaseSupported) return;
-  await _ensureFirebase();
-  try {
-    await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(enabled);
-    await FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(enabled);
-    debugPrint('[遥测] Firebase 采集已${enabled ? '开启' : '关闭'}');
-  } catch (e) {
-    debugPrint('[遥测] 设置 Firebase 采集状态失败：$e');
-  }
-}
-
-/// 把 Flutter 的错误出口接到 Crashlytics。
-///
-/// 只在授权后挂：未授权时错误仍然走 Flutter 默认路径（控制台 + 红屏），
-/// 不做任何上报。
-void _installFlutterErrorHandler() {
-  // 框架层错误（build / layout / paint，以及 FlutterError.reportError 提交的错误）。
-  // 先 presentError 保留原有行为：控制台照常打印、debug 下照常显示红屏，
-  // 否则错误会被上报后就地消失，排查时反倒看不见。
-  FlutterError.onError = (FlutterErrorDetails details) {
-    FlutterError.presentError(details);
-    FirebaseCrashlytics.instance.recordFlutterFatalError(details);
-  };
-  // 框架之外的异步错误（Future / Zone 里没人接的异常）。返回 true 表示已处理。
-  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
-    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-    return true;
-  };
 }
 
 /// 按当前授权决定是否把应用包进 [ClarityWidget]。
