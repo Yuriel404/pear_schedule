@@ -231,10 +231,12 @@ abstract class SettingsRepository extends Repository {
   bool get receiveBetaUpdates;
   Future<void> setReceiveBetaUpdates(bool value);
 
-  /// 是否允许收集匿名使用数据（原生端 Clarity 的会话回放、Web 端百度统计）。
+  /// 是否允许收集匿名使用数据（原生端 Clarity 的会话回放、Web 端百度统计与
+  /// Clarity 网页脚本）。
   ///
   /// **默认 false**：必须先由用户明确同意才开始收集（按 opt-in 处理）。未授权
-  /// 时 Clarity 连初始化都不会发生，不产生任何上报请求。
+  /// 时原生端 Clarity 连初始化都不会发生、网页端脚本也不会注入，不产生任何
+  /// 上报请求。
   ///
   /// 说明：Firebase（Analytics / Crashlytics）已整体停用，无论如何都不再初始化
   /// 也不上报，与这个开关无关（原因与恢复方式见 `app/telemetry_gate_io.dart`
@@ -250,7 +252,7 @@ abstract class SettingsRepository extends Repository {
   ///
   /// 它与 [dataCollectionEnabled] 是**两件事**，不要混为一谈：
   /// - 后台检查查的是用户**自己的**考试与成绩，属于应用功能，数据只进本机；
-  /// - 数据收集是匿名使用统计（Clarity 会话回放），会上报到第三方。
+  /// - 数据收集是匿名使用统计（Clarity 会话回放、百度统计等），会上报到第三方。
   /// 关掉数据收集不影响后台检查，反之亦然。
   bool get backgroundExamCheckEnabled;
   Future<void> setBackgroundExamCheckEnabled(bool value);
@@ -731,7 +733,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _lastScheduleSyncAtKey = 'schedule_last_sync_at';
   static const _receiveBetaUpdatesKey = 'receive_beta_updates';
 
-  /// 数据收集授权（Clarity 的唯一开关）。**刻意公开**（无 `_` 前缀）：单测按键名
+  /// 数据收集授权（遥测的唯一开关）。**刻意公开**（无 `_` 前缀）：单测按键名
   /// 直接断言存档，避免字面量在测试里散落；将来做备份 / 清理也按同一口径定位它。
   static const dataCollectionEnabledKey = 'data_collection_enabled';
 

@@ -81,7 +81,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       dependencies: dependencies,
       child: ListenableBuilder(
         // 除了全局状态，还要监听设置：数据收集授权变化时要重建 TelemetryGate，
-        // 决定这一刻是否把应用包进 Clarity。
+        // 决定这一刻是否启用遥测（原生端包 Clarity、Web 端注入统计脚本）。
         listenable: Listenable.merge([
           dependencies.root,
           dependencies.settings,
@@ -151,10 +151,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               ),
               useMaterial3: true,
             ),
-            // 数据收集授权（默认关闭）：未授权时不包 Clarity——连初始化都不会
-            // 发生，也就没有采集与上报；用户随时开关都即时生效。放在 builder
-            // 里而不是整棵 MaterialApp 之外，是为了让 Clarity 的会话覆盖所有
-            // 路由与弹窗，同时不影响本地化、主题这些 Ability 的初始化顺序。
+            // 数据收集授权（默认关闭）：未授权时什么遥测都不启用（原生端不包
+            // Clarity、Web 端不注入统计脚本）——连初始化都不会发生，也就没有
+            // 采集与上报；用户随时开关都即时生效。放在 builder 里而不是整棵
+            // MaterialApp 之外，是为了让会话类统计覆盖所有路由与弹窗，同时
+            // 不影响本地化、主题这些 Ability 的初始化顺序。
             builder: (context, child) => TelemetryGate(
               enabled: dependencies.settings.dataCollectionEnabled,
               child: child ?? const SizedBox.shrink(),

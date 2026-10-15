@@ -29,7 +29,8 @@ import 'package:flutter/widgets.dart';
 // 并删掉 manifest 里那两行 provider 移除即可，不必重新接入。
 //
 // Clarity 不受影响：它是国内可用的会话回放（Android / iOS），仍按用户授权
-// 初始化，是**原生端**唯一的遥测；网页端的统计另走百度统计（见 telemetry_gate.dart）。
+// 初始化，是**原生端**唯一的遥测；网页端的统计另走百度统计与 Clarity 网页
+// 脚本（见 telemetry_gate.dart）。
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Clarity 项目 ID（clarity.microsoft.com 项目设置里那个）。

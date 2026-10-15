@@ -195,12 +195,12 @@
     }
   </style>
 
-  <!-- 百度统计：Web 端唯一的统计，国内可达（Firebase 已整体停用，Web 端本来也
-       没有 Firebase 实现）。
-       这里**只定义注入函数、不自动执行**：由 Dart 侧在拿到「数据收集」授权后调用
-       window.__pearInjectBaiduAnalytics() 动态注入——实现见
-       lib/app/telemetry_gate.dart，且只作用于 Web 端（原生端走 Clarity）。
-       未授权时脚本不会被加载，也就没有任何统计请求。 -->
+  <!-- Web 端的两个统计：百度统计（记 PV）+ Microsoft Clarity（会话回放），
+       国内均可达（Firebase 已整体停用，Web 端本来也没有 Firebase 实现）。
+       两者都**只定义注入函数、不自动执行**：由 Dart 侧在拿到「数据收集」授权后
+       调用 window.__pearInjectBaiduAnalytics() / window.__pearInjectClarity()
+       动态注入——实现见 lib/app/telemetry_gate.dart，且只作用于 Web 端（原生端
+       另走 clarity_flutter）。未授权时脚本不会被加载，也就没有任何统计请求。 -->
   <script>
     window.__pearInjectBaiduAnalytics = function () {
       if (window.__pearBaiduAnalyticsInjected) return;
@@ -219,6 +219,23 @@
       if (!window.__pearBaiduAnalyticsInjected) return;
       window._hmt = window._hmt || [];
       window._hmt.push(['_trackPageview', path]);
+    };
+  </script>
+
+  <!-- Microsoft Clarity（Web 版）：同上——只定义注入函数、不自动执行，由
+       lib/app/telemetry_gate.dart 在拿到授权后调用；未授权时脚本不加载。
+       函数体保持 Clarity 官方片段原样，便于对照官方文档。
+       注意这**与原生端不是同一个项目**：Web 端 tag ID 是 yy5lsyuwg8，原生端是
+       yu11c22alm（见 lib/app/telemetry_gate_io.dart），两边数据分开看。 -->
+  <script>
+    window.__pearInjectClarity = function () {
+      if (window.__pearClarityInjected) return;
+      window.__pearClarityInjected = true;
+      (function(c,l,a,r,i,t,y){
+        c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+        t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+        y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+      })(window, document, "clarity", "script", "yy5lsyuwg8");
     };
   </script>
 </head>
