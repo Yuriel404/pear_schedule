@@ -82,6 +82,12 @@ CRED_OBFUSCATION_KEY = b"njust-schedule/local-credential-mix"
 
 ANDROID_PACKAGE = "com.njustschedule.njust_schedule"
 
+# Windows 控制台默认 GBK，打印箭头/中文会炸；导入时就把 stdout 切成 UTF-8。
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+except Exception:  # noqa: BLE001
+    pass
+
 
 # ---------------------------------------------------------------------------
 # 小工具
@@ -204,8 +210,23 @@ class HopLogger:
         log(f"    {text}")
 
 
+def is_synthetic_js_page(text: str) -> bool:
+    """是否是 WebVPN 合成的「JS 跳转/设 cookie 页」。
+
+    业务页面（如强智教务的课表页）里也会出现 `location.href='...'`（会话校验脚本），
+    如果无条件跟随，就会把好页面丢掉跳去别处——所以只有「又小又不像业务页面」的
+    响应才允许执行 JS 模拟。
+    """
+    if len(text) > 2000:
+        return False
+    lowered = text.lower()
+    return "<table" not in lowered and "<form" not in lowered
+
+
 def apply_js_side_effects(session: requests.Session, url: str, text: str) -> Optional[str]:
     """处理 WebVPN 常见的「JS 设 cookie / JS 跳转」响应；返回下一个 URL。"""
+    if not is_synthetic_js_page(text):
+        return None
     for pattern in JS_COOKIE_PATTERNS:
         for match in re.finditer(pattern, text, re.I):
             pair = match.group(1).split(";")[0].strip()
@@ -440,21 +461,18 @@ class LoginForm:
         self.action_url = urljoin(page_url, action)
         page_query = urlsplit(page_url).query
         action_parts = urlsplit(self.action_url)
-        # 表单 action 是 `/authserver/login`（不带查询串），urljoin 会把页面上的
-        # `?service=...` 丢掉；CAS 必须拿到 service 才能签发票据，否则 500。
-        if (
+        # WebVPN 包装页里的 action 是站内相对路径（丢掉 /https/<hex> 前缀），
+        # 这种情况直接回 POST 到页面自身 URL（它的 query 里带着 service）。
+        if "/https/" in urlsplit(page_url).path and "/https/" not in action_parts.path:
+            self.action_url = page_url
+        # 直连页面的表单 action 是 `/authserver/login`（不带查询串），urljoin 会把
+        # 页面上的 `?service=...` 丢掉；CAS 必须拿到 service 才能签发票据，否则 500。
+        elif (
             page_query
             and not action_parts.query
             and action_parts.path.rstrip("/").endswith("/authserver/login")
         ):
             self.action_url = f"{self.action_url}?{page_query}"
-        # WebVPN 包装页里的 action 可能是站内相对路径（丢掉 /https/<hex> 前缀），
-        # 这种情况直接回 POST 到页面自身 URL（query 里带着 service）。
-        elif (
-            "/https/" in urlsplit(page_url).path
-            and "/https/" not in action_parts.path
-        ):
-            self.action_url = page_url
         self.ok = bool(self.execution and self.salt)
 
     def captcha_check_url(self, username: str) -> str:
