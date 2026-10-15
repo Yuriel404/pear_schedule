@@ -5,6 +5,7 @@ import '../services/app_metadata_service.dart';
 import '../services/build_info_service.dart';
 import '../services/app_update_service.dart';
 import '../services/remote_content_service.dart';
+import '../services/server_clock.dart';
 import '../services/diagnostic/alert_center.dart';
 import '../services/diagnostic_log.dart';
 import '../services/diagnostic_store.dart';
@@ -71,6 +72,9 @@ class AppDependencies {
       createDiagnosticStore(preferences),
       alerts: alertCenter,
     );
+    // 设备时钟校准：公告的投放时间窗由客户端判断，判断用的"现在"以 CDN 响应头
+    // 的 `Date` 为准（详见 ServerClock）。它只是旁路——校准不上就退回设备时间。
+    serverClock = ServerClock(diagnostics: diagnostics);
     _api =
         api ??
         NjustJwcService(
@@ -145,9 +149,10 @@ class AppDependencies {
     // 更新信息与公告是两个独立接口：各自请求、各自解析、各自失败。
     // 任一环节出问题都只返回空结果，界面据此静默跳过，不做任何提示。
     final noticeRepository = NoticeRepository(
-      RemoteContentService(diagnostics: diagnostics),
+      RemoteContentService(diagnostics: diagnostics, clock: serverClock),
       metadata,
       preferences,
+      clock: serverClock,
     );
     // 「关于」里的检查更新也读同一份远端指针，因此与公告 / 胶囊共用这个仓储：
     // 判断"有没有更新"的口径处处一致，不会一处说有、另一处说没有。
@@ -191,7 +196,8 @@ class AppDependencies {
     // 它（像公告一样）随时可能拉不到，失败只记日志，不产生任何用户可见的反馈。
     // 云端缺某个学期时，用已登录的教务处会话查「教学周历」作为回退来源。
     semesterSyncRepository = LocalSemesterSyncRepository(
-      RemoteContentService(diagnostics: diagnostics),
+      // 校历请求同样落在同一台 CDN 上，顺带多一个校准样本。
+      RemoteContentService(diagnostics: diagnostics, clock: serverClock),
       settingsRepository,
       preferences,
       fetchFromAcademicAffairs: (term) =>
@@ -328,6 +334,9 @@ class AppDependencies {
   late final BuildInfoService buildInfo;
   late final DiagnosticLog diagnostics;
   late final DiagnosticAlertCenter alertCenter;
+
+  /// 设备时钟校准：以 CDN 响应头的 `Date` 为权威时间，公告的投放时间窗据此判断。
+  late final ServerClock serverClock;
   late final NjustJwcService _api;
   late final PreferencesService _preferences;
   late final BackgroundSyncStateStore _backgroundSyncState;
@@ -412,6 +421,7 @@ class AppDependencies {
     semesterSyncRepository.dispose();
     diagnostics.dispose();
     alertCenter.dispose();
+    serverClock.dispose();
     // 只是退出进程，保留本地会话以便下次冷启动免登录。
     _api.clearSession(clearPersisted: false);
   }

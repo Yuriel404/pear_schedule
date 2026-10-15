@@ -5,6 +5,7 @@ import '../models/remote_notice.dart';
 import '../services/app_metadata_service.dart';
 import '../services/preferences_service.dart';
 import '../services/remote_content_service.dart';
+import '../services/server_clock.dart';
 
 /// 决定「这次到底要不要给用户看东西」。
 ///
@@ -14,7 +15,12 @@ import '../services/remote_content_service.dart';
 /// 与 [RemoteContentService] 一样，**任何一步取不到数据都视为「没有内容」**，
 /// 返回空结果而不是报错——调用方拿不到东西就什么都不做。
 class NoticeRepository {
-  NoticeRepository(this._remote, this._metadata, this._storage);
+  NoticeRepository(
+    this._remote,
+    this._metadata,
+    this._storage, {
+    ServerClock? clock,
+  }) : _clock = clock;
 
   /// 已经提示过的版本号（已规范化，不含前导 `v`）。
   static const _promptedVersionKey = 'prompted_update_version';
@@ -35,6 +41,9 @@ class NoticeRepository {
   final RemoteContentService _remote;
   final AppMetadataService _metadata;
   final PreferencesService _storage;
+
+  /// 服务器时间校准；为空时按设备时间判断（与加入校准前行为一致）。
+  final ServerClock? _clock;
 
   /// 更新信息的**进程内去重窗口**。
   ///
@@ -153,7 +162,9 @@ class NoticeRepository {
     // 注意被版本或时间挡掉的公告不会进入 [markNoticesSeen]：用户升级到适用
     // 版本、或等到生效时刻后再检查时，仍然能看到。
     final localVersion = await _localVersion();
-    final now = DateTime.now();
+    // 用校准后的"现在"判断时间窗：这次请求本身刚把 CDN 的 `Date` 交给我们，所以
+    // 同一次启动的首轮判断就已经是校准过的（拿不到 `Date` 时退化为设备时间）。
+    final now = _clock?.now() ?? DateTime.now();
     return [
       for (final notice in notices)
         if (!seen.contains(notice.id) &&

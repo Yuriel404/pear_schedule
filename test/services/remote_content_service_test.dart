@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:njust_schedule/services/remote_content_service.dart';
+import 'package:njust_schedule/services/server_clock.dart';
 
 /// 用真实 UTF-8 字节构造响应，避免 http.Response 默认的 latin1 编码干扰中文。
 http.Response jsonResponse(Object? payload, {int status = 200}) {
@@ -11,6 +12,79 @@ http.Response jsonResponse(Object? payload, {int status = 200}) {
 }
 
 void main() {
+  group('服务器时间校准', () {
+    /// 设备时间固定在 12:00，响应的 `Date` 决定偏差。
+    ServerClock clock() =>
+        ServerClock(localNow: () => DateTime.utc(2026, 10, 15, 12));
+
+    RemoteContentService service(ServerClock clock, http.Response response) =>
+        RemoteContentService(
+          client: MockClient((request) async => response),
+          clock: clock,
+        );
+
+    test('成功响应会把 Date 交给校准器', () async {
+      final c = clock();
+      final update = await service(
+        c,
+        http.Response.bytes(
+          utf8.encode(jsonEncode({'version': '1.1.9'})),
+          200,
+          headers: {'date': 'Thu, 15 Oct 2026 12:30:00 GMT'},
+        ),
+      ).fetchUpdate();
+      expect(update, isNotNull);
+      expect(c.hasSynced, isTrue);
+      expect(c.offset, const Duration(minutes: 30));
+    });
+
+    test('失败响应（404）同样参与校准：Date 来自同一台服务器', () async {
+      final c = clock();
+      expect(
+        await service(
+          c,
+          http.Response('nope', 404, headers: {
+            'date': 'Thu, 15 Oct 2026 13:00:00 GMT',
+          }),
+        ).fetchUpdate(),
+        isNull,
+      );
+      expect(c.offset, const Duration(hours: 1));
+    });
+
+    test('Age 头一起交给校准器', () async {
+      final c = clock();
+      await service(
+        c,
+        http.Response(
+          '{}',
+          200,
+          headers: {
+            'date': 'Thu, 15 Oct 2026 12:20:00 GMT',
+            'age': '600',
+          },
+        ),
+      ).fetchNotices();
+      expect(c.offset, const Duration(minutes: 30));
+    });
+
+    test('没有 Date 头时静默跳过，不影响调用方', () async {
+      final c = clock();
+      expect(await service(c, http.Response('{}', 200)).fetchNotices(), isEmpty);
+      expect(c.hasSynced, isFalse);
+      expect(c.offset, Duration.zero);
+    });
+
+    test('不传 clock 时行为与从前一致', () async {
+      final service = RemoteContentService(
+        client: MockClient(
+          (request) async => jsonResponse({'items': [{'title': 'A'}]}),
+        ),
+      );
+      expect(await service.fetchNotices(), hasLength(1));
+    });
+  });
+
   group('更新信息拉取', () {
     test('正常返回时解析出字段', () async {
       final service = RemoteContentService(

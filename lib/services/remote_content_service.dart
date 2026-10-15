@@ -6,6 +6,7 @@ import '../models/remote_notice.dart';
 import '../models/semester_date_catalog.dart';
 import 'diagnostic_log.dart';
 import 'remote_endpoints.dart';
+import 'server_clock.dart';
 
 /// 远端内容（更新信息、公告）的读取。
 ///
@@ -19,8 +20,10 @@ class RemoteContentService {
     http.Client? client,
     this.timeout = const Duration(seconds: 8),
     DiagnosticLog? diagnostics,
+    ServerClock? clock,
   }) : _client = client,
-       _diagnostics = diagnostics;
+       _diagnostics = diagnostics,
+       _clock = clock;
 
   /// 更新信息（`version` / `notes`）。
   static final Uri updateUri = Uri.parse(RemoteEndpoints.packageInfoUrl);
@@ -38,6 +41,9 @@ class RemoteContentService {
 
   /// 诊断日志；为空时完全不记，保证模块可以独立使用。
   final DiagnosticLog? _diagnostics;
+
+  /// 服务器时间校准；为空时不做校准（事件时刻全部沿用设备时间）。
+  final ServerClock? _clock;
 
   /// 单次请求超时。这两个接口都是"有就用、没有就算了"，不值得让用户等。
   final Duration timeout;
@@ -72,6 +78,9 @@ class RemoteContentService {
     final ownsClient = _client == null;
     try {
       final response = await client.get(uri).timeout(timeout);
+      // 任何一个响应都带着服务器的 `Date`：不论后面解析成功与否，先把这一刻
+      // 用来校准设备时钟（零额外请求——客户端本来就要打这几个地址）。
+      _syncClock(response);
       if (response.statusCode != 200) {
         _log('$label 获取失败', 'HTTP ${response.statusCode} · $uri');
         return null;
@@ -102,5 +111,18 @@ class RemoteContentService {
   /// 只写诊断日志。它不面向用户，因此不算"可见反馈"。
   void _log(String step, String detail) {
     _diagnostics?.add(step: step, detail: detail);
+  }
+
+  /// 用响应头的 `Date` 校准设备时钟。
+  ///
+  /// 头**缺失**是正常的（有些中间层不发）：静默跳过，不记日志，免得每个请求
+  /// 都往诊断日志里塞一条。头**存在但解析不出**才算异常，记一条便于排查。
+  void _syncClock(http.Response response) {
+    final clock = _clock;
+    if (clock == null) return;
+    final date = response.headers['date'];
+    if (clock.observe(date: date, age: response.headers['age'])) return;
+    if (date == null) return;
+    _log('服务器时间校准失败', 'Date: $date');
   }
 }

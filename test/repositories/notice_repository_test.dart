@@ -8,6 +8,7 @@ import 'package:njust_schedule/repositories/notice_repository.dart';
 import 'package:njust_schedule/services/app_metadata_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/services/remote_content_service.dart';
+import 'package:njust_schedule/services/server_clock.dart';
 
 class _FakeStorage implements PreferencesService {
   final Map<String, Object?> values = {};
@@ -78,11 +79,13 @@ NoticeRepository _repository({
   Object? notices,
   String? localVersion = '1.1.5-10106',
   _FakeStorage? storage,
+  ServerClock? clock,
 }) {
   return NoticeRepository(
     _service(update: update, notices: notices),
     _FakeMetadata(localVersion),
     storage ?? _FakeStorage(),
+    clock: clock,
   );
 }
 
@@ -391,6 +394,38 @@ void main() {
         localVersion: '1.1.5-10106',
       ).pendingNotices();
       expect(notices.map((notice) => notice.id), ['both']);
+    });
+
+    test('用校准后的时间判断：设备时间慢 3 天也不影响到期下线', () async {
+      // 公告在服务器时间 2026-10-16 00:00（+08:00）下线；设备时间停在 10-15 12:00，
+      // 比服务器慢 3 天。设备时钟与"服务器时刻"都由 localNow 钉死，结果与真实
+      // 运行时刻无关。
+      final payload = {
+        'items': [
+          {'id': 'expiring', 'title': '已到期', 'endAt': '2026-10-16T00:00:00+08:00'},
+        ],
+      };
+      // 没校准过（偏差为 0）= 只看设备时间：以为还没到点 → 照样展示。
+      final uncalibrated = ServerClock(
+        localNow: () => DateTime.utc(2026, 10, 15, 4),
+      );
+      final misjudged = await _repository(
+        notices: payload,
+        clock: uncalibrated,
+      ).pendingNotices();
+      expect(misjudged.map((notice) => notice.id), ['expiring']);
+
+      // 校准过后（服务器已是 10-18）→ 这条公告早就下线了。
+      final calibrated = ServerClock(
+        localNow: () => DateTime.utc(2026, 10, 15, 4),
+      );
+      calibrated.observe(date: 'Sun, 18 Oct 2026 04:00:00 GMT');
+      expect(calibrated.offset, const Duration(days: 3));
+      final result = await _repository(
+        notices: payload,
+        clock: calibrated,
+      ).pendingNotices();
+      expect(result, isEmpty);
     });
   });
 
