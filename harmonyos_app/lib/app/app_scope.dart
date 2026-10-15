@@ -1,0 +1,438 @@
+import '../repositories/notice_repository.dart';
+import '../repositories/update_repository.dart';
+import '../repositories/links_repository.dart';
+import '../services/app_metadata_service.dart';
+import '../services/build_info_service.dart';
+import '../services/app_update_service.dart';
+import '../services/remote_content_service.dart';
+import '../services/diagnostic/alert_center.dart';
+import '../services/diagnostic_log.dart';
+import '../services/diagnostic_store.dart';
+import '../services/external_link_service.dart';
+import '../services/storage_cleanup.dart';
+import '../services/session_persistence.dart';
+import '../background/background_sync_controller.dart';
+import '../background/background_sync_run_log.dart';
+import '../background/background_sync_service.dart';
+import '../background/background_sync_state.dart';
+import '../services/exam_score_alerts.dart';
+import '../services/notification_service.dart';
+import '../viewmodels/about_view_model.dart';
+import '../viewmodels/links_view_model.dart';
+import '../viewmodels/notice_view_model.dart';
+import 'package:flutter/widgets.dart';
+import '../services/njust_jwc_service.dart';
+import '../services/preferences_service.dart';
+import '../services/image_picker_service.dart';
+import '../repositories/account_repository.dart';
+import '../repositories/schedule_repository.dart';
+import '../repositories/scores_repository.dart';
+import '../repositories/exams_repository.dart';
+import '../repositories/settings_repository.dart';
+import '../repositories/semester_sync_repository.dart';
+import '../repositories/classroom_repository.dart';
+import '../repositories/course_teacher_repository.dart';
+import '../repositories/teacher_schedule_repository.dart';
+import '../services/teacher_directory_store.dart';
+import '../viewmodels/session_actions.dart';
+import '../viewmodels/root_view_model.dart';
+import '../viewmodels/login_view_model.dart';
+import '../viewmodels/schedule_view_model.dart';
+import '../viewmodels/course_location_view_model.dart';
+import '../viewmodels/scores_view_model.dart';
+import '../viewmodels/exams_view_model.dart';
+import '../viewmodels/custom_courses_view_model.dart';
+import '../viewmodels/settings_view_model.dart';
+import '../viewmodels/semester_sync_view_model.dart';
+import '../viewmodels/background_settings_view_model.dart';
+import '../viewmodels/apps_view_model.dart';
+import '../viewmodels/free_classrooms_view_model.dart';
+import '../viewmodels/network_diagnostic_view_model.dart';
+import '../viewmodels/teacher_schedule_view_model.dart';
+
+/// Composition root. No process-global mutable application state.
+class AppDependencies {
+  AppDependencies({
+    PreferencesService? storage,
+    NjustJwcService? api,
+    ImagePickerService? images,
+  }) {
+    final preferences = storage ?? SharedPreferencesService();
+    _preferences = preferences;
+    // 后台同步写回磁盘后，前台内存里的副本会过期（App 一直在后台时尤其明显），
+    // 回到前台按这里的时间戳补一次本地读取。
+    _backgroundSyncState = BackgroundSyncStateStore(preferences);
+    // 后台每次运行的记录（"到底跑没跑、为什么停"就靠它回答），设置页可查看。
+    backgroundSyncRunLog = BackgroundSyncRunLog(preferences);
+    // 告警中心与日志实例在这里装配：日志负责落盘，告警负责"要不要打扰用户"。
+    alertCenter = DiagnosticAlertCenter();
+    diagnostics = DiagnosticLog(
+      preferences,
+      createDiagnosticStore(preferences),
+      alerts: alertCenter,
+    );
+    _api =
+        api ??
+        NjustJwcService(
+          diagnostics: diagnostics,
+          sessionPersistence: PreferencesSessionPersistence(preferences),
+        );
+    account = LocalAccountRepository(_api, preferences);
+    // 会话中途失效时，只要用户没有手动退出（本地仍保存着账号密码），就由服务层
+    // 用这份凭据静默重登并重放请求，避免打扰用户；退出登录后凭据被清除，
+    // 这里自然取不到值，退回到“提示重新登录”。
+    _api.silentReloginCredentialsProvider = () {
+      if (!account.hasSavedCredentials) return null;
+      return SilentReloginCredentials(
+        username: account.savedUsername!,
+        password: account.savedPassword!,
+        isGraduateAccount: account.savedIsGraduateAccount,
+      );
+    };
+    _api.onSilentReloginSucceeded = account.markSessionRestored;
+    scheduleRepository = LocalScheduleRepository(
+      _api,
+      preferences,
+      // 备注存档与自定义课程按学号分档；学号由账号仓库持有，
+      // 且只在登录成功后更新，界面无法指定。
+      accountKeyProvider: () => account.lastLoginStudentId,
+    );
+    scoresRepository = LocalScoresRepository(_api, preferences);
+    examsRepository = LocalExamsRepository(_api, preferences);
+    settingsRepository = LocalSettingsRepository(
+      preferences,
+      images ?? ImagePickerService(),
+    );
+    classrooms = ClassroomRepository(_api);
+    // 教师名单缓存：约 4190 条 JSON，落在应用支持目录（Web 端退化为 localStorage），
+    // 与学期无关，全局一份；名单抓不到时不影响其余功能。
+    teacherScheduleRepository = LocalTeacherScheduleRepository(
+      _api,
+      createTeacherDirectoryStore(preferences),
+    );
+    // 考试 / 成绩「新增提醒」的判定与去重；与账号无关，全局一份。
+    // 要在 session 之前建好：SessionActions.restoreCaches 结束时会用它把
+    // 本地缓存登记为提醒基线。
+    alerts = ExamScoreAlertService(preferences);
+    // 系统通知（考试安排、成绩出分）；平台不支持时自动静默。
+    notifications = AppNotificationService(diagnostics: diagnostics);
+    // 后台周期检查（考试 / 成绩）的注册状态机：它只负责"注册还是取消"，
+    // 真正的同步逻辑在 lib/background/background_sync_service.dart。
+    backgroundSyncController = BackgroundSyncController(
+      settingsRepository,
+      account,
+      alerts,
+      storage: preferences,
+      runLog: backgroundSyncRunLog,
+    );
+    // 课程号 → 任课教师（成绩表没有教师列，课表里有）：课表同步时顺手记录，
+    // 成绩里出现、本地却没有的学期由 SessionActions 在启动后补齐。
+    // 要在 session 之前建好。
+    courseTeachers = LocalCourseTeacherRepository(_api, preferences);
+    session = SessionActions(
+      account,
+      scheduleRepository,
+      scoresRepository,
+      examsRepository,
+      settingsRepository,
+      courseTeachers: courseTeachers,
+      alerts: alerts,
+      diagnostics: diagnostics,
+    );
+    final metadata = AppMetadataService();
+    final updateInstaller = AppUpdateService(diagnostics: diagnostics);
+    final updates = UpdateRepository(metadata, updateInstaller);
+    // 更新信息与公告是两个独立接口：各自请求、各自解析、各自失败。
+    // 任一环节出问题都只返回空结果，界面据此静默跳过，不做任何提示。
+    final noticeRepository = NoticeRepository(
+      RemoteContentService(diagnostics: diagnostics),
+      metadata,
+      preferences,
+    );
+    // 「关于」里的检查更新也读同一份远端指针，因此与公告 / 胶囊共用这个仓储：
+    // 判断"有没有更新"的口径处处一致，不会一处说有、另一处说没有。
+    about = AboutViewModel(updates, noticeRepository);
+    notices = NoticeViewModel(noticeRepository, updates);
+    links = LinksViewModel(LinksRepository(ExternalLinkService()));
+    buildInfo = BuildInfoService();
+    // 存储清理：清掉之后都能自动恢复的项目（图片缓存、日志、安装包、教务缓存、
+    // 临时文件）。清空教务缓存要走仓库自己的 clearRemoteState，界面才能同步变空。
+    storageCleanup = createStorageCleanupService(
+      preferences: preferences,
+      diagnostics: diagnostics,
+      updates: updateInstaller,
+      clearRemoteDataCache: () async {
+        await scheduleRepository.clearRemoteState();
+        await scoresRepository.clearRemoteState();
+        await examsRepository.clearRemoteState();
+      },
+      // 后加的两种缓存（教师名单、课程教师对照）由各自的仓库自己报账：
+      // 统计与清空都写在仓库里，以后再加缓存不必改清理服务的签名。
+      extraItems: [
+        StorageCleanupExtraItem(
+          target: StorageCleanupTarget.teacherDirectoryCache,
+          title: '教师名单缓存',
+          description: '蹭课查询用的全校教师名单与院系对照',
+          note: '清除后下次查询会重新同步一次',
+          measure: teacherScheduleRepository.cacheBytes,
+          clear: teacherScheduleRepository.clearCache,
+        ),
+        StorageCleanupExtraItem(
+          target: StorageCleanupTarget.courseTeacherCache,
+          title: '课程教师对照',
+          description: '成绩页显示教师用的「课程号 → 教师」表',
+          note: '清除后进入成绩页会重新抓一次',
+          measure: courseTeachers.cacheBytes,
+          clear: courseTeachers.clearCache,
+        ),
+      ],
+    );
+    // 云端校历：一个 JSON 里放着全部学期的开学日期。
+    // 它（像公告一样）随时可能拉不到，失败只记日志，不产生任何用户可见的反馈。
+    // 云端缺某个学期时，用已登录的教务处会话查「教学周历」作为回退来源。
+    semesterSyncRepository = LocalSemesterSyncRepository(
+      RemoteContentService(diagnostics: diagnostics),
+      settingsRepository,
+      preferences,
+      fetchFromAcademicAffairs: (term) =>
+          _api.fetchSemesterStartDateFromJxzl(semesterName: term),
+    );
+    semesterSync = SemesterSyncViewModel(
+      semesterSyncRepository,
+      diagnostics: diagnostics,
+    );
+    root = AppViewModel(
+      account,
+      scheduleRepository,
+      settingsRepository,
+      semesterSyncRepository,
+      session,
+      diagnostics: diagnostics,
+    );
+    login = LoginViewModel(
+      account,
+      scheduleRepository,
+      scoresRepository,
+      settingsRepository,
+      session,
+    );
+    schedule = ScheduleViewModel(
+      account,
+      scheduleRepository,
+      examsRepository,
+      settingsRepository,
+    );
+    scores = ScoresViewModel(
+      account,
+      scoresRepository,
+      session,
+      courseTeachers,
+    );
+    exams = ExamsViewModel(
+      account,
+      scheduleRepository,
+      examsRepository,
+      session,
+    );
+    customCourses = CustomCoursesViewModel(scheduleRepository);
+    settings = SettingsViewModel(settingsRepository);
+    backgroundSettings = BackgroundSettingsViewModel(settingsRepository);
+    apps = AppsViewModel(
+      account,
+      scheduleRepository,
+      scoresRepository,
+      examsRepository,
+      settingsRepository,
+    );
+    freeClassrooms = FreeClassroomsViewModel(
+      account,
+      scheduleRepository,
+      settingsRepository,
+      classrooms,
+    );
+    teacherSchedule = TeacherScheduleViewModel(
+      account,
+      scheduleRepository,
+      settingsRepository,
+      teacherScheduleRepository,
+    );
+    // 与「教师课表查询」并列的另一个入口：按课程名 / 院系查上课地点。
+    // 两者共用教师名单缓存与两条查询通路（同一个 repository），但页面状态
+    // 各自独立——入口、页面、ViewModel 都是分开的。
+    courseLocation = CourseLocationViewModel(
+      account,
+      scheduleRepository,
+      settingsRepository,
+      teacherScheduleRepository,
+    );
+    // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
+    networkDiagnostic = NetworkDiagnosticViewModel();
+  }
+
+  /// 手动跑一次后台同步（设置页「立即检查一次」）。
+  ///
+  /// 与 WorkManager 触发的那次是**同一套代码**、同一份日志，所以用户不必等
+  /// 15 分钟也能验证"后台同步到底能不能跑通"，排查时也能立刻拿到一条运行记录。
+  ///
+  /// 它复用前台已登录的会话，不额外做别的动作；失败也照常返回 [BackgroundSyncOutcome]，
+  /// 不向界面抛异常。
+  Future<BackgroundSyncOutcome> runBackgroundSyncNow() {
+    final service = BackgroundSyncService(
+      storage: _preferences,
+      api: _api,
+      account: account,
+      alerts: alerts,
+      notifications: notifications,
+      state: _backgroundSyncState,
+      runLog: backgroundSyncRunLog,
+      diagnostics: diagnostics,
+    );
+    return service.run();
+  }
+
+  /// 后台同步写回磁盘后，把最新的考试 / 成绩读回内存。
+  ///
+  /// 后台任务跑在**另一个 isolate** 里，它更新的是磁盘上的 `exam_entries` /
+  /// `score_entries`；前台进程被压在后台时内存里的副本并不会自动跟着变。
+  /// 回到前台时调一次，用户看到的就是最新的——顺带触发考试 / 成绩仓库的
+  /// 通知，提醒检查（弹窗）也就跟着跑一遍。
+  ///
+  /// 只读本地、不联网；首次调用没有可比对的时间戳，直接记基线不做事。
+  Future<void> restoreRemoteCachesIfUpdatedByBackground() async {
+    final snapshot = await _backgroundSyncState.read();
+    final examSynced = snapshot.lastExamSyncAt;
+    final scoreSynced = snapshot.lastScoreSyncAt;
+    final loadedExam = _lastLoadedExamSyncAt;
+    final loadedScore = _lastLoadedScoreSyncAt;
+    _lastLoadedExamSyncAt = examSynced ?? loadedExam;
+    _lastLoadedScoreSyncAt = scoreSynced ?? loadedScore;
+    if (loadedExam != null &&
+        backgroundSyncWroteNewerData(loadedExam, examSynced)) {
+      await examsRepository.restore();
+    }
+    if (loadedScore != null &&
+        backgroundSyncWroteNewerData(loadedScore, scoreSynced)) {
+      await scoresRepository.restore();
+    }
+  }
+  late final AboutViewModel about;
+
+  /// 存储与清理：统计并清理各类缓存与临时文件。
+  late final StorageCleanupService storageCleanup;
+  late final LinksViewModel links;
+
+  /// 更新提示与公告。
+  late final NoticeViewModel notices;
+
+  /// 隐藏的构建信息读取（长按应用页「设置」卡片触发）。
+  late final BuildInfoService buildInfo;
+  late final DiagnosticLog diagnostics;
+  late final DiagnosticAlertCenter alertCenter;
+  late final NjustJwcService _api;
+  late final PreferencesService _preferences;
+  late final BackgroundSyncStateStore _backgroundSyncState;
+
+  /// 后台同步的运行记录（最近若干次），设置页可查看。
+  late final BackgroundSyncRunLog backgroundSyncRunLog;
+
+  /// 前台最后一次把考试 / 成绩存档读进内存的时间（用于与后台同步比对）。
+  DateTime? _lastLoadedExamSyncAt;
+  DateTime? _lastLoadedScoreSyncAt;
+  late final AccountRepository account;
+  late final ScheduleRepository scheduleRepository;
+  late final ScoresRepository scoresRepository;
+  late final ExamsRepository examsRepository;
+  late final SessionActions session;
+  late final SettingsRepository settingsRepository;
+
+  /// 考试 / 成绩的新增提醒（判定 + 已读去重）。
+  late final ExamScoreAlertService alerts;
+
+  /// 系统通知（考试安排、成绩出分）。
+  late final AppNotificationService notifications;
+
+  /// 后台周期任务的注册 / 取消（按设置与登录态对齐）。
+  late final BackgroundSyncController backgroundSyncController;
+
+  /// 学期开学日期的云端同步：保存开关、云端校历缓存与用户已经做过的决定。
+  late final SemesterSyncRepository semesterSyncRepository;
+  late final ClassroomRepository classrooms;
+
+  /// 教师名单缓存与两条查询通路（找教师课表 / 蹭课查询）。
+  late final TeacherScheduleRepository teacherScheduleRepository;
+
+  /// 课程号 → 任课教师对照（成绩页用它把教师补上）。
+  late final CourseTeacherRepository courseTeachers;
+  late final AppViewModel root;
+  late final LoginViewModel login;
+  late final ScheduleViewModel schedule;
+  late final ScoresViewModel scores;
+  late final ExamsViewModel exams;
+  late final CustomCoursesViewModel customCourses;
+  late final SettingsViewModel settings;
+
+  /// 开学日期的云端同步。
+  late final SemesterSyncViewModel semesterSync;
+  late final BackgroundSettingsViewModel backgroundSettings;
+  late final AppsViewModel apps;
+  late final FreeClassroomsViewModel freeClassrooms;
+
+  /// 教师课表查询（按教师姓名；教务下拉不提供工号）。
+  late final TeacherScheduleViewModel teacherSchedule;
+
+  /// 课程查询（按课程名 / 院系 / 课程属性）。
+  late final CourseLocationViewModel courseLocation;
+
+  /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务）。
+  late final NetworkDiagnosticViewModel networkDiagnostic;
+  void dispose() {
+    root.dispose();
+    login.dispose();
+    schedule.dispose();
+    scores.dispose();
+    exams.dispose();
+    customCourses.dispose();
+    settings.dispose();
+    semesterSync.dispose();
+    backgroundSettings.dispose();
+    apps.dispose();
+    freeClassrooms.dispose();
+    teacherSchedule.dispose();
+    courseLocation.dispose();
+    networkDiagnostic.dispose();
+    about.dispose();
+    notices.dispose();
+    session.dispose();
+    account.dispose();
+    scheduleRepository.dispose();
+    scoresRepository.dispose();
+    examsRepository.dispose();
+    settingsRepository.dispose();
+    teacherScheduleRepository.dispose();
+    semesterSyncRepository.dispose();
+    diagnostics.dispose();
+    alertCenter.dispose();
+    // 只是退出进程，保留本地会话以便下次冷启动免登录。
+    _api.clearSession(clearPersisted: false);
+  }
+}
+
+class AppScope extends InheritedWidget {
+  const AppScope({super.key, required this.dependencies, required super.child});
+  final AppDependencies dependencies;
+
+  static AppDependencies of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppScope>()!.dependencies;
+
+  /// 同 [of]，但树中没有 [AppScope] 时返回 null。
+  ///
+  /// 用于「记一条诊断日志」这类**副作用**：诊断只是旁路信息，
+  /// 不该因为它缺失就让用户操作（保存图片、下拉刷新）失败。
+  /// 真正的业务依赖仍应使用 [of]，以便尽早暴露装配错误。
+  static AppDependencies? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppScope>()?.dependencies;
+
+  @override
+  bool updateShouldNotify(AppScope oldWidget) =>
+      dependencies != oldWidget.dependencies;
+}

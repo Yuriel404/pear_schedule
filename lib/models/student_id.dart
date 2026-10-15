@@ -16,7 +16,8 @@ class StudentId {
 
   static String normalize(String raw) => raw.trim();
 
-  static bool hasValidCharacters(String value) => allowedPattern.hasMatch(value);
+  static bool hasValidCharacters(String value) =>
+      allowedPattern.hasMatch(value);
 
   /// 是否已达到学校规定的位数（或更长），且字符合法。
   static bool isComplete(String raw) {

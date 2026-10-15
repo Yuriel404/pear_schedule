@@ -42,8 +42,7 @@ class FileDiagnosticStore extends DiagnosticStore {
     return File('${directory.path}${Platform.pathSeparator}$id');
   }
 
-  bool _isSegmentName(String name) =>
-      RegExp(_fileNamePattern).hasMatch(name);
+  bool _isSegmentName(String name) => RegExp(_fileNamePattern).hasMatch(name);
 
   @override
   Future<List<DiagnosticSegment>> listSegments() async {

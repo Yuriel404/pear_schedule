@@ -128,9 +128,7 @@ class NetworkDiagnosticService {
   Future<DnsDiagnosticInfo> _probeDns(String host) async {
     final stopwatch = Stopwatch()..start();
     try {
-      final addresses = await InternetAddress.lookup(
-        host,
-      ).timeout(dnsTimeout);
+      final addresses = await InternetAddress.lookup(host).timeout(dnsTimeout);
       stopwatch.stop();
       if (addresses.isEmpty) {
         return DnsDiagnosticInfo(
@@ -251,7 +249,11 @@ class NetworkDiagnosticService {
         final redirectTarget = uri.resolve(location!);
         finalUri = redirectTarget.toString();
         try {
-          final followed = await _followRedirects(client, method, redirectTarget);
+          final followed = await _followRedirects(
+            client,
+            method,
+            redirectTarget,
+          );
           finalStatus = followed.statusCode;
           redirects = followed.hops;
           finalUri = followed.uri.toString();

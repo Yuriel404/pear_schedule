@@ -97,11 +97,13 @@ class _CachedNetworkImageState extends State<CachedNetworkImage> {
 
         return LayoutBuilder(
           builder: (context, constraints) {
-            final scale = widget.decodedScale * MediaQuery.devicePixelRatioOf(context);
+            final scale =
+                widget.decodedScale * MediaQuery.devicePixelRatioOf(context);
             final targetWidth = _targetPixels(constraints.maxWidth, scale);
             final targetHeight = _targetPixels(constraints.maxHeight, scale);
 
-            final ImageProvider provider = targetWidth == null && targetHeight == null
+            final ImageProvider provider =
+                targetWidth == null && targetHeight == null
                 ? MemoryImage(bytes)
                 : ResizeImage(
                     MemoryImage(bytes),
@@ -115,7 +117,8 @@ class _CachedNetworkImageState extends State<CachedNetworkImage> {
               image: provider,
               fit: widget.fit,
               alignment: widget.alignment,
-              errorBuilder: (context, error, stackTrace) => _buildError(context, error),
+              errorBuilder: (context, error, stackTrace) =>
+                  _buildError(context, error),
             );
           },
         );

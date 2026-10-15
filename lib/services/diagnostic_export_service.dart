@@ -11,10 +11,14 @@ class DiagnosticExportService {
   const DiagnosticExportService();
 
   /// 生成便于区分的文件名，例如 `njust_diagnostic_20260922_204512.txt`。
-  static String fileNameFor({String prefix = 'njust_diagnostic', DateTime? now}) {
+  static String fileNameFor({
+    String prefix = 'njust_diagnostic',
+    DateTime? now,
+  }) {
     final time = now ?? DateTime.now();
     String two(int value) => value.toString().padLeft(2, '0');
-    final stamp = '${time.year}${two(time.month)}${two(time.day)}'
+    final stamp =
+        '${time.year}${two(time.month)}${two(time.day)}'
         '_${two(time.hour)}${two(time.minute)}${two(time.second)}';
     return '${prefix}_$stamp.txt';
   }

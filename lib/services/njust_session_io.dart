@@ -87,18 +87,14 @@ class NjustSession {
     // 由上层按既有方式处理。
     var attempts = 1;
     final response = await runWithNetworkRetry(
-      () => _openResponse(
-        method,
-        uri,
-        headers: headers,
-        bodyBytes: bodyBytes,
-      ),
+      () => _openResponse(method, uri, headers: headers, bodyBytes: bodyBytes),
       shouldRetry: isTransientNetworkError,
       onRetry: (error, attempt, delay) {
         attempts = attempt + 1;
         _diagnostics?.add(
           step: '网络请求重试',
-          detail: '$method ${uri.toString()} · 第 ${attempt + 1} 次尝试'
+          detail:
+              '$method ${uri.toString()} · 第 ${attempt + 1} 次尝试'
               '（${delay.inMilliseconds}ms 后）：$error',
         );
       },
@@ -208,5 +204,4 @@ class NjustSession {
   /// io 端的 CookieJar 就在本地，[close] 已经把它清空了，无需额外动作；这里保留
   /// 同名空实现，是为了让两端（条件导入）对上层暴露同一套接口。
   static void requestProxySessionReset() {}
-
 }

@@ -300,11 +300,7 @@ Future<void> _writeMeta(File file, _CacheMeta meta) async {
 /// 缓存条目的校验信息。
 @immutable
 class _CacheMeta {
-  const _CacheMeta({
-    this.etag,
-    this.lastModified,
-    required this.validatedAt,
-  });
+  const _CacheMeta({this.etag, this.lastModified, required this.validatedAt});
 
   final String? etag;
   final String? lastModified;
@@ -363,5 +359,6 @@ class _CacheMeta {
     };
   }
 
-  static bool _hasValue(String? value) => value != null && value.trim().isNotEmpty;
+  static bool _hasValue(String? value) =>
+      value != null && value.trim().isNotEmpty;
 }

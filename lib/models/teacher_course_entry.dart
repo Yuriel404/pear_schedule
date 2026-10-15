@@ -49,10 +49,8 @@ class TeacherCourseEntry {
   List<CourseSlot> get slots => parseTimeCodes(timeCode);
 
   /// 解析后的上课周次；为空表示教务没给出可用信息（界面按「周次未知」处理）。
-  List<int> get activeWeeks => parseActiveWeeks(
-    weeksText: weeksText,
-    oddEvenText: oddEvenText,
-  );
+  List<int> get activeWeeks =>
+      parseActiveWeeks(weeksText: weeksText, oddEvenText: oddEvenText);
 
   bool get hasKnownWeeks => activeWeeks.isNotEmpty;
 
@@ -154,8 +152,7 @@ class TeacherCourseEntry {
         return true;
       }
       return wantsOdd ? week.isOdd : week.isEven;
-    }).toList()
-      ..sort();
+    }).toList()..sort();
     return weeks;
   }
 }

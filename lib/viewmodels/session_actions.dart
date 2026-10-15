@@ -228,7 +228,10 @@ class SessionActions extends ChangeNotifier {
   ///
   /// [userInitiated] 为真表示由用户主动操作触发（点刷新、下拉刷新）：此时
   /// **不发随机前导延时**——用户已经在盯着进度条，人为拖延没有任何风控收益。
-  Future<void> resync({bool initial = false, bool userInitiated = false}) async {
+  Future<void> resync({
+    bool initial = false,
+    bool userInitiated = false,
+  }) async {
     if (_running) return;
     if (!_account.hasSavedCredentials) {
       _error = '本地未保存账号信息，请重新登录';
@@ -275,10 +278,7 @@ class SessionActions extends ChangeNotifier {
     if (!_account.hasSavedCredentials) return;
     // 回到前台同样遵守「课表同步策略」：默认有课表就不自动更新。
     if (!shouldAutoSyncSchedule(atStartup: false)) return;
-    _diagnostics?.add(
-      step: '回到前台自动刷新',
-      detail: '按课表同步策略判定需要更新，开始静默刷新',
-    );
+    _diagnostics?.add(step: '回到前台自动刷新', detail: '按课表同步策略判定需要更新，开始静默刷新');
     await resync();
   }
 
@@ -374,10 +374,7 @@ class SessionActions extends ChangeNotifier {
         shouldStop: () => _running,
       );
       if (filled > 0) {
-        _diagnostics?.add(
-          step: '补齐课程教师对照',
-          detail: '新增 $filled 个学期的课程教师',
-        );
+        _diagnostics?.add(step: '补齐课程教师对照', detail: '新增 $filled 个学期的课程教师');
       }
       return filled;
     } catch (_) {

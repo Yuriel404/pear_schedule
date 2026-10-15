@@ -149,10 +149,12 @@ class CourseLocationFilters {
   /// 去掉一个条件，其余保持不动（界面上的「逐个删除」标签用）。
   CourseLocationFilters clear(CourseLocationFilterKind kind) {
     return switch (kind) {
-      CourseLocationFilterKind.teachingDepartment =>
-        withTeachingDepartment(null),
-      CourseLocationFilterKind.offeringDepartment =>
-        withOfferingDepartment(null),
+      CourseLocationFilterKind.teachingDepartment => withTeachingDepartment(
+        null,
+      ),
+      CourseLocationFilterKind.offeringDepartment => withOfferingDepartment(
+        null,
+      ),
       CourseLocationFilterKind.courseProperty => withCourseProperty(null),
       CourseLocationFilterKind.weekRange => withWeekRange(),
       CourseLocationFilterKind.sectionRange => withSectionRange(),
@@ -170,10 +172,8 @@ class CourseLocationFilters {
       result.add(
         CourseFilterSummary(
           kind: CourseLocationFilterKind.teachingDepartment,
-          label: '上课院系 ${options.labelOf(
-            CourseLocationFilterKind.teachingDepartment,
-            teaching,
-          )}',
+          label:
+              '上课院系 ${options.labelOf(CourseLocationFilterKind.teachingDepartment, teaching)}',
         ),
       );
     }
@@ -182,10 +182,8 @@ class CourseLocationFilters {
       result.add(
         CourseFilterSummary(
           kind: CourseLocationFilterKind.offeringDepartment,
-          label: '开课院系 ${options.labelOf(
-            CourseLocationFilterKind.offeringDepartment,
-            offering,
-          )}',
+          label:
+              '开课院系 ${options.labelOf(CourseLocationFilterKind.offeringDepartment, offering)}',
         ),
       );
     }
@@ -194,10 +192,8 @@ class CourseLocationFilters {
       result.add(
         CourseFilterSummary(
           kind: CourseLocationFilterKind.courseProperty,
-          label: '类型 ${options.labelOf(
-            CourseLocationFilterKind.courseProperty,
-            property,
-          )}',
+          label:
+              '类型 ${options.labelOf(CourseLocationFilterKind.courseProperty, property)}',
         ),
       );
     }
@@ -284,9 +280,7 @@ class CourseLocationFilters {
   }) {
     if (start == null && end == null) return null;
     if (start != null && end != null) {
-      return start == end
-          ? '第 $start $suffix'
-          : '第 $start-$end $suffix';
+      return start == end ? '第 $start $suffix' : '第 $start-$end $suffix';
     }
     if (start != null) {
       return start == fallbackStart ? null : '第 $start $suffix起';

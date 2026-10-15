@@ -203,9 +203,7 @@ class AppDialog extends StatelessWidget {
                       _buildHeader(context),
                       const SizedBox(height: 16),
                       // 内容可能很长：内部滚动，弹窗自身不超出屏幕。
-                      Flexible(
-                        child: SingleChildScrollView(child: content),
-                      ),
+                      Flexible(child: SingleChildScrollView(child: content)),
                       if (actions.isNotEmpty) ...[
                         const SizedBox(height: 24),
                         _buildActions(context),
@@ -289,10 +287,7 @@ class AppDialog extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               for (final button in buttons)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: button,
-                ),
+                Padding(padding: const EdgeInsets.only(left: 8), child: button),
             ],
           );
         }
@@ -302,10 +297,7 @@ class AppDialog extends StatelessWidget {
             // 保持 actions 的原始顺序：调用方的约定是把主操作放在数组最后一个
             //（横排时它本来就排在最右），堆叠后自然落到最下方，靠近拇指。
             for (final button in buttons)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: button,
-              ),
+              Padding(padding: const EdgeInsets.only(top: 8), child: button),
           ],
         );
       },

@@ -248,7 +248,9 @@ class NjustJwcService {
     // 账号的 Cookie 复用给当前账号——那等于直接登进别人的账号。
     if (!saved.belongsTo(username)) {
       await persistence.clear();
-      _recordSessionReuse('本地会话归属 ${saved.username.isEmpty ? '未知' : saved.username}，与当前账号不符，不复用');
+      _recordSessionReuse(
+        '本地会话归属 ${saved.username.isEmpty ? '未知' : saved.username}，与当前账号不符，不复用',
+      );
       return false;
     }
 
@@ -573,11 +575,7 @@ class NjustJwcService {
     final response = requestedSemester.isEmpty
         // 复用会话时那次「校验」请求就是默认学期课表页，直接拿来用、省一次往返。
         ? (_takeReusedSchedulePage() ??
-              await _get(
-                _courseUrl,
-                referer: _courseUrl,
-                label: '课表页（默认学期）',
-              ))
+              await _get(_courseUrl, referer: _courseUrl, label: '课表页（默认学期）'))
         : await _switchUndergraduateSemester(requestedSemester);
     final body = _decodeResponseBody(response.bodyBytes);
     _ensureLoggedIn(body, response: response);
@@ -909,7 +907,10 @@ class NjustJwcService {
     _ensureLoggedIn(body, response: response);
 
     var document = html_parser.parse(body);
-    final marked = _parseUndergraduateSelectedSemester(document, preferred: term);
+    final marked = _parseUndergraduateSelectedSemester(
+      document,
+      preferred: term,
+    );
     if (marked != term) {
       // 学期还没在教学周历发布（下拉框里没有）→ 直接放弃：强行的切换提交
       // 只会让页面停在默认学期上，把别的学期的日期张冠李戴到本学期头上。
@@ -935,8 +936,10 @@ class NjustJwcService {
       _ensureLoggedIn(switchBody, response: switchResponse);
       document = html_parser.parse(switchBody);
       // 切换没生效（服务端拒绝了该学期）同样视为"没有这个学期"。
-      final switched =
-          _parseUndergraduateSelectedSemester(document, preferred: term);
+      final switched = _parseUndergraduateSelectedSemester(
+        document,
+        preferred: term,
+      );
       if (switched != term) {
         _recordParsed('解析教学周历', '教学周历未能切换到 $term，放弃解析');
         return null;
@@ -1302,10 +1305,7 @@ class NjustJwcService {
       }
     }
 
-    _recordParsed(
-      '解析教师课表',
-      '教师 $teacher · 学期 $term · ${entries.length} 条记录',
-    );
+    _recordParsed('解析教师课表', '教师 $teacher · 学期 $term · ${entries.length} 条记录');
     return entries;
   }
 
@@ -1482,7 +1482,9 @@ class NjustJwcService {
 
   /// 查询页表单里的三个下拉框：`skyx` / `kkyx` / `zzdKcSX`。
   @visibleForTesting
-  static CourseLocationFilterOptions parseCourseLocationFilterHtml(String html) {
+  static CourseLocationFilterOptions parseCourseLocationFilterHtml(
+    String html,
+  ) {
     final document = html_parser.parse(html);
     return CourseLocationFilterOptions(
       teachingDepartments: _parseFilterSelect(document, 'skyx'),
@@ -1583,9 +1585,10 @@ class NjustJwcService {
     final courseNames = _uniqueTitles(entries.map((entry) => entry.courseName));
     final filterNote = filters.isEmpty
         ? '无筛选'
-        : filters.summaries(
-            CourseLocationFilterOptions.empty,
-          ).map((summary) => summary.label).join(' · ');
+        : filters
+              .summaries(CourseLocationFilterOptions.empty)
+              .map((summary) => summary.label)
+              .join(' · ');
     _recordParsed(
       '解析课程上课位置',
       '关键词「$key」· 学期 $term · $filterNote · ${courseNames.length} 门课'
@@ -1620,7 +1623,9 @@ class NjustJwcService {
       }
       for (var column = 0; column < cells.length - 1; column++) {
         final cell = cells[column + 1];
-        for (final content in cell.querySelectorAll('.kbcontent1, .kbcontent')) {
+        for (final content in cell.querySelectorAll(
+          '.kbcontent1, .kbcontent',
+        )) {
           final entry = _parseCourseLocationCell(
             courseName: courseName,
             dataColumnIndex: column,
@@ -1689,10 +1694,7 @@ class NjustJwcService {
       separator,
     );
     final flattened = _normalizeWhitespaceStatic(
-      (html_parser.parseFragment(marked).text ?? '').replaceAll(
-        '\u00a0',
-        ' ',
-      ),
+      (html_parser.parseFragment(marked).text ?? '').replaceAll('\u00a0', ' '),
     );
     return flattened
         .split(separator)
@@ -2025,10 +2027,7 @@ class NjustJwcService {
   /// 会话在登录跳转链中已覆盖 ehall2 域，无需额外登录；会话失效时沿用
   /// 静默重登机制。查不到的条目直接跳过，由上层决定整块是否展示。
   Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() {
-    return _withSessionRecovery(
-      _fetchEhall2PersonalData,
-      label: 'ehall2 个人数据',
-    );
+    return _withSessionRecovery(_fetchEhall2PersonalData, label: 'ehall2 个人数据');
   }
 
   Future<List<Ehall2PersonalDataItem>> _fetchEhall2PersonalData() async {
@@ -2125,10 +2124,7 @@ class NjustJwcService {
       final requestBody = jsonEncode({
         'cardId': _ehall2PersonalDataCardCode,
         'method': 'getPersonalDataDetail',
-        'param': {
-          'wid': listItem.wid,
-          'extraInfo': listItem.extraInfo,
-        },
+        'param': {'wid': listItem.wid, 'extraInfo': listItem.extraInfo},
       });
       final response = await postJson(
         session,
@@ -3232,7 +3228,8 @@ class NjustJwcService {
     return match?.group(0) ?? fullText;
   }
 
-  String _normalizeWhitespace(String value) => _normalizeWhitespaceStatic(value);
+  String _normalizeWhitespace(String value) =>
+      _normalizeWhitespaceStatic(value);
 
   /// 解析教学周历页面里「第 1 周」的起始日期（第 1 周周一）。
   ///
@@ -3349,7 +3346,8 @@ class NjustJwcService {
   /// （周日凌晨视为上一周，向后对齐一天）。
   static DateTime _snapToSemesterMonday(DateTime date) {
     if (date.weekday == DateTime.monday) return date;
-    if (date.weekday == DateTime.sunday) return date.add(const Duration(days: 1));
+    if (date.weekday == DateTime.sunday)
+      return date.add(const Duration(days: 1));
     return date.subtract(Duration(days: date.weekday - DateTime.monday));
   }
 

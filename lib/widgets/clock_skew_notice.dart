@@ -44,10 +44,7 @@ void showClockSkewNotice(
         action: SnackBarAction(
           label: '知道了',
           onPressed: () {
-            deps?.diagnostics.addAction(
-              '确认设备时间异常提示',
-              detail: '用户在提示条上点「知道了」',
-            );
+            deps?.diagnostics.addAction('确认设备时间异常提示', detail: '用户在提示条上点「知道了」');
           },
         ),
       ),

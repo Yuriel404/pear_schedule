@@ -1,6 +1,7 @@
 # CF Proxy
 
 教务代理的 **Cloudflare Workers** 版本，与 `subprojects/go_proxy/main.go` **协议完全一致**，Dart 侧无需改动。
+协议规范、三份实现的对照与排障见 [`../../docs/WEB_PROXY.md`](../../docs/WEB_PROXY.md)。
 
 > 为什么不是 Go：Workers 运行在 V8 isolate 上，只有 JS/TS（另有 Python/Rust）。
 > Go 编成 WASM 也拿不到 socket，`net/http` 不可用，所以这一份是 TypeScript 重写。
@@ -15,12 +16,29 @@
 | `http.Client{CheckRedirect}` 控制跟随 | `redirect: 'manual'` + 服务端逐跳循环（最多 10 跳） |
 | `net/http` 40s 超时 | `AbortSignal.timeout(40s)` |
 | `sanitizeHeaders` 只透传 3 个头 | 同策略：`content-type` / `location` / `cache-control` |
+| 无域名限制 | `ALLOWED_HOSTS` 环境变量（**新增**） |
+| 无鉴权 | 可选 `PROXY_TOKEN`（**新增**） |
 
 接口保持原样：
 
 - `POST /__proxy__/session` → `{ ok, hasActiveLogin }`
 - `POST /__proxy__/request` → `{ statusCode, reasonPhrase, headers, bodyBase64, hasActiveLogin }`
 - `GET /__proxy__/health` → `{ ok, runtime, manualRedirect, allowedHostsConfigured }`
+
+## CORS 处理
+
+与 Go 版行为一致：回显请求的 `Origin`，并带上凭据：
+
+```http
+Access-Control-Allow-Origin: <回显请求的 Origin>
+Access-Control-Allow-Credentials: true
+Access-Control-Allow-Methods: GET, POST, OPTIONS
+Access-Control-Allow-Headers: Content-Type, X-Proxy-Token
+Vary: Origin
+```
+
+`OPTIONS` 预检直接返回 `204`。注意回显 `Origin` 意味着任何网站都能跨域调用本代理，
+防滥用靠 `ALLOWED_HOSTS` / `PROXY_TOKEN`，不靠 CORS 头。
 
 ## 部署
 
@@ -31,8 +49,32 @@ npx wrangler login          # 首次
 npx wrangler deploy
 ```
 
+本地开发与日志：
+
+```bash
+npm run dev      # wrangler dev
+npm run tail     # wrangler tail
+```
+
 部署后会得到 `https://njust-schedule-proxy.<subdomain>.workers.dev`。
 建议绑定自定义域名（如 `proxy-cf.njust.store`），便于将来回滚到 Go 版。
+
+## 白名单与鉴权
+
+`wrangler.toml` 的 `[vars]`：
+
+```toml
+ALLOWED_HOSTS = ".njust.edu.cn,bkjw.njust.edu.cn,ids.njust.edu.cn,ehall2.njust.edu.cn,yjs.njust.edu.cn"
+# PROXY_TOKEN = ""
+```
+
+- `ALLOWED_HOSTS`：逗号分隔。精确匹配，或以 `.` 开头表示后缀匹配。
+  **留空等于放行一切**，`/health` 的 `allowedHostsConfigured` 会如实反映是否配置了。
+  这是本版相对 Go 版**新增的安全能力**，请务必配置。
+- `PROXY_TOKEN`：启用后请求必须带 `X-Proxy-Token` 头。
+
+> ⚠️ **`PROXY_TOKEN` 目前无法直接启用**：Dart 客户端（`lib/services/njust_session_web.dart`）
+> 不会发送该请求头。开启后所有代理请求都会失败，必须同步改 Dart 侧才能生效。默认留空表示不校验。
 
 ## 部署后先做三件事
 
@@ -50,8 +92,7 @@ npx wrangler deploy
    且很可能不在中国大陆。若 `bkjw.njust.edu.cn` 对境外 IP 有限制或延迟过高，用 `/__proxy__/request`
    打一次目标站点确认。这是相对现有腾讯云 CVM（固定国内 IP）**新增的风险**。
 
-3. **配置 `ALLOWED_HOSTS`**：默认已限定为 `*.njust.edu.cn` 及几个具体域名。留空等于开放代理，
-   会被扫描滥用，严重时导致 Cloudflare 账号受限。
+3. **配置 `ALLOWED_HOSTS`**：留空等于开放代理，会被扫描滥用，严重时导致 Cloudflare 账号受限。
 
 ## 接入 App
 
@@ -61,8 +102,6 @@ npx wrangler deploy
 { "useCustomProxy": true, "proxyBaseUrl": "https://<你的域名>" }
 ```
 
-CORS 已按 Go 版行为处理：回显 `Origin` + `Access-Control-Allow-Credentials: true`。
-
 ## 成本与限制
 
 - **Durable Objects 需要 Workers Paid（$5/月）**，请先在 Cloudflare 控制台确认当前计划是否包含 DO 额度。
@@ -70,11 +109,25 @@ CORS 已按 Go 版行为处理：回显 `Origin` + `Access-Control-Allow-Credent
   代价是教务 Cookie 会存放到浏览器，且受 4KB Cookie 大小限制。
 - **CPU 时间**：免费 10ms / 付费 30ms（可配更高）。大 HTML 页面的 base64 编解码是主要开销，
   课表页面一般够用，若报 CPU 超限需升级额度。
-- **请求体上限**：代码内限制 8MB，课表/成绩页面远低于此。
-- **日志**：只记录方法、域名、状态码，不记录请求体与 Cookie。
+- **请求体上限**：代码内限制 8MB（`MAX_BODY_BYTES`），课表/成绩页面远低于此。
+  响应体同样受此上限约束，超出返回 `{ error: '代理响应体过大' }`。
+- **日志**：代码内不输出业务日志，只依赖 Cloudflare observability（`wrangler.toml` 里 `[observability] enabled = true`）；
+  不记录请求体与 Cookie。
+
+## ⚠️ 错误响应与 Go 版不一致
+
+**本版把 `/__proxy__/request` 的所有结果都包成 HTTP `200`**，错误以 `{"error": "..."}` 放在 body 里返回。
+而 Go 版与 Dart 本地版会返回真实的 `4xx` / `5xx`。
+
+Dart 客户端只通过 `response.statusCode != 200` 来识别失败，因此**本版的错误文案会被客户端丢弃**，
+表现为一个空的 `500` 响应（`statusCode` 缺失 → 默认 500，`bodyBase64` 为空）。
+排查本版问题时请直接看 Worker 的响应体，不要只看状态码。
 
 ## 已知与 Go 版的行为差异
 
+- **错误状态码**：见上一节（本版一律 200）。
+- **`followRedirects` 缺省值**：本版严格 `=== true` 才跟随，缺省 `false`；
+  Dart 本地版缺省 `true`。Dart 客户端每次都会显式传该字段，实际不影响。
 - Go 版用标准 `cookiejar`（严格按 RFC 6265 处理 domain/path/过期），这里是简化实现：
   按 domain 后缀 + path 前缀匹配，覆盖教务系统场景，极端情况（跨域子域 Cookie）可能略有差异。
 - Go 版 `followRedirects=true` 时由 `http.Client` 自动跟随（最多 10 跳），这里由 Worker 循环跟随，

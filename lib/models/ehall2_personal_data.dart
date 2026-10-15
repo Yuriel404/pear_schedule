@@ -109,16 +109,14 @@ class Ehall2PersonalDataItem {
     if (anchor < 0) return null;
     final window = pageViewBody.substring(
       anchor,
-      pageViewBody.length < anchor + 1200
-          ? pageViewBody.length
-          : anchor + 1200,
+      pageViewBody.length < anchor + 1200 ? pageViewBody.length : anchor + 1200,
     );
     final match = RegExp(r'cardWid\\?":\s*\\?"(\d+)').firstMatch(window);
     if (match != null) return match.group(1);
     // 兜底：整个响应里第一个 cardWid（布局通常只有一个「新个人数据」卡片）。
-    final fallback = RegExp(r'cardWid\\?":\s*\\?"(\d+)').firstMatch(
-      pageViewBody,
-    );
+    final fallback = RegExp(
+      r'cardWid\\?":\s*\\?"(\d+)',
+    ).firstMatch(pageViewBody);
     return fallback?.group(1);
   }
 
@@ -142,8 +140,7 @@ class Ehall2PersonalDataItem {
   final String extraInfo;
 
   /// 界面展示名：优先用本地固定文案，未知 wid 回退服务端 title。
-  String get displayTitle =>
-      Ehall2PersonalDataItem.displayTitles[wid] ?? title;
+  String get displayTitle => Ehall2PersonalDataItem.displayTitles[wid] ?? title;
 
   /// 邮箱是否已绑定：服务端在绑定后会回填 extraInfo（绑定的邮箱地址），
   /// 未绑定时为空。用它决定点击邮箱条目后给「去绑定」还是「登录邮箱」。

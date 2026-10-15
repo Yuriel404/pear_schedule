@@ -1,0 +1,1034 @@
+import 'repository.dart';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import '../models/schedule_row_height_mode.dart';
+import '../services/preferences_service.dart';
+import '../services/image_picker_service.dart';
+
+/// 课表「自动更新间隔」策略。
+///
+/// 教务课表通常在开学前 1~2 周频繁变动，退补选结束后基本稳定。因此默认
+/// [never]：本地已有本学期课表时不主动联网打扰教务处，把更新主动权交给用户的
+/// 手动刷新；确有需要时，用户可以改为按固定间隔自动更新，或每次启动都更新。
+enum ScheduleSyncInterval {
+  never('never', '不自动更新', null),
+  daily('daily', '每 1 天', Duration(days: 1)),
+  every3Days('every3Days', '每 3 天', Duration(days: 3)),
+  every7Days('every7Days', '每 7 天', Duration(days: 7));
+
+  const ScheduleSyncInterval(this.storageValue, this.label, this.interval);
+
+  /// 持久化用的稳定字符串值（不随文案变化）。
+  final String storageValue;
+
+  /// 设置页展示文案。
+  final String label;
+
+  /// 自动更新所需的最小间隔；null 表示从不自动更新。
+  final Duration? interval;
+
+  /// 把存档里的字符串还原为枚举；未知值一律回退到 [never]。
+  static ScheduleSyncInterval fromStorage(String? raw) {
+    for (final value in values) {
+      if (value.storageValue == raw) return value;
+    }
+    return never;
+  }
+}
+
+abstract class SettingsRepository extends Repository {
+  /// 当前《使用协议与隐私政策》版本。
+  ///
+  /// 政策有**实质**变化时把这个数字 +1：所有用户（包括已同意旧版的老用户）
+  /// 下次启动时会再看到一次政策弹窗，重新做出选择；仅措辞微调不必动它。
+  /// 这与「每次启动都弹」是两回事——后者是骚扰，前者是必要的重新告知。
+  static const int currentPolicyVersion = 2;
+
+  DateTime? get semesterStartDate;
+  double get scheduleBackgroundOpacity;
+  Uint8List? get scheduleBackgroundBytes;
+  bool get hasAcceptedUserAgreement;
+
+  /// 主题模式：`light` 浅色 / `dark` 暗色 / `system` 跟随系统。
+  ///
+  /// 「跟随系统」由 MaterialApp 的 themeMode 原生支持，系统切换深浅色时
+  /// 全局即时生效；当前生效的是哪一侧由界面层结合 Theme 亮度判断。
+  String get themeMode;
+  Future<void> setThemeMode(String value);
+
+  /// 提示条是否使用悬浮的 **Toast** 形态（对应 `SnackBarBehavior.floating`）。
+  ///
+  /// false 为贴底的 **SnackBar** 形态（`SnackBarBehavior.fixed`）：撑满宽度、
+  /// 贴在底部边缘。两种形态都在主题里全局生效，切换入口在设置 → 主题 → 提示条样式。
+  ///
+  /// 注：字段名沿用 `floatingSnackBar`（偏好键 `snackbar_floating`），与界面上的
+  /// 「Toast / SnackBar」是同一件事的两种叫法；改名只动展示文案，不动存储，避免
+  /// 影响已保存的用户偏好。
+  bool get floatingSnackBar;
+  Future<void> setFloatingSnackBar(bool value);
+
+  /// 是否已经引导过「列表 / 课表」切换按钮（蹭课查询结果区）。
+  ///
+  /// 只引导一次：第一次进入结果时高亮那个按钮并让它自己变化一次，之后不再打扰。
+  bool get courseQueryViewHintShown;
+  Future<void> setCourseQueryViewHintShown(bool value);
+
+  bool get hasScheduleBackground;
+  bool get hasSemesterStartDate;
+
+  /// 课表时间轴是否显示每个小节的开始时间。
+  bool get showSectionStartTime;
+
+  /// 课表时间轴是否显示每个小节的结束时间。
+  bool get showSectionEndTime;
+
+  /// 课表卡片底部是否显示节次行（如「1-2节」）。
+  ///
+  /// 关掉后卡片不再为这一行预留高度，多出来的空间全部让给课程名与教室，
+  /// 适合「只关心上什么课、不关心第几节」的用法。
+  bool get showCardSectionRange;
+
+  /// 课表网格的竖向分隔线是否显示。
+  bool get showGridVerticalLines;
+  Future<void> setShowGridVerticalLines(bool value);
+
+  /// 课表网格的横向分隔线是否显示。
+  bool get showGridHorizontalLines;
+  Future<void> setShowGridHorizontalLines(bool value);
+
+  /// 课表行高的取值方式：自适应（内容放不下才拉长）或自定义比例。
+  ScheduleRowHeightMode get scheduleRowHeightMode;
+  Future<void> setScheduleRowHeightMode(ScheduleRowHeightMode value);
+
+  /// 自定义比例模式下的拉伸倍率；1.0 就是不拉长（按屏幕高度均分）。
+  double get scheduleRowHeightScale;
+  Future<void> setScheduleRowHeightScale(double value);
+
+  /// 时间重叠的课程是否自动错位显示，避免互相完全遮挡。
+  bool get overlapOffsetEnabled;
+
+  /// 课表「今天」列上是否显示当前时间指示线。
+  bool get showNowIndicator;
+
+  /// 「今天」列是否铺全列底色（紫色高亮）。
+  bool get todayColumnTint;
+  Future<void> setTodayColumnTint(bool value);
+
+  /// 进度区域底色（从顶部到当前时间，线下裸色）：`none`=无 / `solid`=纯色 /
+  /// `gradient`=渐变。与横线、全列底色相互独立，可自由组合。
+  String get progressFillStyle;
+  Future<void> setProgressFillStyle(String value);
+
+  /// 今天列两侧的紫色描边：`on`=全高显示 / `off`=隐藏 /
+  /// `follow`=跟随进度（只在顶部到当前时刻之间，向进度线方向渐显）。
+  String get todayColumnEdge;
+  Future<void> setTodayColumnEdge(String value);
+
+  /// 有备注的课程是否在卡片右上角显示星标提示。
+  bool get showNoteStar;
+
+  /// 课表卡片上是否移除地点里冗余的「江阴」（详情页仍保留原文）。
+  bool get hideJiangyinInSchedule;
+
+  /// 详情页地点含 I/II/III/IV（或罗马数字）时，是否补注「（南京 第X教学楼）」。
+  bool get showBuildingHintInDetail;
+
+  /// 课表卡片上的全角括号「（）」是否显示成半角「()」。
+  ///
+  /// 教务的课程名与地点里大量使用全角括号，两个字宽换成半个字宽能给
+  /// 狭窄的课表格子省出可观的行宽。只影响课表卡片显示：详情页、编辑器、
+  /// 日历导出看到的仍是存档里的原文。
+  bool get halfWidthBracketsInSchedule;
+  Future<void> restore();
+  Future<void> pickScheduleBackground();
+  Future<void> toggleTheme();
+  Future<void> clearScheduleBackground();
+  Future<void> setScheduleBackgroundOpacity(double value);
+  Future<void> setSemesterStartDate(DateTime date);
+  Future<void> clearSemesterStartDate();
+
+  /// 「如何确定开学日期」规则提示是否已在 [term] 学期确认过。
+  ///
+  /// 持久化、按学期记录：时间长了人会忘记，因此每个新学期恢复提醒一次，
+  /// 同一学期内确认过就不再弹。
+  Future<bool> hasStartRuleAck(String term);
+
+  /// 记下 [term] 学期已确认过规则提示。
+  Future<void> ackStartRule(String term);
+  Future<void> setShowSectionStartTime(bool value);
+  Future<void> setShowSectionEndTime(bool value);
+  Future<void> setShowCardSectionRange(bool value);
+  Future<void> setOverlapOffsetEnabled(bool value);
+  Future<void> setShowNowIndicator(bool value);
+  Future<void> setShowNoteStar(bool value);
+  Future<void> setHideJiangyinInSchedule(bool value);
+  Future<void> setShowBuildingHintInDetail(bool value);
+  Future<void> setHalfWidthBracketsInSchedule(bool value);
+
+  /// 空闲教室查询：用户上次查询选择的校区与教学楼，用于下次回显。
+  String? get lastFreeClassroomCampus;
+  String? get lastFreeClassroomBuilding;
+  Future<void> saveLastFreeClassroomSelection({
+    required String campus,
+    required String building,
+  });
+
+  /// 是否在每次冷启动时自动同步课表。
+  ///
+  /// 默认 false：有课表缓存时不打扰教务处，仅在用户手动刷新时更新。
+  bool get syncScheduleOnLaunch;
+  Future<void> setSyncScheduleOnLaunch(bool value);
+
+  /// 课表自动更新的最小间隔；默认 [ScheduleSyncInterval.never]（不自动更新）。
+  ScheduleSyncInterval get scheduleSyncInterval;
+  Future<void> setScheduleSyncInterval(ScheduleSyncInterval value);
+
+  /// 最近一次课表同步成功的时间，用于按 [scheduleSyncInterval] 判断是否到期。
+  DateTime? get lastScheduleSyncAt;
+
+  /// 记录一次课表同步成功（更新 [lastScheduleSyncAt]）。
+  Future<void> markScheduleSynced(DateTime time);
+
+  /// 是否额外接收测试版更新（灰度）。
+  ///
+  /// 默认 false：只提示正式版；开启后，正式版与标注为测试版的版本都会提示。
+  /// 开关入口藏在「长按应用页『设置』卡片」的构建信息面板里，不对外显眼。
+  bool get receiveBetaUpdates;
+  Future<void> setReceiveBetaUpdates(bool value);
+
+  /// 是否允许收集匿名使用数据与崩溃信息（Clarity + Firebase）。
+  ///
+  /// **默认 false**：必须先由用户明确同意才开始收集（统计与崩溃上报按 opt-in
+  /// 处理）。未授权时 Clarity 与 Firebase 都不初始化，不产生任何上报请求。
+  bool get dataCollectionEnabled;
+  Future<void> setDataCollectionEnabled(bool value);
+
+  /// 是否允许在后台（App 没打开时）检查新的考试与成绩。
+  ///
+  /// **默认 false**：与数据收集一样按 opt-in 处理——后台联网属于"用户没看着
+  /// 的时候替他发请求"，必须本人打开才算同意。
+  ///
+  /// 它与 [dataCollectionEnabled] 是**两件事**，不要混为一谈：
+  /// - 后台检查查的是用户**自己的**考试与成绩，属于应用功能，数据只进本机；
+  /// - 数据收集是匿名使用统计与崩溃上报，会上报到第三方。
+  /// 关掉数据收集不影响后台检查，反之亦然。
+  bool get backgroundSyncEnabled;
+  Future<void> setBackgroundSyncEnabled(bool value);
+
+  /// 后台检查里要不要查**考试**（默认 true）。
+  ///
+  /// 只有总开关 [backgroundSyncEnabled] 打开时它才有意义；关掉之后后台不再
+  /// 查考试、也不会发考试相关的通知，打开 App 时照常能看到考试安排。
+  bool get backgroundExamCheckEnabled;
+  Future<void> setBackgroundExamCheckEnabled(bool value);
+
+  /// 后台检查里要不要查**成绩**（默认 true）。
+  ///
+  /// 出分提醒是比较打扰的一类通知，因此单独给一个开关：只想被提醒考试的人
+  /// 可以只关成绩。关掉之后后台不再查成绩、不发成绩通知，打开 App 时成绩
+  /// 页面照常可用（它本来就每次启动都会静默刷新）。
+  bool get backgroundScoreCheckEnabled;
+  Future<void> setBackgroundScoreCheckEnabled(bool value);
+
+  /// 发现新的考试 / 成绩时，**打开应用**要不要弹窗提醒（默认 true）。
+  ///
+  /// 这是"贴脸提醒"那一层：用户点开 App 时把变动直接摆到眼前。关掉之后
+  /// 数据照常同步，只是不再打断当前操作。
+  bool get alertPopupEnabled;
+  Future<void> setAlertPopupEnabled(bool value);
+
+  /// 发现新的考试 / 成绩时，要不要发**系统通知**（默认 true）。
+  ///
+  /// 这一层独立于弹窗：只想安静的人可以关掉通知、只保留进 App 时的弹窗，
+  /// 也可以反过来只留通知。关掉后后台同步照常跑，只是不再往通知栏推。
+  ///
+  /// 注意它不等于系统通知权限（Android 13+ 由系统控制）：这里是应用内的
+  /// 意愿开关，权限没授予时本来也发不出去。
+  bool get alertNotificationEnabled;
+  Future<void> setAlertNotificationEnabled(bool value);
+
+  /// 用户已同意的政策版本；0 表示从未同意过。
+  int get acceptedPolicyVersion;
+
+  /// 是否需要向用户展示政策弹窗（从未同意，或同意的版本低于当前版本）。
+  bool get needsPolicyConsent;
+
+  /// 记录一次政策同意：写入版本号与协议状态，同时记录用户对数据收集的选择。
+  ///
+  /// 两件事在一次交互里完成，但**互不绑定**：用户可以同意协议而拒绝数据收集
+  /// （[dataCollection] 传 false），弹窗上用两个独立按钮体现这一点。
+  Future<void> acceptCurrentPolicy({required bool dataCollection});
+}
+
+class LocalSettingsRepository extends SettingsRepository {
+  @override
+  DateTime? get semesterStartDate => _semesterStartDate;
+
+  @override
+  double get scheduleBackgroundOpacity => _scheduleBackgroundOpacity;
+
+  @override
+  Uint8List? get scheduleBackgroundBytes => _scheduleBackgroundBytes;
+
+  @override
+  bool get hasAcceptedUserAgreement => _hasAcceptedUserAgreement;
+
+  @override
+  String get themeMode => _themeMode;
+
+  @override
+  bool get floatingSnackBar => _floatingSnackBar;
+
+  @override
+  bool get courseQueryViewHintShown => _courseQueryViewHintShown;
+
+  @override
+  bool get showSectionStartTime => _showSectionStartTime;
+
+  @override
+  bool get showSectionEndTime => _showSectionEndTime;
+
+  @override
+  bool get showCardSectionRange => _showCardSectionRange;
+
+  @override
+  bool get showGridVerticalLines => _showGridVerticalLines;
+
+  @override
+  bool get showGridHorizontalLines => _showGridHorizontalLines;
+
+  @override
+  bool get overlapOffsetEnabled => _overlapOffsetEnabled;
+
+  @override
+  bool get showNowIndicator => _showNowIndicator;
+
+  @override
+  bool get todayColumnTint => _todayColumnTint;
+
+  @override
+  String get progressFillStyle => _progressFillStyle;
+
+  @override
+  ScheduleRowHeightMode get scheduleRowHeightMode => _scheduleRowHeightMode;
+
+  @override
+  double get scheduleRowHeightScale => _scheduleRowHeightScale;
+
+  @override
+  String get todayColumnEdge => _todayColumnEdge;
+
+  @override
+  bool get showNoteStar => _showNoteStar;
+
+  @override
+  bool get hideJiangyinInSchedule => _hideJiangyinInSchedule;
+
+  @override
+  bool get showBuildingHintInDetail => _showBuildingHintInDetail;
+
+  @override
+  bool get halfWidthBracketsInSchedule => _halfWidthBracketsInSchedule;
+
+  @override
+  bool get syncScheduleOnLaunch => _syncScheduleOnLaunch;
+
+  @override
+  ScheduleSyncInterval get scheduleSyncInterval => _scheduleSyncInterval;
+
+  @override
+  DateTime? get lastScheduleSyncAt => _lastScheduleSyncAt;
+
+  @override
+  bool get receiveBetaUpdates => _receiveBetaUpdates;
+
+  @override
+  bool get dataCollectionEnabled => _dataCollectionEnabled;
+
+  @override
+  bool get backgroundSyncEnabled => _backgroundSyncEnabled;
+
+  @override
+  bool get backgroundExamCheckEnabled => _backgroundExamCheckEnabled;
+
+  @override
+  bool get backgroundScoreCheckEnabled => _backgroundScoreCheckEnabled;
+
+  @override
+  bool get alertPopupEnabled => _alertPopupEnabled;
+
+  @override
+  bool get alertNotificationEnabled => _alertNotificationEnabled;
+
+  @override
+  int get acceptedPolicyVersion => _acceptedPolicyVersion;
+
+  @override
+  bool get needsPolicyConsent =>
+      _acceptedPolicyVersion < SettingsRepository.currentPolicyVersion;
+
+  LocalSettingsRepository(this._storage, this._images);
+  final PreferencesService _storage;
+  final ImagePickerService _images;
+  String _themeMode = 'system';
+  bool _floatingSnackBar = true;
+  bool _courseQueryViewHintShown = false;
+  bool _hasAcceptedUserAgreement = false;
+  Uint8List? _scheduleBackgroundBytes;
+  double _scheduleBackgroundOpacity = 0.32;
+  DateTime? _semesterStartDate;
+  bool _showSectionStartTime = true;
+  bool _showSectionEndTime = true;
+  bool _showCardSectionRange = true;
+  bool _showGridVerticalLines = true;
+  bool _showGridHorizontalLines = true;
+  bool _overlapOffsetEnabled = true;
+  bool _showNowIndicator = true;
+  bool _todayColumnTint = true;
+  String _progressFillStyle = 'none';
+  String _todayColumnEdge = 'on';
+  ScheduleRowHeightMode _scheduleRowHeightMode = ScheduleRowHeightMode.adaptive;
+  double _scheduleRowHeightScale = ScheduleRowHeightScale.defaultValue;
+
+  /// 合法的进度底色值。
+  static const _progressFillStyleValues = {'none', 'solid', 'gradient'};
+
+  /// 合法的列描边模式值。
+  static const _todayColumnEdgeValues = {'on', 'off', 'follow'};
+  bool _showNoteStar = true;
+  bool _hideJiangyinInSchedule = false;
+  bool _showBuildingHintInDetail = true;
+  bool _halfWidthBracketsInSchedule = false;
+  bool _syncScheduleOnLaunch = false;
+  ScheduleSyncInterval _scheduleSyncInterval = ScheduleSyncInterval.never;
+  DateTime? _lastScheduleSyncAt;
+  bool _receiveBetaUpdates = false;
+  bool _dataCollectionEnabled = false;
+  bool _backgroundSyncEnabled = false;
+  // 两个子项默认都开：用户既然打开了后台检查，默认就是"考试和成绩都想知道"，
+  // 想少被打扰的人自己关掉其中一项（尤其是成绩）。
+  bool _backgroundExamCheckEnabled = true;
+  bool _backgroundScoreCheckEnabled = true;
+  // 提醒的两层默认都开：这是用户装这个应用最想要的功能。
+  bool _alertPopupEnabled = true;
+  bool _alertNotificationEnabled = true;
+  int _acceptedPolicyVersion = 0;
+  @override
+  bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
+  @override
+  bool get hasSemesterStartDate => _semesterStartDate != null;
+  @override
+  Future<void> restore() async {
+    final prefs = await _storage.open();
+    // 主题模式：新键为三态字符串，默认「跟随系统」。老存档只有
+    // is_dark_theme 布尔（getBool 返回 null = 从未设置过主题），有值时
+    // 一次性映射进来（true → 暗色，false → 浅色），尊重老用户的选择。
+    final legacyDark = prefs.getBool(_themeModeKey);
+    _themeMode = prefs.getString(_themeModeValueKey) ??
+        (legacyDark == null ? 'system' : legacyDark ? 'dark' : 'light');
+    _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
+    _hasAcceptedUserAgreement =
+        prefs.getBool(userAgreementAcceptedKey) ?? false;
+    _lastFreeClassroomCampus = prefs.getString(_freeClassroomCampusKey);
+    _lastFreeClassroomBuilding = prefs.getString(_freeClassroomBuildingKey);
+    // 课表显示偏好与主题一样，未同意协议时也照常恢复。
+    _showSectionStartTime = prefs.getBool(_showSectionStartTimeKey) ?? true;
+    _courseQueryViewHintShown =
+        prefs.getBool(_courseQueryViewHintShownKey) ?? false;
+    _showSectionEndTime = prefs.getBool(_showSectionEndTimeKey) ?? true;
+    _showCardSectionRange =
+        prefs.getBool(_showCardSectionRangeKey) ?? true;
+    _showGridVerticalLines =
+        prefs.getBool(_showGridVerticalLinesKey) ?? true;
+    _showGridHorizontalLines =
+        prefs.getBool(_showGridHorizontalLinesKey) ?? true;
+    _overlapOffsetEnabled = prefs.getBool(_overlapOffsetEnabledKey) ?? true;
+    _scheduleRowHeightMode = ScheduleRowHeightMode.fromStorage(
+      prefs.getString(_scheduleRowHeightModeKey),
+    );
+    _scheduleRowHeightScale = ScheduleRowHeightScale.clampValue(
+      prefs.getDouble(_scheduleRowHeightScaleKey) ??
+          ScheduleRowHeightScale.defaultValue,
+    );
+    _showNowIndicator = prefs.getBool(_showNowIndicatorKey) ?? true;
+    // 迁移：旧「四选一方案」拆分为「全列底色开关 + 进度底色」两个正交选项。
+    final legacyStyle = prefs.getString(_todayColumnStyleKey);
+    _todayColumnTint =
+        prefs.getBool(_todayColumnTintKey) ??
+        (legacyStyle == null || legacyStyle == 'tint');
+    final legacyFill = prefs.getBool(_nowIndicatorFillKey);
+    _progressFillStyle =
+        prefs.getString(_progressFillStyleKey) ??
+        switch (legacyStyle) {
+          'solid' => 'solid',
+          'gradient' => 'gradient',
+          _ => legacyFill == true ? 'gradient' : 'none',
+        };
+    _todayColumnEdge = prefs.getString(_todayColumnEdgeKey) ?? 'on';
+    _showNoteStar = prefs.getBool(_showNoteStarKey) ?? true;
+    _hideJiangyinInSchedule =
+        prefs.getBool(_hideJiangyinInScheduleKey) ?? false;
+    _showBuildingHintInDetail =
+        prefs.getBool(_showBuildingHintInDetailKey) ?? true;
+    _halfWidthBracketsInSchedule =
+        prefs.getBool(_halfWidthBracketsInScheduleKey) ?? false;
+    // 课表同步策略同样是本地偏好，未同意协议时也照常恢复。
+    _syncScheduleOnLaunch =
+        prefs.getBool(_syncScheduleOnLaunchKey) ?? false;
+    _scheduleSyncInterval = ScheduleSyncInterval.fromStorage(
+      prefs.getString(_scheduleSyncIntervalKey),
+    );
+    final rawLastSync = prefs.getString(_lastScheduleSyncAtKey);
+    _lastScheduleSyncAt = rawLastSync == null
+        ? null
+        : DateTime.tryParse(rawLastSync);
+    _receiveBetaUpdates = prefs.getBool(_receiveBetaUpdatesKey) ?? false;
+    // 数据收集授权：存档里没有这个键 = 从未同意过 = 关闭（默认不收集）。
+    _dataCollectionEnabled = prefs.getBool(dataCollectionEnabledKey) ?? false;
+    // 后台检查同样是 opt-in：存档里没有这个键 = 从未同意过 = 关闭。
+    _backgroundSyncEnabled = prefs.getBool(backgroundSyncEnabledKey) ?? false;
+    _backgroundExamCheckEnabled =
+        prefs.getBool(backgroundExamCheckEnabledKey) ?? true;
+    _backgroundScoreCheckEnabled =
+        prefs.getBool(backgroundScoreCheckEnabledKey) ?? true;
+    _alertPopupEnabled = prefs.getBool(alertPopupEnabledKey) ?? true;
+    _alertNotificationEnabled =
+        prefs.getBool(alertNotificationEnabledKey) ?? true;
+    // 政策版本：老存档只有 user_agreement_accepted 布尔、没有版本号，读出来是 0，
+    // 于是「已同意旧版协议」的老用户也会再看到一次新版政策弹窗——这正是我们要的。
+    _acceptedPolicyVersion =
+        int.tryParse(prefs.getString(_userAgreementVersionKey) ?? '') ?? 0;
+    // Respect agreement before restoring personal settings.
+    if (_hasAcceptedUserAgreement) {
+      final raw = prefs.getString(_scheduleBackgroundKey);
+      try {
+        _scheduleBackgroundBytes = raw == null ? null : base64Decode(raw);
+      } catch (_) {
+        _scheduleBackgroundBytes = null;
+      }
+      _scheduleBackgroundOpacity =
+          (prefs.getDouble(_scheduleBackgroundOpacityKey) ?? 0.32).clamp(
+            0.0,
+            1.0,
+          );
+      _semesterStartDate = _decodeDate(prefs.getString(_semesterStartDateKey));
+    }
+    notifyListeners();
+  }
+
+  @override
+  String? get lastFreeClassroomCampus => _lastFreeClassroomCampus;
+
+  @override
+  String? get lastFreeClassroomBuilding => _lastFreeClassroomBuilding;
+
+  @override
+  Future<void> saveLastFreeClassroomSelection({
+    required String campus,
+    required String building,
+  }) async {
+    _lastFreeClassroomCampus = campus;
+    _lastFreeClassroomBuilding = building;
+    final prefs = await _storage.open();
+    await prefs.setString(_freeClassroomCampusKey, campus);
+    await prefs.setString(_freeClassroomBuildingKey, building);
+  }
+
+  @override
+  Future<void> acceptCurrentPolicy({required bool dataCollection}) async {
+    final prefs = await _storage.open();
+    await prefs.setBool(userAgreementAcceptedKey, true);
+    await prefs.setString(
+      _userAgreementVersionKey,
+      '${SettingsRepository.currentPolicyVersion}',
+    );
+    // 数据收集不跟协议绑定：用户可以同意协议却拒绝收集。
+    await prefs.setBool(dataCollectionEnabledKey, dataCollection);
+    await restore();
+  }
+
+  @override
+  Future<void> pickScheduleBackground() async {
+    final bytes = await _images.pickBackground();
+    if (bytes == null) return;
+    final prefs = await _storage.open();
+    await prefs.setString(_scheduleBackgroundKey, base64Encode(bytes));
+    _scheduleBackgroundBytes = bytes;
+    notifyListeners();
+  }
+
+  static const _themeModeKey = 'is_dark_theme';
+  static const _themeModeValueKey = 'theme_mode';
+  static const _floatingSnackBarKey = 'snackbar_floating';
+  static const _courseQueryViewHintShownKey = 'course_query_view_hint_shown';
+
+  /// 合法的主题模式值。
+  static const _themeModeValues = {'light', 'dark', 'system'};
+  /// 是否已同意《使用协议与隐私政策》。**公开**的原因同
+  /// [backgroundSyncEnabledKey]：后台任务在没有界面的 isolate 里，未同意协议
+  /// 时不应替用户发出任何教务请求。
+  static const userAgreementAcceptedKey = 'user_agreement_accepted';
+  static const _scheduleBackgroundKey = 'schedule_background_base64';
+  static const _scheduleBackgroundOpacityKey = 'schedule_background_opacity';
+  static const _semesterStartDateKey = 'semester_start_date';
+  static const _freeClassroomCampusKey = 'free_classrooms_campus';
+  static const _freeClassroomBuildingKey = 'free_classrooms_building';
+  static const _showSectionStartTimeKey = 'show_section_start_time';
+  static const _showSectionEndTimeKey = 'show_section_end_time';
+  static const _showCardSectionRangeKey = 'show_card_section_range';
+  static const _showGridVerticalLinesKey = 'show_grid_vertical_lines';
+  static const _showGridHorizontalLinesKey = 'show_grid_horizontal_lines';
+  static const _overlapOffsetEnabledKey = 'overlap_offset_enabled';
+  static const _showNowIndicatorKey = 'show_now_indicator';
+  static const _nowIndicatorFillKey = 'now_indicator_fill';
+  static const _todayColumnStyleKey = 'today_column_style';
+  static const _todayColumnTintKey = 'today_column_tint';
+  static const _progressFillStyleKey = 'progress_fill_style';
+  static const _todayColumnEdgeKey = 'today_column_edge';
+  static const _scheduleRowHeightModeKey = 'schedule_row_height_mode';
+  static const _scheduleRowHeightScaleKey = 'schedule_row_height_scale';
+  static const _showNoteStarKey = 'show_note_star';
+  static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
+  static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
+  static const _halfWidthBracketsInScheduleKey =
+      'half_width_brackets_in_schedule';
+  static const _syncScheduleOnLaunchKey = 'schedule_sync_on_launch';
+  static const _scheduleSyncIntervalKey = 'schedule_sync_interval';
+  static const _lastScheduleSyncAtKey = 'schedule_last_sync_at';
+  static const _receiveBetaUpdatesKey = 'receive_beta_updates';
+
+  /// 数据收集授权。**刻意公开**（无 `_` 前缀）：`main()` 在 runApp 之前就要
+  /// 直接读这个键，决定要不要初始化 Clarity / Firebase——那时 AppDependencies
+  /// 还没装好，拿不到仓库实例，只能按键名直接读存档。
+  static const dataCollectionEnabledKey = 'data_collection_enabled';
+
+  /// 后台检查考试与成绩的开关。**刻意公开**：后台任务跑在没有界面的 isolate
+  /// 里，那时拿不到仓库实例，只能按键名直接读一次这个 bool 来决定要不要继续。
+  static const backgroundSyncEnabledKey = 'background_sync_enabled';
+
+  /// 「后台检查考试」子开关（公开的原因同 [backgroundSyncEnabledKey]）。
+  static const backgroundExamCheckEnabledKey = 'background_sync_exam_enabled';
+
+  /// 「后台检查成绩」子开关：出分提醒比较打扰，单独给一个开关。
+  static const backgroundScoreCheckEnabledKey = 'background_sync_score_enabled';
+
+  /// 「打开应用时弹窗提醒」开关（公开：后台任务也要读它，见通知那一步）。
+  static const alertPopupEnabledKey = 'alert_popup_enabled';
+
+  /// 「发送系统通知」开关（公开的原因同上：后台 isolate 里直接读）。
+  static const alertNotificationEnabledKey = 'alert_notification_enabled';
+
+  /// 已同意政策的版本号（以字符串存档：PreferencesService 只有 String/Bool/Double）。
+  static const _userAgreementVersionKey = 'user_agreement_version';
+
+  String? _lastFreeClassroomCampus;
+  String? _lastFreeClassroomBuilding;
+  @override
+  Future<void> toggleTheme() async {
+    // 登录页快捷按钮：在浅色 / 暗色间来回；「跟随系统」时视为当前浅色，
+    // 点一下进入暗色。
+    await setThemeMode(_themeMode == 'dark' ? 'light' : 'dark');
+  }
+
+  @override
+  Future<void> setThemeMode(String value) async {
+    if (!_themeModeValues.contains(value)) return;
+    if (_themeMode == value) return;
+    _themeMode = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_themeModeValueKey, value);
+  }
+
+  @override
+  Future<void> setFloatingSnackBar(bool value) async {
+    if (_floatingSnackBar == value) return;
+    _floatingSnackBar = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_floatingSnackBarKey, value);
+  }
+
+  @override
+  Future<void> setCourseQueryViewHintShown(bool value) async {
+    if (_courseQueryViewHintShown == value) return;
+    _courseQueryViewHintShown = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_courseQueryViewHintShownKey, value);
+  }
+
+  @override
+  Future<void> clearScheduleBackground() async {
+    _scheduleBackgroundBytes = null;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.remove(_scheduleBackgroundKey);
+  }
+
+  @override
+  Future<void> setScheduleBackgroundOpacity(double value) async {
+    _scheduleBackgroundOpacity = value.clamp(0.0, 1.0).toDouble();
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setDouble(
+      _scheduleBackgroundOpacityKey,
+      _scheduleBackgroundOpacity,
+    );
+  }
+
+  @override
+  Future<void> setSemesterStartDate(DateTime date) async {
+    _semesterStartDate = DateTime(date.year, date.month, date.day);
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(
+      _semesterStartDateKey,
+      _encodeDate(_semesterStartDate!),
+    );
+  }
+
+  @override
+  Future<void> clearSemesterStartDate() async {
+    _semesterStartDate = null;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.remove(_semesterStartDateKey);
+  }
+
+  static const _startRuleAckKey = 'semester_start_rule_ack';
+
+  @override
+  Future<bool> hasStartRuleAck(String term) async {
+    if (term.isEmpty) return false;
+    final prefs = await _storage.open();
+    final raw = prefs.getString(_startRuleAckKey);
+    if (raw == null || raw.isEmpty) return false;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map && decoded[term] == true;
+    } catch (_) {
+      // 存档损坏等价于没确认过：最坏结果只是多弹一次规则提示。
+      return false;
+    }
+  }
+
+  @override
+  Future<void> ackStartRule(String term) async {
+    if (term.isEmpty) return;
+    final prefs = await _storage.open();
+    final acks = <String, Object?>{};
+    final raw = prefs.getString(_startRuleAckKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            acks[entry.key.toString()] = entry.value;
+          }
+        }
+      } catch (_) {
+        // 与读取同一条原则：坏了就从零开始记。
+      }
+    }
+    acks[term] = true;
+    await prefs.setString(_startRuleAckKey, jsonEncode(acks));
+  }
+
+  @override
+  Future<void> setShowSectionStartTime(bool value) async {
+    if (_showSectionStartTime == value) return;
+    _showSectionStartTime = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showSectionStartTimeKey, value);
+  }
+
+  @override
+  Future<void> setShowSectionEndTime(bool value) async {
+    if (_showSectionEndTime == value) return;
+    _showSectionEndTime = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showSectionEndTimeKey, value);
+  }
+
+  @override
+  Future<void> setShowCardSectionRange(bool value) async {
+    if (_showCardSectionRange == value) return;
+    _showCardSectionRange = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showCardSectionRangeKey, value);
+  }
+
+  @override
+  Future<void> setShowGridVerticalLines(bool value) async {
+    if (_showGridVerticalLines == value) return;
+    _showGridVerticalLines = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showGridVerticalLinesKey, value);
+  }
+
+  @override
+  Future<void> setShowGridHorizontalLines(bool value) async {
+    if (_showGridHorizontalLines == value) return;
+    _showGridHorizontalLines = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showGridHorizontalLinesKey, value);
+  }
+
+  @override
+  Future<void> setOverlapOffsetEnabled(bool value) async {
+    if (_overlapOffsetEnabled == value) return;
+    _overlapOffsetEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_overlapOffsetEnabledKey, value);
+  }
+
+  @override
+  Future<void> setScheduleRowHeightMode(ScheduleRowHeightMode value) async {
+    if (_scheduleRowHeightMode == value) return;
+    _scheduleRowHeightMode = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_scheduleRowHeightModeKey, value.storageValue);
+  }
+
+  @override
+  Future<void> setScheduleRowHeightScale(double value) async {
+    // 倍率来自滑杆，可能带浮点误差；先归一到合法区间再比较，
+    // 免得"值没变"也写一遍存档。
+    final normalized = ScheduleRowHeightScale.clampValue(value);
+    if ((_scheduleRowHeightScale - normalized).abs() < 0.001) return;
+    _scheduleRowHeightScale = normalized;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setDouble(_scheduleRowHeightScaleKey, normalized);
+  }
+
+  @override
+  Future<void> setShowNowIndicator(bool value) async {
+    if (_showNowIndicator == value) return;
+    _showNowIndicator = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showNowIndicatorKey, value);
+  }
+
+  @override
+  Future<void> setTodayColumnTint(bool value) async {
+    if (_todayColumnTint == value) return;
+    _todayColumnTint = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_todayColumnTintKey, value);
+  }
+
+  @override
+  Future<void> setProgressFillStyle(String value) async {
+    if (!_progressFillStyleValues.contains(value)) return;
+    if (_progressFillStyle == value) return;
+    _progressFillStyle = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_progressFillStyleKey, value);
+  }
+
+  @override
+  Future<void> setTodayColumnEdge(String value) async {
+    if (!_todayColumnEdgeValues.contains(value)) return;
+    if (_todayColumnEdge == value) return;
+    _todayColumnEdge = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_todayColumnEdgeKey, value);
+  }
+
+  @override
+  Future<void> setShowNoteStar(bool value) async {
+    if (_showNoteStar == value) return;
+    _showNoteStar = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showNoteStarKey, value);
+  }
+
+  @override
+  Future<void> setHideJiangyinInSchedule(bool value) async {
+    if (_hideJiangyinInSchedule == value) return;
+    _hideJiangyinInSchedule = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_hideJiangyinInScheduleKey, value);
+  }
+
+  @override
+  Future<void> setShowBuildingHintInDetail(bool value) async {
+    if (_showBuildingHintInDetail == value) return;
+    _showBuildingHintInDetail = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showBuildingHintInDetailKey, value);
+  }
+
+  @override
+  Future<void> setHalfWidthBracketsInSchedule(bool value) async {
+    if (_halfWidthBracketsInSchedule == value) return;
+    _halfWidthBracketsInSchedule = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_halfWidthBracketsInScheduleKey, value);
+  }
+
+  @override
+  Future<void> setSyncScheduleOnLaunch(bool value) async {
+    if (_syncScheduleOnLaunch == value) return;
+    _syncScheduleOnLaunch = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_syncScheduleOnLaunchKey, value);
+  }
+
+  @override
+  Future<void> setScheduleSyncInterval(ScheduleSyncInterval value) async {
+    if (_scheduleSyncInterval == value) return;
+    _scheduleSyncInterval = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_scheduleSyncIntervalKey, value.storageValue);
+  }
+
+  @override
+  Future<void> markScheduleSynced(DateTime time) async {
+    _lastScheduleSyncAt = time;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_lastScheduleSyncAtKey, time.toIso8601String());
+  }
+
+  @override
+  Future<void> setReceiveBetaUpdates(bool value) async {
+    if (_receiveBetaUpdates == value) return;
+    _receiveBetaUpdates = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_receiveBetaUpdatesKey, value);
+  }
+
+  @override
+  Future<void> setDataCollectionEnabled(bool value) async {
+    if (_dataCollectionEnabled == value) return;
+    _dataCollectionEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(dataCollectionEnabledKey, value);
+  }
+
+  @override
+  Future<void> setBackgroundSyncEnabled(bool value) async {
+    if (_backgroundSyncEnabled == value) return;
+    _backgroundSyncEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(backgroundSyncEnabledKey, value);
+  }
+
+  @override
+  Future<void> setBackgroundExamCheckEnabled(bool value) async {
+    if (_backgroundExamCheckEnabled == value) return;
+    _backgroundExamCheckEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(backgroundExamCheckEnabledKey, value);
+  }
+
+  @override
+  Future<void> setBackgroundScoreCheckEnabled(bool value) async {
+    if (_backgroundScoreCheckEnabled == value) return;
+    _backgroundScoreCheckEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(backgroundScoreCheckEnabledKey, value);
+  }
+
+  @override
+  Future<void> setAlertPopupEnabled(bool value) async {
+    if (_alertPopupEnabled == value) return;
+    _alertPopupEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(alertPopupEnabledKey, value);
+  }
+
+  @override
+  Future<void> setAlertNotificationEnabled(bool value) async {
+    if (_alertNotificationEnabled == value) return;
+    _alertNotificationEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(alertNotificationEnabledKey, value);
+  }
+
+  DateTime? _decodeDate(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(raw.trim());
+    if (match == null) {
+      return null;
+    }
+    final year = int.tryParse(match.group(1)!);
+    final month = int.tryParse(match.group(2)!);
+    final day = int.tryParse(match.group(3)!);
+    if (year == null || month == null || day == null) {
+      return null;
+    }
+    final date = DateTime(year, month, day);
+    return date.year == year && date.month == month && date.day == day
+        ? date
+        : null;
+  }
+
+  String _encodeDate(DateTime value) {
+    final month = value.month.toString().padLeft(2, '0');
+    final day = value.day.toString().padLeft(2, '0');
+    return '${value.year}-$month-$day';
+  }
+}

@@ -18,14 +18,19 @@ String imageCacheMetaFileName(String url) {
 
 String _sanitizeBaseName(String url) {
   final path = Uri.tryParse(url)?.path ?? url;
-  final segments = path.split('/').where((segment) => segment.isNotEmpty).toList();
+  final segments = path
+      .split('/')
+      .where((segment) => segment.isNotEmpty)
+      .toList();
   final raw = segments.isEmpty ? '' : segments.last;
   final sanitized = raw.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
   if (sanitized.isEmpty) {
     return 'image';
   }
   // 截断时保留结尾，避免丢掉扩展名。
-  return sanitized.length <= 48 ? sanitized : sanitized.substring(sanitized.length - 48);
+  return sanitized.length <= 48
+      ? sanitized
+      : sanitized.substring(sanitized.length - 48);
 }
 
 String _fnv1a32(String value) {

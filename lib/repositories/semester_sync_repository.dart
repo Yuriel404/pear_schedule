@@ -228,15 +228,16 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
       // 参考数据与本地一致（或本地未设置时无从谈起）：
       // 教务处 = 校历 = 本地 → 不提示。
       final matchesEveryKnownSource =
-        (cloudDate == null || _isSameDay(cloudDate, localDate)) &&
-        (jwcDate == null || _isSameDay(jwcDate, localDate));
+          (cloudDate == null || _isSameDay(cloudDate, localDate)) &&
+          (jwcDate == null || _isSameDay(jwcDate, localDate));
       if (matchesEveryKnownSource) return null;
 
       // 本地日期是学生自己坚持设置的（弹窗后手动改过 = manual 且与当前值
       // 一致）→ 自动路径永不打扰，这是「云端不静默覆盖本地」的另一面：
       // 云端也不静默打扰用户。只有手动核对（forceReview）才重新询问。
       final record = _tracked[key];
-      final isFirmManual = record != null &&
+      final isFirmManual =
+          record != null &&
           record.source == 'manual' &&
           _isSameDay(record.date, localDate);
       if (isFirmManual && !forceReview) return null;
@@ -250,7 +251,9 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     }
 
     // 两个来源同时在场且互相冲突 → 展示差异，让用户挑，不强推任何一个。
-    if (cloudDate != null && jwcDate != null && !_isSameDay(cloudDate, jwcDate)) {
+    if (cloudDate != null &&
+        jwcDate != null &&
+        !_isSameDay(cloudDate, jwcDate)) {
       return SemesterSyncPlan.sourceConflict(
         semester: term,
         jwcDate: jwcDate,
@@ -318,13 +321,11 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     final localDate = _settings.semesterStartDate;
     if (term.isEmpty || localDate == null) return;
     await restore();
-    final normalized = DateTime(
-      localDate.year,
-      localDate.month,
-      localDate.day,
-    );
+    final normalized = DateTime(localDate.year, localDate.month, localDate.day);
     final record = _tracked[_key(term)];
-    if (record != null && !record.fromRemote && _isSameDay(record.date, normalized)) {
+    if (record != null &&
+        !record.fromRemote &&
+        _isSameDay(record.date, normalized)) {
       return;
     }
     _tracked = Map<String, _TrackedDate>.of(_tracked)
@@ -368,7 +369,8 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     // 本地是学生自己坚持设置的日期：自动路径不再打扰，
     // 说明里要交代清楚"不会被自动覆盖"，避免用户以为同步坏了。
     final record = _tracked[_key(semester)];
-    final isFirmManual = record != null &&
+    final isFirmManual =
+        record != null &&
         record.source == 'manual' &&
         _isSameDay(record.date, localDate);
     if (isFirmManual) {
@@ -414,7 +416,9 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
   }
 
   bool _isSameDay(DateTime left, DateTime right) =>
-      left.year == right.year && left.month == right.month && left.day == right.day;
+      left.year == right.year &&
+      left.month == right.month &&
+      left.day == right.day;
 
   Future<void> _persist() async {
     final prefs = await _storage.open();
@@ -423,14 +427,14 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
   }
 
   String _encodeTracked() => jsonEncode({
-        for (final entry in _tracked.entries)
-          entry.key: {
-            'date': formatSemesterDate(entry.value.date),
-            'source': entry.value.source,
-            // 兼容旧版存档的布尔字段；新版以 source 为准。
-            'cloud': entry.value.fromRemote,
-          },
-      });
+    for (final entry in _tracked.entries)
+      entry.key: {
+        'date': formatSemesterDate(entry.value.date),
+        'source': entry.value.source,
+        // 兼容旧版存档的布尔字段；新版以 source 为准。
+        'cloud': entry.value.fromRemote,
+      },
+  });
 
   Map<String, _TrackedDate> _decodeTracked(String? raw) {
     if (raw == null || raw.isEmpty) return const {};
@@ -446,7 +450,9 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
         // 新存档带 source（cloud / jwc / manual）；旧存档只有 cloud 布尔值。
         final rawSource = fields['source'];
         final source =
-            (rawSource == 'cloud' || rawSource == 'jwc' || rawSource == 'manual')
+            (rawSource == 'cloud' ||
+                rawSource == 'jwc' ||
+                rawSource == 'manual')
             ? rawSource.toString()
             : (fields['cloud'] == true ? 'cloud' : 'manual');
         result[pair.key.toString()] = _TrackedDate(date: date, source: source);

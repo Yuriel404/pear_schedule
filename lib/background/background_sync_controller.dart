@@ -37,8 +37,10 @@ class BackgroundSyncController {
   }) : _state = storage == null ? null : BackgroundSyncStateStore(storage),
        _register = register ?? registerBackgroundSync,
        _cancel = cancel ?? cancelBackgroundSync,
-       _runLog = runLog ?? (storage == null ? null : BackgroundSyncRunLog(storage)),
-       _supported = supported ?? (defaultTargetPlatform == TargetPlatform.android);
+       _runLog =
+           runLog ?? (storage == null ? null : BackgroundSyncRunLog(storage)),
+       _supported =
+           supported ?? (defaultTargetPlatform == TargetPlatform.android);
 
   final SettingsRepository _settings;
   final AccountRepository _account;
@@ -83,9 +85,7 @@ class BackgroundSyncController {
     if (previous.isEmpty || previous == studentId) {
       // 首次登记：写上学号，之后换号才比对得出来。
       if (previous != studentId) {
-        await state.write(
-          (await state.read()).copyWith(studentId: studentId),
-        );
+        await state.write((await state.read()).copyWith(studentId: studentId));
       }
       return;
     }

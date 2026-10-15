@@ -146,10 +146,12 @@ class RemoteNotice {
     if (minVersion == null && maxVersion == null) return true;
     final local = _versionName(localVersion);
     if (local == null) return true;
-    if (minVersion case final String min when compareAppVersions(local, min) < 0) {
+    if (minVersion case final String min
+        when compareAppVersions(local, min) < 0) {
       return false;
     }
-    if (maxVersion case final String max when compareAppVersions(local, max) > 0) {
+    if (maxVersion case final String max
+        when compareAppVersions(local, max) > 0) {
       return false;
     }
     return true;

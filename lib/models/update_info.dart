@@ -9,4 +9,3 @@ class UpdateDownloadPreparation {
   final String message;
   final String? downloadDirectoryPath;
 }
-

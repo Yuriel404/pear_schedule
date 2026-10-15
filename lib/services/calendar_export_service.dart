@@ -10,10 +10,8 @@ import '../models/course_block_data.dart';
 ///
 /// 课表允许对教务课程做「仅某几周改时间/改地点」的局部调整，导出日历时
 /// 每个日程都要用当周的真实形态；默认实现不做任何调整。
-typedef CourseWeekResolver = CourseBlockData Function(
-  CourseBlockData course,
-  int week,
-);
+typedef CourseWeekResolver =
+    CourseBlockData Function(CourseBlockData course, int week);
 
 /// 导出范围：三类来源各自独立开关。
 ///
@@ -81,7 +79,8 @@ class CalendarExportService {
   static String fileNameFor({DateTime? now}) {
     final time = now ?? DateTime.now();
     String two(int value) => value.toString().padLeft(2, '0');
-    final stamp = '${time.year}${two(time.month)}${two(time.day)}'
+    final stamp =
+        '${time.year}${two(time.month)}${two(time.day)}'
         '_${two(time.hour)}${two(time.minute)}${two(time.second)}';
     return 'njust_schedule_$stamp.ics';
   }
@@ -122,7 +121,8 @@ class CalendarExportService {
     required DateTime semesterStart,
     required int remindBeforeMinutes,
     String calendarName = '梨课程课表',
-    CalendarDescriptionStyle descriptionStyle = CalendarDescriptionStyle.newline,
+    CalendarDescriptionStyle descriptionStyle =
+        CalendarDescriptionStyle.newline,
     CourseWeekResolver? resolve,
     DateTime? now,
   }) {
@@ -164,7 +164,7 @@ class CalendarExportService {
           remindBeforeMinutes: remindBeforeMinutes,
           descriptionStyle: descriptionStyle,
           stamp: stamp,
-          );
+        );
       }
     }
 
@@ -206,11 +206,12 @@ class CalendarExportService {
   /// 教务解析不出来周次时会给 `[1]`；本地编辑也可能写出越界周次，
   /// 这里统一收敛到 1..[maxWeek]，避免算出学期开始前（负偏移）的日期。
   List<int> _weeksOf(CourseBlockData course) {
-    final weeks = course.activeWeeks
-        .where((week) => week >= 1 && week <= maxWeek)
-        .toSet()
-        .toList()
-      ..sort();
+    final weeks =
+        course.activeWeeks
+            .where((week) => week >= 1 && week <= maxWeek)
+            .toSet()
+            .toList()
+          ..sort();
     return weeks;
   }
 
@@ -242,7 +243,9 @@ class CalendarExportService {
 
     final sectionStart = startSection + 1;
     final sectionEnd = startSection + course.sectionCount;
-    final lastSectionLabel = sectionEnd > sectionStart ? sectionEnd : sectionStart;
+    final lastSectionLabel = sectionEnd > sectionStart
+        ? sectionEnd
+        : sectionStart;
     final note = course.noteForWeek(week).trim();
     final details = <String>[
       '第 $week 周 ${scheduleDays[dayIndex]}',
@@ -257,7 +260,9 @@ class CalendarExportService {
     write('DTSTAMP:${_formatUtc(stamp)}');
     if (allDay) {
       write('DTSTART;VALUE=DATE:${_formatDate(date)}');
-      write('DTEND;VALUE=DATE:${_formatDate(date.add(const Duration(days: 1)))}');
+      write(
+        'DTEND;VALUE=DATE:${_formatDate(date.add(const Duration(days: 1)))}',
+      );
     } else {
       write('DTSTART;TZID=$timeZoneId:${_formatLocal(date, startMinutes)}');
       write('DTEND;TZID=$timeZoneId:${_formatLocal(date, endMinutes)}');
@@ -266,9 +271,7 @@ class CalendarExportService {
     final separator = multiline ? '\n' : ' · ';
     write('SUMMARY:${_escape(_summaryOf(course), multiline: multiline)}');
     if (course.location.isNotEmpty) {
-      write(
-        'LOCATION:${_escape(course.location, multiline: multiline)}',
-      );
+      write('LOCATION:${_escape(course.location, multiline: multiline)}');
     }
     write(
       'DESCRIPTION:${_escape(details.join(separator), multiline: multiline)}',
@@ -346,7 +349,9 @@ class CalendarExportService {
       if (end == offset) end = offset + 1;
 
       buffer.write(isFirst ? '' : ' ');
-      buffer.write(utf8.decode(bytes.sublist(offset, end), allowMalformed: true));
+      buffer.write(
+        utf8.decode(bytes.sublist(offset, end), allowMalformed: true),
+      );
       buffer.write('\r\n');
       offset = end;
       isFirst = false;

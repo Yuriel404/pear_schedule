@@ -26,13 +26,12 @@ StorageCleanupService createStorageCleanupService({
   required Future<void> Function() clearRemoteDataCache,
   List<StorageCleanupExtraItem> extraItems = const [],
   Object? tempDirectoryProvider,
-}) =>
-    _WebStorageCleanupService(
-      preferences: preferences,
-      diagnostics: diagnostics,
-      clearRemoteDataCache: clearRemoteDataCache,
-      extraItems: extraItems,
-    );
+}) => _WebStorageCleanupService(
+  preferences: preferences,
+  diagnostics: diagnostics,
+  clearRemoteDataCache: clearRemoteDataCache,
+  extraItems: extraItems,
+);
 
 class _WebStorageCleanupService extends StorageCleanupService {
   _WebStorageCleanupService({

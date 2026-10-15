@@ -33,6 +33,7 @@ abstract class ScheduleRepository extends Repository {
   Future<void> useAccount(String studentId);
 
   Future<void> clearRemoteState();
+
   /// [jitter] 默认 false：课表请求大多是用户点出来的（登录、切学期、手动刷新），
   /// 不该人为延后；只有后台静默错峰会显式传 true。
   Future<void> refresh({String? semesterName, bool jitter = false});
@@ -426,14 +427,12 @@ class LocalScheduleRepository extends ScheduleRepository {
   @override
   Future<void> removeAdjustment(String id) async {
     var changed = false;
-    _courseAdjustments = _courseAdjustments.map(
-      (key, list) {
-        final kept = list.where((item) => item.id != id).toList();
-        if (kept.length == list.length) return MapEntry(key, list);
-        changed = true;
-        return MapEntry(key, kept);
-      },
-    );
+    _courseAdjustments = _courseAdjustments.map((key, list) {
+      final kept = list.where((item) => item.id != id).toList();
+      if (kept.length == list.length) return MapEntry(key, list);
+      changed = true;
+      return MapEntry(key, kept);
+    });
     if (!changed) return;
     await _persistAdjustments();
     notifyListeners();

@@ -102,10 +102,7 @@ class ScheduleViewModel extends ViewModel {
   }
 
   /// 单个课程块的有效形态：套用命中该课、该星期、该周次的本地调整。
-  CourseBlockData effectiveCourse(
-    CourseBlockData course, {
-    int? week,
-  }) {
+  CourseBlockData effectiveCourse(CourseBlockData course, {int? week}) {
     return _effective(
       course,
       week ?? (showWholeSemester ? null : selectedWeek),

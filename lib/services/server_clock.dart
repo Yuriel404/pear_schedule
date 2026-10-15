@@ -70,9 +70,7 @@ class ServerClock extends ChangeNotifier {
     if (server == null) return false;
     final cachedFor = _readAge(age);
     // 服务器"现在" ≈ 响应生成时刻 + 它在缓存里躺了多久；没命中缓存时 Age 缺失。
-    final origin = cachedFor == Duration.zero
-        ? server
-        : server.add(cachedFor);
+    final origin = cachedFor == Duration.zero ? server : server.add(cachedFor);
     final local = _localNow();
     _offset = origin.difference(local);
     _syncedAt = local;

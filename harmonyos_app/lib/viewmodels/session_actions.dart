@@ -1,0 +1,459 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import '../models/account_type.dart';
+import '../repositories/account_repository.dart';
+import '../repositories/course_teacher_repository.dart';
+import '../repositories/schedule_repository.dart';
+import '../repositories/scores_repository.dart';
+import '../repositories/exams_repository.dart';
+import '../repositories/settings_repository.dart';
+import '../services/diagnostic/diagnostic_level.dart';
+import '../services/diagnostic_log.dart';
+import '../services/exam_score_alerts.dart';
+
+class SessionActions extends ChangeNotifier {
+  SessionActions(
+    this._account,
+    this._schedule,
+    this._scores,
+    this._exams,
+    this._settings, {
+    CourseTeacherRepository? courseTeachers,
+    ExamScoreAlertService? alerts,
+    DiagnosticLog? diagnostics,
+  }) : _courseTeachers = courseTeachers,
+       _alerts = alerts,
+       _diagnostics = diagnostics;
+  final AccountRepository _account;
+  final ScheduleRepository _schedule;
+  final ScoresRepository _scores;
+  final ExamsRepository _exams;
+  final SettingsRepository _settings;
+
+  /// 课程号 → 教师对照（成绩页显示教师用）；可空，便于测试只关心其余部分。
+  final CourseTeacherRepository? _courseTeachers;
+  final ExamScoreAlertService? _alerts;
+  final DiagnosticLog? _diagnostics;
+  bool _running = false;
+  bool get running => _running;
+  String? _error;
+  String? get error => _error;
+  bool _disposed = false;
+
+  DateTime? _lastSyncAttemptAt;
+
+  /// 上次发起同步的时间（含失败）；供诊断与策略判断参考。
+  DateTime? get lastSyncAttemptAt => _lastSyncAttemptAt;
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _setRunning(bool value) {
+    _running = value;
+    notifyListeners();
+  }
+
+  Future<void> restoreCaches() async {
+    // 几份缓存互不依赖，并行读取可以少等几个往返。
+    await Future.wait([
+      _schedule.restore(),
+      _scores.restore(),
+      _exams.restore(),
+      if (_courseTeachers != null) _courseTeachers.restore(),
+    ]);
+    // 缓存刚恢复完、还没联网：把"本地已经有的"登记成提醒基线（详见
+    // ExamScoreAlertService.seedBaseline）。新生 / 清过数据的设备此刻是空的，
+    // 于是第一批联网数据会全部提醒一次；老用户则是缓存里的历史不重弹。
+    await _alerts?.seedBaseline(
+      exams: _exams.exams,
+      scores: _scores.scores,
+      currentSemester: _schedule.semesterName,
+    );
+  }
+
+  Future<bool> _refresh({
+    String? semester,
+    bool refreshScores = true,
+    // 默认不延时：调用方没说要错峰，就按「用户点出来的」处理，立即发请求。
+    bool jitter = false,
+  }) async {
+    // 记录本次同步尝试时间（含失败）。
+    _lastSyncAttemptAt = DateTime.now();
+    await _schedule.refresh(semesterName: semester, jitter: jitter);
+    if (_schedule.lastError == null) {
+      // 课表同步成功即刷新「上次同步时间」：自动更新间隔从这里开始计。
+      await _settings.markScheduleSynced(DateTime.now());
+      // 顺手把这一学期的「课程号 → 教师」记进对照表：课表本身就带这两个字段，
+      // 不额外请求；成绩页显示教师就靠它。
+      await _rememberCourseTeachersOfCurrentSchedule();
+    }
+    if (_schedule.lastError != null) {
+      _error = _schedule.lastError;
+      _recordFailure('同步课表', _schedule.lastError);
+      // 同步失败但本地还有课表时会继续展示缓存：这条"退回缓存"必须留痕，
+      // 否则用户看到的界面与"同步成功"没有区别。
+      if (_schedule.hasScheduleCache) {
+        _diagnostics?.addEvent(
+          module: LogModule.sync,
+          eventType: 'cache_fallback',
+          step: '同步失败，继续展示本地缓存',
+          detail: _schedule.lastError ?? '',
+        );
+      }
+      _account.invalidateSession(_error);
+      return false;
+    }
+    // 考试与成绩都只依赖课表给出的学期，彼此无关：并行拉取可少一次串行往返。
+    await Future.wait([
+      _exams.refresh(
+        semesterName: _schedule.semesterName ?? '',
+        isGraduateAccount: _account.isGraduateAccount,
+        jitter: jitter,
+      ),
+      if (refreshScores)
+        _scores.refresh(
+          isGraduateAccount: _account.isGraduateAccount,
+          jitter: jitter,
+        ),
+    ]);
+    _error = _exams.lastError ?? (refreshScores ? _scores.lastError : null);
+    _recordFailure('同步考试安排', _exams.lastError);
+    _account.invalidateSession(_exams.lastError);
+    if (refreshScores) {
+      _recordFailure('同步成绩', _scores.lastError);
+      _account.invalidateSession(_scores.lastError);
+    }
+    return _error == null;
+  }
+
+  void _recordFailure(String step, String? message) {
+    if (message == null || message.isEmpty) return;
+    _diagnostics?.addEvent(
+      module: LogModule.sync,
+      eventType: looksLikeNetworkFailure(message)
+          ? 'network_failed'
+          : 'sync_failed',
+      step: step,
+      detail: message,
+    );
+  }
+
+  String get _accountKindLabel => _account.isGraduateAccount ? '研究生' : '本科生';
+
+  Future<bool> loginAndSync({
+    required String username,
+    required String password,
+    String captcha = '',
+    bool persistCredentials = true,
+    bool refreshScores = true,
+    // 登录本身就是用户点出来的：默认立即拉取，只有后台静默路径显式传 true。
+    bool jitter = false,
+  }) async {
+    final isGraduateAccount =
+        AccountType.fromStudentId(username) == AccountType.graduate;
+    if (_running) return false;
+    if (username.trim().isEmpty || password.isEmpty) {
+      _error = '请输入学号和密码';
+      notifyListeners();
+      return false;
+    }
+    _error = null;
+    _setRunning(true);
+    try {
+      // 只有“真的换了学号”时才清远程缓存。
+      //
+      // 退出登录会清掉账号密码，但会保留 lastLoginStudentId；因此同一学号重新登录
+      // 不会被误判为换号，课表缓存（含自定义备注）与学期（校历）缓存都会保留。
+      // 若本地有缓存却不知道归属（老数据没有学号标识），按换号处理：宁可重拉，
+      // 也不要让上一个账号的课表串到新账号名下。
+      final studentId = AccountRepository.studentIdOf(username);
+      final previousStudentId = _account.lastLoginStudentId;
+      final changed = previousStudentId == null
+          ? _schedule.hasLiveData ||
+                _scores.hasScoresCache ||
+                _exams.hasExamsCache
+          : previousStudentId != studentId;
+      final ok = await _account.login(
+        username: username,
+        password: password,
+        isGraduateAccount: isGraduateAccount,
+        captcha: captcha,
+        persistCredentials: persistCredentials,
+      );
+      if (!ok) {
+        _error = _account.lastError;
+        _recordFailure('登录（$_accountKindLabel）', _error);
+        return false;
+      }
+      // 登录成功后把本地存档对齐到该学号：备注与自定义课程各归各的，
+      // 不同学号之间不会互相读到对方的数据。同号重登时是空操作。
+      await _schedule.useAccount(studentId);
+      if (changed) {
+        await _schedule.clearRemoteState();
+        await _scores.clearRemoteState();
+        await _exams.clearRemoteState();
+      }
+      final succeeded = await _refresh(
+        refreshScores: refreshScores,
+        jitter: jitter,
+      );
+      if (succeeded) {
+        _diagnostics?.add(
+          step: '登录并同步（$_accountKindLabel）',
+          detail: '成功，当前学期 ${_schedule.semesterName ?? '未知'}',
+        );
+      }
+      return succeeded;
+    } catch (error) {
+      _error = error.toString().replaceFirst('Exception: ', '');
+      _recordFailure('登录（$_accountKindLabel）', _error);
+      return false;
+    } finally {
+      _setRunning(false);
+    }
+  }
+
+  /// 同步（冷启动、回前台静默刷新、用户点刷新都会走这里）。
+  ///
+  /// 只等课表与考试——它们决定用户打开 App 后第一眼看到的内容；
+  /// 成绩与课表无关，放到最后静默补拉，不占用“同步中”状态。
+  ///
+  /// [userInitiated] 为真表示由用户主动操作触发（点刷新、下拉刷新）：此时
+  /// **不发随机前导延时**——用户已经在盯着进度条，人为拖延没有任何风控收益。
+  Future<void> resync({bool initial = false, bool userInitiated = false}) async {
+    if (_running) return;
+    if (!_account.hasSavedCredentials) {
+      _error = '本地未保存账号信息，请重新登录';
+      notifyListeners();
+      return;
+    }
+    // 随机前导延时只给**静默**触发用（回到前台 TTL 刷新、后台补拉），用于错峰
+    // 降低触发教务处风控的概率；首屏（冷启动）要尽快出内容，用户主动操作更
+    // 不该等——两者都跳过。
+    final jitter = !initial && !userInitiated;
+    if (_account.isGraduateAccount && _account.isLoggedIn) {
+      _error = null;
+      _setRunning(true);
+      try {
+        await _refresh(
+          semester: _schedule.semesterName,
+          refreshScores: false,
+          jitter: jitter,
+        );
+      } finally {
+        _setRunning(false);
+      }
+    } else {
+      await loginAndSync(
+        username: _account.savedUsername!,
+        password: _account.savedPassword!,
+        persistCredentials: false,
+        refreshScores: false,
+        jitter: jitter,
+      );
+    }
+    // 后台补拉成绩/四六级始终加延时错峰：与首屏无关，晚一点用户无感。
+    unawaited(_refreshScoresQuietly());
+  }
+
+  /// 回到前台时按 TTL 决定是否静默刷新。
+  ///
+  /// 直接复用 [resync]：内部会先用本地账号密码完成登录，因此会话过期时由请求层
+  /// 静默重登兜底、对用户无感；只有凭据失效或需要验证码这类无法自动完成的情况，
+  /// 才与手动刷新一致地提示重新登录。用“上次尝试时间”做闸门，避免失败后被反复重试。
+  Future<void> refreshIfStale() async {
+    if (_running) return;
+    // 未保存账号密码（含用户已手动退出）时不打扰，等用户自己操作。
+    if (!_account.hasSavedCredentials) return;
+    // 回到前台同样遵守「课表同步策略」：默认有课表就不自动更新。
+    if (!shouldAutoSyncSchedule(atStartup: false)) return;
+    _diagnostics?.add(
+      step: '回到前台自动刷新',
+      detail: '按课表同步策略判定需要更新，开始静默刷新',
+    );
+    await resync();
+  }
+
+  /// 按当前「课表同步策略」判断现在是否应该自动联网同步课表。
+  ///
+  /// 规则（与设置页「课表同步」一一对应）：
+  /// - 本地没有课表缓存 → 立即同步（首次必须拿到数据，不受任何间隔限制）；
+  /// - [atStartup] 为真、且开启了「启动时同步课表」→ 同步；
+  /// - 「自动更新间隔」非「不自动更新」、且距上次成功同步已达该间隔 → 同步；
+  /// - 其余情况 → 跳过（默认行为：本地已有课表就不打扰教务处）。
+  ///
+  /// 手动刷新（下拉、按钮）不经过这里，始终强制同步。
+  bool shouldAutoSyncSchedule({required bool atStartup}) {
+    if (!_account.hasSavedCredentials) return false;
+    // 没有课表缓存时，无论什么策略都要先拉到数据。
+    if (!_schedule.hasScheduleCache) return true;
+    if (atStartup && _settings.syncScheduleOnLaunch) return true;
+    final interval = _settings.scheduleSyncInterval.interval;
+    if (interval == null) return false;
+    final last = _settings.lastScheduleSyncAt;
+    if (last == null) return true;
+    return DateTime.now().difference(last) >= interval;
+  }
+
+  /// 启动批量刷新里相邻两个请求的间隔：考试 → 成绩 → 四六级。
+  ///
+  /// 1s 足以错开时间戳、避开「同一秒连发」的限流特征，又不会让用户干等——
+  /// 这里刻意不用后台路径的 3~5s 随机前导延时：用户刚打开 App，考试与成绩
+  /// 是他最想看的内容之一。
+  static const _startupRequestSpacing = Duration(seconds: 1);
+
+  /// 启动时静默刷新考试与成绩（与「课表同步策略」解耦）。
+  ///
+  /// 课表在退补选后基本稳定，默认不自动拉是合理的；但考试安排会在学期中随时
+  /// 公布或调整、成绩也会陆续出分，"漏看"的代价大得多。因此每次冷启动都直接
+  /// 拉一次：立即发第一个请求，相邻请求间隔 [_startupRequestSpacing]。
+  ///
+  /// 静默语义：不计入 running、不改变界面状态，失败只落诊断日志。
+  Future<void> refreshExamsAndScoresQuietly() async {
+    if (_running) return;
+    // 用户已手动退出（凭据被清）时不打扰；有凭据但会话过期由请求层静默重登。
+    if (!_account.hasSavedCredentials) return;
+    _diagnostics?.add(
+      step: '启动静默刷新考试与成绩',
+      detail: '与课表同步策略无关，每次启动都拉；相邻请求间隔 1s',
+    );
+    await _refreshExamsQuietly();
+    await Future<void>.delayed(_startupRequestSpacing);
+    await _refreshScoresQuietly(jitter: false, spacing: _startupRequestSpacing);
+    // 成绩拿到之后才知道"有哪些学期"，这时再补课程教师对照：
+    // 放在启动后台做，用户点开成绩页时直接读缓存，不必干等。
+    unawaited(backfillCourseTeachers());
+  }
+
+  /// 把当前课表的「课程号 → 教师」记进对照表。
+  Future<void> _rememberCourseTeachersOfCurrentSchedule() async {
+    final courseTeachers = _courseTeachers;
+    final semester = _schedule.semesterName;
+    if (courseTeachers == null || semester == null || semester.isEmpty) return;
+    try {
+      await courseTeachers.rememberSemester(
+        semester: semester,
+        teachers: _schedule.courseTeachers,
+      );
+    } catch (_) {
+      // 记不上不影响课表同步本身；下次同步会再试。
+    }
+  }
+
+  /// 补齐成绩里出现、但本地还没有课程教师的学期。
+  ///
+  /// 数据来源是各学期的课表（课表页本身带课程号与教师），因此要逐个学期拉课表，
+  /// 每拉一个都会改教务的"当前学期"——所以按 [interval] 拉开间隔，并在最后
+  /// 把教务切回用户当前学期。整个过程在后台，失败静默：查成绩读的是本地缓存，
+  /// 没有教师就只显示课程名，不让用户等。
+  Future<int> backfillCourseTeachers({
+    Duration interval = const Duration(seconds: 5),
+  }) async {
+    final courseTeachers = _courseTeachers;
+    if (courseTeachers == null || !_account.hasSavedCredentials) return 0;
+    final semesters = <String>{
+      for (final entry in _scores.scores)
+        if (entry.semester.trim().isNotEmpty) entry.semester.trim(),
+    };
+    if (semesters.isEmpty) return 0;
+    try {
+      final filled = await courseTeachers.backfill(
+        semesters: semesters,
+        currentSemester: _schedule.semesterName ?? '',
+        interval: interval,
+        // 用户中途自己同步（下拉刷新、切学期…）时让路：两边都在改教务的
+        // "当前学期"，跑下去只会互相打架。
+        shouldStop: () => _running,
+      );
+      if (filled > 0) {
+        _diagnostics?.add(
+          step: '补齐课程教师对照',
+          detail: '新增 $filled 个学期的课程教师',
+        );
+      }
+      return filled;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// 后台静默补拉考试安排：不计入 running，也不改变启动同步的结果。
+  Future<void> _refreshExamsQuietly() async {
+    if (!_account.hasSavedCredentials) return;
+    try {
+      await _exams.refresh(
+        semesterName: _schedule.semesterName ?? '',
+        isGraduateAccount: _account.isGraduateAccount,
+        jitter: false,
+      );
+      _recordFailure('同步考试安排', _exams.lastError);
+      _account.invalidateSession(_exams.lastError);
+    } catch (_) {
+      // 后台补拉失败不影响已经拿到的课表数据。
+    }
+  }
+
+  /// 后台静默补拉成绩：不计入 running，也不改变启动同步的结果。
+  ///
+  /// [jitter] 默认为 true（沿用后台路径的 3~5s 错峰）；启动批量刷新传 false，
+  /// 只靠调用方安排的 [_startupRequestSpacing] 间隔错开。
+  Future<void> _refreshScoresQuietly({
+    bool jitter = true,
+    Duration? spacing,
+  }) async {
+    if (!_account.hasSavedCredentials) return;
+    try {
+      await _scores.refresh(
+        isGraduateAccount: _account.isGraduateAccount,
+        jitter: jitter,
+        spacing: spacing,
+      );
+      _recordFailure('同步成绩', _scores.lastError);
+      _account.invalidateSession(_scores.lastError);
+    } catch (_) {
+      // 后台补拉失败不影响已经拿到的课表与考试数据。
+    }
+  }
+
+  Future<void> selectSemester(String value) async {
+    // 用户主动切换学期：立即发起，不加错峰延时。
+    if (_running) return;
+    if (!_account.isLoggedIn) {
+      _error = '登录状态已失效，请重新登录';
+      _recordFailure('切换学期 → $value', _error);
+      notifyListeners();
+      return;
+    }
+    if (value == _schedule.semesterName && _schedule.hasLiveData) return;
+    _error = null;
+    _setRunning(true);
+    try {
+      // Clear the previous term's exam cache before changing terms.
+      await _exams.clearRemoteState();
+      await _refresh(semester: value, refreshScores: false, jitter: false);
+    } finally {
+      _setRunning(false);
+    }
+    if (_error == null) {
+      _diagnostics?.add(
+        step: '切换学期 → $value',
+        detail: '成功，当前学期 ${_schedule.semesterName ?? '未知'}',
+      );
+    }
+  }
+
+  Future<void> logout() async {
+    if (_running) return;
+    _error = null;
+    await _account.logout();
+    notifyListeners();
+  }
+}

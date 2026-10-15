@@ -58,16 +58,12 @@ class CourseAdjustment {
       final oldTime = original == null
           ? null
           : '${original.startSection + 1}-${original.startSection + original.sectionCount} 节';
-      parts.add(
-        oldTime == null ? '时间改为 $newTime' : '时间 $oldTime → $newTime',
-      );
+      parts.add(oldTime == null ? '时间改为 $newTime' : '时间 $oldTime → $newTime');
     }
     if (changesLocation) {
       final newRoom = location!.trim();
       final oldRoom = original?.location.trim() ?? '';
-      parts.add(
-        oldRoom.isEmpty ? '地点改为 $newRoom' : '地点 $oldRoom → $newRoom',
-      );
+      parts.add(oldRoom.isEmpty ? '地点改为 $newRoom' : '地点 $oldRoom → $newRoom');
     }
     final body = parts.isEmpty ? '仅添加备注' : parts.join('；');
     final scope = isPermanent ? '全学期' : '第 ${WeekSpec.format(weeks)} 周';

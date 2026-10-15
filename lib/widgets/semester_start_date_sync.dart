@@ -156,8 +156,10 @@ Future<void> syncSemesterStartDate(
   // 确认对话框必须挂在活页面上：页面已销毁时只能放弃弹窗，
   // 改用一句提示交代「有参考日期但没问成」，避免静默。
   if (!context.mounted) {
-    notify('检测到 ${plan.semester} 的参考日期，'
-        '可在「设置 → 学期开始日期」中查看或采用。');
+    notify(
+      '检测到 ${plan.semester} 的参考日期，'
+      '可在「设置 → 学期开始日期」中查看或采用。',
+    );
     return;
   }
   final choice = await showSemesterSyncDialog(context, plan);

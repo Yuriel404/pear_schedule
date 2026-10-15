@@ -19,8 +19,7 @@ abstract class CourseLocationSearchGuard {
   static const int minKeywordLength = 2;
 
   /// 条件说明：界面常驻提示与"两个都空"时的报错共用这一句，避免两处说法不一。
-  static const String conditionHint =
-      '可以查询满足关键词或筛选条件的课程（二者至少选一个）';
+  static const String conditionHint = '可以查询满足关键词或筛选条件的课程（二者至少选一个）';
 
   /// 这次查询能不能发：返回 null 表示可以，否则返回给用户看的原因。
   static String? blockerFor(String keyword, CourseLocationFilters filters) {

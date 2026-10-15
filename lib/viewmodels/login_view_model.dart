@@ -71,6 +71,7 @@ class LoginViewModel extends ViewModel {
         username,
         isGraduateAccount: isGraduateStudent(username),
       );
+
   /// 个人页的「刷新」按钮：用户主动操作，立即发起、不加错峰延时。
   Future<void> Function() get resync =>
       () => _session.resync(userInitiated: true);

@@ -224,7 +224,9 @@ class BackgroundSyncStateStore {
 
   BackgroundSyncFailure _readFailure(String? raw) {
     if (raw == null || raw.isEmpty) return BackgroundSyncFailure.none;
-    return BackgroundSyncFailure.values.where((it) => it.name == raw).firstOrNull ??
+    return BackgroundSyncFailure.values
+            .where((it) => it.name == raw)
+            .firstOrNull ??
         BackgroundSyncFailure.unknown;
   }
 }

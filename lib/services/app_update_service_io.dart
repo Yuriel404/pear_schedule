@@ -39,10 +39,7 @@ class AppUpdateService {
 
     final downloadDirectoryPath = await _resolveAndroidUpdateDirectoryPath();
     if (downloadDirectoryPath == null || downloadDirectoryPath.isEmpty) {
-      _logEvent(
-        eventType: 'update_download_blocked',
-        step: '定位不到可写入的安装包目录',
-      );
+      _logEvent(eventType: 'update_download_blocked', step: '定位不到可写入的安装包目录');
       return const UpdateDownloadPreparation(
         canDownloadAndInstall: false,
         message: '当前设备无法定位可写入的安装包目录，不能自动下载安装 APK。',
@@ -51,10 +48,7 @@ class AppUpdateService {
 
     final canInstallApk = await _canRequestPackageInstalls();
     if (!canInstallApk) {
-      _logEvent(
-        eventType: 'update_download_blocked',
-        step: '未获授权安装未知来源应用',
-      );
+      _logEvent(eventType: 'update_download_blocked', step: '未获授权安装未知来源应用');
       await _openManageUnknownAppSources();
       return const UpdateDownloadPreparation(
         canDownloadAndInstall: false,
@@ -97,7 +91,9 @@ class AppUpdateService {
         versionCode: versionCode,
         sha256Hex: expected,
       );
-      final cached = File('${directory.path}${Platform.pathSeparator}$cachedName');
+      final cached = File(
+        '${directory.path}${Platform.pathSeparator}$cachedName',
+      );
       if (await cached.exists() && await _matchesSha256(cached, expected)) {
         final size = await cached.length();
         _logEvent(
@@ -201,9 +197,7 @@ class AppUpdateService {
       );
       throw Exception('安装包已下载到 ${file.path}，但无法自动打开：${openResult.message}');
     }
-    return reused
-        ? '安装包已在设备上，直接安装：${file.path}'
-        : '安装包已下载到：${file.path}';
+    return reused ? '安装包已在设备上，直接安装：${file.path}' : '安装包已下载到：${file.path}';
   }
 
   /// 本地重算摘要，确认这次要复用的旧包内容没错。
@@ -231,8 +225,7 @@ class AppUpdateService {
   }
 
   /// 日志里只写文件名：完整路径太长，报告里已有足够信息定位。
-  String _fileNameOf(File file) =>
-      file.path.split(Platform.pathSeparator).last;
+  String _fileNameOf(File file) => file.path.split(Platform.pathSeparator).last;
 
   /// 版本 + 构建号的展示写法。
   String _versionLabel(String normalizedVersion, int? versionCode) {
@@ -245,8 +238,7 @@ class AppUpdateService {
       error.toString().replaceFirst('Exception: ', '');
 
   /// 已下载安装包的占用字节数。
-  Future<int> downloadedUpdatesBytes() =>
-      _scanUpdateFiles(delete: false);
+  Future<int> downloadedUpdatesBytes() => _scanUpdateFiles(delete: false);
 
   /// 删除已下载但尚未安装（或装完残留）的安装包，返回释放的字节数。
   ///

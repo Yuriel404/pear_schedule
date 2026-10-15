@@ -115,9 +115,9 @@ class SemesterDateCatalog {
             ? Map<Object?, Object?>.of(pair.value as Map)
             : const {};
         final date = _parseDate(
-          pair.value is String ? pair.value : fields['startDate'] ??
-              fields['date'] ??
-              fields['start'],
+          pair.value is String
+              ? pair.value
+              : fields['startDate'] ?? fields['date'] ?? fields['start'],
         );
         if (date == null) continue;
         add(

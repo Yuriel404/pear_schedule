@@ -321,6 +321,7 @@ class AppDependencies {
       await scoresRepository.restore();
     }
   }
+
   late final AboutViewModel about;
 
   /// 存储与清理：统计并清理各类缓存与临时文件。

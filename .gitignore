@@ -58,3 +58,10 @@ app.*.map.json
 /.codebuddy
 /.codebuddy/
 subprojects/announce-platform/.env
+# 鸿蒙副本工程的本地工具链（fork、SDK、pub 缓存），体积巨大不入库
+harmonyos_app/.tools/
+harmonyos_app/build/
+harmonyos_app/ohos/build/
+harmonyos_app/ohos/entry/build/
+.workbuddy-ai
+.codebuddy

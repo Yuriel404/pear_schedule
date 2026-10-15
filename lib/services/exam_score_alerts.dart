@@ -100,7 +100,9 @@ class ExamScoreAlertService {
   /// 后台任务只用这一个入口决定要不要发通知：发过就不再发，避免同一条成绩
   /// 每 15 分钟弹一次通知。它**不影响弹窗判定**，所以用户进 App 仍然会看到
   /// 贴脸提醒（见 [pendingExams]）。
-  Future<List<ExamEntry>> pendingExamNotifications(List<ExamEntry> exams) async {
+  Future<List<ExamEntry>> pendingExamNotifications(
+    List<ExamEntry> exams,
+  ) async {
     final pending = await pendingExams(exams);
     return _filterNotified(pending, _examKey, _examNotifiedKey);
   }
@@ -122,10 +124,8 @@ class ExamScoreAlertService {
       _markShown(_examSeenKey, [for (final exam in exams) _examKey(exam)]);
 
   /// 成绩提醒已经**弹窗**展示给用户后登记。
-  Future<void> markScoresShown(List<ScoreEntry> scores) => _markShown(
-    _scoreSeenKey,
-    [for (final entry in scores) _scoreKey(entry)],
-  );
+  Future<void> markScoresShown(List<ScoreEntry> scores) =>
+      _markShown(_scoreSeenKey, [for (final entry in scores) _scoreKey(entry)]);
 
   /// 考试通知已经发出后登记，之后不再重复发同一条通知。
   Future<void> markExamsNotified(List<ExamEntry> exams) =>

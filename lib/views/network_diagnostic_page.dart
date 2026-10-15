@@ -346,7 +346,9 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
     if (dns != null) {
       blocks.add(
         _detailBlock(context, 'DNS', [
-          dns.success ? '解析成功${_ms(dns.durationMs)}' : '解析失败${_ms(dns.durationMs)}',
+          dns.success
+              ? '解析成功${_ms(dns.durationMs)}'
+              : '解析失败${_ms(dns.durationMs)}',
           if (dns.addresses.isNotEmpty) '地址 ${dns.addresses.join('、')}',
           ..._errorLines(dns.errorType, dns.errorMessage),
         ]),

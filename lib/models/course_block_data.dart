@@ -33,8 +33,10 @@ class CourseBlockData {
   final Map<int, String> weekNotes;
   final String location;
   final String teacher;
+
   /// 教务课程号，例如 21420102；自定义课程/考试为空。
   final String courseCode;
+
   /// 学分，例如 0.5；自定义课程/考试为空。
   final String credit;
 
@@ -140,7 +142,8 @@ class CourseBlockData {
       'note': note,
       if (weekNotes.isNotEmpty)
         'weekNotes': {
-          for (final entry in weekNotes.entries) entry.key.toString(): entry.value,
+          for (final entry in weekNotes.entries)
+            entry.key.toString(): entry.value,
         },
       'location': location,
       'teacher': teacher,

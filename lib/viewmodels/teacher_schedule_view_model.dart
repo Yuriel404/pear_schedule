@@ -174,10 +174,9 @@ class TeacherScheduleViewModel extends CourseQueryViewModel {
       // 就能直接显示院系，不必再查一次课表。
       final departmentCode = _firstDepartmentCode(entries);
       if (departmentCode != null) {
-        unawaited(_repository.rememberTeacherDepartment(
-          teacher.id,
-          departmentCode,
-        ));
+        unawaited(
+          _repository.rememberTeacherDepartment(teacher.id, departmentCode),
+        );
       }
       isLoadingTeacherCourses = false;
       notifyListeners();

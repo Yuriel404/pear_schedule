@@ -100,7 +100,10 @@ class AppNotificationService {
   ///
   /// [updated] 为 true 表示这不是新排的考试，而是**已有考试改了时间 / 地点**：
   /// 值得提醒，但不能说成"又多了一门考试"。
-  Future<bool> notifyExams(List<ExamEntry> exams, {bool updated = false}) async {
+  Future<bool> notifyExams(
+    List<ExamEntry> exams, {
+    bool updated = false,
+  }) async {
     if (exams.isEmpty) {
       return false;
     }
@@ -110,11 +113,7 @@ class AppNotificationService {
         ? '梨课程-$label'
         : '梨课程-$label（${exams.length} 门）';
     final body = exams.length == 1
-        ? _joinParts([
-            first.title,
-            first.examTime,
-            _roomOf(first),
-          ])
+        ? _joinParts([first.title, first.examTime, _roomOf(first)])
         : updated
         ? '${first.title} 等 ${exams.length} 门课程的考试安排已调整'
         : '${first.title} 等 ${exams.length} 门课程已安排考试'
@@ -272,11 +271,7 @@ class AppNotificationService {
       }
     } catch (error) {
       _available = false;
-      _diagnostics?.addAction(
-        '初始化通知 · 失败',
-        detail: '$error',
-        isError: true,
-      );
+      _diagnostics?.addAction('初始化通知 · 失败', detail: '$error', isError: true);
     }
     return _available;
   }
@@ -319,11 +314,7 @@ class AppNotificationService {
       // Linux / Windows / Web：系统自己决定能不能显示，插件无需申请。
       return true;
     } catch (error) {
-      _diagnostics?.addAction(
-        '申请通知权限 · 失败',
-        detail: '$error',
-        isError: true,
-      );
+      _diagnostics?.addAction('申请通知权限 · 失败', detail: '$error', isError: true);
       return false;
     }
   }

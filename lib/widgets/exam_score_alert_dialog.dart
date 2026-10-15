@@ -24,9 +24,7 @@ Future<void> showExamAlertDialog(
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => _AlertDialog(
-      title: exams.length == 1
-          ? '梨课程-考试通知'
-          : '梨课程-考试通知（${exams.length} 门）',
+      title: exams.length == 1 ? '梨课程-考试通知' : '梨课程-考试通知（${exams.length} 门）',
       icon: Icons.event_note_rounded,
       subtitle: '教务系统更新了考试安排，以下考试尚未开始：',
       children: [
@@ -40,8 +38,7 @@ Future<void> showExamAlertDialog(
               if (exam.seatNumber.isNotEmpty) '座位 ${exam.seatNumber}',
             ],
           ),
-        if (hidden > 0)
-          _MoreHint(text: '其余 $hidden 门考试可在「考试安排」页查看'),
+        if (hidden > 0) _MoreHint(text: '其余 $hidden 门考试可在「考试安排」页查看'),
       ],
     ),
   );
@@ -61,9 +58,7 @@ Future<void> showScoreAlertDialog(
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => _AlertDialog(
-      title: scores.length == 1
-          ? '梨课程-成绩通知'
-          : '梨课程-成绩通知（${scores.length} 门）',
+      title: scores.length == 1 ? '梨课程-成绩通知' : '梨课程-成绩通知（${scores.length} 门）',
       icon: Icons.school_rounded,
       subtitle: semester == null || semester.isEmpty
           ? '当前学期有以下新成绩：'
@@ -81,8 +76,7 @@ Future<void> showScoreAlertDialog(
             ],
             highlight: entry.score,
           ),
-        if (hidden > 0)
-          _MoreHint(text: '其余 $hidden 门成绩可在「成绩」页查看'),
+        if (hidden > 0) _MoreHint(text: '其余 $hidden 门成绩可在「成绩」页查看'),
       ],
     ),
   );
@@ -168,11 +162,7 @@ class _MoreHint extends StatelessWidget {
 }
 
 class _AlertItem extends StatelessWidget {
-  const _AlertItem({
-    required this.title,
-    required this.lines,
-    this.highlight,
-  });
+  const _AlertItem({required this.title, required this.lines, this.highlight});
 
   final String title;
   final List<String> lines;

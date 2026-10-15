@@ -50,7 +50,8 @@ class BackgroundSyncRunRecord {
       at: DateTime.fromMillisecondsSinceEpoch(
         (json['at'] as num?)?.toInt() ?? 0,
       ),
-      failure: BackgroundSyncFailure.values
+      failure:
+          BackgroundSyncFailure.values
               .where((it) => it.name == json['failure'])
               .firstOrNull ??
           BackgroundSyncFailure.unknown,

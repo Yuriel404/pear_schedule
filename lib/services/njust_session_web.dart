@@ -62,11 +62,7 @@ class NjustSession {
       await _ensureProxySession();
       return _hasActiveLogin;
     } catch (error) {
-      _diagnostics?.add(
-        step: '探测代理登录态失败',
-        detail: '$error',
-        isError: true,
-      );
+      _diagnostics?.add(step: '探测代理登录态失败', detail: '$error', isError: true);
       return false;
     }
   }
@@ -142,7 +138,8 @@ class NjustSession {
         attempts = attempt + 1;
         _diagnostics?.add(
           step: '网络请求重试',
-          detail: '$method ${uri.toString()} · 第 ${attempt + 1} 次尝试'
+          detail:
+              '$method ${uri.toString()} · 第 ${attempt + 1} 次尝试'
               '（${delay.inMilliseconds}ms 后）：$error',
         );
       },
@@ -315,11 +312,7 @@ class NjustSession {
     } catch (error) {
       // 不保留失败的 in-flight 结果，否则后续请求会一直复用同一个错误。
       _proxySessionInit = null;
-      _diagnostics?.add(
-        step: '代理会话初始化失败',
-        detail: '$error',
-        isError: true,
-      );
+      _diagnostics?.add(step: '代理会话初始化失败', detail: '$error', isError: true);
       rethrow;
     }
   }

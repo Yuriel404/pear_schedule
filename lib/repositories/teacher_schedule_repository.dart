@@ -243,8 +243,8 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
     notifyListeners();
 
     try {
-      final fetched = await (_fetchDirectory?.call() ??
-          _service.fetchTeacherDirectory());
+      final fetched =
+          await (_fetchDirectory?.call() ?? _service.fetchTeacherDirectory());
       if (fetched.teachers.isEmpty) {
         _lastSyncSucceeded = false;
         final message = '教师名单为空，可能未登录或教务页面已改版';
@@ -338,7 +338,9 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   Future<CourseLocationFilterOptions> fetchCourseLocationFilterOptions({
     bool forceRefresh = false,
   }) {
-    return _service.fetchCourseLocationFilterOptions(forceRefresh: forceRefresh);
+    return _service.fetchCourseLocationFilterOptions(
+      forceRefresh: forceRefresh,
+    );
   }
 
   String _encodeDocument() {
