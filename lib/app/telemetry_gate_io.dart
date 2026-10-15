@@ -17,6 +17,36 @@ import '../services/preferences_service.dart';
 /// 不是密钥：它要随客户端一起分发，抓包就能看到，所以直接写在代码里。
 const String _clarityProjectId = 'yu11c22alm';
 
+/// 编译期排查开关：`--dart-define=CLARITY_RELEASE_LOGGING=true` 强制打开 Clarity
+/// 全量日志，**任何构建模式下生效**。
+///
+/// 名字与 SDK 内的同名 define 保持一致：release 包的默认静默本来就是 SDK 自己
+/// 按 `shouldOverride`（非 debug + 未开这个开关 + 级别 ≤ Error → 降为 None）
+/// 做的，我们显式传 Verbose 不为「让 release 出声」，只为把「开关打开时能看到
+/// 完整日志」这条排查出路留住。
+const bool _clarityReleaseLogging = bool.fromEnvironment('CLARITY_RELEASE_LOGGING');
+
+/// Clarity 日志级别策略（按构建模式分档）。
+///
+/// - debug：`Info`——保留 `Clarity activated!` 等关键行，丢掉逐帧的
+///   `Ignoring RenderXxx` 洪水（实测十几秒刷出上百条，logcat 与应用内诊断
+///   日志一起被冲垮，且毫无排障价值）；
+/// - release / profile：`Error`——与 SDK 的 `shouldOverride` 组成双保险：
+///   未开 [_clarityReleaseLogging] 时 SDK 自行降为 `None`，一个字符都不打；
+/// - [_clarityReleaseLogging]：强制 `Verbose`——排查「release 包会话传不上去」
+///   这类问题的唯一入口，勿删。
+///
+/// 历史上这里恒为 `Verbose`，当时的判断是「release 静默交给 SDK 自己降级，
+/// 手动按 kReleaseMode 降级会掐死 CLARITY_RELEASE_LOGGING 排查场景」。该判断
+/// 对 release 成立，但漏掉了 debug 包：`kDebugMode` 下 SDK 不做任何降级，
+/// Verbose 直接刷屏。现在 debug 收 `Info`、release 收 `Error`，排查出路由
+/// [_clarityReleaseLogging] 显式保留，两个诉求不再互斥。
+LogLevel get _clarityLogLevel {
+  if (_clarityReleaseLogging) return LogLevel.Verbose;
+  if (kReleaseMode || kProfileMode) return LogLevel.Error;
+  return LogLevel.Info;
+}
+
 /// 编译期总开关：`--dart-define=TELEMETRY_ENABLED=false` 可整体停用遥测。
 ///
 /// 用于「只是想验证包体」「在无 Firebase 凭据的环境构建」这类场景，不改代码。
@@ -175,14 +205,10 @@ class _TelemetryGateState extends State<TelemetryGate> {
       app: widget.child,
       clarityConfig: ClarityConfig(
         projectId: _clarityProjectId,
-        // 恒为 Verbose，**不要**按 kReleaseMode 手动降级。
-        //
-        // release 下出不出声由 SDK 自己判断：只有「非 debug 构建 + 未开
-        // CLARITY_RELEASE_LOGGING + level ≤ Error」三条同时成立才降级为 None。
-        // 于是：flutter run / debug 包 → 输出 [Clarity] 日志；release 包默认静默；
-        // release + --dart-define=CLARITY_RELEASE_LOGGING=true → 照常输出。
-        // 若写成 `kReleaseMode ? None : Verbose`，最后那种排查场景会被一并掐死。
-        logLevel: LogLevel.Verbose,
+        // 按构建模式分档，理由见 [_clarityLogLevel]：debug 收 Info 防刷屏，
+        // release / profile 收 Error（SDK 未开 CLARITY_RELEASE_LOGGING 时自行
+        // 降为 None），开了则强制 Verbose 供排查。
+        logLevel: _clarityLogLevel,
       ),
     );
   }
