@@ -166,8 +166,8 @@ class _LoginPageState extends State<LoginPage> {
                                         '检查更新',
                                         detail: localVersion,
                                       );
-                                      final update =
-                                          await about.checkForUpdate();
+                                      final update = await about
+                                          .checkForUpdate();
                                       if (!dialogContext.mounted) return;
                                       // 没有更新：结论留在「关于」里即可，不动弹窗。
                                       if (update == null) return;
@@ -202,6 +202,7 @@ class _LoginPageState extends State<LoginPage> {
                                 pushDeferredPage(
                                   dialogContext,
                                   load: diagnostic_page.loadLibrary,
+                                  path: '/diagnostic',
                                   builder: () =>
                                       diagnostic_page.DiagnosticPage(),
                                 ),
@@ -223,7 +224,9 @@ class _LoginPageState extends State<LoginPage> {
                                 pushDeferredPage(
                                   dialogContext,
                                   load: network_diagnostic_page.loadLibrary,
-                                  builder: () => network_diagnostic_page.NetworkDiagnosticPage(),
+                                  path: '/network-diagnostic',
+                                  builder: () =>
+                                      network_diagnostic_page.NetworkDiagnosticPage(),
                                 ),
                               );
                             },
@@ -243,6 +246,7 @@ class _LoginPageState extends State<LoginPage> {
                                 pushDeferredPage(
                                   dialogContext,
                                   load: feedback_group_page.loadLibrary,
+                                  path: '/feedback-group',
                                   builder: () =>
                                       feedback_group_page.FeedbackGroupPage(),
                                 ),
@@ -961,6 +965,7 @@ class _LoginCardState extends State<LoginCard> {
     await pushDeferredPage(
       context,
       load: scores_page.loadLibrary,
+      path: '/scores',
       builder: () => scores_page.ScoresPage(),
     );
   }
@@ -1102,14 +1107,13 @@ class _LoginCardState extends State<LoginCard> {
                 ),
                 // 疑似网页代理失败（出口被学校屏蔽 / 代理不可达 / 页面结构变了）：
                 // 说清「不是你的账号问题」并给出反馈入口——这类故障重试也不会好。
-                if (viewModel.webProxyFailureKind != WebProxyFailureKind.none) ...[
+                if (viewModel.webProxyFailureKind !=
+                    WebProxyFailureKind.none) ...[
                   const SizedBox(height: 10),
                   _WebProxyFailureReminders(
                     kind: viewModel.webProxyFailureKind,
-                    onOpenGroup: () => _openExternalUrl(
-                      WebProxyFailureHint.groupUrl,
-                      '打开反馈群',
-                    ),
+                    onOpenGroup: () =>
+                        _openExternalUrl(WebProxyFailureHint.groupUrl, '打开反馈群'),
                   ),
                 ],
                 // 疑似「账号密码错误 / 账户未激活」时，引导用户检查 IDS 账户
@@ -1592,7 +1596,11 @@ Future<void> _openExternalLink(
 ///
 /// 充值入口在微信企业号里，应用给不出链接，那一项只做说明、不可点。
 class _CampusNetworkDialog extends StatelessWidget {
-  const _CampusNetworkDialog({required this.item, this.onOpenAuth, this.onOpenBill});
+  const _CampusNetworkDialog({
+    required this.item,
+    this.onOpenAuth,
+    this.onOpenBill,
+  });
 
   final Ehall2PersonalDataItem item;
   final VoidCallback? onOpenAuth;

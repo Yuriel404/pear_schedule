@@ -8,7 +8,8 @@ import '../background/background_sync_scheduler.dart';
 import 'app_colors.dart';
 import '../views/root_page.dart';
 import 'app_scope.dart';
-// 遥测（Clarity）只在原生端有实现，Web 端取空实现。
+import 'page_view_observer.dart';
+// 遥测：原生端 Clarity、Web 端百度统计，都在条件导入后面（见各自的文件）。
 import 'telemetry_gate.dart' if (dart.library.io) 'telemetry_gate_io.dart';
 
 class MyApp extends StatefulWidget {
@@ -22,6 +23,9 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final AppDependencies dependencies =
       widget.dependencies ?? AppDependencies();
+
+  /// 把路由变化报成网页端 PV（原生端是空实现，挂在哪个平台都没有副作用）。
+  final PageViewObserver _pageViewObserver = PageViewObserver();
 
   @override
   void dispose() {
@@ -101,6 +105,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           return MaterialApp(
             debugShowCheckedModeBanner: false,
             title: '梨课程',
+            // 路由变化 → 网页端 PV（见 page_view_observer.dart）。原生端是空实现。
+            navigatorObservers: [_pageViewObserver],
             locale: const Locale('zh', 'CN'),
             localizationsDelegates: const [
               GlobalMaterialLocalizations.delegate,

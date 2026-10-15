@@ -119,6 +119,7 @@ class _SchedulePageState extends State<SchedulePage> {
     await pushDeferredPage(
       context,
       load: settings_page.loadLibrary,
+      path: '/settings',
       builder: () => settings_page.SettingsPage(),
     );
   }

@@ -211,6 +211,15 @@
       var s = document.getElementsByTagName("script")[0];
       s.parentNode.insertBefore(hm, s);
     };
+
+    // 单页应用的路由切换不会自动产生 PV：Flutter 侧的路由变化（push / pop）
+    // 由这里显式上报，调用方见 lib/app/page_view_observer.dart。
+    // 还没授权（脚本没注入）时直接返回——那时 _hmt 队列没有意义。
+    window.__pearTrackPageview = function (path) {
+      if (!window.__pearBaiduAnalyticsInjected) return;
+      window._hmt = window._hmt || [];
+      window._hmt.push(['_trackPageview', path]);
+    };
   </script>
 </head>
 

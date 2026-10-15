@@ -13,11 +13,13 @@ import 'package:flutter/material.dart';
 ///     context,
 ///     load: scores_page.loadLibrary,
 ///     builder: () => const scores_page.ScoresPage(),
+///     path: '/scores',
 ///   ),
 /// );
 /// ```
 ///
 /// - [load] 传延迟库的 `loadLibrary`；
+/// - [path] 页面路径（如 `/settings`）：网页端拿它当 PV 的路径上报，原生端用不到；
 /// - [builder] 在加载完成后才被调用，所以里面可以放心使用延迟库的类型；
 /// - 移动端（AOT）没有 chunk 概念，`loadLibrary()` 立即完成，行为与原来一致；
 /// - 加载失败（离线、产物没更新完）不吞异常：交给 zone 的错误出口，会记进诊断
@@ -26,10 +28,18 @@ Future<void> pushDeferredPage(
   BuildContext context, {
   required Future<void> Function() load,
   required Widget Function() builder,
+  required String path,
 }) async {
   // await 之后不能再碰 context，所以先把要用的取出来。
   final navigator = Navigator.of(context);
   await load();
   if (!navigator.mounted) return;
-  await navigator.push(MaterialPageRoute<void>(builder: (_) => builder()));
+  await navigator.push(
+    MaterialPageRoute<void>(
+      builder: (_) => builder(),
+      // 页面路径：网页端拿它当 PV 的路径上报（见 page_view_observer.dart），
+      // 原生端用不到。统一写成 `/功能[/子页]`，便于在统计后台按层级聚合。
+      settings: RouteSettings(name: path),
+    ),
+  );
 }

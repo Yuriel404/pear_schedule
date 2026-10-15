@@ -136,6 +136,9 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                       await Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const BackgroundSyncLogPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/exam-score/log',
+                          ),
                         ),
                       );
                       await _loadLatest();

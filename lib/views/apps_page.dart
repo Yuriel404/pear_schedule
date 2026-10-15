@@ -366,6 +366,7 @@ class _AppsPageState extends State<AppsPage> {
         pushDeferredPage(
           context,
           load: scores_page.loadLibrary,
+          path: '/scores',
           builder: () => scores_page.ScoresPage(),
         ),
       );
@@ -378,8 +379,8 @@ class _AppsPageState extends State<AppsPage> {
         pushDeferredPage(
           context,
           load: background_settings_page.loadLibrary,
-          builder: () =>
-              background_settings_page.BackgroundSettingsPage(),
+          path: '/schedule-background',
+          builder: () => background_settings_page.BackgroundSettingsPage(),
         ),
       );
       return;
@@ -391,6 +392,7 @@ class _AppsPageState extends State<AppsPage> {
         pushDeferredPage(
           context,
           load: custom_courses_page.loadLibrary,
+          path: '/custom-courses',
           builder: () => custom_courses_page.CustomCoursesPage(),
         ),
       );
@@ -399,9 +401,12 @@ class _AppsPageState extends State<AppsPage> {
 
     if (label == '校园工具') {
       opened();
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const CampusToolsPage()));
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const CampusToolsPage(),
+          settings: const RouteSettings(name: '/campus-tools'),
+        ),
+      );
       return;
     }
 
@@ -411,6 +416,7 @@ class _AppsPageState extends State<AppsPage> {
         pushDeferredPage(
           context,
           load: common_links_page.loadLibrary,
+          path: '/common-links',
           builder: () => common_links_page.CommonLinksPage(),
         ),
       );
@@ -437,6 +443,7 @@ class _AppsPageState extends State<AppsPage> {
         pushDeferredPage(
           context,
           load: exams_page.loadLibrary,
+          path: '/exams',
           builder: () => exams_page.ExamsPage(),
         ),
       );
@@ -449,6 +456,7 @@ class _AppsPageState extends State<AppsPage> {
         pushDeferredPage(
           context,
           load: settings_page.loadLibrary,
+          path: '/settings',
           builder: () => settings_page.SettingsPage(),
         ),
       );
@@ -477,6 +485,7 @@ class _AppsPageState extends State<AppsPage> {
         pushDeferredPage(
           context,
           load: teacher_schedule_page.loadLibrary,
+          path: '/teacher-schedule',
           builder: () => teacher_schedule_page.TeacherSchedulePage(),
         ),
       );
@@ -504,6 +513,7 @@ class _AppsPageState extends State<AppsPage> {
         pushDeferredPage(
           context,
           load: course_location_page.loadLibrary,
+          path: '/course-location',
           builder: () => course_location_page.CourseLocationPage(),
         ),
       );
@@ -530,6 +540,7 @@ class _AppsPageState extends State<AppsPage> {
         pushDeferredPage(
           context,
           load: free_classrooms_page.loadLibrary,
+          path: '/free-classrooms',
           builder: () => free_classrooms_page.FreeClassroomsPage(),
         ),
       );

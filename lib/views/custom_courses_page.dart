@@ -95,6 +95,7 @@ Future<CourseBlockData?> openCustomCourseEditor(
         )
       : await Navigator.of(context).push<CourseBlockData>(
           MaterialPageRoute<CourseBlockData>(
+            settings: const RouteSettings(name: '/custom-courses/editor'),
             builder: (_) => CustomCourseEditorPage(
               initialCourse: initialCourse,
               initialDayIndex: initialDayIndex,

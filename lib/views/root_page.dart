@@ -68,9 +68,9 @@ class _RootPageState extends State<RootPage> {
     AppScope.of(context).exams.addListener(_handleDataChanged);
     AppScope.of(context).scores.addListener(_handleDataChanged);
     // 通知点击：App 本来就在前台时走这条监听。
-    AppScope.of(context).notifications.tapPayload.addListener(
-      _handleNotificationTap,
-    );
+    AppScope.of(
+      context,
+    ).notifications.tapPayload.addListener(_handleNotificationTap);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowPolicyDialog();
       _refreshRemotePrompts();
@@ -90,7 +90,9 @@ class _RootPageState extends State<RootPage> {
   /// （见 [_consumeNotificationPayload]）。
   Future<void> _handleNotificationLaunch() async {
     if (!mounted) return;
-    final payload = await AppScope.of(context).notifications.takeLaunchPayload();
+    final payload = await AppScope.of(
+      context,
+    ).notifications.takeLaunchPayload();
     if (!mounted || payload == null) return;
     AppScope.of(context).notifications.tapPayload.value = payload;
     _consumeNotificationPayload();
@@ -122,6 +124,7 @@ class _RootPageState extends State<RootPage> {
           pushDeferredPage(
             context,
             load: scores_page.loadLibrary,
+            path: '/scores',
             builder: () => scores_page.ScoresPage(),
           ),
         );
@@ -130,6 +133,7 @@ class _RootPageState extends State<RootPage> {
           pushDeferredPage(
             context,
             load: exams_page.loadLibrary,
+            path: '/exams',
             builder: () => exams_page.ExamsPage(),
           ),
         );
@@ -138,9 +142,9 @@ class _RootPageState extends State<RootPage> {
 
   @override
   void dispose() {
-    AppScope.of(context).notifications.tapPayload.removeListener(
-      _handleNotificationTap,
-    );
+    AppScope.of(
+      context,
+    ).notifications.tapPayload.removeListener(_handleNotificationTap);
     AppScope.of(context).exams.removeListener(_handleDataChanged);
     AppScope.of(context).scores.removeListener(_handleDataChanged);
     _notices.removeListener(_handleNoticeStateChanged);

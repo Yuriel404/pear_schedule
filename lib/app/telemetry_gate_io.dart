@@ -89,6 +89,13 @@ Future<void> applyTelemetryConsent(bool enabled) async {
   }
 }
 
+/// 网页端 PV 上报的空实现——**原生端不做页面级统计**。
+///
+/// 与 Web 端同名（见 `telemetry_gate.dart`），由条件导入统一，调用方
+/// （`PageViewObserver`）因此不必判断平台：原生端的统计只有 Clarity 的会话回放，
+/// 没有「一次页面浏览」这种计数。
+void reportWebPageView(String path) {}
+
 /// 按当前授权决定是否把应用包进 [ClarityWidget]。
 ///
 /// 未授权时**直接返回 [child]，Clarity 连初始化都不会发生**——这比「先初始化

@@ -120,6 +120,9 @@ class SettingsPage extends StatelessWidget {
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
                                   builder: (_) => const CampusCalendarPage(),
+                                  settings: const RouteSettings(
+                                    name: '/calendar',
+                                  ),
                                 ),
                               );
                             },
@@ -233,11 +236,13 @@ class SettingsPage extends StatelessWidget {
                     _buildSwitchCard(
                       context,
                       title: '同步完成提示',
-                      description: '登录后提示「已读取课表和开学日期」，'
+                      description:
+                          '登录后提示「已读取课表和开学日期」，'
                           '提示条上的「不再提醒」与这里共用同一个开关',
                       value: AppScope.of(context).settings.showSyncReadyNotice,
-                      onChanged:
-                          AppScope.of(context).settings.setShowSyncReadyNotice,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowSyncReadyNotice,
                     ),
                   ],
                 ),
@@ -276,6 +281,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const ScheduleSyncSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/schedule-sync',
+                          ),
                         ),
                       ),
                     ),
@@ -287,6 +295,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const TimelineGridSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/timeline-grid',
+                          ),
                         ),
                       ),
                     ),
@@ -298,6 +309,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const CourseCardSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/course-card',
+                          ),
                         ),
                       ),
                     ),
@@ -309,6 +323,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const TodayIndicatorSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/today-indicator',
+                          ),
                         ),
                       ),
                     ),
@@ -320,6 +337,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const LocationDisplaySettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/location-display',
+                          ),
                         ),
                       ),
                     ),
@@ -333,6 +353,9 @@ class SettingsPage extends StatelessWidget {
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => const CalendarExportPage(),
+                            settings: const RouteSettings(
+                              name: '/calendar-export',
+                            ),
                           ),
                         );
                       },
@@ -374,6 +397,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const ThemeSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/theme',
+                          ),
                         ),
                       ),
                     ),
@@ -387,6 +413,9 @@ class SettingsPage extends StatelessWidget {
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => const StorageCleanupPage(),
+                            settings: const RouteSettings(
+                              name: '/storage-cleanup',
+                            ),
                           ),
                         );
                       },
@@ -497,6 +526,7 @@ class SettingsPage extends StatelessWidget {
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => const DataPrivacySettingsPage(),
+                settings: const RouteSettings(name: '/settings/data-privacy'),
               ),
             ),
           ),
@@ -546,6 +576,7 @@ class SettingsPage extends StatelessWidget {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => const ExamScoreSettingsPage(),
+                  settings: const RouteSettings(name: '/settings/exam-score'),
                 ),
               );
             },

@@ -74,6 +74,14 @@ const bool _telemetryBuilt = bool.fromEnvironment(
 /// 是为了让那段代码保持原样、便于对照官方文档；Dart 侧只负责决定「何时注入」。
 const String _baiduInjectorName = '__pearInjectBaiduAnalytics';
 
+/// 单页应用 PV 上报函数的名字：同样由 `web/index.html` 定义。
+///
+/// 百度统计的 hm.js 只在它自己加载时自动记一次 PV，之后的路由切换要显式调
+/// `_hmt.push(['_trackPageview', path])`。这段数组 push 交给 JS 侧写最直观，
+/// Dart 这边只负责「什么时候报」（见 [reportWebPageView] 的调用方
+/// `PageViewObserver`）。
+const String _baiduTrackPageViewFn = '__pearTrackPageview';
+
 /// 幂等标记：一个页面会话里只注入一次。
 bool _baiduInjected = false;
 
@@ -88,4 +96,16 @@ void _injectBaiduAnalytics() {
   }
   _baiduInjected = true;
   (injector as JSFunction).callAsFunction();
+}
+
+/// 上报一次网页端 PV（**只在 Web 端有效**，原生端是空实现）。
+///
+/// 百度统计的 hm.js 只在它自己加载时记一次 PV；单页应用之后的路由切换要靠这里
+/// 显式上报（调用方是 `PageViewObserver`，页面本身不必关心统计）。未注入（未授权
+/// 或模板没提供函数）时静默跳过——那时统计根本不存在。
+void reportWebPageView(String path) {
+  if (!_telemetryBuilt || !_baiduInjected || path.isEmpty) return;
+  final track = globalContext.getProperty<JSAny?>(_baiduTrackPageViewFn.toJS);
+  if (track == null || !track.isA<JSFunction>()) return;
+  (track as JSFunction).callAsFunction(path.toJS);
 }
