@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'diagnostic/alert_center.dart';
 import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic/response_body.dart';
+import 'diagnostic_sink.dart';
 import 'diagnostic_store.dart';
 import 'preferences_service.dart';
 
@@ -298,7 +299,7 @@ String formatDiagnosticTime(DateTime time) {
 }
 
 /// 诊断日志。分片落盘、自动清理，用户可以在「关于 → 诊断日志」查看、导出或关闭。
-class DiagnosticLog extends ChangeNotifier {
+class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
   DiagnosticLog(
     this._storage,
     this._store, {
@@ -434,6 +435,7 @@ class DiagnosticLog extends ChangeNotifier {
   }
 
   /// 记录一条操作日志；[isResult] 表示这是解析结果（App 侧拿到的数据概览）。
+  @override
   void add({
     required String step,
     required String detail,
@@ -501,6 +503,7 @@ class DiagnosticLog extends ChangeNotifier {
   bool get hasAlerts => alerts.isNotEmpty;
 
   /// 记录一次完整的 HTTP 交互，包含请求与响应原文。
+  @override
   void addHttp({
     required String method,
     required String url,

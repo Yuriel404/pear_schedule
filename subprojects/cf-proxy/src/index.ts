@@ -12,14 +12,21 @@
  *   2. cleanupLoop 改为 Durable Object 的 alarm()：最后一次访问 2 小时后自动清空。
  *
  * 安全约束：
- *   - ALLOWED_HOSTS 限制可代理的域名，避免变成开放代理。
+ *   - ALLOWED_TARGETS 按 scheme+host+port 精确限制可代理的源站，未配置则全部拒绝；
+ *     初始 URL 与每一跳重定向都用同一规则校验。
+ *   - ALLOWED_ORIGINS 限制可带凭据访问的浏览器来源，未配置则拒绝所有带 Origin 的请求。
  *   - 响应头只透传 content-type / location / cache-control，避免上游 Set-Cookie 泄漏到浏览器。
  *   - 不记录任何请求内容，日志只打方法、域名与状态码。
  */
 
 export interface Env {
   PROXY_SESSION: DurableObjectNamespace;
+  /** 逗号分隔的精确源站，如 https://bkjw.njust.edu.cn；不支持通配符。 */
+  ALLOWED_TARGETS?: string;
+  /** 旧配置，仅在 ALLOWED_TARGETS 缺失时兼容：每项视为 https://host。 */
   ALLOWED_HOSTS?: string;
+  /** 逗号分隔的浏览器来源，可含 http://localhost:* 与 http://127.0.0.1:*。 */
+  ALLOWED_ORIGINS?: string;
   PROXY_TOKEN?: string;
 }
 
@@ -53,7 +60,11 @@ interface StoredCookie {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const cors = corsHeaders(request);
+    const origin = request.headers.get('origin')?.trim();
+    if (origin && !isAllowedOrigin(origin, env)) {
+      return jsonResponse(baseHeaders(), 403, { error: '来源不被允许' });
+    }
+    const cors = corsHeaders(origin);
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: cors });
     }
@@ -85,7 +96,10 @@ async function handleHealth(env: Env): Promise<Record<string, unknown>> {
     // 一旦运行时把 manual 重定向变成 opaque response（status 0、无 Location），
     // 登录流程会静默失败，这里直接把能力探测结果暴露出来。
     manualRedirect: await probeManualRedirect(),
-    allowedHostsConfigured: Boolean(env.ALLOWED_HOSTS?.trim()),
+    allowedTargetsConfigured: parseAllowedTargets(env).size > 0,
+    allowedOriginsConfigured: parseList(env.ALLOWED_ORIGINS).length > 0,
+    // 兼容旧健康检查字段
+    allowedHostsConfigured: parseAllowedTargets(env).size > 0,
   };
 }
 
@@ -146,7 +160,7 @@ async function handleRequest(
   if (target.protocol !== 'https:' && target.protocol !== 'http:') {
     return { error: '代理目标地址无效' };
   }
-  if (!isAllowedHost(target.host, env)) {
+  if (!isAllowedTarget(target, env)) {
     return { error: '代理目标地址不在允许范围内' };
   }
 
@@ -165,7 +179,6 @@ async function handleRequest(
     headers: envelope.headers ?? {},
     bodyBase64,
     followRedirects: envelope.followRedirects === true,
-    allowedHosts: env.ALLOWED_HOSTS ?? '',
   })) as Record<string, unknown>;
 
   setSessionCookie(cors, sessionId, isNew);
@@ -236,7 +249,7 @@ export class ProxySession {
     }
 
     if (url.pathname === '/request') {
-      const envelope = (await request.json()) as ProxyEnvelope & { allowedHosts?: string };
+      const envelope = (await request.json()) as ProxyEnvelope;
       await this.touch();
       try {
         return this.reply(await this.send(envelope));
@@ -256,10 +269,9 @@ export class ProxySession {
   }
 
   private async send(
-    envelope: ProxyEnvelope & { allowedHosts?: string },
+    envelope: ProxyEnvelope,
   ): Promise<Record<string, unknown>> {
     const method = (envelope.method ?? 'GET').toUpperCase();
-    const allowedHosts = envelope.allowedHosts ?? this.env.ALLOWED_HOSTS ?? '';
     let current = new URL(envelope.url as string);
     let methodInFlight = method;
     let bodyBase64: string | null = envelope.bodyBase64 ?? null;
@@ -270,7 +282,7 @@ export class ProxySession {
     }
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      if (!isAllowedHost(current.host, { ALLOWED_HOSTS: allowedHosts })) {
+      if (!isAllowedTarget(current, this.env)) {
         return { error: '代理目标地址不在允许范围内' };
       }
 
@@ -278,13 +290,7 @@ export class ProxySession {
       if (cookieHeader) headers.set('cookie', cookieHeader);
       else headers.delete('cookie');
 
-      const response = await this.fetchOnce(
-        methodInFlight,
-        current,
-        headers,
-        bodyBase64,
-        allowedHosts,
-      );
+      const response = await this.fetchOnce(methodInFlight, current, headers, bodyBase64);
       if (typeof response.error === 'string') {
         return response;
       }
@@ -304,13 +310,17 @@ export class ProxySession {
       }
 
       const next = new URL(location, current);
-      if (next.host !== current.host) {
+      if (next.origin !== current.origin) {
         headers.delete('cookie');
         headers.delete('authorization');
         headers.delete('host');
-        if (!isAllowedHost(next.host, { ALLOWED_HOSTS: allowedHosts })) {
-          return { error: '代理目标地址不在允许范围内' };
-        }
+      }
+      // 与初始 URL 同一套规则；https 不得降级到 http。
+      if (!isAllowedTarget(next, this.env)) {
+        return { error: '代理目标地址不在允许范围内' };
+      }
+      if (current.protocol === 'https:' && next.protocol !== 'https:') {
+        return { error: '不允许重定向降级到 http' };
       }
       const toGet = status === 303 || (methodInFlight === 'POST' && (status === 301 || status === 302));
       if (toGet) {
@@ -328,7 +338,6 @@ export class ProxySession {
     target: URL,
     headers: Headers,
     bodyBase64Value: string | null,
-    allowedHosts: string,
   ): Promise<Record<string, unknown>> {
     const init: RequestInit = {
       method,
@@ -341,7 +350,7 @@ export class ProxySession {
     }
 
     const response = await fetch(target.toString(), init);
-    if (response.status === 0 || response.type === 'opaqueredirect') {
+    if (response.status === 0 || (response.type as string) === 'opaqueredirect') {
       return {
         error: '代理请求失败',
         detail:
@@ -500,22 +509,71 @@ function parseSetCookie(header: string, fallbackHost: string): StoredCookie | nu
  * 工具
  * ------------------------------------------------------------------ */
 
-function isAllowedHost(host: string, env: { ALLOWED_HOSTS?: string }): boolean {
-  const raw = env.ALLOWED_HOSTS?.trim();
-  if (!raw) return true; // 未配置时放行（与 Go 版一致），health 接口会给出警告
-  const target = host.toLowerCase().replace(/:\d+$/, '');
-  return raw
+function parseList(raw: string | undefined): string[] {
+  return (raw ?? '')
     .split(',')
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean)
-    .some((entry) =>
-      entry.startsWith('.') ? target === entry.slice(1) || target.endsWith(entry) : target === entry,
-    );
+    .map((entry) => entry.trim())
+    .filter(Boolean);
 }
 
-function corsHeaders(request: Request): Headers {
+/** 把 scheme://host[:port] 规整成 URL.origin（省略默认端口）；非 http(s) 或带通配符返回 null。 */
+function normalizeOrigin(value: string): string | null {
+  if (value.includes('*')) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+/** ALLOWED_TARGETS 优先；缺失时才读旧的 ALLOWED_HOSTS（host → https://host，http:// 前缀则两者都放行）。 */
+function parseAllowedTargets(env: Env): Set<string> {
+  const targets = new Set<string>();
+  const add = (value: string) => {
+    const origin = normalizeOrigin(value);
+    if (origin) targets.add(origin);
+  };
+  if (env.ALLOWED_TARGETS !== undefined) {
+    parseList(env.ALLOWED_TARGETS).forEach(add);
+    return targets;
+  }
+  for (const entry of parseList(env.ALLOWED_HOSTS)) {
+    const host = entry.replace(/^https?:\/\//i, '');
+    add(`https://${host}`);
+    if (/^http:\/\//i.test(entry)) add(`http://${host}`);
+  }
+  return targets;
+}
+
+/** 按 scheme + host + port 精确匹配；未配置时拒绝一切。 */
+function isAllowedTarget(url: URL, env: Env): boolean {
+  return parseAllowedTargets(env).has(url.origin);
+}
+
+/** 精确匹配；仅 http://localhost:* 与 http://127.0.0.1:* 两种回环写法支持端口通配。 */
+function isAllowedOrigin(origin: string, env: Env): boolean {
+  const normalized = normalizeOrigin(origin);
+  if (!normalized) return false;
+  return parseList(env.ALLOWED_ORIGINS).some((entry) => {
+    if (entry === 'http://localhost:*' || entry === 'http://127.0.0.1:*') {
+      return normalized.startsWith(entry.slice(0, -1)) && /^\d+$/.test(normalized.slice(entry.length - 1));
+    }
+    return normalizeOrigin(entry) === normalized;
+  });
+}
+
+function baseHeaders(): Headers {
   const headers = new Headers();
-  const origin = request.headers.get('origin')?.trim();
+  headers.set('content-type', 'application/json');
+  headers.set('cache-control', 'no-store');
+  return headers;
+}
+
+/** 调用前 origin 已通过校验；无 Origin 的请求不加任何 CORS 头。 */
+function corsHeaders(origin: string | undefined): Headers {
+  const headers = baseHeaders();
   if (origin) {
     headers.set('access-control-allow-origin', origin);
     headers.set('access-control-allow-credentials', 'true');
@@ -523,8 +581,6 @@ function corsHeaders(request: Request): Headers {
     headers.set('access-control-allow-headers', 'Content-Type, X-Proxy-Token');
     headers.append('vary', 'Origin');
   }
-  headers.set('content-type', 'application/json');
-  headers.set('cache-control', 'no-store');
   return headers;
 }
 
@@ -572,7 +628,7 @@ async function probeManualRedirect(): Promise<string> {
       method: 'GET',
       redirect: 'manual',
     });
-    if (response.status === 0 || response.type === 'opaqueredirect') {
+    if (response.status === 0 || (response.type as string) === 'opaqueredirect') {
       return 'unsupported(opaque)';
     }
     if (response.status >= 300 && response.status < 400) {

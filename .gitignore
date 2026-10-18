@@ -58,3 +58,6 @@ app.*.map.json
 /.codebuddy
 /.codebuddy/
 subprojects/announce-platform/.env
+
+# 本地工作流说明，仅本机使用，不入库
+/AGENTS.md
