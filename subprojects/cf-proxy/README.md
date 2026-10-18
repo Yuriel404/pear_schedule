@@ -20,7 +20,7 @@
 
 - `POST /__proxy__/session` → `{ ok, hasActiveLogin }`
 - `POST /__proxy__/request` → `{ statusCode, reasonPhrase, headers, bodyBase64, hasActiveLogin }`
-- `GET /__proxy__/health` → `{ ok, runtime, manualRedirect, allowedHostsConfigured }`
+- `GET /__proxy__/health` → `{ ok, runtime, manualRedirect, allowedTargetsConfigured, allowedOriginsConfigured, allowedHostsConfigured }`
 
 ## 部署
 
@@ -50,8 +50,29 @@ npx wrangler deploy
    且很可能不在中国大陆。若 `bkjw.njust.edu.cn` 对境外 IP 有限制或延迟过高，用 `/__proxy__/request`
    打一次目标站点确认。这是相对现有腾讯云 CVM（固定国内 IP）**新增的风险**。
 
-3. **配置 `ALLOWED_HOSTS`**：默认已限定为 `*.njust.edu.cn` 及几个具体域名。留空等于开放代理，
-   会被扫描滥用，严重时导致 Cloudflare 账号受限。
+3. **确认 `allowedTargetsConfigured` 与 `allowedOriginsConfigured` 都为 `true`**：见下文「访问控制」。
+
+## 访问控制
+
+| 变量 | 含义 | 未配置时 |
+|---|---|---|
+| `ALLOWED_TARGETS` | 可代理的源站，逗号分隔，精确的 `scheme://host[:port]`（默认端口 https 443 / http 80），不支持通配符 | 拒绝全部目标 |
+| `ALLOWED_ORIGINS` | 可带凭据访问的浏览器来源，逗号分隔，精确匹配；可显式写 `http://localhost:*`、`http://127.0.0.1:*` 用于本地调试 | 拒绝所有带 `Origin` 的请求 |
+| `ALLOWED_HOSTS` | 旧变量，仅在 `ALLOWED_TARGETS` 缺失时生效：每项按 `https://host` 处理，`http://` 开头的项同时放行 http。旧的 `.suffix` 通配写法不再支持 | - |
+
+- 初始 URL 和每一跳重定向都按 scheme、host、port 校验；跳到另一个源站时清掉 Cookie / Authorization / Host，且不允许 https 降级到 http，最多 10 跳。
+- 带不受信 `Origin` 的请求（含 `OPTIONS` 预检）返回 403，不带 `Access-Control-Allow-Origin`。受信来源回显原始 Origin，并带 `Allow-Credentials: true` 与 `Vary: Origin`。
+- 没有 `Origin` 的请求（原生 App、curl）不受 `ALLOWED_ORIGINS` 影响，因此它不是鉴权手段；目标限制才是防止被当作开放代理的关键。
+
+部署示例（`wrangler.toml` 已含 `ALLOWED_TARGETS`，Web 端域名按需覆盖）：
+
+```toml
+[vars]
+ALLOWED_TARGETS = "https://bkjw.njust.edu.cn,https://ids.njust.edu.cn,https://ehall2.njust.edu.cn,https://yjs.njust.edu.cn,https://error.njust.edu.cn"
+ALLOWED_ORIGINS = "https://schedule.example.com,http://localhost:*"
+```
+
+升级后需补上 `ALLOWED_ORIGINS`，否则 Web 端（带 Origin）会收到 403。
 
 ## 接入 App
 
@@ -61,7 +82,7 @@ npx wrangler deploy
 { "useCustomProxy": true, "proxyBaseUrl": "https://<你的域名>" }
 ```
 
-CORS 已按 Go 版行为处理：回显 `Origin` + `Access-Control-Allow-Credentials: true`。
+CORS 只对 `ALLOWED_ORIGINS` 中的来源回显 `Origin` 并带 `Access-Control-Allow-Credentials: true`。
 
 ## 成本与限制
 

@@ -61,6 +61,19 @@ dart run tool/web_server.dart --host=127.0.0.1 --port=8080
 
 打开 `http://127.0.0.1:8080`。`assets/runtime_config.json` 继承了原项目的自定义代理地址；如需使用上述服务器内置代理，将该文件配置为 `{"useCustomProxy": false, "proxyBaseUrl": ""}` 后重新构建。单独运行 Flutter Web 开发服务器并不会提供 `__proxy__` 接口。
 
+`--web-root=<目录>` 可指定静态资源目录（默认 `build/web`）。这个服务器用纯 Dart 运行，不能引入 Flutter：`lib/services/njust_session_io.dart` 只依赖 `diagnostic_sink.dart` 这个纯 Dart 接口，改动它的 import 时要保持这一点，否则 `dart run` 会因 `dart:ui` 不可用而启动失败。
+
+服务器的安全边界：
+
+- 静态资源由 `shelf_static` 提供，带编码的 `..`（如 `/..%2f`）和指向根目录外的符号链接都返回 404；没有扩展名的前端路由回落到 `index.html`，缺失的资源文件仍是 404。
+- 内置代理只转发到 `https://bkjw.njust.edu.cn`、`https://ids.njust.edu.cn`、`https://ehall2.njust.edu.cn`、`https://yjs.njust.edu.cn`、`https://error.njust.edu.cn` 这 5 个来源（协议、主机、端口都要一致），首个地址和每一跳重定向都要校验，不在名单内的返回 403。学校新增站点时，改 `tool/web_server.dart` 里的 `_allowedProxyOrigins`。
+
+验证（会真实执行 `dart run tool/web_server.dart` 并请求 `/`，只访问本机）：
+
+```powershell
+flutter test test/tools/web_server_security_test.dart test/services/njust_session_redirect_test.dart
+```
+
 ### Web 产物体积的两处坑（图标与字体）
 
 `web/` 下的图标 Flutter 不会自动缩放：曾直接把 1648×1648 的源图拷进去，`favicon.png` 和 `web/icons/*.png` 每个都是 1.7MB，浏览器还得按 `manifest.json` 声明的尺寸在设备侧再缩一次。现在由 `tool/gen_web_icons.py` 按声明尺寸重采样（512/192/maskable 512/192，favicon 64），合计约 320KB：

@@ -4,17 +4,33 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:njust_schedule/services/njust_session_io.dart';
+import 'package:shelf/shelf.dart';
+import 'package:shelf/shelf_io.dart' as shelf_io;
+import 'package:shelf_static/shelf_static.dart';
 
 const _proxySessionCookieName = 'njust_schedule_proxy_session';
 const _idleSessionTimeout = Duration(hours: 2);
 const _cleanupInterval = Duration(minutes: 10);
-const _allowedProxyHosts = {
-  '202.119.81.112',
-  'bkjw.njust.edu.cn',
-  'ids.njust.edu.cn',
-  'ehall2.njust.edu.cn',
-  'yjs.njust.edu.cn',
-  'error.njust.edu.cn',
+
+/// 内置代理只转发到这些学校站点。按完整来源（协议 + 主机 + 端口）精确匹配，
+/// 首个地址和每一跳重定向都要校验，防止代理被借去访问本机或内网服务。
+const _allowedProxyOrigins = {
+  'https://bkjw.njust.edu.cn',
+  'https://ids.njust.edu.cn',
+  'https://ehall2.njust.edu.cn',
+  'https://yjs.njust.edu.cn',
+  'https://error.njust.edu.cn',
+};
+
+bool isAllowedProxyTarget(Uri uri) =>
+    (uri.isScheme('https') || uri.isScheme('http')) &&
+    uri.host.isNotEmpty &&
+    _allowedProxyOrigins.contains(uri.origin);
+
+const _proxyRoutes = {
+  '/__proxy__/health',
+  '/__proxy__/session',
+  '/__proxy__/request',
 };
 
 final _proxySessions = <String, _ProxySession>{};
@@ -42,6 +58,7 @@ Future<void> main(List<String> args) async {
     return;
   }
 
+  final staticHandler = buildStaticHandler(webRoot.path);
   final cleanupTimer = Timer.periodic(
     _cleanupInterval,
     (_) => _cleanupExpiredSessions(),
@@ -71,26 +88,26 @@ Future<void> main(List<String> args) async {
   });
 
   await for (final request in server) {
-    unawaited(_handleRequest(request, webRoot));
+    unawaited(_handleRequest(request, staticHandler));
   }
 }
 
-Future<void> _handleRequest(HttpRequest request, Directory webRoot) async {
+Future<void> _handleRequest(HttpRequest request, Handler staticHandler) async {
+  final path = request.uri.path;
+  if (!_proxyRoutes.contains(path)) {
+    // shelf_io 会自行写完并关闭响应，不能再走下面 finally 里的 close。
+    await shelf_io.handleRequest(request, staticHandler);
+    return;
+  }
   try {
-    final path = request.uri.path;
-    if (path == '/__proxy__/health') {
-      _writeJson(request.response, HttpStatus.ok, const {'ok': true});
-      return;
+    switch (path) {
+      case '/__proxy__/health':
+        _writeJson(request.response, HttpStatus.ok, const {'ok': true});
+      case '/__proxy__/session':
+        await _handleProxySessionRequest(request);
+      case '/__proxy__/request':
+        await _handleProxyRequest(request);
     }
-    if (path == '/__proxy__/session') {
-      await _handleProxySessionRequest(request);
-      return;
-    }
-    if (path == '/__proxy__/request') {
-      await _handleProxyRequest(request);
-      return;
-    }
-    await _serveStaticFile(request, webRoot);
   } catch (error, stackTrace) {
     stderr.writeln('Request handling failed: $error');
     stderr.writeln(stackTrace);
@@ -185,9 +202,9 @@ Future<void> _handleProxyRequest(HttpRequest request) async {
     _writeJson(request.response, HttpStatus.badRequest, {'error': '代理目标地址无效'});
     return;
   }
-  if (!_allowedProxyHosts.contains(uri.host)) {
+  if (!isAllowedProxyTarget(uri)) {
     _writeJson(request.response, HttpStatus.forbidden, {
-      'error': '当前代理不允许访问目标地址：${uri.host}',
+      'error': '当前代理不允许访问目标地址：${_describeOrigin(uri)}',
     });
     return;
   }
@@ -196,15 +213,24 @@ Future<void> _handleProxyRequest(HttpRequest request) async {
   stdout.writeln(
     '[proxy][request][local] method=$method url=$url followRedirects=$followRedirects',
   );
-  final response = await session.send(
-    method,
-    uri,
-    headers: headers,
-    bodyBytes: bodyBase64 == null || bodyBase64.isEmpty
-        ? null
-        : base64Decode(bodyBase64),
-    followRedirects: followRedirects,
-  );
+  final _ProxyResponse response;
+  try {
+    response = await session.send(
+      method,
+      uri,
+      headers: headers,
+      bodyBytes: bodyBase64 == null || bodyBase64.isEmpty
+          ? null
+          : base64Decode(bodyBase64),
+      followRedirects: followRedirects,
+    );
+  } on RedirectNotAllowedException catch (error) {
+    stdout.writeln('[proxy][redirect-rejected][local] $error');
+    _writeJson(request.response, HttpStatus.forbidden, {
+      'error': '当前代理不允许跳转到目标地址：${_describeOrigin(error.target)}',
+    });
+    return;
+  }
   stdout.writeln(
     '[proxy][response][local] method=$method url=$url status=${response.statusCode} hasActiveLogin=${session.hasActiveLogin}',
   );
@@ -289,85 +315,35 @@ Future<void> _forwardToUpstreamProxy(
   }
 }
 
-Future<void> _serveStaticFile(HttpRequest request, Directory webRoot) async {
-  if (request.method != 'GET' && request.method != 'HEAD') {
-    request.response.statusCode = HttpStatus.methodNotAllowed;
-    return;
-  }
+/// 静态资源交给 shelf_static：它会把路径解析到真实文件（含符号链接）后
+/// 确认仍在 Web 根目录内，`/..%2f` 之类的编码穿越和指向根目录外的链接都返回 404。
+Handler buildStaticHandler(String webRootPath) {
+  final files = createStaticHandler(webRootPath, defaultDocument: 'index.html');
+  final handler = Cascade().add(files).add((request) {
+    // Flutter Web 的前端路由（如 /schedule）没有对应文件，回落到 index.html；
+    // 带扩展名的资源缺失仍返回 404，避免把 HTML 当成 JS 或图片返回。
+    final segments = request.url.pathSegments;
+    if (segments.isNotEmpty && segments.last.contains('.')) {
+      return Response.notFound('Not Found');
+    }
+    return files(
+      Request(
+        request.method,
+        request.requestedUri.resolve('/index.html'),
+        headers: request.headers,
+      ),
+    );
+  }).handler;
 
-  final file = await _resolveStaticFile(request.uri, webRoot);
-  if (file == null || !await file.exists()) {
-    request.response.statusCode = HttpStatus.notFound;
-    return;
-  }
-
-  final extension = file.path.split('.').last.toLowerCase();
-  final contentType = _contentTypeForExtension(extension);
-  if (contentType != null) {
-    request.response.headers.contentType = contentType;
-  }
-  request.response.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
-
-  if (request.method == 'HEAD') {
-    request.response.statusCode = HttpStatus.ok;
-    return;
-  }
-
-  await request.response.addStream(file.openRead());
-}
-
-Future<File?> _resolveStaticFile(Uri uri, Directory webRoot) async {
-  final sanitizedSegments = uri.pathSegments
-      .where(
-        (segment) => segment.isNotEmpty && segment != '.' && segment != '..',
-      )
-      .toList();
-  final requestedPath = sanitizedSegments.isEmpty
-      ? '${webRoot.path}${Platform.pathSeparator}index.html'
-      : '${webRoot.path}${Platform.pathSeparator}${sanitizedSegments.join(Platform.pathSeparator)}';
-  final requestedFile = File(requestedPath);
-  if (await requestedFile.exists()) {
-    return requestedFile;
-  }
-
-  final requestsAssetFile =
-      sanitizedSegments.isNotEmpty && sanitizedSegments.last.contains('.');
-  if (requestsAssetFile) {
-    return requestedFile;
-  }
-  return File('${webRoot.path}${Platform.pathSeparator}index.html');
-}
-
-ContentType? _contentTypeForExtension(String extension) {
-  switch (extension) {
-    case 'html':
-      return ContentType.html;
-    case 'js':
-      return ContentType('application', 'javascript', charset: 'utf-8');
-    case 'css':
-      return ContentType('text', 'css', charset: 'utf-8');
-    case 'json':
-      return ContentType.json;
-    case 'png':
-      return ContentType('image', 'png');
-    case 'jpg':
-    case 'jpeg':
-      return ContentType('image', 'jpeg');
-    case 'gif':
-      return ContentType('image', 'gif');
-    case 'svg':
-      return ContentType('image', 'svg+xml');
-    case 'ico':
-      return ContentType('image', 'x-icon');
-    case 'wasm':
-      return ContentType('application', 'wasm');
-    case 'txt':
-      return ContentType.text;
-    case 'map':
-      return ContentType('application', 'json', charset: 'utf-8');
-    default:
-      return null;
-  }
+  return (request) async {
+    if (request.method != 'GET' && request.method != 'HEAD') {
+      return Response(HttpStatus.methodNotAllowed);
+    }
+    final response = await handler(request);
+    return response.change(
+      headers: {HttpHeaders.cacheControlHeader: 'no-cache'},
+    );
+  };
 }
 
 _ProxySession _ensureProxySession(HttpRequest request, {bool reset = false}) {
@@ -419,6 +395,9 @@ void _cleanupExpiredSessions() {
     _proxySessions.remove(key);
   }
 }
+
+String _describeOrigin(Uri uri) =>
+    '${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}';
 
 void _writeJson(HttpResponse response, int statusCode, Object data) {
   response.statusCode = statusCode;
@@ -523,6 +502,7 @@ class _ProxySession {
       headers: headers,
       bodyBytes: bodyBytes,
       followRedirects: followRedirects,
+      redirectPolicy: isAllowedProxyTarget,
     );
     return _ProxyResponse(
       statusCode: response.statusCode,
