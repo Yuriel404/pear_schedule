@@ -196,10 +196,10 @@ abstract class SettingsRepository extends Repository {
   bool get receiveBetaUpdates;
   Future<void> setReceiveBetaUpdates(bool value);
 
-  /// 是否允许收集匿名使用数据与崩溃信息（Clarity + Firebase）。
+  /// 是否允许收集匿名使用数据（原生端 Clarity 会话回放）。
   ///
-  /// **默认 false**：必须先由用户明确同意才开始收集（统计与崩溃上报按 opt-in
-  /// 处理）。未授权时 Clarity 与 Firebase 都不初始化，不产生任何上报请求。
+  /// **默认 false**：必须先由用户明确同意才开始收集（按 opt-in 处理）。未授权
+  /// 时 Clarity 不初始化，不产生任何上报请求。Firebase 已彻底移除。
   bool get dataCollectionEnabled;
   Future<void> setDataCollectionEnabled(bool value);
 
@@ -597,9 +597,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _lastScheduleSyncAtKey = 'schedule_last_sync_at';
   static const _receiveBetaUpdatesKey = 'receive_beta_updates';
 
-  /// 数据收集授权。**刻意公开**（无 `_` 前缀）：`main()` 在 runApp 之前就要
-  /// 直接读这个键，决定要不要初始化 Clarity / Firebase——那时 AppDependencies
-  /// 还没装好，拿不到仓库实例，只能按键名直接读存档。
+  /// 数据收集授权。**刻意公开**（无 `_` 前缀）：与主工程共用同一个存档键，
+  /// 便于迁移与排查；当前由 TelemetryGate 读取并决定是否初始化 Clarity。
   static const dataCollectionEnabledKey = 'data_collection_enabled';
 
   /// 后台检查考试与成绩的开关。**刻意公开**：后台任务跑在没有界面的 isolate

@@ -66,9 +66,6 @@ dependencies:
   # 只用它做「系统允许时定期检查考试与成绩」，不做常驻、不做高频轮询。
   workmanager: ^0.10.10
   clarity_flutter: ^1.10.0
-  firebase_core: ^4.15.0
-  firebase_analytics: ^12.6.0
-  firebase_crashlytics: ^5.4.0
 
 dev_dependencies:
   flutter_test:

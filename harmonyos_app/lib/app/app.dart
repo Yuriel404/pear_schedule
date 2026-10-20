@@ -77,7 +77,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       dependencies: dependencies,
       child: ListenableBuilder(
         // 除了全局状态，还要监听设置：数据收集授权变化时要重建 TelemetryGate，
-        // 决定这一刻是否把应用包进 Clarity（以及触发 Firebase 采集开关）。
+        // 决定这一刻是否把应用包进 Clarity。Firebase 已彻底移除。
         listenable: Listenable.merge([dependencies.root, dependencies.settings]),
         builder: (context, child) {
           // 主题模式由「设置 → 主题」控制（root 监听 settings，切换后从
