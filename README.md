@@ -40,7 +40,7 @@ Web 代理配置及会话在首次网络请求时按需初始化，不再阻塞�
 
 ## Web 代理与直连测试结论
 
-用户在 `https://course.simpleclover.top` 实测直连 IDS 登录页，浏览器报告学校响应缺少 `Access-Control-Allow-Origin`，请求被 CORS 策略拦截。因此已恢复默认 Web 代理，`assets/runtime_config.json` 中的代理配置重新生效。
+用户在 `https://course.simpleclover.top`（现线上地址为 `https://course.njust.store`）实测直连 IDS 登录页，浏览器报告学校响应缺少 `Access-Control-Allow-Origin`，请求被 CORS 策略拦截。因此已恢复默认 Web 代理，`assets/runtime_config.json` 中的代理配置重新生效。
 
 正常运行或构建默认使用代理。诊断时仍可通过 `--dart-define=WEB_USE_PROXY=false` 临时启用直连；开关位于 `lib/services/web_network_options.dart`。当前自定义代理地址为 `https://proxy-service.njust.store/`。实测其 `/__proxy__/session` 会按请求来源回显 `Access-Control-Allow-Origin` 并返回 `Access-Control-Allow-Credentials: true`，因此本地 `flutter run -d chrome` 的来源也能直连该代理，不受 CORS 限制；完整的本科 IDS 登录流程尚未端到端验证。
 
@@ -82,9 +82,13 @@ flutter test test/tools/web_server_security_test.dart test/services/njust_sessio
 
 ### Web 部署（`NJUSTSchedule_WebPage`）
 
-线上静态站点由独立仓库 [`NJUST-OpenLib/NJUSTSchedule_WebPage`](https://github.com/NJUST-OpenLib/NJUSTSchedule_WebPage)
-的 `main` 分支提供，源工程只负责构建与推送。本地部署克隆默认放在
-`.codebuddy/webpage-deploy`（已被 git 忽略），首次需手动克隆：
+线上地址：`https://course.njust.store`。静态站点由独立仓库
+[`NJUST-OpenLib/NJUSTSchedule_WebPage`](https://github.com/NJUST-OpenLib/NJUSTSchedule_WebPage)
+的 `main` 分支提供，源工程只负责构建与推送。首屏加载页是 `web/index.html`
+里的纯 HTML/CSS（不是另建的静态页），随 `flutter build web` 一起产出，并从
+`manifest.json` 读取 `version` 显示在「梨课程网页版」后面；当前线上为
+`1.1.8preview`。本地部署克隆默认放在 `.codebuddy/webpage-deploy`
+（已被 git 忽略），首次需手动克隆：
 
 ```powershell
 git clone git@github-njust-openlib:NJUST-OpenLib/NJUSTSchedule_WebPage.git .codebuddy/webpage-deploy

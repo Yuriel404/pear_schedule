@@ -7,7 +7,7 @@
 
 ## 1. 为什么需要它
 
-Web 端（`https://course.simpleclover.top`）直连学校 IDS 登录页时，浏览器报告响应缺少
+Web 端（`https://course.njust.store`）直连学校 IDS 登录页时，浏览器报告响应缺少
 `Access-Control-Allow-Origin`，请求被同源策略拦截（实测结论见 [../README.md](../README.md)
 「Web 代理与直连测试结论」）。Android / iOS / 桌面端用 `dart:io` 的 `HttpClient`，不经过浏览器，
 没有同源策略，直连即可。
