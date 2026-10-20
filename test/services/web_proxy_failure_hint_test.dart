@@ -57,6 +57,45 @@ void main() {
     });
   });
 
+  group('响应正文是学校拦截页', () {
+    test('带 IP 冻结字样的页面给出明确结论，且会被判定为 blocked', () {
+      final message = WebProxyFailureHint.describeBlockedBody(
+        '<html><body><h1>IP 被冻结</h1><p>请联系管理员</p></body></html>',
+      );
+      expect(message, isNotNull);
+      expect(message, contains('冻结'));
+      expect(
+        WebProxyFailureHint.classify(message),
+        WebProxyFailureKind.blocked,
+      );
+    });
+
+    test('其它拦截文案也能识别', () {
+      for (final body in [
+        '您的IP已被冻结，请联系管理员',
+        '访问被限制',
+        '该 IP 禁止访问本系统',
+        '账号访问异常：封禁',
+      ]) {
+        expect(
+          WebProxyFailureHint.describeBlockedBody(body),
+          isNotNull,
+          reason: body,
+        );
+      }
+    });
+
+    test('普通登录页与空正文不误判', () {
+      const loginPage =
+          '<html><body><input name="execution" />'
+          '<input id="pwdEncryptSalt" /><script>var ip = "1.2.3.4";</script>'
+          '</body></html>';
+      expect(WebProxyFailureHint.describeBlockedBody(loginPage), isNull);
+      expect(WebProxyFailureHint.describeBlockedBody(null), isNull);
+      expect(WebProxyFailureHint.describeBlockedBody('   '), isNull);
+    });
+  });
+
   group('不属于代理问题', () {
     test('账号密码类错误不应被当作代理故障', () {
       expect(
@@ -76,7 +115,10 @@ void main() {
   });
 
   test('每一类失败都有面向用户的文案，none 为空', () {
-    expect(WebProxyFailureHint.message(WebProxyFailureKind.blocked), isNotEmpty);
+    expect(
+      WebProxyFailureHint.message(WebProxyFailureKind.blocked),
+      isNotEmpty,
+    );
     expect(
       WebProxyFailureHint.message(WebProxyFailureKind.unreachable),
       isNotEmpty,

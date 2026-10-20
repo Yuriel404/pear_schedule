@@ -30,6 +30,7 @@ import 'diagnostic_log.dart';
 import 'njust_session.dart';
 import 'session_json_post.dart';
 import 'session_persistence.dart';
+import 'web_proxy_failure_hint.dart';
 
 class NjustJwcService {
   NjustJwcService({
@@ -383,6 +384,16 @@ class NjustJwcService {
     if (response.statusCode != 200) return false;
     final body = _decodeResponseBody(response.bodyBytes);
     if (_isLoginPageBody(body)) return false;
+    // 拦截页（如「IP 被冻结」）既没有登录表单也没有课表表格，只看登录标记会
+    // 被误判成「会话仍有效」，进而在首次拉课表时报「页面可能已改版」。这里把
+    // 这类页面判为不可复用，交回登录流程——那里能识别拦截页并给出明确提示。
+    if (!body.contains('#kbtable') && !body.contains('#dataList')) {
+      final blocked = WebProxyFailureHint.describeBlockedBody(body);
+      if (blocked != null) {
+        _recordSessionReuse('课表页返回访问拦截提示（$blocked），改走账号密码登录');
+        return false;
+      }
+    }
     _reusedScheduleResponse = response;
     _reusedScheduleSession = session;
     return true;
@@ -2205,10 +2216,10 @@ class NjustJwcService {
         initialResponse: response,
         referer: _idsLoginUrl,
       );
+      final portalBody = _decodeResponseBody(portalResponse.bodyBytes);
+      _ensureNotBlockedPage(portalBody);
       if (portalResponse.statusCode != 200 ||
-          _decodeResponseBody(
-            portalResponse.bodyBytes,
-          ).contains('pwdEncryptSalt')) {
+          portalBody.contains('pwdEncryptSalt')) {
         throw Exception('统一身份认证未完成，请重新登录');
       }
       if (accountType == _PortalType.undergraduate) {
@@ -2223,6 +2234,7 @@ class NjustJwcService {
           referer: _undergraduateSsoUrl,
         );
         final body = _decodeResponseBody(main.bodyBytes);
+        _ensureNotBlockedPage(body);
         if (main.statusCode != 200 ||
             !(body.contains('Top1_divLoginName') || body.contains('学生个人中心'))) {
           throw Exception('本科教务系统登录未完成，请重新登录');
@@ -2301,9 +2313,12 @@ class NjustJwcService {
       var response = await session.get(loginUri, headers: _buildIdsHeaders());
       var body = _decodeResponseBody(response.bodyBytes);
       if (!body.contains('execution') || !body.contains('pwdEncryptSalt')) {
+        // 拦截页重试也不会变好，只会继续消耗已被冻结的出口，直接给出提示。
+        _ensureNotBlockedPage(body);
         response = await session.get(loginUri, headers: _buildIdsHeaders());
         body = _decodeResponseBody(response.bodyBytes);
       }
+      _ensureNotBlockedPage(body);
 
       final document = html_parser.parse(body);
       final execution =
@@ -2365,6 +2380,12 @@ class NjustJwcService {
       if (data['isNeed'] is! bool) throw const FormatException();
       return data['isNeed'] == true;
     } catch (_) {
+      // 出口被冻结时这个接口也可能直接返回拦截页（HTML 而不是 JSON），
+      // 先识别出来，别把它报成「验证码状态查询失败」。
+      final blocked = WebProxyFailureHint.describeBlockedBody(
+        _decodeResponseBody(response.bodyBytes),
+      );
+      if (blocked != null) throw Exception(blocked);
       throw Exception('验证码状态查询失败，请稍后重试');
     }
   }
@@ -2613,10 +2634,23 @@ class NjustJwcService {
   }
 
   String _idsLoginErrorMessage(String body) {
+    // 冻结页没有 #formErrorTip，若不先识别，会退化成「请检查账号和密码」，
+    // 把服务端的拦截误导成用户的输入问题。
+    final blocked = WebProxyFailureHint.describeBlockedBody(body);
+    if (blocked != null) return blocked;
     final document = html_parser.parse(body);
     final tip = document.querySelector('#formErrorTip')?.text.trim();
     if (tip != null && tip.isNotEmpty) return tip;
     return '登录失败，请检查账号、密码或验证码';
+  }
+
+  /// 响应正文是学校的 IP 冻结 / 访问拦截说明页时，抛出可直接展示给用户的错误。
+  ///
+  /// 只在**本该是登录表单**的位置调用：正常业务页面里可能出现「冻结」「屏蔽」
+  /// 等字样（课程名、脚本），拿全文扫业务页面会误伤。
+  void _ensureNotBlockedPage(String body) {
+    final message = WebProxyFailureHint.describeBlockedBody(body);
+    if (message != null) throw Exception(message);
   }
 
   String _graduateScoreSemesterLabel(String rawValue) {
