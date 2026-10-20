@@ -8,7 +8,7 @@ import '../services/image_save_service.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
 
-// TODO: 在这里填写校园日历和校园地图的图片链接。
+/// 校园日历与地图的 CDN 图片；换图只需改这三处地址。
 const _campusCalendarUrl =
     'https://course-cdn.njust.store/NJUSTSchedule/imgs/Calendar.jpg';
 const _campusMapUrl =
