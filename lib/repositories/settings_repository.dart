@@ -238,9 +238,8 @@ abstract class SettingsRepository extends Repository {
   /// 时原生端 Clarity 连初始化都不会发生、网页端脚本也不会注入，不产生任何
   /// 上报请求。
   ///
-  /// 说明：Firebase（Analytics / Crashlytics）已整体停用，无论如何都不再初始化
-  /// 也不上报，与这个开关无关（原因与恢复方式见 `app/telemetry_gate_io.dart`
-  /// 顶部的说明）。
+  /// 说明：Firebase（Analytics / Crashlytics）已彻底移除，依赖、Gradle 插件与
+  /// 原生配置都不再存在（原因见 `app/telemetry_gate_io.dart` 顶部的说明）。
   bool get dataCollectionEnabled;
   Future<void> setDataCollectionEnabled(bool value);
 

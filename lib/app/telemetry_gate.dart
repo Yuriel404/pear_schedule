@@ -16,7 +16,8 @@ import 'package:flutter/widgets.dart';
 /// - Microsoft Clarity：会话回放。**与原生端是两个独立项目**（Web 端
 ///   `yy5lsyuwg8`、原生端 `yu11c22alm`），同一家工具但数据分开看。
 ///
-/// Firebase 已整体停用（原因与恢复方式见 `telemetry_gate_io.dart` 顶部注释）。
+/// Firebase 已彻底移除（依赖、Gradle 插件与原生配置均已删除，原因见
+/// `telemetry_gate_io.dart` 顶部注释）；Web 端本来也没有 Firebase 实现。
 ///
 /// 采集的内容与时机：
 /// - 两个统计脚本**都不随页面加载自动执行**，而是拿到「数据收集」授权后由

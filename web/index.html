@@ -196,7 +196,7 @@
   </style>
 
   <!-- Web 端的两个统计：百度统计（记 PV）+ Microsoft Clarity（会话回放），
-       国内均可达（Firebase 已整体停用，Web 端本来也没有 Firebase 实现）。
+       国内均可达（Firebase 已彻底移除，Web 端本来也没有 Firebase 实现）。
        两者都**只定义注入函数、不自动执行**：由 Dart 侧在拿到「数据收集」授权后
        调用 window.__pearInjectBaiduAnalytics() / window.__pearInjectClarity()
        动态注入——实现见 lib/app/telemetry_gate.dart，且只作用于 Web 端（原生端

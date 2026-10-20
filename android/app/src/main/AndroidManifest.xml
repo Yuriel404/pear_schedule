@@ -37,39 +37,6 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
-        <!-- 数据收集默认关闭。这三条覆盖 Firebase 的默认值，与下面的
-             FirebaseInitProvider 移除一起，构成「默认不收集 + 不初始化」。 -->
-        <meta-data
-            android:name="firebase_analytics_collection_enabled"
-            android:value="false" />
-        <meta-data
-            android:name="firebase_crashlytics_collection_enabled"
-            android:value="false" />
-        <!-- FirebaseApp 级别的默认采集开关，「默认不收集」的第三道保险。 -->
-        <meta-data
-            android:name="firebase_data_collection_default_enabled"
-            android:value="false" />
-
-        <!-- 移除 Firebase 的自动初始化（2026-10，约定，勿顺手改回）。
-             原因：Firebase 关键域名在中国大陆直连不可达（实测
-             firebaseinstallations / firebaselogging 的 TCP 443 超时），
-             Crashlytics 拿不到认证令牌、Analytics 上报无从谈起——国内用户既没有
-             崩溃上报也没有统计，只留下启动期的白等与注定失败的重试。Dart 侧已
-             删除全部 Firebase 初始化与采集代码（见 lib/app/telemetry_gate_io.dart
-             顶部注释），这里再把 provider 移出合并清单，进程启动时连 FirebaseApp
-             都不会被创建。
-
-             历史上这里写的是「不要移除它」：那时的前提是 Dart 侧会在用户授权后
-             显式打开采集，而采集开关 meta-data 只有 FirebaseApp 初始化时才被
-             读取，App 不存在会让 Analytics 退回默认「开启」。现在 Dart 侧完全
-             不碰 Firebase，这个前提不再成立，移除才等于「任何情况下都不初始化」。
-
-             上面三条 meta-data 与依赖一并保留：以后恢复 Firebase 时把 Dart 侧
-             初始化逻辑从 git 历史取回，并删掉下面这个 provider 的 remove 即可，
-             不必重新接入。 -->
-        <provider
-            android:name="com.google.firebase.provider.FirebaseInitProvider"
-            tools:node="remove" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

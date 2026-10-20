@@ -72,9 +72,10 @@
 
 ## 数据收集与隐私（约定）
 
-- **默认关闭、必须显式授权**：存档键 `data_collection_enabled`（默认 false）决定 Clarity 与
-  Firebase 是否工作。授权的入口只有两个：启动时的政策弹窗、设置 → 隐私 →「数据收集与隐私
-  政策」二级页里的开关。
+- **默认关闭、必须显式授权**：存档键 `data_collection_enabled`（默认 false）决定 Clarity
+  （以及网页端百度统计 / Clarity 脚本）是否工作。Firebase 已于 2026-10 彻底移除，不再参与
+  这个开关。授权的入口只有两个：启动时的政策弹窗、设置 → 隐私 →「数据收集与隐私政策」
+  二级页里的开关。
 - **政策版本机制**：`SettingsRepository.currentPolicyVersion`（当前 2）配存档键
   `user_agreement_version`，判据是 `needsPolicyConsent = 已同意版本 < 当前版本`。所以
   政策改版后**已同意旧版的老用户也会再看到一次并重新选择**；版本不变则只在首次启动弹一回。
@@ -93,25 +94,15 @@
   （数据收集开关 + 隐私政策入口）。曾经把「当前状态 / 修改选择」也放进去，与开关信息
   重复，已删。
 - **遥测接入点**：`lib/app/telemetry_gate.dart`（Web 等平台空实现）与
-  `telemetry_gate_io.dart`（Android / iOS 真实实现），取代原先的 `clarity_wrapper*`、
-  `firebase_bootstrap*`。未授权时 **Clarity 连初始化都不发生**（不创建 `ClarityWidget`），
-  授权后动态插入，撤销时 `Clarity.pause()`。
-- **踩坑：不要移除 `FirebaseInitProvider`**。曾用 `tools:node="remove"` 想做到「未授权连
-  初始化都没有」，结果采集反而回到默认开启——采集开关是 FirebaseApp 初始化时读取并生效的，
-  FirebaseApp 不存在时 Analytics 退回默认 `true`（实测 VERBOSE 日志
-  `App measurement collection enabled`）。
-- **踩坑：manifest 的采集开关不足以关掉 Analytics**。`firebase_analytics_collection_enabled`、
-  `firebase_crashlytics_collection_enabled`、`firebase_data_collection_default_enabled`
-  三条全设 false 之后，FA 日志依旧 `collection enabled`。**唯一可验证的关闭方式是 Dart 侧
-  显式调用** `setAnalyticsCollectionEnabled(false)` / `setCrashlyticsCollectionEnabled(false)`
-  （`telemetry_gate_io.dart` 的 `_setCollectionEnabled`）。三条 meta-data 仍然保留，作为
-  声明式保险。验证方法：读
-  `shared_prefs/com.google.android.gms.measurement.prefs.xml` 的 `measurement_enabled=false`
-  与 `shared_prefs/com.google.firebase.crashlytics.xml` 的 `firebase_crashlytics_collection_enabled=false`。
-- **已知窗口**：原生 SDK 在 Dart 之前就会初始化（`FirebaseInitProvider` → 插件注册），
-  Dart 侧的关闭动作约在启动后 1~2 秒执行；这段窗口内 Analytics 可能记录本地事件，但
-  `measurement_enabled=false` 使其不会上传。要彻底消除得在原生 Activity 里提前关闭，
-  当前未做（收益小、且要引入原生代码）。
+  `telemetry_gate_io.dart`（Android / iOS 真实实现）。原生端只剩 Clarity；未授权时
+  **Clarity 连初始化都不发生**（不创建 `ClarityWidget`），授权后动态插入，撤销时
+  `Clarity.pause()`。
+- **Firebase 已彻底移除（2026-10，勿恢复“保留依赖备用”的旧做法）**：`pubspec.yaml` 的
+  firebase_* 依赖、Android 的 google-services / crashlytics Gradle 插件、
+  `android/app/google-services.json`、`lib/firebase_options.dart`，以及清单里的采集
+  meta-data 与 `FirebaseInitProvider` 配置全部删除。原因是国内直连 Firebase 关键域名
+  超时，既没有上报也只剩启动等待。此前关于 InitProvider / meta-data 的踩坑记录只对旧版本
+  有效，不再适用于当前代码；要恢复 Firebase 必须重新接入并重新评估隐私政策。
 - **文案约定**：不要用「隐私政策变更」（那描述的是政策文本的更新事件）或「信息收集」
   （术语化、偏负面）。弹窗复选框用「参加用户体验改进计划」，设置页开关用「允许数据收集」，
   按钮用「同意并继续 / 不同意并退出」（而不是「同意 / 拒绝」——后者会让人误以为拒绝就
@@ -120,7 +111,8 @@
 ## 后台检查与隐私（约定）
 
 - **与「数据收集」是两件事，不要混为一谈**：后台检查查的是用户**自己的**考试与成绩，
-  数据只进本机、不上传；数据收集是匿名使用统计与崩溃上报。两组开关相互独立
+  数据只进本机、不上传；数据收集是匿名使用统计（原生端 Clarity 会话回放，Web 端另有
+  百度统计与 Clarity 脚本）。两组开关相互独立
   （`background_sync_exam_enabled` / `background_sync_score_enabled` 与
   `data_collection_enabled`），关掉其中一个不影响另一个。
 - **界面上也必须分开摆（勿改回）**：提醒方式与后台检查在

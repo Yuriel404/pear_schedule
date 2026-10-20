@@ -6,31 +6,23 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Firebase 已整体停用（2026-10，约定，勿顺手改回）
+// Firebase 已彻底移除（2026-10）
 //
-// 本项目**任何情况下都不再初始化 Firebase**（Analytics / Crashlytics）：
-// - Dart 侧：initializeApp、采集开关（setXxxCollectionEnabled）与 Crashlytics
-//   错误出口已全部删除，代码里不再出现任何 firebase_* 的调用；
-// - 原生侧：`android/app/src/main/AndroidManifest.xml` 用 tools:node="remove"
-//   去掉了 `com.google.firebase.provider.FirebaseInitProvider`，进程启动时连
-//   FirebaseApp 都不会被创建（详见该文件里的注释）。
+// 本项目不再包含 Firebase：
+// - `pubspec.yaml` 删除 firebase_core / firebase_analytics / firebase_crashlytics；
+// - Android 删除 google-services / crashlytics Gradle 插件、google-services.json
+//   与清单里的采集 meta-data / FirebaseInitProvider 配置；
+// - Dart 侧删除 firebase_options.dart，代码里不再出现任何 firebase_* 调用。
 //
 // 原因（2026-10 实测）：Firebase 的关键域名在中国大陆直连不可达——
 // `firebaseinstallations.googleapis.com` 与 `firebaselogging.googleapis.com`
-// 的 TCP 443 超时，直接后果是 Crashlytics 拿不到认证令牌
-// （`IdManager.fetchTrueFid` 等 10 秒超时后放弃上报）、Google 服务框架自身
-// 注册报 AUTHENTICATION_FAILED：国内用户既没有崩溃上报也没有统计，只留下
-// 启动期的白等与注定失败的重试。同时本机代理的规则集会把统计域名
-// （`app-measurement.com`）直接 REJECT，「挂代理就能用」同样不成立。
+// 的 TCP 443 超时，Crashlytics 拿不到认证令牌，Analytics 也无法上报；保留 SDK
+// 只会留下启动期的等待与注定失败的重试。需要恢复时按官方流程重新接入，不要把
+// 依赖“留着备用”。
 //
-// SDK 保留：pubspec 的 firebase_core / firebase_analytics / firebase_crashlytics
-// 依赖、`lib/firebase_options.dart`、Android 的 google-services 配置与三条采集
-// meta-data 都原样留着。以后要用时把这里删掉的初始化逻辑从 git 历史取回，
-// 并删掉 manifest 里那两行 provider 移除即可，不必重新接入。
-//
-// Clarity 不受影响：它是国内可用的会话回放（Android / iOS），仍按用户授权
-// 初始化，是**原生端**唯一的遥测；网页端的统计另走百度统计与 Clarity 网页
-// 脚本（见 telemetry_gate.dart）。
+// 原生端遥测只剩 Clarity：它是国内可用的会话回放（Android / iOS），仍按用户
+// 授权初始化；网页端的统计另走百度统计与 Clarity 网页脚本（见
+// telemetry_gate.dart）。
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Clarity 项目 ID（clarity.microsoft.com 项目设置里那个）。
@@ -67,7 +59,7 @@ LogLevel get _clarityLogLevel {
 /// 编译期总开关：`--dart-define=TELEMETRY_ENABLED=false` 可整体停用遥测。
 ///
 /// 用于「只是想验证包体」「在无 Clarity 凭据的环境构建」这类场景，不改代码。
-/// Firebase 停用后它只作用于 Clarity。
+/// 当前只作用于 Clarity。
 const bool _telemetryBuilt = bool.fromEnvironment(
   'TELEMETRY_ENABLED',
   defaultValue: true,

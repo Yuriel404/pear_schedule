@@ -9,9 +9,9 @@ export 'app/app.dart' show MyApp;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // 启动阶段不再初始化任何遥测：Firebase 已整体停用（原因与恢复方式见
-  // app/telemetry_gate_io.dart 顶部注释），Clarity 的初始化放在 [TelemetryGate]
-  // 里——未授权时连初始化都不会发生，授权变化时由它动态生效。
+  // 启动阶段不再初始化任何遥测：Firebase 已彻底移除（依赖与原生配置均已删除，
+  // 原因见 app/telemetry_gate_io.dart 顶部注释），Clarity 的初始化放在
+  // [TelemetryGate] 里——未授权时连初始化都不会发生，授权变化时由它动态生效。
   // 包一层 Zone 只是为了拦 print：Clarity 的日志（`[Clarity] X: ...`）只往
   // stdout 打、没有回调接口，而它打日志时跑的就是这个 Zone。拦住后除了照旧
   // 输出到控制台，再抄一份给应用内「诊断日志」，用户导出报告时就能一起看到。

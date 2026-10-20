@@ -6,11 +6,6 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
-    // Firebase 两个插件必须排在 Flutter 插件之后：google-services 要在 Android
-    // 插件应用完、能拿到 variant 之后才有东西可注入（写成前置会报
-    // "google-services plugin must be applied after the android plugin"）。
-    id("com.google.gms.google-services")
-    id("com.google.firebase.crashlytics")
 }
 
 // 发布签名从 android/key.properties 读取（该文件不入库）。
@@ -114,14 +109,3 @@ dependencies {
 flutter {
     source = "../.."
 }
-
-// 关于 Crashlytics 的符号表（mapping）上传：暂时沿用插件默认行为，没有在这里
-// 写 `firebaseCrashlytics { mappingFileUploadEnabled = ... }`。
-//
-// 原因是 AGP 9 启用了新的 DSL（`android.newDsl=true`），Crashlytics 插件注册的
-// 扩展不再生成 Kotlin 类型安全访问器，写成 `firebaseCrashlytics { }` 会直接
-// 报 "Unresolved reference"，整个脚本编译不过。
-//
-// 当前 release APK 未开启混淆（构建命令里没有 --obfuscate），Java/Kotlin 层
-// 堆栈本就可读，是否上传 mapping 对可读性没有影响；若 CI 出现上传卡住，再按
-// 上面的背景改成 Groovy 侧配置或升级插件版本处理。
