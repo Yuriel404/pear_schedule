@@ -12,7 +12,7 @@
       "id": "2026-10-22-course-query",
       "title": "课程查询与蹭课功能已上线",
       "body": "按教师姓名可以一次查到其本学期全部课程，按课程名可以一次查到上课位置 / 教师 / 周次，结果会与你本人的课表比对、标出「可蹭」与冲突课程。\n\n入口：个人页 → 校园工具。",
-      "url": "https://github.com/simpleClover/pear_schedule/releases/tag/v1.1.8",
+      "url": "https://github.com/Yuriel404/pear_schedule/releases/tag/v1.1.8",
       "level": "warning",
       "minVersion": "1.1.8",
       "startAt": "2026-10-22T00:00:00+08:00",
