@@ -1,0 +1,571 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../app/app_colors.dart';
+import '../app/app_scope.dart';
+import '../app/deferred_navigation.dart';
+import '../models/exam_entry.dart';
+import '../models/score_entry.dart';
+import '../viewmodels/notice_view_model.dart';
+import '../viewmodels/root_view_model.dart';
+import '../widgets/data_collection_consent.dart';
+import '../widgets/exam_score_alert_dialog.dart';
+import '../widgets/notice_dialog.dart';
+import '../widgets/semester_start_date_sync.dart';
+import '../widgets/update_dialog.dart';
+import '../services/notification_service.dart';
+import 'apps_page.dart';
+// 成绩与考试页只由「点通知」进入，改成 deferred：Web 端切出主 chunk，加载与
+// 压栈统一走 pushDeferredPage（见 _openNotificationTarget）。
+import 'exams_page.dart' deferred as exams_page;
+import 'login_page.dart';
+import 'schedule_page.dart';
+import 'scores_page.dart' deferred as scores_page;
+
+class RootPage extends StatefulWidget {
+  const RootPage({super.key});
+
+  @override
+  State<RootPage> createState() => _RootPageState();
+}
+
+class _RootPageState extends State<RootPage> {
+  late final AppViewModel viewModel = AppScope.of(context).root;
+  late final NoticeViewModel _notices = AppScope.of(context).notices;
+
+  bool _agreementDialogVisible = false;
+  bool _agreementDeclined = false;
+
+  /// 更新 / 公告弹窗是否正在展示，避免重复弹出。
+  bool _promptVisible = false;
+
+  /// 开学日期同步待触发（见 [_handleStartDateSync] 的两类触发点）。
+  bool _startDateSyncPending = false;
+
+  /// 上一次检查时的登录态，用于识别「刚完成登录」：手动登录不经过
+  /// 冷启动自动同步，若只盯冷启动，重新登录后就不会再触发同步。
+  bool _lastSeenLoggedIn = false;
+
+  /// 记录上次点击底部「课表」的时间，用于检测双击。
+  DateTime? _lastScheduleTap;
+
+  /// 考试 / 成绩提醒弹窗是否正在展示（与公告弹窗互斥，避免叠窗口）。
+  bool _alertPromptVisible = false;
+
+  /// 提醒检查是否正在跑：数据层每变一次都会触发，别并发跑两遍。
+  bool _alertsChecking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    viewModel.addListener(_handleLoginStateChanged);
+    _notices.addListener(_handleNoticeStateChanged);
+    // 考试与成绩是「数据到了才谈得上提醒」：监听它们自己的变化，冷启动的
+    // 静默刷新（不经过 isAutoSyncing）也能覆盖到。
+    AppScope.of(context).exams.addListener(_handleDataChanged);
+    AppScope.of(context).scores.addListener(_handleDataChanged);
+    // 通知点击：App 本来就在前台时走这条监听。
+    AppScope.of(context).notifications.tapPayload.addListener(
+      _handleNotificationTap,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeShowPolicyDialog();
+      _refreshRemotePrompts();
+      unawaited(_prefetchSemesterDates());
+      // 本地缓存也先过一遍：此时只为建立「已读基线」，不会弹任何东西。
+      unawaited(_checkDataAlerts());
+      // App 是被通知拉起来的：直接进对应页面。
+      unawaited(_handleNotificationLaunch());
+    });
+  }
+
+  /// 应用是被通知点击拉起的：读出 payload 并跳到对应页面。
+  ///
+  /// 后台同步发的通知点进来应该直接看到考试 / 成绩，而不是停在课表让用户自己找。
+  ///
+  /// 启动时自动登录往往还没跑完，这时先记下来，等登录态就绪再跳
+  /// （见 [_consumeNotificationPayload]）。
+  Future<void> _handleNotificationLaunch() async {
+    if (!mounted) return;
+    final payload = await AppScope.of(context).notifications.takeLaunchPayload();
+    if (!mounted || payload == null) return;
+    AppScope.of(context).notifications.tapPayload.value = payload;
+    _consumeNotificationPayload();
+  }
+
+  /// App 在前台时用户点了通知栏里的通知。
+  void _handleNotificationTap() => _consumeNotificationPayload();
+
+  /// 消费一次通知点击：登录态就绪才跳，否则留着等下一次状态变化。
+  void _consumeNotificationPayload() {
+    if (!mounted) return;
+    final notifier = AppScope.of(context).notifications.tapPayload;
+    final payload = notifier.value;
+    if (payload == null) return;
+    // 未登录（含自动登录还没完成）时先不跳：考试 / 成绩页此刻没有内容可看，
+    // 跳过去只会看到空页面。payload 留着，登录态变化时再试一次。
+    if (!viewModel.isLoggedIn) return;
+    // 先清空：同一次点击不应被处理两次。
+    notifier.value = null;
+    _openNotificationTarget(payload);
+  }
+
+  void _openNotificationTarget(String payload) {
+    // 这两个页面都是延迟加载的库：先把 chunk 拉下来再压栈。用户此刻已经点过
+    // 通知，不需要额外的过渡界面。
+    switch (payload) {
+      case AppNotificationService.scorePayload:
+        unawaited(
+          pushDeferredPage(
+            context,
+            load: scores_page.loadLibrary,
+            builder: () => scores_page.ScoresPage(),
+          ),
+        );
+      case AppNotificationService.examPayload:
+        unawaited(
+          pushDeferredPage(
+            context,
+            load: exams_page.loadLibrary,
+            builder: () => exams_page.ExamsPage(),
+          ),
+        );
+    }
+  }
+
+  @override
+  void dispose() {
+    AppScope.of(context).notifications.tapPayload.removeListener(
+      _handleNotificationTap,
+    );
+    AppScope.of(context).exams.removeListener(_handleDataChanged);
+    AppScope.of(context).scores.removeListener(_handleDataChanged);
+    _notices.removeListener(_handleNoticeStateChanged);
+    viewModel.removeListener(_handleLoginStateChanged);
+    super.dispose();
+  }
+
+  void _handleDataChanged() {
+    unawaited(_checkDataAlerts());
+  }
+
+  /// 检查有没有「该提醒的新增」：考试要未来的，成绩要当前学期的，两者都
+  /// 只提醒本地没提示过的（见 ExamScoreAlertService）。
+  ///
+  /// 触发点：首帧（拿缓存建基线）、考试 / 成绩数据变化（冷启动静默刷新、
+  /// 自动同步、手动刷新都会走到）。没登录、协议没同意、已有弹窗在展示时
+  /// 一律不打扰。
+  Future<void> _checkDataAlerts() async {
+    if (!mounted ||
+        _alertsChecking ||
+        _alertPromptVisible ||
+        _promptVisible ||
+        _agreementDialogVisible ||
+        _agreementDeclined ||
+        !viewModel.hasAcceptedUserAgreement ||
+        !viewModel.isLoggedIn) {
+      return;
+    }
+    _alertsChecking = true;
+    try {
+      final dependencies = AppScope.of(context);
+      // 「贴脸提醒」这一层由用户说了算：关掉之后数据照常同步，只是不打断
+      // 当前操作。这里刻意**不**标记已读——下次打开开关时这次的变动还会提醒。
+      if (!dependencies.settings.alertPopupEnabled) {
+        return;
+      }
+      final semester = dependencies.schedule.semesterName;
+      final newExams = await dependencies.alerts.pendingExams(
+        dependencies.exams.exams,
+      );
+      if (!mounted) return;
+      if (newExams.isNotEmpty) {
+        await _presentExamAlert(newExams);
+      }
+      if (!mounted) return;
+      final newScores = await dependencies.alerts.pendingScores(
+        dependencies.scores.scores,
+        currentSemester: semester,
+      );
+      if (!mounted || newScores.isEmpty) return;
+      await _presentScoreAlert(newScores, semester: semester);
+    } finally {
+      _alertsChecking = false;
+    }
+  }
+
+  /// 展示考试提醒：通知只在"还没通知过"时发（后台可能已经发过一次），
+  /// 弹窗则一定要给——用户点开 App 就该看到变动，而不是只剩通知栏一条。
+  Future<void> _presentExamAlert(List<ExamEntry> exams) async {
+    final dependencies = AppScope.of(context);
+    _alertPromptVisible = true;
+    List<ExamEntry> notified = const [];
+    try {
+      // 通知也是一层独立开关：关掉的人只想进 App 时看弹窗，不想被通知栏打扰。
+      notified = dependencies.settings.alertNotificationEnabled
+          ? await dependencies.alerts.pendingExamNotifications(exams)
+          : const [];
+      if (notified.isNotEmpty) {
+        await dependencies.notifications.notifyExams(notified);
+      }
+      if (!mounted) return;
+      await showExamAlertDialog(context, exams);
+    } finally {
+      _alertPromptVisible = false;
+    }
+    if (!mounted) return;
+    // 弹窗真的展示过之后才登记已读：中途被打断（页面销毁、被别的弹窗挤掉）
+    // 下次还会再提示一次，不会静默丢掉提醒。
+    await dependencies.alerts.markExamsShown(exams);
+    if (notified.isNotEmpty) {
+      await dependencies.alerts.markExamsNotified(notified);
+    }
+  }
+
+  /// 展示成绩提醒（仅当前学期）：与考试同一套流程——通知按"已通知"去重，
+  /// 弹窗则每次进来都给一次。
+  Future<void> _presentScoreAlert(
+    List<ScoreEntry> scores, {
+    String? semester,
+  }) async {
+    final dependencies = AppScope.of(context);
+    _alertPromptVisible = true;
+    List<ScoreEntry> notified = const [];
+    try {
+      notified = dependencies.settings.alertNotificationEnabled
+          ? await dependencies.alerts.pendingScoreNotifications(
+              scores,
+              currentSemester: semester,
+            )
+          : const [];
+      if (notified.isNotEmpty) {
+        await dependencies.notifications.notifyScores(
+          notified,
+          semester: semester,
+        );
+      }
+      if (!mounted) return;
+      await showScoreAlertDialog(context, scores, semester: semester);
+    } finally {
+      _alertPromptVisible = false;
+    }
+    if (!mounted) return;
+    await dependencies.alerts.markScoresShown(scores);
+    if (notified.isNotEmpty) {
+      await dependencies.alerts.markScoresNotified(notified);
+    }
+  }
+
+  void _handleLoginStateChanged() {
+    // 登录 / 退出 / 换号都会走到这里：顺带把后台任务的注册状态对齐
+    // （退出登录会取消任务，换号会清掉上一个账号的提醒记录）。
+    unawaited(AppScope.of(context).backgroundSyncController.sync());
+    _maybeShowPolicyDialog();
+    // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
+    unawaited(_presentPendingPrompt());
+    // 刚登录成功时考试 / 成绩可能已经在仓库里了，但仓库自身的通知早于本页
+    // 监听，这里补一次检查。
+    unawaited(_checkDataAlerts());
+    // 登录态刚就绪：补一次通知点击跳转（自动登录比首帧慢时会走到这里）。
+    _consumeNotificationPayload();
+    _handleStartDateSync();
+  }
+
+  /// 「获取到课表-学期」后，为默认选中的学期补一次开学日期同步。
+  ///
+  /// 触发点有两类：
+  /// - 冷启动自动同步结束：教务返回哪一学期就选中哪一学期，赋值发生在数据层，
+  ///   不经过任何 UI 事件，因此不会像手动切换学期那样触发同步（手动切换在
+  ///   `LoginPage._selectSemester` 里），这里在启动同步结束后补上；
+  /// - 登录态从未登录变为已登录：手动登录（含重装后首次登录）根本不经过
+  ///   冷启动自动同步，若只盯冷启动，这条路径永远拿不到弹窗。
+  ///
+  /// 触发后的行为：本地未设置开学日期且有参考数据 → 弹窗帮忙带上当前学期
+  /// 的日期；本地是学生手动设置的 → 完全静默（用户坚持自己的想法，不打扰）。
+  ///
+  /// 传入 `manual: false`：拉不到数据时保持静默，与公告 / 更新同一套契约。
+  /// 弹窗推迟到下一帧：先让学生看到课表，弹窗问「开学日期」时眼前有上下文。
+  void _handleStartDateSync() {
+    final loggedIn = viewModel.isLoggedIn;
+    final becameLoggedIn = loggedIn && !_lastSeenLoggedIn;
+    _lastSeenLoggedIn = loggedIn;
+
+    if (viewModel.isAutoSyncing) {
+      _startDateSyncPending = true;
+      return;
+    }
+    if (becameLoggedIn) _startDateSyncPending = true;
+    if (!_startDateSyncPending) return;
+    // 已有弹窗在展示时不叠加：等下一次状态变化（弹窗关闭）再补。
+    if (_agreementDialogVisible || _promptVisible) return;
+    // 未登录（含刚退出登录）时不弹：自动带上当前学期的开学日期是登录态
+    // 的服务，退出登录时账号/会话的状态变化也会走到这里，此时学期名只是
+    // 本地缓存，弹窗既不合时宜也没有意义。手动同步（设置页按钮）不受影响。
+    if (!loggedIn) {
+      _startDateSyncPending = false;
+      return;
+    }
+    final semester = AppScope.of(context).schedule.semesterName?.trim() ?? '';
+    // 学期名还没就绪（登录同步尚未写出课表）：不消费 pending，等课表数据
+    // 到达后的下一次状态变化再触发，否则登录一成功就检查会白跑一趟。
+    if (semester.isEmpty) return;
+    _startDateSyncPending = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(syncSemesterStartDate(context, semester: semester));
+    });
+  }
+
+  void _handleNoticeStateChanged() {
+    unawaited(_presentPendingPrompt());
+  }
+
+  /// 静默拉取更新与公告。
+  ///
+  /// 拉不到、解析不出、没有新内容都不会产生任何提示——这正是本模块的契约。
+  Future<void> _refreshRemotePrompts() async {
+    if (!mounted) return;
+    await _notices.refreshIfStale(ttl: Duration.zero);
+  }
+
+  /// 提前把云端校历拉到内存。
+  ///
+  /// 这样切换学期时"感受不到网络"：提示是从已经拿到的信息里算出来的，
+  /// 不需要等一次请求。拉不到同样静默，学生可以照常手动设置开学日期。
+  Future<void> _prefetchSemesterDates() async {
+    if (!mounted) return;
+    try {
+      await AppScope.of(context).semesterSync.prefetchCatalog();
+    } catch (_) {
+      // 校历属于"有就用"的能力，失败不打断启动流程。
+    }
+  }
+
+  /// 展示待提示的更新与公告：两个弹窗分开，依次弹出，互不影响。
+  Future<void> _presentPendingPrompt() async {
+    if (!mounted ||
+        _promptVisible ||
+        _agreementDialogVisible ||
+        _agreementDeclined ||
+        !viewModel.hasAcceptedUserAgreement ||
+        !_notices.hasPending) {
+      return;
+    }
+    final dependencies = AppScope.of(context);
+    // 与「发现新版本」胶囊共用同一把锁：已经有弹窗在展示就不再弹第二层。
+    if (!_notices.beginUpdatePrompt()) return;
+    _promptVisible = true;
+    try {
+      final update = _notices.pendingUpdate;
+      if (update != null) {
+        await showUpdateDialog(
+          context,
+          update: update,
+          onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
+          downloadProgress: _notices.downloadProgress,
+        );
+        if (!mounted) return;
+        await _notices.markUpdateShown();
+      }
+
+      if (!mounted) return;
+      final notices = _notices.pendingNotices;
+      if (notices.isNotEmpty) {
+        await showNoticeDialog(
+          context,
+          notices,
+          onOpenLink: (url) => dependencies.links.open(url),
+        );
+        if (!mounted) return;
+        await _notices.markNoticesShown();
+      }
+    } finally {
+      _promptVisible = false;
+      _notices.endUpdatePrompt();
+    }
+  }
+
+  /// 展示《使用协议与隐私政策》弹窗。
+  ///
+  /// 判据是**政策版本**（[AppViewModel.needsPolicyConsent]）而不是「同意过没有」：
+  /// 政策有实质改动、版本号 +1 之后，已经同意过旧版的老用户也会再看到一次并重新
+  /// 选择；版本没变就只在首次启动弹这一回。
+  ///
+  /// 协议与数据收集合在同一个弹窗里（用户启动一次只需做一次决定），但**按钮分开**：
+  /// 「同意，不收集」与「同意并允许」是两条独立的路——把同意收集做成同意协议的
+  /// 默认附属属于搭售，不合规。
+  void _maybeShowPolicyDialog() {
+    if (!mounted ||
+        _agreementDialogVisible ||
+        _agreementDeclined ||
+        !viewModel.hasCheckedStartup ||
+        !viewModel.needsPolicyConsent) {
+      return;
+    }
+    _agreementDialogVisible = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final decision = await showPolicyDialog(context);
+      _agreementDialogVisible = false;
+      if (!mounted) return;
+      if (decision == PolicyDecision.declined) {
+        setState(() {
+          _agreementDeclined = true;
+        });
+        await SystemNavigator.pop();
+        return;
+      }
+      // 同意协议，并按用户对数据收集的独立选择落盘（两者不绑定）。
+      await viewModel.acceptPolicy(
+        dataCollection: decision == PolicyDecision.agreedWithData,
+      );
+      // 同意之后才去拉更新与公告：应用还用不了的时候不该弹窗打扰。
+      await _refreshRemotePrompts();
+    });
+  }
+
+  Widget _buildAgreementBlockedPage(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.gpp_maybe_outlined,
+                  size: 44,
+                  color: AppColors.textSecondary(context),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  '未同意使用协议，当前无法使用应用。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary(context),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: SystemNavigator.pop,
+                  child: const Text('退出应用'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _currentPage() {
+    switch (viewModel.currentIndex) {
+      case 0:
+        return const AppsPage();
+      case 1:
+        return const SchedulePage();
+      case 2:
+        return const LoginPage();
+      default:
+        return const SchedulePage();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, child) {
+        if (!viewModel.hasCheckedStartup) {
+          return const Scaffold(
+            body: SafeArea(child: Center(child: CircularProgressIndicator())),
+          );
+        }
+        if (!viewModel.hasAcceptedUserAgreement || _agreementDeclined) {
+          return _buildAgreementBlockedPage(context);
+        }
+        return Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
+                SizedBox(
+                  height: 2,
+                  child: viewModel.isAutoSyncing
+                      ? const LinearProgressIndicator(minHeight: 2)
+                      : null,
+                ),
+                Expanded(
+                  child: KeyedSubtree(
+                    key: ValueKey(viewModel.currentIndex),
+                    child: _currentPage(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          bottomNavigationBar: SafeArea(
+            top: false,
+            minimum: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(32),
+              child: BottomNavigationBar(
+                currentIndex: viewModel.currentIndex,
+                type: BottomNavigationBarType.fixed,
+                backgroundColor: AppColors.navBackground(context),
+                selectedItemColor: AppColors.primaryDeep,
+                unselectedItemColor: AppColors.textSecondary(context),
+                selectedFontSize: 12,
+                unselectedFontSize: 12,
+                onTap: (index) {
+                  // 双击底部「课表」标签：快速回到开学日期推算的当前周。
+                  if (index == 1) {
+                    final now = DateTime.now();
+                    final isDoubleTap =
+                        _lastScheduleTap != null &&
+                        viewModel.currentIndex == 1 &&
+                        now.difference(_lastScheduleTap!).inMilliseconds < 300;
+                    _lastScheduleTap = now;
+                    if (isDoubleTap) {
+                      AppScope.of(context).schedule.jumpToCurrentWeek();
+                      AppScope.of(
+                        context,
+                      ).diagnostics.addAction('双击「课表」', detail: '回到当前周');
+                      _lastScheduleTap = null;
+                      return;
+                    }
+                  } else {
+                    _lastScheduleTap = null;
+                  }
+                  viewModel.selectTab(index);
+                },
+                items: const [
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.apps_outlined),
+                    activeIcon: Icon(Icons.apps_rounded),
+                    label: '应用',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.calendar_view_week_outlined),
+                    activeIcon: Icon(Icons.calendar_view_week_rounded),
+                    label: '课表',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.person_outline_rounded),
+                    activeIcon: Icon(Icons.person_rounded),
+                    label: '个人',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

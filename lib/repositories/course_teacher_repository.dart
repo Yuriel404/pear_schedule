@@ -170,7 +170,8 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
     await restore();
     final missing = <String>{
       for (final semester in semesters)
-        if (semester.trim().isNotEmpty && !_bySemester.containsKey(semester.trim()))
+        if (semester.trim().isNotEmpty &&
+            !_bySemester.containsKey(semester.trim()))
           semester.trim(),
     }.toList();
     if (missing.isEmpty) return 0;

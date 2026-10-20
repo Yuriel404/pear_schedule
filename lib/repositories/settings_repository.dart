@@ -37,6 +37,13 @@ enum ScheduleSyncInterval {
 }
 
 abstract class SettingsRepository extends Repository {
+  /// 当前《使用协议与隐私政策》版本。
+  ///
+  /// 政策有**实质**变化时把这个数字 +1：所有用户（包括已同意旧版的老用户）
+  /// 下次启动时会再看到一次政策弹窗，重新做出选择；仅措辞微调不必动它。
+  /// 这与「每次启动都弹」是两回事——后者是骚扰，前者是必要的重新告知。
+  static const int currentPolicyVersion = 2;
+
   DateTime? get semesterStartDate;
   double get scheduleBackgroundOpacity;
   Uint8List? get scheduleBackgroundBytes;
@@ -59,6 +66,27 @@ abstract class SettingsRepository extends Repository {
   /// 影响已保存的用户偏好。
   bool get floatingSnackBar;
   Future<void> setFloatingSnackBar(bool value);
+
+  /// 「课表与开学日期已就绪」提示是否显示。
+  ///
+  /// 默认 true：登录后的启动补同步完成时，用提示条告诉用户当前学期的
+  /// 课表与开学日期已就绪（内容见 `syncSemesterStartDate` 的自动路径）。
+  /// 提示条右侧提供「不再提醒」，点过之后写为 false 不再展示；重新开启的
+  /// 入口在 设置 → 通用设置 →「同步完成提示」。
+  ///
+  /// 只管这一条提示的展示：同步本身、开学日期的读取与写入都不受影响。
+  bool get showSyncReadyNotice;
+  Future<void> setShowSyncReadyNotice(bool value);
+
+  /// 是否该弹「设备时间异常」提示条：**同一天最多一次**（[now] 传校准后的时间，
+  /// 设备时钟本身可能就是错的，不能拿它算"今天是哪天"）。
+  ///
+  /// 它只约束提示条。设置页那条警告卡是状态展示，不受这里影响——偏差还在就一直在，
+  /// 改对了自动消失。
+  bool shouldPromptClockSkew(DateTime now);
+
+  /// 记下"今天已经弹过时间异常提示条"。
+  Future<void> markClockSkewPrompted(DateTime now);
 
   /// 是否已经引导过「列表 / 课表」切换按钮（蹭课查询结果区）。
   ///
@@ -133,7 +161,6 @@ abstract class SettingsRepository extends Repository {
   /// 日历导出看到的仍是存档里的原文。
   bool get halfWidthBracketsInSchedule;
   Future<void> restore();
-  Future<void> acceptUserAgreement();
   Future<void> pickScheduleBackground();
   Future<void> toggleTheme();
   Future<void> clearScheduleBackground();
@@ -158,6 +185,20 @@ abstract class SettingsRepository extends Repository {
   Future<void> setHideJiangyinInSchedule(bool value);
   Future<void> setShowBuildingHintInDetail(bool value);
   Future<void> setHalfWidthBracketsInSchedule(bool value);
+
+  /// 重叠课程详情面板的上下顺序：组合指纹 → 课程身份键的顺序。
+  ///
+  /// 时间重叠的课程在详情面板里上下排列，长按拖动可调整顺序（见
+  /// `widgets/schedule_grid.dart`）。键是组合指纹、值是组内顺序，格式与
+  /// 计算都放在 `models/course_overlap_order.dart`，这里只负责存取——
+  /// 因此**换周次、换学期**（组合不同）互不影响，重新同步课表也仍然对得上
+  /// （课程的 id 是稳定指纹）。
+  Map<String, List<String>> get courseOverlapOrders;
+
+  /// 记下某个重叠组合的课程顺序（[order] 为课程身份键，按展示顺序从上到下）。
+  ///
+  /// 同一组合再次拖动会整体覆盖这份记录。
+  Future<void> saveCourseOverlapOrder(String groupKey, List<String> order);
 
   /// 空闲教室查询：用户上次查询选择的校区与教学楼，用于下次回显。
   String? get lastFreeClassroomCampus;
@@ -189,6 +230,78 @@ abstract class SettingsRepository extends Repository {
   /// 开关入口藏在「长按应用页『设置』卡片」的构建信息面板里，不对外显眼。
   bool get receiveBetaUpdates;
   Future<void> setReceiveBetaUpdates(bool value);
+
+  /// 是否允许收集匿名使用数据（原生端 Clarity 的会话回放、Web 端百度统计与
+  /// Clarity 网页脚本）。
+  ///
+  /// **默认 false**：必须先由用户明确同意才开始收集（按 opt-in 处理）。未授权
+  /// 时原生端 Clarity 连初始化都不会发生、网页端脚本也不会注入，不产生任何
+  /// 上报请求。
+  ///
+  /// 说明：Firebase（Analytics / Crashlytics）已彻底移除，依赖、Gradle 插件与
+  /// 原生配置都不再存在（原因见 `app/telemetry_gate_io.dart` 顶部的说明）。
+  bool get dataCollectionEnabled;
+  Future<void> setDataCollectionEnabled(bool value);
+
+  /// 是否允许在后台（App 没打开时）定期检查**考试安排**（默认 false）。
+  ///
+  /// **opt-in**：后台联网属于"用户没看着的时候替他发请求"，必须本人明确
+  /// 打开才算同意。它与 [backgroundScoreCheckEnabled] 各自独立——只想知道
+  /// 出分的可以只开成绩，只关心考试安排的可以只开考试。
+  ///
+  /// 它与 [dataCollectionEnabled] 是**两件事**，不要混为一谈：
+  /// - 后台检查查的是用户**自己的**考试与成绩，属于应用功能，数据只进本机；
+  /// - 数据收集是匿名使用统计（Clarity 会话回放、百度统计等），会上报到第三方。
+  /// 关掉数据收集不影响后台检查，反之亦然。
+  bool get backgroundExamCheckEnabled;
+  Future<void> setBackgroundExamCheckEnabled(bool value);
+
+  /// 是否允许在后台（App 没打开时）定期检查**成绩**（默认 false）。
+  ///
+  /// 默认 false 的理由同 [backgroundExamCheckEnabled]。出分提醒是相对打扰的
+  /// 一类，因此与考试分开控制；关掉之后后台不再查成绩、也不发成绩通知，
+  /// 打开 App 时成绩页面照常可用（它本来就每次启动都会静默刷新）。
+  bool get backgroundScoreCheckEnabled;
+  Future<void> setBackgroundScoreCheckEnabled(bool value);
+
+  /// 发现**新考试**时，打开应用要不要弹窗提醒（默认 true）。
+  ///
+  /// 这是"贴脸提醒"那一层：用户点开 App 时把新考试摆到眼前。关掉之后数据
+  /// 照常同步，只是不再打断当前操作。
+  bool get examAlertPopupEnabled;
+  Future<void> setExamAlertPopupEnabled(bool value);
+
+  /// 发现**新考试**时，要不要发系统通知（默认 true）。
+  ///
+  /// 与弹窗是彼此独立的两层：只想安静的人可以关掉通知、只留进 App 时的弹窗，
+  /// 也可以反过来只留通知。
+  ///
+  /// 注意它不等于系统通知权限（Android 13+ 由系统控制）：这里是应用内的
+  /// 意愿开关，权限没授予时本来也发不出去。
+  bool get examAlertNotificationEnabled;
+  Future<void> setExamAlertNotificationEnabled(bool value);
+
+  /// 发现**新成绩**时，打开应用要不要弹窗提醒（默认 true）。语义同
+  /// [examAlertPopupEnabled]，只是管的是成绩。
+  bool get scoreAlertPopupEnabled;
+  Future<void> setScoreAlertPopupEnabled(bool value);
+
+  /// 发现**新成绩**时，要不要发系统通知（默认 true）。语义同
+  /// [examAlertNotificationEnabled]，只是管的是成绩。
+  bool get scoreAlertNotificationEnabled;
+  Future<void> setScoreAlertNotificationEnabled(bool value);
+
+  /// 用户已同意的政策版本；0 表示从未同意过。
+  int get acceptedPolicyVersion;
+
+  /// 是否需要向用户展示政策弹窗（从未同意，或同意的版本低于当前版本）。
+  bool get needsPolicyConsent;
+
+  /// 记录一次政策同意：写入版本号与协议状态，同时记录用户对数据收集的选择。
+  ///
+  /// 两件事在一次交互里完成，但**互不绑定**：用户可以同意协议而拒绝数据收集
+  /// （[dataCollection] 传 false），弹窗上用两个独立按钮体现这一点。
+  Future<void> acceptCurrentPolicy({required bool dataCollection});
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -209,6 +322,9 @@ class LocalSettingsRepository extends SettingsRepository {
 
   @override
   bool get floatingSnackBar => _floatingSnackBar;
+
+  @override
+  bool get showSyncReadyNotice => _showSyncReadyNotice;
 
   @override
   bool get courseQueryViewHintShown => _courseQueryViewHintShown;
@@ -259,6 +375,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showBuildingHintInDetail => _showBuildingHintInDetail;
 
   @override
+  Map<String, List<String>> get courseOverlapOrders => _courseOverlapOrders;
+
+  @override
   bool get halfWidthBracketsInSchedule => _halfWidthBracketsInSchedule;
 
   @override
@@ -273,11 +392,41 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   bool get receiveBetaUpdates => _receiveBetaUpdates;
 
+  @override
+  bool get dataCollectionEnabled => _dataCollectionEnabled;
+
+  @override
+  bool get backgroundExamCheckEnabled => _backgroundExamCheckEnabled;
+
+  @override
+  bool get backgroundScoreCheckEnabled => _backgroundScoreCheckEnabled;
+
+  @override
+  bool get examAlertPopupEnabled => _examAlertPopupEnabled;
+
+  @override
+  bool get examAlertNotificationEnabled => _examAlertNotificationEnabled;
+
+  @override
+  bool get scoreAlertPopupEnabled => _scoreAlertPopupEnabled;
+
+  @override
+  bool get scoreAlertNotificationEnabled => _scoreAlertNotificationEnabled;
+
+  @override
+  int get acceptedPolicyVersion => _acceptedPolicyVersion;
+
+  @override
+  bool get needsPolicyConsent =>
+      _acceptedPolicyVersion < SettingsRepository.currentPolicyVersion;
+
   LocalSettingsRepository(this._storage, this._images);
   final PreferencesService _storage;
   final ImagePickerService _images;
   String _themeMode = 'system';
   bool _floatingSnackBar = true;
+  bool _showSyncReadyNotice = true;
+  String? _clockSkewPromptedOn;
   bool _courseQueryViewHintShown = false;
   bool _hasAcceptedUserAgreement = false;
   Uint8List? _scheduleBackgroundBytes;
@@ -305,10 +454,25 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _hideJiangyinInSchedule = false;
   bool _showBuildingHintInDetail = true;
   bool _halfWidthBracketsInSchedule = false;
+  // 重叠课程详情面板的顺序存档：量级很小（每个被拖过的组合一条），构建列表也
+  // 很短，只读不清理；换学期后旧组合自然不再被访问。
+  Map<String, List<String>> _courseOverlapOrders = const {};
   bool _syncScheduleOnLaunch = false;
   ScheduleSyncInterval _scheduleSyncInterval = ScheduleSyncInterval.never;
   DateTime? _lastScheduleSyncAt;
   bool _receiveBetaUpdates = false;
+  bool _dataCollectionEnabled = false;
+  // 后台检查：考试与成绩各自 opt-in（默认关）。旧版是一个总开关 + 两个默认
+  // 开的子项，迁移逻辑见 restore()。
+  bool _backgroundExamCheckEnabled = false;
+  bool _backgroundScoreCheckEnabled = false;
+  // 提醒：按「考试 / 成绩」各给弹窗与系统通知一个开关，四个默认都开——
+  // 「新考试 / 新成绩出分」的提醒正是用户装这个应用最想要的功能。
+  bool _examAlertPopupEnabled = true;
+  bool _examAlertNotificationEnabled = true;
+  bool _scoreAlertPopupEnabled = true;
+  bool _scoreAlertNotificationEnabled = true;
+  int _acceptedPolicyVersion = 0;
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
   @override
@@ -320,11 +484,18 @@ class LocalSettingsRepository extends SettingsRepository {
     // is_dark_theme 布尔（getBool 返回 null = 从未设置过主题），有值时
     // 一次性映射进来（true → 暗色，false → 浅色），尊重老用户的选择。
     final legacyDark = prefs.getBool(_themeModeKey);
-    _themeMode = prefs.getString(_themeModeValueKey) ??
-        (legacyDark == null ? 'system' : legacyDark ? 'dark' : 'light');
+    _themeMode =
+        prefs.getString(_themeModeValueKey) ??
+        (legacyDark == null
+            ? 'system'
+            : legacyDark
+            ? 'dark'
+            : 'light');
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
+    _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
+    _clockSkewPromptedOn = prefs.getString(_clockSkewPromptedOnKey);
     _hasAcceptedUserAgreement =
-        prefs.getBool(_userAgreementAcceptedKey) ?? false;
+        prefs.getBool(userAgreementAcceptedKey) ?? false;
     _lastFreeClassroomCampus = prefs.getString(_freeClassroomCampusKey);
     _lastFreeClassroomBuilding = prefs.getString(_freeClassroomBuildingKey);
     // 课表显示偏好与主题一样，未同意协议时也照常恢复。
@@ -332,10 +503,8 @@ class LocalSettingsRepository extends SettingsRepository {
     _courseQueryViewHintShown =
         prefs.getBool(_courseQueryViewHintShownKey) ?? false;
     _showSectionEndTime = prefs.getBool(_showSectionEndTimeKey) ?? true;
-    _showCardSectionRange =
-        prefs.getBool(_showCardSectionRangeKey) ?? true;
-    _showGridVerticalLines =
-        prefs.getBool(_showGridVerticalLinesKey) ?? true;
+    _showCardSectionRange = prefs.getBool(_showCardSectionRangeKey) ?? true;
+    _showGridVerticalLines = prefs.getBool(_showGridVerticalLinesKey) ?? true;
     _showGridHorizontalLines =
         prefs.getBool(_showGridHorizontalLinesKey) ?? true;
     _overlapOffsetEnabled = prefs.getBool(_overlapOffsetEnabledKey) ?? true;
@@ -369,8 +538,7 @@ class LocalSettingsRepository extends SettingsRepository {
     _halfWidthBracketsInSchedule =
         prefs.getBool(_halfWidthBracketsInScheduleKey) ?? false;
     // 课表同步策略同样是本地偏好，未同意协议时也照常恢复。
-    _syncScheduleOnLaunch =
-        prefs.getBool(_syncScheduleOnLaunchKey) ?? false;
+    _syncScheduleOnLaunch = prefs.getBool(_syncScheduleOnLaunchKey) ?? false;
     _scheduleSyncInterval = ScheduleSyncInterval.fromStorage(
       prefs.getString(_scheduleSyncIntervalKey),
     );
@@ -379,6 +547,35 @@ class LocalSettingsRepository extends SettingsRepository {
         ? null
         : DateTime.tryParse(rawLastSync);
     _receiveBetaUpdates = prefs.getBool(_receiveBetaUpdatesKey) ?? false;
+    // 数据收集授权：存档里没有这个键 = 从未同意过 = 关闭（默认不收集）。
+    _dataCollectionEnabled = prefs.getBool(dataCollectionEnabledKey) ?? false;
+    // 后台检查：考试 / 成绩各自 opt-in（默认关），并负责老存档迁移。
+    await _restoreBackgroundCheck(prefs);
+    // 提醒：四个开关默认都开；老存档只有两个全局开关，新键缺失时用它兜底。
+    _examAlertPopupEnabled = _restoreAlertPref(
+      prefs,
+      examAlertPopupEnabledKey,
+      _legacyAlertPopupEnabledKey,
+    );
+    _examAlertNotificationEnabled = _restoreAlertPref(
+      prefs,
+      examAlertNotificationEnabledKey,
+      _legacyAlertNotificationEnabledKey,
+    );
+    _scoreAlertPopupEnabled = _restoreAlertPref(
+      prefs,
+      scoreAlertPopupEnabledKey,
+      _legacyAlertPopupEnabledKey,
+    );
+    _scoreAlertNotificationEnabled = _restoreAlertPref(
+      prefs,
+      scoreAlertNotificationEnabledKey,
+      _legacyAlertNotificationEnabledKey,
+    );
+    // 政策版本：老存档只有 user_agreement_accepted 布尔、没有版本号，读出来是 0，
+    // 于是「已同意旧版协议」的老用户也会再看到一次新版政策弹窗——这正是我们要的。
+    _acceptedPolicyVersion =
+        int.tryParse(prefs.getString(_userAgreementVersionKey) ?? '') ?? 0;
     // Respect agreement before restoring personal settings.
     if (_hasAcceptedUserAgreement) {
       final raw = prefs.getString(_scheduleBackgroundKey);
@@ -393,9 +590,56 @@ class LocalSettingsRepository extends SettingsRepository {
             1.0,
           );
       _semesterStartDate = _decodeDate(prefs.getString(_semesterStartDateKey));
+      // 顺序存档的键由课程身份拼成（含课程名/地点等），与背景图一样属于
+      // 用户自己的内容，因此同样放在同意协议之后才恢复。
+      _courseOverlapOrders = _decodeCourseOverlapOrders(
+        prefs.getString(courseOverlapOrdersKey),
+      );
     }
     notifyListeners();
   }
+
+  /// 后台检查的两个开关：**opt-in**（默认关），并负责老存档的一次性迁移。
+  ///
+  /// 旧模型是「一个总开关 + 两个默认开的子开关」，新模型是「考试 / 成绩各自
+  /// 一个开关」。迁移口径：
+  /// - 老总开关没打开（键不存在或为 false）→ 两项都关，与旧行为完全一致；
+  /// - 老总开关打开过 → 继承当时的两个子项取值（没存过子项即默认开）。
+  ///
+  /// 迁移完把总开关键删掉，否则下次启动还会当成老存档再迁移一遍。
+  Future<void> _restoreBackgroundCheck(PreferencesService prefs) async {
+    final legacyMaster = prefs.getBool(_legacyBackgroundSyncEnabledKey);
+    if (legacyMaster == null) {
+      _backgroundExamCheckEnabled =
+          prefs.getBool(backgroundExamCheckEnabledKey) ?? false;
+      _backgroundScoreCheckEnabled =
+          prefs.getBool(backgroundScoreCheckEnabledKey) ?? false;
+      return;
+    }
+    _backgroundExamCheckEnabled =
+        legacyMaster && (prefs.getBool(backgroundExamCheckEnabledKey) ?? true);
+    _backgroundScoreCheckEnabled =
+        legacyMaster && (prefs.getBool(backgroundScoreCheckEnabledKey) ?? true);
+    await prefs.setBool(
+      backgroundExamCheckEnabledKey,
+      _backgroundExamCheckEnabled,
+    );
+    await prefs.setBool(
+      backgroundScoreCheckEnabledKey,
+      _backgroundScoreCheckEnabled,
+    );
+    await prefs.remove(_legacyBackgroundSyncEnabledKey);
+  }
+
+  /// 提醒开关的读取：新键优先，缺失时用旧版的全局开关兜底，再缺就默认开。
+  ///
+  /// 旧版把「弹窗」「系统通知」各做成一个全局开关（考试与成绩共用），新版按
+  /// 考试 / 成绩拆开。老用户的选择由此原样继承，不会因为升级被重置。
+  bool _restoreAlertPref(
+    PreferencesService prefs,
+    String key,
+    String legacyKey,
+  ) => prefs.getBool(key) ?? prefs.getBool(legacyKey) ?? true;
 
   @override
   String? get lastFreeClassroomCampus => _lastFreeClassroomCampus;
@@ -416,9 +660,15 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   @override
-  Future<void> acceptUserAgreement() async {
+  Future<void> acceptCurrentPolicy({required bool dataCollection}) async {
     final prefs = await _storage.open();
-    await prefs.setBool(_userAgreementAcceptedKey, true);
+    await prefs.setBool(userAgreementAcceptedKey, true);
+    await prefs.setString(
+      _userAgreementVersionKey,
+      '${SettingsRepository.currentPolicyVersion}',
+    );
+    // 数据收集不跟协议绑定：用户可以同意协议却拒绝收集。
+    await prefs.setBool(dataCollectionEnabledKey, dataCollection);
     await restore();
   }
 
@@ -435,13 +685,26 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _themeModeKey = 'is_dark_theme';
   static const _themeModeValueKey = 'theme_mode';
   static const _floatingSnackBarKey = 'snackbar_floating';
+  static const _showSyncReadyNoticeKey = 'sync_ready_notice_enabled';
+
+  /// 「设备时间异常」提示条上次弹出的日期（`yyyy-MM-dd`）。键名会被单测钉住。
+  static const _clockSkewPromptedOnKey = 'clock_skew_prompted_on';
   static const _courseQueryViewHintShownKey = 'course_query_view_hint_shown';
 
   /// 合法的主题模式值。
   static const _themeModeValues = {'light', 'dark', 'system'};
-  static const _userAgreementAcceptedKey = 'user_agreement_accepted';
+
+  /// 是否已同意《使用协议与隐私政策》。**公开**的原因同
+  /// [backgroundSyncEnabledKey]：后台任务在没有界面的 isolate 里，未同意协议
+  /// 时不应替用户发出任何教务请求。
+  static const userAgreementAcceptedKey = 'user_agreement_accepted';
   static const _scheduleBackgroundKey = 'schedule_background_base64';
   static const _scheduleBackgroundOpacityKey = 'schedule_background_opacity';
+
+  /// 重叠课程详情面板的上下顺序存档（公开：单测按键名直接读写存档，避免
+  /// 字面量散落；将来做备份 / 清理也按同一口径定位它）。
+  static const courseOverlapOrdersKey = 'course_overlap_orders';
+
   static const _semesterStartDateKey = 'semester_start_date';
   static const _freeClassroomCampusKey = 'free_classrooms_campus';
   static const _freeClassroomBuildingKey = 'free_classrooms_building';
@@ -468,6 +731,44 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _scheduleSyncIntervalKey = 'schedule_sync_interval';
   static const _lastScheduleSyncAtKey = 'schedule_last_sync_at';
   static const _receiveBetaUpdatesKey = 'receive_beta_updates';
+
+  /// 数据收集授权（遥测的唯一开关）。**刻意公开**（无 `_` 前缀）：单测按键名
+  /// 直接断言存档，避免字面量在测试里散落；将来做备份 / 清理也按同一口径定位它。
+  static const dataCollectionEnabledKey = 'data_collection_enabled';
+
+  /// 「后台定期检查考试」开关。**刻意公开**：后台任务跑在没有界面的 isolate
+  /// 里，那时拿不到仓库实例，只能按键名直接读一次这个 bool 来决定要不要继续。
+  static const backgroundExamCheckEnabledKey = 'background_sync_exam_enabled';
+
+  /// 「后台定期检查成绩」开关（公开的原因同上）。出分提醒相对打扰，因此与
+  /// 考试分开控制，互不影响。
+  static const backgroundScoreCheckEnabledKey = 'background_sync_score_enabled';
+
+  /// 旧版「后台检查」总开关：只作为一次性迁移的输入，新代码不再写它。
+  static const _legacyBackgroundSyncEnabledKey = 'background_sync_enabled';
+
+  /// 「新考试 · 弹窗提醒」开关（公开：后台任务也要读它，见通知那一步）。
+  static const examAlertPopupEnabledKey = 'alert_exam_popup_enabled';
+
+  /// 「新考试 · 系统通知」开关（公开的原因同上：后台 isolate 里直接读）。
+  static const examAlertNotificationEnabledKey =
+      'alert_exam_notification_enabled';
+
+  /// 「新成绩 · 弹窗提醒」开关。
+  static const scoreAlertPopupEnabledKey = 'alert_score_popup_enabled';
+
+  /// 「新成绩 · 系统通知」开关。
+  static const scoreAlertNotificationEnabledKey =
+      'alert_score_notification_enabled';
+
+  /// 旧版「提醒方式」的两个全局开关（考试与成绩共用）：只作为新键缺失时的
+  /// 兜底，保证老用户升级后不会被悄悄重置成默认值。
+  static const _legacyAlertPopupEnabledKey = 'alert_popup_enabled';
+  static const _legacyAlertNotificationEnabledKey =
+      'alert_notification_enabled';
+
+  /// 已同意政策的版本号（以字符串存档：PreferencesService 只有 String/Bool/Double）。
+  static const _userAgreementVersionKey = 'user_agreement_version';
 
   String? _lastFreeClassroomCampus;
   String? _lastFreeClassroomBuilding;
@@ -497,6 +798,41 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_floatingSnackBarKey, value);
+  }
+
+  @override
+  Future<void> setShowSyncReadyNotice(bool value) async {
+    if (_showSyncReadyNotice == value) return;
+    _showSyncReadyNotice = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showSyncReadyNoticeKey, value);
+  }
+
+  @override
+  bool shouldPromptClockSkew(DateTime now) =>
+      _clockSkewPromptedOn != _dayKey(now);
+
+  @override
+  Future<void> markClockSkewPrompted(DateTime now) async {
+    final day = _dayKey(now);
+    if (_clockSkewPromptedOn == day) return;
+    _clockSkewPromptedOn = day;
+    // 不 notifyListeners：没有任何界面依赖这条记录，为"今天弹过了"这笔记账
+    // 去重建整个设置页不值得。
+    final prefs = await _storage.open();
+    await prefs.setString(_clockSkewPromptedOnKey, day);
+  }
+
+  /// 日历日 key（`yyyy-MM-dd`），用来判断"是不是同一天"。
+  ///
+  /// 只按日期比较、不比较时刻：用户想要的"每天最多一次"是"今天别再烦我"，
+  /// 而不是"距上次满 24 小时"。
+  static String _dayKey(DateTime day) {
+    final month = day.month.toString().padLeft(2, '0');
+    final date = day.day.toString().padLeft(2, '0');
+    return '${day.year}-$month-$date';
   }
 
   @override
@@ -756,6 +1092,52 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   @override
+  Future<void> saveCourseOverlapOrder(
+    String groupKey,
+    List<String> order,
+  ) async {
+    if (groupKey.isEmpty || order.isEmpty) return;
+    _courseOverlapOrders = {
+      ..._courseOverlapOrders,
+      groupKey: List<String>.unmodifiable(order),
+    };
+    // 不 notifyListeners：面板已经把顺序拿到手了，没有别的界面依赖这份存档，
+    // 为它重建整棵设置相关的子树不值得。
+    final prefs = await _storage.open();
+    await prefs.setString(
+      courseOverlapOrdersKey,
+      jsonEncode(_courseOverlapOrders),
+    );
+  }
+
+  /// 读回顺序存档；空/损坏一律当作「没有排过顺序」（最坏结果只是回到默认序）。
+  ///
+  /// 只接受 `Map<String, List<String>>` 这一种形状，其余条目静默丢弃：老版本
+  /// 没有这个键，手改存档或写入中断的半个 JSON 都不该让课表本身出问题。
+  static Map<String, List<String>> _decodeCourseOverlapOrders(String? raw) {
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      final result = <String, List<String>>{};
+      for (final entry in decoded.entries) {
+        final value = entry.value;
+        if (value is! List) continue;
+        final order = <String>[
+          for (final item in value)
+            if ((item?.toString() ?? '').isNotEmpty) item.toString(),
+        ];
+        if (order.isEmpty) continue;
+        result[entry.key.toString()] = List<String>.unmodifiable(order);
+      }
+      return result;
+    } catch (_) {
+      // 与「开学日期规则确认」同一条原则：坏了就从零开始记。
+      return const {};
+    }
+  }
+
+  @override
   Future<void> setSyncScheduleOnLaunch(bool value) async {
     if (_syncScheduleOnLaunch == value) return;
     _syncScheduleOnLaunch = value;
@@ -792,6 +1174,76 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_receiveBetaUpdatesKey, value);
+  }
+
+  @override
+  Future<void> setDataCollectionEnabled(bool value) async {
+    if (_dataCollectionEnabled == value) return;
+    _dataCollectionEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(dataCollectionEnabledKey, value);
+  }
+
+  @override
+  Future<void> setBackgroundExamCheckEnabled(bool value) async {
+    if (_backgroundExamCheckEnabled == value) return;
+    _backgroundExamCheckEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(backgroundExamCheckEnabledKey, value);
+  }
+
+  @override
+  Future<void> setBackgroundScoreCheckEnabled(bool value) async {
+    if (_backgroundScoreCheckEnabled == value) return;
+    _backgroundScoreCheckEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(backgroundScoreCheckEnabledKey, value);
+  }
+
+  @override
+  Future<void> setExamAlertPopupEnabled(bool value) async {
+    if (_examAlertPopupEnabled == value) return;
+    _examAlertPopupEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(examAlertPopupEnabledKey, value);
+  }
+
+  @override
+  Future<void> setExamAlertNotificationEnabled(bool value) async {
+    if (_examAlertNotificationEnabled == value) return;
+    _examAlertNotificationEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(examAlertNotificationEnabledKey, value);
+  }
+
+  @override
+  Future<void> setScoreAlertPopupEnabled(bool value) async {
+    if (_scoreAlertPopupEnabled == value) return;
+    _scoreAlertPopupEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(scoreAlertPopupEnabledKey, value);
+  }
+
+  @override
+  Future<void> setScoreAlertNotificationEnabled(bool value) async {
+    if (_scoreAlertNotificationEnabled == value) return;
+    _scoreAlertNotificationEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(scoreAlertNotificationEnabledKey, value);
   }
 
   DateTime? _decodeDate(String? raw) {

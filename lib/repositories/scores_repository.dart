@@ -27,6 +27,10 @@ abstract class ScoresRepository extends Repository {
 }
 
 class LocalScoresRepository extends ScoresRepository {
+  /// 成绩的本地缓存键（公开的原因同 `LocalExamsRepository.storageKey`：
+  /// 后台同步要写回同一份存档）。
+  static const storageKey = 'score_entries';
+
   @override
   String? get lastError => _lastError;
 
@@ -51,7 +55,7 @@ class LocalScoresRepository extends ScoresRepository {
   @override
   Future<void> restore() async {
     final prefs = await _storage.open();
-    _scores = _decodeScores(prefs.getString('score_entries'));
+    _scores = _decodeScores(prefs.getString(storageKey));
     _cetScore = _decodeCetScore(prefs.getString('cet_score_entry'));
     notifyListeners();
   }
@@ -96,7 +100,7 @@ class LocalScoresRepository extends ScoresRepository {
   Future<void> _persist() async {
     final prefs = await _storage.open();
     await prefs.setString(
-      'score_entries',
+      storageKey,
       jsonEncode(_scores.map((entry) => entry.toJson()).toList()),
     );
     if (_cetScore == null) {

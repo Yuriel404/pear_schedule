@@ -1,23 +1,31 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/deferred_navigation.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../models/quick_entry_data.dart';
 import '../widgets/build_info_dialog.dart';
 import '../widgets/text_fit.dart';
-import 'background_settings_page.dart';
+// 下面这些页面只有点进去才用得到，改成 deferred 导入：Web 端 dart2js 会把它们
+// 切到独立 chunk，首屏的 main.dart.js 因此少下一块（移动端无 chunk，loadLibrary
+// 立即完成，行为不变）。跳转统一走 pushDeferredPage。
+//
+// 例外：`campus_tools_page` 没有 deferred——`settings_page` 里也直接引用了它，
+// 而同一个库不能既被延迟导入又被普通导入，所以它留在主 chunk 里。
+import 'background_settings_page.dart' deferred as background_settings_page;
 import 'campus_tools_page.dart';
-import 'common_links_page.dart';
-import 'course_location_page.dart';
-import 'custom_courses_page.dart';
-import 'exams_page.dart';
-import 'free_classrooms_page.dart';
-import 'scores_page.dart';
-import 'settings_page.dart';
-import 'teacher_schedule_page.dart';
+import 'common_links_page.dart' deferred as common_links_page;
+import 'course_location_page.dart' deferred as course_location_page;
+import 'custom_courses_page.dart' deferred as custom_courses_page;
+import 'exams_page.dart' deferred as exams_page;
+import 'free_classrooms_page.dart' deferred as free_classrooms_page;
+import 'scores_page.dart' deferred as scores_page;
+import 'settings_page.dart' deferred as settings_page;
+import 'teacher_schedule_page.dart' deferred as teacher_schedule_page;
 
 class AppsPage extends StatefulWidget {
   const AppsPage({super.key});
@@ -354,41 +362,64 @@ class _AppsPageState extends State<AppsPage> {
         return;
       }
       opened();
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const ScoresPage()));
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: scores_page.loadLibrary,
+          path: '/scores',
+          builder: () => scores_page.ScoresPage(),
+        ),
+      );
       return;
     }
 
     if (label == '课表背景') {
       opened();
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const BackgroundSettingsPage()),
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: background_settings_page.loadLibrary,
+          path: '/schedule-background',
+          builder: () => background_settings_page.BackgroundSettingsPage(),
+        ),
       );
       return;
     }
 
     if (label == '自定义课程') {
       opened();
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const CustomCoursesPage()),
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: custom_courses_page.loadLibrary,
+          path: '/custom-courses',
+          builder: () => custom_courses_page.CustomCoursesPage(),
+        ),
       );
       return;
     }
 
     if (label == '校园工具') {
       opened();
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const CampusToolsPage()));
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const CampusToolsPage(),
+          settings: const RouteSettings(name: '/campus-tools'),
+        ),
+      );
       return;
     }
 
     if (label == '常用链接') {
       opened();
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const CommonLinksPage()));
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: common_links_page.loadLibrary,
+          path: '/common-links',
+          builder: () => common_links_page.CommonLinksPage(),
+        ),
+      );
       return;
     }
 
@@ -408,17 +439,27 @@ class _AppsPageState extends State<AppsPage> {
         return;
       }
       opened();
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const ExamsPage()));
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: exams_page.loadLibrary,
+          path: '/exams',
+          builder: () => exams_page.ExamsPage(),
+        ),
+      );
       return;
     }
 
     if (label == '设置') {
       opened();
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: settings_page.loadLibrary,
+          path: '/settings',
+          builder: () => settings_page.SettingsPage(),
+        ),
+      );
       return;
     }
 
@@ -440,8 +481,13 @@ class _AppsPageState extends State<AppsPage> {
         return;
       }
       opened();
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const TeacherSchedulePage()),
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: teacher_schedule_page.loadLibrary,
+          path: '/teacher-schedule',
+          builder: () => teacher_schedule_page.TeacherSchedulePage(),
+        ),
       );
       return;
     }
@@ -463,8 +509,13 @@ class _AppsPageState extends State<AppsPage> {
         return;
       }
       opened();
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const CourseLocationPage()),
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: course_location_page.loadLibrary,
+          path: '/course-location',
+          builder: () => course_location_page.CourseLocationPage(),
+        ),
       );
       return;
     }
@@ -485,8 +536,13 @@ class _AppsPageState extends State<AppsPage> {
         return;
       }
       opened();
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const FreeClassroomsPage()),
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: free_classrooms_page.loadLibrary,
+          path: '/free-classrooms',
+          builder: () => free_classrooms_page.FreeClassroomsPage(),
+        ),
       );
       return;
     }

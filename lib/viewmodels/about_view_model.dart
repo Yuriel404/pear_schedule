@@ -42,7 +42,8 @@ class AboutViewModel extends ViewModel {
     remoteVersionLabel = null;
     notifyListeners();
     try {
-      final remote = await _notices.remoteUpdate();
+      // 用户主动点的「检查更新」：绕过仓储层的短期去重，要现在这一刻的结果。
+      final remote = await _notices.remoteUpdate(force: true);
       remoteVersionLabel = _formatRemoteVersion(
         remote?.version,
         remote?.versionCode,

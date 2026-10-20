@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -5,8 +7,11 @@ import '../app/app_scope.dart';
 import '../models/schedule_row_height_mode.dart';
 import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
+import 'exam_score_settings_page.dart';
 import 'storage_cleanup_page.dart';
 import '../repositories/settings_repository.dart';
+import '../widgets/clock_skew_notice.dart';
+import '../widgets/data_collection_consent.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/semester_start_date_sync.dart';
@@ -21,6 +26,8 @@ class SettingsPage extends StatelessWidget {
       listenable: Listenable.merge([
         AppScope.of(context).settings,
         AppScope.of(context).semesterSync,
+        // 设备时钟只在"异常状态翻转"时通知一次，不会让本页在浏览时反复重建。
+        AppScope.of(context).serverClock,
       ]),
       builder: (context, child) {
         final startDate = AppScope.of(context).settings.semesterStartDate;
@@ -40,6 +47,15 @@ class SettingsPage extends StatelessWidget {
               16 + bottomSafePadding(context),
             ),
             children: [
+              // 设备时间异常：常驻状态提示，不提供关闭入口（偏差还在就一直在，
+              // 系统时间改对后自动消失）。提示条那层每天最多一次，这里则是
+              // 用户随时可以回查的"当前差多少"。
+              if (AppScope.of(context).serverClock.isAbnormal) ...[
+                ClockSkewWarningCard(
+                  offset: AppScope.of(context).serverClock.offset,
+                ),
+                const SizedBox(height: 16),
+              ],
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
@@ -104,6 +120,9 @@ class SettingsPage extends StatelessWidget {
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
                                   builder: (_) => const CampusCalendarPage(),
+                                  settings: const RouteSettings(
+                                    name: '/calendar',
+                                  ),
                                 ),
                               );
                             },
@@ -211,6 +230,20 @@ class SettingsPage extends StatelessWidget {
                       value: cloudSyncEnabled,
                       onChanged: AppScope.of(context).semesterSync.setEnabled,
                     ),
+                    const SizedBox(height: 16),
+                    // 重新开启入口：关闭方式除了这里，还有提示条上的
+                    // 「不再提醒」——两者写的是同一个偏好，所以放同一组里。
+                    _buildSwitchCard(
+                      context,
+                      title: '同步完成提示',
+                      description:
+                          '登录后提示「已读取课表和开学日期」，'
+                          '提示条上的「不再提醒」与这里共用同一个开关',
+                      value: AppScope.of(context).settings.showSyncReadyNotice,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowSyncReadyNotice,
+                    ),
                   ],
                 ),
               ),
@@ -248,6 +281,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const ScheduleSyncSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/schedule-sync',
+                          ),
                         ),
                       ),
                     ),
@@ -259,6 +295,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const TimelineGridSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/timeline-grid',
+                          ),
                         ),
                       ),
                     ),
@@ -270,6 +309,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const CourseCardSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/course-card',
+                          ),
                         ),
                       ),
                     ),
@@ -281,6 +323,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const TodayIndicatorSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/today-indicator',
+                          ),
                         ),
                       ),
                     ),
@@ -292,6 +337,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const LocationDisplaySettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/location-display',
+                          ),
                         ),
                       ),
                     ),
@@ -301,12 +349,13 @@ class SettingsPage extends StatelessWidget {
                       title: '导出到日历',
                       description: '生成 .ics 日历文件，交给系统日历导入',
                       onTap: () {
-                        AppScope.of(
-                          context,
-                        ).diagnostics.addAction('打开导出到日历');
+                        AppScope.of(context).diagnostics.addAction('打开导出到日历');
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => const CalendarExportPage(),
+                            settings: const RouteSettings(
+                              name: '/calendar-export',
+                            ),
                           ),
                         );
                       },
@@ -348,6 +397,9 @@ class SettingsPage extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const ThemeSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/theme',
+                          ),
                         ),
                       ),
                     ),
@@ -357,12 +409,13 @@ class SettingsPage extends StatelessWidget {
                       title: '缓存清理',
                       description: '缓存占用查看、单项或一键清理',
                       onTap: () {
-                        AppScope.of(
-                          context,
-                        ).diagnostics.addAction('打开缓存清理');
+                        AppScope.of(context).diagnostics.addAction('打开缓存清理');
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => const StorageCleanupPage(),
+                            settings: const RouteSettings(
+                              name: '/storage-cleanup',
+                            ),
                           ),
                         );
                       },
@@ -370,6 +423,10 @@ class SettingsPage extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+              _buildAlertCard(context),
+              const SizedBox(height: 16),
+              _buildPrivacyCard(context),
             ],
           ),
         );
@@ -430,56 +487,306 @@ class SettingsPage extends StatelessWidget {
     return '${date.year}-$month-$day';
   }
 
-  /// 「当前时刻指示」入口卡片：横线、底色、填充、描边收进同一二级页。
-  Widget _buildNavCard(
-    BuildContext context, {
-    required String title,
-    required String description,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: AppColors.cardSoft(context),
+  /// 「隐私」入口卡片。
+  ///
+  /// 这里只放一个入口：开关、说明、状态、按钮全部收进二级页。全铺在设置首页
+  /// 会让一次滑动里出现四五个与数据收集相关的元素，反而看不清重点；需要决定
+  /// 隐私相关设置时，点进去就是完整的一页。
+  Widget _buildPrivacyCard(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadow(context),
+            blurRadius: 18,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '隐私',
+            style: TextStyle(
+              color: AppColors.textPrimary(context),
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 20),
+          _buildNavCard(
+            context,
+            title: '数据收集与隐私政策',
+            description: '数据收集开关、收集内容说明与隐私政策全文',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const DataPrivacySettingsPage(),
+                settings: const RouteSettings(name: '/settings/data-privacy'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 「提醒」入口卡片：新考试 / 新成绩怎么提醒、要不要在后台定期检查。
+  ///
+  /// 单独成一张卡片而不是并进「隐私」：两者回答的是不同问题——隐私页管的是
+  /// 要不要匿名上报，这里管的是要不要打扰你、要不要在后台替你查一次。
+  /// 后台检查的数据只进本机，与数据收集无关。
+  Widget _buildAlertCard(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadow(context),
+            blurRadius: 18,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '提醒',
+            style: TextStyle(
+              color: AppColors.textPrimary(context),
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 20),
+          _buildNavCard(
+            context,
+            title: '考试与成绩提醒',
+            description: '新考试 / 新成绩的提醒方式、后台自动检查与检查记录',
+            onTap: () {
+              AppScope.of(context).diagnostics.addAction('打开考试与成绩提醒');
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ExamScoreSettingsPage(),
+                  settings: const RouteSettings(name: '/settings/exam-score'),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 导航行卡片：左侧标题 + 描述，右侧箭头（设置页与二级设置页共用）。
+///
+/// 原本是设置页的私有方法，隐私二级页也要用同一套样式，故提为顶层函数。
+Widget _buildNavCard(
+  BuildContext context, {
+  required String title,
+  required String description,
+  required VoidCallback onTap,
+}) {
+  return Material(
+    color: AppColors.cardSoft(context),
+    borderRadius: BorderRadius.circular(18),
+    child: InkWell(
       borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-          child: Row(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: AppColors.textPrimary(context),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    description,
+                    style: TextStyle(
+                      color: AppColors.textSecondary(context),
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.textSecondary(context),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// 「数据收集与隐私政策」二级页。
+///
+/// 这里**只**放与隐私有关的东西：数据收集开关与隐私政策全文。提醒方式与后台
+/// 定期检查已搬到「考试与成绩提醒」（[ExamScoreSettingsPage]）——后台检查只把
+/// 数据留在本机，和"匿名上报给第三方"不是一回事，混在一页会误导用户。
+/// 授权变更后整页重建（监听 settings），所以开关状态总是即时同步。
+class DataPrivacySettingsPage extends StatelessWidget {
+  const DataPrivacySettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppScope.of(context).settings,
+      builder: (context, child) {
+        final enabled = AppScope.of(context).settings.dataCollectionEnabled;
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('数据收集与隐私政策'),
+            backgroundColor: Colors.transparent,
+          ),
+          body: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
             children: [
-              Expanded(
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      title,
+                      '数据收集',
                       style: TextStyle(
                         color: AppColors.textPrimary(context),
-                        fontSize: 16,
+                        fontSize: 18,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      description,
+                      dataCollectionSwitchDescription,
                       style: TextStyle(
                         color: AppColors.textSecondary(context),
                         fontSize: 13,
                       ),
                     ),
+                    const SizedBox(height: 16),
+                    _buildSwitchRow(
+                      context,
+                      title: dataCollectionSwitchTitle,
+                      value: enabled,
+                      onChanged: (value) => _setDataCollection(context, value),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
+                      title: '隐私政策',
+                      description: '收集内容与完整政策（在浏览器中打开）',
+                      onTap: () => _openPrivacyPolicy(context),
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.textSecondary(context),
-              ),
             ],
           ),
-        ),
+        );
+      },
+    );
+  }
+
+  /// 只有标题 + 开关的一行（说明已由页面顶部承担，不重复写第二遍）。
+  Widget _buildSwitchRow(
+    BuildContext context, {
+    required String title,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: AppColors.textPrimary(context),
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch(
+            value: value,
+            onChanged: onChanged,
+            activeThumbColor: AppColors.primaryDeep,
+          ),
+        ],
       ),
     );
+  }
+
+  /// 切换数据收集授权：留一条操作日志（授权状态属于「事后要能自证」的信息，
+  /// 用户问「我什么时候开的」时日志里得有），再交给设置仓库持久化。
+  void _setDataCollection(BuildContext context, bool value) {
+    final dependencies = AppScope.of(context);
+    dependencies.diagnostics.addAction(value ? '开启数据收集' : '关闭数据收集');
+    dependencies.settings.setDataCollectionEnabled(value);
+  }
+
+  /// 切换「后台检查」：落盘之后立刻对齐 WorkManager 的注册状态
+  /// （开 → 注册周期任务，关 → 取消）。考试与成绩数据本身不动。
+  /// 用系统浏览器打开隐私政策；打不开时给出提示（与项目里其它外链同一套做法）。
+  Future<void> _openPrivacyPolicy(BuildContext context) async {
+    final dependencies = AppScope.of(context);
+    dependencies.diagnostics.addAction('查看隐私政策', detail: privacyPolicyUrl);
+    final ok = await dependencies.links.open(privacyPolicyUrl);
+    if (!context.mounted || ok) return;
+    dependencies.diagnostics.addAction(
+      '查看隐私政策 · 失败',
+      detail: privacyPolicyUrl,
+      isError: true,
+    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('无法打开隐私政策，请检查网络后重试')));
   }
 }
 
@@ -1017,10 +1324,7 @@ Widget _snackBarStyleChips(BuildContext context) {
       // floating = Toast：悬浮于内容上方的小条；fixed = SnackBar：贴底并撑满宽度。
       // 存储字段仍叫 floatingSnackBar（见 SettingsRepository），改名只动展示文案，
       // 免得动到已持久化的偏好键。
-      for (final option in const [
-        ('floating', 'Toast'),
-        ('fixed', 'SnackBar'),
-      ])
+      for (final option in const [('floating', 'Toast'), ('fixed', 'SnackBar')])
         ChoiceChip(
           label: Text(option.$2),
           selected:
@@ -1339,8 +1643,7 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
                           for (final option in ScheduleSyncInterval.values)
                             ChoiceChip(
                               label: Text(option.label),
-                              selected:
-                                  settings.scheduleSyncInterval == option,
+                              selected: settings.scheduleSyncInterval == option,
                               onSelected: (_) =>
                                   settings.setScheduleSyncInterval(option),
                               selectedColor: AppColors.primaryDeep.withValues(

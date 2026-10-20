@@ -37,12 +37,19 @@ class SettingsViewModel extends ViewModel {
   bool get showNoteStar => _settings.showNoteStar;
   bool get hideJiangyinInSchedule => _settings.hideJiangyinInSchedule;
   bool get showBuildingHintInDetail => _settings.showBuildingHintInDetail;
-  bool get halfWidthBracketsInSchedule =>
-      _settings.halfWidthBracketsInSchedule;
+
+  /// 重叠课程详情面板的上下顺序存档（组合指纹 → 课程身份键顺序）。
+  Map<String, List<String>> get courseOverlapOrders =>
+      _settings.courseOverlapOrders;
+
+  /// 记下某个重叠组合的课程顺序（长按拖动排序后调用）。
+  Future<void> Function(String, List<String>) get saveCourseOverlapOrder =>
+      _settings.saveCourseOverlapOrder;
+
+  bool get halfWidthBracketsInSchedule => _settings.halfWidthBracketsInSchedule;
   Future<void> Function(bool) get setHalfWidthBracketsInSchedule =>
       _settings.setHalfWidthBracketsInSchedule;
-  Future<void> Function(bool) get setShowNoteStar =>
-      _settings.setShowNoteStar;
+  Future<void> Function(bool) get setShowNoteStar => _settings.setShowNoteStar;
   Future<void> Function(bool) get setHideJiangyinInSchedule =>
       _settings.setHideJiangyinInSchedule;
   Future<void> Function(bool) get setShowBuildingHintInDetail =>
@@ -69,6 +76,20 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setFloatingSnackBar =>
       _settings.setFloatingSnackBar;
 
+  /// 「课表与开学日期已就绪」提示是否显示（设置页开关与提示条上的
+  /// 「不再提醒」共用这一个偏好）。
+  bool get showSyncReadyNotice => _settings.showSyncReadyNotice;
+  Future<void> Function(bool) get setShowSyncReadyNotice =>
+      _settings.setShowSyncReadyNotice;
+
+  /// 「设备时间异常」提示条是否该弹（每天最多一次；[now] 传校准后的时间）。
+  bool shouldPromptClockSkew(DateTime now) =>
+      _settings.shouldPromptClockSkew(now);
+
+  /// 记下"今天已经弹过时间异常提示条"。
+  Future<void> Function(DateTime) get markClockSkewPrompted =>
+      _settings.markClockSkewPrompted;
+
   /// 是否在每次启动时自动同步课表。
   bool get syncScheduleOnLaunch => _settings.syncScheduleOnLaunch;
   Future<void> Function(bool) get setSyncScheduleOnLaunch =>
@@ -87,4 +108,51 @@ class SettingsViewModel extends ViewModel {
   bool get receiveBetaUpdates => _settings.receiveBetaUpdates;
   Future<void> Function(bool) get setReceiveBetaUpdates =>
       _settings.setReceiveBetaUpdates;
+
+  /// 是否允许收集匿名使用数据（原生端 Clarity / Web 端百度统计与 Clarity；默认关闭）。
+  bool get dataCollectionEnabled => _settings.dataCollectionEnabled;
+  Future<void> Function(bool) get setDataCollectionEnabled =>
+      _settings.setDataCollectionEnabled;
+
+  /// 是否允许在后台定期检查**考试安排**（默认关闭，需用户明确打开）。
+  bool get backgroundExamCheckEnabled => _settings.backgroundExamCheckEnabled;
+  Future<void> Function(bool) get setBackgroundExamCheckEnabled =>
+      _settings.setBackgroundExamCheckEnabled;
+
+  /// 是否允许在后台定期检查**成绩**（默认关闭，需用户明确打开）。
+  bool get backgroundScoreCheckEnabled => _settings.backgroundScoreCheckEnabled;
+  Future<void> Function(bool) get setBackgroundScoreCheckEnabled =>
+      _settings.setBackgroundScoreCheckEnabled;
+
+  /// 发现新考试时，打开应用要不要弹窗提醒（默认开）。
+  bool get examAlertPopupEnabled => _settings.examAlertPopupEnabled;
+  Future<void> Function(bool) get setExamAlertPopupEnabled =>
+      _settings.setExamAlertPopupEnabled;
+
+  /// 发现新考试时，要不要发系统通知（默认开）。
+  bool get examAlertNotificationEnabled =>
+      _settings.examAlertNotificationEnabled;
+  Future<void> Function(bool) get setExamAlertNotificationEnabled =>
+      _settings.setExamAlertNotificationEnabled;
+
+  /// 发现新成绩时，打开应用要不要弹窗提醒（默认开）。
+  bool get scoreAlertPopupEnabled => _settings.scoreAlertPopupEnabled;
+  Future<void> Function(bool) get setScoreAlertPopupEnabled =>
+      _settings.setScoreAlertPopupEnabled;
+
+  /// 发现新成绩时，要不要发系统通知（默认开）。
+  bool get scoreAlertNotificationEnabled =>
+      _settings.scoreAlertNotificationEnabled;
+  Future<void> Function(bool) get setScoreAlertNotificationEnabled =>
+      _settings.setScoreAlertNotificationEnabled;
+
+  /// 用户已同意的政策版本（0 = 从未同意）。
+  int get acceptedPolicyVersion => _settings.acceptedPolicyVersion;
+
+  /// 是否需要展示政策弹窗（从未同意，或同意的版本低于当前版本）。
+  bool get needsPolicyConsent => _settings.needsPolicyConsent;
+
+  /// 记录一次政策同意（同时记录数据收集选择）。
+  Future<void> Function({required bool dataCollection})
+  get acceptCurrentPolicy => _settings.acceptCurrentPolicy;
 }

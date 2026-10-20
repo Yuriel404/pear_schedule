@@ -105,4 +105,5 @@ String formatStorageBytes(int bytes) {
 }
 
 /// 小于 10 时保留一位小数，否则取整：列表里读起来更整齐。
-String _trim(double value) => value < 10 ? value.toStringAsFixed(1) : value.toStringAsFixed(0);
+String _trim(double value) =>
+    value < 10 ? value.toStringAsFixed(1) : value.toStringAsFixed(0);

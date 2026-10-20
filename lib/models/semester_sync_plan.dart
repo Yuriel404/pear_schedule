@@ -83,7 +83,8 @@ class SemesterSyncPlan {
       cloudDate: cloudDate,
       localDate: localDate,
       title: '开学日期存在不同来源',
-      message: '检测到 $semester 学期不同来源提供的日期不一致，'
+      message:
+          '检测到 $semester 学期不同来源提供的日期不一致，'
           '请选择要使用的日期。',
       confirmLabel: hasLocal ? '保留本地设置' : '',
       cancelLabel: hasLocal ? '' : '稍后自己设置',
@@ -96,7 +97,8 @@ class SemesterSyncPlan {
       semester: semester,
       kind: SemesterSyncKind.missing,
       title: '',
-      message: '教务处系统与云端校历均未提供 $semester 的开学日期，'
+      message:
+          '教务处系统与云端校历均未提供 $semester 的开学日期，'
           '可在「设置 → 学期开始日期」手动选择。',
       confirmLabel: '',
       cancelLabel: '',
@@ -109,7 +111,8 @@ class SemesterSyncPlan {
       semester: semester,
       kind: SemesterSyncKind.unavailable,
       title: '',
-      message: '暂时没有获取到 $semester 的开学日期，'
+      message:
+          '暂时没有获取到 $semester 的开学日期，'
           '可稍后重试或在「设置 → 学期开始日期」手动选择。',
       confirmLabel: '',
       cancelLabel: '',
@@ -146,8 +149,7 @@ class SemesterSyncPlan {
   bool get hasConflict => kind == SemesterSyncKind.sourceConflict;
 
   /// 参考日期：两个来源一致（或只有一个来源）时的可用值；冲突时为 null。
-  DateTime? get referenceDate =>
-      hasConflict ? null : (jwcDate ?? cloudDate);
+  DateTime? get referenceDate => hasConflict ? null : (jwcDate ?? cloudDate);
 
   /// 是否需要弹窗询问用户。
   bool get needsPrompt =>

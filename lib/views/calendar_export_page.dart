@@ -56,7 +56,8 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
           scope: scope,
         );
         final eventCount = exporter.eventCountOf(courses);
-        final canExport = startDate != null && courses.isNotEmpty && eventCount > 0;
+        final canExport =
+            startDate != null && courses.isNotEmpty && eventCount > 0;
 
         return Scaffold(
           appBar: AppBar(
@@ -79,7 +80,8 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                   children: [
                     _buildNote(
                       context,
-                      text: '课程日期由「学期开始日期」推算。请先回到设置页设置该学期'
+                      text:
+                          '课程日期由「学期开始日期」推算。请先回到设置页设置该学期'
                           '第 1 周星期一的日期，再来导出。',
                     ),
                     const SizedBox(height: 14),
@@ -144,9 +146,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                     children: [
                       for (final minutes in remindOptions)
                         ChoiceChip(
-                          label: Text(
-                            minutes == 0 ? '不提醒' : '提前 $minutes 分钟',
-                          ),
+                          label: Text(minutes == 0 ? '不提醒' : '提前 $minutes 分钟'),
                           selected: remindMinutes == minutes,
                           onSelected: (_) =>
                               setState(() => remindMinutes = minutes),
@@ -198,8 +198,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                   const SizedBox(height: 14),
                   _buildNote(
                     context,
-                    text:
-                        descriptionStyle == CalendarDescriptionStyle.newline
+                    text: descriptionStyle == CalendarDescriptionStyle.newline
                         ? '周次、节次、教师、地点、备注各占一行。华为、Google、'
                               'Apple 日历等大多数应用都能显示换行。'
                         : '全部并成一行、用「·」分隔。若你的日历把换行显示成字面量'
@@ -215,7 +214,8 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                 children: [
                   _buildNote(
                     context,
-                    text: '用日历应用打开即可导入（Android 用系统日历 / Google 日历，'
+                    text:
+                        '用日历应用打开即可导入（Android 用系统日历 / Google 日历，'
                         'iOS 在分享面板里选「添加到日历」）。'
                         '重复导入同一份课表会覆盖旧日程，不会叠出重复课表。',
                   ),
@@ -275,7 +275,8 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
     final confirmed = await showAppConfirmDialog(
       context,
       title: '导出到日历',
-      message: '将生成包含 $eventCount 个日程的 .ics 文件并打开系统分享面板。\n\n'
+      message:
+          '将生成包含 $eventCount 个日程的 .ics 文件并打开系统分享面板。\n\n'
           '文件内容包含课程名、教师、上课地点等课表信息，请谨慎分享。',
       confirmLabel: '导出',
     );
@@ -327,10 +328,9 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
 
   void _notify(String action, {String? detail}) {
     if (!mounted) return;
-    AppScope.maybeOf(context)?.diagnostics.addAction(
-      action,
-      detail: detail ?? '',
-    );
+    AppScope.maybeOf(
+      context,
+    )?.diagnostics.addAction(action, detail: detail ?? '');
   }
 
   Widget _buildCard(

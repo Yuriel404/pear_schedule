@@ -107,8 +107,11 @@ class NoticeViewModel extends ViewModel {
       // 不支持安装新版本的平台（Web）连请求都不发：省一次网络，也不会有
       // "有更新但装不了"的提示。
       if (checksForUpdates) {
-        update = await _notices.pendingUpdate();
+        // 「要不要弹更新」与「要不要亮胶囊」读的是同一份 package_info.json：
+        // 仓储层对这份数据做了 30 秒的进程内去重（并发调用也会合并），
+        // 所以下面两行合计只会真正发一次请求。
         available = await _notices.availableUpdate();
+        update = await _notices.pendingUpdate();
       }
       notices = await _notices.pendingNotices();
     } catch (_) {

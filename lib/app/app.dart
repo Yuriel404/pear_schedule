@@ -4,9 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../background/background_sync_scheduler.dart';
 import 'app_colors.dart';
 import '../views/root_page.dart';
 import 'app_scope.dart';
+import 'page_view_observer.dart';
+// 遥测：原生端 Clarity、Web 端百度统计，都在条件导入后面（见各自的文件）。
+import 'telemetry_gate.dart' if (dart.library.io) 'telemetry_gate_io.dart';
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key, this.dependencies});
@@ -20,6 +24,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final AppDependencies dependencies =
       widget.dependencies ?? AppDependencies();
 
+  /// 把路由变化报成网页端 PV（原生端是空实现，挂在哪个平台都没有副作用）。
+  final PageViewObserver _pageViewObserver = PageViewObserver();
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -32,6 +39,18 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     dependencies.root.initialize();
+    // 后台周期检查：初始化 WorkManager，并按当前设置 / 登录态对齐注册状态。
+    // 这一步失败（平台不支持、插件异常）不影响任何前台功能。
+    unawaited(_setupBackgroundSync());
+  }
+
+  Future<void> _setupBackgroundSync() async {
+    try {
+      await initializeBackgroundSync();
+      await dependencies.backgroundSyncController.sync();
+    } catch (_) {
+      // 后台调度属于"有就用"的能力，装不上就当没有。
+    }
   }
 
   /// 回到前台时按 TTL 决定是否静默刷新数据（课程/成绩更新）。
@@ -41,6 +60,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    // 回到前台时顺带对齐一次后台任务的注册状态：设置可能是在别处改的
+    // （例如系统把 App 杀掉又恢复），这里补一次，重复注册是幂等的。
+    unawaited(dependencies.backgroundSyncController.sync());
+    // 后台同步可能已经把最新的考试 / 成绩写进本地存档：先读回内存再联网，
+    // 这样即便这次联网被 TTL 跳过，用户看到的也不是旧数据。
+    unawaited(dependencies.restoreRemoteCachesIfUpdatedByBackground());
     unawaited(dependencies.session.refreshIfStale());
     // 更新与公告也顺带看一眼：拉不到、没有新内容都只是「什么都不做」，
     // 真的有待展示的内容时由 RootPage 负责弹窗。
@@ -55,7 +80,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     return AppScope(
       dependencies: dependencies,
       child: ListenableBuilder(
-        listenable: dependencies.root,
+        // 除了全局状态，还要监听设置：数据收集授权变化时要重建 TelemetryGate，
+        // 决定这一刻是否启用遥测（原生端包 Clarity、Web 端注入统计脚本）。
+        listenable: Listenable.merge([
+          dependencies.root,
+          dependencies.settings,
+        ]),
         builder: (context, child) {
           // 主题模式由「设置 → 主题」控制（root 监听 settings，切换后从
           // 这里重建 MaterialApp，全局即时生效）。`system` 交给
@@ -75,6 +105,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           return MaterialApp(
             debugShowCheckedModeBanner: false,
             title: '梨课程',
+            // 路由变化 → 网页端 PV（见 page_view_observer.dart）。原生端是空实现。
+            navigatorObservers: [_pageViewObserver],
             locale: const Locale('zh', 'CN'),
             localizationsDelegates: const [
               GlobalMaterialLocalizations.delegate,
@@ -118,6 +150,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 ),
               ),
               useMaterial3: true,
+            ),
+            // 数据收集授权（默认关闭）：未授权时什么遥测都不启用（原生端不包
+            // Clarity、Web 端不注入统计脚本）——连初始化都不会发生，也就没有
+            // 采集与上报；用户随时开关都即时生效。放在 builder 里而不是整棵
+            // MaterialApp 之外，是为了让会话类统计覆盖所有路由与弹窗，同时
+            // 不影响本地化、主题这些 Ability 的初始化顺序。
+            builder: (context, child) => TelemetryGate(
+              enabled: dependencies.settings.dataCollectionEnabled,
+              child: child ?? const SizedBox.shrink(),
             ),
             home: const _SystemUiOverlay(child: RootPage()),
           );

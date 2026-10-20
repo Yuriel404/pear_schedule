@@ -43,10 +43,9 @@ Future<bool> remindSemesterStartRule(
   String? semester,
 }) async {
   final settings = AppScope.maybeOf(context)?.settingsRepository;
-  final term =
-      semester == null || semester.trim().isEmpty
-          ? ''
-          : normalizeTermKey(semester);
+  final term = semester == null || semester.trim().isEmpty
+      ? ''
+      : normalizeTermKey(semester);
   final persisted = settings != null && term.isNotEmpty;
   if (persisted) {
     if (await settings.hasStartRuleAck(term)) return false;
@@ -104,17 +103,9 @@ class SemesterStartRuleDialog extends StatelessWidget {
             style: TextStyle(fontSize: 14, height: 1.45, color: textSecondary),
           ),
           const SizedBox(height: 12),
-          _buildRuleRow(
-            context,
-            term: '第1学期',
-            rule: '开始日期为暑假后的第一个星期一',
-          ),
+          _buildRuleRow(context, term: '第1学期', rule: '开始日期为暑假后的第一个星期一'),
           const SizedBox(height: 8),
-          _buildRuleRow(
-            context,
-            term: '第2学期',
-            rule: '开始日期为寒假后的第一个星期一',
-          ),
+          _buildRuleRow(context, term: '第2学期', rule: '开始日期为寒假后的第一个星期一'),
           const SizedBox(height: 14),
           Text(
             '如有小学期，日期可能有所变动，请用户自行测试确认。',

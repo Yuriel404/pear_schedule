@@ -63,8 +63,9 @@ Future<_Fixture> _fixture(
   final resolvedSettings =
       settings ??
       LocalSettingsRepository(resolvedStorage, ImagePickerService());
-  // 开学日期只有在同意协议后才会参与恢复，这里先同意，专注同步逻辑本身。
-  await resolvedSettings.acceptUserAgreement();
+  // 开学日期只有在同意协议后才会参与恢复，这里先同意（数据收集选择无关本用例，
+  // 一律不收集），专注同步逻辑本身。
+  await resolvedSettings.acceptCurrentPolicy(dataCollection: false);
   final remote = RemoteContentService(
     client: MockClient(
       (request) async =>

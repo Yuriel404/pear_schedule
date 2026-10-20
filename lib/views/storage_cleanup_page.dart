@@ -22,7 +22,9 @@ class StorageCleanupPage extends StatefulWidget {
 }
 
 class _StorageCleanupPageState extends State<StorageCleanupPage> {
-  late final StorageCleanupService _service = AppScope.of(context).storageCleanup;
+  late final StorageCleanupService _service = AppScope.of(
+    context,
+  ).storageCleanup;
 
   List<StorageCleanupItem> _items = const [];
   final Set<StorageCleanupTarget> _selected = <StorageCleanupTarget>{};
@@ -65,7 +67,8 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
     final confirmed = await showAppConfirmDialog(
       context,
       title: '确认清理',
-      message: '将释放约 ${formatStorageBytes(freed)}。\n\n'
+      message:
+          '将释放约 ${formatStorageBytes(freed)}。\n\n'
           '这些都是可以自动恢复的内容：图片会重新下载、课表与成绩需要重新同步。'
           '自定义课程、备注、调课、背景图与开学日期不会被清理。',
       confirmLabel: '清理',
@@ -78,7 +81,8 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
       if (!mounted) return;
       AppScope.of(context).diagnostics.addAction(
         '清理存储',
-        detail: '${targets.map((target) => target.name).join('、')}'
+        detail:
+            '${targets.map((target) => target.name).join('、')}'
             ' · 约 ${formatStorageBytes(freed)}',
       );
       await _scan();
@@ -100,10 +104,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         // behavior 留空跟随主题（设置 → 主题 → 提示条样式）。
-        SnackBar(
-          content: Text(text),
-          duration: const Duration(seconds: 3),
-        ),
+        SnackBar(content: Text(text), duration: const Duration(seconds: 3)),
       );
   }
 
@@ -229,10 +230,9 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                     onPressed: _busy || !_hasClearable
                         ? null
                         : () => _clear({
-                              for (final item in _items)
-                                if (item.clearable && item.bytes > 0)
-                                  item.target,
-                            }),
+                            for (final item in _items)
+                              if (item.clearable && item.bytes > 0) item.target,
+                          }),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.primaryDeep,
                       padding: const EdgeInsets.symmetric(vertical: 14),

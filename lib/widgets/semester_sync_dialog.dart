@@ -71,16 +71,10 @@ class SemesterSyncDialog extends StatelessWidget {
           // 来源明细按行展示：教务处系统 → 云端校历 → 当前设置。
           // 顺序与弹窗文案无关紧要，关键是用户能一眼对出差异在哪。
           if (plan.jwcDate != null)
-            _PlanRow(
-              label: '教务处系统',
-              value: formatSemesterDate(plan.jwcDate!),
-            ),
+            _PlanRow(label: '教务处系统', value: formatSemesterDate(plan.jwcDate!)),
           if (plan.cloudDate != null) ...[
             if (plan.jwcDate != null) const SizedBox(height: 8),
-            _PlanRow(
-              label: '云端校历',
-              value: formatSemesterDate(plan.cloudDate!),
-            ),
+            _PlanRow(label: '云端校历', value: formatSemesterDate(plan.cloudDate!)),
           ],
           if (plan.localDate != null) ...[
             const SizedBox(height: 8),
@@ -103,7 +97,8 @@ class SemesterSyncDialog extends StatelessWidget {
           // 主按钮给「保留本地设置」，保护用户自己的选择。
           TextButton(
             style: TextButton.styleFrom(foregroundColor: textSecondary),
-            onPressed: () => Navigator.of(context).pop(SemesterSyncChoice.useJwc),
+            onPressed: () =>
+                Navigator.of(context).pop(SemesterSyncChoice.useJwc),
             child: const Text('使用教务处日期'),
           ),
           TextButton(

@@ -1,0 +1,3486 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:encrypt/encrypt.dart' as encrypt;
+import 'package:flutter/material.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
+import 'package:http/http.dart' as http;
+
+import '../data/course_color_palette.dart';
+import '../models/cet_score_entry.dart';
+import '../models/course_location_entry.dart';
+import '../models/department_ref.dart';
+import '../models/course_location_filter.dart';
+import '../models/course_location_search_guard.dart';
+import '../models/ehall2_personal_data.dart';
+import '../models/semester_date_catalog.dart';
+import '../models/course_block_data.dart';
+import '../models/teacher_course_entry.dart';
+import '../models/teacher_directory.dart';
+import '../models/teacher_ref.dart';
+import '../models/exam_entry.dart';
+import '../models/free_classroom_entry.dart';
+import '../models/schedule_result.dart';
+import '../models/score_entry.dart';
+import 'diagnostic/diagnostic_level.dart';
+import 'diagnostic_log.dart';
+import 'njust_session.dart';
+import 'session_json_post.dart';
+import 'session_persistence.dart';
+
+class NjustJwcService {
+  NjustJwcService({
+    NjustSession Function()? sessionFactory,
+    DiagnosticLog? diagnostics,
+    SessionPersistence? sessionPersistence,
+  }) : _sessionFactory =
+           sessionFactory ?? (() => NjustSession(diagnostics: diagnostics)),
+       _diagnostics = diagnostics,
+       _sessionPersistence = sessionPersistence;
+  final NjustSession Function() _sessionFactory;
+  final DiagnosticLog? _diagnostics;
+
+  /// 会话持久化；为空时不做跨启动免登录。
+  final SessionPersistence? _sessionPersistence;
+
+  /// 保存下来的会话最多可复用的时长。
+  ///
+  /// 教务的 JSP 会话会因空闲而过期，这里给一个保守上限：过期后不再试探，
+  /// 直接走账号密码登录，避免白白多一次请求。
+  static const _sessionReuseMaxAge = Duration(hours: 6);
+
+  // 本科教务已启用 HTTPS。若仍用 http 访问，服务端会 301/302 跳转到 https，
+  // 而跳转时 POST 会按规范降级为 GET 并丢弃请求体，导致切换学期等提交失效。
+  static const _undergraduateSsoUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/indexsso.jsp';
+  static const _scoreUrl = 'https://bkjw.njust.edu.cn/njlgdx/kscj/cjcx_list';
+  static const _cetScoreUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kscj/djkscj_list';
+  static const _examUrl = 'https://bkjw.njust.edu.cn/njlgdx/xsks/xsksap_list';
+  static const _freeClassroomUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbxx/jsjy_query2';
+
+  // 教师课表三件套：名单页（含 <select name="jg0101id">）、按教师的课表 ifr、
+  // 按课程名的上课位置 ifr。三者同域同 `/njlgdx/kbcx/` 前缀，代理无需改动。
+  static const _teacherDirectoryUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher';
+  static const _teacherScheduleUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_teacher_ifr';
+  // 按课程名查询的**表单页**（注意没有 _ifr）：它自带院系 / 课程属性的下拉框，
+  // 是高级搜索的选项来源；提交仍然打到上面的 kbxx_kc_ifr。
+  static const _courseLocationUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_kc_ifr';
+  static const _courseFilterPageUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_kc';
+  static const _courseUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL';
+  static const _jxzlUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/jxzl/jxzl_query?Ves632DSdyV=NEW_XSD_WDZM';
+  static const _idsLoginUrl =
+      'https://ids.njust.edu.cn/authserver/login?service=https%3A%2F%2Fehall2.njust.edu.cn%2Flogin';
+  static const _graduateServiceShowUrl =
+      'https://ehall2.njust.edu.cn/serviceShow?isMobile=0&serviceId=854314156332171264';
+  static const _graduateMenuBaseUrl = 'https://yjs.njust.edu.cn/Gstudent/';
+  static const _graduateCourseEntryName = '学期课表信息查询';
+  static const _graduateScoreEntryName = '课程成绩信息查询';
+
+  NjustSession? _session;
+  _PortalType? _portalType;
+
+  /// 复用本地会话时用「课表页」做过一次探测（见 [_verifyUndergraduateSession]）；
+  /// 该请求与紧接着首次拉取「默认学期课表」完全相同，缓存响应即可省掉一次往返。
+  /// 一次性消费，且只在会话未变时有效。
+  http.Response? _reusedScheduleResponse;
+  NjustSession? _reusedScheduleSession;
+  _IdsAuthContext? _pendingIdsAuth;
+  int _authGeneration = 0;
+  String? _graduateCourseQueryUrl;
+  String? _graduateScoreQueryUrl;
+  String? _activeUsername;
+
+  /// 按课程名查询的高级筛选选项（院系 / 课程属性）。
+  ///
+  /// 院系名单和教师名单一样长期稳定、且与学期无关：取一次常驻内存，
+  /// 只在会话失效 / 用户手动重试时才重取，避免每次展开高级搜索都请求教务。
+  CourseLocationFilterOptions? _courseLocationFilterOptions;
+
+  /// 静默重登所需凭据的来源，由账号仓库注入。
+  ///
+  /// 只要用户没有手动退出登录（本地仍保存着账号密码），会话中途失效时就用这里的
+  /// 凭据自动重登，而不是打扰用户；返回 null 表示没有可用凭据（如用户已退出登录）。
+  SilentReloginCredentials? Function()? silentReloginCredentialsProvider;
+
+  /// 静默重登成功后的通知（用于把账号状态恢复为“已登录”，避免界面停留在登录页）。
+  void Function()? onSilentReloginSucceeded;
+
+  /// 单次业务请求内，会话失效后最多“重登并重放”的轮数。
+  static const _maxSessionRecoveryAttempts = 2;
+
+  /// 教师课表最多翻取的页数；按教师查询通常只有 1 页，这里只是兜住极端情况。
+  static const _maxTeacherSchedulePages = 10;
+
+  /// 教师课表 `#dataList` 的列数（序号起，到分组名止）。
+  static const _teacherScheduleColumnCount = 12;
+
+  /// 每轮静默重登内部最多尝试的登录次数（用于覆盖网络抖动等瞬时失败）。
+  static const _maxSilentReloginAttempts = 3;
+
+  /// 静默重登失败后的重试间隔。
+  static const _silentReloginRetryDelay = Duration(milliseconds: 600);
+
+  /// 业务请求前的随机前导延时区间（毫秒）：让连续请求在时间上错开，
+  /// 降低被教务服务器限流/触发验证码的概率。取值 3000~5000ms。
+  static const _jitterMinMs = 3000;
+  static const _jitterMaxMs = 5000;
+  final math.Random _jitterRandom = math.Random();
+
+  /// 业务请求前的随机前导延时：错峰，避免频繁集中打教务服务器。
+  ///
+  /// **默认不延时**。延时只对明确属于「后台静默错峰」的调用显式打开（回到前台
+  /// 的 TTL 刷新、后台补拉成绩）：那些请求用户看不见，晚几秒无所谓。凡是用户
+  /// 看得见的操作——点刷新、切学期、查蹭课 / 空闲教室 / 教师课表、同步开学日
+  /// 期——一律点下去就发请求，人为拖延没有任何风控收益，只会让人以为卡住了。
+  ///
+  /// [jitter] 为 false 时跳过。
+  Future<void> _randomJitterDelay({bool jitter = false}) async {
+    if (!jitter) return;
+    final ms =
+        _jitterMinMs + _jitterRandom.nextInt(_jitterMaxMs - _jitterMinMs + 1);
+    await Future.delayed(Duration(milliseconds: ms));
+  }
+
+  Future<bool>? _silentReloginInFlight;
+
+  /// 桌面 Chrome 的 User-Agent，统一供本科教务与统一身份认证（IDS）使用。
+  ///
+  /// 使用真实存在、且与主流接近的 UA，避免教务系统按“过旧 / 异常 UA”拦截；字符串采用
+  /// Chrome 的 UA 冻结格式（`Chrome/<大版本>.0.0.0`）。需要跟随时只改这一处即可。
+  static const _desktopUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
+
+  static const _headers = {
+    'Accept':
+        'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+    'Connection': 'keep-alive',
+    'Accept-Language': 'zh-CN,zh;q=0.8',
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'User-Agent': _desktopUserAgent,
+  };
+
+  bool get isLoggedIn => _session != null;
+  bool get isGraduatePortal => _portalType == _PortalType.graduate;
+  Uint8List? get pendingCaptchaImageBytes => _pendingIdsAuth?.captchaImageBytes;
+
+  Future<bool> login({
+    required String username,
+    required String password,
+    String captcha = '',
+    required bool isGraduateAccount,
+  }) async {
+    final normalizedUsername = username.trim();
+    final accountType = isGraduateAccount
+        ? _PortalType.graduate
+        : _PortalType.undergraduate;
+
+    // 更换账号时绝不复用上一个账号的任何会话：内存中的 Cookie 与本地持久化
+    // 的会话都按上一个账号清掉，否则换号登录可能直接登进上一个账号。
+    if (_activeUsername != null && _activeUsername != normalizedUsername) {
+      _recordSessionReuse(
+        '更换账号（$_activeUsername → $normalizedUsername），清除旧账号会话',
+      );
+      clearSession();
+    }
+    _activeUsername = normalizedUsername;
+
+    // 先尝试复用上次保存的会话。命中就跳过整段统一身份认证（通常省数秒）；
+    // 用户这次带了验证码，说明是明确要求重新登录，则不试探。
+    if (captcha.trim().isEmpty &&
+        await _tryReuseSession(
+          username: normalizedUsername,
+          accountType: accountType,
+        )) {
+      return true;
+    }
+
+    // Web 端：上游登录态保存在代理服务端，本地没有可落盘的会话可复用，但服务端
+    // 很可能还登录着（同一浏览器刷新页面、或同一浏览器的另一个标签页刚登录过）。
+    // 主动探测一次，命中就同样跳过整段统一身份认证。
+    // io 端的探测恒为 false（新建实例的 CookieJar 为空），因此这条分支对原生端
+    // 没有任何行为变化。
+    if (captcha.trim().isEmpty &&
+        await _tryReuseServerSession(
+          username: normalizedUsername,
+          accountType: accountType,
+        )) {
+      return true;
+    }
+
+    return _loginIds(
+      username: normalizedUsername,
+      password: password,
+      captcha: captcha.trim(),
+      accountType: accountType,
+    );
+  }
+
+  /// 尝试用本地保存的会话直接登录。
+  ///
+  /// 只有确认会话仍然有效才返回 true；任何一步不成立都当作“没有保存过”，
+  /// 由调用方继续走正常的账号密码登录，不改变原有行为。
+  Future<bool> _tryReuseSession({
+    required String username,
+    required _PortalType accountType,
+  }) async {
+    final persistence = _sessionPersistence;
+    if (persistence == null) return false;
+
+    final saved = await persistence.read();
+    if (saved == null || !saved.isFresh(_sessionReuseMaxAge)) {
+      if (saved != null) await persistence.clear();
+      return false;
+    }
+
+    // 归属校验：持久化会话只允许复用给保存它时的那个账号。归属未知（旧版本
+    // 数据）或学号对不上时一律清除，宁可多走一次完整登录，也不能把上一个
+    // 账号的 Cookie 复用给当前账号——那等于直接登进别人的账号。
+    if (!saved.belongsTo(username)) {
+      await persistence.clear();
+      _recordSessionReuse('本地会话归属 ${saved.username.isEmpty ? '未知' : saved.username}，与当前账号不符，不复用');
+      return false;
+    }
+
+    final session = _sessionFactory();
+    if (!session.importSessionCookies(saved.cookies)) {
+      session.close();
+      await persistence.clear();
+      return false;
+    }
+
+    try {
+      // 研究生门户没有轻量探测页，直接走门户初始化来验证（失败即视为失效）。
+      final alive = accountType == _PortalType.graduate
+          ? true
+          : await _verifyUndergraduateSession(session);
+      if (!alive) {
+        session.close();
+        await persistence.clear();
+        _recordSessionReuse('本科教务会话已失效，改走账号密码登录');
+        _recordEvent(
+          module: LogModule.http,
+          eventType: 'session_reuse_anomaly',
+          step: '复用本地会话失败，改走账号密码登录',
+          detail: '本科教务会话已失效',
+        );
+        return false;
+      }
+
+      _session?.close();
+      _session = session;
+      _portalType = accountType;
+      _graduateCourseQueryUrl = null;
+      _graduateScoreQueryUrl = null;
+      _pendingIdsAuth = null;
+
+      if (accountType == _PortalType.graduate) {
+        await _initializeGraduatePortal(username);
+      }
+
+      // 复用成功：刷新保存时间，延长可复用窗口。
+      await _persistSession();
+      _recordSessionReuse('复用本地会话成功，跳过统一身份认证');
+      return true;
+    } catch (error) {
+      clearSession();
+      await persistence.clear();
+      _recordSessionReuse(
+        '复用本地会话失败（${error.toString().replaceFirst('Exception: ', '')}），'
+        '改走账号密码登录',
+      );
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'session_reuse_anomaly',
+        step: '复用本地会话异常，改走账号密码登录',
+        detail: error.toString().replaceFirst('Exception: ', ''),
+      );
+      return false;
+    }
+  }
+
+  /// 尝试复用「代理服务端已有的登录态」。
+  ///
+  /// 与 [_tryReuseSession] 的区别：那条读的是**本地落盘的 Cookie**（Web 端恒为空），
+  /// 这条问的是**代理服务端还认不认当前会话**。Web 端刷新页面后上游 JSESSIONID
+  /// 往往仍然有效，复用它可以省掉整段 IDS 登录（含验证码与若干次跳转）。
+  ///
+  /// 任何一步不成立都静默返回 false，交回调用方走正常登录——探测失败不该变成
+  /// 用户可见的错误。
+  Future<bool> _tryReuseServerSession({
+    required String username,
+    required _PortalType accountType,
+  }) async {
+    final session = _sessionFactory();
+    try {
+      if (!await session.probeExistingLogin()) {
+        session.close();
+        return false;
+      }
+      // 本科有轻量探测页（课表页）；研究生没有，交给下面的门户初始化验证。
+      if (accountType != _PortalType.graduate &&
+          !await _verifyUndergraduateSession(session)) {
+        session.close();
+        _recordSessionReuse('代理侧会话已失效，改走账号密码登录');
+        return false;
+      }
+    } catch (error) {
+      session.close();
+      _recordSessionReuse(
+        '探测代理侧会话失败（${error.toString().replaceFirst('Exception: ', '')}），'
+        '改走账号密码登录',
+      );
+      return false;
+    }
+
+    // 接管会话；之后的失败与 [_tryReuseSession] 一样按「登录态不可用」处理。
+    _session?.close();
+    _session = session;
+    _portalType = accountType;
+    _graduateCourseQueryUrl = null;
+    _graduateScoreQueryUrl = null;
+    _pendingIdsAuth = null;
+
+    try {
+      if (accountType == _PortalType.graduate) {
+        await _initializeGraduatePortal(username);
+      }
+      _recordSessionReuse('复用代理侧会话成功，跳过统一身份认证');
+      return true;
+    } catch (error) {
+      clearSession();
+      _recordSessionReuse(
+        '复用代理侧会话失败（${error.toString().replaceFirst('Exception: ', '')}），'
+        '改走账号密码登录',
+      );
+      return false;
+    }
+  }
+
+  /// 用一次课表页请求确认本科会话是否还有效。
+  ///
+  /// 这次请求与紧接着首次拉取「默认学期课表」是同 URL、同请求头，因此把响应
+  /// 缓存下来交给 [fetchSchedule] 直接复用（见 [_takeReusedSchedulePage]），
+  /// 避免冷启动复用会话时白白多打一次教务处。
+  Future<bool> _verifyUndergraduateSession(NjustSession session) async {
+    final response = await session.get(
+      Uri.parse(_courseUrl),
+      headers: _buildHeaders(referer: _courseUrl),
+      label: '课表页（会话校验）',
+    );
+    if (response.statusCode != 200) return false;
+    final body = _decodeResponseBody(response.bodyBytes);
+    if (_isLoginPageBody(body)) return false;
+    _reusedScheduleResponse = response;
+    _reusedScheduleSession = session;
+    return true;
+  }
+
+  /// 取出并清空「会话校验」时缓存的课表页响应；仅当会话未变时有效。
+  ///
+  /// 无论命中与否都会清空：它只服务于会话复用后紧接着的那一次「默认学期」课表
+  /// 拉取，放久了或中间换了会话都不该再用。
+  http.Response? _takeReusedSchedulePage() {
+    final response = _reusedScheduleResponse;
+    final session = _reusedScheduleSession;
+    _reusedScheduleResponse = null;
+    _reusedScheduleSession = null;
+    if (response == null || !identical(session, _session)) return null;
+    return response;
+  }
+
+  void _recordSessionReuse(String detail) {
+    _diagnostics?.add(step: '复用登录会话', detail: detail);
+  }
+
+  /// 记录结构化事件；级别由 [diagnosticEventLevels] 决定，WARN / ERROR 会进告警流。
+  void _recordEvent({
+    required LogModule module,
+    required String eventType,
+    required String step,
+    String detail = '',
+  }) {
+    _diagnostics?.addEvent(
+      module: module,
+      eventType: eventType,
+      step: step,
+      detail: detail,
+    );
+  }
+
+  Future<void> _persistSession() async {
+    final persistence = _sessionPersistence;
+    if (persistence == null) return;
+    // 会话必须与学号绑定落盘，否则下次复用时无法校验归属，只能当作不可复用。
+    final username = _activeUsername;
+    if (username == null || username.isEmpty) return;
+    final cookies = _session?.exportSessionCookies() ?? const [];
+    if (cookies.isEmpty) return;
+    await persistence.write(username: username, cookies: cookies);
+  }
+
+  Future<List<ScoreEntry>> fetchScores({bool jitter = false}) {
+    return _withSessionRecovery(_fetchScores, label: '成绩', jitter: jitter);
+  }
+
+  Future<List<ScoreEntry>> _fetchScores() async {
+    if (isGraduatePortal) {
+      return _fetchGraduateScores();
+    }
+    final response = await _post(
+      _scoreUrl,
+      fields: {'xsfs': 'max'},
+      label: '成绩',
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    final document = html_parser.parse(body);
+    final table = document.querySelector('#dataList');
+    if (table == null) {
+      return const [];
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.length <= 1) {
+      return const [];
+    }
+
+    final entries = <ScoreEntry>[];
+    final seenCourseCodes = <String>{};
+
+    for (final row in rows.skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 11) {
+        continue;
+      }
+      final courseCode = _extractCourseCode(cells[2]);
+      if (courseCode.isNotEmpty && !seenCourseCodes.add(courseCode)) {
+        continue;
+      }
+      entries.add(
+        ScoreEntry(
+          semester: _cellText(cells, 1),
+          courseCode: courseCode,
+          courseName: _cellText(cells, 3),
+          score: _cellText(cells, 4),
+          scoreFlag: _cellText(cells, 5),
+          credit: _cellText(cells, 6),
+          totalHours: _cellText(cells, 7),
+          assessmentMethod: _cellText(cells, 8),
+          courseAttribute: _cellText(cells, 9),
+          courseNature: _cellText(cells, 10),
+          // 任课教师：本科这张成绩表通常没有这一列（越界取到空串）。
+          // 拿不到就交给界面按课程号查对照表补上。
+          teacher: _cellText(cells, 11),
+        ),
+      );
+    }
+
+    _recordParsed(
+      '解析成绩',
+      '${entries.length} 条：'
+          '${_joinTitles(_uniqueTitles(entries.map((entry) => entry.score.isEmpty ? entry.title : '${entry.title}(${entry.score})')))}',
+    );
+    return entries;
+  }
+
+  Future<CetScoreEntry?> fetchBestCetScore({bool jitter = false}) {
+    return _withSessionRecovery(
+      _fetchBestCetScore,
+      label: '四六级成绩',
+      jitter: jitter,
+    );
+  }
+
+  Future<CetScoreEntry?> _fetchBestCetScore() async {
+    if (isGraduatePortal) {
+      return null;
+    }
+
+    final response = await _get(_cetScoreUrl, referer: _scoreUrl);
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body);
+
+    final document = html_parser.parse(body);
+    final table = document.querySelector('#dataList');
+    if (table == null) {
+      return null;
+    }
+
+    CetScoreEntry? bestEntry;
+    for (final row in table.querySelectorAll('tr')) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 9) {
+        continue;
+      }
+      final examName = _cellText(cells, 1);
+      final examLevel = _extractCetLevel(examName);
+      if (examLevel == null) {
+        continue;
+      }
+      final totalScore = int.tryParse(_cellText(cells, 4)) ?? 0;
+      if (totalScore <= 0) {
+        continue;
+      }
+      final entry = CetScoreEntry(
+        examName: examName,
+        examLevel: examLevel,
+        totalScore: totalScore,
+        examDate: _cellText(cells, 8),
+      );
+      if (bestEntry == null || entry.totalScore > bestEntry.totalScore) {
+        bestEntry = entry;
+      }
+    }
+
+    if (bestEntry != null) {
+      _recordParsed(
+        '解析四六级成绩',
+        '${bestEntry.examLevel} · ${bestEntry.totalScore} 分'
+            '${bestEntry.examDate.isEmpty ? '' : ' · ${bestEntry.examDate}'}',
+      );
+    }
+    return bestEntry;
+  }
+
+  Future<ScheduleResult> fetchSchedule({
+    String? semesterName,
+    bool jitter = false,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchSchedule(semesterName: semesterName),
+      label: '课表',
+      jitter: jitter,
+    );
+  }
+
+  Future<ScheduleResult> _fetchSchedule({String? semesterName}) async {
+    if (isGraduatePortal) {
+      return _fetchGraduateSchedule(semesterName: semesterName);
+    }
+    final requestedSemester = semesterName?.trim() ?? '';
+    final response = requestedSemester.isEmpty
+        // 复用会话时那次「校验」请求就是默认学期课表页，直接拿来用、省一次往返。
+        ? (_takeReusedSchedulePage() ??
+              await _get(
+                _courseUrl,
+                referer: _courseUrl,
+                label: '课表页（默认学期）',
+              ))
+        : await _switchUndergraduateSemester(requestedSemester);
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    final document = html_parser.parse(body);
+    final dataList = document.querySelector('#dataList');
+    final summary = _responseSummary(response, body);
+
+    final studentName =
+        document.querySelector('.Nsb_top_menu_nc')?.text.trim() ?? '未知';
+    final semesterNames = _parseUndergraduateSemesterNames(document);
+    final markedSemester = _parseUndergraduateSelectedSemester(
+      document,
+      preferred: requestedSemester.isEmpty ? null : requestedSemester,
+    );
+    if (requestedSemester.isNotEmpty &&
+        markedSemester != null &&
+        markedSemester != requestedSemester) {
+      throw Exception(
+        '教务系统未切换到所选学期（当前仍为 $markedSemester，$summary），请稍后重试\n'
+        '$_diagnosticHint',
+      );
+    }
+    final selectedSemester =
+        markedSemester ??
+        (requestedSemester.isNotEmpty ? requestedSemester : '未知');
+
+    if (dataList == null) {
+      throw Exception('未找到课表数据表格（$summary）\n$_diagnosticHint');
+    }
+
+    final colorAssignments = <String, Color>{};
+    final usedColorValues = <int>{};
+    final kbItems = _parseKbTable(document.outerHtml);
+    final sectionRangesByKey = _parseDataListSectionMap(dataList);
+    final courseInfoByName = _parseDataListCourseInfo(dataList);
+    final blocks = <CourseBlockData>[];
+    for (final item in kbItems) {
+      final itemKey = _scheduleKey(item.name, item.day, item.bigSection);
+      final info = courseInfoByName[_normalizeCourseName(item.name)];
+      final sectionRanges =
+          sectionRangesByKey[itemKey] ??
+          (() {
+            final range = _sectionRangeForBigSection(item.bigSection);
+            return range == null ? <(int, int)>[] : <(int, int)>[range];
+          })();
+      for (final sectionRange in sectionRanges) {
+        blocks.add(
+          CourseBlockData(
+            title: item.displayName,
+            note: '',
+            location: item.classroom.isEmpty ? '未知' : item.classroom,
+            teacher: item.teacher.isEmpty ? '未知' : item.teacher,
+            courseCode: info?.courseCode ?? '',
+            credit: info?.credit ?? '',
+            dayIndex: _dayIndex(item.day),
+            startSection: sectionRange.$1 - 1,
+            sectionCount: sectionRange.$2 - sectionRange.$1 + 1,
+            color: allocateCourseColor(
+              item.name,
+              assignedColors: colorAssignments,
+              usedColorValues: usedColorValues,
+            ),
+            activeWeeks: _parseWeeks(item.weeks),
+          ),
+        );
+      }
+    }
+
+    for (final entry in sectionRangesByKey.entries) {
+      if (kbItems.any(
+        (item) =>
+            _scheduleKey(item.name, item.day, item.bigSection) == entry.key,
+      )) {
+        continue;
+      }
+      final parts = entry.key.split('|');
+      if (parts.length != 3) {
+        continue;
+      }
+      final name = parts[0];
+      final day = parts[1];
+      final hasSameCourseSameDayInKb = kbItems.any(
+        (item) => _normalizeCourseName(item.name) == name && item.day == day,
+      );
+      if (hasSameCourseSameDayInKb) {
+        continue;
+      }
+      final info = courseInfoByName[name];
+      for (final sectionRange in entry.value) {
+        blocks.add(
+          CourseBlockData(
+            title: name,
+            note: '',
+            location: '未知',
+            teacher: '未知',
+            courseCode: info?.courseCode ?? '',
+            credit: info?.credit ?? '',
+            dayIndex: _dayIndex(day),
+            startSection: sectionRange.$1 - 1,
+            sectionCount: sectionRange.$2 - sectionRange.$1 + 1,
+            color: allocateCourseColor(
+              name,
+              assignedColors: colorAssignments,
+              usedColorValues: usedColorValues,
+            ),
+            activeWeeks: _unknownWeeks(),
+          ),
+        );
+      }
+    }
+
+    final courses = _dedupeCourses(_mergeContiguousCourses(blocks));
+    final courseTitles = _uniqueTitles(courses.map((course) => course.title));
+    _recordParsed(
+      '解析课表',
+      '学期 $selectedSemester（可选 ${semesterNames.length} 个）· '
+          '${courseTitles.length} 门课程（原始 ${blocks.length} 个课块）：'
+          '${_joinTitles(courseTitles)}',
+    );
+
+    return ScheduleResult(
+      studentName: studentName,
+      semesterName: selectedSemester,
+      courses: courses,
+      semesterNames: semesterNames,
+      // 课程号 → 教师取自列表表格：成绩页显示教师靠它，课表网格里的教师不可靠。
+      courseTeachers: _teachersOfDataList(dataList),
+    );
+  }
+
+  static const _semesterSelectSelector = 'select[name="xnxq01id"] option';
+
+  /// 解析课表页可选学期。有 value 属性时以 value 为准（空 value 视为占位项丢弃），
+  /// 没有 value 属性时退回选项文本。
+  List<String> _parseUndergraduateSemesterNames(dom.Document document) {
+    final options = document.querySelectorAll(_semesterSelectSelector);
+    final values = <String>[];
+    final texts = <String>[];
+    final seenValues = <String>{};
+    final seenTexts = <String>{};
+    for (final option in options) {
+      final attribute = option.attributes['value'];
+      if (attribute != null) {
+        final value = attribute.trim();
+        if (value.isEmpty) continue;
+        if (seenValues.add(value)) values.add(value);
+        continue;
+      }
+      final text = option.text.trim();
+      if (text.isEmpty) continue;
+      if (seenTexts.add(text)) texts.add(text);
+    }
+    if (values.isEmpty) return texts;
+    return values;
+  }
+
+  /// 解析课表页当前生效学期。兼容 `selected`、`selected="selected"` 等写法，
+  /// 找不到标记时返回 null，由调用方退回请求的学期。页面若标记了多个选项，
+  /// 优先采用 [preferred] 指定的学期，避免误判成“切换未生效”。
+  String? _parseUndergraduateSelectedSemester(
+    dom.Document document, {
+    String? preferred,
+  }) {
+    final options = document.querySelectorAll(_semesterSelectSelector);
+    String? fallback;
+    for (final option in options) {
+      final selected = option.attributes['selected'];
+      if (selected == null || selected.toLowerCase() == 'false') continue;
+      // 带空 value 的占位项（如“请选择”）不代表任何学期。
+      final value = _optionValue(option);
+      if (value.isEmpty) continue;
+      if (preferred != null && value == preferred) {
+        return value;
+      }
+      fallback ??= value;
+    }
+    return fallback;
+  }
+
+  /// 切换本科课表学期。
+  ///
+  /// 课表页的 `Form1` 除 `xnxq01id` 外还有 `zc`（周次）、`demo`、`cj0701id`、
+  /// `pageIndex` 等字段，只提交学期字段会被教务系统当作不完整请求处理，
+  /// 表现为“点了没反应”。这里先取一次表单结构，再按浏览器的方式整体提交。
+  Future<http.Response> _switchUndergraduateSemester(String semester) async {
+    final baseResponse = await _get(
+      _courseUrl,
+      referer: _courseUrl,
+      label: '课表页（读取表单）',
+    );
+    final baseBody = _decodeResponseBody(baseResponse.bodyBytes);
+    _ensureLoggedIn(baseBody, response: baseResponse);
+    final fields =
+        _buildUndergraduateScheduleFormFields(baseBody, semester) ??
+        <String, String>{'xnxq01id': semester};
+    // 学期同时放进查询串，兼容服务端从 URL 取参数的实现。
+    return _post(
+      _withQueryParameter(_courseUrl, 'xnxq01id', semester),
+      referer: _courseUrl,
+      fields: fields,
+      label: '切换学期 → $semester',
+    );
+  }
+
+  /// 提取课表页表单字段。返回 null 表示页面结构不符合预期。
+  Map<String, String>? _buildUndergraduateScheduleFormFields(
+    String body,
+    String semester,
+  ) {
+    if (body.trim().isEmpty) {
+      return null;
+    }
+    final document = html_parser.parse(body);
+    dom.Element? form;
+    for (final candidate in document.querySelectorAll('form')) {
+      if (candidate.querySelector('select[name="xnxq01id"]') != null) {
+        form = candidate;
+        break;
+      }
+    }
+    if (form == null) {
+      return null;
+    }
+
+    final fields = <String, String>{};
+    for (final input in form.querySelectorAll('input')) {
+      final name = input.attributes['name']?.trim() ?? '';
+      if (name.isEmpty) {
+        continue;
+      }
+      final type = (input.attributes['type'] ?? 'text').toLowerCase();
+      if (const {'submit', 'button', 'reset', 'file', 'image'}.contains(type)) {
+        continue;
+      }
+      if (type == 'checkbox' || type == 'radio') {
+        if (!input.attributes.containsKey('checked')) {
+          continue;
+        }
+        fields[name] = input.attributes['value'] ?? 'on';
+        continue;
+      }
+      fields[name] = input.attributes['value'] ?? '';
+    }
+    for (final select in form.querySelectorAll('select')) {
+      final name = select.attributes['name']?.trim() ?? '';
+      if (name.isEmpty) {
+        continue;
+      }
+      final options = select.querySelectorAll('option');
+      String? selected;
+      for (final option in options) {
+        if (option.attributes.containsKey('selected')) {
+          selected = _optionValue(option);
+          break;
+        }
+      }
+      fields[name] =
+          selected ?? (options.isEmpty ? '' : _optionValue(options.first));
+    }
+    for (final textarea in form.querySelectorAll('textarea')) {
+      final name = textarea.attributes['name']?.trim() ?? '';
+      if (name.isEmpty) {
+        continue;
+      }
+      fields[name] = textarea.text;
+    }
+
+    // 客户端自己按周次筛选，始终请求整学期课表。
+    if (fields.containsKey('zc')) {
+      fields['zc'] = '';
+    }
+    fields['xnxq01id'] = semester;
+    return fields;
+  }
+
+  String _optionValue(dom.Element option) {
+    final attribute = option.attributes['value'];
+    if (attribute != null) {
+      return attribute.trim();
+    }
+    return option.text.trim();
+  }
+
+  String _withQueryParameter(String url, String key, String value) {
+    final uri = Uri.parse(url);
+    return uri
+        .replace(queryParameters: {...uri.queryParameters, key: value})
+        .toString();
+  }
+
+  Future<List<ExamEntry>> fetchExams({
+    required String semesterName,
+    bool jitter = false,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchExams(semesterName: semesterName),
+      label: '考试安排',
+      jitter: jitter,
+    );
+  }
+
+  /// 从教务处「教学周历」查询某学期第 1 周周一的日期。
+  ///
+  /// 教学周历页面上通常只有「月-日」而没有年份，这里由学期标识补全年份：
+  /// `2026-2027-1`（秋季学期）的第 1 周在 2026 年，`2026-2027-2`（春季学期）
+  /// 在 2027 年，见 [inferAcademicYearForTerm]。页面若给出完整日期则直接采用。
+  ///
+  /// 返回 null 表示「教务处暂时提供不了」：研究生门户、会话失效、页面改版、
+  /// 该学期没有数据都属于这种情况；调用方按“没有这个来源”处理，不区分原因。
+  Future<DateTime?> fetchSemesterStartDateFromJxzl({
+    required String semesterName,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchSemesterStartDateFromJxzl(semesterName: semesterName),
+      label: '教学周历',
+    );
+  }
+
+  Future<DateTime?> _fetchSemesterStartDateFromJxzl({
+    required String semesterName,
+  }) async {
+    if (isGraduatePortal) return null;
+    final term = semesterName.trim();
+    if (term.isEmpty) return null;
+
+    final response = await _get(_jxzlUrl, referer: _jxzlUrl, label: '教学周历页');
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    var document = html_parser.parse(body);
+    final marked = _parseUndergraduateSelectedSemester(document, preferred: term);
+    if (marked != term) {
+      // 学期还没在教学周历发布（下拉框里没有）→ 直接放弃：强行的切换提交
+      // 只会让页面停在默认学期上，把别的学期的日期张冠李戴到本学期头上。
+      final hasOption = document
+          .querySelectorAll('select[name="xnxq01id"] option')
+          .any((option) => _optionValue(option) == term);
+      if (!hasOption) {
+        _recordParsed('解析教学周历', '教学周历下拉框中尚无 $term，放弃解析');
+        return null;
+      }
+      // 切换学期：与课表页同一套做法——取整份表单整体提交，只提交学期字段
+      // 会被强智系统当作不完整请求丢弃；学期同时放进查询串兜底。
+      final fields =
+          _buildUndergraduateScheduleFormFields(body, term) ??
+          <String, String>{'xnxq01id': term};
+      final switchResponse = await _post(
+        _withQueryParameter(_jxzlUrl, 'xnxq01id', term),
+        referer: _jxzlUrl,
+        fields: fields,
+        label: '教学周历切换学期 → $term',
+      );
+      final switchBody = _decodeResponseBody(switchResponse.bodyBytes);
+      _ensureLoggedIn(switchBody, response: switchResponse);
+      document = html_parser.parse(switchBody);
+      // 切换没生效（服务端拒绝了该学期）同样视为"没有这个学期"。
+      final switched =
+          _parseUndergraduateSelectedSemester(document, preferred: term);
+      if (switched != term) {
+        _recordParsed('解析教学周历', '教学周历未能切换到 $term，放弃解析');
+        return null;
+      }
+    }
+
+    final date = parseJxzlFirstWeekStartDate(document.outerHtml, term);
+    _recordParsed(
+      '解析教学周历',
+      date == null
+          ? '未从页面解析到 $term 第 1 周的起始日期'
+          : '$term 第 1 周周一：${formatSemesterDate(date)}',
+    );
+    return date;
+  }
+
+  Future<List<ExamEntry>> _fetchExams({required String semesterName}) async {
+    if (isGraduatePortal) {
+      return const [];
+    }
+    if (semesterName.trim().isEmpty) {
+      return const [];
+    }
+
+    final response = await _postForm(
+      _examUrl,
+      referer: _examUrl,
+      fields: {'xnxqid': semesterName},
+      label: '考试安排（$semesterName）',
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    final document = html_parser.parse(body);
+    final table = document.querySelector('#dataList');
+    if (table == null) {
+      return const [];
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.length <= 1) {
+      return const [];
+    }
+
+    final entries = <ExamEntry>[];
+    for (final row in rows.skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 7) {
+        continue;
+      }
+      entries.add(
+        ExamEntry(
+          semester: semesterName,
+          courseCode: _cellText(cells, 2),
+          courseName: _cellText(cells, 3),
+          examTime: _cellText(cells, 4),
+          examRoom: _cellText(cells, 5),
+          seatNumber: _cellText(cells, 6),
+        ),
+      );
+    }
+
+    entries.sort((left, right) => left.examTime.compareTo(right.examTime));
+    _recordParsed(
+      '解析考试安排',
+      '学期 $semesterName · ${entries.length} 条：'
+          '${_joinTitles(_uniqueTitles(entries.map((entry) => entry.examTime.isEmpty ? entry.title : '${entry.title}(${entry.examTime})')))}',
+    );
+    return entries;
+  }
+
+  Future<String> fetchFreeClassroomsRawHtml({
+    required String semesterName,
+    required String campusCode,
+    required int week,
+    required int weekday,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchFreeClassroomsRawHtml(
+        semesterName: semesterName,
+        campusCode: campusCode,
+        week: week,
+        weekday: weekday,
+      ),
+      label: '空闲教室',
+    );
+  }
+
+  Future<String> _fetchFreeClassroomsRawHtml({
+    required String semesterName,
+    required String campusCode,
+    required int week,
+    required int weekday,
+  }) async {
+    if (isGraduatePortal) {
+      throw Exception('研究生暂不支持空闲教室查询');
+    }
+    if (semesterName.trim().isEmpty) {
+      throw Exception('当前学期信息缺失，请先同步课表');
+    }
+
+    final response = await _postForm(
+      _freeClassroomUrl,
+      referer: _freeClassroomUrl,
+      fields: {
+        'typewhere': 'jszq',
+        'xnxqh': semesterName,
+        'xqbh': campusCode,
+        'jxqbh': '',
+        'jxlbh': '',
+        'jsbh': '',
+        'jszt': '',
+        'jc': '',
+        'jc2': '',
+        'bjfh': '>',
+        'rnrs': '0',
+        'zc': week.toString(),
+        'zc2': week.toString(),
+        'xq': weekday.toString(),
+        'xq2': weekday.toString(),
+      },
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body);
+    return body;
+  }
+
+  Future<List<FreeClassroomEntry>> fetchFreeClassrooms({
+    required String semesterName,
+    required String campusCode,
+    required int week,
+    required int weekday,
+  }) async {
+    final body = await fetchFreeClassroomsRawHtml(
+      semesterName: semesterName,
+      campusCode: campusCode,
+      week: week,
+      weekday: weekday,
+    );
+    return parseFreeClassroomsHtml(body);
+  }
+
+  List<FreeClassroomEntry> parseFreeClassroomsHtml(String html) {
+    final document = html_parser.parse(html);
+    final table = document.querySelector('#dataList');
+    if (table == null) {
+      return const [];
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.length < 3) {
+      return const [];
+    }
+
+    final sectionHeaders = rows[1]
+        .querySelectorAll('td, th')
+        .skip(1)
+        .map((cell) => _normalizeWhitespace(cell.text))
+        .where((text) => text.isNotEmpty)
+        .toList();
+    if (sectionHeaders.isEmpty) {
+      return const [];
+    }
+
+    final entries = <FreeClassroomEntry>[];
+    for (final row in rows.skip(2)) {
+      if (!row.attributes.containsKey('jsbh')) {
+        continue;
+      }
+      final cells = row.querySelectorAll('td');
+      if (cells.length < sectionHeaders.length + 1) {
+        continue;
+      }
+
+      final roomText = _normalizeWhitespace(cells.first.text);
+      if (roomText.isEmpty) {
+        continue;
+      }
+
+      final roomMatch = RegExp(
+        r'^(.*?)(?:\((\d+)\s*/\s*(\d+)\))?$',
+      ).firstMatch(roomText);
+      final roomName = _normalizeWhitespace(roomMatch?.group(1) ?? roomText);
+      if (roomName.isEmpty) {
+        continue;
+      }
+
+      final freeSections = <String>[];
+      for (var index = 0; index < sectionHeaders.length; index++) {
+        final cellText = _normalizeWhitespace(cells[index + 1].text);
+        if (cellText.isEmpty) {
+          freeSections.add(sectionHeaders[index]);
+        }
+      }
+
+      entries.add(
+        FreeClassroomEntry(
+          roomId: row.attributes['jsbh']?.trim() ?? '',
+          roomName: roomName,
+          freeSections: freeSections,
+          capacity: int.tryParse(roomMatch?.group(2) ?? ''),
+          borrowedCount: int.tryParse(roomMatch?.group(3) ?? ''),
+        ),
+      );
+    }
+
+    return entries;
+  }
+
+  /// 抓取全校教师名单（约 4190 名），供 App 本地检索用。
+  ///
+  /// 教务不提供服务端关键词搜索，名单页的下拉框里就是全部教师；
+  /// 这是一次性（长缓存）请求，由仓库决定是否要发起。
+  Future<TeacherDirectory> fetchTeacherDirectory() {
+    return _withSessionRecovery(_fetchTeacherDirectory, label: '教师名单');
+  }
+
+  Future<TeacherDirectory> _fetchTeacherDirectory() async {
+    if (isGraduatePortal) {
+      throw Exception('研究生暂不支持教师课表查询');
+    }
+    final response = await _get(
+      _teacherDirectoryUrl,
+      referer: _teacherDirectoryUrl,
+      label: '教师名单页',
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    final directory = parseTeacherDirectoryHtml(body);
+    // 名单是本地检索的唯一数据来源：拉空等于功能不可用，必须报错让用户能看到。
+    if (directory.teachers.isEmpty) {
+      throw Exception(
+        '未能解析到教师名单（${_responseSummary(response, body)}）\n$_diagnosticHint',
+      );
+    }
+    _recordParsed(
+      '解析教师名单',
+      '共 ${directory.teachers.length} 名教师 · '
+          '院系 ${directory.departments.length} 项',
+    );
+    return directory;
+  }
+
+  /// 名单页里的两个下拉框：
+  /// - `<select name="jg0101id">`：教师，value 是内部编号、文本是姓名；
+  /// - `<select name="skyx">`：院系，**编号取自选项文本里的 `[065]`**——后来新增的
+  ///   院系 value 换成了随机串（`[065]中法工程师学院` 的 value 是 `0VfOo4Byom`），
+  ///   只有文本里的编号才对得上教师课表「教师所在院系」那一列给的值。
+  ///
+  /// 院系会增删改名，所以每次同步名单都一起刷新，不在代码里写死。
+  @visibleForTesting
+  static TeacherDirectory parseTeacherDirectoryHtml(String html) {
+    final document = html_parser.parse(html);
+    final select = document.querySelector('select[name="jg0101id"]');
+    if (select == null) {
+      return const TeacherDirectory();
+    }
+    final teachers = <TeacherRef>[];
+    final seenIds = <String>{};
+    for (final option in select.querySelectorAll('option')) {
+      final id = (option.attributes['value'] ?? '').trim();
+      final name = option.text.replaceAll('\u00a0', ' ').trim();
+      // 下拉框里的占位项（「全部」之类）value 为空，不代表真实教师。
+      if (id.isEmpty || name.isEmpty) {
+        continue;
+      }
+      if (seenIds.add(id)) {
+        teachers.add(TeacherRef(id: id, name: name));
+      }
+    }
+    final departments = <DepartmentRef>[
+      for (final option in _parseFilterSelect(document, 'skyx'))
+        ?DepartmentRef.fromOption(option.value, option.label),
+    ];
+    return TeacherDirectory(teachers: teachers, departments: departments);
+  }
+
+  /// 查询某教师本学期全部课程（一次 GET，通常只有一页）。
+  Future<List<TeacherCourseEntry>> fetchTeacherSchedule({
+    required String semesterName,
+    required String teacherId,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchTeacherSchedule(
+        semesterName: semesterName,
+        teacherId: teacherId,
+      ),
+      label: '教师课表',
+    );
+  }
+
+  Future<List<TeacherCourseEntry>> _fetchTeacherSchedule({
+    required String semesterName,
+    required String teacherId,
+  }) async {
+    if (isGraduatePortal) {
+      throw Exception('研究生暂不支持教师课表查询');
+    }
+    final term = semesterName.trim();
+    if (term.isEmpty) {
+      throw Exception('当前学期信息缺失，请先同步课表');
+    }
+    final teacher = teacherId.trim();
+    if (teacher.isEmpty) {
+      throw Exception('未指定要查询的教师');
+    }
+
+    final entries = <TeacherCourseEntry>[];
+    // 跨页去重：翻页期间数据变动时，同一行可能出现在相邻两页，直接 addAll
+    // 会让用户看到两门一模一样的课。
+    final seenRows = <String>{};
+    String? previousFingerprint;
+    for (var page = 1; page <= _maxTeacherSchedulePages; page++) {
+      final uri = Uri.parse(_teacherScheduleUrl).replace(
+        queryParameters: {
+          'xnxqh': term,
+          'jg0101id': teacher,
+          'pageIndex': '$page',
+        },
+      );
+      final response = await _get(
+        uri.toString(),
+        referer: _teacherDirectoryUrl,
+        label: '教师课表（$teacher 第 $page 页）',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      _ensureLoggedIn(body, response: response);
+
+      final pager = parseTeacherSchedulePager(body);
+      // 表格结构缺失又看不到分页信息 → 页面被踢回来了（多为登录失效/拒绝访问）。
+      // 只有**第一页**这样才报错；后面几页异常只当"没有更多"，否则一次翻页
+      // 失败会把前面已经拿到的课全丢掉。
+      if (pager == null && !hasTeacherScheduleTable(body)) {
+        if (page == 1) {
+          throw Exception(
+            '未找到教师课表数据表格（${_responseSummary(response, body)}）\n'
+            '$_diagnosticHint',
+          );
+        }
+        break;
+      }
+      final pageEntries = parseTeacherScheduleHtml(body);
+      final fingerprint = pageEntries.map(_rowFingerprint).join('|');
+      // 页码越过最后一页时，教务可能回第一页的内容而不是空页：与上一页完全
+      // 相同就到此为止，否则会把第一页的课再收一遍。
+      if (page > 1 && fingerprint == previousFingerprint) {
+        break;
+      }
+      previousFingerprint = fingerprint;
+      for (final entry in pageEntries) {
+        if (seenRows.add(_rowFingerprint(entry))) {
+          entries.add(entry);
+        }
+      }
+      if (pageEntries.isEmpty) {
+        break;
+      }
+      // 有分页文案时以它为准；**没有**（文案改版、或页面换了写法）时靠下一页
+      // 「空或重复」收尾，不再默认只有一页——那样遇上多页课表会静默漏课。
+      if (pager != null && page >= pager.pages) {
+        break;
+      }
+    }
+
+    _recordParsed(
+      '解析教师课表',
+      '教师 $teacher · 学期 $term · ${entries.length} 条记录',
+    );
+    return entries;
+  }
+
+  /// 页面是否含课表数据表（`#dataList`）；用于在抛错前确认页面结构正常。
+  @visibleForTesting
+  static bool hasTeacherScheduleTable(String html) {
+    return html_parser.parse(html).querySelector('#dataList') != null;
+  }
+
+  /// 页面分页文案「共N页 M条」→ 总页数与总条数。
+  ///
+  /// 拿不到就返回 null，由调用方按"只有一页"处理；
+  /// 按教师查询通常只有 1 页，这里只是为了兜住跨页的大课表。
+  @visibleForTesting
+  static ({int pages, int count})? parseTeacherSchedulePager(String html) {
+    final text = _normalizeWhitespaceStatic(
+      html_parser.parse(html).body?.text ?? '',
+    );
+    final match = RegExp(r'共\s*(\d+)\s*页\s*(\d+)\s*条').firstMatch(text);
+    if (match == null) {
+      return null;
+    }
+    final pages = int.tryParse(match.group(1)!);
+    final count = int.tryParse(match.group(2)!);
+    if (pages == null || count == null) {
+      return null;
+    }
+    return (pages: pages, count: count);
+  }
+
+  /// 从课表页解析「课程号 → 教师」。
+  ///
+  /// 来源是**列表**表格 `#dataList`（不是课表网格）：那里每一行的课程号与教师
+  /// 是并列的，列顺序为
+  /// 序号 / 课程号 / 课序号 / 课程名称 / 教师 / 时间 / 学分 / 地点 / 课程属性 / 选课阶段。
+  /// 课表网格里的教师则可能缺失（统一写成「未知」），所以不能拿它当来源。
+  @visibleForTesting
+  static Map<String, String> parseCourseTeacherMapHtml(String html) {
+    final dataList = html_parser.parse(html).querySelector('#dataList');
+    if (dataList == null) {
+      return const {};
+    }
+    return _teachersOfDataList(dataList);
+  }
+
+  /// 同 [parseCourseTeacherMapHtml]，但直接吃已经解析好的表格（课表抓取内部用，
+  /// 省一次 HTML 解析）。
+  ///
+  /// 同一课程号出现多次（多个课序号）时保留第一个非空教师：成绩面按课程号查，
+  /// 结果才稳定。
+  static Map<String, String> _teachersOfDataList(dom.Element dataList) {
+    final result = <String, String>{};
+    for (final row in dataList.querySelectorAll('tr').skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 5) {
+        continue;
+      }
+      final code = _normalizeWhitespaceStatic(cells[1].text);
+      final teacher = _normalizeWhitespaceStatic(cells[4].text);
+      if (code.isEmpty || teacher.isEmpty) {
+        continue;
+      }
+      result.putIfAbsent(code, () => teacher);
+    }
+    return result;
+  }
+
+  /// 一行课表的指纹：用于跨页去重、以及判断「翻页翻到底了」。
+  ///
+  /// 刻意**不含序号**：同一行在第 2 页的序号是接着往下数的，带上它会让同一门课
+  /// 被当成两行。
+  static String _rowFingerprint(TeacherCourseEntry entry) {
+    return '${entry.courseCode}|${entry.className}|${entry.timeCode}|'
+        '${entry.location}|${entry.weeksText}|${entry.oddEvenText}|'
+        '${entry.groupName}';
+  }
+
+  /// 教师课表的 `#dataList` 表格：12 列结构化结果。
+  ///
+  /// 列可能有缺失、为空，缺的按空串处理——教务对网课/未排地点这类记录
+  /// 本来就留空，不能因为某一列空就整行丢弃。
+  @visibleForTesting
+  static List<TeacherCourseEntry> parseTeacherScheduleHtml(String html) {
+    final document = html_parser.parse(html);
+    final table = document.querySelector('#dataList');
+    if (table == null) {
+      return const [];
+    }
+
+    final entries = <TeacherCourseEntry>[];
+    for (final row in table.querySelectorAll('tr')) {
+      final cells = row.querySelectorAll('td');
+      if (cells.isEmpty) {
+        continue;
+      }
+      final values = List<String>.generate(
+        _teacherScheduleColumnCount,
+        (index) => _teacherScheduleCellText(cells, index),
+      );
+      // 全空行是表分页/装饰行：只有序号列有内容时也应当作装饰行跳过。
+      if (values.skip(1).every((value) => value.isEmpty)) {
+        continue;
+      }
+      entries.add(
+        TeacherCourseEntry(
+          serialNo: values[0],
+          className: values[1],
+          capacity: values[2],
+          courseCode: values[3],
+          courseName: values[4],
+          teacher: values[5],
+          department: values[6],
+          timeCode: values[7],
+          location: values[8],
+          weeksText: values[9],
+          oddEvenText: values[10],
+          groupName: values[11],
+        ),
+      );
+    }
+    return entries;
+  }
+
+  /// 高级搜索用的下拉选项：上课院系 / 开课院系 / 课程属性。
+  ///
+  /// 选项**不在代码里写死**：院系会增删，且近一半 value 是随机串
+  /// （`0VfOo4Byom` 之类），写死既会过期也会漏院系。代价是多一次 GET
+  /// `kbxx_kc`，用 [CourseLocationFilterOptions] 缓存在实例上摊薄。
+  ///
+  /// [forceRefresh] 用于用户主动重试；失败时保留上一次的结果（如果有），
+  /// 让界面至少还能用关键词与周次 / 节次筛选。
+  Future<CourseLocationFilterOptions> fetchCourseLocationFilterOptions({
+    bool forceRefresh = false,
+  }) {
+    final cached = _courseLocationFilterOptions;
+    if (!forceRefresh && cached != null) {
+      return Future<CourseLocationFilterOptions>.value(cached);
+    }
+    return _withSessionRecovery(
+      _fetchCourseLocationFilterOptions,
+      label: '课程查询筛选条件',
+    );
+  }
+
+  Future<CourseLocationFilterOptions>
+  _fetchCourseLocationFilterOptions() async {
+    if (isGraduatePortal) {
+      throw Exception('研究生暂不支持按课程名查询');
+    }
+    final response = await _get(
+      _courseFilterPageUrl,
+      referer: _courseFilterPageUrl,
+      label: '课程查询页（读取筛选条件）',
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    final options = parseCourseLocationFilterHtml(body);
+    if (options.isEmpty) {
+      throw Exception(
+        '未能解析到院系 / 课程属性筛选条件（${_responseSummary(response, body)}）'
+        '\n$_diagnosticHint',
+      );
+    }
+    _courseLocationFilterOptions = options;
+    _recordParsed(
+      '解析课程查询筛选条件',
+      '上课院系 ${options.teachingDepartments.length} 项 · '
+          '开课院系 ${options.offeringDepartments.length} 项 · '
+          '课程属性 ${options.courseProperties.length} 项',
+    );
+    return options;
+  }
+
+  /// 查询页表单里的三个下拉框：`skyx` / `kkyx` / `zzdKcSX`。
+  @visibleForTesting
+  static CourseLocationFilterOptions parseCourseLocationFilterHtml(String html) {
+    final document = html_parser.parse(html);
+    return CourseLocationFilterOptions(
+      teachingDepartments: _parseFilterSelect(document, 'skyx'),
+      offeringDepartments: _parseFilterSelect(document, 'kkyx'),
+      courseProperties: _parseFilterSelect(document, 'zzdKcSX'),
+    );
+  }
+
+  /// [selectName] 的 option 列表；占位项（value 为空，页面上的「全部」）
+  /// 不收进来——「不限」由 App 自己的入口表达。
+  static List<CourseFilterOption> _parseFilterSelect(
+    dom.Document document,
+    String selectName,
+  ) {
+    final select = document.querySelector('select[name="$selectName"]');
+    if (select == null) {
+      return const [];
+    }
+    final options = <CourseFilterOption>[];
+    final seenValues = <String>{};
+    for (final node in select.querySelectorAll('option')) {
+      final value = (node.attributes['value'] ?? '').trim();
+      final label = node.text.replaceAll('\u00a0', ' ').trim();
+      if (value.isEmpty || label.isEmpty) {
+        continue;
+      }
+      if (seenValues.add(value)) {
+        options.add(CourseFilterOption(value: value, label: label));
+      }
+    }
+    return options;
+  }
+
+  /// 按课程名关键词（+ 可选筛选）查询上课位置 / 教师 / 周次。
+  ///
+  /// [keyword] 与筛选**至少要有一个非空**：两者都空就是「不加过滤的全量查询」，
+  /// 服务端会一次性返回全校全部课程——这是唯一必须挡下来的用法。反过来，
+  /// 空关键词 + 有筛选是正常用法（「某院系的必修课」），不拦。
+  Future<List<CourseLocationEntry>> fetchCourseLocations({
+    required String semesterName,
+    required String keyword,
+    CourseLocationFilters filters = CourseLocationFilters.empty,
+  }) {
+    return _withSessionRecovery(
+      () => _fetchCourseLocations(
+        semesterName: semesterName,
+        keyword: keyword,
+        filters: filters,
+      ),
+      label: '课程上课位置',
+    );
+  }
+
+  Future<List<CourseLocationEntry>> _fetchCourseLocations({
+    required String semesterName,
+    required String keyword,
+    required CourseLocationFilters filters,
+  }) async {
+    if (isGraduatePortal) {
+      throw Exception('研究生暂不支持按课程名查询');
+    }
+    final term = semesterName.trim();
+    if (term.isEmpty) {
+      throw Exception('当前学期信息缺失，请先同步课表');
+    }
+    final key = keyword.trim();
+    // 准入规则只有一份（界面与服务层共用 [CourseLocationSearchGuard]）：
+    // 两处各写一份，就是"按钮能点、请求却被拦"这类分叉的来源。
+    final blocker = CourseLocationSearchGuard.blockerFor(keyword, filters);
+    if (blocker != null) throw Exception(blocker);
+    if (!filters.hasValidRanges) {
+      throw Exception('周次 / 节次范围填写有误：起始不能大于结束');
+    }
+
+    final weekRange = filters.weekRangeFields;
+    final sectionRange = filters.sectionRangeFields;
+    final response = await _postForm(
+      _courseLocationUrl,
+      referer: _courseLocationUrl,
+      // 空值字段必须全部带上：实测缺少其中任何一个，教务都当成无效查询返回空结果。
+      fields: {
+        'xnxqh': term,
+        'skyx': filters.teachingDepartment ?? '',
+        'kkyx': filters.offeringDepartment ?? '',
+        'zzdKcSX': filters.courseProperty ?? '',
+        'kc': key,
+        'zc1': weekRange[0],
+        'zc2': weekRange[1],
+        'jc1': sectionRange[0],
+        'jc2': sectionRange[1],
+      },
+      label: '课程上课位置（${key.isEmpty ? '仅筛选' : key}）',
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+
+    final entries = parseCourseLocationHtml(body);
+    final courseNames = _uniqueTitles(entries.map((entry) => entry.courseName));
+    final filterNote = filters.isEmpty
+        ? '无筛选'
+        : filters.summaries(
+            CourseLocationFilterOptions.empty,
+          ).map((summary) => summary.label).join(' · ');
+    _recordParsed(
+      '解析课程上课位置',
+      '关键词「$key」· 学期 $term · $filterNote · ${courseNames.length} 门课'
+          '（${entries.length} 个时段）：${_joinTitles(courseNames)}',
+    );
+    return entries;
+  }
+
+  /// `#kbtable` 网格：每行一门课程，后面是 7 天 × 6 个节次组的 42 个数据列。
+  ///
+  /// 关键词宽泛时会命中**多行**（实测 `建筑` 一次返回 9 门课），
+  /// 所以这里按「课程列表」而不是单行处理。
+  @visibleForTesting
+  static List<CourseLocationEntry> parseCourseLocationHtml(String html) {
+    final document = html_parser.parse(html);
+    final table = document.querySelector('#kbtable');
+    if (table == null) {
+      return const [];
+    }
+
+    final entries = <CourseLocationEntry>[];
+    for (final row in table.querySelectorAll('tr')) {
+      final cells = row.querySelectorAll('td');
+      final nameCell = cells.isEmpty ? null : cells.first;
+      // 课程名藏在首列的 <nobr> 里；表头行没有它，据此跳过。
+      final nameNode = nameCell?.querySelector('nobr');
+      final courseName = _normalizeWhitespaceStatic(
+        (nameNode ?? nameCell)?.text.replaceAll('\u00a0', ' ') ?? '',
+      );
+      if (courseName.isEmpty) {
+        continue;
+      }
+      for (var column = 0; column < cells.length - 1; column++) {
+        final cell = cells[column + 1];
+        for (final content in cell.querySelectorAll('.kbcontent1, .kbcontent')) {
+          final entry = _parseCourseLocationCell(
+            courseName: courseName,
+            dataColumnIndex: column,
+            innerHtml: content.innerHtml,
+          );
+          if (entry != null) {
+            entries.add(entry);
+          }
+        }
+      }
+    }
+    return entries;
+  }
+
+  /// 一个命中格子 → 结构化结果。
+  ///
+  /// 单元格按 `<br>` 拆成三段：班级 / 教师 + 周次 / 地点。
+  /// 第 3 段可能缺失（网课没有教室），此时地点为空串而不是整条丢弃。
+  static CourseLocationEntry? _parseCourseLocationCell({
+    required String courseName,
+    required int dataColumnIndex,
+    required String innerHtml,
+  }) {
+    final segments = _splitCourseLocationSegments(innerHtml);
+    if (segments.isEmpty) {
+      return null;
+    }
+    final classNames = _splitClassNames(segments[0]);
+    var teacher = '';
+    var weeksText = '';
+    if (segments.length > 1) {
+      final segment = segments[1];
+      final match = RegExp(r'\(([^)]*周)\)').firstMatch(segment);
+      if (match == null) {
+        teacher = segment.trim();
+      } else {
+        weeksText = match.group(1)!.trim();
+        teacher = segment.replaceFirst(match.group(0)!, ' ').trim();
+      }
+    }
+    final location = segments.length > 2 ? segments[2] : '';
+    // 空格子是 `&nbsp;`：走到这里说明三段都为空，跳过即可。
+    if (classNames.isEmpty && teacher.isEmpty && location.isEmpty) {
+      return null;
+    }
+    return CourseLocationEntry(
+      courseName: courseName,
+      classNames: classNames,
+      teacher: teacher,
+      location: location,
+      weeksText: weeksText,
+      dayIndex: dataColumnIndex ~/ CourseLocationEntry.sectionsPerDay,
+      sectionGroupIndex: dataColumnIndex % CourseLocationEntry.sectionsPerDay,
+    );
+  }
+
+  /// `<br>` 分段并去掉 `&nbsp;`，空格子会退化成空列表。
+  ///
+  /// 关键：先把 `<br>` 换成专用分隔符，再压平其余空白。教务在 `<br>` 之间
+  /// 也会有源码换行，直接按行拆分会把「谌瑞宇\n(4-5,7-15周)」拆成两段，
+  /// 导致后面的教师 / 周次错位。
+  static List<String> _splitCourseLocationSegments(String innerHtml) {
+    const separator = '\u0001';
+    final marked = innerHtml.replaceAll(
+      RegExp(r'<br\s*/?>', caseSensitive: false),
+      separator,
+    );
+    final flattened = _normalizeWhitespaceStatic(
+      (html_parser.parseFragment(marked).text ?? '').replaceAll(
+        '\u00a0',
+        ' ',
+      ),
+    );
+    return flattened
+        .split(separator)
+        .map(_normalizeWhitespaceStatic)
+        .where((segment) => segment.isNotEmpty)
+        .toList();
+  }
+
+  /// 班级段可能是逗号分隔的多个班（合班课）。
+  static List<String> _splitClassNames(String raw) {
+    return raw
+        .split(RegExp(r'[,，、]+'))
+        .map(_normalizeWhitespaceStatic)
+        .where((item) => item.isNotEmpty)
+        .toList();
+  }
+
+  static String _teacherScheduleCellText(List<dom.Element> cells, int index) {
+    if (index < 0 || index >= cells.length) {
+      return '';
+    }
+    return _normalizeWhitespaceStatic(cells[index].text);
+  }
+
+  Future<http.Response> _get(
+    String url, {
+    String? referer,
+    String label = '',
+  }) async {
+    return _requireSession().get(
+      Uri.parse(url),
+      headers: _buildHeaders(referer: referer),
+      label: label,
+    );
+  }
+
+  Future<http.Response> _post(
+    String url, {
+    String? referer,
+    Map<String, String> fields = const {},
+    String label = '',
+  }) async {
+    return _postForm(url, referer: referer, fields: fields, label: label);
+  }
+
+  Future<http.Response> _postForm(
+    String url, {
+    String? referer,
+    required Map<String, String> fields,
+    String label = '',
+  }) async {
+    return _requireSession().postForm(
+      Uri.parse(url),
+      headers: _buildHeaders(referer: referer),
+      fields: fields,
+      label: label,
+    );
+  }
+
+  /// 清空内存中的登录态。
+  ///
+  /// [clearPersisted] 为 true 时连本地保存的会话一起删除（退出登录、会话失效），
+  /// 避免下次启动继续试探一个已经无效的会话；只有 App 退出这类场景才传 false。
+  void clearSession({bool clearPersisted = true}) {
+    _session?.close();
+    _session = null;
+    // Web 端：上游登录态保存在代理服务端（Worker 的 CookieJar），不在本进程里，
+    // 光 close 掉本地会话并不会让它失效 —— 换号时下一个会话会直接复用上一个
+    // 账号的登录态。这里显式要求下一次建立代理会话时先复位。
+    // io 端是空实现（CookieJar 在本地，close 时已清空）。
+    NjustSession.requestProxySessionReset();
+    _portalType = null;
+    _reusedScheduleResponse = null;
+    _reusedScheduleSession = null;
+    _graduateCourseQueryUrl = null;
+    _graduateScoreQueryUrl = null;
+    _activeUsername = null;
+    // 换了账号，可见范围可能不同：下一轮高级搜索重新抓一次院系选项。
+    _courseLocationFilterOptions = null;
+    _clearPendingIdsAuth();
+    if (clearPersisted) unawaited(_clearPersistedSession());
+  }
+
+  Future<void> _clearPersistedSession() async {
+    await _sessionPersistence?.clear();
+  }
+
+  Map<String, String> _buildHeaders({String? referer}) {
+    final headers = Map<String, String>.from(_headers);
+    if (referer != null) {
+      headers['Referer'] = referer;
+    }
+    return headers;
+  }
+
+  void _ensureLoggedIn(String body, {http.Response? response}) {
+    if (_isLoginPageBody(body)) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'session_expired',
+        step: '会话失效，被踢回登录页',
+        detail: response == null ? '' : _responseSummary(response, body),
+      );
+      clearSession();
+      throw SessionExpiredException(
+        response == null
+            ? '会话已失效，请重新登录'
+            : '会话已失效，请重新登录（${_responseSummary(response, body)}）',
+      );
+    }
+  }
+
+  /// 执行一次业务请求；若期间检测到会话失效，则用本地保存的账号密码静默重登后重放。
+  ///
+  /// 只要用户没有手动退出（[silentReloginCredentialsProvider] 能提供凭据），
+  /// 就会尝试重登若干次，成功则对用户完全无感；只有缺少凭据或重登仍失败时，
+  /// 才把 [SessionExpiredException] 抛给上层，由界面提示重新登录。
+  Future<T> _withSessionRecovery<T>(
+    Future<T> Function() action, {
+    String label = '',
+    // 默认不延时：绝大多数调用都是用户点出来的（查询、同步、刷新），
+    // 只有后台静默路径会显式传 true。详见 [_randomJitterDelay]。
+    bool jitter = false,
+  }) async {
+    await _randomJitterDelay(jitter: jitter);
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await action();
+      } on SessionExpiredException {
+        if (attempt >= _maxSessionRecoveryAttempts) rethrow;
+        final recovered = await _attemptSilentRelogin();
+        if (!recovered) rethrow;
+        _recordSessionReuse(
+          '${label.isEmpty ? '业务请求' : label}：会话失效，已静默重登并重放（第 ${attempt + 1} 次）',
+        );
+        // 对用户无感也要留痕：否则"偶尔要多等一会儿"永远查不出原因。
+        _recordEvent(
+          module: LogModule.http,
+          eventType: 'retry_succeeded',
+          step: '${label.isEmpty ? '业务请求' : label}：会话失效后重登重放成功',
+          detail: '第 ${attempt + 1} 轮恢复',
+        );
+      }
+    }
+  }
+
+  /// 单飞执行静默重登：并发的失效请求只会触发一次登录。
+  Future<bool> _attemptSilentRelogin() {
+    final existing = _silentReloginInFlight;
+    if (existing != null) return existing;
+    final future = _performSilentRelogin();
+    _silentReloginInFlight = future;
+    future.whenComplete(() {
+      if (identical(_silentReloginInFlight, future)) {
+        _silentReloginInFlight = null;
+      }
+    });
+    return future;
+  }
+
+  Future<bool> _performSilentRelogin() async {
+    final credentials = silentReloginCredentialsProvider?.call();
+    if (credentials == null) {
+      _recordSessionReuse('会话失效，但本地未保存账号密码，无法静默重登');
+      return false;
+    }
+
+    for (var attempt = 1; attempt <= _maxSilentReloginAttempts; attempt++) {
+      try {
+        final ok = await login(
+          username: credentials.username,
+          password: credentials.password,
+          isGraduateAccount: credentials.isGraduateAccount,
+        );
+        if (ok) {
+          _recordSessionReuse('会话失效，静默重登成功（第 $attempt 次）');
+          if (attempt > 1) {
+            // 瞬时异常后重试才成功：必须留痕，否则"网络抖了一下"永远看不见。
+            _recordEvent(
+              module: LogModule.http,
+              eventType: 'retry_succeeded',
+              step: '静默重登重试后成功',
+              detail: '第 $attempt 次尝试',
+            );
+          }
+          onSilentReloginSucceeded?.call();
+          return true;
+        }
+      } catch (error) {
+        if (!_isRetryableReloginFailure(error)) {
+          // 账号、密码、验证码等确定性失败重试无意义，且可能触发风控锁定，直接放弃。
+          _recordSessionReuse(
+            '会话失效，静默重登终止（第 $attempt 次）：${_reloginErrorMessage(error)}',
+          );
+          return false;
+        }
+        _recordSessionReuse(
+          '会话失效，静默重登遇瞬时异常（第 $attempt 次）：${_reloginErrorMessage(error)}',
+        );
+      }
+      if (attempt < _maxSilentReloginAttempts) {
+        await Future<void>.delayed(_silentReloginRetryDelay);
+      }
+    }
+    return false;
+  }
+
+  /// 是否值得重试的瞬时失败（网络类）；确定性失败（账密/验证码）返回 false。
+  bool _isRetryableReloginFailure(Object error) {
+    final message = error.toString();
+    const retryableMarkers = [
+      'SocketException',
+      'HttpException',
+      'TimeoutException',
+      'HandshakeException',
+      'ClientException',
+      'Connection',
+    ];
+    return retryableMarkers.any(message.contains);
+  }
+
+  String _reloginErrorMessage(Object error) =>
+      error.toString().replaceFirst('Exception: ', '');
+
+  /// 判断响应体是不是“会话失效被踢回登录页”的页面。
+  ///
+  /// 本科教务存在两种登录页：新的统一身份认证（IDS，含 `pwdEncryptSalt` /
+  /// `authserver/login`）和旧的强智教务登录页（GBK 编码，表单指向 `Verifyservlet`、
+  /// 验证码 `verifycode.servlet`）。旧页体被 [ _decodeResponseBody ] 按 UTF-8 解码后
+  /// 中文文案全是乱码，原本依赖中文（如“请先登录系统”）的判据会失效；因此这里补上
+  /// 编码无关的 ASCII 标记，确保会话过期返回旧登录页时也能被识别，而不是被当成空课表。
+  bool _isLoginPageBody(String body) {
+    return body.contains('请先登录系统') ||
+        body.contains('登录个人中心') ||
+        body.contains('pwdEncryptSalt') ||
+        body.contains('authserver/login') ||
+        body.contains('Verifyservlet') ||
+        body.contains('verifycode.servlet');
+  }
+
+  /// 错误信息里的一句结论（状态码 + 体积 + 猜测），完整报文见诊断日志。
+  String _responseSummary(http.Response response, String body) {
+    final sizeLabel = body.isEmpty
+        ? '空响应'
+        : '${(body.length / 1024).toStringAsFixed(1)}KB';
+    return [
+      'HTTP ${response.statusCode}',
+      sizeLabel,
+      if (response.statusCode != 200) '服务异常',
+      if (body.contains('authserver/login') ||
+          body.contains('pwdEncryptSalt') ||
+          body.contains('Verifyservlet') ||
+          body.contains('verifycode.servlet'))
+        '登录失效',
+      if (!body.contains('#kbtable') && !body.contains('#dataList')) '页面可能已改版',
+    ].join(' · ');
+  }
+
+  static const _diagnosticHint = '原始请求与响应见「关于 → 诊断日志」';
+
+  /// 记录 App 侧解析结果，例如“12 门课程：高等数学、大学英语…”。
+  void _recordParsed(String step, String detail) {
+    _diagnostics?.add(step: step, detail: detail, isResult: true);
+  }
+
+  List<String> _uniqueTitles(Iterable<String> titles) {
+    final unique = <String>[];
+    for (final title in titles) {
+      // 课程名可能含分组后缀（如“体育（Ⅳ）-足球2”），日志里统一压平成单行。
+      final trimmed = title.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (trimmed.isEmpty || unique.contains(trimmed)) continue;
+      unique.add(trimmed);
+    }
+    return unique;
+  }
+
+  String _joinTitles(List<String> titles, {int maxItems = 8}) {
+    if (titles.isEmpty) return '无';
+    if (titles.length <= maxItems) return titles.join('、');
+    return '${titles.take(maxItems).join('、')} …等 ${titles.length} 项';
+  }
+
+  NjustSession _requireSession() {
+    final session = _session;
+    if (session == null) {
+      throw SessionExpiredException('当前未登录，请重新登录');
+    }
+    return session;
+  }
+
+  Future<void> refreshIdsCaptcha(
+    String username, {
+    required bool isGraduateAccount,
+  }) async {
+    final normalizedUsername = username.trim();
+    if (normalizedUsername.isEmpty) return;
+    await _prepareIdsAuth(
+      normalizedUsername,
+      forceRefresh: true,
+      requireCaptcha: true,
+    );
+  }
+
+  Future<Uint8List?> checkIdsCaptchaRequirement(
+    String username, {
+    required bool isGraduateAccount,
+  }) async {
+    final normalizedUsername = username.trim();
+    if (normalizedUsername.isEmpty) return null;
+    final authContext = await _prepareIdsAuth(
+      normalizedUsername,
+      forceRefresh: true,
+    );
+    return authContext.captchaImageBytes;
+  }
+
+  void clearPendingIdsAuth() {
+    _clearPendingIdsAuth();
+  }
+
+  /// ehall2「新个人数据」卡片：一卡通 / 网络计费（校园网）/ 图书馆 / 邮箱。
+  static const _ehall2Base = 'https://ehall2.njust.edu.cn';
+  static const _ehall2DefaultPageUrl =
+      'https://ehall2.njust.edu.cn/default/index.html#/';
+  static const _ehall2PersonalDataCardCode = 'CUS_CARD_NEW_PERSONALDATA';
+
+  /// 查询 ehall2 首页「新个人数据」卡片的各条目（余额、图书、邮箱等）。
+  ///
+  /// 严格只读：只有一次页面配置 GET 和每条目一次明细查询，无任何写操作。
+  /// 会话在登录跳转链中已覆盖 ehall2 域，无需额外登录；会话失效时沿用
+  /// 静默重登机制。查不到的条目直接跳过，由上层决定整块是否展示。
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() {
+    return _withSessionRecovery(
+      _fetchEhall2PersonalData,
+      label: 'ehall2 个人数据',
+    );
+  }
+
+  Future<List<Ehall2PersonalDataItem>> _fetchEhall2PersonalData() async {
+    final session = _requireSession();
+    // 第一步：首页布局配置里找「新个人数据」卡片的实例 ID（cardWid）。
+    final pageViewUri = Uri.parse(
+      '$_ehall2Base/getPageView?pageCode='
+      '&originalUrl=${Uri.encodeQueryComponent(_ehall2DefaultPageUrl)}'
+      '&lang=zh_CN',
+    );
+    final pageViewResponse = await session.get(
+      pageViewUri,
+      headers: _buildHeaders(referer: _ehall2DefaultPageUrl),
+      label: 'ehall2 页面配置',
+    );
+    final pageViewBody = _decodeResponseBody(pageViewResponse.bodyBytes);
+    _ensureLoggedIn(pageViewBody, response: pageViewResponse);
+    final cardWid = Ehall2PersonalDataItem.extractCardWid(pageViewBody);
+    if (cardWid == null || cardWid.isEmpty) {
+      // 页面配置改版属于「暂不可用」而非「会话失效」：不触发重登，由上层隐藏。
+      throw Exception('ehall2 个人数据卡片暂不可用');
+    }
+    // 第二步：列表一次拿到全部条目。邮箱条目（needRetrieve=0）的未读数由
+    // 服务端在这里直接回填（未绑定时 mainInfo 为空）；其余条目只有模板。
+    final listItems = await _fetchEhall2PersonalDataList(session, cardWid);
+    // 第三步：needRetrieve=1 的条目再逐个取明细（可并行；失败回退列表数据）。
+    final items = await Future.wait(
+      Ehall2PersonalDataItem.widgetIds.map((wid) async {
+        final fromList = listItems[wid];
+        if (fromList == null) return null;
+        if (fromList.needRetrieve != '1') return fromList;
+        return await _fetchEhall2PersonalDataItem(session, cardWid, fromList) ??
+            fromList;
+      }),
+    );
+    return items.whereType<Ehall2PersonalDataItem>().toList();
+  }
+
+  /// 拉取条目列表，返回 wid → 条目 的映射；失败返回空映射。
+  Future<Map<String, Ehall2PersonalDataItem>> _fetchEhall2PersonalDataList(
+    NjustSession session,
+    String cardWid,
+  ) async {
+    try {
+      final uri = Uri.parse(
+        '$_ehall2Base/execCardMethod/$cardWid/$_ehall2PersonalDataCardCode',
+      );
+      final requestBody = jsonEncode({
+        'cardId': _ehall2PersonalDataCardCode,
+        'method': 'getPersonalDataList',
+        'param': {'lang': 'zh_CN', 'platformType': 0},
+      });
+      final response = await postJson(
+        session,
+        uri,
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'Content-Type': 'application/json',
+          'User-Agent': _desktopUserAgent,
+          'Referer': _ehall2DefaultPageUrl,
+        },
+        body: requestBody,
+        followRedirects: false,
+        label: 'ehall2 个人数据列表',
+      );
+      final text = _decodeResponseBody(response.bodyBytes);
+      final payload = jsonDecode(text);
+      if (payload is! Map || payload['errcode']?.toString() != '0') return {};
+      final data = payload['data'];
+      if (data is! List) return {};
+      return {
+        for (final entry in data)
+          if (entry is Map &&
+              Ehall2PersonalDataItem.fromDetailJson(entry).wid.isNotEmpty)
+            Ehall2PersonalDataItem.fromDetailJson(entry).wid:
+                Ehall2PersonalDataItem.fromDetailJson(entry),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<Ehall2PersonalDataItem?> _fetchEhall2PersonalDataItem(
+    NjustSession session,
+    String cardWid,
+    Ehall2PersonalDataItem listItem,
+  ) async {
+    try {
+      final uri = Uri.parse(
+        '$_ehall2Base/execCardMethod/$cardWid/$_ehall2PersonalDataCardCode',
+      );
+      // param 必须带 extraInfo（来自列表条目；邮箱为绑定地址，其余为空），
+      // 漏传服务端会返回「参数异常」。
+      final requestBody = jsonEncode({
+        'cardId': _ehall2PersonalDataCardCode,
+        'method': 'getPersonalDataDetail',
+        'param': {
+          'wid': listItem.wid,
+          'extraInfo': listItem.extraInfo,
+        },
+      });
+      final response = await postJson(
+        session,
+        uri,
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'Content-Type': 'application/json',
+          'User-Agent': _desktopUserAgent,
+          'Referer': _ehall2DefaultPageUrl,
+        },
+        body: requestBody,
+        followRedirects: false,
+        label: 'ehall2 个人数据明细(wid=${listItem.wid})',
+      );
+      final text = _decodeResponseBody(response.bodyBytes);
+      final payload = jsonDecode(text);
+      if (payload is! Map || payload['errcode']?.toString() != '0') return null;
+      final data = payload['data'];
+      if (data is! Map) return null;
+      return Ehall2PersonalDataItem.fromDetailJson(data);
+    } catch (_) {
+      // 单个条目失败（如邮箱未绑定）不影响其余条目。
+      return null;
+    }
+  }
+
+  Future<bool> _loginIds({
+    required String username,
+    required String password,
+    required String captcha,
+    required _PortalType accountType,
+  }) async {
+    final hasPreparedContext = _pendingIdsAuth?.username == username;
+    final authContext = await _prepareIdsAuth(username, forceRefresh: false);
+    if (authContext.captchaImageBytes != null &&
+        (!hasPreparedContext || captcha.isEmpty)) {
+      throw Exception('统一身份认证需要验证码');
+    }
+    late final http.Response response;
+    try {
+      response = await authContext.session.postForm(
+        Uri.parse(_idsLoginUrl),
+        headers: {
+          ..._buildIdsHeaders(referer: _idsLoginUrl),
+          'Origin': 'https://ids.njust.edu.cn',
+        },
+        fields: {
+          'username': username,
+          'password': _encryptIdsPassword(password, authContext.passwordSalt),
+          'execution': authContext.execution,
+          '_eventId': 'submit',
+          'captcha': captcha,
+          'lt': '',
+          'cllt': 'userNameLogin',
+          'dllt': 'generalLogin',
+        },
+        followRedirects: false,
+      );
+    } catch (_) {
+      _clearPendingIdsAuth();
+      rethrow;
+    }
+    // Web 直连由浏览器自动跟随跳转，可能直接返回大厅最终页面。
+    final responseBody = _decodeResponseBody(response.bodyBytes);
+    final reachedPortal =
+        response.statusCode == 200 &&
+        responseBody.contains('网上办事服务大厅') &&
+        !responseBody.contains('pwdEncryptSalt');
+    if (!_isRedirectStatusCode(response.statusCode) && !reachedPortal) {
+      final message = _idsLoginErrorMessage(responseBody);
+      // 本次 execution 已消费；仅由用户再次提交触发新一轮认证。
+      _clearPendingIdsAuth();
+      throw Exception(message);
+    }
+    try {
+      final portalResponse = await _followIdsRedirectChain(
+        authContext.session,
+        initialResponse: response,
+        referer: _idsLoginUrl,
+      );
+      if (portalResponse.statusCode != 200 ||
+          _decodeResponseBody(
+            portalResponse.bodyBytes,
+          ).contains('pwdEncryptSalt')) {
+        throw Exception('统一身份认证未完成，请重新登录');
+      }
+      if (accountType == _PortalType.undergraduate) {
+        final entry = await authContext.session.get(
+          Uri.parse(_undergraduateSsoUrl),
+          headers: _buildIdsHeaders(),
+          followRedirects: false,
+        );
+        final main = await _followIdsRedirectChain(
+          authContext.session,
+          initialResponse: entry,
+          referer: _undergraduateSsoUrl,
+        );
+        final body = _decodeResponseBody(main.bodyBytes);
+        if (main.statusCode != 200 ||
+            !(body.contains('Top1_divLoginName') || body.contains('学生个人中心'))) {
+          throw Exception('本科教务系统登录未完成，请重新登录');
+        }
+      }
+      _session?.close();
+      _session = authContext.session;
+      _portalType = accountType;
+      _graduateCourseQueryUrl = null;
+      _graduateScoreQueryUrl = null;
+      _pendingIdsAuth = null;
+      if (accountType == _PortalType.graduate) {
+        try {
+          await _initializeGraduatePortal(username);
+        } catch (_) {
+          clearSession();
+          rethrow;
+        }
+      }
+      // 保存会话，下次冷启动可直接复用，省掉整段统一身份认证。
+      await _persistSession();
+      return true;
+    } catch (_) {
+      if (identical(_pendingIdsAuth, authContext)) _clearPendingIdsAuth();
+      rethrow;
+    }
+  }
+
+  bool _isRedirectStatusCode(int statusCode) {
+    return statusCode == 301 ||
+        statusCode == 302 ||
+        statusCode == 303 ||
+        statusCode == 307 ||
+        statusCode == 308;
+  }
+
+  Future<http.Response> _followIdsRedirectChain(
+    NjustSession session, {
+    required http.Response initialResponse,
+    required String referer,
+  }) async {
+    var response = initialResponse;
+    var currentUri = Uri.parse(referer);
+    for (var count = 0; _isRedirectStatusCode(response.statusCode); count++) {
+      if (count >= 15) throw Exception('登录跳转次数过多，请稍后重试');
+      final location =
+          response.headers['location'] ?? response.headers['Location'];
+      if (location == null || location.isEmpty) throw Exception('登录跳转地址缺失');
+      final nextUri = currentUri.resolve(location);
+      response = await session.get(
+        nextUri,
+        headers: _buildIdsHeaders(referer: currentUri.toString()),
+        followRedirects: false,
+      );
+      currentUri = nextUri;
+    }
+    return response;
+  }
+
+  Future<_IdsAuthContext> _prepareIdsAuth(
+    String username, {
+    required bool forceRefresh,
+    bool requireCaptcha = false,
+  }) async {
+    if (!forceRefresh &&
+        _pendingIdsAuth != null &&
+        _pendingIdsAuth!.username == username) {
+      return _pendingIdsAuth!;
+    }
+
+    _clearPendingIdsAuth();
+    final generation = _authGeneration;
+    final session = _sessionFactory();
+    try {
+      final loginUri = Uri.parse(_idsLoginUrl);
+      var response = await session.get(loginUri, headers: _buildIdsHeaders());
+      var body = _decodeResponseBody(response.bodyBytes);
+      if (!body.contains('execution') || !body.contains('pwdEncryptSalt')) {
+        response = await session.get(loginUri, headers: _buildIdsHeaders());
+        body = _decodeResponseBody(response.bodyBytes);
+      }
+
+      final document = html_parser.parse(body);
+      final execution =
+          document
+              .querySelector('input[name="execution"]')
+              ?.attributes['value']
+              ?.trim() ??
+          '';
+      final passwordSalt =
+          document
+              .querySelector('#pwdEncryptSalt')
+              ?.attributes['value']
+              ?.trim() ??
+          '';
+      if (execution.isEmpty || passwordSalt.isEmpty) {
+        session.close();
+        throw Exception('统一身份认证登录页解析失败');
+      }
+
+      Uint8List? captchaImageBytes;
+      final needsCaptcha =
+          requireCaptcha || await _idsLoginNeedsCaptcha(session, username);
+      if (needsCaptcha) {
+        captchaImageBytes = await _fetchIdsCaptchaImage(session);
+      }
+
+      final authContext = _IdsAuthContext(
+        username: username,
+        session: session,
+        execution: execution,
+        passwordSalt: passwordSalt,
+        captchaImageBytes: captchaImageBytes,
+      );
+      if (generation != _authGeneration) throw Exception('登录输入已变更，请重新提交');
+      _pendingIdsAuth = authContext;
+      return authContext;
+    } catch (_) {
+      session.close();
+      rethrow;
+    }
+  }
+
+  Future<bool> _idsLoginNeedsCaptcha(
+    NjustSession session,
+    String username,
+  ) async {
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final response = await session.get(
+      Uri.parse(
+        'https://ids.njust.edu.cn/authserver/checkNeedCaptcha.htl?username=${Uri.encodeQueryComponent(username)}&_=$timestamp',
+      ),
+      headers: _buildIdsHeaders(referer: _idsLoginUrl),
+    );
+    try {
+      if (response.statusCode != 200) throw const FormatException();
+      final data =
+          jsonDecode(_decodeResponseBody(response.bodyBytes))
+              as Map<String, dynamic>;
+      if (data['isNeed'] is! bool) throw const FormatException();
+      return data['isNeed'] == true;
+    } catch (_) {
+      throw Exception('验证码状态查询失败，请稍后重试');
+    }
+  }
+
+  Future<Uint8List> _fetchIdsCaptchaImage(NjustSession session) async {
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final captchaResponse = await session.get(
+      Uri.parse(
+        'https://ids.njust.edu.cn/authserver/getCaptcha.htl?$timestamp',
+      ),
+      headers: _buildIdsHeaders(referer: _idsLoginUrl),
+    );
+    if (captchaResponse.statusCode != 200 ||
+        captchaResponse.bodyBytes.isEmpty) {
+      throw Exception('验证码图片加载失败，请重试');
+    }
+    return Uint8List.fromList(captchaResponse.bodyBytes);
+  }
+
+  String _encryptIdsPassword(String password, String passwordSalt) {
+    final key = encrypt.Key.fromUtf8(passwordSalt);
+    final iv = encrypt.IV.fromUtf8(_randomIdsPadding(16));
+    final plaintext = '${_randomIdsPadding(64)}$password';
+    final encrypter = encrypt.Encrypter(
+      encrypt.AES(key, mode: encrypt.AESMode.cbc, padding: 'PKCS7'),
+    );
+    return encrypter.encrypt(plaintext, iv: iv).base64;
+  }
+
+  String _randomIdsPadding(int length) {
+    const alphabet = 'ABCDEFGHJKMNPQRSTWXYZabcdefhijkmnprstwxyz2345678';
+    final random = math.Random.secure();
+    return List.generate(
+      length,
+      (_) => alphabet[random.nextInt(alphabet.length)],
+    ).join();
+  }
+
+  Future<void> _initializeGraduatePortal(String username) async {
+    final serviceResponse = await _get(
+      '$_graduateServiceShowUrl&_t=${math.Random().nextDouble()}',
+      referer: _idsLoginUrl,
+    );
+    final serviceBody = _decodeResponseBody(serviceResponse.bodyBytes);
+    final serviceJson = jsonDecode(serviceBody) as Map<String, dynamic>;
+    final grantData =
+        ((serviceJson['data'] as Map<String, dynamic>?)?['grantData']
+            as List<dynamic>?) ??
+        const [];
+    final serviceUrl = grantData.isEmpty
+        ? ''
+        : (grantData.first as Map<String, dynamic>)['serviceUrl']?.toString() ??
+              '';
+    if (serviceUrl.isEmpty) {
+      throw Exception('研究生服务授权失败');
+    }
+
+    final serviceReferer = await _enterGraduateServiceUrl(serviceUrl);
+    final leftMenuResponse = await _get(
+      'https://yjs.njust.edu.cn/Gstudent/leftmenu.aspx?UID=$username',
+      referer: serviceReferer,
+    );
+    final leftMenuBody = _decodeResponseBody(leftMenuResponse.bodyBytes);
+    final courseQueryUrl = _findGraduateMenuAbsoluteUrl(
+      leftMenuBody,
+      targetName: _graduateCourseEntryName,
+      baseUrl: _graduateMenuBaseUrl,
+    );
+    final scoreQueryUrl = _findGraduateMenuAbsoluteUrl(
+      leftMenuBody,
+      targetName: _graduateScoreEntryName,
+      baseUrl: _graduateMenuBaseUrl,
+    );
+    if (courseQueryUrl == null || courseQueryUrl.isEmpty) {
+      throw Exception('未找到研究生课表入口');
+    }
+    _graduateCourseQueryUrl = courseQueryUrl;
+    _graduateScoreQueryUrl = scoreQueryUrl;
+  }
+
+  Future<String> _enterGraduateServiceUrl(String serviceUrl) async {
+    final session = _requireSession();
+    var currentUri = Uri.parse(serviceUrl);
+    var currentReferer = _idsLoginUrl;
+
+    var response = await session.get(
+      currentUri,
+      headers: _buildIdsHeaders(referer: currentReferer),
+      followRedirects: false,
+    );
+
+    for (var redirectCount = 0; redirectCount < 8; redirectCount++) {
+      if (!_isRedirectStatusCode(response.statusCode)) {
+        return currentUri.toString();
+      }
+
+      final location =
+          response.headers['location'] ?? response.headers['Location'] ?? '';
+      if (location.isEmpty) {
+        return currentUri.toString();
+      }
+
+      final nextUri = currentUri.resolve(location);
+      currentReferer = currentUri.toString();
+      currentUri = nextUri;
+      response = await session.get(
+        currentUri,
+        headers: _buildIdsHeaders(referer: currentReferer),
+        followRedirects: false,
+      );
+    }
+
+    return currentUri.toString();
+  }
+
+  Future<ScheduleResult> _fetchGraduateSchedule({String? semesterName}) async {
+    final courseQueryUrl = _graduateCourseQueryUrl;
+    if (courseQueryUrl == null || courseQueryUrl.isEmpty) {
+      throw Exception('研究生课表入口未初始化');
+    }
+
+    var response = await _get(courseQueryUrl, referer: courseQueryUrl);
+    var body = _decodeResponseBody(response.bodyBytes);
+    _ensureGraduateLoggedIn(body);
+    var document = html_parser.parse(body);
+
+    if (semesterName?.isNotEmpty ?? false) {
+      final selectedText = _graduateSelectedSemesterText(document);
+      final optionValue = _graduateSemesterValueByLabel(
+        document,
+        semesterName!,
+      );
+      if (optionValue != null &&
+          semesterName != selectedText &&
+          optionValue != _graduateSelectedSemesterValue(document)) {
+        response = await _postForm(
+          courseQueryUrl,
+          referer: courseQueryUrl,
+          fields: _buildGraduateSemesterPostFields(document, optionValue),
+        );
+        body = _decodeResponseBody(response.bodyBytes);
+        _ensureGraduateLoggedIn(body);
+        document = html_parser.parse(body);
+      }
+    }
+
+    final semesterNames = document
+        .querySelectorAll('#ctl00_contentParent_drpXq option')
+        .map((option) => option.text.trim())
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .toList();
+    final selectedSemester = _graduateSelectedSemesterText(document) ?? '未知学期';
+    final studentName = _activeUsername ?? '未知';
+    final courses = _dedupeCourses(
+      _mergeContiguousCourses(_parseGraduateScheduleTable(document)),
+    );
+    final courseTitles = _uniqueTitles(courses.map((course) => course.title));
+    _recordParsed(
+      '解析课表（研究生）',
+      '学期 $selectedSemester（可选 ${semesterNames.length} 个）· '
+          '${courseTitles.length} 门课程：${_joinTitles(courseTitles)}',
+    );
+
+    return ScheduleResult(
+      studentName: studentName,
+      semesterName: selectedSemester,
+      courses: courses,
+      semesterNames: semesterNames,
+    );
+  }
+
+  Future<List<ScoreEntry>> _fetchGraduateScores() async {
+    final scoreQueryUrl = _graduateScoreQueryUrl;
+    if (scoreQueryUrl == null || scoreQueryUrl.isEmpty) {
+      return const [];
+    }
+
+    final response = await _get(scoreQueryUrl, referer: scoreQueryUrl);
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureGraduateLoggedIn(body);
+    final document = html_parser.parse(body);
+    final table = document.querySelector('#ctl00_contentParent_dgData');
+    if (table == null) {
+      return const [];
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.length <= 1) {
+      return const [];
+    }
+
+    final entries = <ScoreEntry>[];
+    for (final row in rows.skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 12) {
+        continue;
+      }
+      entries.add(
+        ScoreEntry(
+          semester: _graduateScoreSemesterLabel(_cellText(cells, 3)),
+          courseCode: '',
+          courseName: _cellText(cells, 0),
+          score: _cellText(cells, 7),
+          scoreFlag: _cellText(cells, 8),
+          credit: _cellText(cells, 2),
+          totalHours: _cellText(cells, 1),
+          assessmentMethod: _cellText(cells, 6),
+          courseAttribute: _cellText(cells, 9),
+          courseNature: _cellText(cells, 10),
+        ),
+      );
+    }
+
+    _recordParsed(
+      '解析成绩（研究生）',
+      '${entries.length} 条：'
+          '${_joinTitles(_uniqueTitles(entries.map((entry) => entry.score.isEmpty ? entry.title : '${entry.title}(${entry.score})')))}',
+    );
+    return entries;
+  }
+
+  void _ensureGraduateLoggedIn(String body) {
+    if (body.contains('统一身份认证') ||
+        body.contains('用户登录') ||
+        body.contains('authserver/login')) {
+      clearSession();
+      throw SessionExpiredException('研究生会话已失效，请重新登录');
+    }
+  }
+
+  void _clearPendingIdsAuth() {
+    ++_authGeneration;
+    _pendingIdsAuth?.session.close();
+    _pendingIdsAuth = null;
+  }
+
+  Map<String, String> _buildIdsHeaders({String? referer}) {
+    return {
+      'Accept':
+          'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+      'Accept-Language': 'zh-CN,zh;q=0.9',
+      'User-Agent': _desktopUserAgent,
+      'Referer': ?referer,
+    };
+  }
+
+  String _idsLoginErrorMessage(String body) {
+    final document = html_parser.parse(body);
+    final tip = document.querySelector('#formErrorTip')?.text.trim();
+    if (tip != null && tip.isNotEmpty) return tip;
+    return '登录失败，请检查账号、密码或验证码';
+  }
+
+  String _graduateScoreSemesterLabel(String rawValue) {
+    final trimmed = rawValue.trim();
+    if (trimmed.isEmpty) {
+      return '未分类学期';
+    }
+    final numeric = int.tryParse(trimmed);
+    if (numeric == null) {
+      return trimmed;
+    }
+    return '第 $numeric 学期';
+  }
+
+  String? _findGraduateMenuAbsoluteUrl(
+    String html, {
+    required String targetName,
+    required String baseUrl,
+  }) {
+    final blockPattern = RegExp(
+      r"var\s+(nodes\d+)\s*=\s*\[(.*?)\];",
+      dotAll: true,
+    );
+    final itemPattern = RegExp(
+      r"\{[^{}]*?name:\s*'([^']*)'[^{}]*?url:\s*'([^']*)'[^{}]*?\}",
+      dotAll: true,
+    );
+
+    for (final block in blockPattern.allMatches(html)) {
+      final blockBody = block.group(2) ?? '';
+      for (final item in itemPattern.allMatches(blockBody)) {
+        final name = item.group(1)?.trim() ?? '';
+        if (name != targetName) {
+          continue;
+        }
+        final relativeUrl = item.group(2)?.trim() ?? '';
+        if (relativeUrl.isEmpty) {
+          return null;
+        }
+        return Uri.parse(baseUrl).resolve(relativeUrl).toString();
+      }
+    }
+    return null;
+  }
+
+  String? _graduateSelectedSemesterText(dom.Document document) {
+    return document
+        .querySelector('#ctl00_contentParent_drpXq option[selected="selected"]')
+        ?.text
+        .trim();
+  }
+
+  String? _graduateSelectedSemesterValue(dom.Document document) {
+    return document
+        .querySelector('#ctl00_contentParent_drpXq option[selected="selected"]')
+        ?.attributes['value']
+        ?.trim();
+  }
+
+  String? _graduateSemesterValueByLabel(
+    dom.Document document,
+    String semesterName,
+  ) {
+    for (final option in document.querySelectorAll(
+      '#ctl00_contentParent_drpXq option',
+    )) {
+      final label = option.text.trim();
+      final value = option.attributes['value']?.trim() ?? '';
+      if (semesterName == label || semesterName == value) {
+        return value;
+      }
+    }
+    return null;
+  }
+
+  Map<String, String> _buildGraduateSemesterPostFields(
+    dom.Document document,
+    String semesterValue,
+  ) {
+    String valueOf(String selector) =>
+        document.querySelector(selector)?.attributes['value']?.trim() ?? '';
+
+    return {
+      '__EVENTTARGET': 'ctl00\$contentParent\$drpXq',
+      '__EVENTARGUMENT': '',
+      '__LASTFOCUS': '',
+      '__VIEWSTATE': valueOf('#__VIEWSTATE'),
+      '__VIEWSTATEGENERATOR': valueOf('#__VIEWSTATEGENERATOR'),
+      '__EVENTVALIDATION': valueOf('#__EVENTVALIDATION'),
+      '__VIEWSTATEENCRYPTED': valueOf('#__VIEWSTATEENCRYPTED'),
+      'ctl00\$contentParent\$drpXq': semesterValue,
+    };
+  }
+
+  List<CourseBlockData> _parseGraduateScheduleTable(dom.Document document) {
+    final table = document.querySelector('#ctl00_contentParent_dgData');
+    if (table == null) {
+      throw Exception('未找到研究生课表数据表格');
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.length <= 1) {
+      return const [];
+    }
+
+    final colorAssignments = <String, Color>{};
+    final usedColorValues = <int>{};
+    final occupiedRows = List<int>.filled(7, 0);
+    final result = <CourseBlockData>[];
+
+    for (final row in rows.skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.isEmpty) {
+        continue;
+      }
+
+      final sectionCellIndex = cells.indexWhere(
+        (cell) => RegExp(r'^\d+$').hasMatch(cell.text.trim()),
+      );
+      if (sectionCellIndex < 0) {
+        continue;
+      }
+      final startSection =
+          (int.tryParse(cells[sectionCellIndex].text.trim()) ?? 1) - 1;
+      final dayCells = cells.skip(sectionCellIndex + 1).toList();
+      var dayIndex = 0;
+
+      for (final cell in dayCells) {
+        while (dayIndex < 7 && occupiedRows[dayIndex] > 0) {
+          occupiedRows[dayIndex]--;
+          dayIndex++;
+        }
+        if (dayIndex >= 7) {
+          break;
+        }
+
+        final sectionCount =
+            int.tryParse(cell.attributes['rowspan'] ?? '1') ?? 1;
+        final text = _normalizeWhitespace(cell.text.replaceAll('\u00a0', ' '));
+        if (text.isNotEmpty) {
+          result.addAll(
+            _parseGraduateCourseEntries(
+              text,
+              colorAssignments: colorAssignments,
+              dayIndex: dayIndex,
+              startSection: startSection,
+              sectionCount: sectionCount,
+              usedColorValues: usedColorValues,
+            ),
+          );
+        }
+
+        if (sectionCount > 1) {
+          occupiedRows[dayIndex] = sectionCount - 1;
+        }
+        dayIndex++;
+      }
+
+      while (dayIndex < 7) {
+        if (occupiedRows[dayIndex] > 0) {
+          occupiedRows[dayIndex]--;
+        }
+        dayIndex++;
+      }
+    }
+
+    return result;
+  }
+
+  List<CourseBlockData> _parseGraduateCourseEntries(
+    String text, {
+    required Map<String, Color> colorAssignments,
+    required int dayIndex,
+    required int startSection,
+    required int sectionCount,
+    required Set<int> usedColorValues,
+  }) {
+    final parts = text
+        .split('；')
+        .map(_normalizeWhitespace)
+        .where((item) => item.isNotEmpty)
+        .toList();
+    final courses = <CourseBlockData>[];
+
+    for (final part in parts) {
+      final match = RegExp(
+        r'^(.*?)｛(.*?)(?:\[教师:(.*?),地点:(.*?)\])?｝$',
+      ).firstMatch(part);
+      if (match == null) {
+        courses.add(
+          CourseBlockData(
+            title: part,
+            note: '',
+            location: '未知',
+            teacher: '未知',
+            dayIndex: dayIndex,
+            startSection: startSection,
+            sectionCount: sectionCount,
+            color: allocateCourseColor(
+              part,
+              assignedColors: colorAssignments,
+              usedColorValues: usedColorValues,
+            ),
+            activeWeeks: _unknownWeeks(),
+          ),
+        );
+        continue;
+      }
+
+      final title = _normalizeWhitespace(match.group(1) ?? '');
+      final weeks = _normalizeWhitespace(match.group(2) ?? '');
+      final teacher = _normalizeWhitespace(match.group(3) ?? '未知');
+      final location = _normalizeWhitespace(match.group(4) ?? '未知');
+      courses.add(
+        CourseBlockData(
+          title: title.isEmpty ? '未命名课程' : title,
+          note: '',
+          location: location.isEmpty ? '未知' : location,
+          teacher: teacher.isEmpty ? '未知' : teacher,
+          dayIndex: dayIndex,
+          startSection: startSection,
+          sectionCount: sectionCount,
+          color: allocateCourseColor(
+            title.isEmpty ? part : title,
+            assignedColors: colorAssignments,
+            usedColorValues: usedColorValues,
+          ),
+          activeWeeks: _parseWeeks(weeks),
+        ),
+      );
+    }
+
+    return courses;
+  }
+
+  List<_KbScheduleItem> _parseKbTable(String html) {
+    final document = html_parser.parse(html);
+    final table = document.querySelector('#kbtable');
+    if (table == null) {
+      return const [];
+    }
+
+    final rows = table.querySelectorAll('tr');
+    if (rows.isEmpty) {
+      return const [];
+    }
+
+    final weekdays = rows.first
+        .querySelectorAll('th')
+        .skip(1)
+        .map((cell) => cell.text.trim())
+        .toList();
+    final result = <_KbScheduleItem>[];
+
+    for (final row in rows.skip(1)) {
+      final header = row.querySelector('th');
+      if (header == null) {
+        continue;
+      }
+      final bigSection = header.text.replaceAll('\u00a0', '').trim();
+      final cells = row.querySelectorAll('td');
+      for (var col = 0; col < cells.length && col < weekdays.length; col++) {
+        final day = weekdays[col];
+        final div = cells[col].querySelector('.kbcontent');
+        if (div == null) {
+          continue;
+        }
+        final parts = div.innerHtml.split(
+          RegExp(r'---------------------|-{10,}'),
+        );
+        for (final part in parts) {
+          final fragment = html_parser.parseFragment(part);
+          final lines = (fragment.text ?? '')
+              .split('\n')
+              .map((line) => line.trim())
+              .where((line) => line.isNotEmpty)
+              .toList();
+          if (lines.isEmpty) {
+            continue;
+          }
+          final name = part
+              .split("<br>")
+              .map((line) => line.trim())
+              .where((line) => line.isNotEmpty)
+              .toList()[0];
+          final weeks =
+              fragment.querySelector('font[title="周次(节次)"]')?.text.trim() ?? '';
+          final classroom =
+              fragment.querySelector('font[title="教室"]')?.text.trim() ?? '';
+          final teacher =
+              fragment.querySelector('font[title="老师"]')?.text.trim() ?? '';
+          // 体育课等会带“分组名”（如足球2、篮球1），是区分上课项目的关键信息，
+          // 需拼到课程名后展示；课程名本身仍保留原值用于与下方课程清单匹配。
+          final groupName =
+              fragment.querySelector('font[title="分组名"]')?.text.trim() ?? '';
+          result.add(
+            _KbScheduleItem(
+              name: name,
+              groupName: groupName,
+              day: day,
+              bigSection: bigSection,
+              weeks: weeks,
+              classroom: classroom,
+              teacher: teacher,
+            ),
+          );
+        }
+      }
+    }
+
+    return result;
+  }
+
+  Map<String, List<(int, int)>> _parseDataListSectionMap(dom.Element dataList) {
+    final result = <String, List<(int, int)>>{};
+    final rows = dataList.querySelectorAll('tr').skip(1);
+    for (final row in rows) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 9) {
+        continue;
+      }
+      final name = cells[3].text.trim();
+      if (name.isEmpty) {
+        continue;
+      }
+      final timeLines = _extractLines(cells[5].innerHtml);
+      for (final line in timeLines) {
+        final match = RegExp(r'(星期[一二三四五六日])\(([^)]*)\)').firstMatch(line);
+        if (match == null) {
+          continue;
+        }
+        final day = match.group(1)!;
+        final smallSection = match.group(2)!;
+        final bigSection = _getBigSection(smallSection);
+        if (bigSection.isEmpty) {
+          continue;
+        }
+        final key = _scheduleKey(name, day, bigSection);
+        final ranges = _parseSectionRanges(smallSection);
+        if (ranges.isEmpty) {
+          continue;
+        }
+        final target = result.putIfAbsent(key, () => []);
+        for (final range in ranges) {
+          if (!target.contains(range)) {
+            target.add(range);
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  /// 从「列表」表格取每门课的课程号与学分，键为规范化后的课程名。
+  /// 列顺序：序号 / 课程号 / 课序号 / 课程名称 / 教师 / 时间 / 学分 / 地点 / …
+  Map<String, _CourseListInfo> _parseDataListCourseInfo(dom.Element dataList) {
+    final result = <String, _CourseListInfo>{};
+    for (final row in dataList.querySelectorAll('tr').skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 9) {
+        continue;
+      }
+      final name = cells[3].text.trim();
+      if (name.isEmpty) {
+        continue;
+      }
+      final key = _normalizeCourseName(name);
+      if (result.containsKey(key)) {
+        continue;
+      }
+      result[key] = _CourseListInfo(
+        courseCode: _normalizeWhitespace(cells[1].text),
+        credit: _normalizeWhitespace(cells[6].text),
+      );
+    }
+    return result;
+  }
+
+  List<String> _extractLines(String innerHtml) {
+    final normalized = innerHtml.replaceAll(
+      RegExp(r'<br\s*/?>', caseSensitive: false),
+      '\n',
+    );
+    return (html_parser.parseFragment(normalized).text ?? '')
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+  }
+
+  String _getBigSection(String smallSection) {
+    final match = RegExp(r'(\d+)').firstMatch(smallSection);
+    if (match == null) {
+      return '';
+    }
+    final start = int.parse(match.group(1)!);
+    if (start >= 1 && start <= 3) return '第一大节';
+    if (start >= 4 && start <= 5) return '第二大节';
+    if (start >= 6 && start <= 7) return '第三大节';
+    if (start >= 8 && start <= 10) return '第四大节';
+    if (start >= 11 && start <= 13) return '第五大节';
+    if (start == 14) return '中午';
+    return '';
+  }
+
+  List<(int, int)> _parseSectionRanges(String raw) {
+    return RegExp(r'(\d+)(?:-(\d+))?').allMatches(raw).map((match) {
+      final start = int.parse(match.group(1)!);
+      final end = int.parse(match.group(2) ?? match.group(1)!);
+      return (start, end);
+    }).toList();
+  }
+
+  (int, int)? _sectionRangeForBigSection(String bigSection) {
+    switch (bigSection) {
+      case '第一大节':
+        return (1, 3);
+      case '第二大节':
+        return (4, 5);
+      case '第三大节':
+        return (6, 7);
+      case '第四大节':
+        return (8, 10);
+      case '第五大节':
+        return (11, 13);
+      case '中午':
+        return (14, 14);
+      default:
+        return null;
+    }
+  }
+
+  int _dayIndex(String day) {
+    const mapping = {
+      '星期一': 0,
+      '星期二': 1,
+      '星期三': 2,
+      '星期四': 3,
+      '星期五': 4,
+      '星期六': 5,
+      '星期日': 6,
+    };
+    return mapping[day] ?? 0;
+  }
+
+  List<int> _parseWeeks(String raw) {
+    if (raw.trim().isEmpty || raw.contains('未知')) {
+      return _unknownWeeks();
+    }
+    final text = raw
+        .replaceAll('（', '(')
+        .replaceAll('）', ')')
+        .replaceAll('，', ',')
+        .replaceAll('、', ',')
+        .replaceAll('周次', '')
+        .replaceAll('周', '');
+    final isOdd = text.contains('单');
+    final isEven = text.contains('双');
+    final values = <int>{};
+    final matches = RegExp(r'(\d+)(?:-(\d+))?').allMatches(text);
+    for (final match in matches) {
+      final start = int.parse(match.group(1)!);
+      final end = int.parse(match.group(2) ?? match.group(1)!);
+      final step = (isOdd || isEven) ? 2 : 1;
+      var current = start;
+      if (isOdd && current.isEven) current++;
+      if (isEven && current.isOdd) current++;
+      for (; current <= end; current += step) {
+        if (current >= 1 && current <= 25) {
+          values.add(current);
+        }
+      }
+    }
+    if (values.isEmpty) {
+      return _unknownWeeks();
+    }
+    return values.toList()..sort();
+  }
+
+  List<int> _unknownWeeks() {
+    return const [1];
+  }
+
+  List<CourseBlockData> _dedupeCourses(List<CourseBlockData> courses) {
+    final seen = <String>{};
+    final result = <CourseBlockData>[];
+    for (final course in courses) {
+      final key = jsonEncode([
+        course.title,
+        course.location,
+        course.teacher,
+        course.dayIndex,
+        course.startSection,
+        course.sectionCount,
+        course.activeWeeks,
+      ]);
+      if (seen.add(key)) {
+        result.add(course);
+      }
+    }
+    return result;
+  }
+
+  List<CourseBlockData> _mergeContiguousCourses(List<CourseBlockData> courses) {
+    final sorted = [...courses]
+      ..sort((left, right) {
+        final sourceCompare = left.source.index.compareTo(right.source.index);
+        if (sourceCompare != 0) {
+          return sourceCompare;
+        }
+        final titleCompare = left.title.compareTo(right.title);
+        if (titleCompare != 0) {
+          return titleCompare;
+        }
+        final teacherCompare = left.teacher.compareTo(right.teacher);
+        if (teacherCompare != 0) {
+          return teacherCompare;
+        }
+        final locationCompare = left.location.compareTo(right.location);
+        if (locationCompare != 0) {
+          return locationCompare;
+        }
+        final noteCompare = left.note.compareTo(right.note);
+        if (noteCompare != 0) {
+          return noteCompare;
+        }
+        final dayCompare = left.dayIndex.compareTo(right.dayIndex);
+        if (dayCompare != 0) {
+          return dayCompare;
+        }
+        final weeksCompare = jsonEncode(
+          left.activeWeeks,
+        ).compareTo(jsonEncode(right.activeWeeks));
+        if (weeksCompare != 0) {
+          return weeksCompare;
+        }
+        return left.startSection.compareTo(right.startSection);
+      });
+
+    final merged = <CourseBlockData>[];
+    for (final course in sorted) {
+      if (merged.isEmpty) {
+        merged.add(course);
+        continue;
+      }
+      final previous = merged.last;
+      if (_canMergeCourses(previous, course)) {
+        final mergedEnd = math.max(previous.endSection, course.endSection);
+        merged[merged.length - 1] = previous.copyWith(
+          startSection: math.min(previous.startSection, course.startSection),
+          sectionCount:
+              mergedEnd - math.min(previous.startSection, course.startSection),
+        );
+        continue;
+      }
+      merged.add(course);
+    }
+    return merged;
+  }
+
+  bool _canMergeCourses(CourseBlockData left, CourseBlockData right) {
+    if (left.source != right.source ||
+        left.title != right.title ||
+        left.note != right.note ||
+        // 周次备注不同的课不合并，避免备注被覆盖。
+        left.weekNotesSignature != right.weekNotesSignature ||
+        left.location != right.location ||
+        left.teacher != right.teacher ||
+        left.dayIndex != right.dayIndex) {
+      return false;
+    }
+    if (!_sameWeeks(left.activeWeeks, right.activeWeeks)) {
+      return false;
+    }
+    return right.startSection <= left.endSection;
+  }
+
+  bool _sameWeeks(List<int> left, List<int> right) {
+    if (left.length != right.length) {
+      return false;
+    }
+    for (var index = 0; index < left.length; index++) {
+      if (left[index] != right[index]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  String _cellText(List<dom.Element> cells, int index) {
+    if (index < 0 || index >= cells.length) {
+      return '';
+    }
+    return _normalizeWhitespace(cells[index].text);
+  }
+
+  String _extractCourseCode(dom.Element cell) {
+    final ownText = cell.nodes
+        .whereType<dom.Text>()
+        .map((node) => node.text)
+        .join(' ')
+        .trim();
+    if (ownText.isNotEmpty) {
+      return _normalizeWhitespace(ownText);
+    }
+
+    final fullText = _normalizeWhitespace(cell.text);
+    final match = RegExp(r'[A-Za-z0-9]+').firstMatch(fullText);
+    return match?.group(0) ?? fullText;
+  }
+
+  String _normalizeWhitespace(String value) => _normalizeWhitespaceStatic(value);
+
+  /// 解析教学周历页面里「第 1 周」的起始日期（第 1 周周一）。
+  ///
+  /// 页面由教务控制、格式没有承诺，这里宽松取证：
+  /// 1. 优先找首列为「第1周 / 01周 / 1」的表格行，取行内最早日期；
+  /// 2. 行内只有月日时，年份由学期标识推断（秋季学期取学年第 1 年，春季取第 2 年），
+  ///    并用月份合理性过滤掉周次、节次之类的数字（秋季 6~12 月，春季 1~8 月）；
+  /// 3. 页面不是表格时，退回正文中「第1周」字样之后的第一处日期；
+  /// 4. 解析出的日期不是周一（教务数据偶有偏差）时，对齐到所在周的周一。
+  @visibleForTesting
+  static DateTime? parseJxzlFirstWeekStartDate(String html, String term) {
+    final document = html_parser.parse(html);
+    final weekRowPattern = RegExp(r'^第\s*0?1\s*周$');
+    for (final row in document.querySelectorAll('tr')) {
+      final cells = row.querySelectorAll('td, th');
+      if (cells.isEmpty) continue;
+      final label = _normalizeWhitespaceStatic(cells.first.text);
+      final isFirstWeek =
+          weekRowPattern.hasMatch(label) ||
+          (label.length <= 2 && int.tryParse(label) == 1);
+      if (!isFirstWeek) continue;
+      // 强智的周历把完整日期放在格子的 title 属性里（title="2026年08月24"），
+      // 正文只显示「日」、周末才显示「月日」：优先取 title，最精确；
+      // title 缺失时再退回行文本（月日 + 学期推年份 + 周一对齐）。
+      final fromTitles = _earliestFullDate(
+        row
+            .querySelectorAll('[title]')
+            .map((cell) => cell.attributes['title'] ?? '')
+            .toList(),
+      );
+      if (fromTitles != null) return _snapToSemesterMonday(fromTitles);
+      final date = _earliestDateInText(
+        _normalizeWhitespaceStatic(row.text),
+        term,
+      );
+      if (date != null) return _snapToSemesterMonday(date);
+    }
+
+    final bodyText = _normalizeWhitespaceStatic(document.body?.text ?? '');
+    final marker = RegExp(r'第\s*0?1\s*周').firstMatch(bodyText);
+    if (marker != null) {
+      final windowEnd = math.min(bodyText.length, marker.end + 48);
+      final date = _earliestDateInText(
+        bodyText.substring(marker.end, windowEnd),
+        term,
+      );
+      if (date != null) return _snapToSemesterMonday(date);
+    }
+    return null;
+  }
+
+  /// 在一组文本里找最早的完整日期（含年份）；一个都没有返回 null。
+  static DateTime? _earliestFullDate(List<String> texts) {
+    final pattern = RegExp(
+      r'(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})',
+    );
+    DateTime? earliest;
+    for (final text in texts) {
+      for (final match in pattern.allMatches(text)) {
+        final date = _buildCalendarDate(
+          int.tryParse(match.group(1)!),
+          int.tryParse(match.group(2)!),
+          int.tryParse(match.group(3)!),
+        );
+        if (date != null && (earliest == null || date.isBefore(earliest))) {
+          earliest = date;
+        }
+      }
+    }
+    return earliest;
+  }
+
+  /// 一段文本里最早的日期。完整日期（含年份）优先；只有月日时按学期推算年份。
+  static DateTime? _earliestDateInText(String text, String term) {
+    final fullPattern = RegExp(
+      r'(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})',
+    );
+    DateTime? earliest;
+    for (final match in fullPattern.allMatches(text)) {
+      final date = _buildCalendarDate(
+        int.tryParse(match.group(1)!),
+        int.tryParse(match.group(2)!),
+        int.tryParse(match.group(3)!),
+      );
+      if (date != null && (earliest == null || date.isBefore(earliest))) {
+        earliest = date;
+      }
+    }
+    if (earliest != null) return earliest;
+
+    // 只剩月日：先把完整日期抹掉，避免「2026-08-24」里的「08-24」被重复匹配。
+    final monthDayText = text.replaceAll(fullPattern, ' ');
+    final inferredYear = inferAcademicYearForTerm(term);
+    if (inferredYear == null) return null;
+    final termIndex = semesterIndexOf(term);
+    final monthMin = termIndex <= 1 ? 6 : 1;
+    final monthMax = termIndex <= 1 ? 12 : 8;
+    for (final match in RegExp(
+      r'(\d{1,2})\s*[-/月]\s*(\d{1,2})\s*日?',
+    ).allMatches(monthDayText)) {
+      final month = int.tryParse(match.group(1)!);
+      final day = int.tryParse(match.group(2)!);
+      if (month == null || day == null) continue;
+      if (month < monthMin || month > monthMax) continue;
+      final date = _buildCalendarDate(inferredYear, month, day);
+      if (date != null && (earliest == null || date.isBefore(earliest))) {
+        earliest = date;
+      }
+    }
+    return earliest;
+  }
+
+  /// 第 1 周第一天定义为周一；最小日期偏掉时对齐回所在周的周一
+  /// （周日凌晨视为上一周，向后对齐一天）。
+  static DateTime _snapToSemesterMonday(DateTime date) {
+    if (date.weekday == DateTime.monday) return date;
+    if (date.weekday == DateTime.sunday) return date.add(const Duration(days: 1));
+    return date.subtract(Duration(days: date.weekday - DateTime.monday));
+  }
+
+  static DateTime? _buildCalendarDate(int? year, int? month, int? day) {
+    if (year == null || month == null || day == null) return null;
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    final date = DateTime(year, month, day);
+    return date.year == year && date.month == month && date.day == day
+        ? date
+        : null;
+  }
+
+  static String _normalizeWhitespaceStatic(String value) {
+    return value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  String _decodeResponseBody(List<int> bytes) {
+    if (bytes.isEmpty) {
+      return '';
+    }
+    try {
+      return utf8.decode(bytes);
+    } on FormatException {
+      return utf8.decode(bytes, allowMalformed: true);
+    }
+  }
+
+  String _scheduleKey(String name, String day, String bigSection) {
+    final normalizedName = _normalizeCourseName(name);
+    return '$normalizedName|$day|$bigSection';
+  }
+
+  String _normalizeCourseName(String name) {
+    final normalized = _normalizeWhitespace(
+      name.replaceAll('（', '(').replaceAll('）', ')').replaceAll('\u00a0', ' '),
+    );
+
+    const aliases = {'思想道德与法制': '思想道德与法治'};
+
+    return aliases[normalized] ?? normalized;
+  }
+
+  String? _extractCetLevel(String examName) {
+    final upperName = examName.toUpperCase();
+    if (upperName.contains('CET4')) {
+      return 'CET4';
+    }
+    if (upperName.contains('CET6')) {
+      return 'CET6';
+    }
+    return null;
+  }
+}
+
+class _CourseListInfo {
+  const _CourseListInfo({this.courseCode = '', this.credit = ''});
+
+  final String courseCode;
+  final String credit;
+}
+
+class _KbScheduleItem {
+  const _KbScheduleItem({
+    required this.name,
+    this.groupName = '',
+    required this.day,
+    required this.bigSection,
+    required this.weeks,
+    required this.classroom,
+    required this.teacher,
+  });
+
+  final String name;
+  final String groupName;
+  final String day;
+  final String bigSection;
+  final String weeks;
+  final String classroom;
+  final String teacher;
+
+  /// 课表上实际展示的课程名：体育课等带分组时拼成“体育（Ⅳ）-足球2”。
+  String get displayName {
+    final courseName = name.trim();
+    final group = groupName.trim();
+    if (group.isEmpty || group == courseName) {
+      return courseName;
+    }
+    return '$courseName-$group';
+  }
+}
+
+enum _PortalType { undergraduate, graduate }
+
+class _IdsAuthContext {
+  const _IdsAuthContext({
+    required this.username,
+    required this.session,
+    required this.execution,
+    required this.passwordSalt,
+    required this.captchaImageBytes,
+  });
+
+  final String username;
+  final NjustSession session;
+  final String execution;
+  final String passwordSalt;
+  final Uint8List? captchaImageBytes;
+}
+
+/// 会话已失效：服务端把业务请求踢回了登录页（或本地会话已被清空）。
+///
+/// 带上独立的类型，是为了让 [NjustJwcService] 能区分“会话问题”与普通业务错误，
+/// 从而先静默重登再重放，而不是直接报错给用户。
+class SessionExpiredException implements Exception {
+  SessionExpiredException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'Exception: $message';
+}
+
+/// 静默重登所需的凭据（用户未手动退出登录时才可用）。
+class SilentReloginCredentials {
+  const SilentReloginCredentials({
+    required this.username,
+    required this.password,
+    required this.isGraduateAccount,
+  });
+
+  final String username;
+  final String password;
+  final bool isGraduateAccount;
+}

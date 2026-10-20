@@ -311,4 +311,73 @@ void main() {
       expect(disabled.hasAlerts, isFalse);
     });
   });
+
+  group('Clarity 日志转投', () {
+    late _MemoryStore store;
+    late DiagnosticLog log;
+
+    setUp(() async {
+      store = _MemoryStore();
+      log = DiagnosticLog(_FakeStorage(), store);
+      await log.setEnabled(true);
+    });
+
+    test('I 级进入诊断日志，来源标记为 Clarity', () {
+      log.addClarityLine(
+        '[Clarity] I: Clarity activated! with user Configs '
+        'ProjectConfig{activate: true}',
+      );
+      final entry = log.recentFirst.first;
+      expect(entry.step, 'Clarity');
+      expect(entry.effectiveLevel, LogLevel.info);
+      // 前缀已由 step 表达，正文里不再重复一段 `[Clarity] I:`。
+      expect(entry.detail, startsWith('Clarity activated!'));
+      expect(entry.toLine(), contains('Clarity activated!'));
+    });
+
+    test('V 级逐帧噪声丢弃', () {
+      log.addClarityLine(
+        '[Clarity] V: [proxy_box.dart::paint] Ignoring RenderSemanticsAnnotations',
+      );
+      expect(log.isEmpty, isTrue);
+    });
+
+    test('非 Clarity 的 print 不掺进来', () {
+      log.addClarityLine('I/flutter ( 123): 框架自己的输出');
+      log.addClarityLine('没有前缀的普通文本');
+      expect(log.isEmpty, isTrue);
+    });
+
+    test('E 级标失败、W 级标告警', () {
+      log.addClarityLine('[Clarity] E: upload failed');
+      log.addClarityLine('[Clarity] W: retrying');
+      expect(log.recentFirst[1].tag, '[失败] ');
+      expect(log.recentFirst[0].tag, '[告警] ');
+    });
+
+    test('多行输出整段保留', () {
+      log.addClarityLine('[Clarity] E: boom\nstack line 1\nstack line 2');
+      expect(log.recentFirst.first.detail, contains('stack line 2'));
+    });
+
+    test('转投内容会落盘，导出报告里能看到', () async {
+      log.addClarityLine('[Clarity] I: Clarity activated!');
+      expect(await _drain(store), contains('Clarity activated!'));
+      final report = await log.buildReport(appVersion: '1.1.8');
+      expect(report, contains('Clarity'));
+    });
+
+    test('日志关闭时不记录', () {
+      final disabled = DiagnosticLog(_FakeStorage(), _MemoryStore());
+      disabled.addClarityLine('[Clarity] I: Clarity activated!');
+      expect(disabled.isEmpty, isTrue);
+      disabled.dispose();
+    });
+
+    test('构造时登记为 current，dispose 后清空', () {
+      expect(identical(DiagnosticLog.current, log), isTrue);
+      log.dispose();
+      expect(DiagnosticLog.current, isNull);
+    });
+  });
 }

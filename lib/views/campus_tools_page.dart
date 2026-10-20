@@ -8,7 +8,7 @@ import '../services/image_save_service.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
 
-// TODO: 在这里填写校园日历和校园地图的图片链接。
+/// 校园日历与地图的 CDN 图片；换图只需改这三处地址。
 const _campusCalendarUrl =
     'https://course-cdn.njust.store/NJUSTSchedule/imgs/Calendar.jpg';
 const _campusMapUrl =
@@ -37,10 +37,7 @@ class CampusCalendarPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    AppScope.maybeOf(context)?.diagnostics.addAction(
-      '打开图片预览',
-      detail: '校历',
-    );
+    AppScope.maybeOf(context)?.diagnostics.addAction('打开图片预览', detail: '校历');
     return const _CampusImagePreviewPage(
       title: '校历',
       imageUrl: _campusCalendarUrl,
@@ -74,19 +71,13 @@ Future<void> _saveCampusImageToGallery(
     final bytes = await loadCachedImageBytes(url);
     final result = await saveImageToGallery(
       bytes: bytes,
-      fileName: buildImageSaveFileName(
-        title: title,
-        timestamp: DateTime.now(),
-      ),
+      fileName: buildImageSaveFileName(title: title, timestamp: DateTime.now()),
       sourceUrl: url,
     );
     if (!context.mounted) {
       return;
     }
-    diagnostics?.addAction(
-      '保存图片到相册 · 完成',
-      detail: '$title：${result.message}',
-    );
+    diagnostics?.addAction('保存图片到相册 · 完成', detail: '$title：${result.message}');
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
@@ -312,10 +303,9 @@ class _CampusToolImageCard extends StatelessWidget {
         child: InkWell(
           onTap: hasUrl
               ? () {
-                  AppScope.maybeOf(context)?.diagnostics.addAction(
-                    '打开图片预览',
-                    detail: entry.title,
-                  );
+                  AppScope.maybeOf(
+                    context,
+                  )?.diagnostics.addAction('打开图片预览', detail: entry.title);
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => _CampusImagePreviewPage(

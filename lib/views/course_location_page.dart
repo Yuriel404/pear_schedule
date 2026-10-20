@@ -98,7 +98,8 @@ class _CourseSearchPane extends StatelessWidget {
               _AdvancedSearchButton(viewModel: viewModel),
               const SizedBox(width: 8),
               FilledButton(
-                onPressed: viewModel.isLoadingCourseLocations ||
+                onPressed:
+                    viewModel.isLoadingCourseLocations ||
                         !viewModel.canSearchCourseLocations
                     ? null
                     : () => _search(context),
@@ -143,9 +144,7 @@ class _CourseSearchPane extends StatelessWidget {
                     listBuilder: (context) =>
                         _CourseLocationList(viewModel: viewModel),
                   )
-                : const QueryPlaceholderPanel(
-                    message: '输入课程名关键词，例如「高等数学」',
-                  ),
+                : const QueryPlaceholderPanel(message: '输入课程名关键词，例如「高等数学」'),
           ),
         ],
       ),
@@ -422,8 +421,9 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                     value: _draft.courseProperty,
                     items: viewModel.courseProperties,
                     enabled: viewModel.hasCourseFilterOptions,
-                    onChanged: (value) =>
-                        setState(() => _draft = _draft.withCourseProperty(value)),
+                    onChanged: (value) => setState(
+                      () => _draft = _draft.withCourseProperty(value),
+                    ),
                   ),
                   const SizedBox(height: 10),
                   _RangeRow(
@@ -431,9 +431,11 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                     start: _draft.weekStart,
                     end: _draft.weekEnd,
                     options: [
-                      for (var week = CourseLocationFilters.minWeek;
-                          week <= CourseLocationFilters.maxWeek;
-                          week++)
+                      for (
+                        var week = CourseLocationFilters.minWeek;
+                        week <= CourseLocationFilters.maxWeek;
+                        week++
+                      )
                         _RangeChoice(value: week, label: '第 $week 周'),
                     ],
                     onStartChanged: (value) => setState(
@@ -455,9 +457,11 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                     start: _draft.sectionStart,
                     end: _draft.sectionEnd,
                     options: [
-                      for (var section = CourseLocationFilters.minSection;
-                          section <= CourseLocationFilters.maxSection;
-                          section++)
+                      for (
+                        var section = CourseLocationFilters.minSection;
+                        section <= CourseLocationFilters.maxSection;
+                        section++
+                      )
                         _RangeChoice(value: section, label: '第 $section 节'),
                     ],
                     onStartChanged: (value) => setState(
@@ -650,9 +654,7 @@ class _RangeRow extends StatelessWidget {
               child: _ChoiceDropdown<int>(
                 value: start,
                 emptyLabel: '不限起',
-                options: [
-                  for (final option in options) option.value,
-                ],
+                options: [for (final option in options) option.value],
                 labelOf: (value) {
                   for (final item in options) {
                     if (item.value == value) return item.label;

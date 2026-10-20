@@ -233,6 +233,7 @@ class _TeacherSearchResults extends StatelessWidget {
             Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => _TeacherScheduleResultPage(teacher: teacher),
+                settings: const RouteSettings(name: '/teacher-schedule/result'),
               ),
             );
           },

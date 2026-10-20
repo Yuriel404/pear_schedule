@@ -205,6 +205,19 @@ class NjustJwcService {
       return true;
     }
 
+    // Web 端：上游登录态保存在代理服务端，本地没有可落盘的会话可复用，但服务端
+    // 很可能还登录着（同一浏览器刷新页面、或同一浏览器的另一个标签页刚登录过）。
+    // 主动探测一次，命中就同样跳过整段统一身份认证。
+    // io 端的探测恒为 false（新建实例的 CookieJar 为空），因此这条分支对原生端
+    // 没有任何行为变化。
+    if (captcha.trim().isEmpty &&
+        await _tryReuseServerSession(
+          username: normalizedUsername,
+          accountType: accountType,
+        )) {
+      return true;
+    }
+
     return _loginIds(
       username: normalizedUsername,
       password: password,
@@ -235,7 +248,9 @@ class NjustJwcService {
     // 账号的 Cookie 复用给当前账号——那等于直接登进别人的账号。
     if (!saved.belongsTo(username)) {
       await persistence.clear();
-      _recordSessionReuse('本地会话归属 ${saved.username.isEmpty ? '未知' : saved.username}，与当前账号不符，不复用');
+      _recordSessionReuse(
+        '本地会话归属 ${saved.username.isEmpty ? '未知' : saved.username}，与当前账号不符，不复用',
+      );
       return false;
     }
 
@@ -291,6 +306,64 @@ class NjustJwcService {
         eventType: 'session_reuse_anomaly',
         step: '复用本地会话异常，改走账号密码登录',
         detail: error.toString().replaceFirst('Exception: ', ''),
+      );
+      return false;
+    }
+  }
+
+  /// 尝试复用「代理服务端已有的登录态」。
+  ///
+  /// 与 [_tryReuseSession] 的区别：那条读的是**本地落盘的 Cookie**（Web 端恒为空），
+  /// 这条问的是**代理服务端还认不认当前会话**。Web 端刷新页面后上游 JSESSIONID
+  /// 往往仍然有效，复用它可以省掉整段 IDS 登录（含验证码与若干次跳转）。
+  ///
+  /// 任何一步不成立都静默返回 false，交回调用方走正常登录——探测失败不该变成
+  /// 用户可见的错误。
+  Future<bool> _tryReuseServerSession({
+    required String username,
+    required _PortalType accountType,
+  }) async {
+    final session = _sessionFactory();
+    try {
+      if (!await session.probeExistingLogin()) {
+        session.close();
+        return false;
+      }
+      // 本科有轻量探测页（课表页）；研究生没有，交给下面的门户初始化验证。
+      if (accountType != _PortalType.graduate &&
+          !await _verifyUndergraduateSession(session)) {
+        session.close();
+        _recordSessionReuse('代理侧会话已失效，改走账号密码登录');
+        return false;
+      }
+    } catch (error) {
+      session.close();
+      _recordSessionReuse(
+        '探测代理侧会话失败（${error.toString().replaceFirst('Exception: ', '')}），'
+        '改走账号密码登录',
+      );
+      return false;
+    }
+
+    // 接管会话；之后的失败与 [_tryReuseSession] 一样按「登录态不可用」处理。
+    _session?.close();
+    _session = session;
+    _portalType = accountType;
+    _graduateCourseQueryUrl = null;
+    _graduateScoreQueryUrl = null;
+    _pendingIdsAuth = null;
+
+    try {
+      if (accountType == _PortalType.graduate) {
+        await _initializeGraduatePortal(username);
+      }
+      _recordSessionReuse('复用代理侧会话成功，跳过统一身份认证');
+      return true;
+    } catch (error) {
+      clearSession();
+      _recordSessionReuse(
+        '复用代理侧会话失败（${error.toString().replaceFirst('Exception: ', '')}），'
+        '改走账号密码登录',
       );
       return false;
     }
@@ -502,11 +575,7 @@ class NjustJwcService {
     final response = requestedSemester.isEmpty
         // 复用会话时那次「校验」请求就是默认学期课表页，直接拿来用、省一次往返。
         ? (_takeReusedSchedulePage() ??
-              await _get(
-                _courseUrl,
-                referer: _courseUrl,
-                label: '课表页（默认学期）',
-              ))
+              await _get(_courseUrl, referer: _courseUrl, label: '课表页（默认学期）'))
         : await _switchUndergraduateSemester(requestedSemester);
     final body = _decodeResponseBody(response.bodyBytes);
     _ensureLoggedIn(body, response: response);
@@ -838,7 +907,10 @@ class NjustJwcService {
     _ensureLoggedIn(body, response: response);
 
     var document = html_parser.parse(body);
-    final marked = _parseUndergraduateSelectedSemester(document, preferred: term);
+    final marked = _parseUndergraduateSelectedSemester(
+      document,
+      preferred: term,
+    );
     if (marked != term) {
       // 学期还没在教学周历发布（下拉框里没有）→ 直接放弃：强行的切换提交
       // 只会让页面停在默认学期上，把别的学期的日期张冠李戴到本学期头上。
@@ -864,8 +936,10 @@ class NjustJwcService {
       _ensureLoggedIn(switchBody, response: switchResponse);
       document = html_parser.parse(switchBody);
       // 切换没生效（服务端拒绝了该学期）同样视为"没有这个学期"。
-      final switched =
-          _parseUndergraduateSelectedSemester(document, preferred: term);
+      final switched = _parseUndergraduateSelectedSemester(
+        document,
+        preferred: term,
+      );
       if (switched != term) {
         _recordParsed('解析教学周历', '教学周历未能切换到 $term，放弃解析');
         return null;
@@ -1231,10 +1305,7 @@ class NjustJwcService {
       }
     }
 
-    _recordParsed(
-      '解析教师课表',
-      '教师 $teacher · 学期 $term · ${entries.length} 条记录',
-    );
+    _recordParsed('解析教师课表', '教师 $teacher · 学期 $term · ${entries.length} 条记录');
     return entries;
   }
 
@@ -1411,7 +1482,9 @@ class NjustJwcService {
 
   /// 查询页表单里的三个下拉框：`skyx` / `kkyx` / `zzdKcSX`。
   @visibleForTesting
-  static CourseLocationFilterOptions parseCourseLocationFilterHtml(String html) {
+  static CourseLocationFilterOptions parseCourseLocationFilterHtml(
+    String html,
+  ) {
     final document = html_parser.parse(html);
     return CourseLocationFilterOptions(
       teachingDepartments: _parseFilterSelect(document, 'skyx'),
@@ -1512,9 +1585,10 @@ class NjustJwcService {
     final courseNames = _uniqueTitles(entries.map((entry) => entry.courseName));
     final filterNote = filters.isEmpty
         ? '无筛选'
-        : filters.summaries(
-            CourseLocationFilterOptions.empty,
-          ).map((summary) => summary.label).join(' · ');
+        : filters
+              .summaries(CourseLocationFilterOptions.empty)
+              .map((summary) => summary.label)
+              .join(' · ');
     _recordParsed(
       '解析课程上课位置',
       '关键词「$key」· 学期 $term · $filterNote · ${courseNames.length} 门课'
@@ -1549,7 +1623,9 @@ class NjustJwcService {
       }
       for (var column = 0; column < cells.length - 1; column++) {
         final cell = cells[column + 1];
-        for (final content in cell.querySelectorAll('.kbcontent1, .kbcontent')) {
+        for (final content in cell.querySelectorAll(
+          '.kbcontent1, .kbcontent',
+        )) {
           final entry = _parseCourseLocationCell(
             courseName: courseName,
             dataColumnIndex: column,
@@ -1618,10 +1694,7 @@ class NjustJwcService {
       separator,
     );
     final flattened = _normalizeWhitespaceStatic(
-      (html_parser.parseFragment(marked).text ?? '').replaceAll(
-        '\u00a0',
-        ' ',
-      ),
+      (html_parser.parseFragment(marked).text ?? '').replaceAll('\u00a0', ' '),
     );
     return flattened
         .split(separator)
@@ -1688,6 +1761,11 @@ class NjustJwcService {
   void clearSession({bool clearPersisted = true}) {
     _session?.close();
     _session = null;
+    // Web 端：上游登录态保存在代理服务端（Worker 的 CookieJar），不在本进程里，
+    // 光 close 掉本地会话并不会让它失效 —— 换号时下一个会话会直接复用上一个
+    // 账号的登录态。这里显式要求下一次建立代理会话时先复位。
+    // io 端是空实现（CookieJar 在本地，close 时已清空）。
+    NjustSession.requestProxySessionReset();
     _portalType = null;
     _reusedScheduleResponse = null;
     _reusedScheduleSession = null;
@@ -1949,10 +2027,7 @@ class NjustJwcService {
   /// 会话在登录跳转链中已覆盖 ehall2 域，无需额外登录；会话失效时沿用
   /// 静默重登机制。查不到的条目直接跳过，由上层决定整块是否展示。
   Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() {
-    return _withSessionRecovery(
-      _fetchEhall2PersonalData,
-      label: 'ehall2 个人数据',
-    );
+    return _withSessionRecovery(_fetchEhall2PersonalData, label: 'ehall2 个人数据');
   }
 
   Future<List<Ehall2PersonalDataItem>> _fetchEhall2PersonalData() async {
@@ -2049,10 +2124,7 @@ class NjustJwcService {
       final requestBody = jsonEncode({
         'cardId': _ehall2PersonalDataCardCode,
         'method': 'getPersonalDataDetail',
-        'param': {
-          'wid': listItem.wid,
-          'extraInfo': listItem.extraInfo,
-        },
+        'param': {'wid': listItem.wid, 'extraInfo': listItem.extraInfo},
       });
       final response = await postJson(
         session,
@@ -3156,7 +3228,8 @@ class NjustJwcService {
     return match?.group(0) ?? fullText;
   }
 
-  String _normalizeWhitespace(String value) => _normalizeWhitespaceStatic(value);
+  String _normalizeWhitespace(String value) =>
+      _normalizeWhitespaceStatic(value);
 
   /// 解析教学周历页面里「第 1 周」的起始日期（第 1 周周一）。
   ///
@@ -3273,7 +3346,9 @@ class NjustJwcService {
   /// （周日凌晨视为上一周，向后对齐一天）。
   static DateTime _snapToSemesterMonday(DateTime date) {
     if (date.weekday == DateTime.monday) return date;
-    if (date.weekday == DateTime.sunday) return date.add(const Duration(days: 1));
+    if (date.weekday == DateTime.sunday) {
+      return date.add(const Duration(days: 1));
+    }
     return date.subtract(Duration(days: date.weekday - DateTime.monday));
   }
 

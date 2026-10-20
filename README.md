@@ -55,11 +55,14 @@ flutter run
 Web 构建和本地服务：
 
 ```powershell
+dart run tool/sync_web_version.dart   # 同步加载页显示的版本号（见下）
 flutter build web
 dart run tool/web_server.dart --host=127.0.0.1 --port=8080
 ```
 
-打开 `http://127.0.0.1:8080`。`assets/runtime_config.json` 继承了原项目的自定义代理地址；如需使用上述服务器内置代理，将该文件配置为 `{"useCustomProxy": false, "proxyBaseUrl": ""}` 后重新构建。单独运行 Flutter Web 开发服务器并不会提供 `__proxy__` 接口。
+打开 `http://127.0.0.1:8080`。
+
+`web/manifest.json` 的 `version` 决定加载页上「梨课程网页版 x.y.z」显示什么，以 `pubspec.yaml` 为唯一事实来源，由 `tool/sync_web_version.dart` 写入：`tool/release.dart` 发版时会自动调用，CI 的 Web 构建也已前置该步骤，不必再手工维护。脚本沿用文件原有的缩进与行尾风格，值相同时不写盘，不会留下无意义的 diff。`assets/runtime_config.json` 继承了原项目的自定义代理地址；如需使用上述服务器内置代理，将该文件配置为 `{"useCustomProxy": false, "proxyBaseUrl": ""}` 后重新构建。单独运行 Flutter Web 开发服务器并不会提供 `__proxy__` 接口。
 
 `--web-root=<目录>` 可指定静态资源目录（默认 `build/web`）。这个服务器用纯 Dart 运行，不能引入 Flutter：`lib/services/njust_session_io.dart` 只依赖 `diagnostic_sink.dart` 这个纯 Dart 接口，改动它的 import 时要保持这一点，否则 `dart run` 会因 `dart:ui` 不可用而启动失败。
 
@@ -160,6 +163,25 @@ https://course-cdn.njust.store/NJUSTSchedule/notice.json
 
 这两个文件的**源副本**放在仓库 `release/` 下：它们是人工维护、随版本提交的发布输入（便于追溯公告文案改动），发布时改完再上传到 CDN。发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把 `release/package_info.json` 的 `version` 改成新版本（例如 `v1.1.5`），并**刷新该路径的 CDN 缓存** —— 其响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。`deploy/`（已被忽略）只用于临时存放构建出来的 APK。
 
+#### `notice.json` 的字段
+
+每条公告是 `items` 数组里的一项，除 `title` 外全部可选：
+
+| 字段 | 作用 | 说明 |
+| --- | --- | --- |
+| `id` | 去重标识 | 看过一次就不再弹；不写时退化为 `title`。**改文案要换 id**，否则老用户看不到新文案 |
+| `title` / `body` | 标题 / 正文 | `title` 必填，缺了整条被跳过；`body` 里用 `\n` 换行 |
+| `url` | 「查看详情」链接 | 不写则不出现该按钮 |
+| `level` | 写 `warning` 时按警告样式强调 | 用于停服维护一类 |
+| `minVersion` / `maxVersion` | 只对某个版本区间投放 | 按版本名比较（`1.1.7-10109` 按 `1.1.7` 算），与时间窗是「并且」的关系 |
+| `startAt` / `endAt` | 定时生效 / 定时下线 | ISO-8601 文本，**建议带时区**（`"2026-10-20T08:00:00+08:00"`）；两端都含该时刻 |
+
+时间窗由客户端判断——远端是静态文件，不会到点自己改内容，所以：
+
+- 定时生效/下线**不需要重新上传 CDN**，但用户要等到下一次检查才看得到变化（检查发生在启动与回到前台，后者 30 分钟内不重复）；
+- 未到点的公告不会被记成已读，到点后仍会正常弹出；
+- 时间写法解析不出（`"待定"`、`"10/20"`）或 `startAt` 晚于 `endAt` 时，整条按"不限时间"处理：宁可多展示，也不要让公告对所有人生效不了。
+
 #### 网页端不做更新检查（约定，勿改回）
 
 **Web 端没有、也不应该有「检查更新」入口和更新提示。** 这不是遗漏，是刻意设计：
@@ -187,7 +209,7 @@ https://course-cdn.njust.store/NJUSTSchedule/notice.json
 | 文件 | 触发 | 做什么 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | 任意分支的 push / PR | 依赖源检查、`flutter analyze`、全量 `flutter test`、`tool/release.dart --verify`。**不构建 APK、不产出任何发布物**（原生层编译由 dev-build / release 的真实出货路径验证） |
-| `.github/workflows/dev-build.yml` | push 到 `main`；或手动 `workflow_dispatch` | 出 **dev 测试包**：先跑 analyze + test，通过后构建 debug APK（用 Secrets 里的发布密钥签名），挂到 [`dev` 预发布](https://github.com/simpleClover/pear_schedule/releases/tag/dev)（历史包累积保留）。不产生 `v*` 标签、版本名带 `-dev.` 后缀、不递增 versionCode、不动 CDN 版本指针 |
+| `.github/workflows/dev-build.yml` | push 到 `main`；或手动 `workflow_dispatch` | 出 **dev 测试包**：先跑 analyze + test，通过后构建 debug APK（用 Secrets 里的发布密钥签名），挂到 [`dev` 预发布](https://github.com/Yuriel404/pear_schedule/releases/tag/dev)（历史包累积保留）。不产生 `v*` 标签、版本名带 `-dev.` 后缀、不递增 versionCode、不动 CDN 版本指针 |
 | `.github/workflows/release.yml` | 推送 `v*` 标签；或手动 `workflow_dispatch` | 用 Secrets 里的密钥构建已签名 release APK，核对证书指纹，上传产物；打标签时同时创建 GitHub Release（手动触发默认只出内测产物，不建 Release） |
 
 #### Dev 测试包（未打正式标签的版本）
@@ -299,6 +321,24 @@ https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
 
 本地保存的凭据不做明文落盘：学号明文（非机密，便于排查与兼容旧版本），密码经混淆后存储（`lib/services/credential_obfuscation.dart`）。会话与凭据均绑定学号，杜绝账号间串用。
 
+## 后台检查（Android）
+
+考试安排会在学期中随时公布或调整、成绩也会陆续出分，只靠"打开 App 时刷新"容易漏看。因此 Android 端增加了一条后台通道：**在系统允许的条件下周期性检查考试与成绩，发现新增就发通知**。
+
+- 开关：设置 → 隐私 → 数据收集与隐私政策 →「允许后台检查」，**默认关闭**（需用户本人打开）。它与「允许数据收集」是两件独立的事：后台查的是用户自己的考试与成绩、只存本机，不涉及匿名统计上报。
+- 调度：`workmanager` 插件 + Android WorkManager，唯一任务名 `njust_background_sync`，周期 15 分钟（系统硬下限）并带 5 分钟 flex，只在有网络时运行。**实际执行时机完全由系统决定**：省电策略、Doze、应用待机分组都会让它延后，可能几小时才跑一次；不承诺"每 15 分钟一定执行"，也不用高频 Timer / 前台 Service 去逼近它。
+- 请求量：每次执行只发两次请求（一次考试、一次成绩），沿用既有的错峰延时；不会轮询、不会常驻后台。
+- 登录：只用本地保存的凭据静默登录（优先复用本地会话，失效则静默重登）。需要验证码或凭据失效时**静默结束**本次任务——不弹窗、不发错误通知、不循环重试，等下一次系统调度。
+- 去重：复用前台同一套"新增判定"（`ExamScoreAlertService`），提示过的不再提示；考试改时间 / 改地点、成绩改分单独识别为"调整 / 更新"，用不同文案，不会被说成一场新考试或一门新出分的课。
+- **提醒的两层各自一个开关**：「检查新考试 / 检查新成绩」决定后台查什么；「打开应用时弹窗提醒」与「发送系统通知」决定查到之后怎么告诉你。四项互不绑定：只想安静的人可以关掉通知只留进 App 时的弹窗，也可以反过来。两层状态分开记录，所以**通知发过一次之后，进 App 仍会再提醒一次**，不会出现"只剩通知栏一条"的情况。
+- **检查记录可查**：每次后台运行都会留下一条记录（时间、结果、耗时、有没有新内容），在「检查记录」页查看；页面上还显示最近一次的结果。想立刻验证不必等 15 分钟，点「立即检查」跑的就是同一套代码。
+- 失败处理：网络抖动与超时才让 WorkManager 退避重试；其余失败安全结束。教务返回空列表而本地有数据时判定为异常，**不覆盖本地存档**，不会把历史考试 / 成绩抹掉。
+- 生命周期：关闭开关或退出登录都会取消任务；换号先清掉上一个账号的同步状态再注册，绝不把 A 的成绩提醒串到 B 名下。
+- 权限：不申请电池优化豁免、自启动、后台定位，不使用前台服务（Manifest 里的 `FOREGROUND_SERVICE` 是 `workmanager` 插件合并进来的，本应用未开启前台服务）。
+
+实现与约定见 [ARCHITECTURE.md](ARCHITECTURE.md)「后台同步（Android WorkManager）」；
+调度参数、失败分类、去重规则与真机验证步骤见 [docs/BACKGROUND_SYNC.md](docs/BACKGROUND_SYNC.md)。
+
 ## 代码入口
 
 ```text
@@ -306,6 +346,7 @@ lib/
   main.dart                    启动应用（不等待网络）
   app/app.dart                 应用主题与根界面
   app/app_scope.dart           构造、注入、释放依赖
+  background/                  后台周期同步（Android WorkManager）
   views/                       页面、路由、弹窗、输入控制器
   widgets/                     可复用界面组件与课表布局
   viewmodels/                  页面状态、筛选、计算、用户命令
@@ -332,4 +373,6 @@ flutter build web --no-pub
 
 为保留升级兼容性，Dart 包名、原生应用标识和持久化键延续原项目；新目录并不意味着设备上的独立应用身份。账号存储方式也保持原有 SharedPreferences 实现。
 
-Web 通用代理的服务端实现见 [subprojects/go_proxy/README.md](subprojects/go_proxy/README.md)（Go 版）与 [subprojects/cf-proxy/README.md](subprojects/cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。
+Web 通用代理的**完整说明**（协议规范、会话模型、CORS 处理、三份实现逐项对照、客户端接入与排障）见 [docs/WEB_PROXY.md](docs/WEB_PROXY.md)。服务端实现见 [subprojects/go_proxy/README.md](subprojects/go_proxy/README.md)（Go 版）与 [subprojects/cf-proxy/README.md](subprojects/cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；另有 [tool/web_server.dart](tool/web_server.dart) 提供静态站托管 + 内置代理一体的 Dart 本地版。Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。
+
+三份实现都有**目标源白名单**，但配置方式不同：Dart 本地版硬编码 `_allowedProxyOrigins`；CF 版读 `ALLOWED_TARGETS`（未配置拒绝全部）；Go 版读 `--allowed-targets` / `PROXY_ALLOWED_TARGETS`（未配置拒绝全部）。前端与代理不同源时，Go 与 CF 版还要各自配置来源白名单（`--allowed-origins` / `ALLOWED_ORIGINS`）。详见 [docs/WEB_PROXY.md](docs/WEB_PROXY.md) 第 5.1 节。其它附属服务见 [subprojects/README.md](subprojects/README.md)。

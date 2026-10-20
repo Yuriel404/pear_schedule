@@ -86,8 +86,12 @@ class SessionCookieJar {
     for (final item in raw) {
       final name = item['name']?.toString() ?? '';
       final value = item['value']?.toString() ?? '';
-      final domain = item['domain']?.toString().replaceFirst(RegExp(r'^\.'), '')
-          .toLowerCase() ?? '';
+      final domain =
+          item['domain']
+              ?.toString()
+              .replaceFirst(RegExp(r'^\.'), '')
+              .toLowerCase() ??
+          '';
       if (name.isEmpty || domain.isEmpty) continue;
       final path = item['path']?.toString() ?? '/';
       final cookie = Cookie(name, value)

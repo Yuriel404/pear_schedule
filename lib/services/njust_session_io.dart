@@ -33,6 +33,13 @@ class NjustSession {
 
   bool get hasActiveLogin => _cookies.hasSession;
 
+  /// 探测「本地 CookieJar 是否已有登录态」。
+  ///
+  /// io 端的会话只能来自 [importSessionCookies]（落盘文件），而新建的实例默认是
+  /// 空的，因此这里必然是 false——保留同名方法只为让两端（条件导入）对上层
+  /// 暴露同一套接口，[NjustJwcService] 无需区分平台。
+  Future<bool> probeExistingLogin() async => hasActiveLogin;
+
   /// 导出当前会话 Cookie，供下次启动免重复登录（见 [NjustJwcService]）。
   List<Map<String, dynamic>> exportSessionCookies() => _cookies.toJson();
 
@@ -97,18 +104,14 @@ class NjustSession {
     // 由上层按既有方式处理。
     var attempts = 1;
     final response = await runWithNetworkRetry(
-      () => _openResponse(
-        method,
-        uri,
-        headers: headers,
-        bodyBytes: bodyBytes,
-      ),
+      () => _openResponse(method, uri, headers: headers, bodyBytes: bodyBytes),
       shouldRetry: isTransientNetworkError,
       onRetry: (error, attempt, delay) {
         attempts = attempt + 1;
         _diagnostics?.add(
           step: '网络请求重试',
-          detail: '$method ${uri.toString()} · 第 ${attempt + 1} 次尝试'
+          detail:
+              '$method ${uri.toString()} · 第 ${attempt + 1} 次尝试'
               '（${delay.inMilliseconds}ms 后）：$error',
         );
       },
@@ -216,4 +219,10 @@ class NjustSession {
     _cookies.clear();
     _client.close(force: true);
   }
+
+  /// Web 端专用：那边的登录态保存在代理服务端，换号时需要显式复位。
+  ///
+  /// io 端的 CookieJar 就在本地，[close] 已经把它清空了，无需额外动作；这里保留
+  /// 同名空实现，是为了让两端（条件导入）对上层暴露同一套接口。
+  static void requestProxySessionReset() {}
 }

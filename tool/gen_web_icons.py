@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 Web 端的 favicon 与 PWA 图标。
+"""生成 Web 端的 favicon、apple-touch-icon 与 PWA 图标。
 
 Flutter 不会自动缩放 `web/` 下的图标：直接把 1648x1648 的源图拷进来会让每个
 PNG 达到 1.7MB，浏览器还要按 `manifest.json` 声明的尺寸在设备侧再缩一次。
@@ -9,10 +9,12 @@ PNG 达到 1.7MB，浏览器还要按 `manifest.json` 声明的尺寸在设备�
 
     python tool/gen_web_icons.py
 
-源图变动后才需要重跑；产物 web/favicon.ico、web/favicon.png 与
-web/icons/*.png 均已入库（ico 与 png 由同一份源图产出，避免两处图标不一致）。
+源图变动后才需要重跑；产物 web/favicon.ico、web/favicon.png、
+web/apple-touch-icon.png 与 web/icons/*.png 均已入库（ico 与 png 由同一份源图
+产出，避免两处图标不一致）。
 maskable 图标按 Android 自适应图标的规范把内容缩到 80% 居中，四周留白，
-避免系统遮罩（圆形、水滴形等）裁掉主体。
+避免系统遮罩（圆形、水滴形等）裁掉主体。apple-touch-icon 相反：iOS 自己会
+加圆角，内容铺满即可，且**不能带透明通道**——透明处 iOS 会填成黑色。
 """
 
 from pathlib import Path
@@ -24,6 +26,9 @@ SOURCE = ROOT / "assets" / "icon" / "app_icon.png"
 # 图标底色（源图四角像素），用于填充透明区域与 maskable 留白。
 BACKGROUND = (255, 255, 255, 255)
 MASKABLE_SCALE = 0.8
+# iOS「添加到主屏幕」图标的规范尺寸：文件名与尺寸都由 Apple 规定，
+# 被 web/index.html 里的 <link rel="apple-touch-icon"> 按这个名字引用。
+APPLE_TOUCH_ICON_SIZE = (180, 180)
 
 
 def to_opaque(size):
@@ -50,6 +55,9 @@ FAVICON_ICO_SIZES = [(16, 16), (32, 32), (48, 48), (64, 64)]
 
 targets = {
     ROOT / "web" / "favicon.png": to_opaque((64, 64)),
+    # iOS 会主动探测根目录下的这个固定文件名（index.html 里也显式引用了），
+    # 既要存在、也要是规定尺寸，缺了会退回页面截图。
+    ROOT / "web" / "apple-touch-icon.png": to_opaque(APPLE_TOUCH_ICON_SIZE),
     ROOT / "web" / "icons" / "Icon-192.png": to_opaque((192, 192)),
     ROOT / "web" / "icons" / "Icon-512.png": to_opaque((512, 512)),
     ROOT / "web" / "icons" / "Icon-maskable-192.png": to_maskable((192, 192)),

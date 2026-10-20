@@ -2,10 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/deferred_navigation.dart';
 import '../viewmodels/schedule_view_model.dart';
 import '../data/schedule_data.dart';
-import 'custom_courses_page.dart';
-import 'settings_page.dart';
+// 设置页与自定义课程编辑器都只在用户点开时才用得到，改成 deferred 导入：
+// Web 端会被切到独立 chunk，首屏少下一块（自定义课程编辑器同时被课表网格引用，
+// 见 lib/widgets/schedule_grid.dart）。
+import 'custom_courses_page.dart' deferred as custom_courses_page;
+import 'settings_page.dart' deferred as settings_page;
 import '../widgets/schedule_grid.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/week_selector.dart';
@@ -57,7 +61,11 @@ class _SchedulePageState extends State<SchedulePage> {
       '长按课表空白处',
       detail: '添加自定义课程（星期${dayIndex + 1} · 第${startSection + 1}节起）',
     );
-    await openCustomCourseEditor(
+    // 编辑器所在的库是延迟加载的（Web 端独立 chunk）：先把 chunk 拉下来再打开。
+    // Android 上没有 chunk 概念，这一步立即完成，行为与原来一致。
+    await custom_courses_page.loadLibrary();
+    if (!mounted) return;
+    await custom_courses_page.openCustomCourseEditor(
       context,
       initialDayIndex: dayIndex,
       initialStartSection: startSection,
@@ -108,9 +116,12 @@ class _SchedulePageState extends State<SchedulePage> {
     // 周次推算全靠这个日期，进设置前先把取值规则说清楚（每学期提醒一次）。
     await remindSemesterStartRule(context, semester: viewModel.semesterName);
     if (!mounted) return;
-    await Navigator.of(
+    await pushDeferredPage(
       context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
+      load: settings_page.loadLibrary,
+      path: '/settings',
+      builder: () => settings_page.SettingsPage(),
+    );
   }
 
   @override

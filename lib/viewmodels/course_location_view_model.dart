@@ -148,9 +148,10 @@ class CourseLocationViewModel extends CourseQueryViewModel {
     } catch (error) {
       if (isDisposed) return;
       isLoadingCourseFilterOptions = false;
-      courseFilterOptionsError = error
-          .toString()
-          .replaceFirst('Exception: ', '');
+      courseFilterOptionsError = error.toString().replaceFirst(
+        'Exception: ',
+        '',
+      );
       notifyListeners();
     }
   }

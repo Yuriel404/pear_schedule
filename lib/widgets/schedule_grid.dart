@@ -6,9 +6,12 @@ import 'package:flutter/material.dart';
 
 import '../app/app_scope.dart';
 import '../viewmodels/schedule_view_model.dart';
-import '../views/custom_courses_page.dart';
+// 自定义课程编辑器只在用户编辑课程时才需要，改成 deferred 导入让 Web 端把它切出
+// 主 chunk（课表网格本身在首屏）。调用前先 loadLibrary，见 _editCourse。
+import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
 import '../models/course_block_data.dart';
+import '../models/course_overlap_order.dart';
 import '../models/schedule_row_height_mode.dart';
 import 'app_confirm_dialog.dart';
 import 'course_text_display.dart';
@@ -196,12 +199,21 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   }
 
   void _showCourseDetails(CourseBlockData course) {
+    final settings = AppScope.of(context).settings;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        var courses = _relatedCourses(course);
+        // 默认顺序来自 _relatedCourses（时长 → 起始节 → 课程名），再套上用户
+        // 拖过的顺序。存档按「组合指纹」记录，同一个重叠组合排过一次就一直
+        // 生效，换周次/换学期（组合不同）互不影响。
+        final related = _relatedCourses(course);
+        final groupKey = courseOverlapGroupKey(related);
+        var courses = applyCourseOverlapOrder(
+          related,
+          settings.courseOverlapOrders[groupKey],
+        );
         return StatefulBuilder(
           builder: (context, setSheetState) {
             // 高度随内容自适应，最多占屏 88%，内容不多时不再留大片空白，
@@ -241,33 +253,126 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                               ),
                         ),
                         const SizedBox(height: 10),
-                      ],
-                      for (var index = 0; index < courses.length; index++) ...[
-                        if (index > 0) const SizedBox(height: 10),
-                        _buildCourseDetailCard(
-                          context,
-                          item: courses[index],
-                          onCourseUpdated: (updatedCourse) {
-                            setSheetState(() {
-                              courses = [
-                                for (final current in courses)
-                                  _sameCourseIdentity(current, courses[index])
-                                      ? viewModel.effectiveCourse(
-                                          updatedCourse,
-                                          week: widget.currentWeek,
-                                        )
-                                      : current,
-                              ];
-                            });
-                          },
+                      ] else ...[
+                        // 多门重叠课程时才提示可拖动：这个交互没有别的入口，
+                        // 不告诉用户就只能靠长按碰运气。
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.drag_indicator_rounded,
+                              size: 16,
+                              color: AppColors.textSecondary(context),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '长按卡片可调整上下顺序',
+                              style: TextStyle(
+                                color: AppColors.textSecondary(context),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
+                        const SizedBox(height: 10),
                       ],
+                      _buildRelatedCourseList(
+                        courses: courses,
+                        onReorder: (oldIndex, newIndex) {
+                          // 回调接的是 onReorderItem：newIndex 已经是"取出旧项
+                          // 之后"的最终插入位置，直接用，不用手动 ±1。
+                          final reordered = [...courses];
+                          reordered.insert(
+                            newIndex,
+                            reordered.removeAt(oldIndex),
+                          );
+                          setSheetState(() => courses = reordered);
+                          // 拖完立刻落盘：不依赖关闭面板的时机，中途去编辑某门课
+                          // 也不会把刚排好的顺序弄丢。
+                          settings.saveCourseOverlapOrder(
+                            groupKey,
+                            courseOverlapOrderOf(reordered),
+                          );
+                        },
+                        onCourseUpdated: (target, updatedCourse) {
+                          setSheetState(() {
+                            courses = [
+                              for (final current in courses)
+                                _sameCourseIdentity(current, target)
+                                    ? viewModel.effectiveCourse(
+                                        updatedCourse,
+                                        week: widget.currentWeek,
+                                      )
+                                    : current,
+                            ];
+                          });
+                        },
+                      ),
                     ],
                   ),
                 ),
               ),
             );
           },
+        );
+      },
+    );
+  }
+
+  /// 详情面板里的重叠课程列表：多门课时可以长按拖动改变上下顺序。
+  ///
+  /// 滚动由面板外层那个 ListView 负责，这里只负责排列；拖动过程不需要自动
+  /// 滚动——时间重叠的课程通常只有两三门，一屏放得下。
+  Widget _buildRelatedCourseList({
+    required List<CourseBlockData> courses,
+    required void Function(int oldIndex, int newIndex) onReorder,
+    required void Function(CourseBlockData target, CourseBlockData updated)
+    onCourseUpdated,
+  }) {
+    return ReorderableListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      buildDefaultDragHandles: false,
+      itemCount: courses.length,
+      // 用 onReorderItem 而不是已废弃的 onReorder：前者的 newIndex 会自动为
+      // "被移走的旧项"做偏移（就是最终插入位置），调用方不用再手动减一。
+      onReorderItem: onReorder,
+      // 拖动中的卡片"提起来"：默认代理会套一层方角阴影，与卡片本身的圆角
+      // 对不上，这里换成圆角阴影 + 轻微放大。
+      proxyDecorator: (child, index, animation) => AnimatedBuilder(
+        animation: animation,
+        builder: (context, child) {
+          final progress = Curves.easeInOut.transform(animation.value);
+          return Transform.scale(
+            scale: 1 + 0.02 * progress,
+            child: Material(
+              color: Colors.transparent,
+              elevation: 8 * progress,
+              shadowColor: AppColors.shadow(context),
+              borderRadius: BorderRadius.circular(22),
+              child: child,
+            ),
+          );
+        },
+        child: child,
+      ),
+      itemBuilder: (context, index) {
+        final item = courses[index];
+        // 长按才进入拖动：单击保留给卡片里的编辑 / 还原按钮，不会被拖动抢走。
+        return ReorderableDelayedDragStartListener(
+          key: ValueKey(courseOrderIdentity(item)),
+          index: index,
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: index == courses.length - 1 ? 0 : 10,
+            ),
+            child: _buildCourseDetailCard(
+              context,
+              item: item,
+              onCourseUpdated: (updatedCourse) =>
+                  onCourseUpdated(item, updatedCourse),
+            ),
+          ),
         );
       },
     );
@@ -437,7 +542,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         : (viewModel.courseOverrideOf(course) ??
               viewModel.originalCourseOf(course) ??
               course);
-    final updated = await openCustomCourseEditor(
+    // 编辑器所在的库是延迟加载的（Web 端独立 chunk），先把 chunk 拉下来再打开。
+    await custom_courses_page.loadLibrary();
+    if (!mounted) return null;
+    final updated = await custom_courses_page.openCustomCourseEditor(
       context,
       initialCourse: baseCourse,
       useDialog: true,

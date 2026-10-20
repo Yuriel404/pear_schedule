@@ -10,6 +10,7 @@ abstract class ExamsRepository extends Repository {
   List<ExamEntry> get exams;
   bool get hasExamsCache;
   Future<void> restore();
+
   /// [jitter] 默认 false：查考试是用户点出来的操作（切学期、手动刷新），
   /// 不该人为延后；只有后台静默补拉会显式传 true。
   Future<void> refresh({
@@ -21,6 +22,12 @@ abstract class ExamsRepository extends Repository {
 }
 
 class LocalExamsRepository extends ExamsRepository {
+  /// 考试安排的本地缓存键。
+  ///
+  /// **公开**是为了让后台同步写回同一份存档（见 `lib/background/`）：前后台
+  /// 必须共用一份数据，键名分散写两处迟早会写歪。
+  static const storageKey = 'exam_entries';
+
   @override
   String? get lastError => _lastError;
 
@@ -41,7 +48,7 @@ class LocalExamsRepository extends ExamsRepository {
   @override
   Future<void> restore() async {
     final prefs = await _storage.open();
-    _exams = _decodeExams(prefs.getString('exam_entries'));
+    _exams = _decodeExams(prefs.getString(storageKey));
     notifyListeners();
   }
 
@@ -82,7 +89,7 @@ class LocalExamsRepository extends ExamsRepository {
   Future<void> _persist() async {
     final prefs = await _storage.open();
     await prefs.setString(
-      'exam_entries',
+      storageKey,
       jsonEncode(_exams.map((entry) => entry.toJson()).toList()),
     );
   }

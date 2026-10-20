@@ -127,7 +127,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     return showAppConfirmDialog(
       context,
       title: '分享诊断日志',
-      message: '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
+      message:
+          '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
           '日志按原样导出，未做脱敏：含完整的请求与响应，'
           '可能带有账号、密码、Cookie 以及课程、教师等信息，请谨慎分享。',
       confirmLabel: '导出并分享',

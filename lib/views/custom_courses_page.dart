@@ -95,6 +95,7 @@ Future<CourseBlockData?> openCustomCourseEditor(
         )
       : await Navigator.of(context).push<CourseBlockData>(
           MaterialPageRoute<CourseBlockData>(
+            settings: const RouteSettings(name: '/custom-courses/editor'),
             builder: (_) => CustomCourseEditorPage(
               initialCourse: initialCourse,
               initialDayIndex: initialDayIndex,
@@ -466,49 +467,49 @@ class _CustomCourseEditorDialogState extends State<_CustomCourseEditorDialog> {
         insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 460,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        widget.initialCourse == null ? '添加课程' : '编辑课程',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary(context),
+          constraints: BoxConstraints(
+            maxWidth: 460,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.initialCourse == null ? '添加课程' : '编辑课程',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary(context),
+                          ),
                         ),
                       ),
-                    ),
-                    IconButton(
-                      onPressed: _handleExit,
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                _CustomCourseEditorForm(
-                  initialCourse: widget.initialCourse,
-                  initialDayIndex: widget.initialDayIndex,
-                  initialStartSection: widget.initialStartSection,
-                  initialWeeks: widget.initialWeeks,
-                  onSubmitted: (course) => Navigator.of(context).pop(course),
-                  onDirtyChanged: (dirty) => _dirty = dirty,
-                ),
-              ],
+                      IconButton(
+                        onPressed: _handleExit,
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  _CustomCourseEditorForm(
+                    initialCourse: widget.initialCourse,
+                    initialDayIndex: widget.initialDayIndex,
+                    initialStartSection: widget.initialStartSection,
+                    initialWeeks: widget.initialWeeks,
+                    onSubmitted: (course) => Navigator.of(context).pop(course),
+                    onDirtyChanged: (dirty) => _dirty = dirty,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -782,8 +783,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
               for (var index = 0; index < _noteEntries.length; index++)
                 InputChip(
                   label: Text(_noteEntryLabel(_noteEntries[index])),
-                  onDeleted: () =>
-                      setState(() => _noteEntries.removeAt(index)),
+                  onDeleted: () => setState(() => _noteEntries.removeAt(index)),
                 ),
             ],
           ),

@@ -1,0 +1,387 @@
+import 'repository.dart';
+import '../models/account_type.dart';
+import '../models/ehall2_personal_data.dart';
+import 'package:flutter/foundation.dart';
+import '../services/credential_obfuscation.dart';
+import '../services/njust_jwc_service.dart';
+import '../services/preferences_service.dart';
+
+abstract class AccountRepository extends Repository {
+  Uint8List? get loginCaptchaImageBytes;
+  bool get savedIsGraduateAccount;
+  String? get savedPassword;
+  String? get savedUsername;
+  String? get lastError;
+  bool get isLoggedIn;
+  bool get isLoading;
+  bool get hasSavedCredentials;
+  bool get needsLoginCaptcha;
+  bool get isGraduateAccount;
+  Future<void> restore();
+  void invalidateSession(String? error);
+
+  /// 静默重登成功后把账号恢复为“已登录”，避免界面仍停留在登录页。
+  void markSessionRestored();
+  Future<bool> login({
+    required String username,
+    required String password,
+    required bool isGraduateAccount,
+    String captcha = '',
+    bool persistCredentials = true,
+  });
+  Future<void> logout();
+
+  /// 查询 ehall2「新个人数据」条目（一卡通 / 校园网 / 图书馆 / 邮箱）。
+  ///
+  /// 只读查询；失败时抛异常，由界面决定是否展示该模块。
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData();
+
+  /// 上一次成功登录的学号，**不随退出登录清除**。
+  ///
+  /// [savedUsername] / [savedPassword] 是可用于自动登录的凭据，退出登录时必须清掉；
+  /// 而这里只保存学号本身（不含密码、令牌或会话），它承担两件事：
+  /// 1. 判断本次登录是否换了账号——避免退出后同一学号重新登录被误判为“换号”，
+  ///    进而连带清空课表、备注与校历等本地缓存；
+  /// 2. 作为本地数据“按学号分档”的命名空间（备注存档、自定义课程），
+  ///    保证不同学号之间互不串用。
+  ///
+  /// 账号类型（本科 / 研究生）由学号唯一决定（[AccountType.fromStudentId]），
+  /// 因此只存学号即可唯一标识一个账号。
+  String? get lastLoginStudentId;
+
+  /// 把用户输入的账号规范成用于分档与归属判定的学号。
+  ///
+  /// 只做去空格：学号本身就是分档与界面回显所需的原始值，
+  /// 既不做脱敏也不做哈希，避免破坏身份的可比性。
+  static String studentIdOf(String username) => username.trim();
+
+  Future<void> refreshLoginCaptcha(
+    String username, {
+    required bool isGraduateAccount,
+  });
+  Future<void> checkLoginCaptchaRequirement(
+    String username, {
+    required bool isGraduateAccount,
+  });
+  void clearPendingLoginCaptcha({bool notify = true});
+}
+
+class LocalAccountRepository extends AccountRepository {
+  @override
+  Uint8List? get loginCaptchaImageBytes => _loginCaptchaImageBytes;
+
+  @override
+  bool get savedIsGraduateAccount => _savedIsGraduateAccount;
+
+  @override
+  String? get savedPassword => _savedPassword;
+
+  @override
+  String? get savedUsername => _savedUsername;
+
+  @override
+  String? get lastLoginStudentId => _lastLoginStudentId;
+
+  @override
+  String? get lastError => _lastError;
+
+  @override
+  bool get isLoggedIn => _isLoggedIn;
+
+  @override
+  bool get isLoading => _isLoading;
+
+  LocalAccountRepository(this._service, this._storage);
+  final NjustJwcService _service;
+  final PreferencesService _storage;
+  int _captchaRequest = 0;
+  bool _isLoading = false;
+  bool _isLoggedIn = false;
+  String? _lastError;
+  String? _savedUsername;
+  String? _savedPassword;
+
+  /// 见 [lastLoginStudentId]：退出登录不清，作为本地数据分档的归属标识。
+  String? _lastLoginStudentId;
+  bool _savedIsGraduateAccount = false;
+  Uint8List? _loginCaptchaImageBytes;
+  @override
+  bool get hasSavedCredentials =>
+      (_savedUsername?.isNotEmpty ?? false) &&
+      (_savedPassword?.isNotEmpty ?? false);
+  @override
+  bool get needsLoginCaptcha => _loginCaptchaImageBytes != null;
+  @override
+  bool get isGraduateAccount => _savedIsGraduateAccount;
+  @override
+  Future<void> restore() async {
+    final prefs = await _storage.open();
+    // 密码混淆落盘（见 credential_obfuscation.dart）；用户名（学号）保持明文：
+    // 它不是机密——同一份存储里 last_login_student_id、student_name、会话
+    // Cookie 归属本就是明文学号，单独混淆 saved_username 没有保护意义。
+    // 读取兼容上一版曾把用户名混淆过的数据（带 njs1. 前缀则解出）。
+    final rawUsername = prefs.getString(_usernameKey);
+    final rawPassword = prefs.getString(_passwordKey);
+    _savedUsername = deobfuscateCredential(rawUsername)?.trim();
+    _savedPassword = deobfuscateCredential(rawPassword);
+    final savedUsername = _savedUsername;
+    final savedPassword = _savedPassword;
+    // 迁移 1：上一版混淆过的用户名重写为明文（规范化去空格一并完成）。
+    if (rawUsername != null &&
+        rawUsername.isNotEmpty &&
+        savedUsername != null &&
+        savedUsername.isNotEmpty &&
+        rawUsername != savedUsername) {
+      await prefs.setString(_usernameKey, savedUsername);
+    }
+    // 迁移 2：历史明文密码重写为混淆格式。
+    if (rawPassword != null &&
+        rawPassword.isNotEmpty &&
+        !isCredentialObfuscated(rawPassword) &&
+        savedPassword != null &&
+        savedPassword.isNotEmpty) {
+      await prefs.setString(_passwordKey, obfuscateCredential(savedPassword));
+    }
+    _savedIsGraduateAccount =
+        (_savedUsername?.isNotEmpty ?? false) &&
+        AccountType.fromStudentId(_savedUsername!) == AccountType.graduate;
+    final storedStudentId = _nonEmpty(prefs.getString(_studentIdKey));
+    final legacyIdentity = prefs.getString(_legacyIdentityKey);
+    _lastLoginStudentId =
+        storedStudentId ??
+        _studentIdFromLegacyIdentity(legacyIdentity) ??
+        _nonEmpty(_savedUsername);
+    // 升级路径：把补出来的学号落盘，并清掉上一个版本的键，之后的归属判定
+    // 就有据可依，不会在第一次登录时被误判为换号而清空本地缓存。
+    if (_lastLoginStudentId != storedStudentId) {
+      await _persistLastLoginStudentId();
+    }
+    if (legacyIdentity != null) {
+      await prefs.remove(_legacyIdentityKey);
+    }
+    notifyListeners();
+  }
+
+  @override
+  void invalidateSession(String? error) {
+    if (error == null) return;
+    if (error.contains('会话已失效') || error.contains('当前未登录')) {
+      _isLoggedIn = false;
+      _lastError = error;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void markSessionRestored() {
+    if (_isLoggedIn && _lastError == null) return;
+    _isLoggedIn = true;
+    _lastError = null;
+    notifyListeners();
+  }
+
+  static const _usernameKey = 'saved_username';
+  static const _passwordKey = 'saved_password';
+  static const _accountPortalKey = 'saved_account_portal';
+
+  /// 非敏感：仅记录“上一次登录的学号”，退出登录时刻意保留。
+  ///
+  /// 同时充当本地数据“按学号分档”的命名空间（备注存档、自定义课程）。
+  static const _studentIdKey = 'last_login_student_id';
+
+  /// 上一个版本使用过的键（内容为 `学号|账号类型`），仅用于一次性迁移。
+  static const _legacyIdentityKey = 'last_login_identity';
+  @override
+  Future<bool> login({
+    required String username,
+    required String password,
+    required bool isGraduateAccount,
+    String captcha = '',
+    bool persistCredentials = true,
+  }) async {
+    final normalizedUsername = username.trim();
+    if (_isLoading) return false;
+    ++_captchaRequest;
+    _isLoading = true;
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      final ok = await _service.login(
+        username: normalizedUsername,
+        password: password,
+        captcha: captcha,
+        isGraduateAccount: isGraduateAccount,
+      );
+      if (!ok) {
+        _isLoggedIn = false;
+        _lastError = '登录失败，请检查账号和密码';
+        return false;
+      }
+
+      _isLoggedIn = true;
+      _savedUsername = normalizedUsername;
+      _savedPassword = password;
+      _savedIsGraduateAccount = isGraduateAccount;
+      _loginCaptchaImageBytes = null;
+      // 无论是否保存密码，都记下这次的学号（不含密码）：它既是下次登录判断是否
+      // 换号的依据，也是本地数据按学号分档的命名空间。
+      _lastLoginStudentId = AccountRepository.studentIdOf(normalizedUsername);
+      await _persistLastLoginStudentId();
+      if (persistCredentials) {
+        await _saveCredentials(
+          username: normalizedUsername,
+          password: password,
+          isGraduateAccount: isGraduateAccount,
+        );
+      }
+      return true;
+    } catch (error) {
+      _isLoggedIn = false;
+      _loginCaptchaImageBytes = _service.pendingCaptchaImageBytes;
+      _lastError = error.toString().replaceFirst('Exception: ', '');
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// 退出登录：只清除与本账号身份强相关的敏感数据。
+  ///
+  /// 清掉：内存中的登录态、账号密码与账号类型、持久化会话 Cookie。
+  /// 保留：课程备注、自定义课程、课表/学期（校历）/成绩/考试缓存、设置与图片
+  /// 缓存——它们都不含凭据，重新登录同一学号后应原样可用；其中 [_studentIdKey]
+  /// 也刻意保留：它既是区分“同一学号重登”与“真的换了账号”的依据，
+  /// 也是按学号分档读取备注与自定义课程的命名空间。
+  @override
+  Future<void> logout() async {
+    ++_captchaRequest;
+    _isLoggedIn = false;
+    _isLoading = false;
+    _lastError = null;
+    // 凭据（学号 / 密码 / 账号类型）必须清除，避免退出后还能自动登录。
+    _savedUsername = null;
+    _savedPassword = null;
+    _savedIsGraduateAccount = false;
+    _loginCaptchaImageBytes = null;
+    // 清掉会话 Cookie，防止退出后旧会话仍被复用。
+    _service.clearSession();
+
+    final prefs = await _storage.open();
+    await prefs.remove(_usernameKey);
+    await prefs.remove(_passwordKey);
+    await prefs.remove(_accountPortalKey);
+    // 注意：不要移除 _studentIdKey、也不要在内存中清空 _lastLoginStudentId，
+    // 否则既会丢失数据分档，又会让下次登录同一学号被当成换号而清空本地缓存。
+    notifyListeners();
+  }
+
+  @override
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() {
+    return _service.fetchEhall2PersonalData();
+  }
+
+  @override
+  Future<void> refreshLoginCaptcha(
+    String username, {
+    required bool isGraduateAccount,
+  }) async {
+    final normalizedUsername = username.trim();
+    if (normalizedUsername.isEmpty || _isLoading) return;
+
+    _isLoading = true;
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      await _service.refreshIdsCaptcha(
+        normalizedUsername,
+        isGraduateAccount: isGraduateAccount,
+      );
+      _loginCaptchaImageBytes = _service.pendingCaptchaImageBytes;
+    } catch (error) {
+      _loginCaptchaImageBytes = _service.pendingCaptchaImageBytes;
+      _lastError = error.toString().replaceFirst('Exception: ', '');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<void> checkLoginCaptchaRequirement(
+    String username, {
+    required bool isGraduateAccount,
+  }) async {
+    final request = ++_captchaRequest;
+    if (username.trim().isEmpty || _isLoading) return;
+    try {
+      final bytes = await _service.checkIdsCaptchaRequirement(
+        username.trim(),
+        isGraduateAccount: isGraduateAccount,
+      );
+      if (isDisposed || request != _captchaRequest) return;
+      _loginCaptchaImageBytes = bytes;
+      notifyListeners();
+    } catch (error) {
+      if (isDisposed || request != _captchaRequest) return;
+      _loginCaptchaImageBytes = null;
+      _lastError = error.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+    }
+  }
+
+  @override
+  void clearPendingLoginCaptcha({bool notify = true}) {
+    ++_captchaRequest;
+    _loginCaptchaImageBytes = null;
+    _service.clearPendingIdsAuth();
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
+  /// 持久化“上一次登录的学号”。
+  ///
+  /// 仅由登录成功与启动迁移调用；[logout] 刻意不调用它，以便退出后仍能定位到
+  /// 该学号的数据分档，并由同一学号重新登录时复用缓存。
+  Future<void> _persistLastLoginStudentId() async {
+    final studentId = _lastLoginStudentId;
+    final prefs = await _storage.open();
+    if (studentId == null || studentId.isEmpty) {
+      await prefs.remove(_studentIdKey);
+    } else {
+      await prefs.setString(_studentIdKey, studentId);
+    }
+  }
+
+  static String? _nonEmpty(String? value) {
+    final trimmed = value?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
+
+  /// 旧键内容为 `学号|账号类型`，这里只取学号部分。
+  static String? _studentIdFromLegacyIdentity(String? raw) {
+    final value = _nonEmpty(raw);
+    if (value == null) return null;
+    final separator = value.indexOf('|');
+    return _nonEmpty(separator < 0 ? value : value.substring(0, separator));
+  }
+
+  Future<void> _saveCredentials({
+    required String username,
+    required String password,
+    required bool isGraduateAccount,
+  }) async {
+    final prefs = await _storage.open();
+    // 用户名（学号）明文保存：非机密（同文件多处明文可见），保持明文便于
+    // 排查与旧版本兼容；仅密码混淆，避免明文出现在 shared_preferences 里。
+    await prefs.setString(_usernameKey, username);
+    await prefs.setString(_passwordKey, obfuscateCredential(password));
+    await prefs.setString(
+      _accountPortalKey,
+      isGraduateAccount ? 'graduate' : 'undergraduate',
+    );
+  }
+}

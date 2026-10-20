@@ -1,0 +1,105 @@
+import 'package:flutter/foundation.dart';
+
+import '../repositories/account_repository.dart';
+import '../repositories/settings_repository.dart';
+import '../services/exam_score_alerts.dart';
+import '../services/preferences_service.dart';
+import 'background_sync_run_log.dart';
+import 'background_sync_scheduler.dart';
+import 'background_sync_state.dart';
+
+/// 后台任务的注册状态机：什么时候该注册，什么时候该取消。
+///
+/// 把这件事单独收在这里，是为了让"用户改开关 / 登录 / 退出 / 换号"这些
+/// 分散在各处的动作都只需要一句 `sync()`，而不用各自记住
+/// `Workmanager().register...` 该怎么调。
+///
+/// ## 规则
+/// - 关闭开关 → 取消任务（不删任何考试 / 成绩数据）；
+/// - 退出登录（本地凭据被清）→ 取消任务 + 清掉与账号相关的同步状态；
+/// - 换号 → 先清状态再注册，避免 A 的"已提醒"记录串到 B 名下；
+/// - 其余情况 → 注册（用 `ExistingWorkPolicy.keep`，重复调用不产生新任务）。
+class BackgroundSyncController {
+  BackgroundSyncController(
+    this._settings,
+    this._account,
+    this._alerts, {
+    PreferencesService? storage,
+    BackgroundSyncRunLog? runLog,
+    // 注册 / 取消这两个动作可注入：单元测试里换成计数器即可，
+    // 不必真的去调 WorkManager（那需要平台通道）。
+    Future<void> Function()? register,
+    Future<void> Function()? cancel,
+    // 后台周期检查是 **Android 的能力**：iOS 的 BGTaskScheduler 不提供可控的
+    // 周期任务（只有系统自行决定的 background refresh），桌面与 Web 更没有。
+    // 因此非 Android 平台一律不注册，避免出现"看起来在跑、其实跑不了"的行为。
+    bool? supported,
+  }) : _state = storage == null ? null : BackgroundSyncStateStore(storage),
+       _register = register ?? registerBackgroundSync,
+       _cancel = cancel ?? cancelBackgroundSync,
+       _runLog = runLog ?? (storage == null ? null : BackgroundSyncRunLog(storage)),
+       _supported = supported ?? (defaultTargetPlatform == TargetPlatform.android);
+
+  final SettingsRepository _settings;
+  final AccountRepository _account;
+  final ExamScoreAlertService _alerts;
+  final BackgroundSyncStateStore? _state;
+  final BackgroundSyncRunLog? _runLog;
+  final Future<void> Function() _register;
+  final Future<void> Function() _cancel;
+  final bool _supported;
+
+  /// 本平台是否支持后台周期检查（Android 才是 true）。
+  bool get supported => _supported;
+
+  /// 按当前设置与登录态对齐任务注册状态。
+  Future<void> sync() async {
+    if (!_supported) return;
+    final enabled = _settings.backgroundSyncEnabled;
+    final usable = _account.hasSavedCredentials && _account.isLoggedIn;
+    // 考试与成绩两个子开关都关掉时没有可查的东西：连请求都不必发，
+    // 直接把任务撤掉，等用户重新打开其中一项。
+    final hasTarget =
+        _settings.backgroundExamCheckEnabled ||
+        _settings.backgroundScoreCheckEnabled;
+    if (!enabled || !usable || !hasTarget) {
+      await _cancel();
+      // 退出登录后与账号相关的状态一并清掉：下次登录的是别人时，
+      // 不该留着上一个账号的"已提醒过"。
+      if (!usable) await _clearAccountState();
+      return;
+    }
+    await _resetIfAccountChanged();
+    await _register();
+  }
+
+  /// 换号时清空：已读记录与同步状态都跟着账号走。
+  ///
+  /// 学号为空（老数据 / 尚未登录）时不猜、不清理，宁可保留现状。
+  Future<void> _resetIfAccountChanged() async {
+    final state = _state;
+    final studentId = _account.lastLoginStudentId?.trim() ?? '';
+    if (state == null || studentId.isEmpty) return;
+    final previous = (await state.read()).studentId?.trim() ?? '';
+    if (previous.isEmpty || previous == studentId) {
+      // 首次登记：写上学号，之后换号才比对得出来。
+      if (previous != studentId) {
+        await state.write(
+          (await state.read()).copyWith(studentId: studentId),
+        );
+      }
+      return;
+    }
+    await _clearAccountState();
+    await state.write((await state.read()).copyWith(studentId: studentId));
+  }
+
+  Future<void> _clearAccountState() async {
+    // 已读记录与同步状态都清空；考试 / 成绩数据本体不清——退出登录不该
+    // 把用户已经看到的考试安排删掉。
+    await _alerts.reset();
+    await _state?.clear();
+    // 运行日志属于上一个账号，一并清掉。
+    await _runLog?.clear();
+  }
+}

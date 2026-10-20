@@ -27,15 +27,14 @@ StorageCleanupService createStorageCleanupService({
   required Future<void> Function() clearRemoteDataCache,
   List<StorageCleanupExtraItem> extraItems = const [],
   Future<Directory> Function()? tempDirectoryProvider,
-}) =>
-    _IoStorageCleanupService(
-      preferences: preferences,
-      diagnostics: diagnostics,
-      updates: updates,
-      clearRemoteDataCache: clearRemoteDataCache,
-      extraItems: extraItems,
-      tempDirectoryProvider: tempDirectoryProvider ?? getTemporaryDirectory,
-    );
+}) => _IoStorageCleanupService(
+  preferences: preferences,
+  diagnostics: diagnostics,
+  updates: updates,
+  clearRemoteDataCache: clearRemoteDataCache,
+  extraItems: extraItems,
+  tempDirectoryProvider: tempDirectoryProvider ?? getTemporaryDirectory,
+);
 
 class _IoStorageCleanupService extends StorageCleanupService {
   _IoStorageCleanupService({

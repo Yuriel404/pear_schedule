@@ -1,12 +1,19 @@
 # Go Proxy
 
-一个与当前 Dart 网页代理协议兼容的 Go 反代服务。只转发到白名单里的学校站点，不配置白名单时拒绝所有代理请求。
+与 Dart 网页代理**协议完全一致**的 Go 反代服务，供 Flutter Web 端绕过浏览器同源策略使用。
+只转发到白名单里的学校站点，不配置白名单时拒绝所有代理请求。
+协议规范、三份实现的对照与排障见 [`../../docs/WEB_PROXY.md`](../../docs/WEB_PROXY.md)。
 
-接口：
+## 接口
 
-- `POST /__proxy__/session`
-- `POST /__proxy__/request`
-- `GET /__proxy__/health`
+| 方法 | 路径 | 响应 |
+| --- | --- | --- |
+| `GET` | `/__proxy__/health` | `{ ok: true }` |
+| `POST` | `/__proxy__/session` | `{ ok, hasActiveLogin }` |
+| `POST` | `/__proxy__/request` | `{ statusCode, reasonPhrase, headers, bodyBase64, hasActiveLogin }` |
+| `OPTIONS` | 任意 | `204` + CORS 头 |
+
+请求 / 响应信封的字段定义见 `docs/WEB_PROXY.md` 第 2 节。
 
 ## 配置
 
@@ -34,6 +41,8 @@ go build -o njust_go_proxy .
 dart run tool/web_server.dart --host=0.0.0.0 --port=8080 --proxy-server-base-url=http://127.0.0.1:8081
 ```
 
+此时浏览器只跟 `:8080` 打交道，`:8081` 不必对外暴露。
+
 本地调试：
 
 ```bash
@@ -47,7 +56,20 @@ go run . --allowed-targets=https://bkjw.njust.edu.cn,https://ids.njust.edu.cn
 - 不读取 `HTTP_PROXY` / `HTTPS_PROXY`，直接连接目标站。
 - 带 `Origin` 但不在白名单的请求（含 OPTIONS 预检）返回 403，且不返回 `Access-Control-Allow-Origin`。
 - 目标站 Cookie 只保存在每个代理会话自己的 Cookie 罐里；`hasActiveLogin` 表示罐里还有未过期、非空的 `JSESSIONID`。
-- 代理会话 Cookie 为 `njust_schedule_proxy_session`，闲置 2 小时后清理。
+- 代理会话 Cookie 为 `njust_schedule_proxy_session`，`HttpOnly`、`SameSite=None`、HTTPS 下加 `Secure`；会话 ID 为 24 字节随机数的 base64url。
+- 响应头只透传 `content-type` / `location` / `cache-control`；上游请求超时 40 秒。
+
+## 与 CF Workers 版的差异
+
+- 本版错误返回真实的 `4xx` / `5xx`；CF 版一律返回 `200` + `{error}`；
+- 本版 `followRedirects` 缺省为 `false`（Go 零值），Dart 本地版缺省为 `true`；
+- 本版无请求体大小上限，CF 版为 8 MB；
+- 本版会话在进程内存中，重启即失效；CF 版存在 Durable Object 里，可跨实例存活。
+
+## 日志
+
+会打印 `[proxy][session]` / `[proxy][request]` / `[proxy][response]` 三类日志，
+包含 `method` 与完整 `url`，**不含请求体与 Cookie**。
 
 ## 测试
 

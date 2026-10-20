@@ -1,11 +1,32 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'app/app.dart';
+import 'services/diagnostic_log.dart';
 
 export 'app/app.dart' show MyApp;
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Web 代理由网络层在首次请求时初始化，不阻塞本地页面。
-  runApp(const MyApp());
+  // 启动阶段不再初始化任何遥测：Firebase 已彻底移除（依赖与原生配置均已删除，
+  // 原因见 app/telemetry_gate_io.dart 顶部注释），Clarity 的初始化放在
+  // [TelemetryGate] 里——未授权时连初始化都不会发生，授权变化时由它动态生效。
+  // 包一层 Zone 只是为了拦 print：Clarity 的日志（`[Clarity] X: ...`）只往
+  // stdout 打、没有回调接口，而它打日志时跑的就是这个 Zone。拦住后除了照旧
+  // 输出到控制台，再抄一份给应用内「诊断日志」，用户导出报告时就能一起看到。
+  //
+  // 这里用的是 runZoned 而不是 runZonedGuarded：只加 print 钩子、**不动错误
+  // 处理**，未捕获异常仍走 Flutter 默认路径，行为与不包这一层时一致。
+  runZoned(
+    // Web 代理由网络层在首次请求时初始化，不阻塞本地页面。
+    () => runApp(const MyApp()),
+    zoneSpecification: ZoneSpecification(
+      print: (self, parent, zone, line) {
+        // 不是 Clarity 的行，或诊断日志尚未打开时，addClarityLine 内部直接丢弃。
+        parent.print(zone, line);
+        DiagnosticLog.current?.addClarityLine(line);
+      },
+    ),
+  );
 }

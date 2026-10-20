@@ -1,0 +1,561 @@
+import 'package:flutter/material.dart';
+
+import '../app/app_colors.dart';
+import '../app/app_scope.dart';
+import '../app/deferred_navigation.dart';
+import '../viewmodels/schedule_view_model.dart';
+import '../data/schedule_data.dart';
+// 设置页与自定义课程编辑器都只在用户点开时才用得到，改成 deferred 导入：
+// Web 端会被切到独立 chunk，首屏少下一块（自定义课程编辑器同时被课表网格引用，
+// 见 lib/widgets/schedule_grid.dart）。
+import 'custom_courses_page.dart' deferred as custom_courses_page;
+import 'settings_page.dart' deferred as settings_page;
+import '../widgets/schedule_grid.dart';
+import '../widgets/semester_start_date_hint.dart';
+import '../widgets/week_selector.dart';
+
+class SchedulePage extends StatefulWidget {
+  const SchedulePage({super.key});
+
+  @override
+  State<SchedulePage> createState() => _SchedulePageState();
+}
+
+class _SchedulePageState extends State<SchedulePage> {
+  late final ScheduleViewModel viewModel = AppScope.of(context).schedule;
+
+  void _changeWeek(int delta) {
+    if (delta == 0) {
+      return;
+    }
+    final nextWeek = (viewModel.selectedWeek + delta)
+        .clamp(ScheduleViewModel.minWeek, ScheduleViewModel.maxWeek)
+        .toInt();
+    if (nextWeek == viewModel.selectedWeek) {
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              viewModel.selectedWeek == ScheduleViewModel.minWeek
+                  ? '已经是第 1 周'
+                  : '已经是第 25 周',
+            ),
+            duration: const Duration(milliseconds: 900),
+          ),
+        );
+      return;
+    }
+    viewModel.changeWeek(delta);
+    AppScope.of(
+      context,
+    ).diagnostics.addAction('切换周次', detail: '第 ${viewModel.selectedWeek} 周');
+  }
+
+  Future<void> _openCustomCourseEditorAtSlot(
+    int dayIndex,
+    int startSection,
+  ) async {
+    AppScope.of(context).diagnostics.addAction(
+      '长按课表空白处',
+      detail: '添加自定义课程（星期${dayIndex + 1} · 第${startSection + 1}节起）',
+    );
+    // 编辑器所在的库是延迟加载的（Web 端独立 chunk）：先把 chunk 拉下来再打开。
+    // Android 上没有 chunk 概念，这一步立即完成，行为与原来一致。
+    await custom_courses_page.loadLibrary();
+    if (!mounted) return;
+    await custom_courses_page.openCustomCourseEditor(
+      context,
+      initialDayIndex: dayIndex,
+      initialStartSection: startSection,
+      initialWeeks: [viewModel.selectedWeek],
+      useDialog: true,
+    );
+  }
+
+  /// 下拉刷新：与个人页「重新同步课表与成绩」按钮走同一条通路
+  /// （`LoginViewModel.resync`），即「用户主动发起」级别——不加随机前导延时，
+  /// 课表、考试、成绩一起重新拉取一遍。
+  ///
+  /// 结果无论成败都给一句提示：下拉手势没有别的反馈渠道，而同步失败时界面
+  /// 仍会继续展示本地缓存，不说的话看起来跟刷新成功一模一样。
+  Future<void> _handleRefresh() async {
+    final dependencies = AppScope.of(context);
+    dependencies.diagnostics.addAction('下拉刷新课表');
+    void show(String message) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+    }
+
+    // 已经有一轮同步在跑（冷启动自动同步、上一次下拉）时 resync 会直接返回，
+    // 既没有新的成功也没有新的失败，不能当成「已更新」来提示。
+    if (dependencies.login.isLoading) {
+      show('正在同步中，请稍候');
+      return;
+    }
+    // 本地没有账号密码（未登录 / 已退出）时无从同步，提示去登录页。
+    if (!dependencies.login.hasSavedCredentials) {
+      show('请先登录教务系统');
+      return;
+    }
+    await dependencies.login.resync();
+    if (!mounted) return;
+    final error = dependencies.login.lastError;
+    show(error == null ? '课表已同步' : '同步失败：$error');
+  }
+
+  Future<void> _openSemesterStartDateSettings() async {
+    AppScope.of(context).diagnostics.addAction('打开设置', detail: '设置学期开始日期');
+    // 周次推算全靠这个日期，进设置前先把取值规则说清楚（每学期提醒一次）。
+    await remindSemesterStartRule(context, semester: viewModel.semesterName);
+    if (!mounted) return;
+    await pushDeferredPage(
+      context,
+      load: settings_page.loadLibrary,
+      builder: () => settings_page.SettingsPage(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, child) {
+        final allCourses = [
+          ...viewModel.scheduleCourses,
+          ...viewModel.examCourses(),
+        ];
+        final visibleCourses = viewModel.visibleCourses(allCourses);
+        final scheduleBackgroundBytes = viewModel.scheduleBackgroundBytes;
+        final scheduleBackgroundOpacity = viewModel.scheduleBackgroundOpacity;
+        final hasCachedOnlineSchedule =
+            !viewModel.isLoggedIn && viewModel.hasLiveData;
+        final showLoginHint = !viewModel.isLoggedIn && allCourses.isEmpty;
+        final showEmptyHint = allCourses.isEmpty && !showLoginHint;
+        final headerDates = viewModel.showWholeSemester
+            ? null
+            : viewModel.headerDates();
+        final highlightedDayIndex = viewModel.showWholeSemester
+            ? null
+            : viewModel.highlightedDayIndex();
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxWidth < 420;
+            final pagePadding = compact ? 4.0 : 6.0;
+            final sectionGap = compact ? 10.0 : 12.0;
+            final heroPadding = compact ? 12.0 : 16.0;
+            final heroRadius = compact ? 22.0 : 28.0;
+            final cardRadius = compact ? 22.0 : 28.0;
+            final semesterLabel = viewModel.semesterName ?? '未知学期';
+            final cardColor = AppColors.card(context);
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                pagePadding,
+                pagePadding,
+                pagePadding,
+                10,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: EdgeInsets.all(heroPadding),
+                    decoration: BoxDecoration(
+                      gradient: AppColors.heroGradient(context),
+                      borderRadius: BorderRadius.circular(heroRadius),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    viewModel.isLoggedIn
+                                        ? semesterLabel
+                                        : hasCachedOnlineSchedule
+                                        ? '$semesterLabel（缓存）'
+                                        : '本地自定义课表',
+                                    style: TextStyle(
+                                      color: AppColors.placeholderTint(context),
+                                      fontSize: compact ? 14 : 16,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (viewModel.studentName != null) ...[
+                                    const SizedBox(height: 2),
+                                    Row(
+                                      children: [
+                                        Tooltip(
+                                          message: viewModel.hideStudentName
+                                              ? '显示姓名'
+                                              : '隐藏姓名',
+                                          child: InkResponse(
+                                            onTap: () {
+                                              setState(() {
+                                                viewModel.hideStudentName =
+                                                    !viewModel.hideStudentName;
+                                              });
+                                              AppScope.of(
+                                                context,
+                                              ).diagnostics.addAction(
+                                                viewModel.hideStudentName
+                                                    ? '隐藏学号姓名'
+                                                    : '显示学号姓名',
+                                              );
+                                            },
+                                            radius: compact ? 14 : 16,
+                                            containedInkWell: false,
+                                            highlightShape: BoxShape.circle,
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(1),
+                                              child: Icon(
+                                                viewModel.hideStudentName
+                                                    ? Icons
+                                                          .visibility_off_outlined
+                                                    : Icons.visibility_outlined,
+                                                color:
+                                                    AppColors.placeholderTint(
+                                                      context,
+                                                    ),
+                                                size: compact ? 15 : 16,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 2),
+                                        Expanded(
+                                          child: Text(
+                                            viewModel.hideStudentName
+                                                ? _maskValue(
+                                                    viewModel.studentName!,
+                                                  )
+                                                : viewModel.studentName!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: AppColors.placeholderTint(
+                                                context,
+                                              ),
+                                              fontSize: compact ? 12 : 14,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  margin: const EdgeInsets.only(right: 8),
+                                  height: compact ? 40 : 48,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(
+                                      compact ? 14 : 18,
+                                    ),
+                                  ),
+                                  child: IconButton(
+                                    onPressed: showLoginHint
+                                        ? null
+                                        : () {
+                                            setState(() {
+                                              viewModel.showWholeSemester =
+                                                  !viewModel.showWholeSemester;
+                                            });
+                                            AppScope.of(
+                                              context,
+                                            ).diagnostics.addAction(
+                                              viewModel.showWholeSemester
+                                                  ? '切换为整学期课表'
+                                                  : '切换为单周课表',
+                                            );
+                                            // 切换后给一句即时确认：两种视图
+                                            // 的差别不一定一眼能看出来（整学
+                                            // 期视图要滚动才能察觉），提示文
+                                            // 案与诊断日志保持同口径。
+                                            ScaffoldMessenger.maybeOf(context)
+                                              ?..hideCurrentSnackBar()
+                                              ..showSnackBar(
+                                                SnackBar(
+                                                  content: Text(
+                                                    viewModel.showWholeSemester
+                                                        ? '已切换为整学期课表'
+                                                        : '已切换为单周课表',
+                                                  ),
+                                                  duration: const Duration(
+                                                    seconds: 2,
+                                                  ),
+                                                ),
+                                              );
+                                          },
+                                    tooltip: viewModel.showWholeSemester
+                                        ? '切换到单周课表'
+                                        : '切换到整学期课表',
+                                    visualDensity: VisualDensity.compact,
+                                    icon: Icon(
+                                      viewModel.showWholeSemester
+                                          ? Icons.view_week_outlined
+                                          : Icons.calendar_view_month_rounded,
+                                      color: Colors.white,
+                                      size: compact ? 18 : 20,
+                                    ),
+                                  ),
+                                ),
+                                Opacity(
+                                  opacity: viewModel.showWholeSemester
+                                      ? 0.55
+                                      : 1,
+                                  child: IgnorePointer(
+                                    ignoring: viewModel.showWholeSemester,
+                                    child: WeekSelector(
+                                      compact: compact,
+                                      value: viewModel.selectedWeek,
+                                      minWeek: ScheduleViewModel.minWeek,
+                                      maxWeek: ScheduleViewModel.maxWeek,
+                                      onChanged: showLoginHint
+                                          ? null
+                                          : (week) => _changeWeek(
+                                              week - viewModel.selectedWeek,
+                                            ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        if (showLoginHint) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            '当前未登录，可在应用中添加自定义课程。',
+                            style: TextStyle(
+                              color: AppColors.placeholderTint(context),
+                            ),
+                          ),
+                        ] else if (hasCachedOnlineSchedule) ...[
+                          const SizedBox(height: 10),
+                          if (viewModel.isSyncing)
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.8,
+                                    color: AppColors.placeholderTint(context),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '正在尝试从远程获取最新课表…',
+                                    style: TextStyle(
+                                      color: AppColors.placeholderTint(context),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            Text(
+                              '账号未登录，显示缓存内容',
+                              style: TextStyle(
+                                color: AppColors.placeholderTint(context),
+                              ),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (!viewModel.hasSemesterStartDate)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _openSemesterStartDateSettings,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.primaryDeep,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          icon: const Icon(
+                            Icons.event_available_rounded,
+                            size: 18,
+                          ),
+                          label: const Text('设置开学日期'),
+                        ),
+                      ),
+                    ),
+                  SizedBox(height: sectionGap),
+                  Expanded(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: cardColor,
+                        borderRadius: BorderRadius.circular(cardRadius),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.shadow(context),
+                            blurRadius: 20,
+                            offset: Offset(0, 12),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(cardRadius),
+                        child: showLoginHint
+                            ? _SchedulePlaceholder(
+                                icon: Icons.lock_outline_rounded,
+                                title: '请先登录教务系统',
+                                message: '登录成功后显示当前周课表。',
+                                backgroundOverlay:
+                                    scheduleBackgroundBytes != null,
+                                onRefresh: _handleRefresh,
+                              )
+                            : showEmptyHint
+                            ? _SchedulePlaceholder(
+                                icon: Icons.calendar_month_outlined,
+                                title: '暂无课表数据',
+                                message: '当前账号还没有同步到课表内容，请稍后重新同步。',
+                                backgroundOverlay:
+                                    scheduleBackgroundBytes != null,
+                                onRefresh: _handleRefresh,
+                              )
+                            : GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onHorizontalDragEnd: (details) {
+                                  if (viewModel.showWholeSemester) {
+                                    return;
+                                  }
+                                  final velocity = details.primaryVelocity ?? 0;
+                                  if (velocity.abs() < 250) {
+                                    return;
+                                  }
+                                  _changeWeek(velocity < 0 ? 1 : -1);
+                                },
+                                child: ScheduleGrid(
+                                  days: scheduleDays,
+                                  headerDates: headerDates,
+                                  highlightedDayIndex: highlightedDayIndex,
+                                  times: scheduleTimes,
+                                  endTimes: scheduleEndTimes,
+                                  courses: visibleCourses,
+                                  // 整学期视图没有单一周次，此时备注按“全部周次”处理。
+                                  currentWeek: viewModel.showWholeSemester
+                                      ? null
+                                      : viewModel.selectedWeek,
+                                  onEmptySlotLongPress:
+                                      _openCustomCourseEditorAtSlot,
+                                  backgroundImageBytes: scheduleBackgroundBytes,
+                                  backgroundImageOpacity:
+                                      scheduleBackgroundOpacity,
+                                  onRefresh: _handleRefresh,
+                                  transitionKey: viewModel.selectedWeek,
+                                  transitionDirection:
+                                      viewModel.weekTransitionDirection,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  String _maskValue(String value) {
+    if (value.isEmpty) {
+      return '';
+    }
+    return List.filled(value.length, '*').join();
+  }
+}
+
+class _SchedulePlaceholder extends StatelessWidget {
+  const _SchedulePlaceholder({
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.backgroundOverlay,
+    required this.onRefresh,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final bool backgroundOverlay;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: backgroundOverlay ? AppColors.scheduleOverlay(context) : null,
+      // 占位内容本身不可滚动，这里补一层「只能下拉」的滚动视图：高度撑满卡片
+      // 以便内容继续垂直居中，下拉产生的 overscroll 交给 RefreshIndicator。
+      child: RefreshIndicator(
+        onRefresh: onRefresh,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 42, color: AppColors.primaryDeep),
+                        const SizedBox(height: 14),
+                        Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary(context),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          message,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.5,
+                            color: AppColors.textSecondary(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}

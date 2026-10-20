@@ -5,6 +5,7 @@ import '../models/remote_notice.dart';
 import '../services/app_metadata_service.dart';
 import '../services/preferences_service.dart';
 import '../services/remote_content_service.dart';
+import '../services/server_clock.dart';
 
 /// 决定「这次到底要不要给用户看东西」。
 ///
@@ -14,7 +15,12 @@ import '../services/remote_content_service.dart';
 /// 与 [RemoteContentService] 一样，**任何一步取不到数据都视为「没有内容」**，
 /// 返回空结果而不是报错——调用方拿不到东西就什么都不做。
 class NoticeRepository {
-  NoticeRepository(this._remote, this._metadata, this._storage);
+  NoticeRepository(
+    this._remote,
+    this._metadata,
+    this._storage, {
+    ServerClock? clock,
+  }) : _clock = clock;
 
   /// 已经提示过的版本号（已规范化，不含前导 `v`）。
   static const _promptedVersionKey = 'prompted_update_version';
@@ -36,11 +42,59 @@ class NoticeRepository {
   final AppMetadataService _metadata;
   final PreferencesService _storage;
 
+  /// 服务器时间校准；为空时按设备时间判断（与加入校准前行为一致）。
+  final ServerClock? _clock;
+
+  /// 更新信息的**进程内去重窗口**。
+  ///
+  /// 见 [remoteUpdate]：一次冷启动里同一份 `package_info.json` 会被问三遍
+  /// （弹窗判断、胶囊判断、进「个人」页再核对一次），30 秒足够把它们并成一次，
+  /// 又短到不影响"用户装完新版本回来时胶囊该消失"。
+  static const _updateCacheTtl = Duration(seconds: 30);
+
+  /// 上一次读取的结果；`null` 也可能是"有效答案"（拉取失败），所以另存时间戳。
+  RemoteUpdate? _cachedUpdate;
+  DateTime? _cachedUpdateAt;
+
+  /// 正在路上的那次请求：并发调用共享它，避免同时打两发。
+  Future<RemoteUpdate?>? _updateInFlight;
+
   /// 远端当前的更新信息（**不比较本机版本**，也不看是否已提示过）。
   ///
   /// 供「关于 → 检查更新」这种"只想知道远端是多少"的入口使用：无论远端比本机
   /// 新不新都返回它，拉取 / 解析失败才返回 null。
-  Future<RemoteUpdate?> remoteUpdate() => _remote.fetchUpdate();
+  ///
+  /// [_updateCacheTtl] 内只真正拉一次：弹窗判断（[pendingUpdate]）与胶囊判断
+  /// （[availableUpdate]）读的是**同一份 JSON**，过去各自发一次、还彼此串行，
+  /// 白白多两个往返。这里只抹平"同一屏 / 相邻操作"里的重复，不是业务缓存——
+  /// 用户装完新版本回来时早已超出这个窗口，判断结果依旧按真实数据来。
+  ///
+  /// [force] 供「关于 → 检查更新」这种**用户主动发起**的入口使用：它要的是
+  /// "现在远端到底是什么"，不能拿刚缓存过的结果糊弄；此时若已有请求在路上，
+  /// 仍然复用它（没必要并发打两发）。
+  Future<RemoteUpdate?> remoteUpdate({bool force = false}) async {
+    final cachedAt = _cachedUpdateAt;
+    if (!force &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _updateCacheTtl) {
+      return _cachedUpdate;
+    }
+    final inFlight = _updateInFlight;
+    if (inFlight != null) return inFlight;
+
+    // fetchUpdate 内部把异常都吃掉了，这里不必再包一层 try/catch；
+    // 失败同样算这一小段时间的"答案"，避免抖动时被反复重试。
+    final request = _remote.fetchUpdate();
+    _updateInFlight = request;
+    try {
+      final update = await request;
+      _cachedUpdate = update;
+      _cachedUpdateAt = DateTime.now();
+      return update;
+    } finally {
+      _updateInFlight = null;
+    }
+  }
 
   /// 当前是否存在比本机新的远端版本（**不看**「是否已提示过」）。
   ///
@@ -97,17 +151,25 @@ class NoticeRepository {
     return prompted == normalizeAppVersion(update.version) ? null : update;
   }
 
-  /// 还没给用户看过、且适用于本机版本的公告；拉取失败或没有新公告时返回空列表。
+  /// 还没给用户看过、且此刻适用于本机版本与投放时间窗的公告；
+  /// 拉取失败或没有新公告时返回空列表。
   Future<List<RemoteNotice>> pendingNotices() async {
     final notices = await _remote.fetchNotices();
     if (notices.isEmpty) return const [];
     final seen = _readSeenNoticeIds();
-    // 分版本投放只能由客户端判断：远端是同一个静态 JSON，不区分请求方版本。
-    // 注意被版本挡掉的公告不会进入 [markNoticesSeen]，用户升级到适用版本后仍能看到。
+    // 分版本投放与定时投放都只能由客户端判断：远端是同一个静态 JSON，
+    // 既不区分请求方版本，也不会到点自己改内容。
+    // 注意被版本或时间挡掉的公告不会进入 [markNoticesSeen]：用户升级到适用
+    // 版本、或等到生效时刻后再检查时，仍然能看到。
     final localVersion = await _localVersion();
+    // 用校准后的"现在"判断时间窗：这次请求本身刚把 CDN 的 `Date` 交给我们，所以
+    // 同一次启动的首轮判断就已经是校准过的（拿不到 `Date` 时退化为设备时间）。
+    final now = _clock?.now() ?? DateTime.now();
     return [
       for (final notice in notices)
-        if (!seen.contains(notice.id) && notice.appliesToVersion(localVersion))
+        if (!seen.contains(notice.id) &&
+            notice.appliesToVersion(localVersion) &&
+            notice.isActiveAt(now))
           notice,
     ];
   }

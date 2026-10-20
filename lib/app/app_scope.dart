@@ -5,12 +5,17 @@ import '../services/app_metadata_service.dart';
 import '../services/build_info_service.dart';
 import '../services/app_update_service.dart';
 import '../services/remote_content_service.dart';
+import '../services/server_clock.dart';
 import '../services/diagnostic/alert_center.dart';
 import '../services/diagnostic_log.dart';
 import '../services/diagnostic_store.dart';
 import '../services/external_link_service.dart';
 import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
+import '../background/background_sync_controller.dart';
+import '../background/background_sync_run_log.dart';
+import '../background/background_sync_service.dart';
+import '../background/background_sync_state.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/notification_service.dart';
 import '../viewmodels/about_view_model.dart';
@@ -54,6 +59,12 @@ class AppDependencies {
     ImagePickerService? images,
   }) {
     final preferences = storage ?? SharedPreferencesService();
+    _preferences = preferences;
+    // 后台同步写回磁盘后，前台内存里的副本会过期（App 一直在后台时尤其明显），
+    // 回到前台按这里的时间戳补一次本地读取。
+    _backgroundSyncState = BackgroundSyncStateStore(preferences);
+    // 后台每次运行的记录（"到底跑没跑、为什么停"就靠它回答），设置页可查看。
+    backgroundSyncRunLog = BackgroundSyncRunLog(preferences);
     // 告警中心与日志实例在这里装配：日志负责落盘，告警负责"要不要打扰用户"。
     alertCenter = DiagnosticAlertCenter();
     diagnostics = DiagnosticLog(
@@ -61,6 +72,9 @@ class AppDependencies {
       createDiagnosticStore(preferences),
       alerts: alertCenter,
     );
+    // 设备时钟校准：公告的投放时间窗由客户端判断，判断用的"现在"以 CDN 响应头
+    // 的 `Date` 为准（详见 ServerClock）。它只是旁路——校准不上就退回设备时间。
+    serverClock = ServerClock(diagnostics: diagnostics);
     _api =
         api ??
         NjustJwcService(
@@ -106,6 +120,15 @@ class AppDependencies {
     alerts = ExamScoreAlertService(preferences);
     // 系统通知（考试安排、成绩出分）；平台不支持时自动静默。
     notifications = AppNotificationService(diagnostics: diagnostics);
+    // 后台周期检查（考试 / 成绩）的注册状态机：它只负责"注册还是取消"，
+    // 真正的同步逻辑在 lib/background/background_sync_service.dart。
+    backgroundSyncController = BackgroundSyncController(
+      settingsRepository,
+      account,
+      alerts,
+      storage: preferences,
+      runLog: backgroundSyncRunLog,
+    );
     // 课程号 → 任课教师（成绩表没有教师列，课表里有）：课表同步时顺手记录，
     // 成绩里出现、本地却没有的学期由 SessionActions 在启动后补齐。
     // 要在 session 之前建好。
@@ -126,9 +149,10 @@ class AppDependencies {
     // 更新信息与公告是两个独立接口：各自请求、各自解析、各自失败。
     // 任一环节出问题都只返回空结果，界面据此静默跳过，不做任何提示。
     final noticeRepository = NoticeRepository(
-      RemoteContentService(diagnostics: diagnostics),
+      RemoteContentService(diagnostics: diagnostics, clock: serverClock),
       metadata,
       preferences,
+      clock: serverClock,
     );
     // 「关于」里的检查更新也读同一份远端指针，因此与公告 / 胶囊共用这个仓储：
     // 判断"有没有更新"的口径处处一致，不会一处说有、另一处说没有。
@@ -172,7 +196,8 @@ class AppDependencies {
     // 它（像公告一样）随时可能拉不到，失败只记日志，不产生任何用户可见的反馈。
     // 云端缺某个学期时，用已登录的教务处会话查「教学周历」作为回退来源。
     semesterSyncRepository = LocalSemesterSyncRepository(
-      RemoteContentService(diagnostics: diagnostics),
+      // 校历请求同样落在同一台 CDN 上，顺带多一个校准样本。
+      RemoteContentService(diagnostics: diagnostics, clock: serverClock),
       settingsRepository,
       preferences,
       fetchFromAcademicAffairs: (term) =>
@@ -249,6 +274,54 @@ class AppDependencies {
     // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
     networkDiagnostic = NetworkDiagnosticViewModel();
   }
+
+  /// 手动跑一次后台同步（设置页「立即检查一次」）。
+  ///
+  /// 与 WorkManager 触发的那次是**同一套代码**、同一份日志，所以用户不必等
+  /// 15 分钟也能验证"后台同步到底能不能跑通"，排查时也能立刻拿到一条运行记录。
+  ///
+  /// 它复用前台已登录的会话，不额外做别的动作；失败也照常返回 [BackgroundSyncOutcome]，
+  /// 不向界面抛异常。
+  Future<BackgroundSyncOutcome> runBackgroundSyncNow() {
+    final service = BackgroundSyncService(
+      storage: _preferences,
+      api: _api,
+      account: account,
+      alerts: alerts,
+      notifications: notifications,
+      state: _backgroundSyncState,
+      runLog: backgroundSyncRunLog,
+      diagnostics: diagnostics,
+    );
+    return service.run();
+  }
+
+  /// 后台同步写回磁盘后，把最新的考试 / 成绩读回内存。
+  ///
+  /// 后台任务跑在**另一个 isolate** 里，它更新的是磁盘上的 `exam_entries` /
+  /// `score_entries`；前台进程被压在后台时内存里的副本并不会自动跟着变。
+  /// 回到前台时调一次，用户看到的就是最新的——顺带触发考试 / 成绩仓库的
+  /// 通知，提醒检查（弹窗）也就跟着跑一遍。
+  ///
+  /// 只读本地、不联网；首次调用没有可比对的时间戳，直接记基线不做事。
+  Future<void> restoreRemoteCachesIfUpdatedByBackground() async {
+    final snapshot = await _backgroundSyncState.read();
+    final examSynced = snapshot.lastExamSyncAt;
+    final scoreSynced = snapshot.lastScoreSyncAt;
+    final loadedExam = _lastLoadedExamSyncAt;
+    final loadedScore = _lastLoadedScoreSyncAt;
+    _lastLoadedExamSyncAt = examSynced ?? loadedExam;
+    _lastLoadedScoreSyncAt = scoreSynced ?? loadedScore;
+    if (loadedExam != null &&
+        backgroundSyncWroteNewerData(loadedExam, examSynced)) {
+      await examsRepository.restore();
+    }
+    if (loadedScore != null &&
+        backgroundSyncWroteNewerData(loadedScore, scoreSynced)) {
+      await scoresRepository.restore();
+    }
+  }
+
   late final AboutViewModel about;
 
   /// 存储与清理：统计并清理各类缓存与临时文件。
@@ -262,7 +335,19 @@ class AppDependencies {
   late final BuildInfoService buildInfo;
   late final DiagnosticLog diagnostics;
   late final DiagnosticAlertCenter alertCenter;
+
+  /// 设备时钟校准：以 CDN 响应头的 `Date` 为权威时间，公告的投放时间窗据此判断。
+  late final ServerClock serverClock;
   late final NjustJwcService _api;
+  late final PreferencesService _preferences;
+  late final BackgroundSyncStateStore _backgroundSyncState;
+
+  /// 后台同步的运行记录（最近若干次），设置页可查看。
+  late final BackgroundSyncRunLog backgroundSyncRunLog;
+
+  /// 前台最后一次把考试 / 成绩存档读进内存的时间（用于与后台同步比对）。
+  DateTime? _lastLoadedExamSyncAt;
+  DateTime? _lastLoadedScoreSyncAt;
   late final AccountRepository account;
   late final ScheduleRepository scheduleRepository;
   late final ScoresRepository scoresRepository;
@@ -275,6 +360,9 @@ class AppDependencies {
 
   /// 系统通知（考试安排、成绩出分）。
   late final AppNotificationService notifications;
+
+  /// 后台周期任务的注册 / 取消（按设置与登录态对齐）。
+  late final BackgroundSyncController backgroundSyncController;
 
   /// 学期开学日期的云端同步：保存开关、云端校历缓存与用户已经做过的决定。
   late final SemesterSyncRepository semesterSyncRepository;
@@ -334,6 +422,7 @@ class AppDependencies {
     semesterSyncRepository.dispose();
     diagnostics.dispose();
     alertCenter.dispose();
+    serverClock.dispose();
     // 只是退出进程，保留本地会话以便下次冷启动免登录。
     _api.clearSession(clearPersisted: false);
   }

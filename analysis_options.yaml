@@ -16,6 +16,11 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # 鸿蒙子工程是独立包（自带 pubspec.yaml 与 analysis_options.yaml），依赖 OHOS 版
+    # Flutter SDK 才有 TargetPlatform.ohos 等 API。用标准 SDK 从根目录分析会把它当成
+    # 本包的一部分而报 undefined_enum_constant；本地因为它有自己的 .dart_tool 被跳过，
+    # CI 上新克隆没有该目录，就会误报。改在 DevEco / 鸿蒙工具链里单独分析。
+    - harmonyos_app/**
 include: package:flutter_lints/flutter.yaml
 
 linter:

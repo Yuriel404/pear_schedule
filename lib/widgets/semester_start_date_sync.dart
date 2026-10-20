@@ -1,9 +1,36 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_scope.dart';
 import '../models/semester_date_catalog.dart';
 import '../models/semester_sync_plan.dart';
 import 'semester_sync_dialog.dart';
+
+/// 「课表与开学日期已就绪」自动提示的文案；不该展示时返回 null。
+///
+/// 自动路径（登录后的启动补同步）在「参考数据与本地一致」时用这条提示
+/// 告诉用户课表与开学日期已就绪。三种情况不产出文案、也就不弹提示：
+/// - 同步总开关关闭（整条同步都不工作，提示更无从谈起）；
+/// - 用户关过这条提示（提示条上的「不再提醒」与设置页的「同步完成提示」
+///   开关写的是同一个偏好 `SettingsRepository.showSyncReadyNotice`）；
+/// - 本地没有开学日期（说不清具体日期，且该场景由 missing / 弹窗路径负责）。
+///
+/// 独立成函数是为了让单测能直接覆盖「关闭后不再展示」这条约定，
+/// 不必搭起整个 AppDependencies（见 `test/widgets/semester_start_date_sync_test.dart`）。
+String? syncReadyNoticeText({
+  required bool syncEnabled,
+  required bool noticeEnabled,
+  required String semester,
+  required DateTime? startDate,
+  required String sourceLabel,
+}) {
+  if (!syncEnabled || !noticeEnabled || startDate == null) return null;
+  // 带上学期号与具体日期：光说「已读取课表与开学日期」用户不知道是哪一学期、
+  // 哪一天，核对时还得再翻设置页。
+  return '已读取 $semester 学期课表和开学日期 ${formatSemesterDate(startDate)}'
+      '（$sourceLabel）';
+}
 
 /// 开学日期同步的整条交互流程。
 ///
@@ -33,14 +60,38 @@ Future<void> syncSemesterStartDate(
   final messenger = ScaffoldMessenger.maybeOf(context);
   final term = semester.trim();
 
-  void notify(String text) {
+  /// [offerDisable] 为 true 时在提示条右侧挂「不再提醒」：点一下即持久化
+  /// 关闭这条提示（设置 → 通用设置 →「同步完成提示」可重新开启）。
+  ///
+  /// 只给自动路径的「已读取」提示用：手动路径（设置页点「同步开学日期」、
+  /// 切换学期）是用户明确发起的操作，结果必须回显，不提供关掉提示的入口。
+  void notify(String text, {bool offerDisable = false}) {
     if (messenger == null) return;
     // 不显式指定 behavior：弹出形态跟随主题里的 snackBarTheme
     // （设置 → 主题 → 提示条样式），这里写死会让该设置失效。
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(content: Text(text), duration: const Duration(seconds: 3)),
+        SnackBar(
+          content: Text(text),
+          // 带按钮时给更长的停留时间：3 秒来不及看清并点中按钮。
+          duration: Duration(seconds: offerDisable ? 5 : 3),
+          action: offerDisable
+              ? SnackBarAction(
+                  label: '不再提醒',
+                  onPressed: () {
+                    unawaited(deps.settings.setShowSyncReadyNotice(false));
+                    deps.diagnostics.addAction(
+                      '关闭同步完成提示',
+                      detail: '用户在提示条上点「不再提醒」',
+                    );
+                    // 光消失用户不知道发生了什么、也不知道去哪恢复：
+                    // 给一条可见回执，把重新开启的入口写清楚。
+                    notify('已关闭该提示，可在「设置 → 同步完成提示」中重新开启。');
+                  },
+                )
+              : null,
+        ),
       );
     // 提示是否真的发出过，日志是唯一凭证（SnackBar 本身不写日志）：
     // 排查「同步了但没提示」时，看这里就知道断在哪一环。
@@ -74,19 +125,17 @@ Future<void> syncSemesterStartDate(
     } else {
       // 登录进来的自动补同步走到这里 = 参考数据与本地一致（或已决定过）：
       // 此时明确告诉用户「课表与开学日期已就绪」及来源，不再完全静默。
-      // 同步开关关闭、或本地还没设开学日期（后者由 missing / 弹窗路径
-      // 负责）时不弹，避免无意义的噪音。
-      if (deps.semesterSync.enabled) {
-        final date = deps.settings.semesterStartDate;
-        if (date != null) {
-          // 带上学期号与具体日期：光说「已读取课表与开学日期」用户不知道
-          // 是哪一学期、哪一天，核对时还得再翻设置页。
-          notify(
-            '已读取 $term 学期课表和开学日期 ${formatSemesterDate(date)}'
-            '（${deps.semesterSync.sourceLabel(term)}）',
-          );
-        }
-      }
+      // 是否展示与文案都由 [syncReadyNoticeText] 决定：用户关过提示
+      // （提示条上的「不再提醒」）、同步开关关闭、或本地还没设开学日期
+      // （后者由 missing / 弹窗路径负责）时不弹，避免无意义的噪音。
+      final text = syncReadyNoticeText(
+        syncEnabled: deps.semesterSync.enabled,
+        noticeEnabled: deps.settings.showSyncReadyNotice,
+        semester: term,
+        startDate: deps.settings.semesterStartDate,
+        sourceLabel: deps.semesterSync.sourceLabel(term),
+      );
+      if (text != null) notify(text, offerDisable: true);
     }
     return;
   }
@@ -107,8 +156,10 @@ Future<void> syncSemesterStartDate(
   // 确认对话框必须挂在活页面上：页面已销毁时只能放弃弹窗，
   // 改用一句提示交代「有参考日期但没问成」，避免静默。
   if (!context.mounted) {
-    notify('检测到 ${plan.semester} 的参考日期，'
-        '可在「设置 → 学期开始日期」中查看或采用。');
+    notify(
+      '检测到 ${plan.semester} 的参考日期，'
+      '可在「设置 → 学期开始日期」中查看或采用。',
+    );
     return;
   }
   final choice = await showSemesterSyncDialog(context, plan);

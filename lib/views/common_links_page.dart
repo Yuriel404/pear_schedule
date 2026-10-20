@@ -85,10 +85,7 @@ const _linkGroups = <_LinkGroup>[
     title: '考试与证书',
     links: [
       _LinkItem('四六级报名', 'http://cet-bm.neea.edu.cn/'),
-      _LinkItem(
-        '四六级准考证',
-        'http://cet-bm.neea.edu.cn/Home/QueryTestTicke',
-      ),
+      _LinkItem('四六级准考证', 'http://cet-bm.neea.edu.cn/Home/QueryTestTicke'),
       _LinkItem('四六级成绩', 'http://cet.neea.edu.cn/cet/'),
       _LinkItem(
         '计算机等级考试报名&准考证',

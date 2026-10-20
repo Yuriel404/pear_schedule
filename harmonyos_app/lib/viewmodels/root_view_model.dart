@@ -1,0 +1,142 @@
+import 'dart:async';
+
+import '../repositories/schedule_repository.dart';
+import 'view_model.dart';
+import '../repositories/account_repository.dart';
+import '../repositories/semester_sync_repository.dart';
+import '../repositories/settings_repository.dart';
+import '../services/diagnostic_log.dart';
+import 'session_actions.dart';
+
+class AppViewModel extends ViewModel {
+  final ScheduleRepository _schedule;
+  AppViewModel(
+    this._account,
+    this._schedule,
+    this._settings,
+    this._semesterSync,
+    this._session, {
+    DiagnosticLog? diagnostics,
+  }) : _diagnostics = diagnostics,
+       super([_session, _account, _schedule, _settings]);
+  final AccountRepository _account;
+  final SettingsRepository _settings;
+  final SemesterSyncRepository _semesterSync;
+  final SessionActions _session;
+  final DiagnosticLog? _diagnostics;
+  bool get hasAcceptedUserAgreement => _settings.hasAcceptedUserAgreement;
+
+  /// 是否需要展示《使用协议与隐私政策》弹窗。
+  ///
+  /// 判据是**政策版本**而不是「同意过没有」：这样政策改版后，已经同意过旧版的
+  /// 老用户也会再看到一次，重新做出选择。
+  bool get needsPolicyConsent => _settings.needsPolicyConsent;
+  bool get hasScheduleCache => _schedule.hasScheduleCache;
+  bool get isLoggedIn => _account.isLoggedIn;
+
+  bool hasCheckedStartup = false;
+  int currentIndex = 2;
+  bool _lastLoggedIn = false;
+  bool _choseStartupTab = false;
+  bool _syncingAtStartup = false;
+
+  void selectTab(int index) {
+    _choseStartupTab = true;
+    currentIndex = index;
+    notifyListeners();
+  }
+
+  @override
+  void onDataChanged() {
+    if (!_choseStartupTab && hasScheduleCache) {
+      currentIndex = 1;
+      _choseStartupTab = true;
+    }
+    if (_lastLoggedIn != isLoggedIn) {
+      // 后台自动登录或会话失效时，保留用户当前查看的页面。
+      if (!_syncingAtStartup) currentIndex = isLoggedIn ? 1 : 2;
+      _lastLoggedIn = isLoggedIn;
+    }
+    super.onDataChanged();
+  }
+
+  Future<void>? _initialization;
+  Future<void> initialize() => _initialization ??= _initialize();
+
+  bool _autoSyncing = false;
+
+  /// 首帧之后正在进行的自动同步，用于界面顶部的细进度条。
+  bool get isAutoSyncing => _autoSyncing;
+
+  /// 冷启动初始化。
+  ///
+  /// 只等本地状态（设置、缓存、账号），网络同步放到首帧之后，
+  /// 这样启动过程不会因为网络慢而一直转圈。
+  Future<void> _initialize() async {
+    try {
+      // 诊断日志、设置与云端同步开关互不依赖，并行读取。
+      await Future.wait([
+        _diagnostics?.restore() ?? Future<void>.value(),
+        _settings.restore(),
+        // 同步开关与"已经决定过的事"是本地存档，先读回来，
+        // 免得切换学期时当成全新的学期又问一遍。
+        _semesterSync.restore(),
+      ]);
+      if (_settings.hasAcceptedUserAgreement) await _restoreLocalState();
+    } finally {
+      hasCheckedStartup = true;
+      notifyListeners();
+    }
+    unawaited(_syncAfterStartup());
+  }
+
+  /// 恢复本地状态：缓存与账号信息，不涉及网络。
+  Future<void> _restoreLocalState() async {
+    // 先恢复账号：课表仓库要按“上次登录的学号”定位数据分档，顺序不能颠倒，
+    // 否则会先读到尚未归属的全局键。
+    await _account.restore();
+    await _session.restoreCaches();
+  }
+
+  /// 首帧之后再连网同步。失败只影响提示，不影响界面可用性。
+  Future<void> _syncAfterStartup() async {
+    if (!_account.hasSavedCredentials) return;
+    // 按「课表同步策略」决定是否联网：教务课表退补选后基本稳定，默认本地已有
+    // 本学期课表就不再自动更新，把更新交给用户的手动刷新或间隔设置。
+    if (!_session.shouldAutoSyncSchedule(atStartup: true)) {
+      _diagnostics?.add(
+        step: '启动同步已跳过',
+        detail: '本地已有课表缓存，按当前课表同步策略不自动更新',
+      );
+      // 课表不动，但考试/成绩与课表解耦：它们时效敏感（考试随时公布、成绩陆续
+      // 出分），每次启动都静默刷一次，相邻请求间隔 1s。
+      unawaited(_session.refreshExamsAndScoresQuietly());
+      return;
+    }
+    // 启动同步期间的登录态变化不强行切页：进课表交给 onDataChanged 的
+    // 「有课表缓存且用户未主动选页」分支，用户已切页的选择保持不变。
+    _syncingAtStartup = true;
+    _autoSyncing = true;
+    notifyListeners();
+    try {
+      await _session.resync(initial: true);
+    } catch (_) {
+      // resync 内部已记录失败原因，这里只保证启动流程不中断。
+    } finally {
+      _syncingAtStartup = false;
+      _autoSyncing = false;
+      notifyListeners();
+    }
+  }
+
+  /// 记录一次政策同意：版本号、协议状态与数据收集选择一起落盘。
+  ///
+  /// 与旧版「只记协议」的差别只在于多带一个 [dataCollection] 选择；本地状态恢复
+  /// 与启动同步的时序保持不变（同意之后才恢复个人设置、才发起启动同步）。
+  Future<void> acceptPolicy({required bool dataCollection}) async {
+    await _settings.acceptCurrentPolicy(dataCollection: dataCollection);
+    await _restoreLocalState();
+    notifyListeners();
+    unawaited(_syncAfterStartup());
+  }
+}

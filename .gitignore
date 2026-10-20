@@ -58,6 +58,19 @@ app.*.map.json
 /.codebuddy
 /.codebuddy/
 subprojects/announce-platform/.env
+# 鸿蒙副本工程的本地工具链（fork、SDK、pub 缓存），体积巨大不入库
+harmonyos_app/.tools/
+harmonyos_app/build/
+harmonyos_app/ohos/build/
+harmonyos_app/ohos/entry/build/
+.workbuddy-ai
+.codebuddy
+
+# 风控探测脚本（tool/ratelimit_probe.py）的逐次记录，本地产物不入库
+tool/_probe_out/
 
 # 本地工作流说明，仅本机使用，不入库
 /AGENTS.md
+
+# Android 构建产物（含 Gradle 报告），不入库
+/android/build/

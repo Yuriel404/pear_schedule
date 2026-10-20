@@ -9,11 +9,9 @@ import 'view_model.dart';
 /// 判断逻辑全部在 [SemesterSyncRepository] 里，这里只负责顺序
 /// （先读存档、必要时再补拉校历）与结果文案，供界面直接展示。
 class SemesterSyncViewModel extends ViewModel {
-  SemesterSyncViewModel(
-    this._sync, {
-    DiagnosticLog? diagnostics,
-  }) : _diagnostics = diagnostics,
-       super([_sync]);
+  SemesterSyncViewModel(this._sync, {DiagnosticLog? diagnostics})
+    : _diagnostics = diagnostics,
+      super([_sync]);
 
   final SemesterSyncRepository _sync;
   final DiagnosticLog? _diagnostics;
@@ -55,7 +53,9 @@ class SemesterSyncViewModel extends ViewModel {
     // 云端缺这个学期时也要走一次补拉：ensureCatalog 会再尝试教务处回退
     // （同一学期一次会话只试一次，不会反复等待网络）。
     final needFetch =
-        forceRefresh || !_sync.hasCatalog || _sync.catalog.entryOf(term) == null;
+        forceRefresh ||
+        !_sync.hasCatalog ||
+        _sync.catalog.entryOf(term) == null;
     if (needFetch) {
       _setBusy(true);
       try {
@@ -103,7 +103,8 @@ class SemesterSyncViewModel extends ViewModel {
     );
     _diagnostics?.add(
       step: '开学日期同步',
-      detail: '${plan.semester} 采用${source == 'jwc' ? '教务处' : '云端校历'}'
+      detail:
+          '${plan.semester} 采用${source == 'jwc' ? '教务处' : '云端校历'}'
           ' ${formatSemesterDate(date)}',
     );
     _message = '已将 ${plan.semester} 的开学日期设为 ${formatSemesterDate(date)}';
@@ -116,7 +117,8 @@ class SemesterSyncViewModel extends ViewModel {
     final local = plan.localDate;
     _diagnostics?.add(
       step: '开学日期同步',
-      detail: '${plan.semester} 保留本地 ${local == null ? '未设置' : formatSemesterDate(local)}',
+      detail:
+          '${plan.semester} 保留本地 ${local == null ? '未设置' : formatSemesterDate(local)}',
     );
     _message = local == null
         ? '未修改开学日期，可在设置中手动选择'
@@ -127,10 +129,7 @@ class SemesterSyncViewModel extends ViewModel {
   /// 稍后自己设置（本地还没填日期时的"暂不需要"）。
   Future<void> postpone(SemesterSyncPlan plan) async {
     await _remember(plan);
-    _diagnostics?.add(
-      step: '开学日期同步',
-      detail: '${plan.semester} 暂不使用参考日期',
-    );
+    _diagnostics?.add(step: '开学日期同步', detail: '${plan.semester} 暂不使用参考日期');
     _message = '稍后可在「设置 → 学期开始日期」手动选择';
     notifyListeners();
   }

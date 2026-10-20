@@ -1,0 +1,141 @@
+import 'repository.dart';
+import 'dart:convert';
+import '../services/preferences_service.dart';
+import '../services/njust_jwc_service.dart';
+import '../models/score_entry.dart';
+import '../models/cet_score_entry.dart';
+
+abstract class ScoresRepository extends Repository {
+  String? get lastError;
+  bool get isRefreshing;
+  CetScoreEntry? get cetScore;
+  List<ScoreEntry> get scores;
+  bool get hasScoresCache;
+  Future<void> restore();
+
+  /// [spacing] 非空时，在「成绩」与「四六级」两次请求之间等待该时长。
+  ///
+  /// 启动批量刷新用 1s 错峰，避免连着打教务处。
+  /// [jitter] 默认 false：查成绩是用户点出来的操作，不该人为延后；
+  /// 只有后台静默补拉会显式传 true。
+  Future<void> refresh({
+    required bool isGraduateAccount,
+    bool jitter = false,
+    Duration? spacing,
+  });
+  Future<void> clearRemoteState();
+}
+
+class LocalScoresRepository extends ScoresRepository {
+  /// 成绩的本地缓存键（公开的原因同 `LocalExamsRepository.storageKey`：
+  /// 后台同步要写回同一份存档）。
+  static const storageKey = 'score_entries';
+
+  @override
+  String? get lastError => _lastError;
+
+  @override
+  bool get isRefreshing => _isRefreshing;
+
+  @override
+  CetScoreEntry? get cetScore => _cetScore;
+
+  @override
+  List<ScoreEntry> get scores => List.unmodifiable(_scores);
+
+  LocalScoresRepository(this._service, this._storage);
+  final NjustJwcService _service;
+  final PreferencesService _storage;
+  List<ScoreEntry> _scores = const [];
+  CetScoreEntry? _cetScore;
+  bool _isRefreshing = false;
+  String? _lastError;
+  @override
+  bool get hasScoresCache => _scores.isNotEmpty;
+  @override
+  Future<void> restore() async {
+    final prefs = await _storage.open();
+    _scores = _decodeScores(prefs.getString(storageKey));
+    _cetScore = _decodeCetScore(prefs.getString('cet_score_entry'));
+    notifyListeners();
+  }
+
+  @override
+  Future<void> refresh({
+    required bool isGraduateAccount,
+    bool jitter = false,
+    Duration? spacing,
+  }) async {
+    if (_isRefreshing) return;
+    _isRefreshing = true;
+    _lastError = null;
+    notifyListeners();
+    try {
+      _scores = await _service.fetchScores(jitter: jitter);
+      if (spacing != null && !isGraduateAccount) {
+        // 两次请求之间留出间隔（研究生没有四六级，不必等）。
+        await Future<void>.delayed(spacing);
+      }
+      _cetScore = isGraduateAccount
+          ? null
+          : await _service.fetchBestCetScore(jitter: jitter);
+      await _persist();
+    } catch (error) {
+      _lastError = error.toString().replaceFirst('Exception: ', '');
+    } finally {
+      _isRefreshing = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<void> clearRemoteState() async {
+    _scores = const [];
+    _cetScore = null;
+    _lastError = null;
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> _persist() async {
+    final prefs = await _storage.open();
+    await prefs.setString(
+      storageKey,
+      jsonEncode(_scores.map((entry) => entry.toJson()).toList()),
+    );
+    if (_cetScore == null) {
+      await prefs.remove('cet_score_entry');
+    } else {
+      await prefs.setString('cet_score_entry', jsonEncode(_cetScore!.toJson()));
+    }
+  }
+
+  List<ScoreEntry> _decodeScores(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return const [];
+    }
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .map(
+            (item) =>
+                ScoreEntry.fromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  CetScoreEntry? _decodeCetScore(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    try {
+      final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      return CetScoreEntry.fromJson(map);
+    } catch (_) {
+      return null;
+    }
+  }
+}

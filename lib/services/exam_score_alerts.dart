@@ -42,6 +42,14 @@ class ExamScoreAlertService {
 
   static const _examSeenKey = 'exam_alert_seen_keys';
   static const _scoreSeenKey = 'score_alert_seen_keys';
+
+  /// 「已经发过通知」的 key，与上面的「已经弹过窗」**分开记**。
+  ///
+  /// 两件事的时机不同：通知在后台就可能发出去了，而"进 App 贴脸弹一次"要等
+  /// 用户真的打开应用。若共用一套 key，后台一发通知就把弹窗也吞掉了——
+  /// 用户只看到通知栏一条，进 App 反而什么都不知道。
+  static const _examNotifiedKey = 'exam_alert_notified_keys';
+  static const _scoreNotifiedKey = 'score_alert_notified_keys';
   static const _examBaselineKey = 'exam_alert_baseline_done';
   static const _scoreBaselineKey = 'score_alert_baseline_done';
 
@@ -62,6 +70,7 @@ class ExamScoreAlertService {
       upcoming,
       keyOf: _examKey,
       seenKey: _examSeenKey,
+      notifiedKey: _examNotifiedKey,
       baselineKey: _examBaselineKey,
     );
   }
@@ -81,19 +90,67 @@ class ExamScoreAlertService {
       current,
       keyOf: _scoreKey,
       seenKey: _scoreSeenKey,
+      notifiedKey: _scoreNotifiedKey,
       baselineKey: _scoreBaselineKey,
     );
   }
 
-  /// 考试提醒已经展示给用户（弹窗或通知）后登记，之后不再提示。
+  /// 本次同步里「该提醒、且**还没发过通知**」的考试。
+  ///
+  /// 后台任务只用这一个入口决定要不要发通知：发过就不再发，避免同一条成绩
+  /// 每 15 分钟弹一次通知。它**不影响弹窗判定**，所以用户进 App 仍然会看到
+  /// 贴脸提醒（见 [pendingExams]）。
+  Future<List<ExamEntry>> pendingExamNotifications(
+    List<ExamEntry> exams,
+  ) async {
+    final pending = await pendingExams(exams);
+    return _filterNotified(pending, _examKey, _examNotifiedKey);
+  }
+
+  /// 本次同步里「该提醒、且还没发过通知」的成绩。
+  Future<List<ScoreEntry>> pendingScoreNotifications(
+    List<ScoreEntry> scores, {
+    required String? currentSemester,
+  }) async {
+    final pending = await pendingScores(
+      scores,
+      currentSemester: currentSemester,
+    );
+    return _filterNotified(pending, _scoreKey, _scoreNotifiedKey);
+  }
+
+  /// 考试提醒已经**弹窗**展示给用户后登记，之后不再弹。
   Future<void> markExamsShown(List<ExamEntry> exams) =>
       _markShown(_examSeenKey, [for (final exam in exams) _examKey(exam)]);
 
-  /// 成绩提醒已经展示给用户后登记。
-  Future<void> markScoresShown(List<ScoreEntry> scores) => _markShown(
-    _scoreSeenKey,
+  /// 成绩提醒已经**弹窗**展示给用户后登记。
+  Future<void> markScoresShown(List<ScoreEntry> scores) =>
+      _markShown(_scoreSeenKey, [for (final entry in scores) _scoreKey(entry)]);
+
+  /// 考试通知已经发出后登记，之后不再重复发同一条通知。
+  Future<void> markExamsNotified(List<ExamEntry> exams) =>
+      _markShown(_examNotifiedKey, [for (final exam in exams) _examKey(exam)]);
+
+  /// 成绩通知已经发出后登记。
+  Future<void> markScoresNotified(List<ScoreEntry> scores) => _markShown(
+    _scoreNotifiedKey,
     [for (final entry in scores) _scoreKey(entry)],
   );
+
+  /// 从待提醒列表里剔除「已经发过通知」的。
+  Future<List<T>> _filterNotified<T>(
+    List<T> candidates,
+    String Function(T) keyOf,
+    String notifiedKey,
+  ) async {
+    if (candidates.isEmpty) return const [];
+    final prefs = await _storage.open();
+    final notified = _readKeys(prefs.getString(notifiedKey));
+    return [
+      for (final candidate in candidates)
+        if (!notified.contains(keyOf(candidate))) candidate,
+    ];
+  }
 
   /// 用「本地已有的」考试 / 成绩建立提醒基线。
   ///
@@ -110,22 +167,33 @@ class ExamScoreAlertService {
     required String? currentSemester,
   }) async {
     final now = _now();
-    await _seed(
+    final examKeys = [
+      for (final exam in exams)
+        if (exam.isUpcoming(now)) _examKey(exam),
+    ];
+    final scoreKeys = [
+      for (final entry in scores)
+        if (_isCurrentTermScore(entry, currentSemester)) _scoreKey(entry),
+    ];
+    // 注意：不能复用 _seed 逐个建——它靠 baseline 标记判重，第一次调用就把
+    // 标记置好了，后面几份（通知那份）会被当成"已建过"而漏掉。
+    final examDone = await _seed(
       seenKey: _examSeenKey,
       baselineKey: _examBaselineKey,
-      keys: [
-        for (final exam in exams)
-          if (exam.isUpcoming(now)) _examKey(exam),
-      ],
+      keys: examKeys,
     );
-    await _seed(
+    final scoreDone = await _seed(
       seenKey: _scoreSeenKey,
       baselineKey: _scoreBaselineKey,
-      keys: [
-        for (final entry in scores)
-          if (_isCurrentTermScore(entry, currentSemester)) _scoreKey(entry),
-      ],
+      keys: scoreKeys,
     );
+    if (examDone) {
+      // 基线同样适用于通知：本地已有的这批数据既不该再弹窗，也不该再发通知。
+      await _writeKeys(_examNotifiedKey, examKeys);
+    }
+    if (scoreDone) {
+      await _writeKeys(_scoreNotifiedKey, scoreKeys);
+    }
   }
 
   /// 清空全部提醒记录（换号 / 退出登录时用）：新账号的历史不该被旧账号的
@@ -134,6 +202,8 @@ class ExamScoreAlertService {
     final prefs = await _storage.open();
     await prefs.remove(_examSeenKey);
     await prefs.remove(_scoreSeenKey);
+    await prefs.remove(_examNotifiedKey);
+    await prefs.remove(_scoreNotifiedKey);
     await prefs.remove(_examBaselineKey);
     await prefs.remove(_scoreBaselineKey);
   }
@@ -142,6 +212,7 @@ class ExamScoreAlertService {
     List<T> candidates, {
     required String Function(T) keyOf,
     required String seenKey,
+    required String notifiedKey,
     required String baselineKey,
   }) async {
     final keys = [for (final item in candidates) keyOf(item)];
@@ -152,6 +223,8 @@ class ExamScoreAlertService {
     if (prefs.getBool(baselineKey) != true) {
       await prefs.setBool(baselineKey, true);
       await _writeKeys(seenKey, keys);
+      // 通知那份同样按基线处理：这批本地数据不该再发一遍通知。
+      await _writeKeys(notifiedKey, keys);
       return const [];
     }
     if (candidates.isEmpty) {
@@ -164,17 +237,19 @@ class ExamScoreAlertService {
     ];
   }
 
-  Future<void> _seed({
+  /// 返回 true 表示**这次真的建了基线**（调用方据此决定是否同步写其它几份存档）。
+  Future<bool> _seed({
     required String seenKey,
     required String baselineKey,
     required List<String> keys,
   }) async {
     final prefs = await _storage.open();
     if (prefs.getBool(baselineKey) == true) {
-      return;
+      return false;
     }
     await prefs.setBool(baselineKey, true);
     await _writeKeys(seenKey, keys);
+    return true;
   }
 
   /// 是不是「当前学期、且已经出分」的成绩——成绩提醒只认这一类。
