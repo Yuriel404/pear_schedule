@@ -18,7 +18,7 @@ import '../app/app_scope.dart';
 
 /// 设置页开关的标题与说明。
 const String dataCollectionSwitchTitle = '允许数据收集';
-const String dataCollectionSwitchDescription = '匿名使用统计与崩溃信息，用于改进应用';
+const String dataCollectionSwitchDescription = '不包含隐私信息的匿名使用情况，用于改进应用';
 
 /// 隐私政策地址（随包内置一份常量，用系统浏览器打开）。
 ///
@@ -62,7 +62,7 @@ const String policyBodyHead =
     '$_agreementBody\n'
     '\n'
     '二、数据收集\n'
-    '经你同意后，我们会收集匿名的使用统计与崩溃信息，'
+    '经你同意后，我们会收集不包含隐私信息的匿名使用情况，'
     '用于定位问题、改进功能与优化使用体验。'
     '具体内容请参阅';
 
@@ -184,7 +184,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             _buildPolicyCheckbox(
               title: '参加用户体验改进计划',
               subtitle:
-                  '可选。收集匿名的使用统计与崩溃信息用于改进应用；'
+                  '可选。收集不包含隐私信息的匿名使用情况用于改进应用；'
                   '可随时在设置中修改偏好',
               value: _joinedImprovement,
               onChanged: (value) => setState(() => _joinedImprovement = value),
