@@ -117,6 +117,13 @@ dart run tool/deploy_web.dart --no-build --display-version=1.1.8preview --tag --
   `1.1.8-preview+10113`，构建时由脚本传 `--build-name=1.1.8preview`，因此
   `version.json` 与产物里的 `manifest.json` 都显示 `1.1.8preview`，而源文件、
   CI 的 `sync_web_version --check` 仍保持一致；
+- **版本名里的 `preview` 不参与数字比较**：App 的 `compareAppVersions` 与后端的
+  `VersionComparator` 都只取数字段，`1.1.8preview` 会被当成 `1.1.8`。因此任何
+  更新判断都必须优先使用 `versionCode`（预览版 `10113` > `1.1.8` 的 `10112`），
+  不能只看 `versionName`；
+- **不要把 Web 预览版本写进 `release/package_info.json`**：那是 APK 更新指针，
+  写了之后 Android 用户会被提示更新到一个只有 Web 产物、没有 APK 的版本。
+  预览版只通过 `NJUSTSchedule_WebPage` 分发；
 - 脚本整体覆盖部署仓库的产物，只保留 `.git`、`.nojekyll`、`README.md`、
   `CNAME`、`.gitignore`，避免上一版残留文件被带上线；
 - 部署仓库的 `README.md` 说明站点结构、构建与回滚流程，改部署流程时两边都要更新；
