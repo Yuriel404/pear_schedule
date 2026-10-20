@@ -210,11 +210,21 @@ Future<int> _freePort() async {
 
 /// `flutter test` 里的 [Platform.resolvedExecutable] 是 flutter_tester，
 /// 这里优先用同一份 Flutter SDK 自带的 dart。
+///
+/// Windows 上 `$FLUTTER_ROOT/bin/dart` 是给 shell 用的脚本，直接交给
+/// [Process.start] 会报「不是有效的 Win32 应用程序」，所以先取 SDK 里的
+/// `dart.exe`。
 String _dartExecutable() {
   final flutterRoot = Platform.environment['FLUTTER_ROOT'];
   if (flutterRoot != null && flutterRoot.isNotEmpty) {
-    final dart = File('$flutterRoot/bin/dart');
-    if (dart.existsSync()) return dart.path;
+    final candidates = <String>[
+      if (Platform.isWindows) '$flutterRoot/bin/cache/dart-sdk/bin/dart.exe',
+      '$flutterRoot/bin/dart',
+    ];
+    for (final path in candidates) {
+      final file = File(path);
+      if (file.existsSync()) return file.path;
+    }
   }
   return 'dart';
 }
