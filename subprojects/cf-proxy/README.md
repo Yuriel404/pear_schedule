@@ -16,29 +16,39 @@
 | `http.Client{CheckRedirect}` 控制跟随 | `redirect: 'manual'` + 服务端逐跳循环（最多 10 跳） |
 | `net/http` 40s 超时 | `AbortSignal.timeout(40s)` |
 | `sanitizeHeaders` 只透传 3 个头 | 同策略：`content-type` / `location` / `cache-control` |
-| 无域名限制 | `ALLOWED_HOSTS` 环境变量（**新增**） |
-| 无鉴权 | 可选 `PROXY_TOKEN`（**新增**） |
+| `--allowed-targets` / `PROXY_ALLOWED_TARGETS` | `ALLOWED_TARGETS` 环境变量 |
+| `--allowed-origins` / `PROXY_ALLOWED_ORIGINS` | `ALLOWED_ORIGINS` 环境变量 |
 
 接口保持原样：
 
 - `POST /__proxy__/session` → `{ ok, hasActiveLogin }`
 - `POST /__proxy__/request` → `{ statusCode, reasonPhrase, headers, bodyBase64, hasActiveLogin }`
-- `GET /__proxy__/health` → `{ ok, runtime, manualRedirect, allowedHostsConfigured }`
+- `GET /__proxy__/health` → `{ ok, runtime, manualRedirect, allowedTargetsConfigured, allowedOriginsConfigured, allowedHostsConfigured }`
 
-## CORS 处理
+`allowedHostsConfigured` 是旧字段的兼容别名，取值与 `allowedTargetsConfigured` 相同。
 
-与 Go 版行为一致：回显请求的 `Origin`，并带上凭据：
+## 访问控制
 
-```http
-Access-Control-Allow-Origin: <回显请求的 Origin>
-Access-Control-Allow-Credentials: true
-Access-Control-Allow-Methods: GET, POST, OPTIONS
-Access-Control-Allow-Headers: Content-Type, X-Proxy-Token
-Vary: Origin
+| 变量 | 含义 | 未配置时 |
+|---|---|---|
+| `ALLOWED_TARGETS` | 可代理的源站，逗号分隔，精确的 `scheme://host[:port]`（默认端口 https 443 / http 80），不支持通配符 | 拒绝全部目标 |
+| `ALLOWED_ORIGINS` | 可带凭据访问的浏览器来源，逗号分隔，精确匹配；可显式写 `http://localhost:*`、`http://127.0.0.1:*` 用于本地调试 | 拒绝所有带 `Origin` 的请求 |
+| `ALLOWED_HOSTS` | 旧变量，仅在 `ALLOWED_TARGETS` 缺失时生效：每项按 `https://host` 处理，`http://` 开头的项同时放行 http。旧的 `.suffix` 通配写法不再支持 | - |
+
+- 初始 URL 和每一跳重定向都按 scheme、host、port 校验；跳到另一个源站时清掉 Cookie / Authorization / Host，且不允许 https 降级到 http，最多 10 跳。
+- 带不受信 `Origin` 的请求（含 `OPTIONS` 预检）返回 403，不带 `Access-Control-Allow-Origin`。受信来源回显原始 Origin，并带 `Allow-Credentials: true` 与 `Vary: Origin`。
+- 没有 `Origin` 的请求（原生 App、curl）不受 `ALLOWED_ORIGINS` 影响，因此它不是鉴权手段；目标限制才是防止被当作开放代理的关键。
+- `wrangler.toml` 里仍保留 `PROXY_TOKEN` 的注释行，但**当前代码不校验该值**（`Env` 里只剩类型声明）。开启它不会生效，需要另行实现。
+
+部署示例（`wrangler.toml` 已含 `ALLOWED_TARGETS`，Web 端域名按需覆盖）：
+
+```toml
+[vars]
+ALLOWED_TARGETS = "https://bkjw.njust.edu.cn,https://ids.njust.edu.cn,https://ehall2.njust.edu.cn,https://yjs.njust.edu.cn,https://error.njust.edu.cn"
+ALLOWED_ORIGINS = "https://course.simpleclover.top,http://localhost:*"
 ```
 
-`OPTIONS` 预检直接返回 `204`。注意回显 `Origin` 意味着任何网站都能跨域调用本代理，
-防滥用靠 `ALLOWED_HOSTS` / `PROXY_TOKEN`，不靠 CORS 头。
+升级后需补上 `ALLOWED_ORIGINS`，否则 Web 端（带 Origin）会收到 403。
 
 ## 部署
 
@@ -59,23 +69,6 @@ npm run tail     # wrangler tail
 部署后会得到 `https://njust-schedule-proxy.<subdomain>.workers.dev`。
 建议绑定自定义域名（如 `proxy-cf.njust.store`），便于将来回滚到 Go 版。
 
-## 白名单与鉴权
-
-`wrangler.toml` 的 `[vars]`：
-
-```toml
-ALLOWED_HOSTS = ".njust.edu.cn,bkjw.njust.edu.cn,ids.njust.edu.cn,ehall2.njust.edu.cn,yjs.njust.edu.cn"
-# PROXY_TOKEN = ""
-```
-
-- `ALLOWED_HOSTS`：逗号分隔。精确匹配，或以 `.` 开头表示后缀匹配。
-  **留空等于放行一切**，`/health` 的 `allowedHostsConfigured` 会如实反映是否配置了。
-  这是本版相对 Go 版**新增的安全能力**，请务必配置。
-- `PROXY_TOKEN`：启用后请求必须带 `X-Proxy-Token` 头。
-
-> ⚠️ **`PROXY_TOKEN` 目前无法直接启用**：Dart 客户端（`lib/services/njust_session_web.dart`）
-> 不会发送该请求头。开启后所有代理请求都会失败，必须同步改 Dart 侧才能生效。默认留空表示不校验。
-
 ## 部署后先做三件事
 
 1. **看 `manualRedirect`**：
@@ -92,7 +85,8 @@ ALLOWED_HOSTS = ".njust.edu.cn,bkjw.njust.edu.cn,ids.njust.edu.cn,ehall2.njust.e
    且很可能不在中国大陆。若 `bkjw.njust.edu.cn` 对境外 IP 有限制或延迟过高，用 `/__proxy__/request`
    打一次目标站点确认。这是相对现有腾讯云 CVM（固定国内 IP）**新增的风险**。
 
-3. **配置 `ALLOWED_HOSTS`**：留空等于开放代理，会被扫描滥用，严重时导致 Cloudflare 账号受限。
+3. **确认 `allowedTargetsConfigured` 与 `allowedOriginsConfigured` 都为 `true`**：见上文「访问控制」。
+   两者任一为 false 时，不是全部请求被拒就是 Web 端拿不到 CORS 头。
 
 ## 接入 App
 
@@ -101,6 +95,8 @@ ALLOWED_HOSTS = ".njust.edu.cn,bkjw.njust.edu.cn,ids.njust.edu.cn,ehall2.njust.e
 ```json
 { "useCustomProxy": true, "proxyBaseUrl": "https://<你的域名>" }
 ```
+
+CORS 只对 `ALLOWED_ORIGINS` 中的来源回显 `Origin` 并带 `Access-Control-Allow-Credentials: true`。
 
 ## 成本与限制
 
@@ -123,13 +119,15 @@ Dart 客户端只通过 `response.statusCode != 200` 来识别失败，因此**�
 表现为一个空的 `500` 响应（`statusCode` 缺失 → 默认 500，`bodyBase64` 为空）。
 排查本版问题时请直接看 Worker 的响应体，不要只看状态码。
 
+（唯一的例外是 `Origin` 不受信：在进入业务逻辑前就返回 `403`，这一层客户端能看到。）
+
 ## 已知与 Go 版的行为差异
 
 - **错误状态码**：见上一节（本版一律 200）。
 - **`followRedirects` 缺省值**：本版严格 `=== true` 才跟随，缺省 `false`；
   Dart 本地版缺省 `true`。Dart 客户端每次都会显式传该字段，实际不影响。
-- Go 版用标准 `cookiejar`（严格按 RFC 6265 处理 domain/path/过期），这里是简化实现：
+- **Cookie 解析严格度**：Go 用标准 `cookiejar`（严格 RFC 6265）；本版是简化实现，
   按 domain 后缀 + path 前缀匹配，覆盖教务系统场景，极端情况（跨域子域 Cookie）可能略有差异。
-- Go 版 `followRedirects=true` 时由 `http.Client` 自动跟随（最多 10 跳），这里由 Worker 循环跟随，
+- **重定向**：Go 版 `followRedirects=true` 时由 `http.Client` 自动跟随（最多 10 跳），本版由 Worker 循环跟随，
   行为一致，但每跳都会经过一次 DO 读写。
 - 上游 `Set-Cookie` 不会透传给浏览器（与 Go 版一致），会话只保存在 DO 里。

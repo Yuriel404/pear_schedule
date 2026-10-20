@@ -3,18 +3,33 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
-import 'diagnostic_log.dart';
+import 'diagnostic_sink.dart';
 import 'network_retry.dart';
 import 'session_cookie_jar.dart';
 
+/// 跳转目标是否允许继续跟随；返回 false 时 [NjustSession.sendBytes] 抛出
+/// [RedirectNotAllowedException]，不会向该地址发出请求。
+typedef RedirectPolicy = bool Function(Uri target);
+
+/// 跟随跳转时，下一跳被 [RedirectPolicy] 拒绝。
+class RedirectNotAllowedException implements Exception {
+  const RedirectNotAllowedException(this.from, this.target);
+
+  final Uri from;
+  final Uri target;
+
+  @override
+  String toString() => 'RedirectNotAllowedException: $from -> $target';
+}
+
 class NjustSession {
-  NjustSession({HttpClient? client, DiagnosticLog? diagnostics})
+  NjustSession({HttpClient? client, DiagnosticSink? diagnostics})
     : _client = client ?? HttpClient(),
       _diagnostics = diagnostics;
 
   final HttpClient _client;
   final SessionCookieJar _cookies = SessionCookieJar();
-  final DiagnosticLog? _diagnostics;
+  final DiagnosticSink? _diagnostics;
 
   bool get hasActiveLogin => _cookies.hasSession;
 
@@ -77,6 +92,8 @@ class NjustSession {
     int redirectCount = 0,
     required bool followRedirects,
     String label = '',
+    // 为 null 时不限制跳转目标（原生 App）；Web 服务器内置代理用它限定学校域名。
+    RedirectPolicy? redirectPolicy,
   }) async {
     final stopwatch = Stopwatch()..start();
 
@@ -135,6 +152,9 @@ class NjustSession {
         [301, 302, 303, 307, 308].contains(response.statusCode)) {
       if (redirectCount >= 15) throw HttpException('重定向次数过多', uri: uri);
       final nextUri = uri.resolve(location);
+      if (redirectPolicy != null && !redirectPolicy(nextUri)) {
+        throw RedirectNotAllowedException(uri, nextUri);
+      }
       final nextHeaders = Map<String, String>.from(headers);
       if (nextUri.origin != uri.origin) {
         nextHeaders.removeWhere(
@@ -153,6 +173,7 @@ class NjustSession {
         followRedirects: true,
         redirectCount: redirectCount + 1,
         label: label,
+        redirectPolicy: redirectPolicy,
       );
     }
 

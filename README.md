@@ -64,6 +64,19 @@ dart run tool/web_server.dart --host=127.0.0.1 --port=8080
 
 `web/manifest.json` 的 `version` 决定加载页上「梨课程网页版 x.y.z」显示什么，以 `pubspec.yaml` 为唯一事实来源，由 `tool/sync_web_version.dart` 写入：`tool/release.dart` 发版时会自动调用，CI 的 Web 构建也已前置该步骤，不必再手工维护。脚本沿用文件原有的缩进与行尾风格，值相同时不写盘，不会留下无意义的 diff。`assets/runtime_config.json` 继承了原项目的自定义代理地址；如需使用上述服务器内置代理，将该文件配置为 `{"useCustomProxy": false, "proxyBaseUrl": ""}` 后重新构建。单独运行 Flutter Web 开发服务器并不会提供 `__proxy__` 接口。
 
+`--web-root=<目录>` 可指定静态资源目录（默认 `build/web`）。这个服务器用纯 Dart 运行，不能引入 Flutter：`lib/services/njust_session_io.dart` 只依赖 `diagnostic_sink.dart` 这个纯 Dart 接口，改动它的 import 时要保持这一点，否则 `dart run` 会因 `dart:ui` 不可用而启动失败。
+
+服务器的安全边界：
+
+- 静态资源由 `shelf_static` 提供，带编码的 `..`（如 `/..%2f`）和指向根目录外的符号链接都返回 404；没有扩展名的前端路由回落到 `index.html`，缺失的资源文件仍是 404。
+- 内置代理只转发到 `https://bkjw.njust.edu.cn`、`https://ids.njust.edu.cn`、`https://ehall2.njust.edu.cn`、`https://yjs.njust.edu.cn`、`https://error.njust.edu.cn` 这 5 个来源（协议、主机、端口都要一致），首个地址和每一跳重定向都要校验，不在名单内的返回 403。学校新增站点时，改 `tool/web_server.dart` 里的 `_allowedProxyOrigins`。
+
+验证（会真实执行 `dart run tool/web_server.dart` 并请求 `/`，只访问本机）：
+
+```powershell
+flutter test test/tools/web_server_security_test.dart test/services/njust_session_redirect_test.dart
+```
+
 ### Web 产物体积的两处坑（图标与字体）
 
 `web/` 下的图标 Flutter 不会自动缩放：曾直接把 1648×1648 的源图拷进去，`favicon.png` 和 `web/icons/*.png` 每个都是 1.7MB，浏览器还得按 `manifest.json` 声明的尺寸在设备侧再缩一次。现在由 `tool/gen_web_icons.py` 按声明尺寸重采样（512/192/maskable 512/192，favicon 64），合计约 320KB：
@@ -362,4 +375,4 @@ flutter build web --no-pub
 
 Web 通用代理的**完整说明**（协议规范、会话模型、CORS 处理、三份实现逐项对照、客户端接入与排障）见 [docs/WEB_PROXY.md](docs/WEB_PROXY.md)。服务端实现见 [subprojects/go_proxy/README.md](subprojects/go_proxy/README.md)（Go 版）与 [subprojects/cf-proxy/README.md](subprojects/cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；另有 [tool/web_server.dart](tool/web_server.dart) 提供静态站托管 + 内置代理一体的 Dart 本地版。Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。
 
-注意三份实现的**目标域名限制并不一致**：Dart 本地版硬编码白名单、CF 版读 `ALLOWED_HOSTS`、**Go 版没有任何白名单**（公网裸跑即开放代理），详见 [docs/WEB_PROXY.md](docs/WEB_PROXY.md) 第 5.1 节。其它附属服务见 [subprojects/README.md](subprojects/README.md)。
+三份实现都有**目标源白名单**，但配置方式不同：Dart 本地版硬编码 `_allowedProxyOrigins`；CF 版读 `ALLOWED_TARGETS`（未配置拒绝全部）；Go 版读 `--allowed-targets` / `PROXY_ALLOWED_TARGETS`（未配置拒绝全部）。前端与代理不同源时，Go 与 CF 版还要各自配置来源白名单（`--allowed-origins` / `ALLOWED_ORIGINS`）。详见 [docs/WEB_PROXY.md](docs/WEB_PROXY.md) 第 5.1 节。其它附属服务见 [subprojects/README.md](subprojects/README.md)。

@@ -1,6 +1,7 @@
 # Go Proxy
 
 与 Dart 网页代理**协议完全一致**的 Go 反代服务，供 Flutter Web 端绕过浏览器同源策略使用。
+只转发到白名单里的学校站点，不配置白名单时拒绝所有代理请求。
 协议规范、三份实现的对照与排障见 [`../../docs/WEB_PROXY.md`](../../docs/WEB_PROXY.md)。
 
 ## 接口
@@ -14,57 +15,51 @@
 
 请求 / 响应信封的字段定义见 `docs/WEB_PROXY.md` 第 2 节。
 
-## 启动与编译
+## 配置
+
+| 参数 | 环境变量 | 说明 |
+| --- | --- | --- |
+| `--host` | | 监听地址，默认 `0.0.0.0` |
+| `--port` | | 监听端口，默认 `8081` |
+| `--allowed-targets` | `PROXY_ALLOWED_TARGETS` | 允许代理访问的目标源，逗号分隔。为空时拒绝所有代理请求，health 和 session 接口照常可用 |
+| `--allowed-origins` | `PROXY_ALLOWED_ORIGINS` | 允许跨域调用本服务的网页源，逗号分隔。为空时只接受不带 `Origin` 的请求 |
+
+命令行参数优先于环境变量。两个列表都写完整的源 `scheme://host[:port]`，按精确匹配，不支持通配符，不能带路径；省略端口时 https 按 443、http 按 80。
+
+## 部署示例
 
 ```bash
-go run . --host=0.0.0.0 --port=8081    # 默认 0.0.0.0:8081
-go build -o njust_go_proxy .           # 编译单文件
+export PROXY_ALLOWED_TARGETS="https://bkjw.njust.edu.cn,https://ids.njust.edu.cn,https://ehall2.njust.edu.cn,https://yjs.njust.edu.cn,https://error.njust.edu.cn"
+export PROXY_ALLOWED_ORIGINS="https://course.simpleclover.top"
+go build -o njust_go_proxy .
+./njust_go_proxy --host=127.0.0.1 --port=8081
 ```
 
-参数：
-
-| 参数 | 默认值 | 说明 |
-| --- | --- | --- |
-| `--host` | `0.0.0.0` | 监听地址 |
-| `--port` | `8081` | 监听端口 |
-
-## 与 `tool/web_server.dart` 配合
-
-把静态站托管与代理分开部署时，让 Dart 侧把 `/__proxy__/*` 转发到本服务：
+`PROXY_ALLOWED_ORIGINS` 换成网页前端实际的访问地址。如果前端经 `tool/web_server.dart` 同源转发（转发时不带 `Origin`），可以不设：
 
 ```bash
-dart run tool/web_server.dart --host=0.0.0.0 --port=8080 \
-  --proxy-server-base-url=http://127.0.0.1:8081
+dart run tool/web_server.dart --host=0.0.0.0 --port=8080 --proxy-server-base-url=http://127.0.0.1:8081
 ```
 
 此时浏览器只跟 `:8080` 打交道，`:8081` 不必对外暴露。
 
-## 这个服务会做什么
+本地调试：
 
-- 维护自己的代理会话 Cookie：`njust_schedule_proxy_session`（`HttpOnly`，`SameSite=None`，
-  HTTPS 下加 `Secure`；会话 ID 为 24 字节随机数的 base64url）；
-- 在服务端保存目标站 Cookie（标准 `net/http/cookiejar`，**不回传浏览器**）；
-- 按现有前端协议返回 `statusCode / reasonPhrase / headers / bodyBase64 / hasActiveLogin`；
-- 响应头只透传 `content-type` / `location` / `cache-control`；
-- 会话空闲 2 小时后由 `cleanupLoop()` 每 10 分钟清理一次；
-- 上游请求超时 40 秒。
+```bash
+go run . --allowed-targets=https://bkjw.njust.edu.cn,https://ids.njust.edu.cn
+```
 
-## ⚠️ 安全提示：本实现没有域名白名单
+## 安全行为
 
-`main.go` 只校验 `url` 能否解析出 host，**不限制目标域名**。部署在公网且没有前置防护时，
-它就是一个开放代理，会被扫描器当作跳板滥用。
-
-对比另外两份实现：
-
-- `tool/web_server.dart`：硬编码 `_allowedProxyHosts`，白名单外返回 `403`；
-- `subprojects/cf-proxy/`：读 `ALLOWED_HOSTS` 环境变量，未配置时放行。
-
-如果要长期公网使用这一份，建议补一个等价的 `ALLOWED_HOSTS` 校验，或用反向代理 / 防火墙
-限制入口。细节见 `docs/WEB_PROXY.md` 第 5.1 节。
+- 目标地址和每一跳重定向都要在白名单内，最多跟随 10 次重定向；跳到别的源时丢弃客户端自带的 `Cookie`、`Authorization`、`Host`。
+- 建立连接时再解析一次域名，解析到回环、内网（RFC1918 / ULA）、链路本地、CGNAT、组播、未指定地址或 IPv4 映射地址时拒绝。
+- 不读取 `HTTP_PROXY` / `HTTPS_PROXY`，直接连接目标站。
+- 带 `Origin` 但不在白名单的请求（含 OPTIONS 预检）返回 403，且不返回 `Access-Control-Allow-Origin`。
+- 目标站 Cookie 只保存在每个代理会话自己的 Cookie 罐里；`hasActiveLogin` 表示罐里还有未过期、非空的 `JSESSIONID`。
+- 代理会话 Cookie 为 `njust_schedule_proxy_session`，`HttpOnly`、`SameSite=None`、HTTPS 下加 `Secure`；会话 ID 为 24 字节随机数的 base64url。
+- 响应头只透传 `content-type` / `location` / `cache-control`；上游请求超时 40 秒。
 
 ## 与 CF Workers 版的差异
-
-除白名单外，还有几处行为不同（完整对照见 `docs/WEB_PROXY.md` 第 5 节）：
 
 - 本版错误返回真实的 `4xx` / `5xx`；CF 版一律返回 `200` + `{error}`；
 - 本版 `followRedirects` 缺省为 `false`（Go 零值），Dart 本地版缺省为 `true`；
@@ -75,3 +70,10 @@ dart run tool/web_server.dart --host=0.0.0.0 --port=8080 \
 
 会打印 `[proxy][session]` / `[proxy][request]` / `[proxy][response]` 三类日志，
 包含 `method` 与完整 `url`，**不含请求体与 Cookie**。
+
+## 测试
+
+```bash
+go vet ./...
+go test -race ./...
+```

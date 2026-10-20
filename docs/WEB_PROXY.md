@@ -46,7 +46,8 @@ Web 端（`https://course.simpleclover.top`）直连学校 IDS 登录页时，�
 | `POST` | `/__proxy__/request` | 代发一次目标请求 | 响应信封（见下） |
 | `OPTIONS` | 任意 | CORS 预检 | `204 No Content` + CORS 头 |
 
-`/health` 的附加字段各实现不同：CF 版返回 `runtime` / `manualRedirect` / `allowedHostsConfigured`，
+`/health` 的附加字段各实现不同：CF 版返回 `runtime` / `manualRedirect` / `allowedTargetsConfigured` /
+`allowedOriginsConfigured` / `allowedHostsConfigured`（最后一个是旧字段的兼容别名），
 Go 与 Dart 版只返回 `{ ok: true }`。
 
 ### 2.2 请求信封（`POST /__proxy__/request`）
@@ -112,7 +113,8 @@ Go 与 Dart 版只返回 `{ ok: true }`。
 | `400` | `{"error":"代理请求缺少 method 或 url"}` | 信封缺字段 |
 | `400` | `{"error":"代理请求格式无效"}` | body 不是合法 JSON / base64 解码失败 |
 | `400` | `{"error":"代理目标地址无效"}` | URL 无法解析或无 host |
-| `403` | `{"error":"当前代理不允许访问目标地址：<host>"}` | 目标域名不在白名单（仅 Dart 本地版；CF 版文案为「不在允许范围内」） |
+| `403` | `{"error":"来源不被允许"}` | `Origin` 不在 `ALLOWED_ORIGINS` / `PROXY_ALLOWED_ORIGINS` 内（三份实现一致，且在业务逻辑之前返回） |
+| `403` | `{"error":"代理目标地址不在允许范围内"}` | 目标源不在白名单（CF 版文案；Dart 本地版为「当前代理不允许访问目标地址：<host>」，Go 版为「代理目标不被允许」） |
 | `405` | `{"error":"仅支持 POST 代理请求"}` | 用了非 POST |
 | `502` | `{"error":"代理请求失败"}` / `{"error":"上游代理请求失败"}` | 上游连接失败（Dart 本地版转发上游时用后者） |
 
@@ -120,14 +122,15 @@ Go 与 Dart 版只返回 `{ ok: true }`。
 > 错误以 `{"error": "..."}` 放在 body 里返回。Dart 客户端只检查 `statusCode != 200`
 > 来抛错，所以 **CF 版的错误信息会被客户端静默丢掉**，表现为一个空的 `500` 响应。
 > 排查 CF 版问题时直接看 Worker 的响应体，不要只看状态码。详见 5.2。
+> 唯一的例外是 `Origin` 校验：它在进入业务逻辑前就返回 `403`，客户端能看到。
 
 ### 2.6 `hasActiveLogin` 的判定
 
 三份实现口径一致：**存在未过期的、值非空的 `JSESSIONID`**。
 
-- Dart 本地版：`SessionCookieJar.hasSession`（`lib/services/session_cookie_jar.dart`），会检查过期时间；
-- Go 版：`s.cookies["JSESSIONID"] != nil && value != ""`（不查过期时间）；
-- CF 版：cookie jar 中存在同名非空项（不查过期时间）。
+- Dart 本地版：`SessionCookieJar.hasSession`（`lib/services/session_cookie_jar.dart`），显式检查过期时间；
+- Go 版：遍历 `cookiejar` 里各目标站的 Cookie，找同名非空项（过期项由 `cookiejar` 自身过滤）；
+- CF 版：cookie jar 数组中存在同名非空项，自身不查过期时间。
 
 它只是给 UI 的一个提示信号，不参与鉴权判断。
 
@@ -164,13 +167,13 @@ Go 与 Dart 版只返回 `{ ok: true }`。
 
 ## 4. CORS 是怎么解掉的
 
-三份实现的策略一致，都在响应上回显请求的 `Origin`：
+跨域只在**前端与代理不同源**时才需要：Go 版与 CF 版先校验来源，命中才回显。
 
 ```http
 Access-Control-Allow-Origin: <回显请求的 Origin>
 Access-Control-Allow-Credentials: true
 Access-Control-Allow-Methods: GET, POST, OPTIONS
-Access-Control-Allow-Headers: Content-Type        # CF 版额外含 X-Proxy-Token
+Access-Control-Allow-Headers: Content-Type
 Vary: Origin
 ```
 
@@ -178,12 +181,17 @@ Vary: Origin
 
 - **回显 `Origin` 而不是写 `*`**：因为要带凭据（代理会话 Cookie），浏览器规定
   `Allow-Credentials: true` 时 `Allow-Origin` 不能是 `*`。回显是唯一可行解。
+- **来源必须在白名单内**：Go 用 `PROXY_ALLOWED_ORIGINS`，CF 用 `ALLOWED_ORIGINS`；
+  不命中直接 `403` 且不返回任何 CORS 头。
 - **`Vary: Origin`**：让 CDN / 中间缓存按 Origin 分桶，避免把 A 站的响应喂给 B 站。
-- **预检直接 204**：`OPTIONS` 不进入业务逻辑。
-- **请求没带 `Origin` 时什么也不加**（Go 版如此）：同源或非浏览器请求不需要 CORS 头。
+- **预检直接 204**：`OPTIONS` 不进入业务逻辑，但仍要先过来源校验。
+- **Dart 本地版不发 CORS 头**：`tool/web_server.dart` 把静态站与代理放在同一个源下，
+  浏览器请求天然同源，不需要跨域许可。它只做**目标**白名单。
+- **没有 `Origin` 的请求**（同源转发、原生 App、`curl`）不受来源白名单影响。
+  因此**来源白名单不是鉴权手段**，真正拦住滥用的是目标白名单。
 
-> ⚠️ 回显 `Origin` 等于「任何网站都能跨域调用这个代理」。CORS 头解决的是**浏览器拦不拦**，
-> 不是**该不该给**。防滥用靠的是白名单 / Token（见第 9 节），不要指望 CORS 头本身。
+> ⚠️ 一旦 `Origin` 命中白名单，该页面就能借用户浏览器调用代理（带着代理会话 Cookie）。
+> 所以 `ALLOWED_ORIGINS` 要写成实际部署的站点，不要为了省事配过宽的前缀。
 
 ---
 
@@ -199,28 +207,31 @@ Vary: Origin
 | 重定向 | `http.Client.CheckRedirect` | 服务端逐跳循环，上限 10 | `maxRedirects = 5` |
 | 上游超时 | `http.Client{Timeout: 40s}` | `AbortSignal.timeout(40s)` | 未显式设置 |
 | 请求体上限 | 无显式限制 | 8 MB | 无显式限制 |
-| 目标域名限制 | **无**（开放代理 ⚠️） | `ALLOWED_HOSTS` 环境变量 | **硬编码白名单** |
-| 鉴权 | 无 | 可选 `PROXY_TOKEN`（Dart 侧未实现） | 无 |
+| 目标源白名单 | `--allowed-targets` / `PROXY_ALLOWED_TARGETS`，未配置拒绝全部 | `ALLOWED_TARGETS`，未配置拒绝全部 | 硬编码 `_allowedProxyOrigins` |
+| 浏览器来源校验 | `--allowed-origins` / `PROXY_ALLOWED_ORIGINS` | `ALLOWED_ORIGINS` | 同源部署，不涉及 CORS |
+| 鉴权 | 无 | 无（`PROXY_TOKEN` 只剩类型与注释，未校验） | 无 |
 | 部署 | 自建服务器（腾讯云 CVM 等） | `wrangler deploy` | `dart run`，本地/自建 |
 | 附带静态站服务 | 否 | 否 | 是（`--web-root`） |
 
-### 5.1 白名单：三份实现并不一致（重要）
+### 5.1 白名单：三份实现都已收口，但配置方式不同
 
-这是三份实现里**差异最大、也最容易踩的一处**：
+这是三份实现里**最容易踩的一处**，配置错了不是「全部被拒」就是「被当开放代理」：
 
-- **`tool/web_server.dart`**：硬编码 `_allowedProxyHosts`，命中以外一律 `403`。
-  当前集合：`202.119.81.112`、`bkjw.njust.edu.cn`、`ids.njust.edu.cn`、
-  `ehall2.njust.edu.cn`、`yjs.njust.edu.cn`、`error.njust.edu.cn`。
-- **`subprojects/cf-proxy/`**：读 `ALLOWED_HOSTS`（逗号分隔；以 `.` 开头表示后缀匹配）。
-  **留空等于放行一切**，`/health` 的 `allowedHostsConfigured` 会如实反映是否配置了。
-  仓库里的 `wrangler.toml` 已默认填好：
-  `.njust.edu.cn,bkjw.njust.edu.cn,ids.njust.edu.cn,ehall2.njust.edu.cn,yjs.njust.edu.cn`。
-- **`subprojects/go_proxy/`**：**没有任何白名单校验**，只要能解析出 host 就转发。
-  部署在公网且不加前置防护时，它就是一个开放代理，会被扫描器当成跳板。
-  代码注释里 CF 版写的「与 Go 版一致（未配置时放行）」说的就是这件事。
+- **`subprojects/go_proxy/`**：`--allowed-targets`（或 `PROXY_ALLOWED_TARGETS`），
+  写完整的 `scheme://host[:port]`，精确匹配。**为空时拒绝所有代理请求**
+  （启动日志会打 `warning: no allowed targets configured`），health / session 接口照常可用。
+  每一跳重定向也要命中，且建连前会解析域名并拒绝回环 / 内网 / 链路本地 / CGNAT 等地址。
+- **`subprojects/cf-proxy/`**：`ALLOWED_TARGETS`，同样是精确的 `scheme://host[:port]`，
+  **未配置时拒绝全部**；旧的 `ALLOWED_HOSTS` 只在 `ALLOWED_TARGETS` 缺失时按 `https://host` 兼容，
+  以 `.` 开头的后缀写法已不再支持。仓库里的 `wrangler.toml` 已默认填好。
+- **`tool/web_server.dart`**：硬编码 `_allowedProxyOrigins`（按 origin，含 scheme 与端口），
+  首跳与每一跳重定向都校验，命中以外一律 `403`。当前集合：
+  `https://bkjw.njust.edu.cn`、`https://ids.njust.edu.cn`、`https://ehall2.njust.edu.cn`、
+  `https://yjs.njust.edu.cn`、`https://error.njust.edu.cn`（**只有 https**，
+  所以 `http://202.119.81.112:9080` 这类目标在本地版会被拒）。
 
-> 如果要长期使用 Go 版，建议先补一个等价于 `ALLOWED_HOSTS` 的校验，
-> 或至少用反代 / 防火墙把入口限制住。
+> 三份实现都不再是「留空放行」。新增学校域名时三处都要改，漏改的表现是
+> `403 代理目标地址不在允许范围内`。
 
 ### 5.2 其它已知行为差异
 
@@ -235,6 +246,8 @@ Vary: Origin
 - **CF 的 `manualRedirect` 探测**：`/health` 会真实请求一次 `bkjw.njust.edu.cn` 并报告
   能否拿到 `3xx + Location`。拿不到（`unsupported(opaque)`）说明登录跳转链会失败，
   这套代理在该 runtime 上不可用。
+- **`PROXY_TOKEN`**：`wrangler.toml` 与 `Env` 类型里还留有这个字段，但**代码没有校验它**。
+  开启不会生效，需要另行实现（同时要改 Dart 侧发送 `X-Proxy-Token`）。
 
 ---
 
@@ -300,9 +313,13 @@ flutter run -d chrome --dart-define=WEB_USE_PROXY=false
 
 ```bash
 cd subprojects/go_proxy
+# 必须指定目标白名单，否则所有代理请求都会被拒
+export PROXY_ALLOWED_TARGETS="https://bkjw.njust.edu.cn,https://ids.njust.edu.cn,https://ehall2.njust.edu.cn"
 go run . --host=0.0.0.0 --port=8081     # 本地跑
 go build -o njust_go_proxy .            # 编译单文件
 ```
+
+前端与代理不同源时还需 `PROXY_ALLOWED_ORIGINS`（换成实际网页地址）。
 
 ### CF Workers 版
 
@@ -317,7 +334,7 @@ npx wrangler deploy
 
 1. `curl https://<域名>/__proxy__/health` 看 `manualRedirect` 是否为 `ok(3xx with location)`；
 2. 确认 Cloudflare 出口能访问教务系统（出口是境外共享 IP，这是相对自建 CVM 的新增风险）；
-3. 确认 `ALLOWED_HOSTS` 已配置（留空 = 开放代理）。
+3. 确认 `allowedTargetsConfigured` 与 `allowedOriginsConfigured` 都为 `true`（缺失即全部拒绝）。
 
 ### Dart 本地版（静态站 + 内置代理一体）
 
@@ -359,9 +376,10 @@ dart run tool/web_server.dart --port=8080 --proxy-server-base-url=http://127.0.0
 | 现象 | 可能原因 | 处理 |
 | --- | --- | --- |
 | `/__proxy__/*` 返回 404 | 在跑 `flutter run -d chrome` 的开发服务器 | 配好远程 `proxyBaseUrl`，或改用 `tool/web_server.dart` |
-| `403 当前代理不允许访问目标地址` | 目标域名不在白名单（仅 Dart 本地版） | 把域名加进 `_allowedProxyHosts` |
+| `403 代理目标地址不在允许范围内` | 目标源不在白名单 | 三份实现各自的白名单都要加（见 5.1） |
+| `403 来源不被允许` | 前端域名没进 `ALLOWED_ORIGINS` / `PROXY_ALLOWED_ORIGINS` | 把实际网页地址加进去 |
 | `502 代理请求失败` | 代理所在网络访问不到教务系统 | 检查代理出口网络 / 学校是否限制境外 IP |
-| 浏览器报 CORS 错误 | 响应没回显 `Origin`，或预检被拦 | 确认请求带了 `Origin`；确认 `OPTIONS` 返回 204 |
+| 浏览器报 CORS 错误 | 来源不在白名单（拿不到 CORS 头），或预检被拦 | 检查 `ALLOWED_ORIGINS`；确认 `OPTIONS` 返回 204 |
 | 登录流程走到一半失败（CF 版） | runtime 把 manual 重定向变成 opaque response | 看 `/health` 的 `manualRedirect`，为 `unsupported(opaque)` 就换回 Go 版 |
 | 客户端拿到空的 `500` 响应（CF 版） | CF 把错误包成 200，错误文案被客户端丢弃 | 直接看 Worker 响应体，见 2.5 |
 | 换号登录后仍是上一个账号的数据 | 会话没重置 | 登录流程应调 `POST /__proxy__/session {"reset": true}` |
@@ -373,6 +391,12 @@ dart run tool/web_server.dart --port=8080 --proxy-server-base-url=http://127.0.0
 
 **已经做了的：**
 
+- 三份实现都有**目标源白名单**，未配置时拒绝代理（Go / CF），或使用硬编码集合（Dart 本地版）；
+- Go 版每一跳重定向都校验目标，建连前解析域名并拒绝回环 / 内网 / 链路本地 / CGNAT 等地址，
+  且不读取 `HTTP_PROXY` / `HTTPS_PROXY`；
+- CF 版按 scheme + host + port 校验初始地址与每一跳，跨源跳转时清掉 `Cookie` / `Authorization` / `Host`，
+  禁止 https 降级到 http；
+- Go 与 CF 版都校验浏览器 `Origin`，不命中直接 `403` 且不给 CORS 头；
 - 响应头只透传 `content-type` / `location` / `cache-control`，上游 `Set-Cookie` 不外泄；
 - 会话 Cookie 为 `HttpOnly`，JS 读不到；
 - CF 版代码内不输出业务日志（依赖 Cloudflare observability），仓库里 Go 与 Dart 版
@@ -380,13 +404,13 @@ dart run tool/web_server.dart --port=8080 --proxy-server-base-url=http://127.0.0
 
 **需要注意的：**
 
-- **Go 版没有白名单**，公网裸跑即开放代理（见 5.1），务必补校验或加前置防护；
-- `PROXY_TOKEN` 只有 CF 版实现了校验，Dart 客户端**不会**发送 `X-Proxy-Token`，
-  直接开启会导致所有请求失败；
+- `PROXY_TOKEN` 只是 `Env` 类型与 `wrangler.toml` 注释里的残留，**代码不校验**；
+  Dart 客户端也不会发送 `X-Proxy-Token`。要启用鉴权需要两边一起改；
 - 代理会访问 `http://` 目标（如 `202.119.81.112:9080`、`http://bkjw.njust.edu.cn/...`），
   这段链路是明文的；
-- 回显 `Origin` + `Allow-Credentials: true` 意味着**任何网站**都能借用户浏览器调用这个代理
-  （用户带着代理会话 Cookie），这是 CORS 解除的固有代价，靠白名单收窄影响面。
+- 目标白名单按 origin 精确匹配，不含路径与通配符；学校更换域名/端口时必须同步三处配置；
+- `Origin` 白名单不是鉴权：没有 `Origin` 的请求（原生 App、`curl`）照常放行，
+  真正防滥用的是目标白名单与网络入口限制。
 
 **尚未验证：**
 
@@ -401,5 +425,7 @@ dart run tool/web_server.dart --port=8080 --proxy-server-base-url=http://127.0.0
   `lib/services/njust_session_web.dart` 必须同步改，否则线上会出现「某一份实现能跑、另一份跑不动」。
 - **不要透传 `Set-Cookie`**：一旦透传，Cookie 会落到浏览器并受 4KB 限制，等于把会话模型推翻。
 - **不要改成路径式开放反代**：那会让代理变成公开跳板，也会让目标域 Cookie 作用域错乱。
-- **新增目标域名**：Dart 本地版要改 `_allowedProxyHosts`，CF 版要改 `ALLOWED_HOSTS`，
-  Go 版无需改（因为没有校验 —— 这本身是个待修项）。
+- **新增目标域名**：Dart 本地版改 `_allowedProxyOrigins`，CF 版改 `ALLOWED_TARGETS`，
+  Go 版改 `--allowed-targets` / `PROXY_ALLOWED_TARGETS`；漏改会导致三份实现行为不一致。
+- **新增前端域名**：CF 版改 `ALLOWED_ORIGINS`，Go 版改 `--allowed-origins` / `PROXY_ALLOWED_ORIGINS`，
+  否则浏览器拿不到 CORS 头（表现为一个看不出原因的跨域失败）。
