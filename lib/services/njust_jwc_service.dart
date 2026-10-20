@@ -3346,8 +3346,9 @@ class NjustJwcService {
   /// （周日凌晨视为上一周，向后对齐一天）。
   static DateTime _snapToSemesterMonday(DateTime date) {
     if (date.weekday == DateTime.monday) return date;
-    if (date.weekday == DateTime.sunday)
+    if (date.weekday == DateTime.sunday) {
       return date.add(const Duration(days: 1));
+    }
     return date.subtract(Duration(days: date.weekday - DateTime.monday));
   }
 
