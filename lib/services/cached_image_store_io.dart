@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'app_user_agent.dart';
 import 'image_cache_key.dart';
 
 /// 服务端未提供 ETag / Last-Modified 时的兜底有效期。
@@ -106,7 +107,13 @@ Future<Uint8List> _revalidateWithServer(
 }) async {
   try {
     final response = await client
-        .get(Uri.parse(url), headers: meta.conditionalHeaders)
+        .get(
+          Uri.parse(url),
+          headers: {
+            ...meta.conditionalHeaders,
+            'User-Agent': AppUserAgent.client,
+          },
+        )
         .timeout(_validationTimeout);
 
     if (response.statusCode == HttpStatus.notModified) {
@@ -148,7 +155,10 @@ Future<Uint8List> _download(
   required Uint8List? fallback,
 }) async {
   try {
-    final response = await client.get(Uri.parse(url));
+    final response = await client.get(
+      Uri.parse(url),
+      headers: {'User-Agent': AppUserAgent.client},
+    );
     if (response.statusCode != HttpStatus.ok) {
       throw HttpException('图片下载失败 (${response.statusCode})：$url');
     }

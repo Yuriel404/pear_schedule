@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/remote_notice.dart';
 import '../models/semester_date_catalog.dart';
+import 'app_user_agent.dart';
 import 'diagnostic_log.dart';
 import 'remote_endpoints.dart';
 import 'server_clock.dart';
@@ -48,6 +49,12 @@ class RemoteContentService {
   /// 单次请求超时。这两个接口都是"有就用、没有就算了"，不值得让用户等。
   final Duration timeout;
 
+  /// 统一请求头：CDN 侧日志据此区分 App 版本（Web 端该头由浏览器接管，
+  /// 设置也会被忽略，因此两种平台共用同一份常量）。
+  static final Map<String, String> _requestHeaders = {
+    'User-Agent': AppUserAgent.client,
+  };
+
   /// 拉取更新信息。请求失败、响应为空、或解析不出 → null。
   Future<RemoteUpdate?> fetchUpdate() async {
     final payload = await _getJson(updateUri, '更新信息');
@@ -77,7 +84,9 @@ class RemoteContentService {
     final client = _client ?? http.Client();
     final ownsClient = _client == null;
     try {
-      final response = await client.get(uri).timeout(timeout);
+      final response = await client
+          .get(uri, headers: _requestHeaders)
+          .timeout(timeout);
       // 任何一个响应都带着服务器的 `Date`：不论后面解析成功与否，先把这一刻
       // 用来校准设备时钟（零额外请求——客户端本来就要打这几个地址）。
       _syncClock(response);

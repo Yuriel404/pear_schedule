@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'app_user_agent.dart';
 import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic_log.dart';
 import 'update_apk_file.dart';
@@ -368,6 +369,7 @@ class AppUpdateService {
     final client = http.Client();
     try {
       final request = http.Request('GET', Uri.parse(url));
+      request.headers['User-Agent'] = AppUserAgent.client;
       request.headers['Range'] = 'bytes=0-0';
       final response = await client.send(request);
       // 不读完响应体连接不会释放；探测本身只取 1 字节。
@@ -474,6 +476,7 @@ class AppUpdateService {
     final client = http.Client();
     try {
       final request = http.Request('GET', Uri.parse(url));
+      request.headers['User-Agent'] = AppUserAgent.client;
       request.headers['Range'] = 'bytes=$start-$end';
       final response = await client.send(request);
       if (response.statusCode != 206) {
@@ -508,6 +511,7 @@ class AppUpdateService {
     final client = http.Client();
     try {
       final request = http.Request('GET', Uri.parse(url));
+      request.headers['User-Agent'] = AppUserAgent.client;
       final response = await client.send(request);
       if (response.statusCode != 200) {
         throw Exception('安装包下载失败 (${response.statusCode})');

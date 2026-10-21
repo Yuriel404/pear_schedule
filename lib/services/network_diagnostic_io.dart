@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'app_user_agent.dart';
 import 'network_diagnostic_types.dart';
 
 /// 分层网络可达性探测（移动端 / 桌面端）。
@@ -49,8 +50,11 @@ class NetworkDiagnosticService {
   /// 并发上限：避免诊断本身同时发起大量连接。
   final int concurrency;
 
-  /// 探测用的最小 User-Agent：不伪装成浏览器，也不带任何身份信息。
-  static const _userAgent = 'LiketCourse-NetworkDiagnostic/1.0';
+  /// 与教务 / IDS 请求完全一致的 User-Agent。
+  ///
+  /// 诊断的目的是「复现 App 访问学校站点时的真实链路」：UA 若与业务请求不同，
+  /// 网关按 UA 分流或拦截时，诊断结论就代表不了 App 的真实处境。
+  static final String _userAgent = AppUserAgent.desktop;
 
   /// 跳转跟随上限：避免重定向环把诊断拖住。
   static const _maxRedirectHops = 3;
