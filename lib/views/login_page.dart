@@ -10,6 +10,7 @@ import '../app/deferred_navigation.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/remote_notice.dart';
 import '../services/ids_login_failure_hint.dart';
+import '../services/ids_single_session_hint.dart';
 import '../services/web_proxy_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
@@ -912,6 +913,10 @@ class _LoginCardState extends State<LoginCard> {
 
     _captchaController.clear();
 
+    // 单处登录不是失败：页面下方会展示「关闭设置 / 继续登录」卡片，
+    // 不再用 SnackBar 说「登录失败」。
+    if (!ok && viewModel.needsSingleSessionDecision) return;
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -923,6 +928,35 @@ class _LoginCardState extends State<LoginCard> {
           ),
         ),
       );
+  }
+
+  /// 用户确认「继续登录（踢出其他设备）」：用保留的 continue 表单完成登录。
+  Future<void> _continueSingleSession() async {
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    final ok = await viewModel.continueSingleSessionLogin(
+      username: username,
+      password: password,
+      captcha: _captchaController.text.trim(),
+    );
+    if (!mounted) return;
+    _captchaController.clear();
+    if (ok) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩'),
+          ),
+        );
+      return;
+    }
+    // 失败时卡片会收起、lastError 给出具体原因；没有文案就不重复打扰。
+    final message = viewModel.lastError;
+    if (message == null || message.isEmpty) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// 切换学期：开学日期清零，然后以「用户主动」级别与云端对一遍。
@@ -1131,6 +1165,19 @@ class _LoginCardState extends State<LoginCard> {
                     ),
                   ),
                 ],
+              ],
+              if (viewModel.needsSingleSessionDecision) ...[
+                const SizedBox(height: 12),
+                _SingleSessionReminders(
+                  canContinue: viewModel.canContinueSingleSession,
+                  onOpenPreferences: () => _openExternalUrl(
+                    IdsSingleSessionHint.preferencesUrl,
+                    '打开统一身份认证偏好设置页',
+                  ),
+                  onContinue: viewModel.isLoading
+                      ? null
+                      : _continueSingleSession,
+                ),
               ],
             ],
           ),
@@ -2122,6 +2169,124 @@ class _IdsFailureReminders extends StatelessWidget {
             decoration: TextDecoration.underline,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 「单处登录提示」的处理卡片。
+///
+/// 不自动踢人：用户可以先关掉 IDS 的「只能在一个浏览器上登录」设置，或者
+/// 明确点击「继续登录」再提交 continue。
+class _SingleSessionReminders extends StatelessWidget {
+  const _SingleSessionReminders({
+    required this.canContinue,
+    required this.onOpenPreferences,
+    required this.onContinue,
+  });
+
+  final bool canContinue;
+  final VoidCallback onOpenPreferences;
+  final VoidCallback? onContinue;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark(context);
+    final linkColor = isDark ? AppColors.primary : AppColors.primaryDeep;
+    final accent = const Color(0xFFB45309);
+    final baseStyle = TextStyle(
+      fontSize: 12,
+      height: 1.5,
+      color: AppColors.textSecondary(context),
+    );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : const Color(0xFFFFF7E8),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : const Color(0xFFF0D9A6),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.manage_accounts_outlined, size: 16, color: accent),
+              const SizedBox(width: 6),
+              Text(
+                IdsSingleSessionHint.title,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '检测到你的账号开启了「${IdsSingleSessionHint.settingName}」。',
+            style: baseStyle,
+          ),
+          const SizedBox(height: 4),
+          Text(IdsSingleSessionHint.systemResponse, style: baseStyle),
+          const SizedBox(height: 8),
+          Text(
+            '你可以：',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: baseStyle.color,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text('1. ${IdsSingleSessionHint.closeSettingStep}', style: baseStyle),
+          const SizedBox(height: 2),
+          GestureDetector(
+            onTap: onOpenPreferences,
+            child: Text(
+              IdsSingleSessionHint.preferencesUrl,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: linkColor,
+                fontWeight: FontWeight.w700,
+                decoration: TextDecoration.underline,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text('2. ${IdsSingleSessionHint.continueStep}', style: baseStyle),
+          if (!canContinue) ...[
+            const SizedBox(height: 4),
+            Text(IdsSingleSessionHint.continueUnavailable, style: baseStyle),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton(
+                onPressed: onOpenPreferences,
+                style: OutlinedButton.styleFrom(foregroundColor: accent),
+                child: const Text('去关闭单处登录'),
+              ),
+              if (canContinue)
+                FilledButton(
+                  onPressed: onContinue,
+                  style: FilledButton.styleFrom(backgroundColor: accent),
+                  child: const Text('继续登录（踢出其他设备）'),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

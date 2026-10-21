@@ -87,6 +87,32 @@ class LoginViewModel extends ViewModel {
   bool get isLoading => _account.isLoading || _session.running;
   String? get lastError => _session.error ?? _account.lastError;
 
+  /// 登录遇到 IDS「单处登录提示」，需要用户选择继续登录或先去关闭设置。
+  bool get needsSingleSessionDecision => _account.needsSingleSessionDecision;
+
+  /// 当前保留的提示页是否带有可提交的 continue 表单。
+  bool get canContinueSingleSession => _account.canContinueSingleSession;
+
+  /// 用户确认「继续登录（踢出其他设备）」：用保留的 continue 表单完成，
+  /// 不再重新走账密/验证码，成功后照常同步课表。
+  Future<bool> continueSingleSessionLogin({
+    required String username,
+    required String password,
+    String captcha = '',
+    bool persistCredentials = true,
+  }) {
+    cancelInputChecks();
+    _checkedUsername = null;
+    return _session.loginAndSync(
+      username: username,
+      password: password,
+      captcha: captcha,
+      persistCredentials: password.isEmpty ? false : persistCredentials,
+      continueSingleSession: true,
+      jitter: false,
+    );
+  }
+
   /// 登录错误是否疑似「账号密码错误 / 账户未激活」，用于在错误文字下方
   /// 追加 IDS 账户状态与「单浏览器登录」偏好的排查提醒（纯本地判断）。
   bool get showIdsLoginFailureHint => IdsLoginFailureHint.matches(lastError);
