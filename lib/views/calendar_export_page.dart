@@ -11,7 +11,7 @@ import '../widgets/bottom_safe_area.dart';
 /// 课表导出为 .ics 日历文件。
 ///
 /// 入口在设置页「课表显示」分组。导出的是一份标准 iCalendar 文件，
-/// 交给系统分享面板：Android / iOS 上用日历应用打开即可导入，
+/// 优先交给系统日历应用打开；没有可用应用时回退到分享面板，
 /// Web 上不支持分享文件时会自动降级为下载。
 ///
 /// 这里只保存「本次会话」的范围与提醒选择，不写入设置：这类一次性
@@ -210,13 +210,13 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
               _buildCard(
                 context,
                 title: '导出',
-                subtitle: '生成 .ics 文件并打开系统分享',
+                subtitle: '生成 .ics 文件，优先用日历应用打开',
                 children: [
                   _buildNote(
                     context,
                     text:
-                        '用日历应用打开即可导入（Android 用系统日历 / Google 日历，'
-                        'iOS 在分享面板里选「添加到日历」）。'
+                        '会先尝试唤起系统日历打开；没有可用的日历应用时，'
+                        '再回退到分享面板（可发给 QQ / 微信 / 文件管理）。'
                         '重复导入同一份课表会覆盖旧日程，不会叠出重复课表。',
                   ),
                   const SizedBox(height: 14),
@@ -236,10 +236,10 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                           icon: Icon(
                             exporting
                                 ? Icons.hourglass_top_rounded
-                                : Icons.ios_share_rounded,
+                                : Icons.event_available_rounded,
                             size: 18,
                           ),
-                          label: Text(exporting ? '正在导出…' : '导出并分享'),
+                          label: Text(exporting ? '正在导出…' : '导出并打开'),
                         ),
                       );
                     },
@@ -276,7 +276,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
       context,
       title: '导出到日历',
       message:
-          '将生成包含 $eventCount 个日程的 .ics 文件并打开系统分享面板。\n\n'
+          '将生成包含 $eventCount 个日程的 .ics 文件，并优先用系统日历打开。\n\n'
           '文件内容包含课程名、教师、上课地点等课表信息，请谨慎分享。',
       confirmLabel: '导出',
     );
@@ -298,12 +298,18 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
         // 每周都要用当周的真实形态：局部调整过时间/地点的课程才不会导错。
         resolve: (course, week) => schedule.effectiveCourse(course, week: week),
       );
-      final result = await exporter.shareIcsFile(
-        content,
-        fileName: fileName,
-        sharePositionOrigin: shareOrigin,
-      );
-      final hint = CalendarExportService.describeResult(result, fileName);
+      final opened = await exporter.tryOpenIcsFile(content, fileName: fileName);
+      final String hint;
+      if (opened) {
+        hint = '已打开日历文件：$fileName，请在日历应用中确认导入';
+      } else {
+        final result = await exporter.shareIcsFile(
+          content,
+          fileName: fileName,
+          sharePositionOrigin: shareOrigin,
+        );
+        hint = CalendarExportService.describeResult(result, fileName);
+      }
       if (!mounted) return;
       setState(() {
         exporting = false;
