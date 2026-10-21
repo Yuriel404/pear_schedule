@@ -6,7 +6,10 @@
 
 ## 版本更新说明
 
-当前版本 **v1.1.8**（构建号 10111，dev 测试中，尚未正式发布）。本版主线是蹭课查询
+当前 Web 预览版 **v1.1.8preview**（构建号 10113）已发布到
+[`NJUSTSchedule_WebPage`](https://github.com/NJUST-OpenLib/NJUSTSchedule_WebPage)，
+供网页用户先行体验；Android / iOS 正式包仍按 v1.1.8 的发布流程准备（正式构建号
+以 `tool/release_version.json` 为准）。本版主线是蹭课查询
 （新拆的「教师课表查询」/「课程查询」两个入口）与「导出到日历」，另含课表页
 下拉刷新、课表行高与「课表同步」设置、考试 / 成绩提醒、更新链路加固等。
 
@@ -37,7 +40,7 @@ Web 代理配置及会话在首次网络请求时按需初始化，不再阻塞�
 
 ## Web 代理与直连测试结论
 
-用户在 `https://course.simpleclover.top` 实测直连 IDS 登录页，浏览器报告学校响应缺少 `Access-Control-Allow-Origin`，请求被 CORS 策略拦截。因此已恢复默认 Web 代理，`assets/runtime_config.json` 中的代理配置重新生效。
+用户在 `https://course.simpleclover.top`（现线上地址为 `https://course.njust.store`）实测直连 IDS 登录页，浏览器报告学校响应缺少 `Access-Control-Allow-Origin`，请求被 CORS 策略拦截。因此已恢复默认 Web 代理，`assets/runtime_config.json` 中的代理配置重新生效。
 
 正常运行或构建默认使用代理。诊断时仍可通过 `--dart-define=WEB_USE_PROXY=false` 临时启用直连；开关位于 `lib/services/web_network_options.dart`。当前自定义代理地址为 `https://proxy-service.njust.store/`。实测其 `/__proxy__/session` 会按请求来源回显 `Access-Control-Allow-Origin` 并返回 `Access-Control-Allow-Credentials: true`，因此本地 `flutter run -d chrome` 的来源也能直连该代理，不受 CORS 限制；完整的本科 IDS 登录流程尚未端到端验证。
 
@@ -76,6 +79,56 @@ dart run tool/web_server.dart --host=127.0.0.1 --port=8080
 ```powershell
 flutter test test/tools/web_server_security_test.dart test/services/njust_session_redirect_test.dart
 ```
+
+### Web 部署（`NJUSTSchedule_WebPage`）
+
+线上地址：`https://course.njust.store`。静态站点由独立仓库
+[`NJUST-OpenLib/NJUSTSchedule_WebPage`](https://github.com/NJUST-OpenLib/NJUSTSchedule_WebPage)
+的 `main` 分支提供，源工程只负责构建与推送。首屏加载页是 `web/index.html`
+里的纯 HTML/CSS（不是另建的静态页），随 `flutter build web` 一起产出，并从
+`manifest.json` 读取 `version` 显示在「梨课程网页版」后面；当前线上为
+`1.1.8preview`。本地部署克隆默认放在 `.codebuddy/webpage-deploy`
+（已被 git 忽略），首次需手动克隆：
+
+```powershell
+git clone git@github-njust-openlib:NJUST-OpenLib/NJUSTSchedule_WebPage.git .codebuddy/webpage-deploy
+```
+
+发布（脚本会自动构建、覆盖产物、校验版本、提交；`--tag` 打标签）：
+
+```powershell
+# 正式版：版本名与构建号取自 pubspec.yaml
+dart run tool/deploy_web.dart --tag
+
+# 预览版：源版本用合法 semver（1.1.8-preview），产物展示名可写成 1.1.8preview
+dart run tool/deploy_web.dart --display-version=1.1.8preview --tag
+
+# 只把已有 build/web 推上去（不重新构建）
+dart run tool/deploy_web.dart --no-build --display-version=1.1.8preview --tag
+
+# 确认无误后推送（也可在 --push 时用 --push-url 指定 SSH 地址）
+dart run tool/deploy_web.dart --no-build --display-version=1.1.8preview --tag --push `
+  --push-url=git@github-njust-openlib:NJUST-OpenLib/NJUSTSchedule_WebPage.git
+```
+
+要点：
+
+- `pubspec.yaml` 的版本名必须是 Flutter 能识别的合法 semver；预览版写
+  `1.1.8-preview+10113`，构建时由脚本传 `--build-name=1.1.8preview`，因此
+  `version.json` 与产物里的 `manifest.json` 都显示 `1.1.8preview`，而源文件、
+  CI 的 `sync_web_version --check` 仍保持一致；
+- **版本名里的 `preview` 不参与数字比较**：App 的 `compareAppVersions` 与后端的
+  `VersionComparator` 都只取数字段，`1.1.8preview` 会被当成 `1.1.8`。因此任何
+  更新判断都必须优先使用 `versionCode`（预览版 `10113` > `1.1.8` 的 `10112`），
+  不能只看 `versionName`；
+- **不要把 Web 预览版本写进 `release/package_info.json`**：那是 APK 更新指针，
+  写了之后 Android 用户会被提示更新到一个只有 Web 产物、没有 APK 的版本。
+  预览版只通过 `NJUSTSchedule_WebPage` 分发；
+- 脚本整体覆盖部署仓库的产物，只保留 `.git`、`.nojekyll`、`README.md`、
+  `CNAME`、`.gitignore`，避免上一版残留文件被带上线；
+- 部署仓库的 `README.md` 说明站点结构、构建与回滚流程，改部署流程时两边都要更新；
+- 推送需能访问 `NJUST-OpenLib/NJUSTSchedule_WebPage` 的凭据；本机按既有约定走
+  SSH 别名 `github-njust-openlib`，不要用没有 `workflow` scope 的 HTTPS token。
 
 ### Web 产物体积的两处坑（图标与字体）
 
@@ -276,7 +329,7 @@ CI 依次拦住四类错误，全部通过才创建 Release：
 
 再加一道保险：在 Settings → Environments 里给 `release` 环境配置 Required reviewers，推送标签后需要人工批准才真正执行构建发布。
 
-构建完成后 Job Summary 会列出仍需人工完成的步骤：确认 CDN 上能下载到该 APK（若 CDN 未镜像 GitHub Release，需手动上传）、把 `package_info.json` 的 `version` 改成 `v<版本>`、刷新该路径缓存。Web 产物由同一次运行的 `web-dist` artifact 提供，部署方式不变。
+构建完成后 Job Summary 会列出仍需人工完成的步骤：确认 CDN 上能下载到该 APK（若 CDN 未镜像 GitHub Release，需手动上传）、把 `package_info.json` 的 `version` 改成 `v<版本>`、刷新该路径缓存。Web 产物由同一次运行的 `web-dist` artifact 提供，按上文「Web 部署（`NJUSTSchedule_WebPage`）」用 `tool/deploy_web.dart` 发布。
 
 ### 学期开学日期（云端校历）
 
