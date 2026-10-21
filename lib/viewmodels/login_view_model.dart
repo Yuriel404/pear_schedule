@@ -10,6 +10,7 @@ import '../models/ehall2_personal_data.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/ids_login_failure_hint.dart';
+import '../services/ids_single_session.dart';
 import '../services/web_proxy_failure_hint.dart';
 import 'session_actions.dart';
 
@@ -93,6 +94,9 @@ class LoginViewModel extends ViewModel {
   /// 当前保留的提示页是否带有可提交的 continue 表单。
   bool get canContinueSingleSession => _account.canContinueSingleSession;
 
+  /// 当前提示页解析出的正文与活跃会话列表。
+  IdsSingleSessionForm? get singleSessionForm => _account.singleSessionForm;
+
   /// 用户确认「继续登录（踢出其他设备）」：用保留的 continue 表单完成，
   /// 不再重新走账密/验证码，成功后照常同步课表。
   Future<bool> continueSingleSessionLogin({
@@ -111,6 +115,11 @@ class LoginViewModel extends ViewModel {
       continueSingleSession: true,
       jitter: false,
     );
+  }
+
+  /// 取消处理「单处登录提示」：丢弃已消费的 execution，允许重新登录。
+  void cancelSingleSessionDecision() {
+    _account.cancelSingleSessionDecision();
   }
 
   /// 登录错误是否疑似「账号密码错误 / 账户未激活」，用于在错误文字下方

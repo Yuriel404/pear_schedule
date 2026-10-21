@@ -2383,6 +2383,11 @@ class NjustJwcService {
       body.contains('网上办事服务大厅') &&
       !body.contains('pwdEncryptSalt');
 
+  /// 用户取消处理「单处登录」：丢弃已消费的 execution，允许重新登录。
+  void cancelSingleSessionDecision() {
+    _clearPendingIdsAuth();
+  }
+
   Future<http.Response> _followIdsRedirectChain(
     NjustSession session, {
     required http.Response initialResponse,
@@ -2411,7 +2416,11 @@ class NjustJwcService {
     required bool forceRefresh,
     bool requireCaptcha = false,
   }) async {
+    // 单处登录提示页已经消费了 execution，绝不能把它当成可复用的登录上下文：
+    // 否则用户再点一次「登录」会拿旧 execution 重放，最后在本科 SSO 报
+    // 「本科教务系统登录未完成」。
     if (!forceRefresh &&
+        _pendingSingleSession == null &&
         _pendingIdsAuth != null &&
         _pendingIdsAuth!.username == username) {
       return _pendingIdsAuth!;

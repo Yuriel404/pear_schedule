@@ -71,6 +71,7 @@ void main() {
       expect(ok, isFalse);
       expect(repository.needsSingleSessionDecision, isTrue);
       expect(repository.canContinueSingleSession, isTrue);
+      expect(repository.singleSessionForm, same(_form));
       expect(repository.lastError, isNull);
       expect(repository.isLoggedIn, isFalse);
     });
@@ -95,6 +96,22 @@ void main() {
       expect(repository.needsSingleSessionDecision, isFalse);
       expect(repository.canContinueSingleSession, isFalse);
       expect(repository.savedUsername, '923000001');
+    });
+
+    test('取消后清除待决定状态，允许重新登录', () async {
+      final repository = LocalAccountRepository(_FakeService(), _FakeStorage());
+      await repository.login(
+        username: '923000001',
+        password: 'secret',
+        isGraduateAccount: false,
+      );
+      expect(repository.needsSingleSessionDecision, isTrue);
+
+      repository.cancelSingleSessionDecision();
+
+      expect(repository.needsSingleSessionDecision, isFalse);
+      expect(repository.canContinueSingleSession, isFalse);
+      expect(repository.lastError, isNull);
     });
   });
 }

@@ -7,13 +7,39 @@ import 'package:html/parser.dart' as html_parser;
 /// 要求客户端提交 `_eventId=continue` 才继续登录。这个页面不能当成登录失败，
 /// 否则用户输入正确密码也会看到「请检查账号、密码或验证码」。
 class IdsSingleSessionForm {
-  const IdsSingleSessionForm({required this.action, required this.fields});
+  const IdsSingleSessionForm({
+    required this.action,
+    required this.fields,
+    this.description,
+    this.sessions = const [],
+  });
 
   /// 表单的 action；空串表示提交到当前 URL（IDS 实际返回的页面就是空 action）。
   final String action;
 
   /// 表单里的全部具名 input（含 `execution` / `_eventId`）。
   final Map<String, String> fields;
+
+  /// 页面上的提示正文（「当前存在其他用户使用同一账号登录……」）。
+  final String? description;
+
+  /// 页面表格里列出的活跃会话（IP / 浏览器 / 登录时间 / 认证类型）。
+  final List<IdsSingleSessionEntry> sessions;
+}
+
+/// 「单处登录提示」页表格里的一行活跃会话。
+class IdsSingleSessionEntry {
+  const IdsSingleSessionEntry({
+    required this.ip,
+    required this.browser,
+    required this.loginTime,
+    required this.authType,
+  });
+
+  final String ip;
+  final String browser;
+  final String loginTime;
+  final String authType;
 }
 
 /// 从 IDS 返回的 HTML 里解析「单处登录提示」的继续登录表单。
@@ -36,9 +62,42 @@ IdsSingleSessionForm? parseIdsSingleSessionForm(String html) {
     return IdsSingleSessionForm(
       action: (form.attributes['action'] ?? '').trim(),
       fields: fields,
+      description: document.querySelector('.tip-desc1')?.text.trim(),
+      sessions: _parseSessions(document),
     );
   }
   return null;
+}
+
+List<IdsSingleSessionEntry> _parseSessions(dom.Document document) {
+  dom.Element? table;
+  for (final candidate in document.querySelectorAll('table')) {
+    if (candidate.classes.contains('kick_table') ||
+        candidate.text.contains('IP地址')) {
+      table = candidate;
+      break;
+    }
+  }
+  if (table == null) return const [];
+
+  final sessions = <IdsSingleSessionEntry>[];
+  for (final row in table.querySelectorAll('tr')) {
+    final cells = row.querySelectorAll('td');
+    if (cells.length < 4) continue;
+    String text(int index) => cells[index].text.trim();
+    final title = cells[1].attributes['title']?.trim();
+    final entry = IdsSingleSessionEntry(
+      ip: text(0),
+      browser: title == null || title.isEmpty ? text(1) : title,
+      loginTime: text(2),
+      authType: text(3),
+    );
+    if (entry.ip.isEmpty && entry.browser.isEmpty && entry.loginTime.isEmpty) {
+      continue;
+    }
+    sessions.add(entry);
+  }
+  return sessions;
 }
 
 /// 页面是否是「单处登录提示」页。

@@ -16,10 +16,7 @@ void main() {
     });
 
     test('验证码 / 兜底 / 会话类错误不命中，避免打扰', () {
-      expect(
-        IdsLoginFailureHint.matches('登录失败，请检查账号、密码或验证码'),
-        isFalse,
-      );
+      expect(IdsLoginFailureHint.matches('登录失败，请检查账号、密码或验证码'), isFalse);
       expect(IdsLoginFailureHint.matches('统一身份认证需要验证码'), isFalse);
       expect(IdsLoginFailureHint.matches('验证码状态查询失败，请稍后重试'), isFalse);
       expect(IdsLoginFailureHint.matches('统一身份认证登录页解析失败'), isFalse);
@@ -47,8 +44,8 @@ void main() {
       expect(IdsLoginFailureHint.idsHomeUrl, 'https://ids.njust.edu.cn');
       expect(
         IdsLoginFailureHint.preferencesUrl,
-        'https://ids.njust.edu.cn/personalInfo/personCenter/index.html'
-        '#/preferences',
+        'https://ids.njust.edu.cn/personalInfo/personalMobile/index.html'
+        '#/otherSetting',
       );
     });
   });
