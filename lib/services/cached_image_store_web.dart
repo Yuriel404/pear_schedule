@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'app_user_agent.dart';
+
 /// 与原生侧保持同名的参数占位。Web 端不使用该值。
 const defaultImageCacheMaxAge = Duration(days: 7);
 
@@ -29,7 +31,12 @@ Future<Uint8List> loadCachedImageBytes(
   Duration revalidateAfter = defaultRevalidateAfter,
   bool forceRefresh = false,
 }) async {
-  final response = await http.get(Uri.parse(url));
+  // User-Agent 属于浏览器禁止脚本设置的请求头，这一行在 Web 上会被忽略，
+  // 保留是为了与原生端共用同一份取值逻辑。
+  final response = await http.get(
+    Uri.parse(url),
+    headers: {'User-Agent': AppUserAgent.client},
+  );
   if (response.statusCode != 200) {
     throw Exception('图片下载失败 (${response.statusCode})：$url');
   }
