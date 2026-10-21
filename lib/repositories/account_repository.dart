@@ -3,6 +3,7 @@ import '../models/account_type.dart';
 import '../models/ehall2_personal_data.dart';
 import 'package:flutter/foundation.dart';
 import '../services/credential_obfuscation.dart';
+import '../services/ids_single_session.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
 
@@ -22,13 +23,37 @@ abstract class AccountRepository extends Repository {
 
   /// 静默重登成功后把账号恢复为“已登录”，避免界面仍停留在登录页。
   void markSessionRestored();
+
+  /// 登录时遇到 IDS「单处登录提示」，等待用户选择继续登录或先去关闭设置。
+  bool get needsSingleSessionDecision;
+
+  /// 当前保留的提示页是否带有可提交的 continue 表单。
+  ///
+  /// 页面结构变化、找不到 continue 表单时为 false：此时只能引导用户去
+  /// 偏好设置关闭「单处登录」，不展示「继续登录」按钮。
+  bool get canContinueSingleSession;
+
+  /// 当前「单处登录提示」页解析出的提示正文与会话列表。
+  IdsSingleSessionForm? get singleSessionForm;
   Future<bool> login({
     required String username,
     required String password,
     required bool isGraduateAccount,
     String captcha = '',
     bool persistCredentials = true,
+    bool continueSingleSession = false,
   });
+
+  /// 用户确认「继续登录（踢出其他设备）」后，用保留的 continue 表单完成登录。
+  Future<bool> continueSingleSessionLogin({
+    required String username,
+    required String password,
+    required bool isGraduateAccount,
+    bool persistCredentials = true,
+  });
+
+  /// 取消处理「单处登录提示」：丢弃已消费的 execution，允许重新登录。
+  void cancelSingleSessionDecision();
   Future<void> logout();
 
   /// 查询 ehall2「新个人数据」条目（一卡通 / 校园网 / 图书馆 / 邮箱）。
@@ -91,12 +116,24 @@ class LocalAccountRepository extends AccountRepository {
   @override
   bool get isLoading => _isLoading;
 
+  @override
+  bool get needsSingleSessionDecision => _needsSingleSessionDecision;
+
+  @override
+  bool get canContinueSingleSession => _canContinueSingleSession;
+
+  @override
+  IdsSingleSessionForm? get singleSessionForm => _singleSessionForm;
+
   LocalAccountRepository(this._service, this._storage);
   final NjustJwcService _service;
   final PreferencesService _storage;
   int _captchaRequest = 0;
   bool _isLoading = false;
   bool _isLoggedIn = false;
+  bool _needsSingleSessionDecision = false;
+  bool _canContinueSingleSession = false;
+  IdsSingleSessionForm? _singleSessionForm;
   String? _lastError;
   String? _savedUsername;
   String? _savedPassword;
@@ -198,12 +235,16 @@ class LocalAccountRepository extends AccountRepository {
     required bool isGraduateAccount,
     String captcha = '',
     bool persistCredentials = true,
+    bool continueSingleSession = false,
   }) async {
     final normalizedUsername = username.trim();
     if (_isLoading) return false;
     ++_captchaRequest;
     _isLoading = true;
     _lastError = null;
+    _needsSingleSessionDecision = false;
+    _canContinueSingleSession = false;
+    _singleSessionForm = null;
     notifyListeners();
 
     try {
@@ -212,6 +253,7 @@ class LocalAccountRepository extends AccountRepository {
         password: password,
         captcha: captcha,
         isGraduateAccount: isGraduateAccount,
+        continueSingleSession: continueSingleSession,
       );
       if (!ok) {
         _isLoggedIn = false;
@@ -220,6 +262,9 @@ class LocalAccountRepository extends AccountRepository {
       }
 
       _isLoggedIn = true;
+      _needsSingleSessionDecision = false;
+      _canContinueSingleSession = false;
+      _singleSessionForm = null;
       _savedUsername = normalizedUsername;
       _savedPassword = password;
       _savedIsGraduateAccount = isGraduateAccount;
@@ -236,8 +281,21 @@ class LocalAccountRepository extends AccountRepository {
         );
       }
       return true;
+    } on IdsSingleSessionRequiredException catch (error) {
+      // 不自动踢人：把「单处登录提示」状态交给登录页，由用户选择
+      // 「去关闭设置」或「继续登录（踢出其他设备）」。
+      _isLoggedIn = false;
+      _needsSingleSessionDecision = true;
+      _canContinueSingleSession = error.form != null;
+      _singleSessionForm = error.form;
+      _loginCaptchaImageBytes = null;
+      _lastError = null;
+      return false;
     } catch (error) {
       _isLoggedIn = false;
+      _needsSingleSessionDecision = false;
+      _canContinueSingleSession = false;
+      _singleSessionForm = null;
       _loginCaptchaImageBytes = _service.pendingCaptchaImageBytes;
       _lastError = error.toString().replaceFirst('Exception: ', '');
       return false;
@@ -245,6 +303,31 @@ class LocalAccountRepository extends AccountRepository {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  @override
+  Future<bool> continueSingleSessionLogin({
+    required String username,
+    required String password,
+    required bool isGraduateAccount,
+    bool persistCredentials = true,
+  }) {
+    return login(
+      username: username,
+      password: password,
+      isGraduateAccount: isGraduateAccount,
+      persistCredentials: persistCredentials,
+      continueSingleSession: true,
+    );
+  }
+
+  @override
+  void cancelSingleSessionDecision() {
+    _service.cancelSingleSessionDecision();
+    _needsSingleSessionDecision = false;
+    _canContinueSingleSession = false;
+    _singleSessionForm = null;
+    notifyListeners();
   }
 
   /// 退出登录：只清除与本账号身份强相关的敏感数据。
@@ -260,6 +343,9 @@ class LocalAccountRepository extends AccountRepository {
     _isLoggedIn = false;
     _isLoading = false;
     _lastError = null;
+    _needsSingleSessionDecision = false;
+    _canContinueSingleSession = false;
+    _singleSessionForm = null;
     // 凭据（学号 / 密码 / 账号类型）必须清除，避免退出后还能自动登录。
     _savedUsername = null;
     _savedPassword = null;

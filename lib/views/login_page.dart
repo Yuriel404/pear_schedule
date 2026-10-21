@@ -10,6 +10,8 @@ import '../app/deferred_navigation.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/remote_notice.dart';
 import '../services/ids_login_failure_hint.dart';
+import '../services/ids_single_session.dart';
+import '../services/ids_single_session_hint.dart';
 import '../services/web_proxy_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
@@ -788,6 +790,8 @@ class _LoginCardState extends State<LoginCard> {
   String? _restoredIdentity;
   bool _isRestoringInputs = false;
   bool _restoreInputsScheduled = false;
+  bool _singleSessionDialogScheduled = false;
+  bool _singleSessionDialogVisible = false;
   bool get _isGraduateInput =>
       viewModel.isGraduateStudent(_usernameController.text);
 
@@ -801,10 +805,15 @@ class _LoginCardState extends State<LoginCard> {
     super.initState();
     _usernameController.addListener(_handleUsernameChanged);
     _usernameFocusNode.addListener(_handleUsernameFocusChanged);
+    viewModel.addListener(_handleLoginStateChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _handleLoginStateChanged();
+    });
   }
 
   @override
   void dispose() {
+    viewModel.removeListener(_handleLoginStateChanged);
     viewModel.cancelInputChecks();
     _usernameController.removeListener(_handleUsernameChanged);
     _usernameFocusNode.removeListener(_handleUsernameFocusChanged);
@@ -813,6 +822,61 @@ class _LoginCardState extends State<LoginCard> {
     _passwordController.dispose();
     _captchaController.dispose();
     super.dispose();
+  }
+
+  /// 登录状态变化时，若出现「单处登录提示」，只弹一次 Material 标准弹窗。
+  ///
+  /// 不能直接在 build 里 showDialog：ViewModel 通知可能发生在构建期间；
+  /// 这里用 post-frame + 两个布尔量做去重，避免重复点击/重复通知叠出多层弹窗。
+  void _handleLoginStateChanged() {
+    if (!viewModel.needsSingleSessionDecision) return;
+    if (_singleSessionDialogScheduled || _singleSessionDialogVisible) return;
+    _singleSessionDialogScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _singleSessionDialogScheduled = false;
+      if (!mounted || _singleSessionDialogVisible) return;
+      if (!viewModel.needsSingleSessionDecision) return;
+      unawaited(_showSingleSessionDialog());
+    });
+  }
+
+  Future<void> _showSingleSessionDialog() async {
+    if (_singleSessionDialogVisible) return;
+    _singleSessionDialogVisible = true;
+    final action = await showDialog<_SingleSessionAction>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => _SingleSessionDialog(
+        canContinue: viewModel.canContinueSingleSession,
+        form: viewModel.singleSessionForm,
+      ),
+    );
+    _singleSessionDialogVisible = false;
+    if (!mounted) return;
+
+    switch (action) {
+      case _SingleSessionAction.continueLogin:
+        await _continueSingleSession();
+        break;
+      case _SingleSessionAction.openPreferences:
+        // 用户选择去关闭设置：清掉本次已消费的 execution，回到应用后可以
+        // 直接用主登录按钮重新登录，不必继续使用旧页面。
+        viewModel.cancelSingleSessionDecision();
+        await _openExternalUrl(
+          IdsSingleSessionHint.preferencesUrl,
+          '打开统一身份认证偏好设置页',
+        );
+        break;
+      case _SingleSessionAction.cancel:
+      case null:
+        viewModel.cancelSingleSessionDecision();
+        break;
+    }
+
+    // 继续登录失败后如果又出现新的单处登录提示，重新弹一次。
+    if (mounted && viewModel.needsSingleSessionDecision) {
+      _handleLoginStateChanged();
+    }
   }
 
   /// 学号框失焦时兜底查一次：有些键盘收起不触发输入事件，
@@ -912,6 +976,10 @@ class _LoginCardState extends State<LoginCard> {
 
     _captchaController.clear();
 
+    // 单处登录不是失败：页面下方会展示「关闭设置 / 继续登录」卡片，
+    // 不再用 SnackBar 说「登录失败」。
+    if (!ok && viewModel.needsSingleSessionDecision) return;
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -923,6 +991,35 @@ class _LoginCardState extends State<LoginCard> {
           ),
         ),
       );
+  }
+
+  /// 用户确认「继续登录（踢出其他设备）」：用保留的 continue 表单完成登录。
+  Future<void> _continueSingleSession() async {
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    final ok = await viewModel.continueSingleSessionLogin(
+      username: username,
+      password: password,
+      captcha: _captchaController.text.trim(),
+    );
+    if (!mounted) return;
+    _captchaController.clear();
+    if (ok) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩'),
+          ),
+        );
+      return;
+    }
+    // 失败时卡片会收起、lastError 给出具体原因；没有文案就不重复打扰。
+    final message = viewModel.lastError;
+    if (message == null || message.isEmpty) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// 切换学期：开学日期清零，然后以「用户主动」级别与云端对一遍。
@@ -1079,7 +1176,14 @@ class _LoginCardState extends State<LoginCard> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: viewModel.isLoading ? null : _submit,
+                    // 账密已经验证通过，只是卡在「单处登录」决定；此时再点
+                    // 登录会重放已经消费的 execution，必须等用户先选卡片里的
+                    // 「去关闭 / 继续登录 / 取消」。
+                    onPressed:
+                        viewModel.isLoading ||
+                            viewModel.needsSingleSessionDecision
+                        ? null
+                        : _submit,
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.primaryDeep,
                       padding: const EdgeInsets.symmetric(vertical: 16),
@@ -1088,7 +1192,11 @@ class _LoginCardState extends State<LoginCard> {
                         ? AnimatedEllipsis(
                             text: viewModel.hasSavedCredentials ? '恢复中' : '同步中',
                           )
-                        : const Text('登录'),
+                        : Text(
+                            viewModel.needsSingleSessionDecision
+                                ? '请先处理单处登录'
+                                : '登录',
+                          ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -2127,6 +2235,155 @@ class _IdsFailureReminders extends StatelessWidget {
   }
 }
 
+/// 「单处登录提示」的 Material 标准弹窗。
+///
+/// 不自动踢人：用户可以先关掉 IDS 的「只能在一个浏览器上登录」设置，或者
+/// 明确点击「继续登录」再提交 continue。
+class _SingleSessionDialog extends StatefulWidget {
+  const _SingleSessionDialog({required this.canContinue, required this.form});
+
+  final bool canContinue;
+  final IdsSingleSessionForm? form;
+
+  @override
+  State<_SingleSessionDialog> createState() => _SingleSessionDialogState();
+}
+
+class _SingleSessionDialogState extends State<_SingleSessionDialog> {
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sessions = widget.form?.sessions ?? const <IdsSingleSessionEntry>[];
+    return AlertDialog(
+      icon: const Icon(Icons.login_outlined),
+      title: const Text(IdsSingleSessionHint.title),
+      content: Scrollbar(
+        controller: _scrollController,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _scrollController,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text.rich(
+                TextSpan(
+                  children: [
+                    const TextSpan(text: IdsSingleSessionHint.introLead),
+                    const TextSpan(
+                      text: IdsSingleSessionHint.introEmphasis,
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => Navigator.of(
+                    context,
+                  ).pop(_SingleSessionAction.openPreferences),
+                  child: const Text(IdsSingleSessionHint.closeAction),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                IdsSingleSessionHint.activeSessionsTitle,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 6),
+              if (sessions.isNotEmpty) ...[
+                for (final session in sessions)
+                  _SingleSessionEntryCard(entry: session),
+              ] else
+                Text(IdsSingleSessionHint.noSessionDetail),
+              if (!widget.canContinue) ...[
+                const SizedBox(height: 8),
+                Text(IdsSingleSessionHint.continueUnavailable),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () =>
+              Navigator.of(context).pop(_SingleSessionAction.cancel),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: widget.canContinue
+              ? () => Navigator.of(
+                  context,
+                ).pop(_SingleSessionAction.continueLogin)
+              : null,
+          child: const Text(IdsSingleSessionHint.continueAction),
+        ),
+      ],
+    );
+  }
+}
+
+/// 弹窗里的单条活跃会话：IP / 浏览器 / 登录时间 / 认证类型。
+class _SingleSessionEntryCard extends StatelessWidget {
+  const _SingleSessionEntryCard({required this.entry});
+
+  final IdsSingleSessionEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final labelStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colorScheme.onSurfaceVariant,
+    );
+    final valueStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colorScheme.onSurface,
+    );
+    Widget row(String label, String value) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 62, child: Text(label, style: labelStyle)),
+            Expanded(child: Text(value, style: valueStyle)),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          row('IP 地址', entry.ip),
+          row('浏览器', entry.browser),
+          row('登录时间', entry.loginTime),
+          row('认证类型', entry.authType),
+        ],
+      ),
+    );
+  }
+}
+
+enum _SingleSessionAction { cancel, openPreferences, continueLogin }
+
 /// 网页代理失败时的排查提醒（文案见 [WebProxyFailureHint]）。
 ///
 /// 这类故障的原因在服务端，用户端怎么操作都不会好，所以只做两件事：
@@ -2252,7 +2509,7 @@ class _IdsPortalHint extends StatelessWidget {
               ),
             ),
           ),
-          const TextSpan(text: '）的账号密码。学号以 9 开头为本科生（JY 开头的学号同样按本科生处理），其余为研究生。'),
+          const TextSpan(text: '）的账号密码。学号以 9 开头为本科生，其余为研究生。'),
         ],
       ),
     );

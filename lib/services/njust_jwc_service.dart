@@ -27,6 +27,7 @@ import '../models/schedule_result.dart';
 import '../models/score_entry.dart';
 import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic_log.dart';
+import 'ids_single_session.dart';
 import 'njust_session.dart';
 import 'session_json_post.dart';
 import 'session_persistence.dart';
@@ -97,6 +98,11 @@ class NjustJwcService {
   http.Response? _reusedScheduleResponse;
   NjustSession? _reusedScheduleSession;
   _IdsAuthContext? _pendingIdsAuth;
+
+  /// 登录遇到「单处登录提示」时保留的 continue 表单与账号信息。
+  ///
+  /// 只保存用户确认前需要的数据；用户选择继续登录后才会提交 continue。
+  _PendingSingleSession? _pendingSingleSession;
   int _authGeneration = 0;
   String? _graduateCourseQueryUrl;
   String? _graduateScoreQueryUrl;
@@ -180,8 +186,19 @@ class NjustJwcService {
     required String password,
     String captcha = '',
     required bool isGraduateAccount,
+    bool continueSingleSession = false,
   }) async {
     final normalizedUsername = username.trim();
+    if (continueSingleSession) {
+      final pending = _pendingSingleSession;
+      if (pending == null || pending.username != normalizedUsername) {
+        throw Exception('单处登录状态已失效，请重新登录');
+      }
+      final ok = await continueSingleSessionLogin();
+      if (!ok) throw Exception('单处登录状态已失效，请重新登录');
+      _activeUsername = normalizedUsername;
+      return true;
+    }
     final accountType = isGraduateAccount
         ? _PortalType.graduate
         : _PortalType.undergraduate;
@@ -2174,7 +2191,7 @@ class NjustJwcService {
         (!hasPreparedContext || captcha.isEmpty)) {
       throw Exception('统一身份认证需要验证码');
     }
-    late final http.Response response;
+    late http.Response response;
     try {
       response = await authContext.session.postForm(
         Uri.parse(_idsLoginUrl),
@@ -2200,17 +2217,42 @@ class NjustJwcService {
     }
     // Web 直连由浏览器自动跟随跳转，可能直接返回大厅最终页面。
     final responseBody = _decodeResponseBody(response.bodyBytes);
-    final reachedPortal =
-        response.statusCode == 200 &&
-        responseBody.contains('网上办事服务大厅') &&
-        !responseBody.contains('pwdEncryptSalt');
+    final reachedPortal = _isReachedPortal(response, responseBody);
+
+    // 账号开启「仅在单处登录」且已有其它活跃会话时，CAS 返回 200 的
+    // 「单处登录提示」页。这里只记录待决定状态，不自动踢人；用户选择
+    // 「继续登录」后才会提交 continue（见 [continueSingleSessionLogin]）。
+    _throwIfSingleSession(responseBody, accountType, username);
+
     if (!_isRedirectStatusCode(response.statusCode) && !reachedPortal) {
       final message = _idsLoginErrorMessage(responseBody);
       // 本次 execution 已消费；仅由用户再次提交触发新一轮认证。
       _clearPendingIdsAuth();
       throw Exception(message);
     }
+    return _completeIdsLogin(
+      authContext: authContext,
+      response: response,
+      accountType: accountType,
+      username: username,
+    );
+  }
+
+  /// 登录凭证提交成功后，跟随 IDS 跳转、校验办事大厅 / 本科 SSO 并落会话。
+  ///
+  /// 普通登录与「单处登录 → 继续登录」共用这一段，避免两条路径的跳转/校验
+  /// 逻辑分叉。
+  Future<bool> _completeIdsLogin({
+    required _IdsAuthContext authContext,
+    required http.Response response,
+    required _PortalType accountType,
+    required String username,
+  }) async {
     try {
+      final body = _decodeResponseBody(response.bodyBytes);
+      // continue 之后可能又冒出一个新的「单处登录提示」（其它设备刚登录），
+      // 仍然保持待决定状态，交给用户再次选择。
+      _throwIfSingleSession(body, accountType, username);
       final portalResponse = await _followIdsRedirectChain(
         authContext.session,
         initialResponse: response,
@@ -2246,6 +2288,7 @@ class NjustJwcService {
       _graduateCourseQueryUrl = null;
       _graduateScoreQueryUrl = null;
       _pendingIdsAuth = null;
+      _pendingSingleSession = null;
       if (accountType == _PortalType.graduate) {
         try {
           await _initializeGraduatePortal(username);
@@ -2257,8 +2300,71 @@ class NjustJwcService {
       // 保存会话，下次冷启动可直接复用，省掉整段统一身份认证。
       await _persistSession();
       return true;
+    } on IdsSingleSessionRequiredException {
+      // 保留 pending auth / pending single-session，供用户再次决定。
+      rethrow;
     } catch (_) {
       if (identical(_pendingIdsAuth, authContext)) _clearPendingIdsAuth();
+      _pendingSingleSession = null;
+      rethrow;
+    }
+  }
+
+  /// 记录「单处登录提示」并抛出待决定异常；不是该页面时什么都不做。
+  void _throwIfSingleSession(
+    String body,
+    _PortalType accountType,
+    String username,
+  ) {
+    if (!isIdsSingleSessionPage(body)) return;
+    _pendingSingleSession = _PendingSingleSession(
+      form: parseIdsSingleSessionForm(body),
+      accountType: accountType,
+      username: username,
+    );
+    throw IdsSingleSessionRequiredException(_pendingSingleSession!.form);
+  }
+
+  /// 用户确认「继续登录（踢出其他设备）」后，提交 continue 表单。
+  ///
+  /// 返回 false 表示依赖的待决定状态已失效（例如会话已被清理）；
+  /// 由上层提示用户重新登录。
+  Future<bool> continueSingleSessionLogin() async {
+    final pending = _pendingSingleSession;
+    final authContext = _pendingIdsAuth;
+    final form = pending?.form;
+    if (pending == null || authContext == null || form == null) return false;
+    final base = Uri.parse(_idsLoginUrl);
+    final action = form.action.trim();
+    final uri = action.isEmpty ? base : base.resolve(action);
+    try {
+      final response = await authContext.session.postForm(
+        uri,
+        headers: {
+          ..._buildIdsHeaders(referer: _idsLoginUrl),
+          'Origin': 'https://ids.njust.edu.cn',
+        },
+        fields: form.fields,
+        followRedirects: false,
+        label: '单处登录提示（继续登录）',
+      );
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'decision',
+        step: '单处登录提示：用户确认继续登录，提交 continue',
+        detail: 'execution=${form.fields['execution'] ?? ''}',
+      );
+      return await _completeIdsLogin(
+        authContext: authContext,
+        response: response,
+        accountType: pending.accountType,
+        username: pending.username,
+      );
+    } on IdsSingleSessionRequiredException {
+      rethrow;
+    } catch (_) {
+      if (identical(_pendingIdsAuth, authContext)) _clearPendingIdsAuth();
+      _pendingSingleSession = null;
       rethrow;
     }
   }
@@ -2269,6 +2375,17 @@ class NjustJwcService {
         statusCode == 303 ||
         statusCode == 307 ||
         statusCode == 308;
+  }
+
+  /// Web 直连时浏览器可能已跟随跳转，直接返回办事大厅最终页。
+  bool _isReachedPortal(http.Response response, String body) =>
+      response.statusCode == 200 &&
+      body.contains('网上办事服务大厅') &&
+      !body.contains('pwdEncryptSalt');
+
+  /// 用户取消处理「单处登录」：丢弃已消费的 execution，允许重新登录。
+  void cancelSingleSessionDecision() {
+    _clearPendingIdsAuth();
   }
 
   Future<http.Response> _followIdsRedirectChain(
@@ -2299,7 +2416,11 @@ class NjustJwcService {
     required bool forceRefresh,
     bool requireCaptcha = false,
   }) async {
+    // 单处登录提示页已经消费了 execution，绝不能把它当成可复用的登录上下文：
+    // 否则用户再点一次「登录」会拿旧 execution 重放，最后在本科 SSO 报
+    // 「本科教务系统登录未完成」。
     if (!forceRefresh &&
+        _pendingSingleSession == null &&
         _pendingIdsAuth != null &&
         _pendingIdsAuth!.username == username) {
       return _pendingIdsAuth!;
@@ -2621,6 +2742,7 @@ class NjustJwcService {
     ++_authGeneration;
     _pendingIdsAuth?.session.close();
     _pendingIdsAuth = null;
+    _pendingSingleSession = null;
   }
 
   Map<String, String> _buildIdsHeaders({String? referer}) {
@@ -2634,6 +2756,11 @@ class NjustJwcService {
   }
 
   String _idsLoginErrorMessage(String body) {
+    // 单处登录提示页没有 #formErrorTip；如果自动 continue 仍未完成，
+    // 说明其他会话没有被成功踢出，不能退化成「账号密码错误」。
+    if (isIdsSingleSessionPage(body)) {
+      return '账号已在其他设备登录，请先处理单处登录设置后重试';
+    }
     // 冻结页没有 #formErrorTip，若不先识别，会退化成「请检查账号和密码」，
     // 把服务端的拦截误导成用户的输入问题。
     final blocked = WebProxyFailureHint.describeBlockedBody(body);
@@ -3490,6 +3617,20 @@ class _IdsAuthContext {
   final String execution;
   final String passwordSalt;
   final Uint8List? captchaImageBytes;
+}
+
+/// 登录遇到「单处登录提示」后，等待用户决定是否踢出其他会话。
+class _PendingSingleSession {
+  const _PendingSingleSession({
+    required this.form,
+    required this.accountType,
+    required this.username,
+  });
+
+  /// 可提交的 continue 表单；null 表示页面结构变化，只能引导用户去关闭设置。
+  final IdsSingleSessionForm? form;
+  final _PortalType accountType;
+  final String username;
 }
 
 /// 会话已失效：服务端把业务请求踢回了登录页（或本地会话已被清空）。

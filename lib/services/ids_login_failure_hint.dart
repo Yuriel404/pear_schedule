@@ -28,10 +28,13 @@ class IdsLoginFailureHint {
   /// IDS 主页：用于检查账户是否可用。
   static const idsHomeUrl = 'https://ids.njust.edu.cn';
 
-  /// 「个人中心 → 偏好设置」页（SPA 路由）。
+  /// 「个人中心 → 偏好设置」页（手机版 SPA 路由）。
+  ///
+  /// APK 用户以手机为主；手机版页面直接定位到「其他设置」里的单处登录开关，
+  /// 比桌面版个人中心更适合在手机上打开。
   static const preferencesUrl =
-      'https://ids.njust.edu.cn/personalInfo/personCenter/index.html'
-      '#/preferences';
+      'https://ids.njust.edu.cn/personalInfo/personalMobile/index.html'
+      '#/otherSetting';
 
   /// 错误文案包含这些子串即展示提醒。
   static const _keywords = <String>['密码错误', '未激活'];

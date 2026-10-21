@@ -481,6 +481,7 @@ class _FakeApi extends NjustJwcService {
     required String password,
     String captcha = '',
     required bool isGraduateAccount,
+    bool continueSingleSession = false,
   }) async {
     loginCalls++;
     return loginResult;

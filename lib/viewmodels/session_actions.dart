@@ -156,11 +156,15 @@ class SessionActions extends ChangeNotifier {
     bool refreshScores = true,
     // 登录本身就是用户点出来的：默认立即拉取，只有后台静默路径显式传 true。
     bool jitter = false,
+    // 用户已确认「继续登录（踢出其他设备）」：用保留的 continue 表单完成，
+    // 不重新走账密；密码只用于成功后保存凭据，允许为空。
+    bool continueSingleSession = false,
   }) async {
     final isGraduateAccount =
         AccountType.fromStudentId(username) == AccountType.graduate;
     if (_running) return false;
-    if (username.trim().isEmpty || password.isEmpty) {
+    if (username.trim().isEmpty ||
+        (password.isEmpty && !continueSingleSession)) {
       _error = '请输入学号和密码';
       notifyListeners();
       return false;
@@ -181,13 +185,20 @@ class SessionActions extends ChangeNotifier {
                 _scores.hasScoresCache ||
                 _exams.hasExamsCache
           : previousStudentId != studentId;
-      final ok = await _account.login(
-        username: username,
-        password: password,
-        isGraduateAccount: isGraduateAccount,
-        captcha: captcha,
-        persistCredentials: persistCredentials,
-      );
+      final ok = continueSingleSession
+          ? await _account.continueSingleSessionLogin(
+              username: username,
+              password: password,
+              isGraduateAccount: isGraduateAccount,
+              persistCredentials: persistCredentials,
+            )
+          : await _account.login(
+              username: username,
+              password: password,
+              isGraduateAccount: isGraduateAccount,
+              captcha: captcha,
+              persistCredentials: persistCredentials,
+            );
       if (!ok) {
         _error = _account.lastError;
         _recordFailure('登录（$_accountKindLabel）', _error);
