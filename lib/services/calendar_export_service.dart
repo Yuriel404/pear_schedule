@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
+import 'calendar_file_open.dart' as file_open;
 
 /// 还原某门课在某一周的实际形态。
 ///
@@ -172,11 +173,19 @@ class CalendarExportService {
     return buffer.toString();
   }
 
-  /// 把 .ics 文本作为附件交给系统分享。
+  /// 把 .ics 写入缓存并尝试用系统日历应用打开。
   ///
-  /// [XFile.fromData] 由 share_plus 在分享前落盘为临时文件，因此无需自行
-  /// 申请存储权限；Web 上不支持分享文件时会降级为下载。
-  Future<ShareResult> shareIcsFile(
+  /// 返回 false 表示当前平台不支持、写入失败或没有可打开日历文件的应用；
+  /// 此时调用方应回退到 [shareIcsFile]。
+  Future<bool> tryOpenIcsFile(String content, {required String fileName}) =>
+      file_open.tryOpenIcsFile(content, fileName);
+
+  /// 构造只带文件的分享参数。
+  ///
+  /// 刻意不传 [ShareParams.text]：`text/calendar` 属于 `text/*`，文件管理
+  /// 之类只认文本的目标会优先取 `EXTRA_TEXT`，把文件存成 .txt；只带
+  /// `EXTRA_STREAM` 时它们才会按 MIME / 文件名保存真正的 .ics。
+  ShareParams buildShareParams(
     String content, {
     required String fileName,
     Rect? sharePositionOrigin,
@@ -186,14 +195,29 @@ class CalendarExportService {
       name: fileName,
       mimeType: 'text/calendar',
     );
+    return ShareParams(
+      files: [file],
+      fileNameOverrides: [fileName],
+      subject: '梨课程课表',
+      sharePositionOrigin: sharePositionOrigin,
+      downloadFallbackEnabled: true,
+    );
+  }
+
+  /// 把 .ics 文本作为附件交给系统分享。
+  ///
+  /// [XFile.fromData] 由 share_plus 在分享前落盘为临时文件，因此无需自行
+  /// 申请存储权限；Web 上不支持分享文件时会降级为下载。
+  Future<ShareResult> shareIcsFile(
+    String content, {
+    required String fileName,
+    Rect? sharePositionOrigin,
+  }) {
     return SharePlus.instance.share(
-      ShareParams(
-        files: [file],
-        fileNameOverrides: [fileName],
-        subject: '梨课程课表',
-        text: '课表日历文件 $fileName，用日历应用打开即可导入',
+      buildShareParams(
+        content,
+        fileName: fileName,
         sharePositionOrigin: sharePositionOrigin,
-        downloadFallbackEnabled: true,
       ),
     );
   }

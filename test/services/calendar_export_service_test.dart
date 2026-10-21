@@ -45,7 +45,9 @@ void main() {
   test('按周次与星期推算日期，按小节换算起止时间', () {
     // 第 2 周星期三 = 开学日 + 7 天（第 2 周）+ 2 天（周三）。
     final ics = service.buildIcs(
-      courses: [buildCourse(weeks: const [2], dayIndex: 2)],
+      courses: [
+        buildCourse(weeks: const [2], dayIndex: 2),
+      ],
       semesterStart: semesterStart,
       remindBeforeMinutes: 0,
     );
@@ -58,7 +60,9 @@ void main() {
 
   test('不连续周次逐个展开为独立日程（而不是写成每周重复）', () {
     final ics = service.buildIcs(
-      courses: [buildCourse(weeks: const [1, 3, 5])],
+      courses: [
+        buildCourse(weeks: const [1, 3, 5]),
+      ],
       semesterStart: semesterStart,
       remindBeforeMinutes: 0,
     );
@@ -71,7 +75,9 @@ void main() {
 
   test('剔除越界周次，避免算出学期开始前的日期', () {
     final ics = service.buildIcs(
-      courses: [buildCourse(weeks: const [0, 1, 26])],
+      courses: [
+        buildCourse(weeks: const [0, 1, 26]),
+      ],
       semesterStart: semesterStart,
       remindBeforeMinutes: 0,
     );
@@ -96,11 +102,7 @@ void main() {
   test('转义 ICS 里的特殊字符', () {
     final ics = service.buildIcs(
       courses: [
-        buildCourse(
-          weeks: const [1],
-          title: r'A,B;C\D',
-          location: 'E\nF',
-        ),
+        buildCourse(weeks: const [1], title: r'A,B;C\D', location: 'E\nF'),
       ],
       semesterStart: semesterStart,
       remindBeforeMinutes: 0,
@@ -149,7 +151,9 @@ void main() {
   });
 
   test('UID 稳定：重复导入会覆盖旧日程，而不是叠出重复课表', () {
-    final courses = [buildCourse(weeks: const [1, 2])];
+    final courses = [
+      buildCourse(weeks: const [1, 2]),
+    ];
     final first = service.buildIcs(
       courses: courses,
       semesterStart: semesterStart,
@@ -169,7 +173,9 @@ void main() {
 
   test('按 RFC 5545 折行，且中文不会被截成半个字', () {
     final ics = service.buildIcs(
-      courses: [buildCourse(weeks: const [1], location: '教三' * 120)],
+      courses: [
+        buildCourse(weeks: const [1], location: '教三' * 120),
+      ],
       semesterStart: semesterStart,
       remindBeforeMinutes: 0,
     );
@@ -185,7 +191,9 @@ void main() {
 
   test('提醒分钟数决定有没有 VALARM', () {
     final withAlarm = service.buildIcs(
-      courses: [buildCourse(weeks: const [1])],
+      courses: [
+        buildCourse(weeks: const [1]),
+      ],
       semesterStart: semesterStart,
       remindBeforeMinutes: 15,
     );
@@ -193,7 +201,9 @@ void main() {
     expect(withAlarm, contains('TRIGGER:-PT15M'));
 
     final withoutAlarm = service.buildIcs(
-      courses: [buildCourse(weeks: const [1])],
+      courses: [
+        buildCourse(weeks: const [1]),
+      ],
       semesterStart: semesterStart,
       remindBeforeMinutes: 0,
     );
@@ -201,9 +211,21 @@ void main() {
   });
 
   test('导出范围按来源过滤：教务、自定义、考试', () {
-    final remote = buildCourse(weeks: const [1], id: 'remote', source: CourseDataSource.remote);
-    final custom = buildCourse(weeks: const [1], id: 'custom', source: CourseDataSource.custom);
-    final exam = buildCourse(weeks: const [1], id: 'exam', source: CourseDataSource.exam);
+    final remote = buildCourse(
+      weeks: const [1],
+      id: 'remote',
+      source: CourseDataSource.remote,
+    );
+    final custom = buildCourse(
+      weeks: const [1],
+      id: 'custom',
+      source: CourseDataSource.custom,
+    );
+    final exam = buildCourse(
+      weeks: const [1],
+      id: 'exam',
+      source: CourseDataSource.exam,
+    );
 
     final selected = service.selectCourses(
       courses: [remote, custom],
@@ -231,5 +253,20 @@ void main() {
       CalendarExportService.fileNameFor(now: DateTime(2026, 9, 30, 14, 30, 12)),
       'njust_schedule_20260930_143012.ics',
     );
+  });
+
+  test('分享参数只带文件、不带 text，避免文件管理把 .ics 存成 .txt', () {
+    const fileName = 'njust_schedule_20261022_033412.ics';
+    final params = service.buildShareParams(
+      'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n',
+      fileName: fileName,
+    );
+
+    expect(params.text, isNull);
+    expect(params.subject, '梨课程课表');
+    expect(params.fileNameOverrides, [fileName]);
+    expect(params.files, hasLength(1));
+    expect(params.files!.single.mimeType, 'text/calendar');
+    expect(params.downloadFallbackEnabled, isTrue);
   });
 }
