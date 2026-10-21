@@ -25,6 +25,7 @@ import '../models/exam_entry.dart';
 import '../models/free_classroom_entry.dart';
 import '../models/schedule_result.dart';
 import '../models/score_entry.dart';
+import 'app_user_agent.dart';
 import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic_log.dart';
 import 'njust_session.dart';
@@ -155,14 +156,13 @@ class NjustJwcService {
 
   Future<bool>? _silentReloginInFlight;
 
-  /// 桌面 Chrome 的 User-Agent，统一供本科教务与统一身份认证（IDS）使用。
+  /// 桌面 Chrome 的 User-Agent（末尾带 `LikeCheng/<versionName>.<versionCode>`
+  /// 产品标识），统一供本科教务、研究生教务与统一身份认证（IDS）使用。
   ///
-  /// 使用真实存在、且与主流接近的 UA，避免教务系统按“过旧 / 异常 UA”拦截；字符串采用
-  /// Chrome 的 UA 冻结格式（`Chrome/<大版本>.0.0.0`）。需要跟随时只改这一处即可。
-  static const _desktopUserAgent =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
+  /// 具体拼装与取舍见 [AppUserAgent.desktop]。
+  static final String _desktopUserAgent = AppUserAgent.desktop;
 
-  static const _headers = {
+  static final Map<String, String> _headers = {
     'Accept':
         'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
     'Connection': 'keep-alive',

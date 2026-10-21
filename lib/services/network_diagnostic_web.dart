@@ -1,5 +1,6 @@
 import 'package:http/http.dart' as http;
 
+import 'app_user_agent.dart';
 import 'network_diagnostic_types.dart';
 
 /// Web 端的网络可达性探测。
@@ -22,8 +23,11 @@ class NetworkDiagnosticService {
   /// 跳转跟随上限：避免重定向环把诊断拖住。
   static const _maxRedirectHops = 3;
 
-  /// 探测用的最小 User-Agent：不伪装成浏览器，也不带任何身份信息。
-  static const _userAgent = 'LiketCourse-NetworkDiagnostic/1.0';
+  /// 与教务 / IDS 请求完全一致的 User-Agent。
+  ///
+  /// 诊断要复现 App 访问学校站点时的真实链路，UA 与业务请求保持一致，
+  /// 网关按 UA 分流时结论才可信。
+  static final String _userAgent = AppUserAgent.desktop;
 
   Future<List<NetworkDiagnosticResult>> diagnoseAll(
     List<NetworkDiagnosticTarget> targets, {
