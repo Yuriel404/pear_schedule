@@ -26,6 +26,49 @@ class PersistedSession {
     return !age.isNegative && age <= maxAge;
   }
 
+  /// 会话可以继续尝试复用的截止时间，**由落盘 Cookie 自身的有效期推算**。
+  ///
+  /// 为什么要动态算：「30 天免登录」是服务端策略，不是应用常量。CAS 勾选
+  /// 免登录后下发长效票据（`cgstc` / `CASTGC` 一类，HttpOnly，应用侧只从
+  /// `Set-Cookie` 的 `Max-Age` / `Expires` 看得到），有效期随时可能被学校
+  /// 调整。写死 30 天会出现两种偏差：票据比 30 天短则到期后每次冷启动都白
+  /// 探一次；比 30 天长则明明还能用却被提前放弃。直接读 Cookie 的过期时间
+  /// 就没有这两个问题。
+  ///
+  /// - 有长效凭证：取所有「带过期时间」的 Cookie 里最晚的那个，票据换多久
+  ///   这里就跟多久。
+  /// - 没有任何长效凭证（旧版本登录时没勾免登录，或票据已被服务端清除）：
+  ///   退化成 [fallbackAge] —— 只够试探一次 JSP 会话，避免每次冷启动都发
+  ///   一次注定失败的请求。
+  /// - [cap] 是防呆上限，防止服务端某天给出离谱的超长 Cookie 让应用永远
+  ///   不再走登录；正常 30 天票据碰不到它。
+  ///
+  /// 注意「复用窗口」只决定要不要发这次探测请求，**不决定会话是否有效**：
+  /// 真正的有效性判定是后面的真实请求（课表页探测 + 免登录票据重认），
+  /// 失败即清除、成功即刷新保存时间（滑动窗口）。
+  DateTime reusableUntil({
+    Duration fallbackAge = const Duration(hours: 6),
+    Duration cap = const Duration(days: 90),
+    Set<String> ignoredCookieNames = const {
+      // 界面语言 Cookie 同样带 30 天有效期，但它不是登录凭证，
+      // 计入会让我们在票据已失效时仍无限试探。
+      'org.springframework.web.servlet.i18n.CookieLocaleResolver.LOCALE',
+    },
+  }) {
+    var deadline = savedAt.add(fallbackAge);
+    for (final cookie in cookies) {
+      final name = cookie['name']?.toString() ?? '';
+      if (ignoredCookieNames.contains(name)) continue;
+      final expires = (cookie['expires'] as num?)?.toInt();
+      // 会话型 Cookie（无 Max-Age / Expires）不携带有效期信息，跳过。
+      if (expires == null) continue;
+      final at = DateTime.fromMillisecondsSinceEpoch(expires);
+      if (at.isAfter(deadline)) deadline = at;
+    }
+    final limit = savedAt.add(cap);
+    return deadline.isAfter(limit) ? limit : deadline;
+  }
+
   /// 会话是否属于 [studentId]：归属明确且一致才允许复用。
   bool belongsTo(String studentId) =>
       username.isNotEmpty && username == studentId;
