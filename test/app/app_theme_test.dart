@@ -13,6 +13,26 @@ void main() {
     expect(light.snackBarTheme.behavior, SnackBarBehavior.fixed);
     expect(light.navigationBarTheme.backgroundColor, Colors.white);
     expect(light.navigationBarTheme.height, 72);
+    expect(
+      light.segmentedButtonTheme.style?.minimumSize?.resolve({}),
+      const Size(0, 36),
+    );
+    expect(
+      light.segmentedButtonTheme.style?.shape?.resolve({}),
+      isA<StadiumBorder>(),
+    );
+    expect(
+      light.segmentedButtonTheme.style?.foregroundColor?.resolve({
+        WidgetState.selected,
+      }),
+      light.colorScheme.primary,
+    );
+    expect(
+      light.segmentedButtonTheme.style?.backgroundColor?.resolve({
+        WidgetState.selected,
+      }),
+      light.colorScheme.surface,
+    );
 
     expect(dark.useMaterial3, isTrue);
     expect(dark.brightness, Brightness.dark);

@@ -187,7 +187,7 @@ class _SchedulePageState extends State<SchedulePage> {
     );
   }
 
-  Widget _buildViewModeSelector(bool compact, {double? width}) {
+  Widget _buildViewModeSelector({double? width}) {
     return SizedBox(
       width: width ?? double.infinity,
       child: SegmentedButton<_ScheduleViewMode>(
@@ -216,30 +216,6 @@ class _SchedulePageState extends State<SchedulePage> {
             _changeViewMode(selection.first);
           }
         },
-        style: ButtonStyle(
-          minimumSize: WidgetStatePropertyAll(Size(0, compact ? 36 : 40)),
-          padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 4),
-          ),
-          visualDensity: VisualDensity.compact,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          foregroundColor: WidgetStateProperty.resolveWith((states) {
-            return states.contains(WidgetState.selected)
-                ? AppColors.primaryDeep
-                : Colors.white;
-          }),
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            return states.contains(WidgetState.selected)
-                ? AppColors.placeholderTint(context)
-                : Colors.white.withValues(alpha: 0.08);
-          }),
-          side: WidgetStatePropertyAll(
-            BorderSide(color: Colors.white.withValues(alpha: 0.28)),
-          ),
-          textStyle: WidgetStatePropertyAll(
-            TextStyle(fontSize: compact ? 11 : 12, fontWeight: FontWeight.w800),
-          ),
-        ),
       ),
     );
   }
@@ -576,7 +552,6 @@ class _SchedulePageState extends State<SchedulePage> {
                             SizedBox(
                               width: compact ? 132 : 156,
                               child: _buildViewModeSelector(
-                                compact,
                                 width: double.infinity,
                               ),
                             ),
