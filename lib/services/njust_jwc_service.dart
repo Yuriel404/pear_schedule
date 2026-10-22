@@ -2023,6 +2023,8 @@ class NjustJwcService {
       normalizedUsername,
       forceRefresh: true,
       requireCaptcha: true,
+      accountType:
+          isGraduateAccount ? _PortalType.graduate : _PortalType.undergraduate,
     );
   }
 
@@ -2035,6 +2037,8 @@ class NjustJwcService {
     final authContext = await _prepareIdsAuth(
       normalizedUsername,
       forceRefresh: true,
+      accountType:
+          isGraduateAccount ? _PortalType.graduate : _PortalType.undergraduate,
     );
     return authContext.captchaImageBytes;
   }
@@ -2186,7 +2190,11 @@ class NjustJwcService {
     required _PortalType accountType,
   }) async {
     final hasPreparedContext = _pendingIdsAuth?.username == username;
-    final authContext = await _prepareIdsAuth(username, forceRefresh: false);
+    final authContext = await _prepareIdsAuth(
+      username,
+      forceRefresh: false,
+      accountType: accountType,
+    );
     if (authContext.captchaImageBytes != null &&
         (!hasPreparedContext || captcha.isEmpty)) {
       throw Exception('统一身份认证需要验证码');
@@ -2414,11 +2422,21 @@ class NjustJwcService {
   Future<_IdsAuthContext> _prepareIdsAuth(
     String username, {
     required bool forceRefresh,
+    required _PortalType accountType,
     bool requireCaptcha = false,
   }) async {
     // 单处登录提示页已经消费了 execution，绝不能把它当成可复用的登录上下文：
     // 否则用户再点一次「登录」会拿旧 execution 重放，最后在本科 SSO 报
     // 「本科教务系统登录未完成」。
+    if (!forceRefresh &&
+        _pendingSingleSession != null &&
+        _pendingIdsAuth != null &&
+        _pendingSingleSession!.username == username) {
+      // 会话正卡在「单处登录提示」：把决定权交回用户即可，不再重新 GET
+      // 登录页——CAS 只会再返回同一张提示页（2026-10-22 诊断日志
+      // 14:06:36 一例），白费一次往返还多消费一次页面流程。
+      throw IdsSingleSessionRequiredException(_pendingSingleSession!.form);
+    }
     if (!forceRefresh &&
         _pendingSingleSession == null &&
         _pendingIdsAuth != null &&
@@ -2433,6 +2451,31 @@ class NjustJwcService {
       final loginUri = Uri.parse(_idsLoginUrl);
       var response = await session.get(loginUri, headers: _buildIdsHeaders());
       var body = _decodeResponseBody(response.bodyBytes);
+      // CAS 会话里已有待处理的「单处登录」流程时（如一次登录 POST 已触发过
+      // 提示、或 Web 端代理侧 CookieJar 还留着上游 TGT），GET 登录页不会再
+      // 返回登录表单，而是再次返回「单处登录提示」页。这里必须把 continue
+      // 表单登记为待决定状态交给用户；否则下面就会报「登录页解析失败」，
+      // 登录按钮永远走不到 _loginIds 里的踢出页检测，用户被卡死。
+      if (isIdsSingleSessionPage(body)) {
+        final form = parseIdsSingleSessionForm(body);
+        if (generation != _authGeneration) {
+          session.close();
+          throw Exception('登录输入已变更，请重新提交');
+        }
+        _pendingIdsAuth = _IdsAuthContext(
+          username: username,
+          session: session,
+          execution: '',
+          passwordSalt: '',
+          captchaImageBytes: null,
+        );
+        _pendingSingleSession = _PendingSingleSession(
+          form: form,
+          accountType: accountType,
+          username: username,
+        );
+        throw IdsSingleSessionRequiredException(form);
+      }
       if (!body.contains('execution') || !body.contains('pwdEncryptSalt')) {
         // 拦截页重试也不会变好，只会继续消耗已被冻结的出口，直接给出提示。
         _ensureNotBlockedPage(body);
@@ -2476,6 +2519,9 @@ class NjustJwcService {
       if (generation != _authGeneration) throw Exception('登录输入已变更，请重新提交');
       _pendingIdsAuth = authContext;
       return authContext;
+    } on IdsSingleSessionRequiredException {
+      // 会话已登记进 pending auth，用户「继续登录」还要用它，不能 close。
+      rethrow;
     } catch (_) {
       session.close();
       rethrow;
