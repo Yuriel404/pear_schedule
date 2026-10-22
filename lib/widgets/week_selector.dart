@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../app/app_colors.dart';
-
 class WeekSelector extends StatelessWidget {
   const WeekSelector({
     super.key,
@@ -20,39 +18,82 @@ class WeekSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dropdownColor = AppColors.isDark(context)
-        ? const Color(0xFF4A4170)
-        : AppColors.primaryDeep;
+    final colorScheme = Theme.of(context).colorScheme;
+    final height = compact ? 38.0 : 42.0;
+    final fieldBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(height / 2),
+      borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.22)),
+    );
 
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(compact ? 14 : 18),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<int>(
-          value: value,
-          dropdownColor: dropdownColor,
-          iconEnabledColor: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          style: TextStyle(
+    return Tooltip(
+      message: '选择教学周',
+      child: DropdownMenuTheme(
+        data: DropdownMenuThemeData(
+          disabledColor: Colors.white.withValues(alpha: 0.56),
+        ),
+        child: DropdownMenu<int>(
+          enabled: onChanged != null,
+          expandedInsets: EdgeInsets.zero,
+          initialSelection: value,
+          requestFocusOnTap: false,
+          selectOnly: true,
+          enableFilter: false,
+          enableSearch: false,
+          menuHeight: 320,
+          textAlign: TextAlign.center,
+          textStyle: TextStyle(
             color: Colors.white,
             fontSize: compact ? 13 : 15,
             fontWeight: FontWeight.w700,
           ),
-          onChanged: onChanged == null
+          trailingIcon: Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: Colors.white,
+            size: compact ? 18 : 20,
+          ),
+          selectedTrailingIcon: Icon(
+            Icons.keyboard_arrow_up_rounded,
+            color: Colors.white,
+            size: compact ? 18 : 20,
+          ),
+          inputDecorationTheme: InputDecorationThemeData(
+            constraints: BoxConstraints.tightFor(height: height),
+            isDense: true,
+            filled: true,
+            fillColor: Colors.white.withValues(alpha: 0.10),
+            contentPadding: EdgeInsets.only(
+              left: compact ? 12 : 14,
+              right: compact ? 4 : 6,
+            ),
+            border: fieldBorder,
+            enabledBorder: fieldBorder,
+            disabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(height / 2),
+              borderSide: BorderSide(
+                color: Colors.white.withValues(alpha: 0.12),
+              ),
+            ),
+          ),
+          menuStyle: MenuStyle(
+            backgroundColor: WidgetStatePropertyAll(
+              colorScheme.surfaceContainerHigh,
+            ),
+            surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+            elevation: const WidgetStatePropertyAll(1),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            ),
+          ),
+          onSelected: onChanged == null
               ? null
               : (week) {
                   if (week != null) {
                     onChanged!(week);
                   }
                 },
-          items: [
+          dropdownMenuEntries: [
             for (var week = minWeek; week <= maxWeek; week++)
-              DropdownMenuItem<int>(
-                value: week,
-                child: Text('\u7b2c $week \u5468'),
-              ),
+              DropdownMenuEntry<int>(value: week, label: '\u7b2c $week \u5468'),
           ],
         ),
       ),

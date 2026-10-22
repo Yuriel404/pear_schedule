@@ -256,23 +256,14 @@ class _SchedulePageState extends State<SchedulePage> {
         ),
         const SizedBox(width: 6),
         Expanded(
-          child: Container(
-            height: compact ? 38 : 42,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(compact ? 12 : 14),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
-            ),
-            child: WeekSelector(
-              compact: compact,
-              value: viewModel.selectedWeek,
-              minWeek: ScheduleViewModel.minWeek,
-              maxWeek: ScheduleViewModel.maxWeek,
-              onChanged: showLoginHint
-                  ? null
-                  : (week) => _changeWeek(week - viewModel.selectedWeek),
-            ),
+          child: WeekSelector(
+            compact: compact,
+            value: viewModel.selectedWeek,
+            minWeek: ScheduleViewModel.minWeek,
+            maxWeek: ScheduleViewModel.maxWeek,
+            onChanged: showLoginHint
+                ? null
+                : (week) => _changeWeek(week - viewModel.selectedWeek),
           ),
         ),
         const SizedBox(width: 6),
