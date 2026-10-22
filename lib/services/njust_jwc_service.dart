@@ -2461,13 +2461,16 @@ class NjustJwcService {
     // 单处登录提示页已经消费了 execution，绝不能把它当成可复用的登录上下文：
     // 否则用户再点一次「登录」会拿旧 execution 重放，最后在本科 SSO 报
     // 「本科教务系统登录未完成」。
-    if (!forceRefresh &&
-        _pendingSingleSession != null &&
+    if (_pendingSingleSession != null &&
         _pendingIdsAuth != null &&
         _pendingSingleSession!.username == username) {
-      // 会话正卡在「单处登录提示」：把决定权交回用户即可，不再重新 GET
-      // 登录页——CAS 只会再返回同一张提示页（2026-10-22 诊断日志
-      // 14:06:36 一例），白费一次往返还多消费一次页面流程。
+      // 会话正卡在「单处登录提示」：无论谁来要登录上下文（登录按钮、验证码
+      // 探测、刷新验证码——后两者 forceRefresh=true），都直接把决定权交回
+      // 用户，绝不重新 GET 登录页。CAS 的 webflow 是「同浏览器同一时间只有
+      // 一份」，任何一次 GET 都会把流程重置回第一步，保留的 execution 随即
+      // 作废（诊断日志 20261022_145430 14:53:36 一例：等待用户决定的窗口里
+      // 并发流程 GET 了一次登录页，之后提交 continue 报「统一身份认证未完
+      // 成」）。决定完成或取消后 pending 会被清理，此处自然放行。
       throw IdsSingleSessionRequiredException(_pendingSingleSession!.form);
     }
     if (!forceRefresh &&
