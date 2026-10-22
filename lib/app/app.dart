@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../background/background_sync_scheduler.dart';
-import 'app_colors.dart';
+import 'app_theme.dart';
 import '../views/root_page.dart';
 import 'app_scope.dart';
 import 'page_view_observer.dart';
@@ -97,11 +97,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           };
           // 提示条弹出形态：floating = Toast，悬浮于内容上方；
           // fixed = SnackBar，贴底并撑满宽度。
-          final snackBarTheme = SnackBarThemeData(
-            behavior: dependencies.settings.floatingSnackBar
-                ? SnackBarBehavior.floating
-                : SnackBarBehavior.fixed,
-          );
+          final snackBarBehavior = dependencies.settings.floatingSnackBar
+              ? SnackBarBehavior.floating
+              : SnackBarBehavior.fixed;
           return MaterialApp(
             debugShowCheckedModeBanner: false,
             title: '梨课程',
@@ -115,42 +113,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             ],
             supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
             themeMode: materialThemeMode,
-            theme: ThemeData(
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: AppColors.primary,
-                brightness: Brightness.light,
-              ),
-              scaffoldBackgroundColor: const Color(0xFFF8F4FF),
-              snackBarTheme: snackBarTheme,
-              appBarTheme: const AppBarTheme(
-                backgroundColor: Colors.transparent,
-                surfaceTintColor: Colors.transparent,
-                systemOverlayStyle: SystemUiOverlayStyle(
-                  statusBarColor: Colors.transparent,
-                  statusBarIconBrightness: Brightness.dark,
-                  statusBarBrightness: Brightness.light,
-                ),
-              ),
-              useMaterial3: true,
-            ),
-            darkTheme: ThemeData(
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: AppColors.primary,
-                brightness: Brightness.dark,
-              ),
-              scaffoldBackgroundColor: const Color(0xFF2A263D),
-              snackBarTheme: snackBarTheme,
-              appBarTheme: const AppBarTheme(
-                backgroundColor: Colors.transparent,
-                surfaceTintColor: Colors.transparent,
-                systemOverlayStyle: SystemUiOverlayStyle(
-                  statusBarColor: Colors.transparent,
-                  statusBarIconBrightness: Brightness.light,
-                  statusBarBrightness: Brightness.dark,
-                ),
-              ),
-              useMaterial3: true,
-            ),
+            theme: AppTheme.light(snackBarBehavior: snackBarBehavior),
+            darkTheme: AppTheme.dark(snackBarBehavior: snackBarBehavior),
             // 数据收集授权（默认关闭）：未授权时什么遥测都不启用（原生端不包
             // Clarity、Web 端不注入统计脚本）——连初始化都不会发生，也就没有
             // 采集与上报；用户随时开关都即时生效。放在 builder 里而不是整棵
