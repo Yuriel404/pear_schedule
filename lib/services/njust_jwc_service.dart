@@ -194,10 +194,43 @@ class NjustJwcService {
       if (pending == null || pending.username != normalizedUsername) {
         throw Exception('单处登录状态已失效，请重新登录');
       }
-      final ok = await continueSingleSessionLogin();
-      if (!ok) throw Exception('单处登录状态已失效，请重新登录');
       _activeUsername = normalizedUsername;
-      return true;
+      try {
+        final ok = await continueSingleSessionLogin();
+        if (!ok) throw Exception('单处登录状态已失效，请重新登录');
+        return true;
+      } on IdsSingleSessionRequiredException {
+        // continue 之后又冒出新的「单处登录提示」（其它设备刚登录），仍交给
+        // 用户决定，不做自动重试。
+        rethrow;
+      } catch (_) {
+        // 保留的 execution 已失效。典型时序（诊断日志 20261022_145430
+        // 14:53:34-14:53:52）：提示页到达后、用户点「继续登录」前的十几秒里，
+        // 并发的静默重登又 GET 了一次登录页，同 CAS 会话的 webflow 被重置，
+        // 提交时报「A problem occurred restoring the flow execution with key
+        // …」，跳转链落回登录页，最终以「统一身份认证未完成」失败。
+        // 用户已明确同意踢出其他会话：账密重走登录，新提示页的 execution 是
+        // 新鲜的，拿到后立即替用户提交 continue，不让用户再点一次。
+        if (password.isEmpty) rethrow;
+        _recordEvent(
+          module: LogModule.http,
+          eventType: 'decision',
+          step: '单处登录提示：保留的 execution 已失效（并发登录流程重置了 webflow），自动重走账密登录',
+        );
+        try {
+          await _loginIds(
+            username: normalizedUsername,
+            password: password,
+            captcha: captcha,
+            accountType: pending.accountType,
+          );
+          return true;
+        } on IdsSingleSessionRequiredException {
+          final retried = await continueSingleSessionLogin();
+          if (!retried) throw Exception('单处登录状态已失效，请重新登录');
+          return true;
+        }
+      }
     }
     final accountType = isGraduateAccount
         ? _PortalType.graduate
