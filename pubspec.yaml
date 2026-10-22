@@ -27,7 +27,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # 编号与历史记录保存在 tool/release_version.json。
 # 构建 APK 后脚本会自动把 version / versionCode / sha256 写入
 # release/package_info.json（版本指针源副本，保留 notes）。
-version: 1.1.8-preview+10116
+version: 1.1.8-preview+10117
 environment:
   sdk: ^3.11.4
 
