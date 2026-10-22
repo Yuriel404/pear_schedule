@@ -11,6 +11,8 @@ void main() {
     expect(light.brightness, Brightness.light);
     expect(light.scaffoldBackgroundColor, const Color(0xFFF8F4FF));
     expect(light.snackBarTheme.behavior, SnackBarBehavior.fixed);
+    expect(light.navigationBarTheme.backgroundColor, Colors.white);
+    expect(light.navigationBarTheme.height, 72);
 
     expect(dark.useMaterial3, isTrue);
     expect(dark.brightness, Brightness.dark);
