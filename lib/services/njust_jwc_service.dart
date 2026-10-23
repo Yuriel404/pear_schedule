@@ -49,12 +49,6 @@ class NjustJwcService {
   /// 会话持久化；为空时不做跨启动免登录。
   final SessionPersistence? _sessionPersistence;
 
-  /// 保存下来的会话最多可复用的时长。
-  ///
-  /// 教务的 JSP 会话会因空闲而过期，这里给一个保守上限：过期后不再试探，
-  /// 直接走账号密码登录，避免白白多一次请求。
-  static const _sessionReuseMaxAge = Duration(hours: 6);
-
   // 本科教务已启用 HTTPS。若仍用 http 访问，服务端会 301/302 跳转到 https，
   // 而跳转时 POST 会按规范降级为 GET 并丢弃请求体，导致切换学期等提交失效。
   static const _undergraduateSsoUrl =
@@ -194,10 +188,43 @@ class NjustJwcService {
       if (pending == null || pending.username != normalizedUsername) {
         throw Exception('单处登录状态已失效，请重新登录');
       }
-      final ok = await continueSingleSessionLogin();
-      if (!ok) throw Exception('单处登录状态已失效，请重新登录');
       _activeUsername = normalizedUsername;
-      return true;
+      try {
+        final ok = await continueSingleSessionLogin();
+        if (!ok) throw Exception('单处登录状态已失效，请重新登录');
+        return true;
+      } on IdsSingleSessionRequiredException {
+        // continue 之后又冒出新的「单处登录提示」（其它设备刚登录），仍交给
+        // 用户决定，不做自动重试。
+        rethrow;
+      } catch (_) {
+        // 保留的 execution 已失效。典型时序（诊断日志 20261022_145430
+        // 14:53:34-14:53:52）：提示页到达后、用户点「继续登录」前的十几秒里，
+        // 并发的静默重登又 GET 了一次登录页，同 CAS 会话的 webflow 被重置，
+        // 提交时报「A problem occurred restoring the flow execution with key
+        // …」，跳转链落回登录页，最终以「统一身份认证未完成」失败。
+        // 用户已明确同意踢出其他会话：账密重走登录，新提示页的 execution 是
+        // 新鲜的，拿到后立即替用户提交 continue，不让用户再点一次。
+        if (password.isEmpty) rethrow;
+        _recordEvent(
+          module: LogModule.http,
+          eventType: 'decision',
+          step: '单处登录提示：保留的 execution 已失效（并发登录流程重置了 webflow），自动重走账密登录',
+        );
+        try {
+          await _loginIds(
+            username: normalizedUsername,
+            password: password,
+            captcha: captcha,
+            accountType: pending.accountType,
+          );
+          return true;
+        } on IdsSingleSessionRequiredException {
+          final retried = await continueSingleSessionLogin();
+          if (!retried) throw Exception('单处登录状态已失效，请重新登录');
+          return true;
+        }
+      }
     }
     final accountType = isGraduateAccount
         ? _PortalType.graduate
@@ -256,8 +283,17 @@ class NjustJwcService {
     if (persistence == null) return false;
 
     final saved = await persistence.read();
-    if (saved == null || !saved.isFresh(_sessionReuseMaxAge)) {
-      if (saved != null) await persistence.clear();
+    if (saved == null) return false;
+    // 窗口不写死：由落盘 Cookie 自身的有效期推算（见 [PersistedSession.reusableUntil]）。
+    // 免登录票据还在就按它的实际过期时间尝试；没有长效凭证（旧版本数据）则
+    // 只留一段很短的试探期。
+    final deadline = saved.reusableUntil();
+    if (!deadline.isAfter(DateTime.now())) {
+      await persistence.clear();
+      _recordSessionReuse(
+        '本地会话已超出可复用期限'
+        '（凭证过期于 ${_formatSessionDeadline(deadline)}），改走账号密码登录',
+      );
       return false;
     }
 
@@ -285,16 +321,22 @@ class NjustJwcService {
           ? true
           : await _verifyUndergraduateSession(session);
       if (!alive) {
-        session.close();
-        await persistence.clear();
-        _recordSessionReuse('本科教务会话已失效，改走账号密码登录');
-        _recordEvent(
-          module: LogModule.http,
-          eventType: 'session_reuse_anomaly',
-          step: '复用本地会话失败，改走账号密码登录',
-          detail: '本科教务会话已失效',
-        );
-        return false;
+        // 教务 JSP 会话空闲过期了，但落盘 Cookie 里的「30 天免登录」票据
+        // 往往还在。先试静默重认，失败才退回账号密码登录。
+        final recovered = await _recoverSavedIdsSession(session, accountType);
+        if (!recovered) {
+          session.close();
+          await persistence.clear();
+          _recordSessionReuse('本科教务会话已失效，改走账号密码登录');
+          _recordEvent(
+            module: LogModule.http,
+            eventType: 'session_reuse_anomaly',
+            step: '复用本地会话失败，改走账号密码登录',
+            detail: '本科教务会话已失效，免登录票据也未恢复',
+          );
+          return false;
+        }
+        _recordSessionReuse('本科教务会话已过期，凭 30 天免登录票据静默重认成功');
       }
 
       _session?.close();
@@ -416,6 +458,78 @@ class NjustJwcService {
     return true;
   }
 
+  /// 用落盘的统一身份认证 Cookie（登录时勾选「30 天免登录」换来的票据）
+  /// 静默重认，不提交账号密码。
+  ///
+  /// 教务的 JSP 会话有空闲超时，而 CAS 侧的免登录票据有效期是 30 天。
+  /// 票据还有效时，GET 统一身份认证登录页会被 CAS 直接签发 service ticket
+  /// 送回业务系统：不新建登录会话（因此不会触发单处登录提示），也不需要
+  /// 用户参与。票据失效时 CAS 只会回登录表单，这里静默返回 false，由调用方
+  /// 退回正常的账号密码登录。
+  Future<bool> _recoverSavedIdsSession(
+    NjustSession session,
+    _PortalType accountType,
+  ) async {
+    try {
+      final loginResponse = await session.get(
+        Uri.parse(_idsLoginUrl),
+        headers: _buildIdsHeaders(),
+        followRedirects: false,
+        label: '统一身份认证（免登录票据）',
+      );
+      final loginBody = _decodeResponseBody(loginResponse.bodyBytes);
+      _ensureNotBlockedPage(loginBody);
+      // 卡在单处登录待决定时 CAS 回的是提示页，不替用户做决定，交回登录流程。
+      if (isIdsSingleSessionPage(loginBody)) return false;
+      final portalResponse = await _followIdsRedirectChain(
+        session,
+        initialResponse: loginResponse,
+        referer: _idsLoginUrl,
+      );
+      final portalBody = _decodeResponseBody(portalResponse.bodyBytes);
+      _ensureNotBlockedPage(portalBody);
+      if (portalResponse.statusCode != 200 ||
+          portalBody.contains('pwdEncryptSalt') ||
+          isIdsSingleSessionPage(portalBody)) {
+        return false;
+      }
+      if (accountType != _PortalType.undergraduate) {
+        _recordEvent(
+          module: LogModule.http,
+          eventType: 'session_reuse',
+          step: '凭免登录票据恢复统一身份认证会话',
+        );
+        return true;
+      }
+      final entry = await session.get(
+        Uri.parse(_undergraduateSsoUrl),
+        headers: _buildIdsHeaders(),
+        followRedirects: false,
+      );
+      final main = await _followIdsRedirectChain(
+        session,
+        initialResponse: entry,
+        referer: _undergraduateSsoUrl,
+      );
+      final body = _decodeResponseBody(main.bodyBytes);
+      _ensureNotBlockedPage(body);
+      if (main.statusCode != 200 ||
+          !(body.contains('Top1_divLoginName') || body.contains('学生个人中心'))) {
+        return false;
+      }
+      // 顺手用它填上课表页缓存，省掉紧接着的那次默认学期课表请求。
+      if (!await _verifyUndergraduateSession(session)) return false;
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'session_reuse',
+        step: '凭免登录票据恢复本科教务会话',
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 取出并清空「会话校验」时缓存的课表页响应；仅当会话未变时有效。
   ///
   /// 无论命中与否都会清空：它只服务于会话复用后紧接着的那一次「默认学期」课表
@@ -431,6 +545,13 @@ class NjustJwcService {
 
   void _recordSessionReuse(String detail) {
     _diagnostics?.add(step: '复用登录会话', detail: detail);
+  }
+
+  /// 只用于诊断日志的简短时间格式：`2026-11-21 14:30`。
+  String _formatSessionDeadline(DateTime at) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${at.year}-${two(at.month)}-${two(at.day)} '
+        '${two(at.hour)}:${two(at.minute)}';
   }
 
   /// 记录结构化事件；级别由 [diagnosticEventLevels] 决定，WARN / ERROR 会进告警流。
@@ -2023,6 +2144,8 @@ class NjustJwcService {
       normalizedUsername,
       forceRefresh: true,
       requireCaptcha: true,
+      accountType:
+          isGraduateAccount ? _PortalType.graduate : _PortalType.undergraduate,
     );
   }
 
@@ -2035,6 +2158,8 @@ class NjustJwcService {
     final authContext = await _prepareIdsAuth(
       normalizedUsername,
       forceRefresh: true,
+      accountType:
+          isGraduateAccount ? _PortalType.graduate : _PortalType.undergraduate,
     );
     return authContext.captchaImageBytes;
   }
@@ -2186,7 +2311,11 @@ class NjustJwcService {
     required _PortalType accountType,
   }) async {
     final hasPreparedContext = _pendingIdsAuth?.username == username;
-    final authContext = await _prepareIdsAuth(username, forceRefresh: false);
+    final authContext = await _prepareIdsAuth(
+      username,
+      forceRefresh: false,
+      accountType: accountType,
+    );
     if (authContext.captchaImageBytes != null &&
         (!hasPreparedContext || captcha.isEmpty)) {
       throw Exception('统一身份认证需要验证码');
@@ -2208,6 +2337,11 @@ class NjustJwcService {
           'lt': '',
           'cllt': 'userNameLogin',
           'dllt': 'generalLogin',
+          // 勾上登录页的「30 天免登录」：CAS 会给这个客户端下发长有效期票据
+          // （页面复选框 name=rememberMe，值 true；不勾时浏览器根本不提交该
+          // 字段）。票据随 Cookie 一起落盘，教务 JSP 会话空闲过期后仍能凭它
+          // 静默重认（见 [_recoverSavedIdsSession]），省掉重复输密码。
+          'rememberMe': 'true',
         },
         followRedirects: false,
       );
@@ -2414,11 +2548,24 @@ class NjustJwcService {
   Future<_IdsAuthContext> _prepareIdsAuth(
     String username, {
     required bool forceRefresh,
+    required _PortalType accountType,
     bool requireCaptcha = false,
   }) async {
     // 单处登录提示页已经消费了 execution，绝不能把它当成可复用的登录上下文：
     // 否则用户再点一次「登录」会拿旧 execution 重放，最后在本科 SSO 报
     // 「本科教务系统登录未完成」。
+    if (_pendingSingleSession != null &&
+        _pendingIdsAuth != null &&
+        _pendingSingleSession!.username == username) {
+      // 会话正卡在「单处登录提示」：无论谁来要登录上下文（登录按钮、验证码
+      // 探测、刷新验证码——后两者 forceRefresh=true），都直接把决定权交回
+      // 用户，绝不重新 GET 登录页。CAS 的 webflow 是「同浏览器同一时间只有
+      // 一份」，任何一次 GET 都会把流程重置回第一步，保留的 execution 随即
+      // 作废（诊断日志 20261022_145430 14:53:36 一例：等待用户决定的窗口里
+      // 并发流程 GET 了一次登录页，之后提交 continue 报「统一身份认证未完
+      // 成」）。决定完成或取消后 pending 会被清理，此处自然放行。
+      throw IdsSingleSessionRequiredException(_pendingSingleSession!.form);
+    }
     if (!forceRefresh &&
         _pendingSingleSession == null &&
         _pendingIdsAuth != null &&
@@ -2433,6 +2580,31 @@ class NjustJwcService {
       final loginUri = Uri.parse(_idsLoginUrl);
       var response = await session.get(loginUri, headers: _buildIdsHeaders());
       var body = _decodeResponseBody(response.bodyBytes);
+      // CAS 会话里已有待处理的「单处登录」流程时（如一次登录 POST 已触发过
+      // 提示、或 Web 端代理侧 CookieJar 还留着上游 TGT），GET 登录页不会再
+      // 返回登录表单，而是再次返回「单处登录提示」页。这里必须把 continue
+      // 表单登记为待决定状态交给用户；否则下面就会报「登录页解析失败」，
+      // 登录按钮永远走不到 _loginIds 里的踢出页检测，用户被卡死。
+      if (isIdsSingleSessionPage(body)) {
+        final form = parseIdsSingleSessionForm(body);
+        if (generation != _authGeneration) {
+          session.close();
+          throw Exception('登录输入已变更，请重新提交');
+        }
+        _pendingIdsAuth = _IdsAuthContext(
+          username: username,
+          session: session,
+          execution: '',
+          passwordSalt: '',
+          captchaImageBytes: null,
+        );
+        _pendingSingleSession = _PendingSingleSession(
+          form: form,
+          accountType: accountType,
+          username: username,
+        );
+        throw IdsSingleSessionRequiredException(form);
+      }
       if (!body.contains('execution') || !body.contains('pwdEncryptSalt')) {
         // 拦截页重试也不会变好，只会继续消耗已被冻结的出口，直接给出提示。
         _ensureNotBlockedPage(body);
@@ -2476,6 +2648,9 @@ class NjustJwcService {
       if (generation != _authGeneration) throw Exception('登录输入已变更，请重新提交');
       _pendingIdsAuth = authContext;
       return authContext;
+    } on IdsSingleSessionRequiredException {
+      // 会话已登记进 pending auth，用户「继续登录」还要用它，不能 close。
+      rethrow;
     } catch (_) {
       session.close();
       rethrow;
