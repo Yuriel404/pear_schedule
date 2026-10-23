@@ -30,6 +30,11 @@ abstract final class AppTheme {
       seedColor: AppColors.primary,
       brightness: brightness,
     );
+    // 普通卡片使用 M3 Medium 形状（12dp）；对话框、底部面板等大容器另按
+    // Extra large（28dp）处理，不把两者的圆角混用。
+    const cardShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(12)),
+    );
     return ThemeData(
       useMaterial3: true,
       colorScheme: colorScheme,
@@ -37,6 +42,50 @@ abstract final class AppTheme {
           ? const Color(0xFF2A263D)
           : const Color(0xFFF8F4FF),
       snackBarTheme: SnackBarThemeData(behavior: snackBarBehavior),
+      // 卡片：surfaceContainerLow + 0 elevation。层级靠表面色差表达，不靠投影；
+      // 页面里不要再自己叠 BoxShadow 和 20dp 以上的圆角。
+      cardTheme: CardThemeData(
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        color: colorScheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+        shape: cardShape,
+        clipBehavior: Clip.antiAlias,
+      ),
+      // 设置项、菜单项统一走 ListTile：图标与说明文字用次级前景色。
+      listTileTheme: ListTileThemeData(
+        iconColor: colorScheme.onSurfaceVariant,
+        textColor: colorScheme.onSurface,
+        shape: cardShape,
+        minLeadingWidth: 24,
+      ),
+      dividerTheme: DividerThemeData(
+        color: colorScheme.outlineVariant,
+        thickness: 1,
+        space: 1,
+      ),
+      // 对话框与底部面板属于「大型容器」，按 M3 用 Extra large 形状。
+      dialogTheme: DialogThemeData(
+        backgroundColor: colorScheme.surfaceContainerHigh,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(28)),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: colorScheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+      ),
+      // 选项类 Chip 的选中态统一交给主题，页面里不要再逐个覆盖 selectedColor。
+      chipTheme: ChipThemeData(
+        backgroundColor: colorScheme.surfaceContainerLow,
+        selectedColor: colorScheme.secondaryContainer,
+        side: BorderSide(color: colorScheme.outlineVariant),
+        shape: const StadiumBorder(),
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
