@@ -123,7 +123,7 @@ abstract final class AppTheme {
           foregroundColor: WidgetStateProperty.resolveWith((states) {
             return states.contains(WidgetState.selected)
                 ? colorScheme.primary
-                : colorScheme.onPrimary.withValues(alpha: 0.88);
+                : colorScheme.onPrimaryContainer.withValues(alpha: 0.88);
           }),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             return states.contains(WidgetState.selected)
@@ -133,7 +133,7 @@ abstract final class AppTheme {
           overlayColor: WidgetStateProperty.resolveWith((states) {
             return states.contains(WidgetState.selected)
                 ? colorScheme.primary.withValues(alpha: 0.12)
-                : colorScheme.onPrimary.withValues(alpha: 0.10);
+                : colorScheme.onPrimaryContainer.withValues(alpha: 0.10);
           }),
           textStyle: const WidgetStatePropertyAll(
             TextStyle(fontSize: 12, fontWeight: FontWeight.w700),

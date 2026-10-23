@@ -234,10 +234,14 @@ class _SchedulePageState extends State<SchedulePage> {
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
       style: IconButton.styleFrom(
-        foregroundColor: colorScheme.onPrimary,
-        backgroundColor: colorScheme.onPrimary.withValues(alpha: 0.14),
-        disabledForegroundColor: colorScheme.onPrimary.withValues(alpha: 0.38),
-        disabledBackgroundColor: colorScheme.onPrimary.withValues(alpha: 0.06),
+        foregroundColor: colorScheme.onPrimaryContainer,
+        backgroundColor: colorScheme.onPrimaryContainer.withValues(alpha: 0.14),
+        disabledForegroundColor: colorScheme.onPrimaryContainer.withValues(
+          alpha: 0.38,
+        ),
+        disabledBackgroundColor: colorScheme.onPrimaryContainer.withValues(
+          alpha: 0.06,
+        ),
         minimumSize: Size(compact ? 38 : 42, compact ? 38 : 42),
         padding: EdgeInsets.zero,
       ),
@@ -302,9 +306,15 @@ class _SchedulePageState extends State<SchedulePage> {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.10),
+              color: Theme.of(
+                context,
+              ).colorScheme.onPrimaryContainer.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(compact ? 12 : 14),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+              border: Border.all(
+                color: Theme.of(
+                  context,
+                ).colorScheme.onPrimaryContainer.withValues(alpha: 0.22),
+              ),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -315,7 +325,7 @@ class _SchedulePageState extends State<SchedulePage> {
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onPrimaryContainer,
                     fontSize: compact ? 12 : 13,
                     fontWeight: FontWeight.w800,
                   ),
@@ -324,7 +334,9 @@ class _SchedulePageState extends State<SchedulePage> {
                   '第 ${viewModel.selectedWeek} 周',
                   maxLines: 1,
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.78),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.onPrimaryContainer.withValues(alpha: 0.78),
                     fontSize: compact ? 9 : 10,
                     fontWeight: FontWeight.w600,
                   ),
@@ -344,8 +356,10 @@ class _SchedulePageState extends State<SchedulePage> {
         TextButton(
           onPressed: _jumpDayToToday,
           style: TextButton.styleFrom(
-            foregroundColor: Colors.white,
-            backgroundColor: Colors.white.withValues(alpha: 0.12),
+            foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
+            backgroundColor: Theme.of(
+              context,
+            ).colorScheme.onPrimaryContainer.withValues(alpha: 0.12),
             minimumSize: Size(compact ? 50 : 58, compact ? 38 : 42),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             shape: RoundedRectangleBorder(
@@ -368,23 +382,29 @@ class _SchedulePageState extends State<SchedulePage> {
         vertical: compact ? 10 : 12,
       ),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.10),
+        color: Theme.of(
+          context,
+        ).colorScheme.onPrimaryContainer.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(compact ? 12 : 14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+        border: Border.all(
+          color: Theme.of(
+            context,
+          ).colorScheme.onPrimaryContainer.withValues(alpha: 0.22),
+        ),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
             Icons.calendar_view_month_rounded,
-            color: Colors.white,
+            color: Theme.of(context).colorScheme.onPrimaryContainer,
             size: compact ? 17 : 18,
           ),
           const SizedBox(width: 8),
           Text(
             '全学期总览',
             style: TextStyle(
-              color: Colors.white,
+              color: Theme.of(context).colorScheme.onPrimaryContainer,
               fontSize: compact ? 12 : 13,
               fontWeight: FontWeight.w800,
             ),
@@ -393,7 +413,9 @@ class _SchedulePageState extends State<SchedulePage> {
           Text(
             '第 ${ScheduleViewModel.minWeek}-${ScheduleViewModel.maxWeek} 周',
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.76),
+              color: Theme.of(
+                context,
+              ).colorScheme.onPrimaryContainer.withValues(alpha: 0.76),
               fontSize: compact ? 10 : 11,
               fontWeight: FontWeight.w600,
             ),
@@ -446,7 +468,7 @@ class _SchedulePageState extends State<SchedulePage> {
                   width: double.infinity,
                   padding: EdgeInsets.all(heroPadding),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primary,
+                    color: Theme.of(context).colorScheme.primaryContainer,
                     borderRadius: const BorderRadius.vertical(
                       bottom: Radius.circular(16),
                     ),
@@ -471,7 +493,10 @@ class _SchedulePageState extends State<SchedulePage> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: AppColors.placeholderTint(context),
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onPrimaryContainer
+                                        .withValues(alpha: 0.72),
                                     fontSize: compact ? 14 : 16,
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -508,9 +533,10 @@ class _SchedulePageState extends State<SchedulePage> {
                                                   ? Icons
                                                         .visibility_off_outlined
                                                   : Icons.visibility_outlined,
-                                              color: AppColors.placeholderTint(
-                                                context,
-                                              ),
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onPrimaryContainer
+                                                  .withValues(alpha: 0.72),
                                               size: compact ? 15 : 16,
                                             ),
                                           ),
@@ -527,9 +553,10 @@ class _SchedulePageState extends State<SchedulePage> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            color: AppColors.placeholderTint(
-                                              context,
-                                            ),
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onPrimaryContainer
+                                                .withValues(alpha: 0.72),
                                             fontSize: compact ? 12 : 14,
                                           ),
                                         ),
@@ -565,7 +592,10 @@ class _SchedulePageState extends State<SchedulePage> {
                         Text(
                           '当前未登录，可在应用中添加自定义课程。',
                           style: TextStyle(
-                            color: AppColors.placeholderTint(context),
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onPrimaryContainer
+                                .withValues(alpha: 0.72),
                           ),
                         ),
                       ] else if (hasCachedOnlineSchedule) ...[
@@ -578,7 +608,10 @@ class _SchedulePageState extends State<SchedulePage> {
                                 height: 12,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 1.8,
-                                  color: AppColors.placeholderTint(context),
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onPrimaryContainer
+                                      .withValues(alpha: 0.72),
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -586,7 +619,10 @@ class _SchedulePageState extends State<SchedulePage> {
                                 child: Text(
                                   '正在尝试从远程获取最新课表…',
                                   style: TextStyle(
-                                    color: AppColors.placeholderTint(context),
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onPrimaryContainer
+                                        .withValues(alpha: 0.72),
                                   ),
                                 ),
                               ),
@@ -596,7 +632,10 @@ class _SchedulePageState extends State<SchedulePage> {
                           Text(
                             '账号未登录，显示缓存内容',
                             style: TextStyle(
-                              color: AppColors.placeholderTint(context),
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onPrimaryContainer
+                                  .withValues(alpha: 0.72),
                             ),
                           ),
                       ],

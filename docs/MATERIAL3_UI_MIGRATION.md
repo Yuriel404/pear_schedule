@@ -198,3 +198,36 @@ Material 组件的主题能力。
 
 - `flutter analyze`、全量测试（644 项）、build、`adb install -r` 均通过；实机
   确认浅色主题下的贴顶效果与周视图显示正常。
+
+## 2026-10-24：顶部信息区配色改为 primaryContainer 配对
+
+### 背景
+
+- 上一版把 header 底色改成 `colorScheme.primary`（深紫），但内部仍保留十几处
+  为浅色渐变底设计的硬编码白（`white 10% / 22% / 76% / 78%` 描边与文字）和
+  `placeholderTint` 浅紫，套在深紫底上对比失衡，颜色明显出错。
+- 大面积 primary 满色填充本身也偏离 M3 对表面层级的用法（primary 只用于强调
+  控件，顶部区域应使用 surface/容器层级）。
+
+### 改动
+
+- header 底色改用 `colorScheme.primaryContainer`（浅色主题下即原来的淡紫调性，
+  深色主题下自动换成深紫容器色），文字、图标、描边全部走
+  `onPrimaryContainer` 及其透明度层级（0.10 / 0.12 / 0.22 / 0.72 / 0.76 / 0.78），
+  不再有任何硬编码白。
+- 周次下拉（`WeekSelector`）与「上一周 / 下一周」IconButton 从 `onPrimary`
+  改为 `onPrimaryContainer`；`segmentedButtonTheme` 未选中文字与按压层同步改，
+  选中态维持白底 + primary 文字，在淡紫底上对比清晰。
+- 深浅色模式由 `ColorScheme` 成对角色自动适配，不再需要逐处判断明暗。
+
+### 前后对比
+
+上一版（primary 深底 + 白色残留，问题状态）见提交 78c5220 附带的
+`schedule-top-after.png`；本版修正后的截图已替换同名文件
+`assets/material3/schedule-top-after.png`。
+
+### 检查结果
+
+- `flutter analyze` 无问题；`flutter test` 644 项全部通过。
+- `flutter build apk --debug` + `adb install -r` 安装 emulator-5554，实机确认
+  浅色主题下淡紫 header、周次控件与分段切换器的对比均正常。

@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 
-/// 周次下拉选择：上下两周按钮夹着它，排在课表页顶部的 primary 色块里。
+/// 周次下拉选择：上下两周按钮夹着它，排在课表页顶部的 primaryContainer
+/// 色块里。
 ///
 /// 组件本身是 M3 自带的 [DropdownMenu]（底层是 MenuAnchor + TextField），
 /// 过去在此基础上又补了一层手写样式：1px 白色描边、13/15 号 + w700 的白色
-/// 文字、写死高度。白色描边在深色底上会勾勒出很抢眼的轮廓，和旁边两个同样
-/// 是 `white 12%` 的圆形按钮凑在一起时三种边界互相打架，看着就生硬。
+/// 文字、写死高度。白色描边在色块上会勾勒出很抢眼的轮廓，和旁边两个圆形
+/// 按钮凑在一起时边界互相打架，看着就生硬。
 ///
 /// 现在整条工具条统一成同一种语言：**无描边 + 同一层 state layer**，颜色一律
-/// 走 `onPrimary` 语义角色（不再硬编码白色），字号交给 `labelLarge`。
+/// 走 `onPrimaryContainer` 语义角色（不再硬编码白色），字号交给 `labelLarge`。
 class WeekSelector extends StatelessWidget {
   const WeekSelector({
     super.key,
@@ -37,8 +38,8 @@ class WeekSelector extends StatelessWidget {
       borderSide: BorderSide.none,
     );
     final foreground = enabled
-        ? colorScheme.onPrimary
-        : colorScheme.onPrimary.withValues(alpha: 0.38);
+        ? colorScheme.onPrimaryContainer
+        : colorScheme.onPrimaryContainer.withValues(alpha: 0.38);
 
     return Tooltip(
       message: '选择教学周',
@@ -68,8 +69,8 @@ class WeekSelector extends StatelessWidget {
           isDense: true,
           filled: true,
           fillColor: enabled
-              ? colorScheme.onPrimary.withValues(alpha: 0.14)
-              : colorScheme.onPrimary.withValues(alpha: 0.06),
+              ? colorScheme.onPrimaryContainer.withValues(alpha: 0.14)
+              : colorScheme.onPrimaryContainer.withValues(alpha: 0.06),
           contentPadding: const EdgeInsets.only(left: 16, right: 8),
           border: fieldBorder,
           enabledBorder: fieldBorder,
