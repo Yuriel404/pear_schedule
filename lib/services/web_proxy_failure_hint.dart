@@ -34,12 +34,14 @@ enum WebProxyFailureKind {
 class WebProxyFailureHint {
   const WebProxyFailureHint._();
 
-  /// 反馈群（与「关于 → 反馈交流群」是同一个群）。
+  /// 反馈入口：网页版反馈页（内含最新的反馈群信息）。
   ///
-  /// 服务层不 import views，所以这里单独放一份常量；**改群号/群链接时两处都要改**
+  /// 不再硬编码群号：群号会变，写进客户端就得发版才能更新，且容易被旧版本
+  /// 长期带出错误信息。统一跳反馈页，联系方式由网页侧维护。
+  ///
+  /// 服务层不 import views，所以这里单独放一份常量；**改链接时两处都要改**
   /// （另一处在 `lib/views/feedback_group_page.dart`）。
-  static const String groupNumber = '1095467610';
-  static const String groupUrl = 'https://qm.qq.com/q/uokGSwrQDm';
+  static const String feedbackUrl = 'https://m.njust.store/contact';
 
   /// 「代理出口被学校拦了」的关键字。
   ///
