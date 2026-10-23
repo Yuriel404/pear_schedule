@@ -226,15 +226,18 @@ class _SchedulePageState extends State<SchedulePage> {
     required VoidCallback? onPressed,
     required bool compact,
   }) {
+    // 与中间的「第 X 周」选择器同一套语言：无描边、同一层 state layer，
+    // 颜色走 onPrimary 语义角色，不再各自硬编码白色。
+    final colorScheme = Theme.of(context).colorScheme;
     return IconButton(
       onPressed: onPressed,
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
       style: IconButton.styleFrom(
-        foregroundColor: Colors.white,
-        backgroundColor: Colors.white.withValues(alpha: 0.12),
-        disabledForegroundColor: Colors.white.withValues(alpha: 0.38),
-        disabledBackgroundColor: Colors.white.withValues(alpha: 0.06),
+        foregroundColor: colorScheme.onPrimary,
+        backgroundColor: colorScheme.onPrimary.withValues(alpha: 0.14),
+        disabledForegroundColor: colorScheme.onPrimary.withValues(alpha: 0.38),
+        disabledBackgroundColor: colorScheme.onPrimary.withValues(alpha: 0.06),
         minimumSize: Size(compact ? 38 : 42, compact ? 38 : 42),
         padding: EdgeInsets.zero,
       ),
