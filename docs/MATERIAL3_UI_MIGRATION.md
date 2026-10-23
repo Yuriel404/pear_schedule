@@ -108,3 +108,93 @@ Material 组件的主题能力。
 
 继续按单点迁移的方式处理「上一周 / 下一周」步进按钮。先核对现有尺寸、点击区域
 和禁用边界，再决定使用 `IconButtonThemeData` 还是局部 `IconButton` 样式收敛。
+
+## 2026-10-24：设置页组件迁移
+
+### 范围
+
+- 设置主页与各二级页共用的卡片、开关项、跳转项、按钮、选项 chip 与文字样式。
+- 未修改任何设置项的存取行为与业务逻辑。
+
+### 修改内容
+
+- `app_theme.dart` 新增 Card / ListTile / Divider / Dialog / BottomSheet / Chip
+  组件主题：卡片 0 投影 + `surfaceContainerLow` + 12dp Medium 圆角；对话框与
+  底部面板使用 28dp Extra large 形状。
+- 设置页 12 处「24dp 圆角 + 重阴影」的外层容器删除；四类卡片 helper（设置卡、
+  开关卡、跳转卡、开关行）改用 `Card` + `ListTile` / `SwitchListTile`。
+- 页内颜色从 `AppColors.*` 收敛到 `ColorScheme` 角色（onSurface /
+  onSurfaceVariant / primary）；删除逐处覆盖的 chip 选中色，交给
+  `chipTheme.selectedColor`（`secondaryContainer`）。
+- 手拼字号全部替换为 `titleMedium` / `bodyMedium` / `bodySmall` / `titleLarge` /
+  `labelLarge` 等类型角色；「查看校历」由手写 InkWell + Row 改为
+  `TextButton.icon`；按钮不再手改底色与内边距。
+- 设置卡此前从未渲染的 description 参数现在真正显示，避免说明文字只存在于代码。
+
+### 检查结果
+
+- `flutter analyze`：全仓无问题。
+- `flutter test`：644 项全部通过。
+- `flutter build apk --debug` + `adb install -r` 安装到 emulator-5554，实机查看
+  设置页正常。
+- 本轮未保留修改前截图，后续迁移补齐前后对比。
+
+## 2026-10-24：周次控件条语义色收敛
+
+### 范围
+
+- 周视图「上一周 / 第 X 周 / 下一周」控件条的配色与文字样式。
+- 不改周次切换逻辑与禁用边界。
+
+### 修改内容
+
+- 「第 X 周」下拉去掉 1px 白色描边与手拼的 13/15 号 w700 白字，文字改用
+  `labelLarge`，颜色统一走 `onPrimary` 语义角色（禁用态 38% 透明度）。
+- 「上一周 / 下一周」IconButton 的硬编码白色同样改为 `onPrimary`，填充层与
+  选择器统一为 14%，整条控件是同一种「无描边 + 同一层 state layer」的语言。
+- 展开菜单圆角 16→12（M3 Medium）、elevation 1→2，与其它菜单一致。
+
+### 前后对比
+
+修改后：
+
+![周次控件条](assets/material3/week-controls-tonal-after.png)
+
+展开菜单：
+
+![展开菜单](assets/material3/week-menu-tonal-after.png)
+
+### 检查结果
+
+- `flutter analyze`、`flutter test test/widgets/week_selector_test.dart`（3 项）、
+  build、`adb install -r` 均通过；实机确认展开菜单与选中态正常。
+
+## 2026-10-24：课表页顶部信息区贴顶
+
+### 范围
+
+- 课表页顶部信息区（学期、学生信息、视图切换器、周次控件条）的容器形状与底色。
+- 未修改信息区内部控件的布局与业务逻辑。
+
+### 修改内容
+
+- 顶部信息区从「页面外边距 + 22/28dp 外圆角的悬浮渐变卡片」改为贴顶 header：
+  左右到屏幕边缘、顶部从最上沿开始绘制（状态栏 inset 由 RootPage 的 SafeArea
+  统一处理），只在底部收 16dp 的 Large 圆角。
+- 去掉装饰性渐变，底色改用 `colorScheme.primary`；页面边距只作用于 header
+  下方的课表内容区。
+
+### 前后对比
+
+修改前：
+
+![修改前的悬浮卡片](assets/material3/schedule-top-before.png)
+
+修改后：
+
+![修改后的贴顶 header](assets/material3/schedule-top-after.png)
+
+### 检查结果
+
+- `flutter analyze`、全量测试（644 项）、build、`adb install -r` 均通过；实机
+  确认浅色主题下的贴顶效果与周视图显示正常。
