@@ -52,19 +52,12 @@ class AppColors {
     return Color.lerp(baseTint, const Color(0xFFD8CDF8), 0.55)!;
   }
 
-  static LinearGradient heroGradient(BuildContext context) {
-    return isDark(context)
-        ? const LinearGradient(
-            colors: [Color(0xFF6F61A8), Color(0xFF8978C4)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          )
-        : const LinearGradient(
-            colors: [Color(0xFF9988E6), Color(0xFFB5A8F3)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          );
-  }
+  /// 顶部信息区底色：取原渐变里最深的一端，保留品牌观感但不再使用渐变。
+  ///
+  /// Material 3 的大面积容器用纯色表面表达层级，渐变既不属于 surface 层级，
+  /// 也会让同一行文字的对比度随位置变化，故这里收敛成单一色值。
+  static Color heroSurface(BuildContext context) =>
+      isDark(context) ? const Color(0xFF6F61A8) : const Color(0xFF9988E6);
 
   static Color scheduleOverlay(BuildContext context) =>
       isDark(context) ? const Color(0x84322E48) : const Color(0x8CFBF8FF);

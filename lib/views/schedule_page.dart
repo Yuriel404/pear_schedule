@@ -170,7 +170,7 @@ class _SchedulePageState extends State<SchedulePage> {
                   Container(
                     padding: EdgeInsets.all(heroPadding),
                     decoration: BoxDecoration(
-                      gradient: AppColors.heroGradient(context),
+                      color: AppColors.heroSurface(context),
                       borderRadius: BorderRadius.circular(heroRadius),
                     ),
                     child: Column(
