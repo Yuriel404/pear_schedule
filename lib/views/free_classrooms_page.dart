@@ -65,7 +65,9 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
         return Scaffold(
           appBar: AppBar(title: const Text('空闲教室')),
           body: SafeArea(
-            child: Padding(
+            // 整页滚动：查询结果随内容自适应高度，结果多时靠页面滚动查看，
+            // 不再挤在固定高度的结果框里各自滚动。
+            child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
               child: Container(
                 width: double.infinity,
@@ -78,9 +80,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (isGraduate)
-                      Expanded(
-                        child: _PlaceholderPanel(message: '研究生暂不支持空闲教室查询'),
-                      )
+                      _PlaceholderPanel(message: '研究生暂不支持空闲教室查询')
                     else ...[
                       Row(
                         children: [
@@ -305,14 +305,12 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Expanded(
-                        child: _ResultsPanel(
-                          entries: viewModel.results,
-                          hasQueried: viewModel.hasQueried,
-                          isRefreshing: viewModel.isRefreshing,
-                          hintMessage: viewModel.refreshError,
-                          lastRefreshedAt: viewModel.lastRefreshedAt,
-                        ),
+                      _ResultsPanel(
+                        entries: viewModel.results,
+                        hasQueried: viewModel.hasQueried,
+                        isRefreshing: viewModel.isRefreshing,
+                        hintMessage: viewModel.refreshError,
+                        lastRefreshedAt: viewModel.lastRefreshedAt,
                       ),
                       const SizedBox(height: 12),
                       SizedBox(
@@ -592,6 +590,8 @@ class _PlaceholderPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
+      // 整页滚动后没有 Expanded 撑高度，这里给个下限，避免只剩一行字。
+      constraints: const BoxConstraints(minHeight: 160),
       decoration: BoxDecoration(
         color: AppColors.cardSoft(context),
         borderRadius: BorderRadius.circular(16),
@@ -632,6 +632,10 @@ class _ResultsPanel extends StatelessWidget {
   final String? hintMessage;
   final DateTime? lastRefreshedAt;
 
+  /// 空态最小高度：整页滚动后结果区不再被 Expanded 撑满，需要显式下限，
+  /// 否则没有结果时会塌成一条细线。
+  static const double _emptyMinHeight = 160;
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -639,110 +643,110 @@ class _ResultsPanel extends StatelessWidget {
       children: [
         _RealtimeNote(lastRefreshedAt: lastRefreshedAt),
         const SizedBox(height: 8),
-        Expanded(
-          child: Container(
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: AppColors.cardSoft(context),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.divider(context)),
-            ),
-            child: entries.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 14,
-                      ),
-                      child: isRefreshing
-                          ? AnimatedEllipsis(
-                              text: '正在查询',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary(context),
-                              ),
-                            )
-                          : Text(
-                              hintMessage?.trim().isNotEmpty == true
-                                  ? hintMessage!.trim()
-                                  : hasQueried
-                                  ? '所选日期与时间段没有空闲教室'
-                                  : '选择周次、星期与时间段后点击「查询」',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary(context),
-                              ),
-                            ),
-                    ),
-                  )
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      final crossAxisCount = constraints.maxWidth >= 900
-                          ? 5
-                          : constraints.maxWidth >= 760
-                          ? 4
-                          : constraints.maxWidth >= 620
-                          ? 3
-                          : 2;
-                      return GridView.builder(
-                        padding: const EdgeInsets.all(10),
-                        itemCount: entries.length,
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: crossAxisCount,
-                          mainAxisSpacing: 6,
-                          crossAxisSpacing: 6,
-                          childAspectRatio: constraints.maxWidth >= 620
-                              ? 3.3
-                              : 2.8,
-                        ),
-                        itemBuilder: (context, index) {
-                          final entry = entries[index];
-                          return Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.card(context),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: AppColors.divider(context),
-                              ),
-                            ),
-                            child: LayoutBuilder(
-                              builder: (context, boxConstraints) {
-                                return Center(
-                                  child: SizedBox(
-                                    width: boxConstraints.maxWidth,
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        entry.roomName,
-                                        maxLines: 1,
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.textPrimary(context),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
+        Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: _emptyMinHeight),
+          decoration: BoxDecoration(
+            color: AppColors.cardSoft(context),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.divider(context)),
           ),
+          child: entries.isEmpty
+              ? _buildEmptyState(context)
+              : _buildGrid(context),
         ),
       ],
+    );
+  }
+
+  Widget _buildEmptyState(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+        child: isRefreshing
+            ? AnimatedEllipsis(
+                text: '正在查询',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary(context),
+                ),
+              )
+            : Text(
+                hintMessage?.trim().isNotEmpty == true
+                    ? hintMessage!.trim()
+                    : hasQueried
+                    ? '所选日期与时间段没有空闲教室'
+                    : '选择日期与时间段后点击「查询」',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary(context),
+                ),
+              ),
+      ),
+    );
+  }
+
+  /// 结果网格：shrinkWrap + 禁用自身滚动，把滚动交给外层整页。
+  Widget _buildGrid(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final crossAxisCount = constraints.maxWidth >= 900
+            ? 5
+            : constraints.maxWidth >= 760
+            ? 4
+            : constraints.maxWidth >= 620
+            ? 3
+            : 2;
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(10),
+          itemCount: entries.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            mainAxisSpacing: 6,
+            crossAxisSpacing: 6,
+            childAspectRatio: constraints.maxWidth >= 620 ? 3.3 : 2.8,
+          ),
+          itemBuilder: (context, index) {
+            final entry = entries[index];
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.card(context),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.divider(context)),
+              ),
+              child: LayoutBuilder(
+                builder: (context, boxConstraints) {
+                  return Center(
+                    child: SizedBox(
+                      width: boxConstraints.maxWidth,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          entry.roomName,
+                          maxLines: 1,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }
