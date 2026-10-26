@@ -191,7 +191,9 @@ class _SchedulePageState extends State<SchedulePage> {
                                         ? '$semesterLabel（缓存）'
                                         : '本地自定义课表',
                                     style: TextStyle(
-                                      color: AppColors.placeholderTint(context),
+                                      // 与「第 X 周」同为主标题，统一用纯白，
+                                      // 避免一个纯白一个浅紫的色差。
+                                      color: Colors.white,
                                       fontSize: compact ? 14 : 16,
                                       fontWeight: FontWeight.w700,
                                     ),
