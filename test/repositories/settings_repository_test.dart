@@ -332,25 +332,4 @@ void main() {
       expect(settings.courseOverlapOrders, isEmpty);
     });
   });
-
-  test('顶部栏风格：默认 MD，切换后持久化，非法值不写入', () async {
-    final storage = _MemoryStorage();
-    final settings = LocalSettingsRepository(storage, ImagePickerService());
-    await settings.restore();
-
-    expect(settings.scheduleHeaderStyle, 'md');
-
-    await settings.setScheduleHeaderStyle('pill');
-    expect(settings.scheduleHeaderStyle, 'pill');
-    expect(storage.values['schedule_header_style'], 'pill');
-
-    // 非法值直接忽略，保持原选择。
-    await settings.setScheduleHeaderStyle('unknown');
-    expect(settings.scheduleHeaderStyle, 'pill');
-
-    // 重启后仍读回上次选择。
-    final reopened = LocalSettingsRepository(storage, ImagePickerService());
-    await reopened.restore();
-    expect(reopened.scheduleHeaderStyle, 'pill');
-  });
 }

@@ -14,6 +14,7 @@ import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
 import '../background/background_sync_controller.dart';
 import '../background/background_sync_run_log.dart';
+import '../background/background_sync_scheduler.dart';
 import '../background/background_sync_service.dart';
 import '../background/background_sync_state.dart';
 import '../services/exam_score_alerts.dart';
@@ -294,6 +295,27 @@ class AppDependencies {
       diagnostics: diagnostics,
     );
     return service.run();
+  }
+
+  Future<void>? _backgroundSyncInitialized;
+
+  /// 等本地状态恢复完成后，初始化 WorkManager 并按当前配置对齐任务。
+  ///
+  /// 所有触发点（冷启动、回前台、登录变化、设置开关）都走这里，避免在账号
+  /// 或设置尚未恢复、WorkManager 尚未初始化时用默认空状态取消任务。
+  Future<void> syncBackgroundSchedule() async {
+    await root.initialize();
+    try {
+      await (_backgroundSyncInitialized ??= initializeBackgroundSync());
+      await backgroundSyncController.sync();
+    } catch (error) {
+      _backgroundSyncInitialized = null;
+      diagnostics.addAction(
+        '后台周期任务注册失败',
+        detail: error.toString().replaceFirst('Exception: ', ''),
+        isError: true,
+      );
+    }
   }
 
   /// 后台同步写回磁盘后，把最新的考试 / 成绩读回内存。

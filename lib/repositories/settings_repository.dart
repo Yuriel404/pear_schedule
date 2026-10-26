@@ -56,13 +56,6 @@ abstract class SettingsRepository extends Repository {
   String get themeMode;
   Future<void> setThemeMode(String value);
 
-  /// 课表页顶部栏外观：`md` 贴边扁平 / `pill` 紫色药丸卡片。
-  ///
-  /// 只换外壳（底色、圆角、是否贴边），内部的周次、视图切换以及所有业务
-  /// 行为都不变；切换后立即生效并持久化。
-  String get scheduleHeaderStyle;
-  Future<void> setScheduleHeaderStyle(String value);
-
   /// 提示条是否使用悬浮的 **Toast** 形态（对应 `SnackBarBehavior.floating`）。
   ///
   /// false 为贴底的 **SnackBar** 形态（`SnackBarBehavior.fixed`）：撑满宽度、
@@ -328,9 +321,6 @@ class LocalSettingsRepository extends SettingsRepository {
   String get themeMode => _themeMode;
 
   @override
-  String get scheduleHeaderStyle => _scheduleHeaderStyle;
-
-  @override
   bool get floatingSnackBar => _floatingSnackBar;
 
   @override
@@ -434,7 +424,6 @@ class LocalSettingsRepository extends SettingsRepository {
   final PreferencesService _storage;
   final ImagePickerService _images;
   String _themeMode = 'system';
-  String _scheduleHeaderStyle = 'md';
   bool _floatingSnackBar = true;
   bool _showSyncReadyNotice = true;
   String? _clockSkewPromptedOn;
@@ -504,7 +493,6 @@ class LocalSettingsRepository extends SettingsRepository {
             : 'light');
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
-    _scheduleHeaderStyle = prefs.getString(_scheduleHeaderStyleKey) ?? 'md';
     _clockSkewPromptedOn = prefs.getString(_clockSkewPromptedOnKey);
     _hasAcceptedUserAgreement =
         prefs.getBool(userAgreementAcceptedKey) ?? false;
@@ -696,10 +684,6 @@ class LocalSettingsRepository extends SettingsRepository {
 
   static const _themeModeKey = 'is_dark_theme';
   static const _themeModeValueKey = 'theme_mode';
-  static const _scheduleHeaderStyleKey = 'schedule_header_style';
-
-  /// 合法的顶部栏外观值。
-  static const _scheduleHeaderStyleValues = {'md', 'pill'};
   static const _floatingSnackBarKey = 'snackbar_floating';
   static const _showSyncReadyNoticeKey = 'sync_ready_notice_enabled';
 
@@ -804,17 +788,6 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setString(_themeModeValueKey, value);
-  }
-
-  @override
-  Future<void> setScheduleHeaderStyle(String value) async {
-    if (!_scheduleHeaderStyleValues.contains(value)) return;
-    if (_scheduleHeaderStyle == value) return;
-    _scheduleHeaderStyle = value;
-    notifyListeners();
-
-    final prefs = await _storage.open();
-    await prefs.setString(_scheduleHeaderStyleKey, value);
   }
 
   @override

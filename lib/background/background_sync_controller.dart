@@ -54,10 +54,13 @@ class BackgroundSyncController {
   /// 本平台是否支持后台周期检查（Android 才是 true）。
   bool get supported => _supported;
 
-  /// 按当前设置与登录态对齐任务注册状态。
+  /// 按当前设置与保存的凭据对齐任务注册状态。
   Future<void> sync() async {
     if (!_supported) return;
-    final usable = _account.hasSavedCredentials && _account.isLoggedIn;
+    // 冷启动时 restore() 只恢复保存的凭据，内存会话尚未恢复；后台 isolate
+    // 本身就会用这份凭据静默重登。因此这里不能要求 isLoggedIn，否则会在
+    // 真正需要后台任务时把它取消。
+    final usable = _account.hasSavedCredentials;
     // 「后台检查考试 / 成绩」是两个各自 opt-in 的开关：两项都关掉时没有可查
     // 的东西，连请求都不必发——直接把任务撤掉，等用户重新打开其中一项。
     final hasTarget =

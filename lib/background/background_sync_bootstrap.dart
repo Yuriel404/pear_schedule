@@ -34,7 +34,10 @@ Future<BackgroundSyncService> createBackgroundSyncService() async {
     api: api,
     account: account,
     alerts: ExamScoreAlertService(storage),
-    notifications: AppNotificationService(diagnostics: diagnostics),
+    notifications: AppNotificationService(
+      diagnostics: diagnostics,
+      requestPermissionWhenNeeded: false,
+    ),
     state: BackgroundSyncStateStore(storage),
     diagnostics: diagnostics,
   );

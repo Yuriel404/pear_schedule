@@ -10,14 +10,9 @@ import '../data/schedule_data.dart';
 // 见 lib/widgets/schedule_grid.dart）。
 import 'custom_courses_page.dart' deferred as custom_courses_page;
 import 'settings_page.dart' deferred as settings_page;
-import '../widgets/day_schedule_view.dart';
-import '../widgets/course_details_sheet.dart';
 import '../widgets/schedule_grid.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/week_selector.dart';
-import '../widgets/schedule_header_palette.dart';
-
-enum _ScheduleViewMode { day, week, semester }
 
 class SchedulePage extends StatefulWidget {
   const SchedulePage({super.key});
@@ -28,8 +23,6 @@ class SchedulePage extends StatefulWidget {
 
 class _SchedulePageState extends State<SchedulePage> {
   late final ScheduleViewModel viewModel = AppScope.of(context).schedule;
-  _ScheduleViewMode _viewMode = _ScheduleViewMode.week;
-  int _selectedDayIndex = 0;
 
   void _changeWeek(int delta) {
     if (delta == 0) {
@@ -58,63 +51,6 @@ class _SchedulePageState extends State<SchedulePage> {
     AppScope.of(
       context,
     ).diagnostics.addAction('切换周次', detail: '第 ${viewModel.selectedWeek} 周');
-  }
-
-  void _changeViewMode(_ScheduleViewMode mode) {
-    if (_viewMode == mode) return;
-    viewModel.showWholeSemester = mode == _ScheduleViewMode.semester;
-    setState(() {
-      _viewMode = mode;
-      if (mode == _ScheduleViewMode.day) {
-        _selectedDayIndex = viewModel.highlightedDayIndex() ?? 0;
-      }
-    });
-    final label = switch (mode) {
-      _ScheduleViewMode.day => '日视图',
-      _ScheduleViewMode.week => '周视图',
-      _ScheduleViewMode.semester => '整学期视图',
-    };
-    AppScope.of(context).diagnostics.addAction('切换为$label');
-  }
-
-  void _moveDay(int delta) {
-    if (delta == 0) return;
-    final currentWeek = viewModel.selectedWeek;
-    var nextDay = _selectedDayIndex + delta;
-    if (nextDay < 0) {
-      _changeWeek(-1);
-      if (viewModel.selectedWeek == currentWeek) return;
-      nextDay = scheduleDays.length - 1;
-    } else if (nextDay >= scheduleDays.length) {
-      _changeWeek(1);
-      if (viewModel.selectedWeek == currentWeek) return;
-      nextDay = 0;
-    }
-    setState(() => _selectedDayIndex = nextDay);
-    AppScope.of(context).diagnostics.addAction(
-      '切换日视图日期',
-      detail: '第 ${viewModel.selectedWeek} 周 ${scheduleDays[nextDay]}',
-    );
-  }
-
-  void _jumpDayToToday() {
-    if (!viewModel.hasSemesterStartDate) {
-      ScaffoldMessenger.maybeOf(context)
-        ?..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('请先设置开学日期')));
-      return;
-    }
-    viewModel.jumpToCurrentWeek();
-    final todayIndex = viewModel.highlightedDayIndex();
-    if (!mounted) return;
-    if (todayIndex == null) {
-      ScaffoldMessenger.maybeOf(context)
-        ?..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('今天不在当前学期周次范围内')));
-      return;
-    }
-    setState(() => _selectedDayIndex = todayIndex);
-    AppScope.of(context).diagnostics.addAction('日视图回到今天');
   }
 
   Future<void> _openCustomCourseEditorAtSlot(
@@ -188,244 +124,6 @@ class _SchedulePageState extends State<SchedulePage> {
     );
   }
 
-  Widget _buildViewModeSelector({
-    required ScheduleHeaderPalette palette,
-    double? width,
-  }) {
-    return SizedBox(
-      width: width ?? double.infinity,
-      child: SegmentedButton<_ScheduleViewMode>(
-        segments: const [
-          ButtonSegment(
-            value: _ScheduleViewMode.day,
-            label: Text('日'),
-            tooltip: '日视图',
-          ),
-          ButtonSegment(
-            value: _ScheduleViewMode.week,
-            label: Text('周'),
-            tooltip: '周视图',
-          ),
-          ButtonSegment(
-            value: _ScheduleViewMode.semester,
-            label: Text('期'),
-            tooltip: '整学期视图',
-          ),
-        ],
-        expandedInsets: EdgeInsets.zero,
-        selected: {_viewMode},
-        showSelectedIcon: false,
-        // 顶部栏有两套配色：药丸用白底白字，MD 用次级容器色，故在这里覆盖主题。
-        style: ButtonStyle(
-          foregroundColor: WidgetStateProperty.resolveWith((states) {
-            return states.contains(WidgetState.selected)
-                ? palette.segmentSelectedFg
-                : palette.segmentFg;
-          }),
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            return states.contains(WidgetState.selected)
-                ? palette.segmentSelectedBg
-                : Colors.transparent;
-          }),
-        ),
-        onSelectionChanged: (selection) {
-          if (selection.isNotEmpty) {
-            _changeViewMode(selection.first);
-          }
-        },
-      ),
-    );
-  }
-
-  Widget _buildStepButton({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback? onPressed,
-    required bool compact,
-    required ScheduleHeaderPalette palette,
-  }) {
-    return IconButton(
-      onPressed: onPressed,
-      tooltip: tooltip,
-      visualDensity: VisualDensity.compact,
-      style: IconButton.styleFrom(
-        foregroundColor: palette.controlFg,
-        backgroundColor: palette.controlBg,
-        disabledForegroundColor: palette.controlFg.withValues(alpha: 0.38),
-        disabledBackgroundColor: palette.controlBg.withValues(alpha: 0.4),
-        minimumSize: Size(compact ? 38 : 42, compact ? 38 : 42),
-        padding: EdgeInsets.zero,
-      ),
-      icon: Icon(icon, size: compact ? 20 : 22),
-    );
-  }
-
-  Widget _buildWeekControls({
-    required bool compact,
-    required bool showLoginHint,
-    required ScheduleHeaderPalette palette,
-  }) {
-    return Row(
-      children: [
-        _buildStepButton(
-          icon: Icons.chevron_left_rounded,
-          tooltip: '上一周',
-          onPressed: showLoginHint ? null : () => _changeWeek(-1),
-          compact: compact,
-          palette: palette,
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: WeekSelector(
-            compact: compact,
-            value: viewModel.selectedWeek,
-            minWeek: ScheduleViewModel.minWeek,
-            maxWeek: ScheduleViewModel.maxWeek,
-            foreground: palette.controlFg,
-            fillColor: palette.controlBg,
-            borderColor: palette.controlBorder,
-            onChanged: showLoginHint
-                ? null
-                : (week) => _changeWeek(week - viewModel.selectedWeek),
-          ),
-        ),
-        const SizedBox(width: 6),
-        _buildStepButton(
-          icon: Icons.chevron_right_rounded,
-          tooltip: '下一周',
-          onPressed: showLoginHint ? null : () => _changeWeek(1),
-          compact: compact,
-          palette: palette,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDayControls(ScheduleHeaderPalette palette, bool compact) {
-    final date = viewModel.dateForDayIndex(_selectedDayIndex);
-    final weekday = scheduleDays[_selectedDayIndex];
-    final dateLabel = date == null
-        ? weekday
-        : '${date.month} 月 ${date.day} 日 · $weekday';
-
-    return Row(
-      children: [
-        _buildStepButton(
-          icon: Icons.chevron_left_rounded,
-          tooltip: '前一天',
-          onPressed: () => _moveDay(-1),
-          compact: compact,
-          palette: palette,
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Container(
-            height: compact ? 42 : 46,
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: palette.controlBg,
-              borderRadius: BorderRadius.circular(compact ? 12 : 14),
-              border: Border.all(color: palette.controlBorder),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  dateLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: palette.controlFg,
-                    fontSize: compact ? 12 : 13,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                Text(
-                  '第 ${viewModel.selectedWeek} 周',
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: palette.controlFg.withValues(alpha: 0.78),
-                    fontSize: compact ? 9 : 10,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        _buildStepButton(
-          icon: Icons.chevron_right_rounded,
-          tooltip: '后一天',
-          onPressed: () => _moveDay(1),
-          compact: compact,
-          palette: palette,
-        ),
-        const SizedBox(width: 6),
-        TextButton(
-          onPressed: _jumpDayToToday,
-          style: TextButton.styleFrom(
-            foregroundColor: palette.controlFg,
-            backgroundColor: palette.controlBg,
-            minimumSize: Size(compact ? 50 : 58, compact ? 38 : 42),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(compact ? 12 : 14),
-            ),
-            visualDensity: VisualDensity.compact,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          child: const Text('今天'),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSemesterSummary(ScheduleHeaderPalette palette, bool compact) {
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.symmetric(
-        horizontal: 14,
-        vertical: compact ? 10 : 12,
-      ),
-      decoration: BoxDecoration(
-        color: palette.controlBg,
-        borderRadius: BorderRadius.circular(compact ? 12 : 14),
-        border: Border.all(color: palette.controlBorder),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.calendar_view_month_rounded,
-            color: palette.controlFg,
-            size: compact ? 17 : 18,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '全学期总览',
-            style: TextStyle(
-              color: palette.controlFg,
-              fontSize: compact ? 12 : 13,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            '第 ${ScheduleViewModel.minWeek}-${ScheduleViewModel.maxWeek} 周',
-            style: TextStyle(
-              color: palette.controlFg.withValues(alpha: 0.76),
-              fontSize: compact ? 10 : 11,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -442,12 +140,12 @@ class _SchedulePageState extends State<SchedulePage> {
             !viewModel.isLoggedIn && viewModel.hasLiveData;
         final showLoginHint = !viewModel.isLoggedIn && allCourses.isEmpty;
         final showEmptyHint = allCourses.isEmpty && !showLoginHint;
-        final headerDates = _viewMode == _ScheduleViewMode.week
-            ? viewModel.headerDates()
-            : null;
-        final highlightedDayIndex = _viewMode == _ScheduleViewMode.week
-            ? viewModel.highlightedDayIndex()
-            : null;
+        final headerDates = viewModel.showWholeSemester
+            ? null
+            : viewModel.headerDates();
+        final highlightedDayIndex = viewModel.showWholeSemester
+            ? null
+            : viewModel.highlightedDayIndex();
         return LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxWidth < 420;
@@ -458,42 +156,23 @@ class _SchedulePageState extends State<SchedulePage> {
             final cardRadius = compact ? 22.0 : 28.0;
             final semesterLabel = viewModel.semesterName ?? '未知学期';
             final cardColor = AppColors.card(context);
-            // 顶部栏外观：设置 → 主题 → 顶部栏风格，只换外壳，不动内部逻辑。
-            final isMdHeader =
-                AppScope.of(context).settings.scheduleHeaderStyle == 'md';
-            final palette = ScheduleHeaderPalette.of(context, isMd: isMdHeader);
 
             return Padding(
               padding: EdgeInsets.fromLTRB(
-                isMdHeader ? 0 : pagePadding,
-                isMdHeader ? 0 : pagePadding,
-                isMdHeader ? 0 : pagePadding,
+                pagePadding,
+                pagePadding,
+                pagePadding,
                 10,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    // MD 风格贴边时，靠 heroPadding 自身留白。
                     padding: EdgeInsets.all(heroPadding),
-                    decoration: isMdHeader
-                        // MD：贴顶贴边、无圆角、无渐变，只用 1dp 分割线收口。
-                        ? BoxDecoration(
-                            color: Theme.of(context).colorScheme.surface,
-                            border: Border(
-                              bottom: BorderSide(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .outlineVariant
-                                    .withValues(alpha: 0.6),
-                              ),
-                            ),
-                          )
-                        // 药丸：保持原来的紫色渐变悬浮圆角卡片。
-                        : BoxDecoration(
-                            gradient: AppColors.heroGradient(context),
-                            borderRadius: BorderRadius.circular(heroRadius),
-                          ),
+                    decoration: BoxDecoration(
+                      gradient: AppColors.heroGradient(context),
+                      borderRadius: BorderRadius.circular(heroRadius),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -511,10 +190,8 @@ class _SchedulePageState extends State<SchedulePage> {
                                         : hasCachedOnlineSchedule
                                         ? '$semesterLabel（缓存）'
                                         : '本地自定义课表',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: palette.title,
+                                      color: AppColors.placeholderTint(context),
                                       fontSize: compact ? 14 : 16,
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -551,7 +228,10 @@ class _SchedulePageState extends State<SchedulePage> {
                                                     ? Icons
                                                           .visibility_off_outlined
                                                     : Icons.visibility_outlined,
-                                                color: palette.secondary,
+                                                color:
+                                                    AppColors.placeholderTint(
+                                                      context,
+                                                    ),
                                                 size: compact ? 15 : 16,
                                               ),
                                             ),
@@ -568,7 +248,9 @@ class _SchedulePageState extends State<SchedulePage> {
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              color: palette.secondary,
+                                              color: AppColors.placeholderTint(
+                                                context,
+                                              ),
                                               fontSize: compact ? 12 : 14,
                                             ),
                                           ),
@@ -579,37 +261,94 @@ class _SchedulePageState extends State<SchedulePage> {
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            SizedBox(
-                              width: compact ? 132 : 156,
-                              child: _buildViewModeSelector(
-                                palette: palette,
-                                width: double.infinity,
-                              ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  margin: const EdgeInsets.only(right: 8),
+                                  height: compact ? 40 : 48,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(
+                                      compact ? 14 : 18,
+                                    ),
+                                  ),
+                                  child: IconButton(
+                                    onPressed: showLoginHint
+                                        ? null
+                                        : () {
+                                            setState(() {
+                                              viewModel.showWholeSemester =
+                                                  !viewModel.showWholeSemester;
+                                            });
+                                            AppScope.of(
+                                              context,
+                                            ).diagnostics.addAction(
+                                              viewModel.showWholeSemester
+                                                  ? '切换为整学期课表'
+                                                  : '切换为单周课表',
+                                            );
+                                            // 切换后给一句即时确认：两种视图
+                                            // 的差别不一定一眼能看出来（整学
+                                            // 期视图要滚动才能察觉），提示文
+                                            // 案与诊断日志保持同口径。
+                                            ScaffoldMessenger.maybeOf(context)
+                                              ?..hideCurrentSnackBar()
+                                              ..showSnackBar(
+                                                SnackBar(
+                                                  content: Text(
+                                                    viewModel.showWholeSemester
+                                                        ? '已切换为整学期课表'
+                                                        : '已切换为单周课表',
+                                                  ),
+                                                  duration: const Duration(
+                                                    seconds: 2,
+                                                  ),
+                                                ),
+                                              );
+                                          },
+                                    tooltip: viewModel.showWholeSemester
+                                        ? '切换到单周课表'
+                                        : '切换到整学期课表',
+                                    visualDensity: VisualDensity.compact,
+                                    icon: Icon(
+                                      viewModel.showWholeSemester
+                                          ? Icons.view_week_outlined
+                                          : Icons.calendar_view_month_rounded,
+                                      color: Colors.white,
+                                      size: compact ? 18 : 20,
+                                    ),
+                                  ),
+                                ),
+                                Opacity(
+                                  opacity: viewModel.showWholeSemester
+                                      ? 0.55
+                                      : 1,
+                                  child: IgnorePointer(
+                                    ignoring: viewModel.showWholeSemester,
+                                    child: WeekSelector(
+                                      compact: compact,
+                                      value: viewModel.selectedWeek,
+                                      minWeek: ScheduleViewModel.minWeek,
+                                      maxWeek: ScheduleViewModel.maxWeek,
+                                      onChanged: showLoginHint
+                                          ? null
+                                          : (week) => _changeWeek(
+                                              week - viewModel.selectedWeek,
+                                            ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                        const SizedBox(height: 9),
-                        switch (_viewMode) {
-                          _ScheduleViewMode.day => _buildDayControls(
-                            palette,
-                            compact,
-                          ),
-                          _ScheduleViewMode.week => _buildWeekControls(
-                            compact: compact,
-                            showLoginHint: showLoginHint,
-                            palette: palette,
-                          ),
-                          _ScheduleViewMode.semester => _buildSemesterSummary(
-                            palette,
-                            compact,
-                          ),
-                        },
                         if (showLoginHint) ...[
                           const SizedBox(height: 10),
                           Text(
                             '当前未登录，可在应用中添加自定义课程。',
-                            style: TextStyle(color: palette.secondary),
+                            style: TextStyle(
+                              color: AppColors.placeholderTint(context),
+                            ),
                           ),
                         ] else if (hasCachedOnlineSchedule) ...[
                           const SizedBox(height: 10),
@@ -621,14 +360,16 @@ class _SchedulePageState extends State<SchedulePage> {
                                   height: 12,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 1.8,
-                                    color: palette.secondary,
+                                    color: AppColors.placeholderTint(context),
                                   ),
                                 ),
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
                                     '正在尝试从远程获取最新课表…',
-                                    style: TextStyle(color: palette.secondary),
+                                    style: TextStyle(
+                                      color: AppColors.placeholderTint(context),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -636,7 +377,9 @@ class _SchedulePageState extends State<SchedulePage> {
                           else
                             Text(
                               '账号未登录，显示缓存内容',
-                              style: TextStyle(color: palette.secondary),
+                              style: TextStyle(
+                                color: AppColors.placeholderTint(context),
+                              ),
                             ),
                         ],
                       ],
@@ -695,8 +438,7 @@ class _SchedulePageState extends State<SchedulePage> {
                                     scheduleBackgroundBytes != null,
                                 onRefresh: _handleRefresh,
                               )
-                            : _viewMode != _ScheduleViewMode.day
-                            ? GestureDetector(
+                            : GestureDetector(
                                 behavior: HitTestBehavior.opaque,
                                 onHorizontalDragEnd: (details) {
                                   if (viewModel.showWholeSemester) {
@@ -728,41 +470,6 @@ class _SchedulePageState extends State<SchedulePage> {
                                   transitionKey: viewModel.selectedWeek,
                                   transitionDirection:
                                       viewModel.weekTransitionDirection,
-                                ),
-                              )
-                            : GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onHorizontalDragEnd: (details) {
-                                  final velocity = details.primaryVelocity ?? 0;
-                                  if (velocity.abs() < 250) {
-                                    return;
-                                  }
-                                  _moveDay(velocity < 0 ? 1 : -1);
-                                },
-                                child: DayScheduleView(
-                                  courses: visibleCourses
-                                      .where(
-                                        (course) =>
-                                            course.dayIndex ==
-                                            _selectedDayIndex,
-                                      )
-                                      .toList(growable: false),
-                                  date: viewModel.dateForDayIndex(
-                                    _selectedDayIndex,
-                                  ),
-                                  dayIndex: _selectedDayIndex,
-                                  currentWeek: viewModel.selectedWeek,
-                                  onRefresh: _handleRefresh,
-                                  onCourseTap: (course) =>
-                                      showCourseDetailsSheet(
-                                        context,
-                                        course: course,
-                                        courses: visibleCourses,
-                                        days: scheduleDays,
-                                        times: scheduleTimes,
-                                        endTimes: scheduleEndTimes,
-                                        currentWeek: viewModel.selectedWeek,
-                                      ),
                                 ),
                               ),
                       ),

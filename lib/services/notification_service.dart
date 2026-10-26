@@ -19,11 +19,14 @@ class AppNotificationService {
   AppNotificationService({
     FlutterLocalNotificationsPlugin? plugin,
     DiagnosticLog? diagnostics,
+    bool requestPermissionWhenNeeded = true,
   }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
-       _diagnostics = diagnostics;
+       _diagnostics = diagnostics,
+       _requestPermissionWhenNeeded = requestPermissionWhenNeeded;
 
   final FlutterLocalNotificationsPlugin _plugin;
   final DiagnosticLog? _diagnostics;
+  final bool _requestPermissionWhenNeeded;
 
   bool _initialized = false;
 
@@ -284,6 +287,21 @@ class AppNotificationService {
             AndroidFlutterLocalNotificationsPlugin
           >();
       if (android != null) {
+        final enabled = await android.areNotificationsEnabled();
+        if (enabled ?? false) {
+          return true;
+        }
+        // 后台 isolate 没有 Activity，调用 requestNotificationsPermission()
+        // 会因拿不到 Context 抛 NPE。后台执行只检查系统开关；真正需要
+        // 弹权限框时，由用户在前台使用 App 时申请。
+        if (!_requestPermissionWhenNeeded) {
+          _diagnostics?.addAction(
+            '检查通知权限',
+            detail: '系统未允许通知，后台不主动申请',
+            isError: false,
+          );
+          return false;
+        }
         // Android 13+ 的 POST_NOTIFICATIONS；更老的版本是 no-op。
         return await android.requestNotificationsPermission() ?? true;
       }

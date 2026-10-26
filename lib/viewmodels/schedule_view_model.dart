@@ -390,44 +390,6 @@ class ScheduleViewModel extends ViewModel {
     ];
   }
 
-  /// 当前选中周次中某一天对应的真实日期；未设置开学日期时返回 null。
-  DateTime? dateForDayIndex(int dayIndex, {int? week}) {
-    if (dayIndex < 0 || dayIndex >= scheduleDays.length) {
-      return null;
-    }
-    final startDate = semesterStartDate;
-    if (startDate == null) {
-      return null;
-    }
-    final normalizedStart = DateTime(
-      startDate.year,
-      startDate.month,
-      startDate.day,
-    );
-    return normalizedStart.add(
-      Duration(days: ((week ?? selectedWeek) - 1) * 7 + dayIndex),
-    );
-  }
-
-  /// 返回某一天在真实日期中的星期索引；不在有效学期日期内时返回 null。
-  int? dayIndexForDate(DateTime date) {
-    final startDate = semesterStartDate;
-    if (startDate == null) {
-      return null;
-    }
-    final normalizedDate = DateTime(date.year, date.month, date.day);
-    final normalizedStart = DateTime(
-      startDate.year,
-      startDate.month,
-      startDate.day,
-    );
-    final dayOffset = normalizedDate.difference(normalizedStart).inDays;
-    if (dayOffset < 0 || dayOffset >= maxWeek * scheduleDays.length) {
-      return null;
-    }
-    return dayOffset % scheduleDays.length;
-  }
-
   int? highlightedDayIndex() {
     final startDate = semesterStartDate;
     if (startDate == null) {

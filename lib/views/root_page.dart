@@ -267,7 +267,11 @@ class _RootPageState extends State<RootPage> {
   void _handleLoginStateChanged() {
     // 登录 / 退出 / 换号都会走到这里：顺带把后台任务的注册状态对齐
     // （退出登录会取消任务，换号会清掉上一个账号的提醒记录）。
-    unawaited(AppScope.of(context).backgroundSyncController.sync());
+    // 启动恢复期间设置与账号会分别通知，此时本地状态尚未完整；首次注册由
+    // MyApp 在 root.initialize() 完成后统一处理，这里只响应就绪后的变化。
+    if (viewModel.hasCheckedStartup) {
+      unawaited(AppScope.of(context).syncBackgroundSchedule());
+    }
     _maybeShowPolicyDialog();
     // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
     unawaited(_presentPendingPrompt());
@@ -514,27 +518,6 @@ class _RootPageState extends State<RootPage> {
     }
   }
 
-  void _handleNavigationSelected(int index) {
-    // 双击底部「课表」标签：快速回到开学日期推算的当前周。
-    if (index == 1) {
-      final now = DateTime.now();
-      final isDoubleTap =
-          _lastScheduleTap != null &&
-          viewModel.currentIndex == 1 &&
-          now.difference(_lastScheduleTap!).inMilliseconds < 300;
-      _lastScheduleTap = now;
-      if (isDoubleTap) {
-        AppScope.of(context).schedule.jumpToCurrentWeek();
-        AppScope.of(context).diagnostics.addAction('双击「课表」', detail: '回到当前周');
-        _lastScheduleTap = null;
-        return;
-      }
-    } else {
-      _lastScheduleTap = null;
-    }
-    viewModel.selectTab(index);
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -569,27 +552,60 @@ class _RootPageState extends State<RootPage> {
               ],
             ),
           ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: viewModel.currentIndex,
-            onDestinationSelected: _handleNavigationSelected,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.apps_outlined),
-                selectedIcon: Icon(Icons.apps_rounded),
-                label: '应用',
+          bottomNavigationBar: SafeArea(
+            top: false,
+            minimum: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(32),
+              child: BottomNavigationBar(
+                currentIndex: viewModel.currentIndex,
+                type: BottomNavigationBarType.fixed,
+                backgroundColor: AppColors.navBackground(context),
+                selectedItemColor: AppColors.primaryDeep,
+                unselectedItemColor: AppColors.textSecondary(context),
+                selectedFontSize: 12,
+                unselectedFontSize: 12,
+                onTap: (index) {
+                  // 双击底部「课表」标签：快速回到开学日期推算的当前周。
+                  if (index == 1) {
+                    final now = DateTime.now();
+                    final isDoubleTap =
+                        _lastScheduleTap != null &&
+                        viewModel.currentIndex == 1 &&
+                        now.difference(_lastScheduleTap!).inMilliseconds < 300;
+                    _lastScheduleTap = now;
+                    if (isDoubleTap) {
+                      AppScope.of(context).schedule.jumpToCurrentWeek();
+                      AppScope.of(
+                        context,
+                      ).diagnostics.addAction('双击「课表」', detail: '回到当前周');
+                      _lastScheduleTap = null;
+                      return;
+                    }
+                  } else {
+                    _lastScheduleTap = null;
+                  }
+                  viewModel.selectTab(index);
+                },
+                items: const [
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.apps_outlined),
+                    activeIcon: Icon(Icons.apps_rounded),
+                    label: '应用',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.calendar_view_week_outlined),
+                    activeIcon: Icon(Icons.calendar_view_week_rounded),
+                    label: '课表',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.person_outline_rounded),
+                    activeIcon: Icon(Icons.person_rounded),
+                    label: '个人',
+                  ),
+                ],
               ),
-              NavigationDestination(
-                icon: Icon(Icons.calendar_view_week_outlined),
-                selectedIcon: Icon(Icons.calendar_view_week_rounded),
-                label: '课表',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.person_outline_rounded),
-                selectedIcon: Icon(Icons.person_rounded),
-                label: '个人',
-              ),
-            ],
+            ),
           ),
         );
       },

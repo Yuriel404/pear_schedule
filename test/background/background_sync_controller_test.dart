@@ -71,9 +71,19 @@ void main() {
     expect(storage.getString(_examSeenKey), isNotNull);
   });
 
-  test('打开后台检查且已登录 → 注册任务', () async {
+  test('打开后台检查且已保存凭据 → 注册任务', () async {
     await settings.setBackgroundExamCheckEnabled(true);
     await controller.sync();
+    expect(registered, 1);
+    expect(cancelled, 0);
+  });
+
+  test('有保存凭据但内存登录态尚未恢复 → 仍注册任务', () async {
+    await settings.setBackgroundExamCheckEnabled(true);
+    account.logged = false;
+
+    await controller.sync();
+
     expect(registered, 1);
     expect(cancelled, 0);
   });
