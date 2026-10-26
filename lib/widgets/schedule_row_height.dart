@@ -83,7 +83,8 @@ double requiredRowHeightForFullContent({
     // 这里是"算"，那边是"画"，两边不一致就会出现"算出来放得下、画出来还是挤"。
     // 行距比原来宽一半：空白 = 行高 - 1，即 0.28→0.42、紧凑 0.08→0.12。
     final titleStyle = TextStyle(
-      fontSize: compactMode ? titleFontSize - 0.4 : titleFontSize,
+      // 与 schedule_grid.dart 的课程名字号一致（基准 + 2）。
+      fontSize: (compactMode ? titleFontSize - 0.4 : titleFontSize) + 2.0,
       fontWeight: FontWeight.w700,
       height: compactMode ? 1.12 : 1.42,
     );

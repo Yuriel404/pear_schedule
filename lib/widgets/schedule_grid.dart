@@ -1502,14 +1502,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                   // 不同天会断在不同位置）。
                                                   final cardPadding =
                                                       minScheduleCardPadding;
-                                                  // 节次行用固定字号：不随列宽缩放、也不会被
-                                                  // FittedBox 压小，任何一天看到的「8-10节」都一样大。
-                                                  const cardSectionFontSize =
-                                                      10.0;
+                                                  // 节次行与地点行同一字号（metaFontSize）：
+                                                  // 两者在卡片里是同一层信息，字号必须一致；
+                                                  // 宽度不足时换行，不再缩小或裁剪。
                                                   final cardSectionStyle =
                                                       TextStyle(
-                                                        fontSize:
-                                                            cardSectionFontSize,
+                                                        fontSize: metaFontSize,
                                                         color:
                                                             secondaryTextColor,
                                                         fontWeight:
@@ -1533,9 +1531,14 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                       Directionality.of(
                                                         context,
                                                       );
-                                                  final titleSize = compactMode
-                                                      ? titleFontSize - 0.4
-                                                      : titleFontSize;
+                                                  // 课程名比基准字号大 2：
+                                                  // schedule_row_height.dart 里的同名
+                                                  // 样式要同步，否则"算"与"画"不一致。
+                                                  final titleSize =
+                                                      (compactMode
+                                                          ? titleFontSize - 0.4
+                                                          : titleFontSize) +
+                                                      2.0;
                                                   final titleStyle = TextStyle(
                                                     color: primaryTextColor,
                                                     fontWeight: FontWeight.w700,
@@ -1717,9 +1720,32 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                     : 0;
                                                                 // 节次行（固定）+ 备注行（固定）之外的可用高度。
                                                                 // 节次行关掉后不再预留，这段高度留给课程名与教室。
-                                                                final sectionReserve =
+                                                                // 节次行允许换行，所以按它实际需要的行数（1~2）
+                                                                // 预留，避免换行时把标题挤到溢出的同时，
+                                                                // 也不需要所有卡片都多留一行。
+                                                                final neededSectionLines =
                                                                     showCardSectionRange
-                                                                    ? metaLineHeight +
+                                                                    ? measureNeededLines(
+                                                                        text:
+                                                                            cardSectionText,
+                                                                        style:
+                                                                            cardSectionStyle,
+                                                                        maxWidth:
+                                                                            textConstraints.maxWidth,
+                                                                        textScaler:
+                                                                            scaler,
+                                                                        textDirection:
+                                                                            textDirection,
+                                                                      ).clamp(
+                                                                        1,
+                                                                        2,
+                                                                      )
+                                                                    : 0;
+                                                                final sectionReserve =
+                                                                    neededSectionLines >
+                                                                        0
+                                                                    ? metaLineHeight *
+                                                                              neededSectionLines +
                                                                           sectionGap
                                                                     : 0.0;
                                                                 final roomForMeta =
@@ -1858,19 +1884,20 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                                 ? 0.2
                                                                                 : 0.4),
                                                                       ),
-                                                                      // 节次行固定字号、不缩放：内边距已压到下限，
-                                                                      // 常规列宽下「8-10节」放得下；真放不下时按
-                                                                      // 起始裁剪，也不再改变字号。
-                                                                      Text(
-                                                                        cardSectionText,
-                                                                        maxLines:
-                                                                            1,
-                                                                        softWrap:
-                                                                            false,
-                                                                        overflow:
-                                                                            TextOverflow.clip,
-                                                                        style:
-                                                                            cardSectionStyle,
+                                                                      // 节次行与地点行同字号：宽度不够时换行
+                                                                      // （最多两行），不缩小也不裁剪。
+                                                                      Flexible(
+                                                                        child: Text(
+                                                                          cardSectionText,
+                                                                          maxLines:
+                                                                              2,
+                                                                          softWrap:
+                                                                              true,
+                                                                          overflow:
+                                                                              TextOverflow.clip,
+                                                                          style:
+                                                                              cardSectionStyle,
+                                                                        ),
                                                                       ),
                                                                     ],
                                                                   ],
