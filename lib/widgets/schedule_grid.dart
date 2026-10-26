@@ -1501,7 +1501,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                   // [minScheduleCardPadding]，与行高计算共用），
                                                   // 仍然放不下才在节次行上做等比缩小（见下方 FittedBox）。
                                                   // 节次行关闭时无需为它让步，保持默认值。
-                                                  final baseCardPadding =
+                                                  // 左右内边距只由列宽决定，不再按单张卡片的内容
+                                                  // 二次收缩。过去「借边距换一行」的优化会让同一门课
+                                                  // 在不同天拿到不同的文本宽度，断行位置随之改变
+                                                  // （例如周二「军事/理论」而周四周五「军事理/论」）。
+                                                  // 节次行放不下时仍由下方 FittedBox 等比缩小兜底。
+                                                  final cardPadding =
                                                       courseInset * 1.6;
                                                   final cardSectionStyle =
                                                       TextStyle(
@@ -1516,41 +1521,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                       _formatCardSectionRange(
                                                         course,
                                                       );
-                                                  var cardPadding =
-                                                      baseCardPadding;
-                                                  if (showCardSectionRange) {
-                                                    final sectionWidth =
-                                                        measureTextWidth(
-                                                          text: cardSectionText,
-                                                          style:
-                                                              cardSectionStyle,
-                                                          textScaler:
-                                                              MediaQuery.textScalerOf(
-                                                                context,
-                                                              ),
-                                                          textDirection:
-                                                              Directionality.of(
-                                                                context,
-                                                              ),
-                                                        );
-                                                    final availableAtBase =
-                                                        cardConstraints
-                                                            .maxWidth -
-                                                        baseCardPadding * 2;
-                                                    if (sectionWidth >
-                                                        availableAtBase) {
-                                                      cardPadding =
-                                                          ((cardConstraints
-                                                                          .maxWidth -
-                                                                      sectionWidth) /
-                                                                  2)
-                                                              .clamp(
-                                                                minScheduleCardPadding,
-                                                                baseCardPadding,
-                                                              )
-                                                              .toDouble();
-                                                    }
-                                                  }
                                                   // —— 样式与缩放信息提到这里定义（原本在
                                                   // Padding 内部的 LayoutBuilder 里）。因为
                                                   // 接下来要按「课程名差多少」决定左右内边距，
@@ -1589,38 +1559,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                     fontWeight: FontWeight.w500,
                                                     height: 1.25,
                                                   );
-                                                  // —— 课程名（连同教室行）「只差一点点」
-                                                  // 就换行时，把左右内边距各收一点，把那
-                                                  // 一个字挤回当前行：中文课名以 4~8 字为
-                                                  // 主，列宽常常就差零点几个字，白白多占
-                                                  // 一行高度（课表里一行很贵）。
-                                                  // 只有真能少一行才收，上限见
-                                                  // minScheduleCardPadding。
-                                                  final textFit = fitCardTextWidth(
-                                                    cardWidth: cardConstraints
-                                                        .maxWidth,
-                                                    basePaddingH: cardPadding,
-                                                    minPaddingH:
-                                                        minScheduleCardPadding,
-                                                    texts: [
-                                                      FittedText(
-                                                        text: displayTitle,
-                                                        style: titleStyle,
-                                                      ),
-                                                      if (course
-                                                          .location
-                                                          .isNotEmpty)
-                                                        FittedText(
-                                                          text: displayLocation,
-                                                          style: metaStyle,
-                                                        ),
-                                                    ],
-                                                    textScaler: scaler,
-                                                    textDirection:
-                                                        textDirection,
-                                                  );
-                                                  cardPadding =
-                                                      textFit.paddingH;
+                                                  // 内边距已在上面按列宽定好并固定下来：这里不再
+                                                  // 按「课程名差多少字」逐张收紧，保证同一列里
+                                                  // 所有卡片的文本可用宽度一致、断行位置一致。
                                                   final indicatorSize = math
                                                       .min(
                                                         10.0,
