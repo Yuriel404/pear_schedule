@@ -1495,22 +1495,21 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                               ),
                                               child: LayoutBuilder(
                                                 builder: (context, cardConstraints) {
-                                                  // 卡片内容区的左右内边距。默认 courseInset × 1.6；
-                                                  // 当底部节次行（如「1-2节」）在这个宽度下放不下时，
-                                                  // 先把左右内边距收窄到刚好放得下（下限
-                                                  // [minScheduleCardPadding]，与行高计算共用），
-                                                  // 仍然放不下才在节次行上做等比缩小（见下方 FittedBox）。
-                                                  // 节次行关闭时无需为它让步，保持默认值。
-                                                  // 左右内边距只由列宽决定，不再按单张卡片的内容
-                                                  // 二次收缩。过去「借边距换一行」的优化会让同一门课
-                                                  // 在不同天拿到不同的文本宽度，断行位置随之改变
-                                                  // （例如周二「军事/理论」而周四周五「军事理/论」）。
-                                                  // 节次行放不下时仍由下方 FittedBox 等比缩小兜底。
+                                                  // 左右内边距压到与行高计算共用的下限
+                                                  // [minScheduleCardPadding]：卡片里能放字的宽度
+                                                  // 尽可能大，断行更少；并且仍只由列宽决定，
+                                                  // 不按单张卡片的内容二次收缩（否则同一门课在
+                                                  // 不同天会断在不同位置）。
                                                   final cardPadding =
-                                                      courseInset * 1.6;
+                                                      minScheduleCardPadding;
+                                                  // 节次行用固定字号：不随列宽缩放、也不会被
+                                                  // FittedBox 压小，任何一天看到的「8-10节」都一样大。
+                                                  const cardSectionFontSize =
+                                                      10.0;
                                                   final cardSectionStyle =
                                                       TextStyle(
-                                                        fontSize: metaFontSize,
+                                                        fontSize:
+                                                            cardSectionFontSize,
                                                         color:
                                                             secondaryTextColor,
                                                         fontWeight:
@@ -1859,23 +1858,19 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                                 ? 0.2
                                                                                 : 0.4),
                                                                       ),
-                                                                      // 节次行：宽度已在上面靠收窄卡片内边距争取过一次；
-                                                                      // 若收到下限仍放不下，这里等比缩小兜底，宁可字小一点
-                                                                      // 也不让它变成「1-…」丢掉信息。
-                                                                      FittedBox(
-                                                                        fit: BoxFit
-                                                                            .scaleDown,
-                                                                        alignment:
-                                                                            Alignment.centerLeft,
-                                                                        child: Text(
-                                                                          cardSectionText,
-                                                                          maxLines:
-                                                                              1,
-                                                                          softWrap:
-                                                                              false,
-                                                                          style:
-                                                                              cardSectionStyle,
-                                                                        ),
+                                                                      // 节次行固定字号、不缩放：内边距已压到下限，
+                                                                      // 常规列宽下「8-10节」放得下；真放不下时按
+                                                                      // 起始裁剪，也不再改变字号。
+                                                                      Text(
+                                                                        cardSectionText,
+                                                                        maxLines:
+                                                                            1,
+                                                                        softWrap:
+                                                                            false,
+                                                                        overflow:
+                                                                            TextOverflow.clip,
+                                                                        style:
+                                                                            cardSectionStyle,
                                                                       ),
                                                                     ],
                                                                   ],
