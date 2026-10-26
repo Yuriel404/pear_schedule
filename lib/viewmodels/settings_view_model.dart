@@ -72,6 +72,9 @@ class SettingsViewModel extends ViewModel {
       _settings.setTodayColumnEdge;
   String get themeMode => _settings.themeMode;
   Future<void> Function(String) get setThemeMode => _settings.setThemeMode;
+  String get scheduleHeaderStyle => _settings.scheduleHeaderStyle;
+  Future<void> Function(String) get setScheduleHeaderStyle =>
+      _settings.setScheduleHeaderStyle;
   bool get floatingSnackBar => _settings.floatingSnackBar;
   Future<void> Function(bool) get setFloatingSnackBar =>
       _settings.setFloatingSnackBar;

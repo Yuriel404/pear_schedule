@@ -1282,6 +1282,16 @@ class ThemeSettingsPage extends StatelessWidget {
                           'SnackBar 贴底并撑满宽度。',
                       child: _snackBarStyleChips(context),
                     ),
+                    const SizedBox(height: 16),
+                    _buildSettingCard(
+                      context,
+                      title: '顶部栏风格',
+                      description:
+                          '课表页顶部的容器样式：MD 风格贴边扁平、跟随主题；'
+                          '药丸风格是带紫色渐变的悬浮圆角卡片。'
+                          '切换后立即生效，只影响外观。',
+                      child: _appBarStyleChips(context),
+                    ),
                   ],
                 ),
               ),
@@ -1309,6 +1319,25 @@ Widget _themeModeChips(BuildContext context) {
           selected: AppScope.of(context).settings.themeMode == option.$1,
           onSelected: (_) =>
               AppScope.of(context).settings.setThemeMode(option.$1),
+          selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
+        ),
+    ],
+  );
+}
+
+/// 顶部栏风格的两个选项。
+Widget _appBarStyleChips(BuildContext context) {
+  return Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final option in const [('md', 'MD 风格'), ('pill', '药丸风格')])
+        ChoiceChip(
+          label: Text(option.$2),
+          selected:
+              AppScope.of(context).settings.scheduleHeaderStyle == option.$1,
+          onSelected: (_) =>
+              AppScope.of(context).settings.setScheduleHeaderStyle(option.$1),
           selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
         ),
     ],

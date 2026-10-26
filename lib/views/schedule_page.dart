@@ -15,6 +15,7 @@ import '../widgets/course_details_sheet.dart';
 import '../widgets/schedule_grid.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/week_selector.dart';
+import '../widgets/schedule_header_palette.dart';
 
 enum _ScheduleViewMode { day, week, semester }
 
@@ -187,7 +188,10 @@ class _SchedulePageState extends State<SchedulePage> {
     );
   }
 
-  Widget _buildViewModeSelector({double? width}) {
+  Widget _buildViewModeSelector({
+    required ScheduleHeaderPalette palette,
+    double? width,
+  }) {
     return SizedBox(
       width: width ?? double.infinity,
       child: SegmentedButton<_ScheduleViewMode>(
@@ -211,6 +215,19 @@ class _SchedulePageState extends State<SchedulePage> {
         expandedInsets: EdgeInsets.zero,
         selected: {_viewMode},
         showSelectedIcon: false,
+        // 顶部栏有两套配色：药丸用白底白字，MD 用次级容器色，故在这里覆盖主题。
+        style: ButtonStyle(
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            return states.contains(WidgetState.selected)
+                ? palette.segmentSelectedFg
+                : palette.segmentFg;
+          }),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            return states.contains(WidgetState.selected)
+                ? palette.segmentSelectedBg
+                : Colors.transparent;
+          }),
+        ),
         onSelectionChanged: (selection) {
           if (selection.isNotEmpty) {
             _changeViewMode(selection.first);
@@ -225,16 +242,17 @@ class _SchedulePageState extends State<SchedulePage> {
     required String tooltip,
     required VoidCallback? onPressed,
     required bool compact,
+    required ScheduleHeaderPalette palette,
   }) {
     return IconButton(
       onPressed: onPressed,
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
       style: IconButton.styleFrom(
-        foregroundColor: Colors.white,
-        backgroundColor: Colors.white.withValues(alpha: 0.12),
-        disabledForegroundColor: Colors.white.withValues(alpha: 0.38),
-        disabledBackgroundColor: Colors.white.withValues(alpha: 0.06),
+        foregroundColor: palette.controlFg,
+        backgroundColor: palette.controlBg,
+        disabledForegroundColor: palette.controlFg.withValues(alpha: 0.38),
+        disabledBackgroundColor: palette.controlBg.withValues(alpha: 0.4),
         minimumSize: Size(compact ? 38 : 42, compact ? 38 : 42),
         padding: EdgeInsets.zero,
       ),
@@ -245,6 +263,7 @@ class _SchedulePageState extends State<SchedulePage> {
   Widget _buildWeekControls({
     required bool compact,
     required bool showLoginHint,
+    required ScheduleHeaderPalette palette,
   }) {
     return Row(
       children: [
@@ -253,6 +272,7 @@ class _SchedulePageState extends State<SchedulePage> {
           tooltip: '上一周',
           onPressed: showLoginHint ? null : () => _changeWeek(-1),
           compact: compact,
+          palette: palette,
         ),
         const SizedBox(width: 6),
         Expanded(
@@ -261,6 +281,9 @@ class _SchedulePageState extends State<SchedulePage> {
             value: viewModel.selectedWeek,
             minWeek: ScheduleViewModel.minWeek,
             maxWeek: ScheduleViewModel.maxWeek,
+            foreground: palette.controlFg,
+            fillColor: palette.controlBg,
+            borderColor: palette.controlBorder,
             onChanged: showLoginHint
                 ? null
                 : (week) => _changeWeek(week - viewModel.selectedWeek),
@@ -272,12 +295,13 @@ class _SchedulePageState extends State<SchedulePage> {
           tooltip: '下一周',
           onPressed: showLoginHint ? null : () => _changeWeek(1),
           compact: compact,
+          palette: palette,
         ),
       ],
     );
   }
 
-  Widget _buildDayControls(bool compact) {
+  Widget _buildDayControls(ScheduleHeaderPalette palette, bool compact) {
     final date = viewModel.dateForDayIndex(_selectedDayIndex);
     final weekday = scheduleDays[_selectedDayIndex];
     final dateLabel = date == null
@@ -291,6 +315,7 @@ class _SchedulePageState extends State<SchedulePage> {
           tooltip: '前一天',
           onPressed: () => _moveDay(-1),
           compact: compact,
+          palette: palette,
         ),
         const SizedBox(width: 6),
         Expanded(
@@ -299,9 +324,9 @@ class _SchedulePageState extends State<SchedulePage> {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.10),
+              color: palette.controlBg,
               borderRadius: BorderRadius.circular(compact ? 12 : 14),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+              border: Border.all(color: palette.controlBorder),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -312,7 +337,7 @@ class _SchedulePageState extends State<SchedulePage> {
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: Colors.white,
+                    color: palette.controlFg,
                     fontSize: compact ? 12 : 13,
                     fontWeight: FontWeight.w800,
                   ),
@@ -321,7 +346,7 @@ class _SchedulePageState extends State<SchedulePage> {
                   '第 ${viewModel.selectedWeek} 周',
                   maxLines: 1,
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.78),
+                    color: palette.controlFg.withValues(alpha: 0.78),
                     fontSize: compact ? 9 : 10,
                     fontWeight: FontWeight.w600,
                   ),
@@ -336,13 +361,14 @@ class _SchedulePageState extends State<SchedulePage> {
           tooltip: '后一天',
           onPressed: () => _moveDay(1),
           compact: compact,
+          palette: palette,
         ),
         const SizedBox(width: 6),
         TextButton(
           onPressed: _jumpDayToToday,
           style: TextButton.styleFrom(
-            foregroundColor: Colors.white,
-            backgroundColor: Colors.white.withValues(alpha: 0.12),
+            foregroundColor: palette.controlFg,
+            backgroundColor: palette.controlBg,
             minimumSize: Size(compact ? 50 : 58, compact ? 38 : 42),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             shape: RoundedRectangleBorder(
@@ -357,7 +383,7 @@ class _SchedulePageState extends State<SchedulePage> {
     );
   }
 
-  Widget _buildSemesterSummary(bool compact) {
+  Widget _buildSemesterSummary(ScheduleHeaderPalette palette, bool compact) {
     return Container(
       width: double.infinity,
       padding: EdgeInsets.symmetric(
@@ -365,23 +391,23 @@ class _SchedulePageState extends State<SchedulePage> {
         vertical: compact ? 10 : 12,
       ),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.10),
+        color: palette.controlBg,
         borderRadius: BorderRadius.circular(compact ? 12 : 14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+        border: Border.all(color: palette.controlBorder),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
             Icons.calendar_view_month_rounded,
-            color: Colors.white,
+            color: palette.controlFg,
             size: compact ? 17 : 18,
           ),
           const SizedBox(width: 8),
           Text(
             '全学期总览',
             style: TextStyle(
-              color: Colors.white,
+              color: palette.controlFg,
               fontSize: compact ? 12 : 13,
               fontWeight: FontWeight.w800,
             ),
@@ -390,7 +416,7 @@ class _SchedulePageState extends State<SchedulePage> {
           Text(
             '第 ${ScheduleViewModel.minWeek}-${ScheduleViewModel.maxWeek} 周',
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.76),
+              color: palette.controlFg.withValues(alpha: 0.76),
               fontSize: compact ? 10 : 11,
               fontWeight: FontWeight.w600,
             ),
@@ -432,23 +458,42 @@ class _SchedulePageState extends State<SchedulePage> {
             final cardRadius = compact ? 22.0 : 28.0;
             final semesterLabel = viewModel.semesterName ?? '未知学期';
             final cardColor = AppColors.card(context);
+            // 顶部栏外观：设置 → 主题 → 顶部栏风格，只换外壳，不动内部逻辑。
+            final isMdHeader =
+                AppScope.of(context).settings.scheduleHeaderStyle == 'md';
+            final palette = ScheduleHeaderPalette.of(context, isMd: isMdHeader);
 
             return Padding(
               padding: EdgeInsets.fromLTRB(
-                pagePadding,
-                pagePadding,
-                pagePadding,
+                isMdHeader ? 0 : pagePadding,
+                isMdHeader ? 0 : pagePadding,
+                isMdHeader ? 0 : pagePadding,
                 10,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
+                    // MD 风格贴边时，靠 heroPadding 自身留白。
                     padding: EdgeInsets.all(heroPadding),
-                    decoration: BoxDecoration(
-                      gradient: AppColors.heroGradient(context),
-                      borderRadius: BorderRadius.circular(heroRadius),
-                    ),
+                    decoration: isMdHeader
+                        // MD：贴顶贴边、无圆角、无渐变，只用 1dp 分割线收口。
+                        ? BoxDecoration(
+                            color: Theme.of(context).colorScheme.surface,
+                            border: Border(
+                              bottom: BorderSide(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .outlineVariant
+                                    .withValues(alpha: 0.6),
+                              ),
+                            ),
+                          )
+                        // 药丸：保持原来的紫色渐变悬浮圆角卡片。
+                        : BoxDecoration(
+                            gradient: AppColors.heroGradient(context),
+                            borderRadius: BorderRadius.circular(heroRadius),
+                          ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -469,7 +514,7 @@ class _SchedulePageState extends State<SchedulePage> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: AppColors.placeholderTint(context),
+                                      color: palette.title,
                                       fontSize: compact ? 14 : 16,
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -506,10 +551,7 @@ class _SchedulePageState extends State<SchedulePage> {
                                                     ? Icons
                                                           .visibility_off_outlined
                                                     : Icons.visibility_outlined,
-                                                color:
-                                                    AppColors.placeholderTint(
-                                                      context,
-                                                    ),
+                                                color: palette.secondary,
                                                 size: compact ? 15 : 16,
                                               ),
                                             ),
@@ -526,9 +568,7 @@ class _SchedulePageState extends State<SchedulePage> {
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              color: AppColors.placeholderTint(
-                                                context,
-                                              ),
+                                              color: palette.secondary,
                                               fontSize: compact ? 12 : 14,
                                             ),
                                           ),
@@ -543,6 +583,7 @@ class _SchedulePageState extends State<SchedulePage> {
                             SizedBox(
                               width: compact ? 132 : 156,
                               child: _buildViewModeSelector(
+                                palette: palette,
                                 width: double.infinity,
                               ),
                             ),
@@ -550,12 +591,17 @@ class _SchedulePageState extends State<SchedulePage> {
                         ),
                         const SizedBox(height: 9),
                         switch (_viewMode) {
-                          _ScheduleViewMode.day => _buildDayControls(compact),
+                          _ScheduleViewMode.day => _buildDayControls(
+                            palette,
+                            compact,
+                          ),
                           _ScheduleViewMode.week => _buildWeekControls(
                             compact: compact,
                             showLoginHint: showLoginHint,
+                            palette: palette,
                           ),
                           _ScheduleViewMode.semester => _buildSemesterSummary(
+                            palette,
                             compact,
                           ),
                         },
@@ -563,9 +609,7 @@ class _SchedulePageState extends State<SchedulePage> {
                           const SizedBox(height: 10),
                           Text(
                             '当前未登录，可在应用中添加自定义课程。',
-                            style: TextStyle(
-                              color: AppColors.placeholderTint(context),
-                            ),
+                            style: TextStyle(color: palette.secondary),
                           ),
                         ] else if (hasCachedOnlineSchedule) ...[
                           const SizedBox(height: 10),
@@ -577,16 +621,14 @@ class _SchedulePageState extends State<SchedulePage> {
                                   height: 12,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 1.8,
-                                    color: AppColors.placeholderTint(context),
+                                    color: palette.secondary,
                                   ),
                                 ),
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
                                     '正在尝试从远程获取最新课表…',
-                                    style: TextStyle(
-                                      color: AppColors.placeholderTint(context),
-                                    ),
+                                    style: TextStyle(color: palette.secondary),
                                   ),
                                 ),
                               ],
@@ -594,9 +636,7 @@ class _SchedulePageState extends State<SchedulePage> {
                           else
                             Text(
                               '账号未登录，显示缓存内容',
-                              style: TextStyle(
-                                color: AppColors.placeholderTint(context),
-                              ),
+                              style: TextStyle(color: palette.secondary),
                             ),
                         ],
                       ],
