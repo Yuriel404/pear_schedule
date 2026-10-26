@@ -219,6 +219,7 @@ LineAllocation allocateLines({
   double gap = 0,
   bool hasSub = true,
   int bufferLines = 1,
+  bool titleFirst = false,
 }) {
   // 没有教室（或它不需要显示）：高度全部给课程名。
   if (!hasSub || neededSubLines <= 0 || availableHeight <= 0) {
@@ -227,6 +228,27 @@ LineAllocation allocateLines({
       titleLines: math.min(neededTitleLines + bufferLines, cap < 1 ? 1 : cap),
       subLines: 0,
     );
+  }
+
+  if (titleFirst) {
+    // 课程名优先：先尽量把课程名要的行数给足，剩余高度再给教室。
+    // 课程名读不完整会影响「这是哪门课」的判断，教室行在空间实在不够时收起。
+    final cap = (availableHeight / titleLineHeight).floor();
+    var titleLines = math.min(neededTitleLines, cap < 1 ? 1 : cap);
+    final roomForSub = availableHeight - gap - titleLines * titleLineHeight;
+    var subLines = roomForSub >= subLineHeight
+        ? math.min(neededSubLines, (roomForSub / subLineHeight).floor())
+        : 0;
+    // 富余空间优先补教室一行（课程名已经按需给足）。
+    final free =
+        availableHeight -
+        gap -
+        titleLines * titleLineHeight -
+        subLines * subLineHeight;
+    if (subLines > 0 && free >= subLineHeight) {
+      subLines += 1;
+    }
+    return LineAllocation(titleLines: titleLines, subLines: subLines);
   }
 
   // 先扣掉「课程名保底 1 行 + 间距」，剩下的高度全部优先给教室。

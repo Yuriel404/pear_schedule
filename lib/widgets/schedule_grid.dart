@@ -1607,15 +1607,17 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                     clipBehavior: Clip.none,
                                                     children: [
                                                       Padding(
+                                                        // 上下内边距同样压到最小值，把高度尽量
+                                                        // 让给课程名，多出来的几像素常常正好够一行。
                                                         padding: EdgeInsets.fromLTRB(
                                                           cardPadding,
-                                                          courseInset * 1.6 +
+                                                          minScheduleCardPadding +
                                                               (hasOverlap
                                                                   ? indicatorHeight +
                                                                         indicatorInset
                                                                   : 0),
                                                           cardPadding,
-                                                          courseInset * 1.6,
+                                                          minScheduleCardPadding,
                                                         ),
                                                         child: LayoutBuilder(
                                                           builder:
@@ -1780,6 +1782,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                       locationGap,
                                                                   hasSub:
                                                                       hasLocation,
+                                                                  // 课程名优先：放不下时先把课程名要的行数给足，
+                                                                  // 教室行退到剩余空间，而不是把课程名压成一行截断。
+                                                                  titleFirst:
+                                                                      true,
                                                                 );
                                                                 final titleLines =
                                                                     allocation
