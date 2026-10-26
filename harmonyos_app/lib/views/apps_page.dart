@@ -41,60 +41,27 @@ class _AppsPageState extends State<AppsPage> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
+        // 图标底色/前景统一走 AppColors，卡片本身不再携带各自的色值。
         final cards = [
-          const QuickEntryData(
-            '成绩查询',
-            Icons.query_stats_rounded,
-            Color(0xFFDCCFFF),
-          ),
-          const QuickEntryData(
-            '自定义课程',
-            Icons.edit_calendar_outlined,
-            Color(0xFFE4D8FF),
-          ),
-          const QuickEntryData(
-            '校园工具',
-            Icons.explore_rounded,
-            Color(0xFFE7E0FF),
-          ),
-          const QuickEntryData('常用链接', Icons.link_rounded, Color(0xFFE8E1FF)),
-          const QuickEntryData(
-            '课表背景',
-            Icons.wallpaper_rounded,
-            Color(0xFFE8DDFF),
-          ),
+          const QuickEntryData('成绩查询', Icons.query_stats_rounded),
+          const QuickEntryData('自定义课程', Icons.edit_calendar_outlined),
+          const QuickEntryData('校园工具', Icons.explore_rounded),
+          const QuickEntryData('常用链接', Icons.link_rounded),
+          const QuickEntryData('课表背景', Icons.wallpaper_rounded),
           if (!viewModel.isGraduateAccount)
-            const QuickEntryData(
-              '考试安排',
-              Icons.fact_check_outlined,
-              Color(0xFFD6CCFF),
-            ),
+            const QuickEntryData('考试安排', Icons.fact_check_outlined),
           if (!viewModel.isGraduateAccount)
-            const QuickEntryData(
-              '空闲教室',
-              Icons.meeting_room_outlined,
-              Color(0xFFF1E7FF),
-            ),
+            const QuickEntryData('空闲教室', Icons.meeting_room_outlined),
           if (!viewModel.isGraduateAccount)
-            const QuickEntryData(
-              '教师课表',
-              Icons.person_search_outlined,
-              Color(0xFFDCCFFF),
-            ),
+            const QuickEntryData('教师课表', Icons.person_search_outlined),
           if (!viewModel.isGraduateAccount)
-            const QuickEntryData(
-              '课程查询',
-              Icons.place_outlined,
-              Color(0xFFE0D7FF),
-            ),
-          const QuickEntryData(
-            '设置',
-            Icons.settings_outlined,
-            Color(0xFFE3D6FF),
-          ),
+            const QuickEntryData('课程查询', Icons.place_outlined),
+          const QuickEntryData('设置', Icons.settings_outlined),
         ];
         final titleColor = AppColors.textPrimary(context);
         final subtitleColor = AppColors.textSecondary(context);
+        final iconBackground = AppColors.appIconBackground(context);
+        final iconColor = AppColors.appIconForeground(context);
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
           child: Column(
@@ -154,14 +121,6 @@ class _AppsPageState extends State<AppsPage> {
                       ),
                       itemBuilder: (context, index) {
                         final card = cards[index];
-                        final iconBackground = AppColors.appIconBackground(
-                          context,
-                          card.tint,
-                        );
-                        final iconColor = AppColors.appIconForeground(
-                          context,
-                          card.tint,
-                        );
 
                         return Material(
                           color: Colors.transparent,
