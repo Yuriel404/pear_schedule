@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/course_color_palette.dart';
 import '../models/cet_score_entry.dart';
+import '../models/classroom_course_entry.dart';
 import '../models/course_location_entry.dart';
 import '../models/department_ref.dart';
 import '../models/course_location_filter.dart';
@@ -65,6 +66,14 @@ class NjustJwcService {
   static const _examUrl = 'https://bkjw.njust.edu.cn/njlgdx/xsks/xsksap_list';
   static const _freeClassroomUrl =
       'https://bkjw.njust.edu.cn/njlgdx/kbxx/jsjy_query2';
+  // 教室课表：表单页（GET，含校区/楼栋下拉）、楼栋联动、结果 ifr。
+  // 与按课程名查询同属「#kbtable 网格」，但每行是一间教室。
+  static const _classroomSchedulePageUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_classroom';
+  static const _classroomBuildingsUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbcx/getJxlByAjax';
+  static const _classroomScheduleUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_classroom_ifr';
 
   // 教师课表三件套：名单页（含 <select name="jg0101id">）、按教师的课表 ifr、
   // 按课程名的上课位置 ifr。三者同域同 `/njlgdx/kbcx/` 前缀，代理无需改动。
@@ -1108,6 +1117,185 @@ class NjustJwcService {
       weekday: weekday,
     );
     return parseFreeClassroomsHtml(body);
+  }
+
+  /// 教学楼列表（`getJxlByAjax`）：按校区返回，`dm` 才是查询用的楼栋编号。
+  Future<List<ClassroomBuilding>> fetchClassroomBuildings({
+    required String campusCode,
+  }) {
+    return _withSessionRecovery(
+      () async {
+        final response = await _postForm(
+          _classroomBuildingsUrl,
+          referer: _classroomSchedulePageUrl,
+          fields: {'xqid': campusCode},
+          label: '教室课表-教学楼列表',
+        );
+        final body = _decodeResponseBody(response.bodyBytes);
+        _ensureLoggedIn(body, response: response);
+        final decoded = jsonDecode(body);
+        if (decoded is! List) return const <ClassroomBuilding>[];
+        final buildings = <ClassroomBuilding>[];
+        for (final item in decoded) {
+          if (item is! Map) continue;
+          final id = (item['dm'] ?? '').toString().trim();
+          final name = (item['dmmc'] ?? '').toString().trim();
+          if (id.isEmpty || name.isEmpty) continue;
+          buildings.add(ClassroomBuilding(id: id, name: name));
+        }
+        _recordParsed(
+          '解析教学楼列表',
+          '校区 $campusCode · ${buildings.length} 栋：'
+              '${_joinTitles(buildings.map((building) => building.name).toList())}',
+        );
+        return buildings;
+      },
+      label: '教室课表-教学楼列表',
+    );
+  }
+
+  /// 整栋教学楼某一周的**全周**课表（`xq=1..7`）。
+  ///
+  /// 教务只支持按教学楼查询：一次响应就是整楼所有**有排课**的教室，
+  /// 客户端再按日期 / 节次 / 教室切片，避免「查某间教室」多打一次请求。
+  Future<List<ClassroomCourseEntry>> fetchClassroomSchedule({
+    required String semesterName,
+    required String campusCode,
+    required String buildingId,
+    required int week,
+  }) {
+    if (isGraduatePortal) {
+      throw Exception('研究生暂不支持教室课表查询');
+    }
+    if (semesterName.trim().isEmpty) {
+      throw Exception('当前学期信息缺失，请先同步课表');
+    }
+    return _withSessionRecovery(
+      () async {
+        final response = await _postForm(
+          _classroomScheduleUrl,
+          referer: _classroomSchedulePageUrl,
+          fields: {
+            'xnxqh': semesterName,
+            'skyx': '',
+            'xqid': campusCode,
+            'jzwid': buildingId,
+            'zc1': week.toString(),
+            'zc2': week.toString(),
+            'xq': '1',
+            'xq2': '7',
+            'jc1': '',
+            'jc2': '',
+          },
+          label: '教室课表',
+        );
+        final body = _decodeResponseBody(response.bodyBytes);
+        _ensureLoggedIn(body, response: response);
+        final entries = parseClassroomScheduleHtml(body);
+        _recordParsed(
+          '解析教室课表',
+          '学期 $semesterName · 校区 $campusCode · 楼栋 $buildingId · 第 $week 周 · '
+              '${_uniqueTitles(entries.map((entry) => entry.roomName)).length} 间教室'
+              '（${entries.length} 个课程格）',
+        );
+        return entries;
+      },
+      label: '教室课表',
+    );
+  }
+
+  /// `#kbtable` 网格：每行一间教室，后面是 7 天 × 6 个节次组的 42 个数据列。
+  ///
+  /// 只包含**有排课**的教室——没有课的教室不会出现在响应里，这一点不能拿来
+  /// 判断教室是否空闲。
+  @visibleForTesting
+  static List<ClassroomCourseEntry> parseClassroomScheduleHtml(String html) {
+    final document = html_parser.parse(html);
+    final table = document.querySelector('#kbtable');
+    if (table == null) {
+      return const [];
+    }
+
+    final entries = <ClassroomCourseEntry>[];
+    for (final row in table.querySelectorAll('tr')) {
+      final cells = row.querySelectorAll('td');
+      // 表头两行：第一行只有 th，第二行首列是「教室\节次」。
+      if (cells.length < 2) {
+        continue;
+      }
+      final roomName = _normalizeWhitespaceStatic(
+        cells.first.text.replaceAll('\u00a0', ' '),
+      );
+      if (roomName.isEmpty || roomName.contains('教室')) {
+        continue;
+      }
+      for (var column = 0; column < cells.length - 1; column++) {
+        final contents = cells[column + 1].querySelectorAll(
+          '.kbcontent1, .kbcontent',
+        );
+        for (final content in contents) {
+          final entry = _parseClassroomCourseCell(
+            roomName: roomName,
+            dataColumnIndex: column,
+            innerHtml: content.innerHtml,
+          );
+          if (entry != null) {
+            entries.add(entry);
+          }
+        }
+      }
+    }
+    return entries;
+  }
+
+  /// 教室课表的一个课程格：课程名 / 教师 / (周次) / 班级。
+  ///
+  /// 段序与按课程名查询不同（那边第一段是班级），所以不能共用那个解析函数；
+  /// 周次偶尔会和教师挤在同一段，这里一并兜住。
+  static ClassroomCourseEntry? _parseClassroomCourseCell({
+    required String roomName,
+    required int dataColumnIndex,
+    required String innerHtml,
+  }) {
+    final segments = _splitCourseLocationSegments(innerHtml);
+    if (segments.isEmpty) {
+      return null;
+    }
+    final courseName = segments[0];
+    if (courseName.isEmpty) {
+      return null;
+    }
+
+    var teacher = segments.length > 1 ? segments[1] : '';
+    var weeksText = '';
+    var classSegment = '';
+    if (segments.length > 2) {
+      final weeksMatch = RegExp(r'\(([^)]*周)\)').firstMatch(segments[2]);
+      if (weeksMatch != null) {
+        weeksText = weeksMatch.group(1)!.trim();
+        classSegment = segments.length > 3 ? segments[3] : '';
+      } else {
+        classSegment = segments[2];
+      }
+    }
+    if (weeksText.isEmpty && teacher.isNotEmpty) {
+      final inlineWeeks = RegExp(r'\(([^)]*周)\)').firstMatch(teacher);
+      if (inlineWeeks != null) {
+        weeksText = inlineWeeks.group(1)!.trim();
+        teacher = teacher.replaceFirst(inlineWeeks.group(0)!, ' ').trim();
+      }
+    }
+
+    return ClassroomCourseEntry(
+      roomName: roomName,
+      courseName: courseName,
+      teacher: teacher,
+      weeksText: weeksText,
+      classNames: _splitClassNames(classSegment),
+      dayIndex: dataColumnIndex ~/ CourseLocationEntry.sectionsPerDay,
+      sectionGroupIndex:
+          dataColumnIndex % CourseLocationEntry.sectionsPerDay,
+    );
   }
 
   List<FreeClassroomEntry> parseFreeClassroomsHtml(String html) {
