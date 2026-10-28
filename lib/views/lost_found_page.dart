@@ -355,8 +355,11 @@ class _LostFoundCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _LostFoundThumb(future: imageFuture),
-                const SizedBox(height: 8),
+                // 没有配图就完全不占位，不留灰色占位块。
+                if (item.imageToken != null) ...[
+                  _LostFoundThumb(future: imageFuture),
+                  const SizedBox(height: 8),
+                ],
                 Row(
                   children: [
                     Container(
@@ -449,29 +452,21 @@ class _LostFoundThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: SizedBox(
-        width: 88,
-        height: 88,
-        child: FutureBuilder<Uint8List?>(
-          future: future,
-          builder: (context, snapshot) {
-            final bytes = snapshot.data;
-            if (bytes != null) {
-              return Image.memory(bytes, fit: BoxFit.cover);
-            }
-            return Container(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: Icon(
-                Icons.image_outlined,
-                size: 28,
-                color: AppColors.textSecondary(context),
-              ),
-            );
-          },
-        ),
-      ),
+    return FutureBuilder<Uint8List?>(
+      future: future,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        // 加载中与无图都不占位，图片到了再撑开。
+        if (bytes == null) return const SizedBox.shrink();
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
+            width: 88,
+            height: 88,
+            child: Image.memory(bytes, fit: BoxFit.cover),
+          ),
+        );
+      },
     );
   }
 }
