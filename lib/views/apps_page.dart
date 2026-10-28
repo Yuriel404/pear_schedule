@@ -25,6 +25,7 @@ import 'course_selection_page.dart' deferred as course_selection_page;
 import 'custom_courses_page.dart' deferred as custom_courses_page;
 import 'exams_page.dart' deferred as exams_page;
 import 'free_classrooms_page.dart' deferred as free_classrooms_page;
+import 'library_page.dart' deferred as library_page;
 import 'scores_page.dart' deferred as scores_page;
 import 'settings_page.dart' deferred as settings_page;
 import 'teacher_schedule_page.dart' deferred as teacher_schedule_page;
@@ -49,6 +50,7 @@ class _AppsPageState extends State<AppsPage> {
           if (!viewModel.isGraduateAccount)
             const QuickEntryData('选课情况汇总', Icons.checklist_rounded),
           const QuickEntryData('自定义课程', Icons.edit_calendar_outlined),
+          const QuickEntryData('馆藏检索', Icons.local_library_outlined),
           const QuickEntryData('校园工具', Icons.explore_rounded),
           const QuickEntryData('常用链接', Icons.link_rounded),
           const QuickEntryData('课表背景', Icons.wallpaper_rounded),
@@ -212,6 +214,8 @@ class _AppsPageState extends State<AppsPage> {
         return '校园日历与校园地图';
       case '常用链接':
         return '常用链接入口';
+      case '馆藏检索':
+        return '查图书馆藏书与馆藏位置';
       case '考试安排':
         if (viewModel.isGraduateAccount) {
           return '研究生暂未接入';
@@ -343,6 +347,20 @@ class _AppsPageState extends State<AppsPage> {
           load: scores_page.loadLibrary,
           path: '/scores',
           builder: () => scores_page.ScoresPage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '馆藏检索') {
+      // 图书馆 OPAC 不需要登录，任何账号（含研究生）都能查。
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: library_page.loadLibrary,
+          path: '/library',
+          builder: () => library_page.LibraryPage(),
         ),
       );
       return;

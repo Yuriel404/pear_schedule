@@ -1,0 +1,387 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../app/app_colors.dart';
+import '../models/library_book.dart';
+import '../services/library_opac_service.dart';
+import '../widgets/bottom_safe_area.dart';
+
+/// 馆藏检索：查学校图书馆有什么书、在哪一层哪个阅览室、能不能借。
+///
+/// 数据来自图书馆 OPAC（无需登录），接口细节见 `docs/LIBRARY_OPAC.md`。
+/// 这个页面刻意只做三件事：检索、看馆藏、翻页 —— 借书/预约都要登录，
+/// 属于「跳浏览器」的活，不在 App 内做。
+class LibraryPage extends StatefulWidget {
+  const LibraryPage({super.key});
+
+  @override
+  State<LibraryPage> createState() => _LibraryPageState();
+}
+
+class _LibraryPageState extends State<LibraryPage> {
+  final _service = LibraryOpacService();
+  final _controller = TextEditingController();
+
+  static const int _pageSize = 20;
+
+  String _fieldCode = '';
+  String _sortField = 'relevance';
+  int _page = 1;
+  bool _loading = false;
+  String? _error;
+  LibrarySearchResult _result = LibrarySearchResult.empty;
+  String _appliedKeyword = '';
+
+  /// 当前展开馆藏的书目下标；null 表示都收起。
+  int? _expandedIndex;
+  List<LibraryHolding> _holdings = const [];
+  bool _holdingsLoading = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _service.close();
+    super.dispose();
+  }
+
+  Future<void> _search({int page = 1}) async {
+    final keyword = _controller.text.trim();
+    if (keyword.isEmpty) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _page = page;
+      _appliedKeyword = keyword;
+      _expandedIndex = null;
+      _holdings = const [];
+    });
+    try {
+      final result = await _service.search(
+        keyword: keyword,
+        fieldCode: _fieldCode,
+        page: page,
+        pageSize: _pageSize,
+        sortField: _sortField,
+      );
+      if (!mounted) return;
+      setState(() {
+        _result = result;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$error';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _toggleHoldings(int index, LibraryBook book) async {
+    if (_expandedIndex == index) {
+      setState(() {
+        _expandedIndex = null;
+        _holdings = const [];
+      });
+      return;
+    }
+    setState(() {
+      _expandedIndex = index;
+      _holdings = const [];
+      _holdingsLoading = true;
+    });
+    try {
+      final holdings = await _service.holdings(book.marcRecNo);
+      if (!mounted || _expandedIndex != index) return;
+      setState(() {
+        _holdings = holdings;
+        _holdingsLoading = false;
+      });
+    } catch (error) {
+      if (!mounted || _expandedIndex != index) return;
+      setState(() {
+        _holdings = const [];
+        _holdingsLoading = false;
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('馆藏获取失败：$error')));
+    }
+  }
+
+  int get _totalPages =>
+      _result.total <= 0 ? 1 : ((_result.total + _pageSize - 1) ~/ _pageSize);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('馆藏检索')),
+      body: Padding(
+        padding: EdgeInsets.only(bottom: bottomSafePadding(context)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildSearchBar(context),
+              const SizedBox(height: 8),
+              _buildFilters(context),
+              const SizedBox(height: 10),
+              Expanded(child: _buildBody(context)),
+              _buildPager(context),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchBar(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _controller,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => unawaited(_search()),
+            decoration: InputDecoration(
+              hintText: '书名 / 作者 / ISBN…',
+              isDense: true,
+              filled: true,
+              fillColor: AppColors.cardSoft(context),
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          onPressed: _loading ? null : () => unawaited(_search()),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.primaryDeep,
+            minimumSize: const Size(64, 44),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+          child: const Text('检索'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFilters(BuildContext context) {
+    final style = TextStyle(fontSize: 12, color: AppColors.textSecondary(context));
+    return Row(
+      children: [
+        DropdownButton<String>(
+          value: _fieldCode,
+          isDense: true,
+          underline: const SizedBox.shrink(),
+          style: TextStyle(fontSize: 12.5, color: AppColors.textPrimary(context)),
+          items: [
+            for (final (code, label) in LibraryOpacService.searchFields)
+              DropdownMenuItem(value: code, child: Text(label)),
+          ],
+          onChanged: (value) => setState(() => _fieldCode = value ?? ''),
+        ),
+        const SizedBox(width: 6),
+        DropdownButton<String>(
+          value: _sortField,
+          isDense: true,
+          underline: const SizedBox.shrink(),
+          style: TextStyle(fontSize: 12.5, color: AppColors.textPrimary(context)),
+          items: [
+            for (final (code, label) in LibraryOpacService.sortOptions)
+              DropdownMenuItem(value: code, child: Text(label)),
+          ],
+          onChanged: (value) => setState(() => _sortField = value ?? 'relevance'),
+        ),
+        const Spacer(),
+        if (_result.total > 0)
+          Text('共 ${_result.total} 条', style: style),
+      ],
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
+    }
+    if (_error != null) {
+      return Center(
+        child: Text(
+          _error!,
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, color: AppColors.textSecondary(context)),
+        ),
+      );
+    }
+    if (_result.books.isEmpty) {
+      return Center(
+        child: Text(
+          _appliedKeyword.isEmpty ? '输入关键词开始检索' : '没有找到「$_appliedKeyword」',
+          style: TextStyle(fontSize: 13, color: AppColors.textSecondary(context)),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: EdgeInsets.zero,
+      itemCount: _result.books.length,
+      separatorBuilder: (context, index) => Divider(
+        height: 0.6,
+        thickness: 0.6,
+        color: AppColors.divider(context),
+      ),
+      itemBuilder: (context, index) {
+        final book = _result.books[index];
+        return _BookRow(
+          book: book,
+          expanded: _expandedIndex == index,
+          loading: _holdingsLoading && _expandedIndex == index,
+          holdings: _expandedIndex == index ? _holdings : const [],
+          onTap: () => unawaited(_toggleHoldings(index, book)),
+        );
+      },
+    );
+  }
+
+  Widget _buildPager(BuildContext context) {
+    if (_result.total <= _pageSize) return const SizedBox.shrink();
+    final small = AppColors.textSecondary(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          IconButton(
+            onPressed: _page > 1 && !_loading
+                ? () => unawaited(_search(page: _page - 1))
+                : null,
+            icon: Icon(Icons.chevron_left_rounded, color: small),
+          ),
+          Text(
+            '$_page / $_totalPages',
+            style: TextStyle(fontSize: 12, color: small),
+          ),
+          IconButton(
+            onPressed: _page < _totalPages && !_loading
+                ? () => unawaited(_search(page: _page + 1))
+                : null,
+            icon: Icon(Icons.chevron_right_rounded, color: small),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BookRow extends StatelessWidget {
+  const _BookRow({
+    required this.book,
+    required this.expanded,
+    required this.loading,
+    required this.holdings,
+    required this.onTap,
+  });
+
+  final LibraryBook book;
+  final bool expanded;
+  final bool loading;
+  final List<LibraryHolding> holdings;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = TextStyle(
+      fontSize: 12,
+      height: 1.4,
+      color: AppColors.textSecondary(context),
+    );
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    book.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  expanded
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: AppColors.textSecondary(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(book.metaText, maxLines: 2, overflow: TextOverflow.ellipsis, style: secondary),
+            const SizedBox(height: 2),
+            Text(
+              [
+                if (book.callNo.isNotEmpty) '索书号 ${book.callNo}',
+                '馆藏 ${book.copies} 册',
+                if (book.docTypeName.isNotEmpty) book.docTypeName,
+              ].join(' · '),
+              style: secondary,
+            ),
+            if (expanded) ...[
+              const SizedBox(height: 8),
+              if (loading)
+                Text('正在读取馆藏…', style: secondary)
+              else if (holdings.isEmpty)
+                Text('暂无馆藏信息', style: secondary)
+              else
+                for (final holding in holdings)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          holding.isAvailable
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.remove_circle_outline_rounded,
+                          size: 14,
+                          color: holding.isAvailable
+                              ? const Color(0xFF2E7D32)
+                              : AppColors.textSecondary(context),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '${holding.room} · ${holding.status}'
+                            '${holding.callNo.isEmpty ? '' : ' · ${holding.callNo}'}',
+                            style: secondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,187 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:html/parser.dart' as html_parser;
+import 'package:http/http.dart' as http;
+
+import '../models/library_book.dart';
+
+/// 图书馆 OPAC（`202.119.83.14:8080/uopac`）的检索与馆藏查询。
+///
+/// 接口细节与全部实测结论见 `docs/LIBRARY_OPAC.md`，这里只写代码里不写就会
+/// 再踩一遍的三件事：
+///
+/// 1. 「任意词」的 `fieldCode` 是**空串**，传 `any` 服务端返回空响应；
+/// 2. 馆藏接口的 `marc_no` 要**原样**拼进 query，编码成 `%2B` 反而查不到；
+/// 3. 馆藏返回的是 HTML 表格片段，不是 JSON。
+class LibraryOpacService {
+  LibraryOpacService({http.Client? client}) : _client = client ?? http.Client();
+
+  final http.Client _client;
+
+  static const String baseUrl = 'http://202.119.83.14:8080/uopac/opac/';
+
+  static const String _userAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
+
+  /// 可检索字段（`ajax_adv_info.php` 的 `searchFieldsList`）。
+  ///
+  /// 选项会随学校配置变化，界面若要长期跟着变，应改成运行时抓配置；这里只把
+  /// 实测的九项做成常量，够用且不必每次都多打一次请求。
+  static const List<(String, String)> searchFields = [
+    ('', '任意词'),
+    ('02', '题名'),
+    ('03', '责任者'),
+    ('04', '主题词'),
+    ('05', 'ISBN'),
+    ('07', '分类号'),
+    ('08', '索书号'),
+    ('09', '出版社'),
+    ('10', '丛书名'),
+  ];
+
+  static const List<(String, String)> sortOptions = [
+    ('relevance', '相关度'),
+    ('cataDate', '入藏日期'),
+    ('title', '题名'),
+    ('author', '责任者'),
+    ('pubYear', '出版日期'),
+  ];
+
+  String? _cookie;
+  bool _sessionReady = false;
+
+  void close() => _client.close();
+
+  /// 建一次会话拿 `PHPSESSID`；实测不带也能查，带上更贴近浏览器行为。
+  Future<void> _ensureSession() async {
+    if (_sessionReady) return;
+    _sessionReady = true;
+    try {
+      final response = await _client.get(
+        Uri.parse('${baseUrl}search_adv.php'),
+        headers: {'User-Agent': _userAgent},
+      );
+      final cookies = response.headers['set-cookie'];
+      if (cookies != null && cookies.isNotEmpty) {
+        _cookie = cookies.split(';').first.trim();
+      }
+    } catch (_) {
+      // 拿不到会话不影响检索（实测可以匿名查），失败就静默继续。
+    }
+  }
+
+  Map<String, String> _headers({bool json = false}) => {
+    'User-Agent': _userAgent,
+    'Referer': '${baseUrl}search_adv.php',
+    if (json) 'Content-Type': 'application/json',
+    'Cookie': ?_cookie,
+  };
+
+  /// 按关键词检索；[page] 从 1 开始。
+  Future<LibrarySearchResult> search({
+    required String keyword,
+    String fieldCode = '',
+    int page = 1,
+    int pageSize = 20,
+    String sortField = 'relevance',
+    String sortType = 'desc',
+  }) async {
+    final key = keyword.trim();
+    if (key.isEmpty) return LibrarySearchResult.empty;
+    await _ensureSession();
+    final body = jsonEncode({
+      'searchWords': [
+        {
+          'fieldList': [
+            {'fieldCode': fieldCode, 'fieldValue': key},
+          ],
+        },
+      ],
+      'filters': <Object>[],
+      'limiter': <Object>[],
+      'sortField': sortField,
+      'sortType': sortType,
+      'pageSize': pageSize,
+      'pageCount': page < 1 ? 1 : page,
+      'locale': 'zh_CN',
+      'first': true,
+    });
+    final response = await _client.post(
+      Uri.parse('${baseUrl}ajax_search_adv.php'),
+      headers: _headers(json: true),
+      body: utf8.encode(body),
+    );
+    if (response.statusCode != 200) {
+      throw Exception('图书馆检索失败（HTTP ${response.statusCode}）');
+    }
+    if (response.bodyBytes.isEmpty) {
+      // 服务端对不认识的参数组合就是「200 + 空响应」，不报错也不解释。
+      throw Exception('图书馆检索没有返回内容，请稍后重试');
+    }
+    return parseSearchResponse(utf8.decode(response.bodyBytes));
+  }
+
+  /// 某本书的馆藏（哪个校区、哪个阅览室、能不能借）。
+  Future<List<LibraryHolding>> holdings(String marcRecNo) async {
+    if (marcRecNo.trim().isEmpty) return const [];
+    await _ensureSession();
+    // 原样拼接：这个值里可能含 `+`，编码成 %2B 会查不到任何馆藏。
+    final response = await _client.get(
+      Uri.parse('${baseUrl}ajax_item.php?marc_no=$marcRecNo'),
+      headers: _headers(),
+    );
+    if (response.statusCode != 200) {
+      throw Exception('馆藏查询失败（HTTP ${response.statusCode}）');
+    }
+    return parseHoldingsHtml(utf8.decode(response.bodyBytes));
+  }
+
+  /// 解析检索响应：`{total, cost, content[]}`，`content` 为空表示没命中。
+  @visibleForTesting
+  static LibrarySearchResult parseSearchResponse(String body) {
+    final decoded = jsonDecode(body);
+    if (decoded is! Map) return LibrarySearchResult.empty;
+    final list = decoded['content'];
+    final books = <LibraryBook>[
+      if (list is List)
+        for (final item in list)
+          if (item is Map<String, dynamic>) LibraryBook.fromJson(item),
+    ];
+    final total = int.tryParse(decoded['total']?.toString() ?? '') ?? books.length;
+    return LibrarySearchResult(total: total, books: books);
+  }
+
+  /// 解析馆藏表格：首行是表头（首列「索书号」），其余每行一条复本。
+  @visibleForTesting
+  static List<LibraryHolding> parseHoldingsHtml(String html) {
+    final document = html_parser.parse(html);
+    final table = document.querySelector('#item') ?? document.querySelector('table');
+    if (table == null) return const [];
+    final holdings = <LibraryHolding>[];
+    for (final row in table.querySelectorAll('tr')) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 5) continue;
+      String text(int index) => _clean(cells[index].text);
+      final callNo = text(0);
+      // 表头行：首列是「索书号」，没有条码号。
+      if (callNo == '索书号' || callNo.isEmpty) continue;
+      holdings.add(
+        LibraryHolding(
+          callNo: callNo,
+          barcode: text(1),
+          volume: text(2),
+          location: text(3),
+          status: text(4),
+        ),
+      );
+    }
+    return holdings;
+  }
+
+  static String _clean(String raw) => raw
+      .replaceAll('\u00a0', ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+}

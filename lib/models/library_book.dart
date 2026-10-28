@@ -1,0 +1,111 @@
+/// 图书馆 OPAC 的一条书目检索结果。
+///
+/// 字段与 `ajax_search_adv.php` 的 `content[]` 一一对应，取值全部来自实测响应；
+/// 缺字段时给空串而不是 null，界面不用到处判空。
+class LibraryBook {
+  const LibraryBook({
+    required this.title,
+    required this.author,
+    required this.publisher,
+    required this.pubYear,
+    required this.isbn,
+    required this.callNo,
+    required this.docTypeName,
+    required this.marcRecNo,
+    required this.copies,
+  });
+
+  final String title;
+  final String author;
+  final String publisher;
+  final String pubYear;
+  final String isbn;
+
+  /// 索书号，如 `TP311.12/503`。
+  final String callNo;
+
+  /// 「中文图书」「西文期刊」这类文档类型名。
+  final String docTypeName;
+
+  /// 书目记录号：查馆藏时原样拼进 `marc_no=`，**不要**再编码。
+  final String marcRecNo;
+
+  /// 该书目在本馆的馆藏复本数（与馆藏表行数一致）。
+  final int copies;
+
+  bool get hasIsbn => isbn.isNotEmpty;
+
+  /// 「作者 · 出版社 · 2018」这类副标题；缺项自动跳过。
+  String get metaText => [
+    if (author.isNotEmpty) author,
+    if (publisher.isNotEmpty) publisher,
+    if (pubYear.isNotEmpty) pubYear,
+  ].join(' · ');
+
+  factory LibraryBook.fromJson(Map<String, dynamic> json) {
+    String text(String key) => json[key]?.toString().trim() ?? '';
+    return LibraryBook(
+      title: text('title'),
+      author: text('author'),
+      publisher: text('publisher'),
+      pubYear: text('pubYear'),
+      isbn: text('isbn'),
+      callNo: text('callNo'),
+      docTypeName: text('docTypeName'),
+      marcRecNo: text('marcRecNo'),
+      copies: int.tryParse(json['num']?.toString() ?? '') ?? 0,
+    );
+  }
+}
+
+/// 一条馆藏（一本书的一个复本）。
+///
+/// 来自 `ajax_item.php` 的 HTML 表格，列固定为
+/// 索书号 / 条码号 / 年卷期 / 校区—馆藏地 / 书刊状态。
+class LibraryHolding {
+  const LibraryHolding({
+    required this.callNo,
+    required this.barcode,
+    required this.volume,
+    required this.location,
+    required this.status,
+  });
+
+  final String callNo;
+  final String barcode;
+
+  /// 年卷期：图书通常是 `-`，期刊才有值。
+  final String volume;
+
+  /// 「南京校区—自科图书阅览室（504室）」。
+  final String location;
+
+  /// 「可借」「借出」「阅览」等原文。
+  final String status;
+
+  /// 能不能借出去。阅览室的复本状态是「阅览」，不算可借。
+  bool get isAvailable => status.contains('可借');
+
+  /// `校区` 与 `馆藏地`；页面按校区分组显示更直观。
+  String get campus {
+    final index = location.indexOf('—');
+    return index <= 0 ? '' : location.substring(0, index);
+  }
+
+  String get room {
+    final index = location.indexOf('—');
+    return index <= 0 ? location : location.substring(index + 1);
+  }
+}
+
+/// 一次检索的结果：命中总数 + 当前页。
+class LibrarySearchResult {
+  const LibrarySearchResult({required this.total, required this.books});
+
+  final int total;
+  final List<LibraryBook> books;
+
+  bool get isEmpty => books.isEmpty;
+
+  static const empty = LibrarySearchResult(total: 0, books: []);
+}
