@@ -7,14 +7,19 @@ import '../app/app_scope.dart';
 import '../data/course_color_palette.dart';
 import '../data/schedule_data.dart';
 import '../models/classroom_course_entry.dart';
+import '../models/course_block_data.dart';
 import '../viewmodels/classroom_schedule_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
+import '../widgets/bottom_safe_area.dart';
+import '../widgets/course_detail_sheet.dart';
 import '../widgets/course_query_widgets.dart';
+import '../widgets/query_form_fields.dart';
 
 /// 教室课表：先列当天（或当前节次）有课的教室，点进去看单间教室的整周课表。
 ///
-/// 教务只支持按教学楼查询，一次响应就是整楼一周的数据；因此这里除了换楼、
-/// 换周之外不再发请求，日期、节次、搜索、教室详情都在本地切片。
+/// 样式与「空闲教室」保持同一套：单卡片、紧凑下拉、结果面板 + 底部查询按钮。
+/// 日期有两个入口——日历选任意一天、或「周次 + 星期」面板；两者最终都折算成
+/// 同一个日期，不存在额外的模式切换。
 class ClassroomSchedulePage extends StatefulWidget {
   const ClassroomSchedulePage({super.key});
 
@@ -38,36 +43,70 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
-        final rooms = viewModel.rooms;
         return Scaffold(
-          backgroundColor: AppColors.scheduleGridBackground(context),
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            title: const SizedBox.shrink(),
-          ),
+          appBar: AppBar(title: const Text('教室课表')),
           body: SafeArea(
+            // 条件区固定、结果区独立滚动：结果多时只构建可见项，避免整页
+            // 一次性铺开上百间教室导致的卡顿。
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-                      child: _buildHeader(context),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              child: Column(
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.card(context),
+                      borderRadius: BorderRadius.circular(20),
                     ),
-                    if (rooms.isNotEmpty)
-                      _buildResultHeader(context, rooms),
-                    Expanded(child: _buildResults(context, rooms)),
-                    _buildQueryBar(context),
-                  ],
-                ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildSelectors(context),
+                        const SizedBox(height: 12),
+                        _buildTimeRow(context),
+                        if (viewModel.isNowMode) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            viewModel.dateDetail,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSecondary(context),
+                            ),
+                          ),
+                        ],
+                        if (viewModel.semesterStartDate == null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            '未设置学期开始日期，无法换算具体日期（可在设置中同步）',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.35,
+                              color: AppColors.textSecondary(context),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        _buildSectionRangeRow(context),
+                        if (viewModel.isNowMode) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            '「现在」只显示当前大节；节次范围决定向教务请求哪几节',
+                            style: TextStyle(
+                              fontSize: 11,
+                              height: 1.35,
+                              color: AppColors.textSecondary(context),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(child: _buildResults(context)),
+                  _buildQueryButton(context),
+                ],
               ),
             ),
           ),
@@ -76,191 +115,176 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildSelectors(BuildContext context) {
     final buildings = viewModel.buildings;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '教室课表',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary(context),
-                    ),
+        Expanded(
+          child: QueryDropdownField<String>(
+            label: '校区',
+            value: viewModel.selectedCampus,
+            items: [
+              for (final campus in ClassroomScheduleViewModel.campusCodes.keys)
+                DropdownMenuItem<String>(
+                  value: campus,
+                  child: Text(
+                    campus,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '查看教学楼排课情况',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            _CalendarButton(onTap: () => unawaited(_pickDate(context))),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: _SelectorField<String>(
-                label: '校区',
-                valueText: viewModel.selectedCampus,
-                items: [
-                  for (final campus
-                      in ClassroomScheduleViewModel.campusCodes.keys)
-                    DropdownMenuItem<String>(
-                      value: campus,
-                      child: Text(
-                        campus,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (value) =>
-                    unawaited(viewModel.selectCampus(value)),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _SelectorField<String>(
-                label: '教学楼',
-                value: buildings.any(
-                      (building) =>
-                          building.id == viewModel.selectedBuildingId,
-                    )
-                    ? viewModel.selectedBuildingId
-                    : null,
-                valueText: buildings.any(
-                      (building) =>
-                          building.id == viewModel.selectedBuildingId,
-                    )
-                    ? viewModel.selectedBuildingName
-                    : null,
-                hint: viewModel.isLoadingBuildings
-                    ? '加载中…'
-                    : buildings.isEmpty
-                    ? '暂无教学楼'
-                    : '请选择教学楼',
-                items: [
-                  for (final building in buildings)
-                    DropdownMenuItem<String>(
-                      value: building.id,
-                      child: Text(
-                        building.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (value == null) return;
-                  final building = buildings.firstWhere(
-                    (item) => item.id == value,
-                  );
-                  unawaited(viewModel.selectBuilding(building));
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            for (final entry in const [
-              (ClassroomScheduleMode.now, '现在'),
-              (ClassroomScheduleMode.today, '今天'),
-              (ClassroomScheduleMode.tomorrow, '明天'),
-              (ClassroomScheduleMode.dayAfterTomorrow, '后天'),
-            ])
-              Expanded(
-                child: _ModeTab(
-                  label: entry.$2,
-                  selected: viewModel.mode == entry.$1,
-                  onTap: () => unawaited(viewModel.selectMode(entry.$1)),
                 ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          viewModel.dateDetail,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: AppColors.textSecondary(context),
+            ],
+            onChanged: viewModel.selectCampus,
           ),
         ),
-        if (viewModel.semesterStartDate == null) ...[
-          const SizedBox(height: 2),
-          Text(
-            '未设置学期开始日期，无法定位当前教学周（可在设置中同步）',
-            style: TextStyle(
-              fontSize: 11.5,
-              height: 1.35,
-              color: AppColors.textSecondary(context),
-            ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: QueryDropdownField<String>(
+            label: '教学楼',
+            // 记忆里的楼栋可能还没出现在本次列表里（列表加载中），
+            // DropdownButton 要求 value 必须命中 items，否则断言失败。
+            value: buildings.any(
+                  (building) => building.id == viewModel.selectedBuildingId,
+                )
+                ? viewModel.selectedBuildingId
+                : null,
+            hint: viewModel.isLoadingBuildings
+                ? '加载中…'
+                : buildings.isEmpty
+                ? '暂无教学楼'
+                : '请选择',
+            items: [
+              for (final building in buildings)
+                DropdownMenuItem<String>(
+                  value: building.id,
+                  child: Text(
+                    building.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (value) {
+              if (value == null) return;
+              final building = buildings.firstWhere(
+                (item) => item.id == value,
+              );
+              viewModel.selectBuilding(building);
+            },
           ),
-        ],
+        ),
       ],
     );
   }
 
-  /// 固定的结果标题栏：标题、数量与「筛选」入口。
+  /// 时间行：「现在 / 今天 / 明天」三个快捷 + 日历图标 +「周」按钮。
   ///
-  /// 只有结果非空时才会被渲染——没有内容可筛时，入口只会误导用户。
-  Widget _buildResultHeader(
-    BuildContext context,
-    List<ClassroomRoomGroup> rooms,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-      child: Row(
-        children: [
-          Text(
-            viewModel.isNowMode ? '正在上课' : '当天排课',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary(context),
+  /// 日期不再做文字回显（`10 月 27 日 · 周二` 那种既占地方又和「今天」重复），
+  /// 改为在结果区标题里说明在看哪一天；日历入口只保留一个图标。
+  Widget _buildTimeRow(BuildContext context) {
+    return Row(
+      children: [
+        for (final entry in const [
+          (ClassroomScheduleQuickMode.now, '现在'),
+          (ClassroomScheduleQuickMode.today, '今天'),
+          (ClassroomScheduleQuickMode.tomorrow, '明天'),
+        ])
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: _QuickModeButton(
+                label: entry.$2,
+                selected: viewModel.quickMode == entry.$1,
+                onTap: () => viewModel.selectQuickMode(entry.$1),
+              ),
             ),
           ),
-          const Spacer(),
-          Text(
-            '${rooms.length} 间教室',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-          const SizedBox(width: 8),
-          _FilterButton(
-            active: viewModel.hasRoomFilter,
-            onTap: () => unawaited(_openRoomFilter(context)),
-          ),
-        ],
-      ),
+        _SmallFieldButton(
+          icon: Icons.calendar_month_rounded,
+          tooltip: '按日期选择',
+          onTap: viewModel.firstSelectableDate == null
+              ? null
+              : () => unawaited(_pickDate(context)),
+        ),
+        const SizedBox(width: 8),
+        _SmallFieldButton(
+          label: '周',
+          tooltip: '按周次选择',
+          onTap: viewModel.semesterStartDate == null
+              ? null
+              : () => unawaited(_openWeekPicker(context)),
+        ),
+      ],
     );
   }
 
-  Widget _buildResults(
-    BuildContext context,
-    List<ClassroomRoomGroup> rooms,
-  ) {
+  /// 节次范围：两个并列下拉，决定「查哪几节的课」。
+  ///
+  /// 它会换成 `jc1`/`jc2` 发给教务，属于**请求条件**：改动后清空旧结果并出现
+  /// 「查询」按钮，与换楼、换日期一致。
+  Widget _buildSectionRangeRow(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: QueryDropdownField<int?>(
+            label: '起始节次',
+            value: viewModel.sectionStartFilter,
+            hint: '请选择',
+            items: _sectionRangeItems(),
+            onChanged: (value) => viewModel.setSectionRange(
+              value,
+              viewModel.sectionEndFilter,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+            '至',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+        ),
+        Expanded(
+          child: QueryDropdownField<int?>(
+            label: '结束节次',
+            value: viewModel.sectionEndFilter,
+            hint: '请选择',
+            items: _sectionRangeItems(),
+            onChanged: (value) => viewModel.setSectionRange(
+              viewModel.sectionStartFilter,
+              value,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 两个下拉共用同一份选项：首项「请选择」表示该侧不限。
+  ///
+  /// 按「大节」列而不是 1~13 小节：教务的节次本来就是按大节组织的，用户
+  /// 说的也是「第二大节到第四大节」；小节号在请求时才由
+  /// [ClassroomScheduleViewModel.sectionQueryStart] 换算。
+  List<DropdownMenuItem<int?>> _sectionRangeItems() {
+    return [
+      const DropdownMenuItem<int?>(value: null, child: Text('请选择')),
+      for (var index = 0; index < classroomSectionTitles.length; index++)
+        DropdownMenuItem<int?>(
+          value: index,
+          child: Text(
+            classroomSectionTitles[index],
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+    ];
+  }
+
+  Widget _buildResults(BuildContext context) {
     if (viewModel.buildingsError != null) {
       return _ErrorPanel(
         message: viewModel.buildingsError!,
@@ -273,115 +297,314 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         onRetry: () => unawaited(viewModel.refresh()),
       );
     }
-    if (viewModel.isLoadingSchedule && viewModel.entries.isEmpty) {
-      return Center(
-        child: AnimatedEllipsis(
-          text: '正在查询教室课表',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textSecondary(context),
-          ),
-        ),
-      );
-    }
 
-    final emptyMessage = viewModel.emptyMessage;
-    if (rooms.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
-        children: [
-          QueryPlaceholderPanel(message: emptyMessage ?? '该日期暂无排课数据'),
-          if (viewModel.hasRoomFilter) ...[
-            const SizedBox(height: 8),
-            Center(
-              child: TextButton(
-                onPressed: viewModel.clearRoomFilter,
-                child: const Text('清除筛选'),
+    final rooms = viewModel.rooms;
+    if (viewModel.isLoadingSchedule && viewModel.entries.isEmpty) {
+      return _Panel(
+        child: SizedBox(
+          height: 160,
+          child: Center(
+            child: AnimatedEllipsis(
+              text: '正在查询教室课表',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary(context),
               ),
             ),
-          ],
-          if (viewModel.isNowMode && viewModel.hasLoaded) ...[
-            const SizedBox(height: 12),
-            _WholeDayEntry(onTap: () => unawaited(viewModel.showWholeDay())),
-          ],
-        ],
+          ),
+        ),
       );
     }
 
-    return ListView(
-      // 换日期 / 换楼栋后回到列表顶部：沿用同一个 Scrollable 会把上一次的
-      // 滚动位置带过来，切过去只看到某个教室的第二门课。
-      key: ValueKey(
-        'rooms-${viewModel.mode}-${viewModel.targetWeek}-${viewModel.selectedBuildingId}',
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+    if (rooms.isEmpty) {
+      return SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Panel(
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 160),
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 18,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      viewModel.emptyMessage ?? '该日期暂无排课数据',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary(context),
+                      ),
+                    ),
+                    if (viewModel.hasAnyFilter) ...[
+                      const SizedBox(height: 6),
+                      TextButton(
+                        onPressed: viewModel.clearFilters,
+                        child: const Text('清除筛选'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            // 「现在」模式下不在教学时段时，这是看到当天列表的唯一入口。
+            if (viewModel.isNowMode && viewModel.hasLoaded) ...[
+              const SizedBox(height: 8),
+              _Panel(child: _WholeDayEntry(onTap: viewModel.showWholeDay)),
+            ],
+            const SizedBox(height: 8),
+            _buildFootnote(context),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var index = 0; index < rooms.length; index++) ...[
-          if (index > 0)
-            Divider(height: 1, thickness: 0.6, color: AppColors.divider(context)),
-          _RoomTile(
-            room: rooms[index],
-            showNowBadge: viewModel.isNowMode,
-            onTap: () => _openRoom(context, rooms[index].roomName),
-          ),
-        ],
-        if (viewModel.isNowMode) ...[
-          const SizedBox(height: 10),
-          Divider(height: 1, thickness: 0.6, color: AppColors.divider(context)),
-          _WholeDayEntry(onTap: () => unawaited(viewModel.showWholeDay())),
-        ],
-        const SizedBox(height: 14),
-        Text(
-          '教务只提供「按教学楼」的教室课表；未列出的教室表示该周次没有排课，不等于空闲。',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 11,
-            height: 1.4,
-            color: AppColors.textSecondary(context),
+        Row(
+          children: [
+            Text(
+              viewModel.resultTitle,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary(context),
+              ),
+            ),
+            const Spacer(),
+            Text(
+              '${rooms.length} 间教室',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+            const SizedBox(width: 8),
+            // 只在有结果时出现：没有内容可筛，入口只会误导。
+            _FilterButton(
+              active: viewModel.hasAnyFilter,
+              onTap: () => unawaited(_openFilters(context)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        // 懒加载：教室多时只构建屏幕内的行，避免一次性铺开造成卡顿。
+        Expanded(
+          child: _Panel(
+            child: ListView.separated(
+              padding: EdgeInsets.zero,
+              itemCount: rooms.length + (viewModel.isNowMode ? 1 : 0),
+              separatorBuilder: (context, index) => Divider(
+                height: 0.6,
+                thickness: 0.6,
+                indent: 12,
+                endIndent: 12,
+                color: AppColors.divider(context),
+              ),
+              itemBuilder: (context, index) {
+                if (index == rooms.length) {
+                  return _WholeDayEntry(onTap: viewModel.showWholeDay);
+                }
+                final room = rooms[index];
+                return _RoomTile(
+                  room: room,
+                  showNowBadge: viewModel.isNowMode,
+                  onRoomTap: () => _openRoom(context, room.roomName),
+                  onCourseTap: (course) => _showCourseDetail(context, course),
+                );
+              },
+            ),
           ),
         ),
+        const SizedBox(height: 8),
+        _buildFootnote(context),
       ],
     );
   }
 
-  /// 条件改过之后才出现的「查询」按钮：位置固定在卡片底部，不随列表滚动。
-  Widget _buildQueryBar(BuildContext context) {
+  Widget _buildFootnote(BuildContext context) {
+    return Text(
+      '教务只提供「按教学楼」的教室课表；未列出的教室表示该周次没有排课，不等于空闲。',
+      style: TextStyle(
+        fontSize: 11,
+        height: 1.35,
+        color: AppColors.textSecondary(context),
+      ),
+    );
+  }
+
+  Widget _buildQueryButton(BuildContext context) {
     if (!viewModel.needsQuery || !viewModel.canQuery) {
       return const SizedBox.shrink();
     }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-      child: SizedBox(
-        width: double.infinity,
-        child: FilledButton(
-          onPressed: viewModel.isLoadingSchedule
-              ? null
-              : () => unawaited(viewModel.query()),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primaryDeep,
-            disabledBackgroundColor: AppColors.divider(context),
-            minimumSize: const Size.fromHeight(46),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            textStyle: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-            ),
+    final busy = viewModel.isLoadingSchedule;
+    return Material(
+      color: busy ? AppColors.divider(context) : AppColors.primaryDeep,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: busy ? null : () => unawaited(viewModel.query()),
+        child: SizedBox(
+          height: 42,
+          child: Center(
+            child: busy
+                ? const AnimatedEllipsis(
+                    text: '查询中',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text(
+                    '查询',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
           ),
-          child: viewModel.isLoadingSchedule
-              ? const AnimatedEllipsis(text: '查询中')
-              : const Text('查询'),
         ),
       ),
     );
   }
 
-  /// 结果内的教室号筛选：本地过滤，不发请求。
-  Future<void> _openRoomFilter(BuildContext context) async {
+  /// 「周次 + 星期」入口：与日历并列的另一种选法，最终都折算成一个日期。
+  Future<void> _openWeekPicker(BuildContext context) async {
+    final startDate = viewModel.semesterStartDate;
+    if (startDate == null) return;
+    var week = viewModel.effectiveWeek;
+    var weekday = viewModel.effectiveWeekday;
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: AppColors.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              // 底部再叠一层系统导航栏高度：三键导航机型上「确定」原本会被
+              // 系统栏压住点不到。
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                24 + bottomSafePadding(context),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '按周次选择',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '选择第几周、周几，效果与在日历里点那一天相同',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: QueryDropdownField<int>(
+                          label: '周次',
+                          value: week,
+                          items: [
+                            for (
+                              var value = ClassroomScheduleViewModel.minWeek;
+                              value <= ClassroomScheduleViewModel.maxWeek;
+                              value++
+                            )
+                              DropdownMenuItem<int>(
+                                value: value,
+                                child: Text('第 $value 周'),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value == null) return;
+                            setSheetState(() => week = value);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: QueryDropdownField<int>(
+                          label: '星期',
+                          value: weekday,
+                          items: [
+                            for (
+                              var value = DateTime.monday;
+                              value <= DateTime.sunday;
+                              value++
+                            )
+                              DropdownMenuItem<int>(
+                                value: value,
+                                child: Text(scheduleDays[value - 1]),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value == null) return;
+                            setSheetState(() => weekday = value);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primaryDeep,
+                        minimumSize: const Size.fromHeight(42),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text('确定'),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+    if (confirmed == true) {
+      viewModel.selectWeekAndWeekday(week, weekday);
+    }
+  }
+
+  /// 结果内筛选：只按教室号过滤（本地，不发请求）。
+  ///
+  /// 节次范围放在主界面上，同一个条件不设第二个入口。
+  Future<void> _openFilters(BuildContext context) async {
     final controller = TextEditingController(text: viewModel.roomFilter);
-    final result = await showModalBottomSheet<String>(
+    final action = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.card(context),
@@ -389,95 +612,136 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (context) {
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '筛选教室',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary(context),
-                  ),
+        return Builder(
+          builder: (context) {
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  16,
+                  20,
+                  20 + bottomSafePadding(context),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '输入教室号片段，例如 201 或 I-',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  onSubmitted: (value) => Navigator.of(context).pop(value),
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: AppColors.textPrimary(context),
-                  ),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: '教室号',
-                    hintStyle: TextStyle(
-                      fontSize: 13.5,
-                      color: AppColors.textSecondary(context),
-                    ),
-                    filled: true,
-                    fillColor: AppColors.cardSoft(context),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(context).pop(''),
-                        child: const Text('清除'),
+                    Text(
+                      '筛选',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary(context),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: () =>
-                            Navigator.of(context).pop(controller.text),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primaryDeep,
-                        ),
-                        child: const Text('确定'),
+                    const SizedBox(height: 4),
+                    Text(
+                      '输入教室号片段，只在当前结果里过滤',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary(context),
                       ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: controller,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: AppColors.textPrimary(context),
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: '例如 201 或 I-',
+                        hintStyle: TextStyle(
+                          fontSize: 13.5,
+                          color: AppColors.textSecondary(context),
+                        ),
+                        filled: true,
+                        fillColor: AppColors.cardSoft(context),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () =>
+                                Navigator.of(context).pop('clear'),
+                            child: const Text('清除'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () =>
+                                Navigator.of(context).pop('apply'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.primaryDeep,
+                            ),
+                            child: const Text('确定'),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
+    final roomText = controller.text;
     controller.dispose();
-    if (!mounted || result == null) return;
-    if (result.trim().isEmpty) {
-      viewModel.clearRoomFilter();
-    } else {
-      viewModel.applyRoomFilter(result);
-    }
+    if (!mounted || action == null) return;
+    viewModel.applyRoomFilter(action == 'clear' ? '' : roomText);
+  }
+
+  /// 课程详情：教室课表的条目只有一份「这间教室、这一格」的数据，直接照搬
+  /// 只读详情弹层，不牵扯学生自己的课表。
+  void _showCourseDetail(BuildContext context, ClassroomCourseEntry course) {
+    final start = course.startSection + 1;
+    final end = course.startSection + course.sectionCount;
+    final sectionText = start == end ? '第 $start 节' : '第 $start-$end 节';
+    unawaited(
+      showCourseDetailSheet(
+        context,
+        CourseDetailSheetData(
+          title: course.courseName,
+          color: AppColors.primaryDeep,
+          rows: [
+            CourseDetailRowData('教室', course.roomName),
+            CourseDetailRowData(
+              '教师',
+              course.teacher.isEmpty ? '未知' : course.teacher,
+            ),
+            CourseDetailRowData(
+              '时间',
+              '${scheduleDays[course.dayIndex.clamp(0, scheduleDays.length - 1)]}'
+                  ' · $sectionText',
+            ),
+            CourseDetailRowData(
+              '周次',
+              ClassroomWeekPage._formatWeeks(course.activeWeeks),
+            ),
+            if (course.classNames.isNotEmpty)
+              // 教务这一列给的是班级代码，不是班级名称，标签如实写。
+              CourseDetailRowData('班级代码', course.classesText),
+          ],
+        ),
+      ),
+    );
   }
 
   void _openRoom(BuildContext context, String roomName) {
@@ -516,100 +780,94 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
       confirmText: '确定',
     );
     if (picked != null) {
-      await viewModel.pickDate(picked);
+      viewModel.pickDate(picked);
     }
   }
 }
 
-/// 带标题的方块选择器：标签在上、当前值在下、右侧下拉箭头。
-class _SelectorField<T> extends StatelessWidget {
-  const _SelectorField({
-    required this.label,
-    required this.valueText,
-    required this.items,
-    required this.onChanged,
-    this.value,
-    this.hint,
-  });
+/// 结果面板：与空闲教室的结果区同一套底色与描边。
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child});
 
-  final String label;
-  final String? valueText;
-  final T? value;
-  final List<DropdownMenuItem<T>> items;
-  final ValueChanged<T?> onChanged;
-  final String? hint;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final text = valueText ?? hint ?? '';
-    final isEmpty = valueText == null;
     return Container(
-      height: 84,
-      padding: const EdgeInsets.fromLTRB(14, 10, 10, 8),
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(14),
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.divider(context)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<T>(
-                value: value,
-                isExpanded: true,
-                isDense: true,
-                // DropdownButton 要求 itemHeight ≥ kMinInteractiveDimension(48)，
-                // 小于它会在运行时断言失败（红屏）。
-                itemHeight: 48,
-                borderRadius: BorderRadius.circular(14),
-                dropdownColor: AppColors.dropdownSurface(context),
-                icon: Icon(
-                  Icons.expand_more_rounded,
-                  size: 20,
-                  color: AppColors.textSecondary(context),
-                ),
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                  color: isEmpty
-                      ? AppColors.textSecondary(context)
-                      : AppColors.textPrimary(context),
-                ),
-                hint: Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
-                items: items,
-                onChanged: onChanged,
+      child: child,
+    );
+  }
+}
+
+/// 与快捷按钮同高的小方按钮：日历图标，或「周」字。
+class _SmallFieldButton extends StatelessWidget {
+  const _SmallFieldButton({
+    this.icon,
+    this.label,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData? icon;
+  final String? label;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    final foreground = enabled
+        ? AppColors.primaryDeep
+        : AppColors.textSecondary(context).withValues(alpha: 0.5);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: enabled
+            ? AppColors.placeholderTint(context)
+            : AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Container(
+            width: 44,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: enabled
+                    ? AppColors.primaryDeep
+                    : AppColors.divider(context),
               ),
             ),
+            child: icon != null
+                ? Icon(icon, size: 18, color: foreground)
+                : Text(
+                    label ?? '',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: foreground,
+                    ),
+                  ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-/// 「现在 / 今天 / 明天 / 后天」：选中项是深紫胶囊，未选中是纯文字。
-class _ModeTab extends StatelessWidget {
-  const _ModeTab({
+/// 日期快捷按钮（现在 / 今天 / 明天 / 后天）。
+class _QuickModeButton extends StatelessWidget {
+  const _QuickModeButton({
     required this.label,
     required this.selected,
     required this.onTap,
@@ -622,21 +880,31 @@ class _ModeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? AppColors.primaryDeep : Colors.transparent,
-      borderRadius: BorderRadius.circular(999),
+      color: selected
+          ? AppColors.placeholderTint(context)
+          : AppColors.cardSoft(context),
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Container(
-          height: 42,
+          height: 36,
           alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected
+                  ? AppColors.primaryDeep
+                  : AppColors.divider(context),
+            ),
+          ),
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 14,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
               color: selected
-                  ? Colors.white
+                  ? AppColors.primaryDeep
                   : AppColors.textPrimary(context),
             ),
           ),
@@ -646,39 +914,7 @@ class _ModeTab extends StatelessWidget {
   }
 }
 
-class _CalendarButton extends StatelessWidget {
-  const _CalendarButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: Container(
-          width: 38,
-          height: 38,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: AppColors.divider(context)),
-          ),
-          child: Icon(
-            Icons.calendar_month_rounded,
-            size: 18,
-            color: AppColors.textSecondary(context),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 结果区右上角的「筛选」入口：只有查到结果时才出现。
+/// 结果区标题右侧的「筛选」入口：只有查到结果时才出现。
 class _FilterButton extends StatelessWidget {
   const _FilterButton({required this.active, required this.onTap});
 
@@ -727,96 +963,153 @@ class _FilterButton extends StatelessWidget {
   }
 }
 
+/// 一行 = 一间教室 + 它在这个时段的所有课。
+///
+/// 两个点击区各自独立：**教室块**进这间教室的周课表，**课程块**弹课程详情。
+/// 之前整行是同一个点击区，横向读起来明明是「教室 | 课程」，却只能跳教室课表。
 class _RoomTile extends StatelessWidget {
   const _RoomTile({
     required this.room,
     required this.showNowBadge,
-    required this.onTap,
+    required this.onRoomTap,
+    required this.onCourseTap,
   });
 
   final ClassroomRoomGroup room;
+  final bool showNowBadge;
+  final VoidCallback onRoomTap;
+  final ValueChanged<ClassroomCourseEntry> onCourseTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 教室块：点它看这间教室的整周课表。箭头放进块内，避免被读成「整行可点」。
+          //
+          // 教室名长短差得很远（`201` vs `江阴格物A310`）：以前用 FittedBox 缩到
+          // 一行，长名字会被压成很小的一团。改成固定字号 + 最多两行折行，字号
+          // 始终一致，读起来才是「一行一竖排的教室编号」。
+          Material(
+            color: AppColors.placeholderTint(context),
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: onRoomTap,
+              child: SizedBox(
+                width: 84,
+                height: 46,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Text(
+                          room.roomName,
+                          maxLines: 2,
+                          textAlign: TextAlign.center,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            height: 1.15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryDeep,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 14,
+                      color: AppColors.primaryDeep,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var index = 0; index < room.courses.length; index++) ...[
+                  if (index > 0) const SizedBox(height: 4),
+                  _RoomCourseBlock(
+                    course: room.courses[index],
+                    showNowBadge: showNowBadge,
+                    onTap: () => onCourseTap(room.courses[index]),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 一行里的一门课：点它弹课程详情，不再顺带跳教室课表。
+class _RoomCourseBlock extends StatelessWidget {
+  const _RoomCourseBlock({
+    required this.course,
+    required this.showNowBadge,
+    required this.onTap,
+  });
+
+  final ClassroomCourseEntry course;
   final bool showNowBadge;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Container(
-              width: 58,
-              height: 46,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              decoration: BoxDecoration(
-                color: AppColors.placeholderTint(context),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  room.roomName,
-                  maxLines: 1,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primaryDeep,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  for (var index = 0; index < room.courses.length; index++) ...[
-                    if (index > 0) const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            room.courses[index].courseName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary(context),
-                            ),
-                          ),
-                        ),
-                        if (showNowBadge) ...[
-                          const SizedBox(width: 8),
-                          const _NowBadge(),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      room.courses[index].teacherAndWeeks,
+                  Flexible(
+                    child: Text(
+                      course.courseName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
-                        height: 1.35,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textSecondary(context),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary(context),
                       ),
                     ),
+                  ),
+                  if (showNowBadge) ...[
+                    const SizedBox(width: 8),
+                    const _NowBadge(),
                   ],
                 ],
               ),
-            ),
-            const SizedBox(width: 6),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 20,
-              color: AppColors.textSecondary(context),
-            ),
-          ],
+              const SizedBox(height: 2),
+              Text(
+                course.listSubtitle,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.35,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textSecondary(context),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -832,9 +1125,7 @@ class _NowBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
       decoration: BoxDecoration(
-        color: isDark
-            ? const Color(0xFF2C4A38)
-            : const Color(0xFFE6F6EC),
+        color: isDark ? const Color(0xFF2C4A38) : const Color(0xFFE6F6EC),
         borderRadius: BorderRadius.circular(7),
       ),
       child: Text(
@@ -842,16 +1133,14 @@ class _NowBadge extends StatelessWidget {
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,
-          color: isDark
-              ? const Color(0xFF8FD9AA)
-              : const Color(0xFF2F7D4F),
+          color: isDark ? const Color(0xFF8FD9AA) : const Color(0xFF2F7D4F),
         ),
       ),
     );
   }
 }
 
-/// 「查看全天排课」：居中文字入口，参考教室课表的底部提示样式。
+/// 「查看全天排课」：居中文字入口。
 class _WholeDayEntry extends StatelessWidget {
   const _WholeDayEntry({required this.onTap});
 
@@ -871,7 +1160,7 @@ class _WholeDayEntry extends StatelessWidget {
               Text(
                 '查看全天排课',
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary(context),
                 ),
@@ -915,18 +1204,32 @@ class _ErrorPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-      children: [
-        QueryPlaceholderPanel(message: message),
-        const SizedBox(height: 10),
-        Center(
-          child: FilledButton.tonal(
-            onPressed: onRetry,
-            child: const Text('重试'),
-          ),
+    return _Panel(
+      child: SizedBox(
+        height: 160,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary(context),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            FilledButton.tonal(
+              onPressed: onRetry,
+              child: const Text('重试'),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
@@ -948,195 +1251,134 @@ class ClassroomWeekPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final assignedColors = <String, Color>{};
     final usedColorValues = <int>{};
-    final courseColors = <String, Color>{
+    final blocks = [
       for (final entry in entries)
-        entry.courseName: allocateCourseColor(
-          entry.courseName,
-          assignedColors: assignedColors,
-          usedColorValues: usedColorValues,
+        CourseBlockData(
+          title: entry.courseName,
+          // 主课表卡片第二行是上课地点；教室课表里地点就是这间教室，
+          // 换成教师更有信息量。
+          location: entry.teacher.isEmpty ? '教师未知' : entry.teacher,
+          teacher: entry.teacher,
+          className: entry.classesText,
+          dayIndex: entry.dayIndex,
+          startSection: entry.startSection,
+          sectionCount: entry.sectionCount,
+          color: allocateCourseColor(
+            entry.courseName,
+            assignedColors: assignedColors,
+            usedColorValues: usedColorValues,
+          ),
+          activeWeeks: entry.activeWeeks,
         ),
-    };
-    final cells = <String, List<ClassroomCourseEntry>>{};
-    for (final entry in entries) {
-      cells
-          .putIfAbsent('${entry.dayIndex}-${entry.sectionGroupIndex}', () => [])
-          .add(entry);
-    }
+    ];
 
     return Scaffold(
-      backgroundColor: AppColors.scheduleGridBackground(context),
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        title: Text('$roomName 教室课表'),
-      ),
+      appBar: AppBar(title: Text('$roomName 教室课表')),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
-            decoration: BoxDecoration(
-              color: AppColors.card(context),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  week == null ? '本周排课' : '第 $week 周',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary(context),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  entries.isEmpty
-                      ? '该教室本周没有排课'
-                      : '共 ${entries.length} 个课程格 · 点击格子查看详情',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: entries.isEmpty
-                      ? const QueryPlaceholderPanel(message: '该教室本周没有排课')
-                      : SingleChildScrollView(
-                          child: Column(
-                            children: [
-                              _buildHeaderRow(context),
-                              for (
-                                var group = 0;
-                                group < classroomSectionSlots.length;
-                                group++
-                              )
-                                _buildGroupRow(context, group, cells, courseColors),
-                            ],
-                          ),
-                        ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeaderRow(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        children: [
-          const SizedBox(width: 50),
-          for (final day in scheduleDays)
-            Expanded(
-              child: Center(
-                child: Text(
-                  day,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGroupRow(
-    BuildContext context,
-    int group,
-    Map<String, List<ClassroomCourseEntry>> cells,
-    Map<String, Color> courseColors,
-  ) {
-    return SizedBox(
-      height: 78,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: 50,
-            child: Center(
-              child: Text(
-                classroomSectionSlots[group].label,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 10,
-                  height: 1.25,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
-            ),
-          ),
-          for (var day = 0; day < scheduleDays.length; day++)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(2),
-                child: _ClassroomCell(
-                  courses: cells['$day-$group'] ?? const [],
-                  courseColors: courseColors,
-                  onTap: _showDetail,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  void _showDetail(BuildContext context, ClassroomCourseEntry entry) {
-    final weeks = entry.activeWeeks.isEmpty
-        ? '周次未知'
-        : _formatWeeks(entry.activeWeeks);
-    final sectionLabel = classroomSectionSlots[entry.sectionGroupIndex].label;
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                entry.courseName,
+                week == null ? '本周排课' : '第 $week 周',
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary(context),
                 ),
               ),
-              const SizedBox(height: 12),
-              _DetailLine(label: '教室', value: roomName),
-              _DetailLine(
-                label: '教师',
-                value: entry.teacher.isEmpty ? '未知' : entry.teacher,
+              const SizedBox(height: 2),
+              Text(
+                entries.isEmpty
+                    ? '该教室本周没有排课'
+                    : '共 ${entries.length} 个课程格 · 点击格子查看详情',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.textSecondary(context),
+                ),
               ),
-              _DetailLine(
-                label: '时间',
-                value: '${scheduleDays[entry.dayIndex]} · $sectionLabel',
+              const SizedBox(height: 10),
+              Expanded(
+                child: blocks.isEmpty
+                    ? Center(
+                        child: Text(
+                          '该教室本周没有排课',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary(context),
+                          ),
+                        ),
+                      )
+                    : ReadOnlyScheduleGrid(
+                        blocks: blocks,
+                        headerDates: _headerDates(context),
+                        onTap: (block) => _showDetail(context, block),
+                      ),
               ),
-              _DetailLine(label: '周次', value: weeks),
-              if (entry.classesText.isNotEmpty)
-                _DetailLine(label: '班级', value: entry.classesText),
             ],
           ),
-        );
-      },
+        ),
+      ),
+    );
+  }
+
+  /// 表头第二行的月/日，口径与主课表一致：第 1 周周一 = 学期开始日期。
+  ///
+  /// 拿不到周次或开学日期时返回 null，表头只显示「一/二/三」。
+  List<String>? _headerDates(BuildContext context) {
+    final targetWeek = week;
+    final startDate = AppScope.of(context).classroomSchedule.firstSelectableDate;
+    if (targetWeek == null || startDate == null) return null;
+    return [
+      for (var index = 0; index < scheduleDays.length; index++)
+        _formatHeaderDate(
+          startDate.add(Duration(days: (targetWeek - 1) * 7 + index)),
+        ),
+    ];
+  }
+
+  static String _formatHeaderDate(DateTime date) {
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '$month/$day';
+  }
+
+  /// 课程详情：直接复用主课表的详情弹层（`showCourseDetailSheet`）。
+  void _showDetail(BuildContext context, CourseBlockData block) {
+    final startSection = block.startSection + 1;
+    final endSection = block.startSection + block.sectionCount;
+    final sectionText = startSection == endSection
+        ? '第 $startSection 节'
+        : '第 $startSection-$endSection 节';
+    // 与网格卡片同一个口径的上下课时间。
+    final clockText = ReadOnlyScheduleGrid.sectionTimeTextOf(block);
+    unawaited(
+      showCourseDetailSheet(
+        context,
+        CourseDetailSheetData(
+          title: block.title,
+          color: block.color,
+          rows: [
+            CourseDetailRowData('教室', roomName),
+            CourseDetailRowData(
+              '教师',
+              block.teacher.isEmpty ? '未知' : block.teacher,
+            ),
+            CourseDetailRowData(
+              '时间',
+              '${scheduleDays[block.dayIndex]} · $sectionText'
+                  '${clockText.isEmpty ? '' : '  $clockText'}',
+            ),
+            CourseDetailRowData('周次', _formatWeeks(block.activeWeeks)),
+            if (block.className.isNotEmpty)
+              // 教务这一列给的是班级代码（如 9241042201），不是班级名称，
+              // 标签如实写，免得被当成班号。
+              CourseDetailRowData('班级代码', block.className),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1160,117 +1402,4 @@ class ClassroomWeekPage extends StatelessWidget {
   }
 }
 
-/// 整周课表里的一个格子：同一天、同一节次组的课程。
-class _ClassroomCell extends StatelessWidget {
-  const _ClassroomCell({
-    required this.courses,
-    required this.courseColors,
-    required this.onTap,
-  });
 
-  final List<ClassroomCourseEntry> courses;
-  final Map<String, Color> courseColors;
-  final void Function(BuildContext context, ClassroomCourseEntry entry) onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    if (courses.isEmpty) {
-      return Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: AppColors.divider(context).withValues(alpha: 0.55),
-          ),
-        ),
-      );
-    }
-    final entry = courses.first;
-    final base = courseColors[entry.courseName];
-    final color = base == null
-        ? AppColors.cardSoft(context)
-        : AppColors.courseCardColor(context, base);
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => onTap(context, entry),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(5, 4, 5, 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Flexible(
-                child: Text(
-                  entry.courseName,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    height: 1.25,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary(context),
-                  ),
-                ),
-              ),
-              if (entry.teacher.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(
-                  entry.teacher,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    height: 1.2,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DetailLine extends StatelessWidget {
-  const _DetailLine({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 42,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.4,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

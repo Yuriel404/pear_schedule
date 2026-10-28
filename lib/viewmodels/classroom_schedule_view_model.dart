@@ -8,10 +8,10 @@ import '../repositories/schedule_repository.dart';
 import '../repositories/settings_repository.dart';
 import 'view_model.dart';
 
-/// 教室课表的时间视角。
-///
-/// 「现在」是**筛选**（只看当前大节有课的教室）；其余几项是**日期**（全天）。
-enum ClassroomScheduleMode { now, today, tomorrow, dayAfterTomorrow, pickedDate }
+/// 日期快捷选项。「现在」是筛选（只看当前大节有课的教室），其余几项是
+/// 当天全天的排课；「具体日期」由日历或「周次 + 星期」面板折算而来
+/// ——两条入口殊途同归，最终都只是一个日期，不再区分模式。
+enum ClassroomScheduleQuickMode { now, today, tomorrow, dayAfter, pickedDate }
 
 /// 教务的一天 6 个节次组，以及各自对应的钟点区间。
 ///
@@ -29,6 +29,27 @@ class ClassroomSectionSlot {
   final int startMinutes;
   final int endMinutes;
 }
+
+/// 「第一大节 ~ 第五大节」与教务 `jc1`/`jc2`（小节号）的对应关系。
+///
+/// 教务网格里的第五大节覆盖 11~13 小节，所以上限按 13 传，避免被截掉。
+/// 选择「请选择」（null）时不传该参数，返回结果里包含中午时段的课。
+const classroomSectionRanges = <(int, int)>[
+  (1, 3),
+  (4, 5),
+  (6, 7),
+  (8, 10),
+  (11, 13),
+];
+
+/// 节次下拉的文案，与 [classroomSectionRanges] 一一对应。
+const classroomSectionTitles = [
+  '第一大节',
+  '第二大节',
+  '第三大节',
+  '第四大节',
+  '第五大节',
+];
 
 const classroomSectionSlots = [
   ClassroomSectionSlot(
@@ -149,7 +170,7 @@ class ClassroomScheduleViewModel extends ViewModel {
   String? selectedBuildingId;
   String? selectedBuildingName;
 
-  ClassroomScheduleMode mode = ClassroomScheduleMode.now;
+  ClassroomScheduleQuickMode quickMode = ClassroomScheduleQuickMode.now;
   DateTime? pickedDate;
 
   List<ClassroomCourseEntry> entries = const [];
@@ -163,30 +184,66 @@ class ClassroomScheduleViewModel extends ViewModel {
   /// 结果内的教室号筛选词（本地过滤，不发请求）。
   String roomFilter = '';
 
+  /// 结果内的节次范围（0–5，对应 6 个节次组）；null 表示该侧不限。
+  ///
+  /// 用「区间」而不是多选：用户想看的通常也是一段（例如「第二大节到第四
+  /// 大节」）。它是**请求条件**，会传给教务收窄 `jc1`/`jc2`，不是结果内过滤。
+  int? sectionStartFilter;
+  int? sectionEndFilter;
+
   /// 条件改过、但还没点「查询」：此时结果已清空，底部显示查询按钮。
   bool needsQuery = false;
   DateTime? lastLoadedAt;
 
   bool get hasRoomFilter => roomFilter.trim().isNotEmpty;
 
+  bool get hasSectionRange =>
+      sectionStartFilter != null || sectionEndFilter != null;
+
+  /// 只有教室号属于「结果内筛选」；节次是请求条件，不算筛选。
+  bool get hasAnyFilter => hasRoomFilter;
+
+  /// 传给教务的 `jc1`：起始大节的第一个小节，未选为 null。
+  int? get sectionQueryStart => sectionStartFilter == null
+      ? null
+      : classroomSectionRanges[sectionStartFilter!].$1;
+
+  /// 传给教务的 `jc2`：结束大节的最后一个小节，未选为 null。
+  int? get sectionQueryEnd => sectionEndFilter == null
+      ? null
+      : classroomSectionRanges[sectionEndFilter!].$2;
+
   int _requestId = 0;
   bool _initialized = false;
 
-  bool get isNowMode => mode == ClassroomScheduleMode.now;
+  bool get isNowMode => quickMode == ClassroomScheduleQuickMode.now;
+
+  /// 今天对应的教学周（缺学期开始日期时退化为第 1 周）。
+  int get currentWeek {
+    final startDate = semesterStartDate;
+    if (startDate == null) return minWeek;
+    return _weekOfDate(startDate, _now());
+  }
 
   DateTime get effectiveDate {
     final today = _dateOnly(_now());
-    switch (mode) {
-      case ClassroomScheduleMode.now:
-      case ClassroomScheduleMode.today:
+    switch (quickMode) {
+      case ClassroomScheduleQuickMode.now:
+      case ClassroomScheduleQuickMode.today:
         return today;
-      case ClassroomScheduleMode.tomorrow:
+      case ClassroomScheduleQuickMode.tomorrow:
         return today.add(const Duration(days: 1));
-      case ClassroomScheduleMode.dayAfterTomorrow:
+      case ClassroomScheduleQuickMode.dayAfter:
         return today.add(const Duration(days: 2));
-      case ClassroomScheduleMode.pickedDate:
+      case ClassroomScheduleQuickMode.pickedDate:
         return _dateOnly(pickedDate ?? today);
     }
+  }
+
+  /// 实际查询的具体日期；没设置学期开始日期时为 null。
+  DateTime? get selectedDate {
+    if (semesterStartDate == null) return null;
+    return effectiveDate;
   }
 
   /// 1=周一…7=周日（与 [DateTime.weekday] 一致）。
@@ -194,12 +251,14 @@ class ClassroomScheduleViewModel extends ViewModel {
 
   String get weekdayLabel => scheduleDays[effectiveWeekday - 1];
 
-  /// 所选日期对应的教学周；缺学期开始日期时为 null。
+  /// 要查询的教学周；缺学期开始日期时为 null。
   int? get targetWeek {
     final startDate = semesterStartDate;
     if (startDate == null) return null;
     return _weekOfDate(startDate, effectiveDate);
   }
+
+  int get effectiveWeek => targetWeek ?? currentWeek;
 
   bool get isDateInRange {
     final startDate = semesterStartDate;
@@ -214,7 +273,24 @@ class ClassroomScheduleViewModel extends ViewModel {
   bool get isOutsideTeachingHours =>
       isNowMode && currentSectionGroupIndex == null;
 
-  /// 顶部的小字说明：「当前 第 4-5 节 · 星期一」 / 「10 月 28 日 · 星期三」。
+  /// 结果区标题：直接说清在看哪一天，顶部就不用再摆一行日期文字。
+  String get resultTitle {
+    switch (quickMode) {
+      case ClassroomScheduleQuickMode.now:
+        return '正在上课';
+      case ClassroomScheduleQuickMode.today:
+        return '今天排课';
+      case ClassroomScheduleQuickMode.tomorrow:
+        return '明天排课';
+      case ClassroomScheduleQuickMode.dayAfter:
+        return '后天排课';
+      case ClassroomScheduleQuickMode.pickedDate:
+        final date = effectiveDate;
+        return '${date.month} 月 ${date.day} 日排课';
+    }
+  }
+
+  /// 顶部的小字说明。
   String get dateDetail {
     if (isNowMode) {
       final index = currentSectionGroupIndex;
@@ -366,23 +442,42 @@ class ClassroomScheduleViewModel extends ViewModel {
     );
   }
 
-  Future<void> selectMode(ClassroomScheduleMode mode) async {
-    if (mode == this.mode) return;
-    this.mode = mode;
+  void selectQuickMode(ClassroomScheduleQuickMode mode) {
+    if (mode == quickMode) return;
+    quickMode = mode;
     pickedDate = null;
     _markDirty();
   }
 
-  Future<void> pickDate(DateTime date) async {
-    mode = ClassroomScheduleMode.pickedDate;
+
+
+  /// 选中某个具体日期（日历入口）。
+  void pickDate(DateTime date) {
+    quickMode = ClassroomScheduleQuickMode.pickedDate;
     pickedDate = DateTime(date.year, date.month, date.day);
     _markDirty();
   }
 
+  /// 「周次 + 星期」入口：折算成同一天再走 [pickDate]。
+  ///
+  /// 日历与周次只是两种选法，最终都只是一个日期，查询与回显口径完全一致，
+  /// 因此不需要额外的「模式」状态。
+  void selectWeekAndWeekday(int week, int weekday) {
+    final startDate = semesterStartDate;
+    if (startDate == null) return;
+    pickDate(
+      _dateOfWeek(
+        startDate,
+        week.clamp(minWeek, maxWeek),
+        weekday.clamp(DateTime.monday, DateTime.sunday),
+      ),
+    );
+  }
+
   /// 「查看全天排课」：退出「现在」的节次过滤，但留在今天。
-  Future<void> showWholeDay() async {
+  void showWholeDay() {
     if (!isNowMode) return;
-    mode = ClassroomScheduleMode.today;
+    quickMode = ClassroomScheduleQuickMode.today;
     pickedDate = null;
     _markDirty();
   }
@@ -395,7 +490,26 @@ class ClassroomScheduleViewModel extends ViewModel {
     notifyListeners();
   }
 
-  void clearRoomFilter() {
+  /// 节次范围（0–4，对应第一大节~第五大节；null = 该侧不限）。
+  ///
+  /// 它参与请求（`jc1`/`jc2`），因此和换楼、换日期一样走 [_markDirty]：
+  /// 清空旧结果并让用户点「查询」，避免列表与条件对不上。
+  /// 用户选反了（起 > 止）自动对调，不会出现「条件有效、列表却空」。
+  void setSectionRange(int? start, int? end) {
+    var low = start;
+    var high = end;
+    if (low != null && high != null && high < low) {
+      final swap = low;
+      low = high;
+      high = swap;
+    }
+    if (low == sectionStartFilter && high == sectionEndFilter) return;
+    sectionStartFilter = low;
+    sectionEndFilter = high;
+    _markDirty();
+  }
+
+  void clearFilters() {
     if (roomFilter.isEmpty) return;
     roomFilter = '';
     notifyListeners();
@@ -419,7 +533,6 @@ class ClassroomScheduleViewModel extends ViewModel {
   /// 所以统一清空；教室号筛选也随之失效（结果没了，筛选无意义）。
   void _markDirty() {
     needsQuery = true;
-    roomFilter = '';
     entries = const [];
     hasLoaded = false;
     loadedWeek = null;
@@ -496,6 +609,8 @@ class ClassroomScheduleViewModel extends ViewModel {
         campusCode: campusCode,
         buildingId: buildingId,
         week: week,
+        sectionStart: sectionQueryStart,
+        sectionEnd: sectionQueryEnd,
         force: force,
       );
       if (isDisposed || requestId != _requestId) return;
@@ -523,6 +638,16 @@ class ClassroomScheduleViewModel extends ViewModel {
 
   static DateTime _dateOnly(DateTime value) =>
       DateTime(value.year, value.month, value.day);
+
+  /// 第 [week] 周星期 [weekday] 对应的日期（第 1 周周一为学期开始日期）。
+  static DateTime _dateOfWeek(DateTime startDate, int week, int weekday) {
+    final start = _dateOnly(startDate);
+    return start.add(
+      Duration(
+        days: (week - minWeek) * 7 + weekday - DateTime.monday,
+      ),
+    );
+  }
 
   /// 与空闲教室同一套学期约定：学期开始日期是第 1 周周一。
   static int _weekOfDate(DateTime startDate, DateTime day) {

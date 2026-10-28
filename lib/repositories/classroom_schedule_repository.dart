@@ -43,9 +43,18 @@ class ClassroomScheduleRepository {
     required String campusCode,
     required String buildingId,
     required int week,
+    int? sectionStart,
+    int? sectionEnd,
     bool force = false,
   }) async {
-    final key = _scheduleKey(semesterName, campusCode, buildingId, week);
+    final key = _scheduleKey(
+      semesterName,
+      campusCode,
+      buildingId,
+      week,
+      sectionStart,
+      sectionEnd,
+    );
     if (!force) {
       final cached = _scheduleCache[key];
       if (cached != null) return cached;
@@ -55,21 +64,11 @@ class ClassroomScheduleRepository {
       campusCode: campusCode,
       buildingId: buildingId,
       week: week,
+      sectionStart: sectionStart,
+      sectionEnd: sectionEnd,
     );
     _scheduleCache[key] = entries;
     return entries;
-  }
-
-  /// 缓存里是否已有这一周的数据（用于切日期时决定要不要请求）。
-  bool hasSchedule({
-    required String semesterName,
-    required String campusCode,
-    required String buildingId,
-    required int week,
-  }) {
-    return _scheduleCache.containsKey(
-      _scheduleKey(semesterName, campusCode, buildingId, week),
-    );
   }
 
   Future<ClassroomScheduleSelection?> readLastSelection() async {
@@ -100,13 +99,18 @@ class ClassroomScheduleRepository {
     _scheduleCache.clear();
   }
 
+  /// 缓存键带上节次：节次是请求条件，不同范围拿到的是不同数据集，
+  /// 不能共用一个键。
   static String _scheduleKey(
     String semesterName,
     String campusCode,
     String buildingId,
     int week,
+    int? sectionStart,
+    int? sectionEnd,
   ) {
-    return '$semesterName|$campusCode|$buildingId|$week';
+    return '$semesterName|$campusCode|$buildingId|$week'
+        '|${sectionStart ?? ''}-${sectionEnd ?? ''}';
   }
 }
 

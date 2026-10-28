@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:njust_schedule/models/classroom_course_entry.dart';
 import 'package:njust_schedule/services/njust_jwc_service.dart';
 
 /// 教室课表 `#kbtable` 的离线解析测试。
@@ -101,13 +102,39 @@ void main() {
   });
 
   group('列表展示文案', () {
-    test('教师与周次合成一行，周次用顿号分隔', () {
+    test('教师、周次与节次合成一行，周次用顿号分隔', () {
       final html =
           '$header'
           '${row('I-201', {0: '通信原理<br>李鹏<br>(2-6,8-10,13周)<br>9241042201'})}'
           '</table>';
       final entry = NjustJwcService.parseClassroomScheduleHtml(html).single;
-      expect(entry.teacherAndWeeks, '李鹏 · 第 2-6、8-10、13 周');
+      // 第 0 列 = 星期一第一大节（1-3 节）。
+      expect(entry.sectionLabel, '第 1-3 节');
+      expect(entry.listSubtitle, '李鹏 · 第 2-6、8-10、13 周 · 第 1-3 节');
+    });
+
+    test('没有教师时不留空的分隔符；周次缺失照旧说明', () {
+      const noTeacher = ClassroomCourseEntry(
+        roomName: 'I-201',
+        courseName: '通信原理',
+        teacher: '',
+        weeksText: '2周',
+        classNames: ['9241042201'],
+        dayIndex: 1,
+        sectionGroupIndex: 1,
+      );
+      expect(noTeacher.listSubtitle, '第 2 周 · 第 4-5 节');
+
+      const noWeeks = ClassroomCourseEntry(
+        roomName: 'I-201',
+        courseName: '通信原理',
+        teacher: '李鹏',
+        weeksText: '',
+        classNames: [],
+        dayIndex: 1,
+        sectionGroupIndex: 5,
+      );
+      expect(noWeeks.listSubtitle, '李鹏 · 周次未知 · 第 14 节');
     });
   });
 }

@@ -732,6 +732,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             hasOverlap: _hasOverlappingCourse(course),
             // 备注行只在非紧凑模式下显示（与卡片渲染的判断保持一致）。
             hasNote: !compactMode && course.hasNoteForWeek(widget.currentWeek),
+            // 节次行允许换行，行高计算要按它的实际文本量行数。
+            sectionLabel: _formatCardSectionRange(course),
           ),
     ];
   }
@@ -1531,14 +1533,14 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                       Directionality.of(
                                                         context,
                                                       );
-                                                  // 课程名比基准字号大 2：
+                                                  // 课程名比基准字号大 1：
                                                   // schedule_row_height.dart 里的同名
                                                   // 样式要同步，否则"算"与"画"不一致。
                                                   final titleSize =
                                                       (compactMode
                                                           ? titleFontSize - 0.4
                                                           : titleFontSize) +
-                                                      2.0;
+                                                      1.0;
                                                   final titleStyle = TextStyle(
                                                     color: primaryTextColor,
                                                     fontWeight: FontWeight.w700,
@@ -1890,20 +1892,19 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                                 ? 0.2
                                                                                 : 0.4),
                                                                       ),
-                                                                      // 节次行与地点行同字号：宽度不够时换行
-                                                                      // （最多两行），不缩小也不裁剪。
-                                                                      Flexible(
-                                                                        child: Text(
-                                                                          cardSectionText,
-                                                                          maxLines:
-                                                                              2,
-                                                                          softWrap:
-                                                                              true,
-                                                                          overflow:
-                                                                              TextOverflow.clip,
-                                                                          style:
-                                                                              cardSectionStyle,
-                                                                        ),
+                                                                      // 节次行固定贴在卡片最底部（前面的 Expanded
+                                                                      // 占满剩余高度），与地点行同字号、允许换行，
+                                                                      // 不缩小也不裁剪。
+                                                                      Text(
+                                                                        cardSectionText,
+                                                                        maxLines:
+                                                                            2,
+                                                                        softWrap:
+                                                                            true,
+                                                                        overflow:
+                                                                            TextOverflow.clip,
+                                                                        style:
+                                                                            cardSectionStyle,
                                                                       ),
                                                                     ],
                                                                   ],

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../widgets/animated_ellipsis.dart';
+import '../widgets/query_form_fields.dart';
 import '../viewmodels/free_classrooms_view_model.dart';
 import '../models/free_classroom_entry.dart';
 
@@ -85,7 +86,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                       Row(
                         children: [
                           Expanded(
-                            child: _DropdownField<String>(
+                            child: QueryDropdownField<String>(
                               label: '校区',
                               value: viewModel.selectedCampus,
                               items: campusBuildings.keys
@@ -101,7 +102,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: _DropdownField<String>(
+                            child: QueryDropdownField<String>(
                               label: '教学楼',
                               value:
                                   buildings.contains(viewModel.selectedBuilding)
@@ -131,7 +132,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                         Row(
                           children: [
                             Expanded(
-                              child: _DropdownField<int>(
+                              child: QueryDropdownField<int>(
                                 label: '周次',
                                 value: viewModel.effectiveWeek,
                                 items: [
@@ -150,7 +151,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: _DropdownField<int>(
+                              child: QueryDropdownField<int>(
                                 label: '星期',
                                 value: viewModel.effectiveWeekday,
                                 items: [
@@ -529,52 +530,6 @@ class _QuickDateButton extends StatelessWidget {
                   : AppColors.textPrimary(context),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DropdownField<T> extends StatelessWidget {
-  const _DropdownField({
-    required this.label,
-    required this.value,
-    required this.items,
-    required this.onChanged,
-  });
-
-  final String label;
-  final T value;
-  final List<DropdownMenuItem<T>> items;
-  final ValueChanged<T?> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return InputDecorator(
-      decoration: InputDecoration(
-        labelText: label,
-        isDense: true,
-        contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-        filled: true,
-        fillColor: AppColors.cardSoft(context),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          value: value,
-          isExpanded: true,
-          itemHeight: 48,
-          dropdownColor: AppColors.dropdownSurface(context),
-          style: TextStyle(
-            fontSize: 14,
-            color: AppColors.textPrimary(context),
-            fontWeight: FontWeight.w600,
-          ),
-          items: items,
-          onChanged: onChanged,
         ),
       ),
     );
