@@ -48,6 +48,10 @@ class NjustSession {
 
   bool get hasActiveLogin => _hasActiveLogin;
 
+  /// Web 端的上游 Cookie 保存在代理服务端，本地不可见；这里恒为 false，
+  /// 调用方会因此多走一次 CAS 跳转，但不会误判「已有会话」。
+  bool hasCookieFor(Uri uri, String name) => false;
+
   /// 探测「代理服务端是否已保持登录态」。
   ///
   /// Web 端的上游登录态保存在代理服务端（Worker 的 CookieJar 里），本地既不落盘

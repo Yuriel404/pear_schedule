@@ -43,6 +43,7 @@ import '../viewmodels/root_view_model.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/schedule_view_model.dart';
 import '../viewmodels/course_location_view_model.dart';
+import '../viewmodels/lost_found_view_model.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../viewmodels/custom_courses_view_model.dart';
@@ -307,6 +308,8 @@ class AppDependencies {
     );
     // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
     networkDiagnostic = NetworkDiagnosticViewModel();
+    // 失物招领：ehall 旧门户的微应用，只读；Web 端受跨域限制不提供入口。
+    lostFound = LostFoundViewModel(_api);
   }
 
   /// 手动跑一次后台同步（设置页「立即检查一次」）。
@@ -466,6 +469,9 @@ class AppDependencies {
 
   /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务）。
   late final NetworkDiagnosticViewModel networkDiagnostic;
+
+  /// 失物招领（ehall 微应用 swzlxt，只读）。
+  late final LostFoundViewModel lostFound;
   void dispose() {
     root.dispose();
     login.dispose();
@@ -483,6 +489,7 @@ class AppDependencies {
     teacherSchedule.dispose();
     courseLocation.dispose();
     networkDiagnostic.dispose();
+    lostFound.dispose();
     about.dispose();
     notices.dispose();
     todayWidget.dispose();

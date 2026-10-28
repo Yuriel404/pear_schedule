@@ -19,6 +19,7 @@ import '../models/department_ref.dart';
 import '../models/course_location_filter.dart';
 import '../models/course_location_search_guard.dart';
 import '../models/ehall2_personal_data.dart';
+import '../models/lost_found_item.dart';
 import '../models/semester_date_catalog.dart';
 import '../models/course_block_data.dart';
 import '../models/teacher_course_entry.dart';
@@ -2502,6 +2503,130 @@ class NjustJwcService {
 
   void clearPendingIdsAuth() {
     _clearPendingIdsAuth();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 失物招领（ehall 旧门户的 swzlxt 微应用）
+  // ---------------------------------------------------------------------------
+
+  static const _ehallSwzlBase =
+      'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt';
+  static const _ehallSwzlPageUrl =
+      'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/index.do?THEME=magenta&EMAP_LANG=zh';
+  static const _idsEhallLoginUrl =
+      'https://ids.njust.edu.cn/authserver/login?service=https%3A%2F%2Fehall.njust.edu.cn%2Fpublicappnew%2Fsys%2Fswzlxt%2Findex.do';
+
+  /// 确保 ehall 旧门户已有 CAS 会话。
+  ///
+  /// 登录流程只覆盖了 ehall2，ehall 需要单独换一次票据；换到之后 CookieJar
+  /// 会保存 `MOD_AUTH_CAS`，后续请求不再重复跳转。
+  Future<void> _ensureEhallSession(NjustSession session) async {
+    final ehall = Uri.parse('https://ehall.njust.edu.cn/');
+    if (session.hasCookieFor(ehall, 'MOD_AUTH_CAS')) return;
+    final response = await session.get(
+      Uri.parse(_idsEhallLoginUrl),
+      headers: _buildHeaders(),
+      label: 'ehall 登录',
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    if (!session.hasCookieFor(ehall, 'MOD_AUTH_CAS')) {
+      throw SessionExpiredException(
+        '统一身份认证会话已失效，请重新登录（${_responseSummary(response, body)}）',
+      );
+    }
+  }
+
+  Map<String, String> get _ehallSwzlHeaders => {
+    'Accept': 'application/json, text/plain, */*',
+    'User-Agent': _desktopUserAgent,
+    'Referer': _ehallSwzlPageUrl,
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+
+  /// 失物招领列表。
+  ///
+  /// [type] 区分招领（zl）与失物（sw）；[itemType] 为类别代码，`all` 表示不过滤。
+  Future<({List<LostFoundItem> items, int total})> fetchLostFoundItems({
+    required LostFoundType type,
+    String itemType = 'all',
+    String searchText = '',
+    int pageNumber = 1,
+    int pageSize = 10,
+  }) {
+    return _withSessionRecovery(
+      () async {
+        final session = _requireSession();
+        await _ensureEhallSession(session);
+        final response = await session.postForm(
+          Uri.parse('$_ehallSwzlBase/itemFind/getLostItems.do'),
+          headers: _ehallSwzlHeaders,
+          fields: {
+            'itemType': itemType,
+            'type': type.code,
+            'searchText': searchText,
+            'pageSize': '$pageSize',
+            'pageNumber': '$pageNumber',
+          },
+          followRedirects: false,
+          label: '失物招领列表',
+        );
+        final body = _decodeResponseBody(response.bodyBytes);
+        if (response.statusCode != 200) {
+          throw Exception(
+            '失物招领请求失败（${_responseSummary(response, body)}）',
+          );
+        }
+        final payload = jsonDecode(body);
+        if (payload is! Map) {
+          throw Exception(
+            '失物招领数据格式异常（${_responseSummary(response, body)}）',
+          );
+        }
+        final rawItems = payload['items'];
+        final items = rawItems is List
+            ? [
+                for (final item in rawItems)
+                  if (item is Map) LostFoundItem.fromJson(item),
+              ]
+            : const <LostFoundItem>[];
+        return (items: items, total: (payload['total'] as num?)?.toInt() ?? items.length);
+      },
+      label: '失物招领',
+    );
+  }
+
+  /// 失物招领详情；找不到返回 null。
+  Future<LostFoundDetail?> fetchLostFoundDetail(String wid) {
+    return _withSessionRecovery(
+      () async {
+        final session = _requireSession();
+        await _ensureEhallSession(session);
+        final response = await session.postForm(
+          Uri.parse('$_ehallSwzlBase/modelpage/swzlxxgl/zl_select.do'),
+          headers: _ehallSwzlHeaders,
+          fields: {'WID': wid},
+          followRedirects: false,
+          label: '失物招领详情',
+        );
+        final body = _decodeResponseBody(response.bodyBytes);
+        if (response.statusCode != 200) {
+          throw Exception(
+            '失物招领详情请求失败（${_responseSummary(response, body)}）',
+          );
+        }
+        final payload = jsonDecode(body);
+        if (payload is! Map) return null;
+        final datas = payload['datas'];
+        if (datas is! Map) return null;
+        final block = datas['zl_select'];
+        if (block is! Map) return null;
+        final rows = block['rows'];
+        if (rows is! List || rows.isEmpty) return null;
+        final first = rows.first;
+        return first is Map ? LostFoundDetail.fromJson(first) : null;
+      },
+      label: '失物招领详情',
+    );
   }
 
   /// ehall2「新个人数据」卡片：一卡通 / 网络计费（校园网）/ 图书馆 / 邮箱。

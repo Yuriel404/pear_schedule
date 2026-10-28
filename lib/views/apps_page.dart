@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -26,6 +27,7 @@ import 'custom_courses_page.dart' deferred as custom_courses_page;
 import 'exams_page.dart' deferred as exams_page;
 import 'free_classrooms_page.dart' deferred as free_classrooms_page;
 import 'library_page.dart' deferred as library_page;
+import 'lost_found_page.dart' deferred as lost_found_page;
 import 'scores_page.dart' deferred as scores_page;
 import 'settings_page.dart' deferred as settings_page;
 import 'teacher_schedule_page.dart' deferred as teacher_schedule_page;
@@ -51,6 +53,8 @@ class _AppsPageState extends State<AppsPage> {
             const QuickEntryData('选课情况汇总', Icons.checklist_rounded),
           const QuickEntryData('自定义课程', Icons.edit_calendar_outlined),
           const QuickEntryData('馆藏检索', Icons.local_library_outlined),
+          if (!kIsWeb)
+            const QuickEntryData('失物招领', Icons.volunteer_activism_outlined),
           const QuickEntryData('校园工具', Icons.explore_rounded),
           const QuickEntryData('常用链接', Icons.link_rounded),
           const QuickEntryData('课表背景', Icons.wallpaper_rounded),
@@ -216,6 +220,8 @@ class _AppsPageState extends State<AppsPage> {
         return '常用链接入口';
       case '馆藏检索':
         return '查图书馆藏书与馆藏位置';
+      case '失物招领':
+        return '看看最近丢了什么、捡到什么';
       case '考试安排':
         if (viewModel.isGraduateAccount) {
           return '研究生暂未接入';
@@ -408,6 +414,19 @@ class _AppsPageState extends State<AppsPage> {
           load: custom_courses_page.loadLibrary,
           path: '/custom-courses',
           builder: () => custom_courses_page.CustomCoursesPage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '失物招领') {
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: lost_found_page.loadLibrary,
+          path: '/lost-found',
+          builder: () => lost_found_page.LostFoundPage(),
         ),
       );
       return;
