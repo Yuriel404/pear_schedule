@@ -232,6 +232,55 @@ class SessionActions extends ChangeNotifier {
     }
   }
 
+  /// 二维码登录：账号密码完全不参与，登录后由 CAS 读回学号。
+  ///
+  /// 登录本身在 [AccountRepository.completeQrLoginLogin] 里完成（含取学号），
+  /// 这里只负责与密码登录相同的收尾：对齐本地存档、按需清远程缓存、拉课表。
+  Future<bool> loginWithQrCode({bool refreshScores = true}) async {
+    if (_running) return false;
+    _error = null;
+    _setRunning(true);
+    try {
+      final ok = await _account.completeQrLoginLogin();
+      if (!ok) {
+        _error = _account.lastError;
+        _recordFailure('登录（二维码）', _error);
+        return false;
+      }
+      final username = _account.savedUsername ?? '';
+      final studentId = AccountRepository.studentIdOf(username);
+      final previousStudentId = _account.lastLoginStudentId;
+      final changed = previousStudentId == null
+          ? _schedule.hasLiveData ||
+                _scores.hasScoresCache ||
+                _exams.hasExamsCache
+          : previousStudentId != studentId;
+      await _schedule.useAccount(studentId);
+      if (changed) {
+        await _schedule.clearRemoteState();
+        await _scores.clearRemoteState();
+        await _exams.clearRemoteState();
+      }
+      final succeeded = await _refresh(
+        refreshScores: refreshScores,
+        jitter: false,
+      );
+      if (succeeded) {
+        _diagnostics?.add(
+          step: '登录并同步（二维码）',
+          detail: '成功，当前学期 ${_schedule.semesterName ?? '未知'}',
+        );
+      }
+      return succeeded;
+    } catch (error) {
+      _error = error.toString().replaceFirst('Exception: ', '');
+      _recordFailure('登录（二维码）', _error);
+      return false;
+    } finally {
+      _setRunning(false);
+    }
+  }
+
   /// 同步（冷启动、回前台静默刷新、用户点刷新都会走这里）。
   ///
   /// 只等课表与考试——它们决定用户打开 App 后第一眼看到的内容；

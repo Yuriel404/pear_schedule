@@ -89,6 +89,34 @@ abstract class AccountRepository extends Repository {
     required bool isGraduateAccount,
   });
   void clearPendingLoginCaptcha({bool notify = true});
+
+  /// 登录遇到「单处登录提示」时，是否直接踢出其它会话继续登录。
+  ///
+  /// 用户勾选后视为「已经表态」：不再弹窗问一次，直接提交 continue。
+  bool get forceSingleSessionLogin;
+
+  Future<void> setForceSingleSessionLogin(bool value);
+
+  /// 二维码登录：申请一个待授权的 uuid（链接由调用方拼）。
+  Future<String?> startQrLogin();
+
+  /// 轮询二维码状态：0 未扫 / 1 已确认 / 2 已扫描待确认 / 3 已失效。
+  Future<int?> pollQrLoginStatus();
+
+  /// 用户确认后完成二维码登录；成功后从 CAS 读回学号并落本地。
+  Future<bool> completeQrLoginLogin();
+
+  /// 取消二维码登录，丢弃临时会话。
+  void cancelQrLogin();
+
+  /// 本机公网 IP（学校接口，无需登录）；失败返回 null。
+  Future<String?> fetchClientIp();
+
+  /// IP 归属地，例如「河北省沧州市 联通」；失败返回 null。
+  Future<String?> fetchIpLocation(String ip);
+
+  /// 二维码图片（PNG）；失败返回 null。
+  Future<Uint8List?> fetchQrCodeImage(String uuid);
 }
 
 class LocalAccountRepository extends AccountRepository {
@@ -138,6 +166,21 @@ class LocalAccountRepository extends AccountRepository {
   String? _savedUsername;
   String? _savedPassword;
 
+  /// 登录遇到「单处登录提示」时直接踢人继续，不再询问。
+  bool _forceSingleSessionLogin = false;
+
+  @override
+  bool get forceSingleSessionLogin => _forceSingleSessionLogin;
+
+  @override
+  Future<void> setForceSingleSessionLogin(bool value) async {
+    if (_forceSingleSessionLogin == value) return;
+    _forceSingleSessionLogin = value;
+    final prefs = await _storage.open();
+    await prefs.setBool(_forceSingleSessionKey, value);
+    notifyListeners();
+  }
+
   /// 见 [lastLoginStudentId]：退出登录不清，作为本地数据分档的归属标识。
   String? _lastLoginStudentId;
   bool _savedIsGraduateAccount = false;
@@ -182,6 +225,7 @@ class LocalAccountRepository extends AccountRepository {
     _savedIsGraduateAccount =
         (_savedUsername?.isNotEmpty ?? false) &&
         AccountType.fromStudentId(_savedUsername!) == AccountType.graduate;
+    _forceSingleSessionLogin = prefs.getBool(_forceSingleSessionKey) ?? false;
     final storedStudentId = _nonEmpty(prefs.getString(_studentIdKey));
     final legacyIdentity = prefs.getString(_legacyIdentityKey);
     _lastLoginStudentId =
@@ -221,6 +265,9 @@ class LocalAccountRepository extends AccountRepository {
   static const _passwordKey = 'saved_password';
   static const _accountPortalKey = 'saved_account_portal';
 
+  /// 「遇到单处登录提示时直接踢出其它会话」的开关。
+  static const _forceSingleSessionKey = 'force_single_session_login';
+
   /// 非敏感：仅记录“上一次登录的学号”，退出登录时刻意保留。
   ///
   /// 同时充当本地数据“按学号分档”的命名空间（备注存档、自定义课程）。
@@ -238,7 +285,11 @@ class LocalAccountRepository extends AccountRepository {
     bool continueSingleSession = false,
   }) async {
     final normalizedUsername = username.trim();
-    if (_isLoading) return false;
+    if (_isLoading) {
+      // 别静默失败：否则界面会把上一次的错误文案当成这一次的结果来显示。
+      _lastError = '正在登录，请稍候';
+      return false;
+    }
     ++_captchaRequest;
     _isLoading = true;
     _lastError = null;
@@ -248,50 +299,107 @@ class LocalAccountRepository extends AccountRepository {
     notifyListeners();
 
     try {
-      final ok = await _service.login(
+      return await _loginFlow(
         username: normalizedUsername,
+        password: password,
+        captcha: captcha,
+        isGraduateAccount: isGraduateAccount,
+        persistCredentials: persistCredentials,
+        continueSingleSession: continueSingleSession,
+      );
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// 一次登录尝试。
+  ///
+  /// 「继续登录（踢出其它会话）」失败时会主动退回账密重登一次，而不是把
+  /// 「单处登录状态已失效」这种内部状态抛给用户——用户已经明确表态要继续，
+  /// 该由应用把这次登录走完。
+  Future<bool> _loginFlow({
+    required String username,
+    required String password,
+    required String captcha,
+    required bool isGraduateAccount,
+    required bool persistCredentials,
+    required bool continueSingleSession,
+  }) async {
+    try {
+      final ok = await _service.login(
+        username: username,
         password: password,
         captcha: captcha,
         isGraduateAccount: isGraduateAccount,
         continueSingleSession: continueSingleSession,
       );
       if (!ok) {
+        if (continueSingleSession && password.isNotEmpty) {
+          return await _loginFlow(
+            username: username,
+            password: password,
+            captcha: captcha,
+            isGraduateAccount: isGraduateAccount,
+            persistCredentials: persistCredentials,
+            continueSingleSession: false,
+          );
+        }
         _isLoggedIn = false;
         _lastError = '登录失败，请检查账号和密码';
         return false;
       }
-
-      _isLoggedIn = true;
-      _needsSingleSessionDecision = false;
-      _canContinueSingleSession = false;
-      _singleSessionForm = null;
-      _savedUsername = normalizedUsername;
-      _savedPassword = password;
-      _savedIsGraduateAccount = isGraduateAccount;
-      _loginCaptchaImageBytes = null;
-      // 无论是否保存密码，都记下这次的学号（不含密码）：它既是下次登录判断是否
-      // 换号的依据，也是本地数据按学号分档的命名空间。
-      _lastLoginStudentId = AccountRepository.studentIdOf(normalizedUsername);
-      await _persistLastLoginStudentId();
-      if (persistCredentials) {
-        await _saveCredentials(
-          username: normalizedUsername,
-          password: password,
-          isGraduateAccount: isGraduateAccount,
-        );
-      }
-      return true;
+      return await _applyLoginSuccess(
+        username: username,
+        password: password,
+        isGraduateAccount: isGraduateAccount,
+        persistCredentials: persistCredentials,
+      );
     } on IdsSingleSessionRequiredException catch (error) {
+      final form = error.form;
+      // 用户勾了「强制登录账号」：已经表态要踢掉其它会话，不再弹窗问一次。
+      if (_forceSingleSessionLogin && form != null) {
+        try {
+          final continued = await _service.login(
+            username: username,
+            password: password,
+            captcha: captcha,
+            isGraduateAccount: isGraduateAccount,
+            continueSingleSession: true,
+          );
+          if (continued) {
+            return await _applyLoginSuccess(
+              username: username,
+              password: password,
+              isGraduateAccount: isGraduateAccount,
+              persistCredentials: persistCredentials,
+            );
+          }
+        } catch (_) {
+          // 自动继续没成功：落到下面的决策卡片，让用户手动处理。
+        }
+      }
       // 不自动踢人：把「单处登录提示」状态交给登录页，由用户选择
       // 「去关闭设置」或「继续登录（踢出其他设备）」。
       _isLoggedIn = false;
       _needsSingleSessionDecision = true;
-      _canContinueSingleSession = error.form != null;
-      _singleSessionForm = error.form;
+      _canContinueSingleSession = form != null;
+      _singleSessionForm = form;
       _loginCaptchaImageBytes = null;
       _lastError = null;
       return false;
     } catch (error) {
+      // 已确认「继续登录」但临时上下文失效：用账密完整重登一次。
+      if (continueSingleSession && password.isNotEmpty) {
+        return await _loginFlow(
+          username: username,
+          password: password,
+          captcha: captcha,
+          isGraduateAccount: isGraduateAccount,
+          persistCredentials: persistCredentials,
+          continueSingleSession: false,
+        );
+      }
       _isLoggedIn = false;
       _needsSingleSessionDecision = false;
       _canContinueSingleSession = false;
@@ -299,10 +407,35 @@ class LocalAccountRepository extends AccountRepository {
       _loginCaptchaImageBytes = _service.pendingCaptchaImageBytes;
       _lastError = error.toString().replaceFirst('Exception: ', '');
       return false;
-    } finally {
-      _isLoading = false;
-      notifyListeners();
     }
+  }
+
+  Future<bool> _applyLoginSuccess({
+    required String username,
+    required String password,
+    required bool isGraduateAccount,
+    required bool persistCredentials,
+  }) async {
+    _isLoggedIn = true;
+    _needsSingleSessionDecision = false;
+    _canContinueSingleSession = false;
+    _singleSessionForm = null;
+    _savedUsername = username;
+    _savedPassword = password;
+    _savedIsGraduateAccount = isGraduateAccount;
+    _loginCaptchaImageBytes = null;
+    // 无论是否保存密码，都记下这次的学号（不含密码）：它既是下次登录判断是否
+    // 换号的依据，也是本地数据按学号分档的命名空间。
+    _lastLoginStudentId = AccountRepository.studentIdOf(username);
+    await _persistLastLoginStudentId();
+    if (persistCredentials) {
+      await _saveCredentials(
+        username: username,
+        password: password,
+        isGraduateAccount: isGraduateAccount,
+      );
+    }
+    return true;
   }
 
   @override
@@ -319,6 +452,63 @@ class LocalAccountRepository extends AccountRepository {
       persistCredentials: persistCredentials,
       continueSingleSession: true,
     );
+  }
+
+  @override
+  Future<Uint8List?> fetchQrCodeImage(String uuid) =>
+      _service.fetchQrCodeImage(uuid);
+
+  @override
+  Future<String?> fetchClientIp() => _service.fetchClientIp();
+
+  @override
+  Future<String?> fetchIpLocation(String ip) => _service.fetchIpLocation(ip);
+
+  @override
+  Future<String?> startQrLogin() => _service.requestQrLoginToken();
+
+  @override
+  Future<int?> pollQrLoginStatus() => _service.pollQrLoginStatus();
+
+  @override
+  void cancelQrLogin() => _service.clearQrLogin();
+
+  @override
+  Future<bool> completeQrLoginLogin() async {
+    if (_isLoading) return false;
+    _isLoading = true;
+    _lastError = null;
+    _needsSingleSessionDecision = false;
+    _canContinueSingleSession = false;
+    _singleSessionForm = null;
+    notifyListeners();
+    try {
+      final ok = await _service.completeQrLoginLogin();
+      if (!ok) {
+        _lastError = '二维码登录未完成，请重试';
+        return false;
+      }
+      // 扫码前不知道学号：登录后按 CAS 协议取回，用于本地数据分档与换号判断。
+      final username = await _service.fetchCasUsername() ?? '';
+      if (username.isEmpty) {
+        _lastError = '登录已建立但未能获取学号，请改用账号密码登录';
+        return false;
+      }
+      return await _applyLoginSuccess(
+        username: username,
+        // 扫码登录不产生密码，绝不写空密码到凭据里。
+        password: '',
+        isGraduateAccount:
+            AccountType.fromStudentId(username) == AccountType.graduate,
+        persistCredentials: false,
+      );
+    } catch (error) {
+      _lastError = error.toString().replaceFirst('Exception: ', '');
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
   @override
@@ -423,6 +613,11 @@ class LocalAccountRepository extends AccountRepository {
     ++_captchaRequest;
     _loginCaptchaImageBytes = null;
     _service.clearPendingIdsAuth();
+    // 认证上下文一清，那张 continue 表单也就作废了：这里同步收起决策卡片，
+    // 否则卡片还在、点「继续登录」只会得到「状态已失效」。
+    _needsSingleSessionDecision = false;
+    _canContinueSingleSession = false;
+    _singleSessionForm = null;
     if (notify) {
       notifyListeners();
     }

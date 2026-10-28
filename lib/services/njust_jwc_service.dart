@@ -10,6 +10,8 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
 import '../data/course_color_palette.dart';
+import '../models/account_type.dart';
+import 'gbk_codec_service.dart';
 import '../models/cet_score_entry.dart';
 import '../models/classroom_course_entry.dart';
 import '../models/course_location_entry.dart';
@@ -93,6 +95,9 @@ class NjustJwcService {
       'https://bkjw.njust.edu.cn/njlgdx/jxzl/jxzl_query?Ves632DSdyV=NEW_XSD_WDZM';
   static const _idsLoginUrl =
       'https://ids.njust.edu.cn/authserver/login?service=https%3A%2F%2Fehall2.njust.edu.cn%2Flogin';
+
+  /// 统一身份认证（CAS）根地址：取票据、校验票据、二维码登录都挂在这里。
+  static const _authserverBase = 'https://ids.njust.edu.cn/authserver';
   static const _graduateServiceShowUrl =
       'https://ehall2.njust.edu.cn/serviceShow?isMobile=0&serviceId=854314156332171264';
   static const _graduateMenuBaseUrl = 'https://yjs.njust.edu.cn/Gstudent/';
@@ -101,6 +106,13 @@ class NjustJwcService {
 
   NjustSession? _session;
   _PortalType? _portalType;
+
+  /// 二维码登录的临时会话与 uuid。
+  ///
+  /// 授权成功后 CAS 把登录态写进这个会话，它会直接成为 [_session]；只有
+  /// 取消、超时或失败时才真正关闭。
+  NjustSession? _qrLoginSession;
+  String? _qrLoginUuid;
 
   /// 复用本地会话时用「课表页」做过一次探测（见 [_verifyUndergraduateSession]）；
   /// 该请求与紧接着首次拉取「默认学期课表」完全相同，缓存响应即可省掉一次往返。
@@ -208,9 +220,18 @@ class NjustJwcService {
       _activeUsername = normalizedUsername;
       return true;
     }
-    final accountType = isGraduateAccount
-        ? _PortalType.graduate
-        : _PortalType.undergraduate;
+    // 门户只能由学号决定（[AccountType.fromStudentId]），调用方传的开关只用来
+    // 对照。理由：按错的类型登录，研究生会被推进本科教务的 SSO，本科走研究生
+    // 门户的菜单，两条路最后都只会得到一句「登录未完成」，且极难从日志看出原因。
+    final accountType = _portalTypeOf(normalizedUsername);
+    if (isGraduateAccount != (accountType == _PortalType.graduate)) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'login',
+        step: '账号类型与学号不符，以学号为准',
+        detail: isGraduateAccount ? '调用方称研究生，学号判为本科' : '调用方称本科，学号判为研究生',
+      );
+    }
 
     // 更换账号时绝不复用上一个账号的任何会话：内存中的 Cookie 与本地持久化
     // 的会话都按上一个账号清掉，否则换号登录可能直接登进上一个账号。
@@ -252,6 +273,12 @@ class NjustJwcService {
       accountType: accountType,
     );
   }
+
+  /// 学号对应的教务门户。判定规则只有一份，见 [AccountType.fromStudentId]。
+  _PortalType _portalTypeOf(String username) =>
+      AccountType.fromStudentId(username) == AccountType.graduate
+      ? _PortalType.graduate
+      : _PortalType.undergraduate;
 
   /// 尝试用本地保存的会话直接登录。
   ///
@@ -363,6 +390,18 @@ class NjustJwcService {
         _recordSessionReuse('代理侧会话已失效，改走账号密码登录');
         return false;
       }
+      // 归属校验：探测页只能证明「有人登录着」，不能证明「登录的是这个人」。
+      // 代理侧 CookieJar 按浏览器会话分配，同一台电脑上后一个人打开网页时，
+      // 里面很可能还躺着前一个人的登录态；不复位就直接接管，等于把别人的
+      // 课表 / 成绩当成自己的。宁可多两次请求，也要先比对一次身份。
+      final ownership = await _sessionBelongsTo(session, username);
+      if (ownership != _SessionOwnership.currentAccount) {
+        session.close();
+        _reusedScheduleResponse = null;
+        _reusedScheduleSession = null;
+        _recordSessionReuse('代理侧会话不属于当前账号，不复用并丢弃上游登录态');
+        return false;
+      }
     } catch (error) {
       session.close();
       _recordSessionReuse(
@@ -394,6 +433,42 @@ class NjustJwcService {
       );
       return false;
     }
+  }
+
+  /// 核对某个会话里 CAS 的登录身份是不是 [username]。
+  ///
+  /// Web 端的 Cookie 在代理服务端，客户端既读不到也判断不了里面是谁；共用浏览器
+  /// 时「上一个人没退出」与「我自己登录着」在业务页面上完全一样。所以凡是准备
+  /// 免密接管一份现成登录态的地方，都必须先用这个核对一次。
+  ///
+  /// 身份不符时顺手请求复位代理侧会话（清空上游 Cookie），避免下一次建会话又
+  /// 捡回同一份别人的登录态；身份读不出来时只拒绝复用、不动现有会话 —— 那可能
+  /// 只是一次网络抖动，不该让用户被迫重新登录。
+  Future<_SessionOwnership> _sessionBelongsTo(
+    NjustSession session,
+    String username,
+  ) async {
+    final casUsername = await _fetchCasUsernameOf(session);
+    if (casUsername == null) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'session_reuse_anomaly',
+        step: '会话归属校验：CAS 未返回身份',
+        detail: '按不可复用处理',
+      );
+      return _SessionOwnership.unknown;
+    }
+    if (casUsername != username) {
+      NjustSession.requestProxySessionReset();
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'session_reuse_anomaly',
+        step: '会话归属校验：CAS 身份与当前账号不符',
+        detail: '已请求复位代理侧会话',
+      );
+      return _SessionOwnership.otherAccount;
+    }
+    return _SessionOwnership.currentAccount;
   }
 
   /// 用一次课表页请求确认本科会话是否还有效。
@@ -1156,13 +1231,16 @@ class NjustJwcService {
 
   /// 整栋教学楼某一周的**全周**课表（`xq=1..7`）。
   ///
-  /// 教务只支持按教学楼查询：一次响应就是整楼所有**有排课**的教室，
-  /// 客户端再按日期 / 节次 / 教室切片，避免「查某间教室」多打一次请求。
+  /// 教务只支持按教学楼查询，但支持按节次收窄（`jc1`/`jc2` 为 1~13 小节）。
+  /// [sectionStart] / [sectionEnd] 为 null 表示该侧不限，此时整楼所有有排课的
+  /// 教室都会返回；限定节次后响应体积明显变小，列表也不再用不到的格子。
   Future<List<ClassroomCourseEntry>> fetchClassroomSchedule({
     required String semesterName,
     required String campusCode,
     required String buildingId,
     required int week,
+    int? sectionStart,
+    int? sectionEnd,
   }) {
     if (isGraduatePortal) {
       throw Exception('研究生暂不支持教室课表查询');
@@ -1184,8 +1262,9 @@ class NjustJwcService {
             'zc2': week.toString(),
             'xq': '1',
             'xq2': '7',
-            'jc1': '',
-            'jc2': '',
+            // 空串 = 不限；与教务表单的「请选择」等价。
+            'jc1': sectionStart?.toString() ?? '',
+            'jc2': sectionEnd?.toString() ?? '',
           },
           label: '教室课表',
         );
@@ -1195,6 +1274,7 @@ class NjustJwcService {
         _recordParsed(
           '解析教室课表',
           '学期 $semesterName · 校区 $campusCode · 楼栋 $buildingId · 第 $week 周 · '
+              '节次 ${sectionStart ?? '-'}~${sectionEnd ?? '-'} · '
               '${_uniqueTitles(entries.map((entry) => entry.roomName)).length} 间教室'
               '（${entries.length} 个课程格）',
         );
@@ -1813,7 +1893,7 @@ class NjustJwcService {
     return entries;
   }
 
-  /// `#kbtable` 网格：每行一门课程，后面是 7 天 × 6 个节次组的 42 个数据列。
+  /// `#kbtable` 网格：每行一门课程，后面是「天 × 被查询的节次组」若干数据列。
   ///
   /// 关键词宽泛时会命中**多行**（实测 `建筑` 一次返回 9 门课），
   /// 所以这里按「课程列表」而不是单行处理。
@@ -1825,8 +1905,10 @@ class NjustJwcService {
       return const [];
     }
 
+    final rows = table.querySelectorAll('tr');
+    final columns = _courseGridColumns(rows);
     final entries = <CourseLocationEntry>[];
-    for (final row in table.querySelectorAll('tr')) {
+    for (final row in rows) {
       final cells = row.querySelectorAll('td');
       final nameCell = cells.isEmpty ? null : cells.first;
       // 课程名藏在首列的 <nobr> 里；表头行没有它，据此跳过。
@@ -1838,13 +1920,21 @@ class NjustJwcService {
         continue;
       }
       for (var column = 0; column < cells.length - 1; column++) {
+        // 表头读不出来时退回「7 天 × 6 组」的固定换算（只在无筛选的整表上成立）。
+        final (dayIndex, groupIndex) = column < columns.length
+            ? columns[column]
+            : (
+                column ~/ CourseLocationEntry.sectionsPerDay,
+                column % CourseLocationEntry.sectionsPerDay,
+              );
         final cell = cells[column + 1];
         for (final content in cell.querySelectorAll(
           '.kbcontent1, .kbcontent',
         )) {
           final entry = _parseCourseLocationCell(
             courseName: courseName,
-            dataColumnIndex: column,
+            dayIndex: dayIndex,
+            sectionGroupIndex: groupIndex,
             innerHtml: content.innerHtml,
           );
           if (entry != null) {
@@ -1856,13 +1946,70 @@ class NjustJwcService {
     return entries;
   }
 
+  /// 表头里的节次组标签，下标即 [CourseLocationEntry.sectionGroupIndex]。
+  static const List<String> _courseSectionGroupLabels = [
+    '010203',
+    '0405',
+    '0607',
+    '080910',
+    '111213',
+    '14',
+  ];
+
+  /// 由表头推导每个数据列的（星期, 节次组）。
+  ///
+  /// **不能按固定 7×6 = 42 列硬算**：列数 = 7 天 × 本次命中的节次组数，随查询
+  /// 变化——实测同一接口，无筛选 43 列（课程 + 42）、`jc=6-10` 15 列
+  /// （课程 + 7 天 × 2 组）、只落在一组内（`jc=1-2`）8 列（课程 + 7 天）。按
+  /// 42 列硬算会把「星期四 第二大节」读成「星期二 第二大节」，表现就是筛选
+  /// 之后时间全错位。
+  ///
+  /// 表头两行：第一行 7 个星期（每列一个），第二行首列「课程\节次」、其后每列
+  /// 一个节次组标签，按「天优先」重复（周一 0607、周一 080910、周二 0607…），
+  /// 所以 `天 = 列序 ~/ 每天组数`，组由标签本身查表得到。
+  static List<(int, int)> _courseGridColumns(List<dom.Element> rows) {
+    for (final row in rows) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 2) continue;
+      // 只认真正的表头：首列是「课程\节次」。课程名也可能以「课程」开头
+      // （如《课程设计》），靠「没有 <nobr>」再排一次。
+      final firstText = _normalizeWhitespaceStatic(cells.first.text);
+      if (!firstText.startsWith('课程') || !firstText.contains('节次')) continue;
+      if (cells.first.querySelector('nobr') != null) continue;
+      final labels = [
+        for (var index = 1; index < cells.length; index++)
+          _normalizeWhitespaceStatic(cells[index].text),
+      ];
+      // 标签按天重复（周一 010203、周一 0405、周二 010203…），第一次重复出现
+      // 就是「每天几组」；整天只有一组时永远不重复，按 1 处理。
+      var groupsPerDay = 1;
+      for (var index = 1; index < labels.length; index++) {
+        if (labels[index] == labels[0]) {
+          groupsPerDay = index;
+          break;
+        }
+      }
+      return [
+        for (var column = 0; column < labels.length; column++)
+          (
+            column ~/ groupsPerDay,
+            _courseSectionGroupLabels.contains(labels[column])
+                ? _courseSectionGroupLabels.indexOf(labels[column])
+                : column % groupsPerDay,
+          ),
+      ];
+    }
+    return const [];
+  }
+
   /// 一个命中格子 → 结构化结果。
   ///
   /// 单元格按 `<br>` 拆成三段：班级 / 教师 + 周次 / 地点。
   /// 第 3 段可能缺失（网课没有教室），此时地点为空串而不是整条丢弃。
   static CourseLocationEntry? _parseCourseLocationCell({
     required String courseName,
-    required int dataColumnIndex,
+    required int dayIndex,
+    required int sectionGroupIndex,
     required String innerHtml,
   }) {
     final segments = _splitCourseLocationSegments(innerHtml);
@@ -1893,8 +2040,8 @@ class NjustJwcService {
       teacher: teacher,
       location: location,
       weeksText: weeksText,
-      dayIndex: dataColumnIndex ~/ CourseLocationEntry.sectionsPerDay,
-      sectionGroupIndex: dataColumnIndex % CourseLocationEntry.sectionsPerDay,
+      dayIndex: dayIndex,
+      sectionGroupIndex: sectionGroupIndex,
     );
   }
 
@@ -1991,6 +2138,7 @@ class NjustJwcService {
     // 换了账号，可见范围可能不同：下一轮高级搜索重新抓一次院系选项。
     _courseLocationFilterOptions = null;
     _clearPendingIdsAuth();
+    clearQrLogin();
     if (clearPersisted) unawaited(_clearPersistedSession());
   }
 
@@ -2372,9 +2520,41 @@ class NjustJwcService {
     required String password,
     required String captcha,
     required _PortalType accountType,
+    bool retryAfterSessionReset = true,
   }) async {
     final hasPreparedContext = _pendingIdsAuth?.username == username;
-    final authContext = await _prepareIdsAuth(username, forceRefresh: false);
+    late final _IdsAuthContext authContext;
+    try {
+      authContext = await _prepareIdsAuth(username, forceRefresh: false);
+    } on _IdsAlreadyAuthenticated catch (existing) {
+      if (existing.username == username) {
+        // CAS 里登录的就是这个账号：不用再提交密码，直接换票进业务门户。
+        return _loginWithExistingIdsSession(
+          username: username,
+          accountType: accountType,
+        );
+      }
+      // CAS 里登录的是**别人**：代理侧还留着上一个人的登录态。先把整个上游
+      // CookieJar 丢掉，再用干净的会话重走一遍表单登录——不重试的话，用户只会
+      // 看到一句「有其它账号登录着」，还得自己再点一次登录。
+      NjustSession.requestProxySessionReset();
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'session_reuse_anomaly',
+        step: '统一身份认证已登录其它账号，已复位代理侧会话',
+        detail: retryAfterSessionReset ? '改用账号密码重新登录' : '重试后仍拿到已登录页面',
+      );
+      if (!retryAfterSessionReset) {
+        throw Exception('浏览器中还留着其它账号的登录态，已重置，请重新登录');
+      }
+      return _loginIds(
+        username: username,
+        password: password,
+        captcha: captcha,
+        accountType: accountType,
+        retryAfterSessionReset: false,
+      );
+    }
     if (authContext.captchaImageBytes != null &&
         (!hasPreparedContext || captcha.isEmpty)) {
       throw Exception('统一身份认证需要验证码');
@@ -2419,6 +2599,7 @@ class NjustJwcService {
       throw Exception(message);
     }
     return _completeIdsLogin(
+      session: authContext.session,
       authContext: authContext,
       response: response,
       accountType: accountType,
@@ -2426,15 +2607,59 @@ class NjustJwcService {
     );
   }
 
+  /// CAS 里已经登录着**当前账号**、但教务侧会话已过期时的收尾。
+  ///
+  /// 典型场景（Web）：代理侧的上次登录还没到期，教务的 JSESSIONID 先过期了，
+  /// 于是「取登录页」被 CAS 直接 302 到业务门户，拿不到表单——过去这里会报
+  /// 「统一身份认证登录页解析失败」，静默重登随之终止，课表 / 考试 / 成绩全部
+  /// 变成未登录。既然 CAS 已经认了这个身份，就不必再要一次密码，直接用这份
+  /// 登录态换票进本科教务 / 研究生门户。
+  ///
+  /// **调用前必须已确认 CAS 里的身份就是 [username]**：共用浏览器时，别人的
+  /// 登录态同样会让登录页变成「已认证」。
+  Future<bool> _loginWithExistingIdsSession({
+    required String username,
+    required _PortalType accountType,
+  }) async {
+    final session = _sessionFactory();
+    late final http.Response entry;
+    try {
+      entry = await session.get(
+        Uri.parse(_idsLoginUrl),
+        headers: _buildIdsHeaders(),
+        followRedirects: false,
+      );
+    } catch (_) {
+      session.close();
+      rethrow;
+    }
+    _ensureNotBlockedPage(_decodeResponseBody(entry.bodyBytes));
+    if (entry.statusCode != 200 && !_isRedirectStatusCode(entry.statusCode)) {
+      session.close();
+      throw Exception('统一身份认证状态异常，请重新登录');
+    }
+    _recordSessionReuse('统一身份认证已登录当前账号，跳过密码直接换票');
+    return _completeIdsLogin(
+      session: session,
+      response: entry,
+      accountType: accountType,
+      username: username,
+    );
+  }
+
   /// 登录凭证提交成功后，跟随 IDS 跳转、校验办事大厅 / 本科 SSO 并落会话。
   ///
-  /// 普通登录与「单处登录 → 继续登录」共用这一段，避免两条路径的跳转/校验
-  /// 逻辑分叉。
+  /// 密码登录、「单处登录 → 继续登录」与「CAS 已登录当前账号」共用这一段，
+  /// 避免几条路径的跳转/校验逻辑分叉。
+  ///
+  /// [authContext] 只在密码登录路径上有值：它带着这张 `execution` 已被消费的
+  /// 待定上下文，失败时要一并清掉；免密路径没有上下文可清。
   Future<bool> _completeIdsLogin({
-    required _IdsAuthContext authContext,
+    required NjustSession session,
     required http.Response response,
     required _PortalType accountType,
     required String username,
+    _IdsAuthContext? authContext,
   }) async {
     try {
       final body = _decodeResponseBody(response.bodyBytes);
@@ -2442,7 +2667,7 @@ class NjustJwcService {
       // 仍然保持待决定状态，交给用户再次选择。
       _throwIfSingleSession(body, accountType, username);
       final portalResponse = await _followIdsRedirectChain(
-        authContext.session,
+        session,
         initialResponse: response,
         referer: _idsLoginUrl,
       );
@@ -2453,13 +2678,13 @@ class NjustJwcService {
         throw Exception('统一身份认证未完成，请重新登录');
       }
       if (accountType == _PortalType.undergraduate) {
-        final entry = await authContext.session.get(
+        final entry = await session.get(
           Uri.parse(_undergraduateSsoUrl),
           headers: _buildIdsHeaders(),
           followRedirects: false,
         );
         final main = await _followIdsRedirectChain(
-          authContext.session,
+          session,
           initialResponse: entry,
           referer: _undergraduateSsoUrl,
         );
@@ -2471,7 +2696,7 @@ class NjustJwcService {
         }
       }
       _session?.close();
-      _session = authContext.session;
+      _session = session;
       _portalType = accountType;
       _graduateCourseQueryUrl = null;
       _graduateScoreQueryUrl = null;
@@ -2492,7 +2717,13 @@ class NjustJwcService {
       // 保留 pending auth / pending single-session，供用户再次决定。
       rethrow;
     } catch (_) {
-      if (identical(_pendingIdsAuth, authContext)) _clearPendingIdsAuth();
+      if (authContext != null && identical(_pendingIdsAuth, authContext)) {
+        // 这张 execution 已被消费，连同会话一起丢弃（会一并 close）。
+        _clearPendingIdsAuth();
+      } else if (!identical(_session, session)) {
+        // 还没接管就失败了：这个会话不该继续挂着。
+        session.close();
+      }
       _pendingSingleSession = null;
       rethrow;
     }
@@ -2511,6 +2742,320 @@ class NjustJwcService {
       username: username,
     );
     throw IdsSingleSessionRequiredException(_pendingSingleSession!.form);
+  }
+
+  /// 本机公网 IP（学校接口，无需登录）。
+  ///
+  /// 用于免密登录的安全提醒：告诉用户「这条授权链接是从哪个网络发起的」。
+  Future<String?> fetchClientIp() async {
+    try {
+      final response = await http.get(
+        Uri.parse('https://ehall2.njust.edu.cn/common/clientIp'),
+        headers: _headers,
+      );
+      final body = utf8.decode(response.bodyBytes, allowMalformed: true);
+      final data = jsonDecode(body);
+      if (data is Map && data['data'] is String) {
+        final ip = (data['data'] as String).trim();
+        if (ip.isNotEmpty) return ip;
+      }
+    } catch (error) {
+      debugPrint('[ip] fetchClientIp failed: $error');
+    }
+    return null;
+  }
+
+  /// IP 归属地（pconline，GBK 编码）。
+  ///
+  /// 返回形如「河北省沧州市 联通」；失败返回 null。
+  Future<String?> fetchIpLocation(String ip) async {
+    try {
+      final response = await http.get(
+        Uri.parse(
+          'https://whois.pconline.com.cn/jsFunction.jsp'
+          '?callback=jsShow&ip=${Uri.encodeComponent(ip)}',
+        ),
+        headers: {
+          'User-Agent': _desktopUserAgent,
+          'Referer': 'https://whois.pconline.com.cn/',
+        },
+      );
+      // 响应是 GBK，必须先转码再匹配，否则中文全是替换字符。
+      final text = await GbkCodecService.decode(response.bodyBytes);
+      final match = RegExp(r"jsShow\('([^']*)'").firstMatch(text);
+      final location = match?.group(1)?.trim();
+      if (location != null && location.isNotEmpty) return location;
+      debugPrint('[ip] location empty, raw=${text.trim()}');
+    } catch (error) {
+      debugPrint('[ip] fetchIpLocation failed: $error');
+    }
+    return null;
+  }
+
+  /// 二维码图片（PNG）：`getCode?uuid=` 匿名可取，只需带上 Referer。
+  Future<Uint8List?> fetchQrCodeImage(String uuid) async {
+    try {
+      final response = await http.get(
+        Uri.parse(
+          '$_authserverBase/qrCode/getCode'
+          '?uuid=${Uri.encodeComponent(uuid)}',
+        ),
+        headers: {
+          'User-Agent': _desktopUserAgent,
+          'Referer': _idsLoginUrl,
+        },
+      );
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+        return response.bodyBytes;
+      }
+    } catch (error) {
+      debugPrint('[qr] fetchQrCodeImage failed: $error');
+    }
+    return null;
+  }
+
+  /// 从 CAS 读回当前登录账号的学号（`cas:user`）。
+  ///
+  /// 登录时那张 service ticket 已经被目标服务消费掉了，再校验只会得到
+  /// `INVALID_TICKET`（CAS 票据一次性），所以这里用一个独立 service 重新签发
+  /// 一张，专门用来读用户标识：两个 GET，不碰任何业务页面。
+  Future<String?> fetchCasUsername() async {
+    final session = _session;
+    if (session == null) return null;
+    final username = await _fetchCasUsernameOf(session);
+    // 只有「已接管的正式会话」的身份才写回账号状态：探测别人会话时覆盖它，会让
+    // 界面显示上一个账号的学号。
+    if (username != null) _activeUsername ??= username;
+    return username;
+  }
+
+  /// 用**指定会话**读回 CAS 里的登录身份（`cas:user`）；没登录时返回 null。
+  ///
+  /// 与 [fetchCasUsername] 的唯一区别是「问哪个会话」：登录页里没有表单时，
+  /// 手上那个会话还没被接管；归属校验也必须问待接管的那个，否则问出来的成了
+  /// 另一个身份。
+  Future<String?> _fetchCasUsernameOf(NjustSession session) async {
+    const service = 'https://ehall2.njust.edu.cn/login';
+    try {
+      final ticketResponse = await session.get(
+        Uri.parse(
+          '$_authserverBase/login?service=${Uri.encodeComponent(service)}',
+        ),
+        headers: _buildIdsHeaders(),
+        followRedirects: false,
+      );
+      final location =
+          ticketResponse.headers['location'] ??
+          ticketResponse.headers['Location'];
+      if (location == null || location.isEmpty) return null;
+      final ticket = Uri.tryParse(location)?.queryParameters['ticket'];
+      if (ticket == null || ticket.isEmpty) return null;
+
+      final validateResponse = await session.get(
+        Uri.parse(
+          '$_authserverBase/serviceValidate'
+          '?service=${Uri.encodeComponent(service)}'
+          '&ticket=${Uri.encodeComponent(ticket)}',
+        ),
+        headers: _buildIdsHeaders(),
+      );
+      final body = _decodeResponseBody(validateResponse.bodyBytes);
+      final match = RegExp(r'<cas:user>([^<]+)</cas:user>').firstMatch(body);
+      final username = match?.group(1)?.trim();
+      if (username == null || username.isEmpty) return null;
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'login',
+        step: 'CAS 取学号',
+        detail: '已取到账号标识（${username.length} 位）',
+      );
+      return username;
+    } catch (_) {
+      // 取不到不算登录失败：由上层决定是否让用户补填。
+      return null;
+    }
+  }
+
+  /// 二维码登录：申请一张待授权的 uuid，并把这次会话保留下来。
+  ///
+  /// 先用一个全新的匿名会话打开登录页（拿 Cookie），再取 uuid——二维码
+  /// 授权成功后，CAS 是把登录态写进**这个会话**的，所以必须全程复用同一个
+  /// [NjustSession]。
+  Future<String?> requestQrLoginToken() async {
+    clearQrLogin();
+    final session = _sessionFactory();
+    try {
+      await session.get(Uri.parse(_idsLoginUrl), headers: _buildIdsHeaders());
+      final tokenResponse = await session.get(
+        Uri.parse(
+          '$_authserverBase/qrCode/getToken'
+          '?ts=${DateTime.now().millisecondsSinceEpoch}',
+        ),
+        headers: _buildIdsHeaders(referer: _idsLoginUrl),
+      );
+      final uuid = _decodeResponseBody(tokenResponse.bodyBytes).trim();
+      if (!uuid.startsWith('QR-')) {
+        session.close();
+        return null;
+      }
+      _qrLoginSession = session;
+      _qrLoginUuid = uuid;
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'login',
+        step: '二维码登录：申请 uuid',
+        detail: uuid,
+      );
+      return uuid;
+    } catch (_) {
+      session.close();
+      return null;
+    }
+  }
+
+  /// 二维码登录要展示给用户的链接（手机端打开后点「确认登录」）。
+  static String qrLoginLink(String uuid) =>
+      '$_authserverBase/qrCode/qrCodeLogin.do'
+      '?uuid=${Uri.encodeComponent(uuid)}';
+
+  /// 轮询二维码状态：0 未扫、1 已确认、2 已扫描待确认、3 已失效。
+  Future<int?> pollQrLoginStatus() async {
+    final session = _qrLoginSession;
+    final uuid = _qrLoginUuid;
+    if (session == null || uuid == null) return null;
+    try {
+      final response = await session.get(
+        Uri.parse(
+          '$_authserverBase/qrCode/getStatus.htl'
+          '?uuid=${Uri.encodeComponent(uuid)}'
+          '&ts=${DateTime.now().millisecondsSinceEpoch}',
+        ),
+        headers: _buildIdsHeaders(referer: _idsLoginUrl),
+      );
+      return int.tryParse(_decodeResponseBody(response.bodyBytes).trim());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 用户在手机上确认后，提交 `qrLoginForm` 完成登录。
+  Future<bool> completeQrLoginLogin() async {
+    final session = _qrLoginSession;
+    final uuid = _qrLoginUuid;
+    if (session == null || uuid == null) return false;
+    const service = 'https://ehall2.njust.edu.cn/login';
+    try {
+      final response = await session.postForm(
+        Uri.parse(
+          '$_authserverBase/login'
+          '?display=qrLogin&service=${Uri.encodeComponent(service)}',
+        ),
+        headers: {
+          ..._buildIdsHeaders(referer: _idsLoginUrl),
+          'Origin': 'https://ids.njust.edu.cn',
+        },
+        fields: {
+          'uuid': uuid,
+          'cllt': 'qrLogin',
+          'dllt': 'generalLogin',
+          'execution': 'e1s1',
+          '_eventId': 'submit',
+          'rmShown': '1',
+        },
+        followRedirects: false,
+        label: '二维码登录（提交）',
+      );
+      final ok = await _finalizeQrLogin(session, response);
+      // 成功后这个会话已经是正式会话，只松开引用，绝不能 close。
+      if (ok) _detachQrLogin();
+      return ok;
+    } catch (_) {
+      clearQrLogin();
+      rethrow;
+    }
+  }
+
+  /// 二维码登录的收尾：跟随跳转、校验门户、落会话。
+  ///
+  /// 与密码登录的 `_completeIdsLogin` 做同样的事，但不依赖账号密码上下文
+  /// （扫码时还没有学号），因此单独一份；学号在登录成功后再用
+  /// [fetchCasUsername] 补。
+  Future<bool> _finalizeQrLogin(
+    NjustSession session,
+    http.Response response,
+  ) async {
+    final body = _decodeResponseBody(response.bodyBytes);
+    // 单处登录提示与门户无关，扫码场景里不弹决策卡片（此时还不知道账号类型，
+    // 贸然继续会进错门户），直接要求用户先关掉该设置。
+    if (isIdsSingleSessionPage(body)) {
+      throw Exception('账号已开启单处登录，请先在统一身份认证中关闭后再扫码登录');
+    }
+    final portalResponse = await _followIdsRedirectChain(
+      session,
+      initialResponse: response,
+      referer: _idsLoginUrl,
+    );
+    final portalBody = _decodeResponseBody(portalResponse.bodyBytes);
+    _ensureNotBlockedPage(portalBody);
+    if (portalResponse.statusCode != 200 ||
+        portalBody.contains('pwdEncryptSalt')) {
+      throw Exception('二维码登录未完成，请重试');
+    }
+
+    // CAS 会话此时已建立，但学号还不知道：先落到 _session，再用 CAS 协议取回，
+    // 由学号决定进哪个门户——扫码本身与本科/研究生无关。
+    _session?.close();
+    _session = session;
+    final username = await fetchCasUsername() ?? '';
+    final accountType = _portalTypeOf(username);
+
+    if (accountType == _PortalType.undergraduate) {
+      final entry = await session.get(
+        Uri.parse(_undergraduateSsoUrl),
+        headers: _buildIdsHeaders(),
+        followRedirects: false,
+      );
+      final main = await _followIdsRedirectChain(
+        session,
+        initialResponse: entry,
+        referer: _undergraduateSsoUrl,
+      );
+      final mainBody = _decodeResponseBody(main.bodyBytes);
+      _ensureNotBlockedPage(mainBody);
+      if (main.statusCode != 200 ||
+          !(mainBody.contains('Top1_divLoginName') ||
+              mainBody.contains('学生个人中心'))) {
+        throw Exception('本科教务系统登录未完成，请重试');
+      }
+    } else {
+      await _initializeGraduatePortal(username);
+    }
+
+    _portalType = accountType;
+    _graduateCourseQueryUrl = null;
+    _graduateScoreQueryUrl = null;
+    _pendingIdsAuth = null;
+    _pendingSingleSession = null;
+    await _persistSession();
+    _recordEvent(
+      module: LogModule.http,
+      eventType: 'login',
+      step: '二维码登录完成',
+      detail: accountType == _PortalType.graduate ? '研究生门户' : '本科教务',
+    );
+    return true;
+  }
+
+  /// 丢弃二维码登录的临时会话（取消、超时、失败后都要调）。
+  void clearQrLogin() {
+    _qrLoginSession?.close();
+    _detachQrLogin();
+  }
+
+  /// 只松开引用、不关闭会话：登录成功后它已经是正式会话了。
+  void _detachQrLogin() {
+    _qrLoginSession = null;
+    _qrLoginUuid = null;
   }
 
   /// 用户确认「继续登录（踢出其他设备）」后，提交 continue 表单。
@@ -2543,6 +3088,7 @@ class NjustJwcService {
         detail: 'execution=${form.fields['execution'] ?? ''}',
       );
       return await _completeIdsLogin(
+        session: authContext.session,
         authContext: authContext,
         response: response,
         accountType: pending.accountType,
@@ -2643,7 +3189,12 @@ class NjustJwcService {
               ?.trim() ??
           '';
       if (execution.isEmpty || passwordSalt.isEmpty) {
-        session.close();
+        // 登录页里没有表单，最常见的原因是 CAS 认为这个会话「已经登录过」：
+        // 带着有效的 TGC 访问 /authserver/login?service=... 会被直接 302 到业务
+        // 门户，拿回来的是办事大厅的前端外壳，自然没有 execution。这既不是页面
+        // 改版也不是网络问题，先读回 CAS 里的身份，交给上层决定后面怎么走。
+        final casUsername = await _fetchCasUsernameOf(session);
+        if (casUsername != null) throw _IdsAlreadyAuthenticated(casUsername);
         throw Exception('统一身份认证登录页解析失败');
       }
 
@@ -3790,6 +4341,25 @@ class _KbScheduleItem {
 }
 
 enum _PortalType { undergraduate, graduate }
+
+/// 一份现成登录态到底是谁的。
+///
+/// [unknown] 表示读不出 CAS 身份（未登录、接口异常），与「确定是别人」必须
+/// 区分：前者只拒绝复用，后者要顺手把代理侧会话整个丢掉。
+enum _SessionOwnership { currentAccount, otherAccount, unknown }
+
+/// 登录页里没有表单、CAS 却表示这个会话已经登录过。
+///
+/// 不是错误，而是「可以免密继续」的信号；带上 CAS 里的身份，由上层决定是直接
+/// 换票，还是先复位代理侧会话再重来。
+class _IdsAlreadyAuthenticated implements Exception {
+  const _IdsAlreadyAuthenticated(this.username);
+
+  final String username;
+
+  @override
+  String toString() => '_IdsAlreadyAuthenticated($username)';
+}
 
 class _IdsAuthContext {
   const _IdsAuthContext({

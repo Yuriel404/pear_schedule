@@ -24,9 +24,22 @@ void main() {
       expect(AccountType.fromStudentId('JY2123456789'), AccountType.graduate);
     });
 
+    test('其它字母前缀同样先剥掉再看首位', () {
+      // 学校出现过不止 JY 一种字母开头：判定的是前缀之后的正式学号。
+      expect(AccountType.fromStudentId('A9123456789'), AccountType.undergraduate);
+      expect(AccountType.fromStudentId('ZY9123456789'), AccountType.undergraduate);
+      expect(AccountType.fromStudentId('a9123456789'), AccountType.undergraduate);
+      expect(AccountType.fromStudentId('B2021123456'), AccountType.graduate);
+    });
+
+    test('字母前缀前面有空白也能识别', () {
+      expect(AccountType.fromStudentId('  A9123456789  '), AccountType.undergraduate);
+    });
+
     test('异常输入落到研究生，不抛错', () {
       expect(AccountType.fromStudentId(''), AccountType.graduate);
       expect(AccountType.fromStudentId('JY'), AccountType.graduate);
+      expect(AccountType.fromStudentId('ABC'), AccountType.graduate);
     });
   });
 }
