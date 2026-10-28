@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <TextView
+        android:id="@+id/week_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:text="本周概览"
+        android:textColor="#7C6BD6"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:layout_marginTop="5dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/week_bar_0"
+            android:layout_width="4dp"
+            android:layout_height="13dp"
+            android:layout_marginRight="8dp"
+            android:background="#D8D2F5" />
+
+        <TextView
+            android:id="@+id/week_day_0"
+            android:layout_width="36dp"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:text="周一"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/week_count_0"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:includeFontPadding="false"
+            android:text="3 门"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/week_bar_1"
+            android:layout_width="4dp"
+            android:layout_height="13dp"
+            android:layout_marginRight="8dp"
+            android:background="#D8D2F5" />
+
+        <TextView
+            android:id="@+id/week_day_1"
+            android:layout_width="36dp"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:text="周二"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/week_count_1"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:includeFontPadding="false"
+            android:text="3 门"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/week_bar_2"
+            android:layout_width="4dp"
+            android:layout_height="13dp"
+            android:layout_marginRight="8dp"
+            android:background="#D8D2F5" />
+
+        <TextView
+            android:id="@+id/week_day_2"
+            android:layout_width="36dp"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:text="周三"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/week_count_2"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:includeFontPadding="false"
+            android:text="3 门"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/week_bar_3"
+            android:layout_width="4dp"
+            android:layout_height="13dp"
+            android:layout_marginRight="8dp"
+            android:background="#D8D2F5" />
+
+        <TextView
+            android:id="@+id/week_day_3"
+            android:layout_width="36dp"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:text="周四"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/week_count_3"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:includeFontPadding="false"
+            android:text="3 门"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/week_bar_4"
+            android:layout_width="4dp"
+            android:layout_height="13dp"
+            android:layout_marginRight="8dp"
+            android:background="#D8D2F5" />
+
+        <TextView
+            android:id="@+id/week_day_4"
+            android:layout_width="36dp"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:text="周五"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/week_count_4"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:includeFontPadding="false"
+            android:text="3 门"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/week_bar_5"
+            android:layout_width="4dp"
+            android:layout_height="13dp"
+            android:layout_marginRight="8dp"
+            android:background="#EEF0F5" />
+
+        <TextView
+            android:id="@+id/week_day_5"
+            android:layout_width="36dp"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:text="周六"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/week_count_5"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:includeFontPadding="false"
+            android:text="无课"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/week_bar_6"
+            android:layout_width="4dp"
+            android:layout_height="13dp"
+            android:layout_marginRight="8dp"
+            android:background="#EEF0F5" />
+
+        <TextView
+            android:id="@+id/week_day_6"
+            android:layout_width="36dp"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:text="周日"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/week_count_6"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:includeFontPadding="false"
+            android:text="无课"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+</LinearLayout>

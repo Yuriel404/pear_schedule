@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import com.njustschedule.njust_schedule.widget.WidgetUpdater
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -102,7 +103,7 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "refresh" -> {
-                    TodayScheduleWidgetProvider.updateAll(this)
+                    WidgetUpdater.updateAll(this)
                     result.success(null)
                 }
 

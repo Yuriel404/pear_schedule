@@ -73,8 +73,8 @@ class TodayWidgetSync {
           final date = firstWeekMonday.add(
             Duration(days: (week - 1) * 7 + day),
           );
-          // 过去的日期不再写：小组件只需要今天及以后的数据。
-          if (date.isBefore(today)) continue;
+          // 保留过去一周：4x4 本周概览要显示周一到周日，周一、周二可能已经过去。
+          if (date.isBefore(today.subtract(const Duration(days: 7)))) continue;
           final list = courses
               .where(
                 (course) =>
