@@ -600,6 +600,17 @@ class LocalAccountRepository extends AccountRepository {
       if (isDisposed || request != _captchaRequest) return;
       _loginCaptchaImageBytes = bytes;
       notifyListeners();
+    } on IdsSingleSessionRequiredException catch (error) {
+      // 输入学号后的验证码探测也可能拿到「单处登录提示」页（CAS 卡在待
+      // 确认流程时，GET 登录页只会返回该页）。与登录路径一致地进入待决定
+      // 状态，让登录页直接弹出选择弹窗，而不是只显示一行错误文字。
+      if (isDisposed || request != _captchaRequest) return;
+      _loginCaptchaImageBytes = null;
+      _needsSingleSessionDecision = true;
+      _canContinueSingleSession = error.form != null;
+      _singleSessionForm = error.form;
+      _lastError = null;
+      notifyListeners();
     } catch (error) {
       if (isDisposed || request != _captchaRequest) return;
       _loginCaptchaImageBytes = null;

@@ -30,6 +30,10 @@ class _InMemoryPreferences implements PreferencesService {
   }
 }
 
+/// 落盘 JSON 的时间只保留毫秒，测试基准时间也截断到毫秒，避免微秒误差。
+DateTime _nowMillis() =>
+    DateTime.fromMillisecondsSinceEpoch(DateTime.now().millisecondsSinceEpoch);
+
 void main() {
   group('PreferencesSessionPersistence', () {
     test('写入后读出：Cookie、归属学号与保存时间一致', () async {
@@ -87,6 +91,90 @@ void main() {
       final persistence = PreferencesSessionPersistence(storage);
       await persistence.write(username: '123456789012', cookies: []);
       expect(await persistence.read(), isNull);
+    });
+  });
+
+  group('PersistedSession.reusableUntil', () {
+    PersistedSession session(
+      List<Map<String, dynamic>> cookies, {
+      DateTime? savedAt,
+    }) => PersistedSession(
+      cookies: cookies,
+      savedAt: savedAt ?? DateTime.now(),
+      username: '123456789012',
+    );
+
+    Map<String, dynamic> cookie(String name, {DateTime? expires}) => {
+      'name': name,
+      'value': 'v',
+      'expires': expires?.millisecondsSinceEpoch,
+    };
+
+    test('没有带有效期的 Cookie：退化成兜底窗口（6 小时）', () {
+      final savedAt = _nowMillis();
+      final until = session([
+        cookie('JSESSIONID'),
+        cookie('CASTGC'),
+      ], savedAt: savedAt).reusableUntil();
+
+      expect(until, savedAt.add(const Duration(hours: 6)));
+    });
+
+    test('免登录票据还在：窗口跟着票据的实际过期时间走', () {
+      final savedAt = _nowMillis();
+      final ticketExpiry = savedAt.add(const Duration(days: 30));
+      final until = session([
+        cookie('JSESSIONID'),
+        cookie('cgstc', expires: ticketExpiry),
+      ], savedAt: savedAt).reusableUntil();
+
+      expect(until, ticketExpiry);
+    });
+
+    test('多个带有效期的 Cookie 取最晚的一个', () {
+      final savedAt = _nowMillis();
+      final near = savedAt.add(const Duration(days: 2));
+      final far = savedAt.add(const Duration(days: 20));
+      final until = session([
+        cookie('CASTGC', expires: near),
+        cookie('cgstc', expires: far),
+      ], savedAt: savedAt).reusableUntil();
+
+      expect(until, far);
+    });
+
+    test('界面语言 Cookie 的有效期不参与计算', () {
+      final savedAt = _nowMillis();
+      final until = session([
+        cookie('JSESSIONID'),
+        cookie(
+          'org.springframework.web.servlet.i18n.CookieLocaleResolver.LOCALE',
+          expires: savedAt.add(const Duration(days: 30)),
+        ),
+      ], savedAt: savedAt).reusableUntil();
+
+      expect(until, savedAt.add(const Duration(hours: 6)));
+    });
+
+    test('服务端给出超长有效期时受防呆上限约束（90 天）', () {
+      final savedAt = _nowMillis();
+      final until = session([
+        cookie('cgstc', expires: savedAt.add(const Duration(days: 3650))),
+      ], savedAt: savedAt).reusableUntil();
+
+      expect(until, savedAt.add(const Duration(days: 90)));
+    });
+
+    test('票据已过期：截止时间已过，调用方据此直接走登录', () {
+      final savedAt = DateTime.now().subtract(const Duration(days: 40));
+      final until = session([
+        cookie(
+          'cgstc',
+          expires: DateTime.now().subtract(const Duration(days: 10)),
+        ),
+      ], savedAt: savedAt).reusableUntil();
+
+      expect(until.isBefore(DateTime.now()), isTrue);
     });
   });
 }

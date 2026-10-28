@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/repositories/account_repository.dart';
 import 'package:njust_schedule/services/ids_single_session.dart';
@@ -19,6 +21,14 @@ class _FakeService extends NjustJwcService {
     bool continueSingleSession = false,
   }) async {
     if (continueSingleSession) return true;
+    throw const IdsSingleSessionRequiredException(_form);
+  }
+
+  @override
+  Future<Uint8List?> checkIdsCaptchaRequirement(
+    String username, {
+    required bool isGraduateAccount,
+  }) async {
     throw const IdsSingleSessionRequiredException(_form);
   }
 }
@@ -112,6 +122,23 @@ void main() {
       expect(repository.needsSingleSessionDecision, isFalse);
       expect(repository.canContinueSingleSession, isFalse);
       expect(repository.lastError, isNull);
+    });
+
+    test('验证码探测遇到单处登录页时同样进入待决定状态，不报错误文字', () async {
+      // CAS 卡在待确认流程时，GET 登录页只会返回提示页（2026-10-22 诊断日志
+      // 14:06:36 一例，曾报「统一身份认证登录页解析失败」卡死登录）。
+      final repository = LocalAccountRepository(_FakeService(), _FakeStorage());
+
+      await repository.checkLoginCaptchaRequirement(
+        '923000001',
+        isGraduateAccount: false,
+      );
+
+      expect(repository.needsSingleSessionDecision, isTrue);
+      expect(repository.canContinueSingleSession, isTrue);
+      expect(repository.singleSessionForm, same(_form));
+      expect(repository.lastError, isNull);
+      expect(repository.needsLoginCaptcha, isFalse);
     });
   });
 }

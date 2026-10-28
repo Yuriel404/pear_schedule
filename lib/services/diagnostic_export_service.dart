@@ -3,10 +3,15 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'web_file_download.dart' as web_file;
+
 /// 诊断日志导出。
 ///
 /// 报告动辄几 KB 到上百 KB，塞进剪贴板既难粘贴也容易被截断，
 /// 因此统一导出为 txt 文件后交给系统分享（微信用「文件」发送即可）。
+///
+/// Web 端例外：桌面浏览器支持 `navigator.share(files)`，share_plus 会弹
+/// Web Share 面板而不是下载；所以 Web 上改为直接下载文件。
 class DiagnosticExportService {
   const DiagnosticExportService();
 
@@ -23,10 +28,23 @@ class DiagnosticExportService {
     return '${prefix}_$stamp.txt';
   }
 
-  /// 把文本作为 txt 附件交给系统分享。
+  /// 把文本作为 txt 文件直接下载（仅 Web 有意义）。
+  ///
+  /// 桌面 Chrome / Edge 的 `navigator.canShare(files)` 为 true，share_plus 会弹
+  /// Web Share 面板；`downloadFallbackEnabled` 只在不能分享时才生效。诊断日志
+  /// 在电脑上需要的是「另存为」，所以这里绕过分享，主动触发浏览器下载。
+  Future<bool> downloadAsTextFile(String content, {required String fileName}) {
+    return web_file.downloadFile(
+      utf8.encode(content),
+      fileName: fileName,
+      mimeType: 'text/plain',
+    );
+  }
+
+  /// 把文本作为 txt 附件交给系统分享（非 Web 平台）。
   ///
   /// [XFile.fromData] 由 share_plus 在分享前落盘为临时文件，
-  /// 因此无需自行申请存储权限；Web 上不可用时会自动降级为下载文件。
+  /// 因此无需自行申请存储权限；Web 上由 [downloadAsTextFile] 直接下载。
   /// 把分享结果转成给用户看的一句话提示。
   static String describeResult(ShareResult result, String fileName) {
     final status = result.status;

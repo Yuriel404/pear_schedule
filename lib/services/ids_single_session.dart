@@ -118,8 +118,10 @@ class IdsSingleSessionRequiredException implements Exception {
   /// 可提交的 continue 表单；null 表示页面结构变化，当前无法自动继续。
   final IdsSingleSessionForm? form;
 
+  /// toString 直接面向用户：这个异常会经 catch-all 进入 `_lastError`
+  /// （如验证码状态查询、静默重登日志），不能把类名暴露给学生。
   @override
-  String toString() => 'IdsSingleSessionRequiredException';
+  String toString() => '账号已在其他设备登录，请先处理单处登录提示';
 }
 
 String? _inputValue(dom.Element form, String name) {

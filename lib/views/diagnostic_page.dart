@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -83,14 +84,21 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       );
   }
 
-  /// 导出为 txt 文件后调用系统分享。长文本不适合放剪贴板，
-  /// 只有平台不支持分享文件时才退回复制。
+  /// 导出为 txt 文件：Web 端直接下载，其他平台调用系统分享。
+  /// 长文本不适合放剪贴板，只有平台不支持分享文件时才退回复制。
   ///
   /// 分享面板会盖住 App，且 `share()` 要等用户操作后才返回，
   /// 所以提示返回给调用方就近常驻展示，而不是只弹 SnackBar。
   Future<String?> _shareReport(String content, {required String prefix}) async {
     final fileName = DiagnosticExportService.fileNameFor(prefix: prefix);
     try {
+      if (kIsWeb) {
+        final downloaded = await _exporter.downloadAsTextFile(
+          content,
+          fileName: fileName,
+        );
+        return downloaded ? '已下载：$fileName' : '下载失败：$fileName（请重试）';
+      }
       final result = await _exporter.shareAsTextFile(
         content,
         fileName: fileName,
@@ -102,7 +110,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     } catch (error) {
       if (mounted) {
         _showMessage(
-          '当前平台无法分享文件：${error.toString().replaceFirst('Exception: ', '')}',
+          '当前平台无法导出文件：${error.toString().replaceFirst('Exception: ', '')}',
           copyFallback: content,
         );
       }
@@ -126,12 +134,15 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   Future<bool> _confirmShare() async {
     return showAppConfirmDialog(
       context,
-      title: '分享诊断日志',
-      message:
-          '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
-          '日志按原样导出，未做脱敏：含完整的请求与响应，'
-          '可能带有账号、密码、Cookie 以及课程、教师等信息，请谨慎分享。',
-      confirmLabel: '导出并分享',
+      title: kIsWeb ? '下载诊断日志' : '分享诊断日志',
+      message: kIsWeb
+          ? '将导出为 txt 文件并开始下载，可直接发送给作者。\n\n'
+                '日志按原样导出，未做脱敏：含完整的请求与响应，'
+                '可能带有账号、密码、Cookie 以及课程、教师等信息，请谨慎分享。'
+          : '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
+                '日志按原样导出，未做脱敏：含完整的请求与响应，'
+                '可能带有账号、密码、Cookie 以及课程、教师等信息，请谨慎分享。',
+      confirmLabel: kIsWeb ? '导出并下载' : '导出并分享',
     );
   }
 
@@ -147,9 +158,11 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             backgroundColor: Colors.transparent,
             actions: [
               IconButton(
-                tooltip: '导出全部并分享',
+                tooltip: kIsWeb ? '导出全部并下载' : '导出全部并分享',
                 onPressed: entries.isEmpty ? null : _shareAll,
-                icon: const Icon(Icons.ios_share_rounded),
+                icon: Icon(
+                  kIsWeb ? Icons.download_rounded : Icons.ios_share_rounded,
+                ),
               ),
               IconButton(
                 tooltip: '清空',
@@ -486,8 +499,13 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _sharing ? null : _handleShare,
-                    icon: const Icon(Icons.ios_share_rounded, size: 16),
-                    label: Text(_sharing ? '导出中…' : '导出这条并分享'),
+                    icon: Icon(
+                      kIsWeb ? Icons.download_rounded : Icons.ios_share_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      _sharing ? '导出中…' : (kIsWeb ? '导出并下载' : '导出这条并分享'),
+                    ),
                   ),
                 ),
               ],

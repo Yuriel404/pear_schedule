@@ -114,6 +114,50 @@ void main() {
       expect(session.loginTime, '2026-10-22 03:04:33');
       expect(session.authType, '账号密码登录');
     });
+
+    test('解析学校返回的完整真实页面（BOM + root-main + 内联脚本）', () {
+      // 2026-10-22 诊断日志里 IDS 实际返回的整页：开头带 BOM，html 带
+      // root-main 类，</head> 与 <body> 之间还有一段改写 innerHTML 的脚本，
+      // 会话表格的数据行放在第二个 thead 里。结构再怪也要能解析出表单。
+      const html = '\uFEFF<!DOCTYPE html><html class="root-main">'
+          '<head><meta http-equiv="Content-Type" content="text/html; '
+          'charset=utf-8"/><title>统一身份认证</title>'
+          '<script type="text/javascript" '
+          'src="/authserver/njustSubjecta/static/custom/js/kickout.js">'
+          '</script></head>'
+          '<script>var service = ["https:\\/\\/ehall2.njust.edu.cn\\/login"];'
+          "document.body.innerHTML = document.body.innerHTML.replace"
+          "(/\\uFEFF|\\n|\\t/g, '');</script>"
+          '<body id="bg">'
+          '<h3 class="kick-out-title"><span>单处登录提示</span></h3>'
+          '<p class="tip-desc1">当前存在其他用户使用同一账号登录，是否注销其他'
+          '使用同一账号的用户。</p>'
+          '<table class="kick_table new-table-kick">'
+          '<thead><tr><th><span>IP地址</span></th><th><span>浏览器</span></th>'
+          '<th><span>登录时间</span></th><th><span>认证类型</span></th></tr></thead>'
+          '<thead><tr>'
+          '<td>110.252.34.98</td>'
+          '<td title="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/146.0.0.0'
+          ' LikeCheng/1.1.8.preview.10113">Mozilla/5.0 (Windows N...</td>'
+          '<td>2026-10-22 04:16:40</td>'
+          '<td>账号密码登录</td>'
+          '</tr></thead></table>'
+          '<form method="post" id="continue">'
+          '<input type="hidden" name="execution" value="e4s1"/>'
+          '<input type="hidden" name="_eventId" value="continue"/></form>'
+          '<form method="post" id="cancel">'
+          '<input type="hidden" name="execution" value="e4s1"/>'
+          '<input type="hidden" name="_eventId" value="cancel"/></form>'
+          '</body></html>';
+      final form = parseIdsSingleSessionForm(html);
+      expect(form, isNotNull);
+      expect(form!.action, isEmpty);
+      expect(form.fields['execution'], 'e4s1');
+      expect(form.fields['_eventId'], 'continue');
+      expect(isIdsSingleSessionPage(html), isTrue);
+      expect(form.sessions.single.ip, '110.252.34.98');
+      expect(form.sessions.single.browser, contains('LikeCheng/1.1.8.preview'));
+    });
   });
 
   group('IdsSingleSessionHint', () {
