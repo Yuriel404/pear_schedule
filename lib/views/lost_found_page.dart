@@ -452,8 +452,8 @@ class _LostFoundThumb extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: SizedBox(
-        width: 56,
-        height: 56,
+        width: 88,
+        height: 88,
         child: FutureBuilder<Uint8List?>(
           future: future,
           builder: (context, snapshot) {
@@ -465,7 +465,7 @@ class _LostFoundThumb extends StatelessWidget {
               color: Theme.of(context).colorScheme.surfaceContainerHighest,
               child: Icon(
                 Icons.image_outlined,
-                size: 20,
+                size: 28,
                 color: AppColors.textSecondary(context),
               ),
             );
