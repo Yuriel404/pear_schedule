@@ -10,6 +10,7 @@ import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/screenshot_privacy_hint.dart';
+import 'score_report_page.dart';
 
 class ScoresPage extends StatefulWidget {
   const ScoresPage({super.key});
@@ -116,6 +117,15 @@ class _ScoresPageState extends State<ScoresPage> {
                 tooltip: '重新同步课程教师',
                 icon: const Icon(Icons.sync_rounded),
                 onPressed: _syncingTeachers ? null : _syncCourseTeachers,
+              ),
+              IconButton(
+                tooltip: '生成成绩单图片',
+                icon: const Icon(Icons.ios_share_rounded),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const ScoreReportPage(),
+                  ),
+                ),
               ),
             ],
           ),
