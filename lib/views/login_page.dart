@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:ui' as ui;
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -2992,39 +2990,14 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
     }
   }
 
-  /// 授权确认页：分享出去的是这一层，不直接暴露 CAS 直链。
+  /// 分享出去的就是 CAS 官方的扫码确认页。
   ///
-  /// 页面是纯静态的（`web/login-auth.html`），只靠 URL 参数渲染，
-  /// 不需要服务端；它展示发起设备、时间与剩余有效期，再跳转 CAS。
-  static const _authConfirmPage =
-      'https://course.njust.store/login-auth.html';
-
-  /// 确认页参数签名密钥，必须与 `web/login-auth.html` 里的 `KEY` 一致。
-  ///
-  /// 前端密钥挡不住有备而来的伪造（读 JS 就能拿到），只用于阻断
-  /// 「随手改 URL 再转发」这类场景：参数被改一个字符，页面就整页拒绝。
-  static const _shareSignKey = 'njust-li-qr-2026';
-
-  String _shareLink(String uuid) {
-    final stamp = (_generatedAt ?? DateTime.now()).millisecondsSinceEpoch;
-    final payload = jsonEncode({
-      'u': uuid,
-      'd': _deviceModel,
-      't': stamp,
-      if (_clientIp != null) 'ip': _clientIp,
-      if (_ipLocation != null) 'loc': _ipLocation,
-    });
-    // 去掉 padding：URL 里更干净，页面按 4 的倍数补齐即可。
-    final encoded = base64Url.encode(utf8.encode(payload)).replaceAll('=', '');
-    final signature = base64Url
-        .encode(
-          Hmac(sha256, utf8.encode(_shareSignKey))
-              .convert(utf8.encode(encoded))
-              .bytes,
-        )
-        .replaceAll('=', '');
-    return '$_authConfirmPage?p=$encoded&s=$signature';
-  }
+  /// 曾经在这外面套过一层自建静态页（`course.njust.store/login-auth.html`）：
+  /// 用 URL 参数展示发起设备与有效期，再用前端 HMAC 签名防篡改。那层已经去掉——
+  /// 密钥写死在公开页面里等于没有，还多一个「代码发了、页面没发」的部署依赖，
+  /// 也让用户在非学校域名上点「确认登录」。官方链接本身就会要求已登录的统一
+  /// 身份认证账号确认，多包一层只是多一个故障点。
+  String _shareLink(String uuid) => widget.viewModel.qrLoginLink(uuid);
 
   /// 拉起系统分享面板（微信用「发送给朋友 → 文件传输助手」即可）。
   Future<void> _shareText(String text) async {
@@ -3065,7 +3038,7 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
         '${utc8.year}-${two(utc8.month)}-${two(utc8.day)} '
         '${two(utc8.hour)}:${two(utc8.minute)}:${two(utc8.second)}'
         '（UTC+8）';
-    return '请在微信或已登录学校统一身份认证的浏览器中打开以下链接：\n\n'
+    return '请用微信扫一扫打开下面的链接，按提示确认登录：\n\n'
         '$link\n'
         '-------\n\n'
         '生成时间：$stamp\n\n'
@@ -3399,65 +3372,112 @@ class _QrShareCard extends StatelessWidget {
     );
     return Container(
       width: 320,
-      color: Colors.white,
-      padding: const EdgeInsets.all(20),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '梨课程 · 免密登录',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF1F2430),
+          // 品牌色头部：这张图会被转发到微信里，第一眼要看得出是「梨课程」的
+          // 授权页，而不是一张来路不明的二维码。
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF6D5BD0), Color(0xFF9184EA)],
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '梨课程 · 扫码登录',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '用微信扫一扫，在手机上确认登录',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.4,
+                    color: Colors.white.withValues(alpha: 0.92),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 12),
-          Center(
-            // 本地生成二维码：不额外请求教务，也不受 Referer / Cookie 影响。
-            child: QrImageView(
-              data: link,
-              size: 190,
-              backgroundColor: Colors.white,
-              padding: EdgeInsets.zero,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFE6E3F2)),
+                    ),
+                    // 本地生成二维码：不额外请求教务，也不受 Referer / Cookie 影响。
+                    child: QrImageView(
+                      data: link,
+                      size: 176,
+                      backgroundColor: Colors.white,
+                      padding: EdgeInsets.zero,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Center(
+                  child: Text(
+                    '扫不出来时，可在微信里打开下方链接',
+                    textAlign: TextAlign.center,
+                    style: secondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(link, style: secondary),
+                const SizedBox(height: 10),
+                Container(height: 0.6, color: const Color(0xFFE6E3F2)),
+                const SizedBox(height: 10),
+                Text('生成时间：$stamp', style: secondary),
+                Text('链接约 2 分钟内有效，请尽快访问。', style: secondary),
+                if (location != null || clientIp != null)
+                  Text(
+                    '本次授权申请自：${location ?? '未知地区'}'
+                    '${clientIp == null ? '' : '（IP $clientIp）'}',
+                    style: secondary,
+                  ),
+                const SizedBox(height: 10),
+                const Text(
+                  '安全提醒',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1F2430),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '打开链接将授权您的 南京理工大学统一身份认证账号 登录到'
+                  '「$deviceModel」设备上的梨课程 APP 中。请确认确属您本人操作。'
+                  '若链接由他人发送给您，或设备名称与你的实际设备不符，'
+                  '请勿点击，以免账号被他人盗用。',
+                  style: secondary,
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 10),
-          Center(
-            child: Text(
-              '用微信扫码，或在微信 / 浏览器中打开下方链接',
-              textAlign: TextAlign.center,
-              style: secondary,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(link, style: secondary),
-          const SizedBox(height: 8),
-          Text('生成时间：$stamp', style: secondary),
-          Text('链接约 2 分钟内有效，请尽快访问。', style: secondary),
-          if (location != null || clientIp != null)
-            Text(
-              '本次授权申请自：${location ?? '未知地区'}'
-              '${clientIp == null ? '' : '（IP $clientIp）'}',
-              style: secondary,
-            ),
-          const SizedBox(height: 10),
-          const Text(
-            '安全提醒',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF1F2430),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            '打开链接将授权您的 南京理工大学统一身份认证账号 登录到'
-            '「$deviceModel」设备上的梨课程 APP 中。请确认确属您本人操作。'
-            '若链接由他人发送给您，或设备名称与你的实际设备不符，'
-            '请勿点击，以免账号被他人盗用。',
-            style: secondary,
           ),
         ],
       ),
