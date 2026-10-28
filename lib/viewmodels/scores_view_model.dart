@@ -6,6 +6,10 @@ import '../models/score_entry.dart';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
 
+// 成绩折算函数已下沉到 `ScoreEntry` 所在模型文件（成绩页与选课汇总共用），
+// 这里继续导出，现有 import 不需要改。
+export '../models/score_entry.dart' show parseScoreNumber;
+
 class ScoresViewModel extends ViewModel {
   final ScoresRepository _scores;
   final SessionActions _session;
@@ -200,35 +204,6 @@ class ScoresViewModel extends ViewModel {
   void onDataChanged() {
     _syncSelectedEntries();
     super.onDataChanged();
-  }
-}
-
-double? parseScoreNumber(String value) {
-  final trimmed = value.trim();
-  if (trimmed.isEmpty) {
-    return null;
-  }
-  switch (trimmed) {
-    case '优':
-      return 90;
-    case '优-':
-      return 87;
-    case '良+':
-      return 83;
-    case '良':
-      return 80;
-    case '良-':
-      return 76;
-    case '中+':
-      return 73;
-    case '中':
-      return 70;
-    case '中-':
-      return 66;
-    case '及格':
-      return 60;
-    default:
-      return double.tryParse(trimmed.replaceAll(',', '.'));
   }
 }
 

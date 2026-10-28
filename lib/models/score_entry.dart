@@ -72,3 +72,37 @@ class ScoreEntry {
     return parts.join('  |  ');
   }
 }
+
+/// 把成绩文本折算成百分制数值。
+///
+/// 等级制按学校现行对照表折算；无法识别（`不合格`、`缺考`、`缓考` 等）
+/// 返回 null。成绩页用它算加权均分与 GPA，「选课情况汇总」用它判断是否
+/// 通过（>= 60）。
+double? parseScoreNumber(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) {
+    return null;
+  }
+  switch (trimmed) {
+    case '优':
+      return 90;
+    case '优-':
+      return 87;
+    case '良+':
+      return 83;
+    case '良':
+      return 80;
+    case '良-':
+      return 76;
+    case '中+':
+      return 73;
+    case '中':
+      return 70;
+    case '中-':
+      return 66;
+    case '及格':
+      return 60;
+    default:
+      return double.tryParse(trimmed.replaceAll(',', '.'));
+  }
+}
