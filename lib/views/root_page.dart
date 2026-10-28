@@ -16,6 +16,7 @@ import '../widgets/exam_score_alert_dialog.dart';
 import '../widgets/notice_dialog.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
+import '../services/exam_score_alerts.dart';
 import '../services/notification_service.dart';
 import 'apps_page.dart';
 // 成绩与考试页只由「点通知」进入，改成 deferred：Web 端切出主 chunk，加载与
@@ -180,7 +181,6 @@ class _RootPageState extends State<RootPage> {
       // 哪一项就不再打断当前操作（数据照常同步）。这里刻意**不**标记已读——
       // 下次打开开关时这次的变动还会提醒。
       final settings = dependencies.settings;
-      final semester = dependencies.schedule.semesterName;
       if (settings.examAlertPopupEnabled) {
         final newExams = await dependencies.alerts.pendingExams(
           dependencies.exams.exams,
@@ -191,12 +191,11 @@ class _RootPageState extends State<RootPage> {
         }
       }
       if (!mounted || !settings.scoreAlertPopupEnabled) return;
-      final newScores = await dependencies.alerts.pendingScores(
+      final scoreChanges = await dependencies.alerts.pendingScoreChanges(
         dependencies.scores.scores,
-        currentSemester: semester,
       );
-      if (!mounted || newScores.isEmpty) return;
-      await _presentScoreAlert(newScores, semester: semester);
+      if (!mounted || scoreChanges.isEmpty) return;
+      await _presentScoreAlert(scoreChanges);
     } finally {
       _alertsChecking = false;
     }
@@ -230,37 +229,35 @@ class _RootPageState extends State<RootPage> {
     }
   }
 
-  /// 展示成绩提醒（仅当前学期）：与考试同一套流程——通知按"已通知"去重，
-  /// 弹窗则每次进来都给一次。
-  Future<void> _presentScoreAlert(
-    List<ScoreEntry> scores, {
-    String? semester,
-  }) async {
+  /// 展示成绩变动：与考试同一套流程——通知按"已通知"去重，弹窗则每次进来
+  /// 都给一次。弹窗与通知各占一个快照槽位，谁先跑都不会吞掉另一边的提醒。
+  Future<void> _presentScoreAlert(List<ScoreChange> changes) async {
     final dependencies = AppScope.of(context);
+    final scores = dependencies.scores.scores;
     _alertPromptVisible = true;
-    List<ScoreEntry> notified = const [];
+    var notified = const <ScoreChange>[];
     try {
-      notified = dependencies.settings.scoreAlertNotificationEnabled
-          ? await dependencies.alerts.pendingScoreNotifications(
-              scores,
-              currentSemester: semester,
-            )
-          : const [];
-      if (notified.isNotEmpty) {
-        await dependencies.notifications.notifyScores(
-          notified,
-          semester: semester,
+      if (dependencies.settings.scoreAlertNotificationEnabled) {
+        notified = await dependencies.alerts.pendingScoreChanges(
+          scores,
+          slot: ScoreAlertSlot.notification,
         );
+        if (notified.isNotEmpty) {
+          await dependencies.notifications.notifyScoreChanges(notified);
+        }
       }
       if (!mounted) return;
-      await showScoreAlertDialog(context, scores, semester: semester);
+      await showScoreAlertDialog(context, changes);
     } finally {
       _alertPromptVisible = false;
     }
     if (!mounted) return;
-    await dependencies.alerts.markScoresShown(scores);
+    await dependencies.alerts.markScoreChangesHandled(scores);
     if (notified.isNotEmpty) {
-      await dependencies.alerts.markScoresNotified(notified);
+      await dependencies.alerts.markScoreChangesHandled(
+        scores,
+        slot: ScoreAlertSlot.notification,
+      );
     }
   }
 

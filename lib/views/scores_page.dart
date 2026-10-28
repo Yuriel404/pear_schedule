@@ -75,7 +75,9 @@ class _ScoresPageState extends State<ScoresPage> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
-        final groupedScores = viewModel.groupBySemester(viewModel.scores);
+        final groupedScores = viewModel.groupBySemester(
+          viewModel.displayScores,
+        );
         final semesters = groupedScores.keys.toList()
           ..sort(viewModel.compareSemesterDescending);
         final hasCachedScores =
@@ -107,7 +109,7 @@ class _ScoresPageState extends State<ScoresPage> {
               semesters: semesters,
               groupedScores: groupedScores,
               globalStats: viewModel.buildStats(
-                viewModel.scores,
+                viewModel.displayScores,
                 cetScore: viewModel.isGraduateAccount
                     ? null
                     : viewModel.cetScore,
@@ -421,6 +423,8 @@ class _ScoreRow extends StatelessWidget {
       if (!isGraduateAccount && numericScore != null)
         '绩点 ${gpaFromNumericScore(numericScore).toStringAsFixed(1)}',
       if (entry.credit.isNotEmpty) '学分 ${entry.credit}',
+      // 同课程的正考 / 补考 / 重修已合并成一行，这里说明合并了几条。
+      if (entry.recordCount > 1) '共 ${entry.recordCount} 次记录',
       if (entry.courseAttribute.isNotEmpty) entry.courseAttribute,
       if (!isGraduateAccount && entry.courseNature.isNotEmpty)
         entry.courseNature,

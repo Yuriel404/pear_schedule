@@ -75,7 +75,14 @@ class LocalScoresRepository extends ScoresRepository {
     _lastError = null;
     notifyListeners();
     try {
-      _scores = await _service.fetchScores(jitter: jitter);
+      final latest = await _service.fetchScores(jitter: jitter);
+      // 教务返回空列表多半是会话异常 / 页面改版 / 参数被拒，不是“成绩被清空”。
+      // 直接覆盖会让本地缓存凭空消失，因此保留旧数据并报错，等下次刷新。
+      if (latest.isEmpty && _scores.isNotEmpty) {
+        _lastError = '成绩查询返回空列表，已保留本地数据';
+        return;
+      }
+      _scores = latest;
       if (includeCet) {
         if (spacing != null && !isGraduateAccount) {
           // 两次请求之间留出间隔（研究生没有四六级，不必等）。

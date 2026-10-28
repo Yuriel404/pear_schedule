@@ -46,8 +46,11 @@ class CourseSelectionViewModel extends ViewModel {
   /// 分类表是否拉取失败（页面据此提示「全部按未分类展示」并给重试入口）。
   bool get catalogFailed => _catalogFailed;
 
-  CourseSelectionSummary buildSummary() =>
-      buildCourseSelectionSummary(entries: scores, catalog: _catalog);
+  CourseSelectionSummary buildSummary() => buildCourseSelectionSummary(
+    // 同一课程的正考 / 补考 / 重修必须合并，否则学分与“已通过”会重复计算。
+    entries: collapseScoreEntries(scores),
+    catalog: _catalog,
+  );
 
   /// 首次进入页面时调用：并发拉分类表；本地还没有成绩且已登录时补一次成绩。
   ///

@@ -349,10 +349,7 @@ class BackgroundSyncService {
 
     // 7) 查成绩。
     if (scoreEnabled) {
-      final scoreOutcome = await _syncScores(
-        semester: semester,
-        started: started,
-      );
+      final scoreOutcome = await _syncScores(started: started);
       if (scoreOutcome != null) return scoreOutcome;
     }
 
@@ -474,7 +471,6 @@ class BackgroundSyncService {
 
   /// 同步成绩；返回 null 表示本次同步成功完成。
   Future<BackgroundSyncOutcome?> _syncScores({
-    required String semester,
     required DateTime started,
   }) async {
     final previous = await _readScores();
@@ -501,35 +497,29 @@ class BackgroundSyncService {
     _fetchedScores = latest.length;
     await _writeScores(latest);
 
-    final pending = await _alerts.pendingScoreNotifications(
+    // 不看学期、不看分数排名：整张表相对上次多了什么、少了什么，就是变动。
+    final changes = await _alerts.pendingScoreChanges(
       latest,
-      currentSemester: semester,
+      slot: ScoreAlertSlot.notification,
     );
-    if (pending.isEmpty) {
+    if (changes.isEmpty) {
       return null;
     }
-    final diff = _diffScores(pending, previous);
-    final updatedOnly = diff.added.isEmpty;
-    final entries = updatedOnly ? diff.updated : diff.added;
+
     var ok = false;
     if (await _scoreNotificationsAllowed()) {
-      ok = await _notifications.notifyScores(
-        entries,
-        semester: semester,
-        updated: updatedOnly,
-      );
-      if (!updatedOnly && diff.updated.isNotEmpty) {
-        await _notifications.notifyScores(
-          diff.updated,
-          semester: semester,
-          updated: true,
-        );
-      }
+      ok = await _notifications.notifyScoreChanges(changes);
     }
     if (ok) {
-      await _alerts.markScoresNotified(pending);
+      await _alerts.markScoreChangesHandled(
+        latest,
+        slot: ScoreAlertSlot.notification,
+      );
     }
-    _newScores = pending.length;
+    _newScores = changes.fold<int>(
+      0,
+      (sum, change) => sum + change.added.length,
+    );
     return null;
   }
 
@@ -702,36 +692,3 @@ _ExamDiff _diffExams(List<ExamEntry> pending, List<ExamEntry> previous) {
   return (added: added, updated: updated);
 }
 
-typedef _ScoreDiff = ({List<ScoreEntry> added, List<ScoreEntry> updated});
-
-/// 一门成绩的"身份"：学期 + 课程号 + 名称。
-///
-/// 分数与修读方式**不进身份**：出分、改分、补考 / 重修成绩都属于"同一门课的
-/// 成绩变化"，不是一门全新的课程。
-String _scoreIdentity(ScoreEntry entry) => [
-  entry.semester.trim(),
-  entry.courseCode.trim().isEmpty
-      ? entry.courseName.trim()
-      : entry.courseCode.trim(),
-  entry.courseName.trim(),
-].join('|');
-
-_ScoreDiff _diffScores(List<ScoreEntry> pending, List<ScoreEntry> previous) {
-  final previousByIdentity = {
-    for (final entry in previous) _scoreIdentity(entry): entry,
-  };
-  final added = <ScoreEntry>[];
-  final updated = <ScoreEntry>[];
-  for (final entry in pending) {
-    final old = previousByIdentity[_scoreIdentity(entry)];
-    if (old == null) {
-      added.add(entry);
-      continue;
-    }
-    if (old.score.trim() != entry.score.trim() ||
-        old.scoreFlag.trim() != entry.scoreFlag.trim()) {
-      updated.add(entry);
-    }
-  }
-  return (added: added, updated: updated);
-}

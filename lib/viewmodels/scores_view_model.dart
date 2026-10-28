@@ -45,6 +45,13 @@ class ScoresViewModel extends ViewModel {
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
   List<ScoreEntry> get scores => _scores.scores;
+
+  /// 展示与统计用视图：同一学期、同一课程的多条记录（正考 / 补考 / 重修）
+  /// 合并成一条，`recordCount` 保留次数。原始 [scores] 仍然全量保留。
+  List<ScoreEntry> get displayScores =>
+      _displayCache ??= collapseScoreEntries(_scores.scores);
+  List<ScoreEntry>? _displayCache;
+
   bool get isLoading => _account.isLoading || _session.running;
   Set<String> _selectedEntryKeys = <String>{};
   Set<String> _knownEntryKeys = <String>{};
@@ -57,17 +64,18 @@ class ScoresViewModel extends ViewModel {
   }
 
   void _syncSelectedEntries({bool notify = true}) {
-    final validKeys = {for (final entry in scores) _scoreEntryKey(entry)};
+    final entries = displayScores;
+    final validKeys = {for (final entry in entries) entry.groupKey};
     if (_setEquals(_knownEntryKeys, validKeys)) {
       return;
     }
     final previousKeys = _knownEntryKeys;
     _knownEntryKeys = validKeys;
     final nextSelected = _selectedEntryKeys.intersection(validKeys);
-    for (final entry in scores) {
-      if (!previousKeys.contains(_scoreEntryKey(entry)) &&
+    for (final entry in entries) {
+      if (!previousKeys.contains(entry.groupKey) &&
           _shouldSelectScoreByDefault(entry)) {
-        nextSelected.add(_scoreEntryKey(entry));
+        nextSelected.add(entry.groupKey);
       }
     }
     if (_setEquals(_selectedEntryKeys, nextSelected)) {
@@ -95,14 +103,14 @@ class ScoresViewModel extends ViewModel {
   }
 
   bool isSelected(ScoreEntry entry) {
-    return _selectedEntryKeys.contains(_scoreEntryKey(entry));
+    return _selectedEntryKeys.contains(entry.groupKey);
   }
 
   void setEntrySelected(ScoreEntry entry, bool selected) {
     if (isDisposed) {
       return;
     }
-    final key = _scoreEntryKey(entry);
+    final key = entry.groupKey;
     updateState(() {
       if (selected) {
         _selectedEntryKeys.add(key);
@@ -202,6 +210,7 @@ class ScoresViewModel extends ViewModel {
 
   @override
   void onDataChanged() {
+    _displayCache = null;
     _syncSelectedEntries();
     super.onDataChanged();
   }
@@ -244,17 +253,6 @@ bool _shouldSelectScoreByDefault(ScoreEntry entry) {
       entry.courseName.contains('通用英语'));
 }
 
-String _scoreEntryKey(ScoreEntry entry) {
-  return [
-    entry.semester,
-    entry.courseCode,
-    entry.courseName,
-    entry.score,
-    entry.credit,
-    entry.courseAttribute,
-    entry.courseNature,
-  ].join('|');
-}
 
 class SemesterStats {
   const SemesterStats({

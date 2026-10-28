@@ -44,42 +44,69 @@ Future<void> showExamAlertDialog(
   );
 }
 
-/// 成绩提醒弹窗：只展示当前学期新增的成绩。
+/// 成绩提醒弹窗：展示本次拉取相对上次的变动。
+///
+/// 不再按学期过滤，也不区分正考 / 补考 / 重修：新增记录、分数变化、
+/// 记录消失都按“成绩有变动”呈现。
 Future<void> showScoreAlertDialog(
   BuildContext context,
-  List<ScoreEntry> scores, {
-  String? semester,
-}) async {
-  if (scores.isEmpty) {
+  List<ScoreChange> changes,
+) async {
+  if (changes.isEmpty) {
     return;
   }
-  final visible = scores.take(_maxVisibleItems).toList();
-  final hidden = scores.length - visible.length;
+  final visible = changes.take(_maxVisibleItems).toList();
+  final hidden = changes.length - visible.length;
+  final addedCount = changes.fold<int>(
+    0,
+    (sum, change) => sum + change.added.length,
+  );
+  final removedCount = changes.fold<int>(
+    0,
+    (sum, change) => sum + change.removed.length,
+  );
+  final subtitle = addedCount > 0 && removedCount > 0
+      ? '教务成绩有新增或变更，也有记录不再返回：'
+      : addedCount > 0
+      ? '教务成绩有以下变动：'
+      : '以下成绩记录不再返回：';
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => _AlertDialog(
-      title: scores.length == 1 ? '梨课程-成绩通知' : '梨课程-成绩通知（${scores.length} 门）',
+      title: changes.length == 1
+          ? '梨课程-成绩有变动'
+          : '梨课程-成绩有变动（${changes.length} 门）',
       icon: Icons.school_rounded,
-      subtitle: semester == null || semester.isEmpty
-          ? '当前学期有以下新成绩：'
-          : '$semester 学期有以下新成绩：',
+      subtitle: subtitle,
       children: [
-        for (final entry in visible)
+        for (final change in visible)
           _AlertItem(
-            title: entry.title,
+            title: change.title,
             lines: [
-              if (entry.score.isNotEmpty)
-                '成绩 ${entry.score}${entry.scoreFlag.isNotEmpty ? '（${entry.scoreFlag}）' : ''}',
-              if (entry.credit.isNotEmpty) '学分 ${entry.credit}',
-              if (entry.courseCode.isNotEmpty) '课程号 ${entry.courseCode}',
-              if (entry.courseNature.isNotEmpty) '性质 ${entry.courseNature}',
+              if (change.added.isNotEmpty)
+                '成绩 ${change.added.map((entry) => entry.score.isEmpty ? '—' : entry.score).join(' / ')}',
+              if (change.removed.isNotEmpty)
+                '已移除 ${change.removed.length} 条记录'
+                    '${_removedScoresOf(change)}',
+              if (change.courseCode.isNotEmpty) '课程号 ${change.courseCode}',
+              if (change.semester.isNotEmpty) '学期 ${change.semester}',
             ],
-            highlight: entry.score,
+            highlight: change.added.isEmpty
+                ? null
+                : change.added.last.score,
           ),
-        if (hidden > 0) _MoreHint(text: '其余 $hidden 门成绩可在「成绩」页查看'),
+        if (hidden > 0) _MoreHint(text: '其余 $hidden 门变动可在「成绩」页查看'),
       ],
     ),
   );
+}
+
+String _removedScoresOf(ScoreChange change) {
+  final scores = [
+    for (final entry in change.removed)
+      if (entry.score.trim().isNotEmpty) entry.score.trim(),
+  ];
+  return scores.isEmpty ? '' : '（${scores.join(' / ')}）';
 }
 
 class _AlertDialog extends StatelessWidget {

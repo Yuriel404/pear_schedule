@@ -674,7 +674,9 @@ class NjustJwcService {
     }
     final response = await _post(
       _scoreUrl,
-      fields: {'xsfs': 'max'},
+      // `all` 才会返回正考 / 补考 / 重修的每一行；`max` 会被教务合并成一条，
+      // 补考不及格、重修低分的情况就彻底看不到了。
+      fields: {'xsfs': 'all'},
       label: '成绩',
     );
     final body = _decodeResponseBody(response.bodyBytes);
@@ -692,7 +694,6 @@ class NjustJwcService {
     }
 
     final entries = <ScoreEntry>[];
-    final seenCourseCodes = <String>{};
 
     for (final row in rows.skip(1)) {
       final cells = row.querySelectorAll('td');
@@ -700,9 +701,8 @@ class NjustJwcService {
         continue;
       }
       final courseCode = _extractCourseCode(cells[2]);
-      if (courseCode.isNotEmpty && !seenCourseCodes.add(courseCode)) {
-        continue;
-      }
+      // 不能按课程号去重：同一门课的正考 / 补考 / 重修是三条独立记录，
+      // 去重会让 `xsfs=all` 白拿，退化成 `max` 的效果。合并展示交给界面。
       entries.add(
         ScoreEntry(
           semester: _cellText(cells, 1),

@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/background/background_sync_controller.dart';
 import 'package:njust_schedule/background/background_sync_state.dart';
 import 'package:njust_schedule/models/exam_entry.dart';
-import 'package:njust_schedule/models/score_entry.dart';
 import 'package:njust_schedule/repositories/account_repository.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
 import 'package:njust_schedule/services/exam_score_alerts.dart';
@@ -59,11 +58,7 @@ void main() {
   test('后台检查都关着 → 取消任务，且不清理任何数据', () async {
     await settings.setBackgroundExamCheckEnabled(false);
     await settings.setBackgroundScoreCheckEnabled(false);
-    await alerts.seedBaseline(
-      exams: [exam],
-      scores: const <ScoreEntry>[],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: [exam]);
     await controller.sync();
     expect(cancelled, 1);
     expect(registered, 0);
@@ -91,11 +86,7 @@ void main() {
   test('退出登录 → 取消任务并清掉与账号相关的同步状态', () async {
     await settings.setBackgroundExamCheckEnabled(true);
     await controller.sync();
-    await alerts.seedBaseline(
-      exams: [exam],
-      scores: const <ScoreEntry>[],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: [exam]);
     expect(storage.getString(_examSeenKey), isNotNull);
 
     account.credentials = false;
@@ -111,11 +102,7 @@ void main() {
     await settings.setBackgroundExamCheckEnabled(true);
     account.studentId = '923000001';
     await controller.sync();
-    await alerts.seedBaseline(
-      exams: [exam],
-      scores: const <ScoreEntry>[],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: [exam]);
     expect(storage.getString(_examSeenKey), isNotNull);
 
     // 换成另一个学号重新登录。

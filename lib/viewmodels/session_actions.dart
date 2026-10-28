@@ -69,14 +69,11 @@ class SessionActions extends ChangeNotifier {
       _exams.restore(),
       if (_courseTeachers != null) _courseTeachers.restore(),
     ]);
-    // 缓存刚恢复完、还没联网：把"本地已经有的"登记成提醒基线（详见
-    // ExamScoreAlertService.seedBaseline）。新生 / 清过数据的设备此刻是空的，
-    // 于是第一批联网数据会全部提醒一次；老用户则是缓存里的历史不重弹。
-    await _alerts?.seedBaseline(
-      exams: _exams.exams,
-      scores: _scores.scores,
-      currentSemester: _schedule.semesterName,
-    );
+    // 缓存刚恢复完、还没联网：只把本地已有的考试登记成基线（详见
+    // ExamScoreAlertService.seedBaseline）。成绩不在这里建基线——旧缓存可能是
+    // `xsfs=max` 合并过的数据，拿它当基准会让升级后第一次 `all` 拉取把补考 /
+    // 重修记录当成新增弹出来；成绩基线在第一次成功拉取时自动建立。
+    await _alerts?.seedBaseline(exams: _exams.exams);
   }
 
   Future<bool> _refresh({

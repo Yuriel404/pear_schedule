@@ -69,7 +69,7 @@ class AppNotificationService {
   static const _scoreChannel = (
     id: 'score_alerts',
     name: '成绩通知',
-    description: '当前学期有新成绩公布时提醒',
+    description: '教务成绩出现新增、改分或记录变更时提醒',
   );
 
   /// 后台同步记录（**只有开发包会用到**）。
@@ -131,40 +131,65 @@ class AppNotificationService {
     );
   }
 
-  /// 发一条「成绩」通知。
+  /// 发一条「成绩变动」通知。
   ///
-  /// [updated] 为 true 表示这门课**已经出过分、现在分数变了**（改分、补考、
-  /// 重修成绩录入等），文案按"更新"而不是"新成绩"写，避免被当成新出的一门。
-  Future<bool> notifyScores(
-    List<ScoreEntry> scores, {
-    String? semester,
-    bool updated = false,
-  }) async {
-    if (scores.isEmpty) {
+  /// 教务表里多出记录、少掉记录、或某条记录的分数变了，都算变动；不再区分
+  /// “新出分”与“改分/补考/重修”，文案统一按变动写。
+  Future<bool> notifyScoreChanges(List<ScoreChange> changes) async {
+    if (changes.isEmpty) {
       return false;
     }
-    final first = scores.first;
-    final label = updated ? '成绩更新' : '成绩通知';
-    final title = scores.length == 1
+    final added = <ScoreEntry>[
+      for (final change in changes) ...change.added,
+    ];
+    final removedCount = changes.fold<int>(
+      0,
+      (sum, change) => sum + change.removed.length,
+    );
+    final first = changes.first;
+    final hasAdded = added.isNotEmpty;
+    final label = hasAdded ? '成绩有变动' : '成绩记录变更';
+    final title = changes.length == 1
         ? '梨课程-$label'
-        : '梨课程-$label（${scores.length} 门）';
-    final body = scores.length == 1
-        ? _joinParts([
-            first.title,
-            '${first.score} 分',
-            if (first.credit.isNotEmpty) '${first.credit} 学分',
-          ])
-        : updated
-        ? '${first.title} 等 ${scores.length} 门课程的成绩有更新'
-        : '${first.title} 等 ${scores.length} 门课程已出分';
+        : '梨课程-$label（${changes.length} 门）';
+    final body = _scoreChangeBody(
+      first: first,
+      added: added,
+      removedCount: removedCount,
+      groupCount: changes.length,
+    );
     return _show(
-      id: updated ? scoreUpdateNotificationId : scoreNotificationId,
+      id: hasAdded ? scoreNotificationId : scoreUpdateNotificationId,
       channel: _scoreChannel,
       title: title,
-      body: semester == null || semester.isEmpty ? body : '$body（$semester）',
+      body: body,
       payload: scorePayload,
-      step: updated ? '发送成绩更新通知' : '发送成绩通知',
+      step: '发送成绩变动通知',
     );
+  }
+
+  String _scoreChangeBody({
+    required ScoreChange first,
+    required List<ScoreEntry> added,
+    required int removedCount,
+    required int groupCount,
+  }) {
+    if (groupCount > 1) {
+      final suffix = removedCount > 0 ? '（含 $removedCount 条记录移除）' : '';
+      return '${first.title} 等 $groupCount 门课程的成绩有变动$suffix';
+    }
+    if (added.isEmpty) {
+      return '${first.title} · $removedCount 条成绩记录已移除';
+    }
+    final parts = <String>[
+      first.title,
+      if (added.first.score.isNotEmpty) '${added.first.score} 分',
+    ];
+    var body = _joinParts(parts);
+    if (removedCount > 0) {
+      body = '$body，另有 $removedCount 条记录移除';
+    }
+    return body;
   }
 
   String _roomOf(ExamEntry exam) => exam.examRoom.isEmpty ? '' : exam.examRoom;

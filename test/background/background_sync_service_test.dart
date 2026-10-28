@@ -8,7 +8,6 @@ import 'package:njust_schedule/background/background_sync_state.dart';
 import 'package:njust_schedule/repositories/account_repository.dart';
 import 'package:njust_schedule/repositories/exams_repository.dart';
 import 'package:njust_schedule/repositories/schedule_repository.dart';
-import 'package:njust_schedule/repositories/scores_repository.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
 import 'package:njust_schedule/models/exam_entry.dart';
 import 'package:njust_schedule/models/score_entry.dart';
@@ -141,11 +140,7 @@ void main() {
   });
 
   test('新考试出现 → 通知一次；再跑一次不再通知', () async {
-    await alerts.seedBaseline(
-      exams: const [],
-      scores: const [],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: const []);
     api.exams = [exam()];
 
     final service = build();
@@ -164,11 +159,7 @@ void main() {
   });
 
   test('后台已通知过 → 不再通知，但进 App 仍会弹窗提醒', () async {
-    await alerts.seedBaseline(
-      exams: const [],
-      scores: const [],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: const []);
     api.exams = [exam()];
     await build().run();
     expect(notifications.examCalls, hasLength(1));
@@ -186,11 +177,7 @@ void main() {
       LocalSettingsRepository.backgroundScoreCheckEnabledKey,
       false,
     );
-    await alerts.seedBaseline(
-      exams: const [],
-      scores: const [],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: const []);
     api.exams = [exam()];
     api.scores = [score()];
 
@@ -222,11 +209,7 @@ void main() {
       LocalSettingsRepository.examAlertNotificationEnabledKey,
       false,
     );
-    await alerts.seedBaseline(
-      exams: const [],
-      scores: const [],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: const []);
     api.exams = [exam()];
 
     final outcome = await build().run();
@@ -238,22 +221,14 @@ void main() {
   });
 
   test('正式包不发「后台同步记录」通知', () async {
-    await alerts.seedBaseline(
-      exams: const [],
-      scores: const [],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: const []);
     api.exams = [exam()];
     await build(devBuild: false).run();
     expect(notifications.traceCalls, isEmpty);
   });
 
   test('开发包每次运行都发一条记录通知（无论有没有新增）', () async {
-    await alerts.seedBaseline(
-      exams: const [],
-      scores: const [],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: const []);
     api.exams = [exam()];
     api.scores = [score()];
     await build(devBuild: true).run();
@@ -274,11 +249,7 @@ void main() {
   });
 
   test('每次运行都留下一条可查的运行记录', () async {
-    await alerts.seedBaseline(
-      exams: const [],
-      scores: const [],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: const []);
     api.exams = [exam()];
     await build().run();
 
@@ -290,11 +261,7 @@ void main() {
   });
 
   test('考试时间被调整 → 按"调整"通知，不说成新考试', () async {
-    await alerts.seedBaseline(
-      exams: [exam(time: '2030-01-12 09:00~11:00')],
-      scores: const [],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: [exam(time: '2030-01-12 09:00~11:00')]);
     // 本地存档里是"调整前"的那条记录：这是判定为"调整"的依据。
     await _writeExams(storage, [exam(time: '2030-01-12 09:00~11:00')]);
     api.exams = [exam(time: '2030-01-12 14:00~16:00')];
@@ -305,35 +272,27 @@ void main() {
     expect(notifications.examUpdatedFlags, [true]);
   });
 
-  test('成绩出分 → 通知一次；改分 → 按更新通知', () async {
-    await alerts.seedBaseline(
-      exams: const [],
-      scores: const [],
-      currentSemester: semester,
-    );
+  test('首次运行只建立成绩基线，不通知；之后新增与改分都通知', () async {
+    // 第一次：教务还没有成绩，本次运行把空表登记为基线。
+    await build().run();
+    expect(notifications.scoreCalls, isEmpty);
+
+    // 出分：表里多了一条 → 通知一次。
     api.scores = [score()];
+    final first = await build().run();
+    expect(first.newScores, 1);
+    expect(notifications.scoreCalls, hasLength(1));
 
-    final first = build();
-    final outcome = await first.run();
-    expect(outcome.newScores, 1);
-    expect(notifications.scoreUpdatedFlags, [false]);
-
-    // 同一门课改分：本地存档里已有旧分数 → 走"更新"而不是"新成绩"。
-    await _writeScores(storage, [score(value: '60')]);
+    // 改分：同一条记录的值变了 → 仍然算变动，再通知一次。
     api.scores = [score(value: '92')];
-    final second = build();
-    final updated = await second.run();
-    expect(updated.newScores, 1);
-    expect(notifications.scoreUpdatedFlags, [false, true]);
+    final second = await build().run();
+    expect(second.newScores, 1);
+    expect(notifications.scoreCalls, hasLength(2));
   });
 
   test('教务返回空列表时保留本地数据，不当作"没有考试"', () async {
     await _writeExams(storage, [exam()]);
-    await alerts.seedBaseline(
-      exams: [exam()],
-      scores: const [],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: [exam()]);
     api.exams = const [];
 
     final service = build();
@@ -363,11 +322,7 @@ void main() {
   });
 
   test('每次运行只查一次考试与一次成绩', () async {
-    await alerts.seedBaseline(
-      exams: const [],
-      scores: const [],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: const []);
     api.exams = [exam()];
     api.scores = [score()];
     final service = build();
@@ -377,11 +332,7 @@ void main() {
   });
 
   test('同步状态会落盘（含最近同步时间与结果）', () async {
-    await alerts.seedBaseline(
-      exams: const [],
-      scores: const [],
-      currentSemester: semester,
-    );
+    await alerts.seedBaseline(exams: const []);
     final service = build();
     final outcome = await service.run();
     final snapshot = await state.read();
@@ -395,13 +346,6 @@ Future<void> _writeExams(_FakeStorage storage, List<ExamEntry> exams) async {
   await storage.setString(
     LocalExamsRepository.storageKey,
     _encode(exams.map((entry) => entry.toJson()).toList()),
-  );
-}
-
-Future<void> _writeScores(_FakeStorage storage, List<ScoreEntry> scores) async {
-  await storage.setString(
-    LocalScoresRepository.storageKey,
-    _encode(scores.map((entry) => entry.toJson()).toList()),
   );
 }
 
@@ -538,9 +482,8 @@ class _FakeAccount extends LocalAccountRepository {
 
 class _FakeNotifications extends AppNotificationService {
   final List<List<ExamEntry>> examCalls = [];
-  final List<List<ScoreEntry>> scoreCalls = [];
+  final List<List<ScoreChange>> scoreCalls = [];
   final List<bool> examUpdatedFlags = [];
-  final List<bool> scoreUpdatedFlags = [];
 
   /// 开发包专用的「后台同步记录」通知。
   final List<String> traceCalls = [];
@@ -566,14 +509,9 @@ class _FakeNotifications extends AppNotificationService {
   }
 
   @override
-  Future<bool> notifyScores(
-    List<ScoreEntry> scores, {
-    String? semester,
-    bool updated = false,
-  }) async {
-    if (scores.isEmpty) return false;
-    scoreCalls.add(scores);
-    scoreUpdatedFlags.add(updated);
+  Future<bool> notifyScoreChanges(List<ScoreChange> changes) async {
+    if (changes.isEmpty) return false;
+    scoreCalls.add(changes);
     return deliver;
   }
 }

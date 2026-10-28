@@ -4,35 +4,40 @@ import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
 import 'preferences_service.dart';
 
+/// 成绩提醒的存档槽位。
+///
+/// 弹窗与后台通知各自维护一份「上次看到的成绩表」：后台先跑不会把弹窗那份
+/// 吞掉，反过来也一样。两边的判定规则完全一致，只是存档互不干扰。
+enum ScoreAlertSlot {
+  /// 进 App 时的贴脸弹窗。
+  popup,
+
+  /// 后台任务发出的系统通知。
+  notification,
+}
+
 /// 考试安排与成绩的「新增提醒」判定。
 ///
-/// ## 它回答的问题
-/// 每次同步（冷启动自动同步、启动静默刷新考试与成绩、手动刷新）之后，数据层
-/// 都会拿到一份最新的考试 / 成绩列表。界面需要知道的是其中**哪些是这次才冒
-/// 出来的**，而不是把整份列表再展示一遍——后者就是"每次进 App 都被旧成绩
-/// 轰炸"的来源。
+/// ## 考试
+/// 只提醒「未来且没提示过」的考试：按稳定 key 与本地存档比对，弹窗与通知
+/// 各记一套，避免后台发过通知就吞掉进 App 时的弹窗。
 ///
-/// ## 三条过滤规则
-/// 1. **未来的**（仅考试）：已经考完的不提醒，见 [ExamEntry.isUpcoming]；
-/// 2. **当前学期的**（仅成绩）：只认 `schedule.semesterName` 对应的学期，
-///    学期名还没拿到时一条都不提醒（否则历年成绩会被当成新增）；
-/// 3. **新增的**：按稳定 key 与本地存档比对，提示过的不再提示。
+/// ## 成绩：只看变动，不看学期
+/// 教务成绩表用 `xsfs=all` 拉回来时，同一门课的正考 / 补考 / 重修是三条独立
+/// 记录，而重修成绩挂在**开课学期**下。因此任何按学期、按出分日期的过滤都会
+/// 漏掉后补的成绩。
 ///
-/// ## 基线：取「应用初始化时本地已有的数据」
-/// 冷启动恢复完本地缓存之后（[seedBaseline]，在任何联网刷新之前）把当时
-/// 的考试 / 成绩登记为"已经知道"，之后每次同步只有没见过的才算新增。
+/// 这里的判定只有两步：
+/// 1. **首次成功拉取建立基线**：把整张表登记为“已看过”，本次不提醒；
+/// 2. 之后每次拉取，按 `(学期, 课程号)` 分组、组内按 `分数|修读方式|学时`
+///    做**多重集**比对：多出来的算新增，少掉的算移除。
 ///
-/// 这样两种人都不吃亏：
-/// - **老用户**：基线是本地缓存里的历史成绩，升级后不会被重弹一遍（这正是
-///   "不要频繁收到之前的成绩提示"）；
-/// - **新生 / 清过数据的设备**：基线是空的（本地本来就什么都没有），于是
-///   **第一批成绩会全部提醒一次**，之后照常只提醒增量。
+/// 多重集而不是集合：补考又考了同一个分数时，组内会有两份完全相同的记录，
+/// 用计数比对才能发现多了一条；用 `Set` 会把它吞掉。
 ///
-/// 成绩的 key 里带分数，所以改分会再提醒一次（成绩变化本身值得知道），
-/// 分数稳定之后就不再打扰。
-///
-/// 提示过与否由调用方在**弹窗真正展示之后**调用 [markExamsShown] /
-/// [markScoresShown] 落盘：弹窗没弹成（被别的弹窗挡住、权限被拒）时不算已读。
+/// ## 异常保护
+/// 教务会话异常、页面改版、参数被拒时都可能返回不完整的表。一次消失太多
+/// 记录绝不当作“成绩被删了”，而是保留旧快照等下次再比。
 class ExamScoreAlertService {
   ExamScoreAlertService(this._storage, {DateTime Function()? now})
     : _now = now ?? DateTime.now;
@@ -41,23 +46,39 @@ class ExamScoreAlertService {
   final DateTime Function() _now;
 
   static const _examSeenKey = 'exam_alert_seen_keys';
-  static const _scoreSeenKey = 'score_alert_seen_keys';
 
-  /// 「已经发过通知」的 key，与上面的「已经弹过窗」**分开记**。
+  /// 「已经发过通知」的考试 key，与「已经弹过窗」**分开记**。
   ///
-  /// 两件事的时机不同：通知在后台就可能发出去了，而"进 App 贴脸弹一次"要等
+  /// 两件事的时机不同：通知在后台就可能发出去了，而“进 App 贴脸弹一次”要等
   /// 用户真的打开应用。若共用一套 key，后台一发通知就把弹窗也吞掉了——
   /// 用户只看到通知栏一条，进 App 反而什么都不知道。
   static const _examNotifiedKey = 'exam_alert_notified_keys';
-  static const _scoreNotifiedKey = 'score_alert_notified_keys';
   static const _examBaselineKey = 'exam_alert_baseline_done';
-  static const _scoreBaselineKey = 'score_alert_baseline_done';
 
-  /// 存档里最多保留多少个 key。
-  ///
-  /// 这些 key 只用于"这条提示过没有"，超出后丢掉最早的（一学期几十条考试与
-  /// 成绩，这个量级足够几个学期不重样）。
+  /// 成绩快照与基线按槽位分开存；键名带 v2，避免与旧的“按学期过滤”存档混用。
+  static const _scoreSnapshotKeys = <ScoreAlertSlot, String>{
+    ScoreAlertSlot.popup: 'score_alert_snapshot_v2_popup',
+    ScoreAlertSlot.notification: 'score_alert_snapshot_v2_notification',
+  };
+  static const _scoreBaselineKeys = <ScoreAlertSlot, String>{
+    ScoreAlertSlot.popup: 'score_alert_baseline_v2_popup',
+    ScoreAlertSlot.notification: 'score_alert_baseline_v2_notification',
+  };
+
+  /// 旧版（按学期过滤）的存档键，只用于 reset 时清理。
+  static const _legacyScoreKeys = <String>[
+    'score_alert_seen_keys',
+    'score_alert_notified_keys',
+    'score_alert_baseline_done',
+  ];
+
+  /// 考试存档最多保留多少个 key。
   static const maxTrackedKeys = 600;
+
+  /// 单次“消失”超过这个条数、且超过旧记录数的 [maxRemovedRatio]，
+  /// 视为教务返回不全，不提醒也不覆盖快照。
+  static const int maxRemovedRecords = 5;
+  static const double maxRemovedRatio = 0.3;
 
   /// 本次同步里「新增且尚未考完」的考试安排。
   Future<List<ExamEntry>> pendingExams(List<ExamEntry> exams) async {
@@ -66,81 +87,200 @@ class ExamScoreAlertService {
       for (final exam in exams)
         if (exam.isUpcoming(now)) exam,
     ];
-    return _pending(
-      upcoming,
-      keyOf: _examKey,
-      seenKey: _examSeenKey,
-      notifiedKey: _examNotifiedKey,
-      baselineKey: _examBaselineKey,
-    );
-  }
-
-  /// 本次同步里「当前学期新增」的成绩。
-  ///
-  /// [currentSemester] 为空（课表还没同步出学期名）时一条都不提醒。
-  Future<List<ScoreEntry>> pendingScores(
-    List<ScoreEntry> scores, {
-    required String? currentSemester,
-  }) async {
-    final current = [
-      for (final entry in scores)
-        if (_isCurrentTermScore(entry, currentSemester)) entry,
-    ];
-    return _pending(
-      current,
-      keyOf: _scoreKey,
-      seenKey: _scoreSeenKey,
-      notifiedKey: _scoreNotifiedKey,
-      baselineKey: _scoreBaselineKey,
-    );
+    return _pendingExams(upcoming);
   }
 
   /// 本次同步里「该提醒、且**还没发过通知**」的考试。
-  ///
-  /// 后台任务只用这一个入口决定要不要发通知：发过就不再发，避免同一条成绩
-  /// 每 15 分钟弹一次通知。它**不影响弹窗判定**，所以用户进 App 仍然会看到
-  /// 贴脸提醒（见 [pendingExams]）。
-  Future<List<ExamEntry>> pendingExamNotifications(
-    List<ExamEntry> exams,
-  ) async {
+  Future<List<ExamEntry>> pendingExamNotifications(List<ExamEntry> exams) async {
     final pending = await pendingExams(exams);
     return _filterNotified(pending, _examKey, _examNotifiedKey);
-  }
-
-  /// 本次同步里「该提醒、且还没发过通知」的成绩。
-  Future<List<ScoreEntry>> pendingScoreNotifications(
-    List<ScoreEntry> scores, {
-    required String? currentSemester,
-  }) async {
-    final pending = await pendingScores(
-      scores,
-      currentSemester: currentSemester,
-    );
-    return _filterNotified(pending, _scoreKey, _scoreNotifiedKey);
   }
 
   /// 考试提醒已经**弹窗**展示给用户后登记，之后不再弹。
   Future<void> markExamsShown(List<ExamEntry> exams) =>
       _markShown(_examSeenKey, [for (final exam in exams) _examKey(exam)]);
 
-  /// 成绩提醒已经**弹窗**展示给用户后登记。
-  Future<void> markScoresShown(List<ScoreEntry> scores) =>
-      _markShown(_scoreSeenKey, [for (final entry in scores) _scoreKey(entry)]);
-
   /// 考试通知已经发出后登记，之后不再重复发同一条通知。
   Future<void> markExamsNotified(List<ExamEntry> exams) =>
       _markShown(_examNotifiedKey, [for (final exam in exams) _examKey(exam)]);
 
-  /// 成绩通知已经发出后登记。
-  Future<void> markScoresNotified(List<ScoreEntry> scores) => _markShown(
-    _scoreNotifiedKey,
-    [for (final entry in scores) _scoreKey(entry)],
-  );
+  /// 用「本地已有的考试」建立提醒基线。
+  ///
+  /// 只在冷启动恢复缓存后、任何联网刷新之前调用。成绩不在这里建基线：
+  /// 旧缓存可能是 `xsfs=max` 合并过的数据，拿它当基线会让升级后第一次
+  /// `all` 拉取把补考 / 重修记录当成新增弹出来。成绩基线由
+  /// [pendingScoreChanges] 在第一次成功拉取时建立。
+  Future<void> seedBaseline({required List<ExamEntry> exams}) async {
+    final now = _now();
+    final examKeys = [
+      for (final exam in exams)
+        if (exam.isUpcoming(now)) _examKey(exam),
+    ];
+    final examDone = await _seed(
+      seenKey: _examSeenKey,
+      baselineKey: _examBaselineKey,
+      keys: examKeys,
+    );
+    if (examDone) {
+      // 基线同样适用于通知：本地已有的这批数据既不该再弹窗，也不该再发通知。
+      await _writeKeys(_examNotifiedKey, examKeys);
+    }
+  }
 
-  /// 从待提醒列表里剔除「已经发过通知」的。
-  Future<List<T>> _filterNotified<T>(
-    List<T> candidates,
-    String Function(T) keyOf,
+  /// 本次拉取相对上次看到的成绩表有哪些变动。
+  ///
+  /// 返回空表示：尚未建立基线（本次只登记）、没有变动，或数据异常被跳过。
+  /// 调用方在真正展示/通知之后再调用 [markScoreChangesHandled] 落快照。
+  Future<List<ScoreChange>> pendingScoreChanges(
+    List<ScoreEntry> scores, {
+    ScoreAlertSlot slot = ScoreAlertSlot.popup,
+  }) async {
+    final prefs = await _storage.open();
+    final baselineKey = _scoreBaselineKeys[slot]!;
+    final snapshotKey = _scoreSnapshotKeys[slot]!;
+    if (prefs.getBool(baselineKey) != true) {
+      await prefs.setBool(baselineKey, true);
+      await prefs.setString(snapshotKey, _encodeSnapshot(scores));
+      return const [];
+    }
+    final previous = _decodeSnapshot(prefs.getString(snapshotKey));
+    final current = _buildSnapshot(scores);
+    final changes = [..._diffSnapshots(previous, current)];
+    if (changes.isEmpty) {
+      return const [];
+    }
+    final removed = changes.fold<int>(
+      0,
+      (sum, change) => sum + change.removed.length,
+    );
+    if (removed > maxRemovedRecords &&
+        previous.total > 0 &&
+        removed > previous.total * maxRemovedRatio) {
+      // 返回的数据明显不完整：保留旧快照，什么都不提醒，等下次拿全再比。
+      return const [];
+    }
+    return changes;
+  }
+
+  /// 这批变动已经展示（弹窗）或发出（通知）之后，把当前全量表记为基准。
+  Future<void> markScoreChangesHandled(
+    List<ScoreEntry> scores, {
+    ScoreAlertSlot slot = ScoreAlertSlot.popup,
+  }) async {
+    final prefs = await _storage.open();
+    await prefs.setBool(_scoreBaselineKeys[slot]!, true);
+    await prefs.setString(_scoreSnapshotKeys[slot]!, _encodeSnapshot(scores));
+  }
+
+  /// 清空全部提醒记录（换号时用）：新账号的历史不该被旧账号的记录影响。
+  Future<void> reset() async {
+    final prefs = await _storage.open();
+    await prefs.remove(_examSeenKey);
+    await prefs.remove(_examNotifiedKey);
+    await prefs.remove(_examBaselineKey);
+    for (final key in _legacyScoreKeys) {
+      await prefs.remove(key);
+    }
+    for (final key in _scoreSnapshotKeys.values) {
+      await prefs.remove(key);
+    }
+    for (final key in _scoreBaselineKeys.values) {
+      await prefs.remove(key);
+    }
+  }
+
+  String _encodeSnapshot(Iterable<ScoreEntry> scores) {
+    return jsonEncode([for (final entry in scores) entry.toJson()]);
+  }
+
+  _ScoreSnapshot _decodeSnapshot(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return _ScoreSnapshot.empty;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return _ScoreSnapshot.empty;
+      }
+      return _buildSnapshot([
+        for (final item in decoded)
+          if (item is Map)
+            ScoreEntry.fromJson(Map<String, dynamic>.from(item)),
+      ]);
+    } catch (_) {
+      // 存档写坏了就当没有基准：下一次拉取会重新建立，宁可漏一次。
+      return _ScoreSnapshot.empty;
+    }
+  }
+
+  _ScoreSnapshot _buildSnapshot(Iterable<ScoreEntry> scores) {
+    final groups = <String, Map<String, List<ScoreEntry>>>{};
+    for (final entry in scores) {
+      final atoms = groups.putIfAbsent(
+        entry.groupKey,
+        () => <String, List<ScoreEntry>>{},
+      );
+      atoms.putIfAbsent(_atomOf(entry), () => <ScoreEntry>[]).add(entry);
+    }
+    return _ScoreSnapshot(groups);
+  }
+
+  List<ScoreChange> _diffSnapshots(
+    _ScoreSnapshot previous,
+    _ScoreSnapshot current,
+  ) {
+    final groupKeys = <String>{
+      ...previous.groups.keys,
+      ...current.groups.keys,
+    };
+    final changes = <ScoreChange>[];
+    for (final groupKey in groupKeys) {
+      final oldAtoms =
+          previous.groups[groupKey] ?? const <String, List<ScoreEntry>>{};
+      final newAtoms =
+          current.groups[groupKey] ?? const <String, List<ScoreEntry>>{};
+      final added = <ScoreEntry>[];
+      final removed = <ScoreEntry>[];
+      for (final atom in <String>{...oldAtoms.keys, ...newAtoms.keys}) {
+        final oldList = oldAtoms[atom] ?? const <ScoreEntry>[];
+        final newList = newAtoms[atom] ?? const <ScoreEntry>[];
+        if (newList.length > oldList.length) {
+          added.addAll(newList.sublist(oldList.length));
+        } else if (oldList.length > newList.length) {
+          removed.addAll(oldList.sublist(newList.length));
+        }
+      }
+      if (added.isEmpty && removed.isEmpty) {
+        continue;
+      }
+      final sample = added.isNotEmpty ? added.first : removed.first;
+      changes.add(
+        ScoreChange(
+          semester: sample.semester,
+          courseCode: sample.courseCode,
+          courseName: sample.courseName,
+          added: added,
+          removed: removed,
+        ),
+      );
+    }
+    return changes;
+  }
+
+  /// 一条记录的「值指纹」：分数 + 修读方式 + 总学时。
+  ///
+  /// 学时进指纹，是因为补考与重修可能同分但学时不同（实测重修那条学时为 0）；
+  /// 三者都相同的记录只能靠计数区分，这正是多重集比较的用处。
+  static String _atomOf(ScoreEntry entry) => [
+    entry.score.trim(),
+    entry.scoreFlag.trim(),
+    entry.totalHours.trim(),
+  ].join('|');
+
+  /// 从待提醒列表里剔除「已经发过通知」的考试。
+  Future<List<ExamEntry>> _filterNotified(
+    List<ExamEntry> candidates,
+    String Function(ExamEntry) keyOf,
     String notifiedKey,
   ) async {
     if (candidates.isEmpty) return const [];
@@ -152,88 +292,25 @@ class ExamScoreAlertService {
     ];
   }
 
-  /// 用「本地已有的」考试 / 成绩建立提醒基线。
-  ///
-  /// 调用时机很关键：冷启动恢复完本地缓存之后、任何联网刷新之前（`SessionActions
-  /// .restoreCaches` 末尾）。基线的含义就是"本地已经有的"，联网拿到的才算新增。
-  ///
-  /// - 老用户：此刻是本地缓存 → 历史成绩不重弹；
-  /// - 新生 / 清过数据的设备：此刻是空的 → 第一批数据会全部提醒一次。
-  ///
-  /// 重复调用没有副作用：已经建过基线就直接返回。
-  Future<void> seedBaseline({
-    required List<ExamEntry> exams,
-    required List<ScoreEntry> scores,
-    required String? currentSemester,
-  }) async {
-    final now = _now();
-    final examKeys = [
-      for (final exam in exams)
-        if (exam.isUpcoming(now)) _examKey(exam),
-    ];
-    final scoreKeys = [
-      for (final entry in scores)
-        if (_isCurrentTermScore(entry, currentSemester)) _scoreKey(entry),
-    ];
-    // 注意：不能复用 _seed 逐个建——它靠 baseline 标记判重，第一次调用就把
-    // 标记置好了，后面几份（通知那份）会被当成"已建过"而漏掉。
-    final examDone = await _seed(
-      seenKey: _examSeenKey,
-      baselineKey: _examBaselineKey,
-      keys: examKeys,
-    );
-    final scoreDone = await _seed(
-      seenKey: _scoreSeenKey,
-      baselineKey: _scoreBaselineKey,
-      keys: scoreKeys,
-    );
-    if (examDone) {
-      // 基线同样适用于通知：本地已有的这批数据既不该再弹窗，也不该再发通知。
-      await _writeKeys(_examNotifiedKey, examKeys);
-    }
-    if (scoreDone) {
-      await _writeKeys(_scoreNotifiedKey, scoreKeys);
-    }
-  }
-
-  /// 清空全部提醒记录（换号 / 退出登录时用）：新账号的历史不该被旧账号的
-  /// 已读记录影响，也不该在新账号登录后弹出旧账号的成绩。
-  Future<void> reset() async {
-    final prefs = await _storage.open();
-    await prefs.remove(_examSeenKey);
-    await prefs.remove(_scoreSeenKey);
-    await prefs.remove(_examNotifiedKey);
-    await prefs.remove(_scoreNotifiedKey);
-    await prefs.remove(_examBaselineKey);
-    await prefs.remove(_scoreBaselineKey);
-  }
-
-  Future<List<T>> _pending<T>(
-    List<T> candidates, {
-    required String Function(T) keyOf,
-    required String seenKey,
-    required String notifiedKey,
-    required String baselineKey,
-  }) async {
-    final keys = [for (final item in candidates) keyOf(item)];
+  Future<List<ExamEntry>> _pendingExams(List<ExamEntry> upcoming) async {
+    final keys = [for (final exam in upcoming) _examKey(exam)];
     final prefs = await _storage.open();
     // 兜底：正常启动时基线由 [seedBaseline] 在恢复本地缓存后建立；万一没走到
     // 那条路径（例如协议还没同意，本地缓存还没恢复），这里用"此刻的数据"
-    // 补一次，同样一条都不弹——宁可漏一次，也不要把历史成绩整包弹出来。
-    if (prefs.getBool(baselineKey) != true) {
-      await prefs.setBool(baselineKey, true);
-      await _writeKeys(seenKey, keys);
-      // 通知那份同样按基线处理：这批本地数据不该再发一遍通知。
-      await _writeKeys(notifiedKey, keys);
+    // 补一次，同样一条都不弹——宁可漏一次，也不要把历史考试整包弹出来。
+    if (prefs.getBool(_examBaselineKey) != true) {
+      await prefs.setBool(_examBaselineKey, true);
+      await _writeKeys(_examSeenKey, keys);
+      await _writeKeys(_examNotifiedKey, keys);
       return const [];
     }
-    if (candidates.isEmpty) {
+    if (upcoming.isEmpty) {
       return const [];
     }
-    final seen = _readKeys(prefs.getString(seenKey));
+    final seen = _readKeys(prefs.getString(_examSeenKey));
     return [
-      for (var index = 0; index < candidates.length; index++)
-        if (!seen.contains(keys[index])) candidates[index],
+      for (var index = 0; index < upcoming.length; index++)
+        if (!seen.contains(keys[index])) upcoming[index],
     ];
   }
 
@@ -250,18 +327,6 @@ class ExamScoreAlertService {
     await prefs.setBool(baselineKey, true);
     await _writeKeys(seenKey, keys);
     return true;
-  }
-
-  /// 是不是「当前学期、且已经出分」的成绩——成绩提醒只认这一类。
-  ///
-  /// 学期名还没拿到（课表还没同步出来）时一律不算：否则历年成绩会被当成
-  /// 新增整包弹出来。分数为空的行是"还没出分"，也不算。
-  bool _isCurrentTermScore(ScoreEntry entry, String? currentSemester) {
-    final semester = currentSemester?.trim() ?? '';
-    if (semester.isEmpty) {
-      return false;
-    }
-    return entry.semester.trim() == semester && entry.score.trim().isNotEmpty;
   }
 
   Future<void> _markShown(String seenKey, List<String> keys) async {
@@ -310,15 +375,19 @@ class ExamScoreAlertService {
     exam.examTime,
     exam.examRoom,
   ].join('|');
+}
 
-  /// 成绩的稳定 key：学期 + 课程号 + 名称 + 分数 + 修读方式。
-  ///
-  /// 分数在 key 里：出分后会稳定下来不再提醒，但改分会再提醒一次。
-  static String _scoreKey(ScoreEntry entry) => [
-    entry.semester,
-    entry.courseCode,
-    entry.courseName,
-    entry.score,
-    entry.scoreFlag,
-  ].join('|');
+/// 按 `(学期, 课程号)` 分组、组内按值指纹计数的成绩快照。
+class _ScoreSnapshot {
+  const _ScoreSnapshot(this.groups);
+
+  static const empty = _ScoreSnapshot({});
+
+  final Map<String, Map<String, List<ScoreEntry>>> groups;
+
+  int get total => groups.values.fold(
+    0,
+    (sum, atoms) =>
+        sum + atoms.values.fold(0, (count, entries) => count + entries.length),
+  );
 }
