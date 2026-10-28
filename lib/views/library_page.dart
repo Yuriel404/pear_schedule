@@ -44,6 +44,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   /// 首页榜单：没搜索时展示，点任一项直接搜。
   LibraryHotLists _hot = LibraryHotLists.empty;
+  bool _hotLoading = false;
 
   @override
   void initState() {
@@ -51,13 +52,28 @@ class _LibraryPageState extends State<LibraryPage> {
     unawaited(_loadHotLists());
   }
 
+  /// 两个榜分开加载：热门词约 0.26s、热门借阅服务端要 1.6s，等一起渲染会让
+  /// 用户干看一分钟的白屏（这就是之前「进去只看到提示语」的原因）。
   Future<void> _loadHotLists() async {
+    setState(() => _hotLoading = true);
     try {
-      final hot = await _service.fetchHotLists();
+      final keywords = await _service.fetchHotKeywords();
       if (!mounted) return;
-      setState(() => _hot = hot);
+      setState(() {
+        _hot = LibraryHotLists(keywords: keywords, lendBooks: _hot.lendBooks);
+        _hotLoading = false;
+      });
     } catch (_) {
-      // 榜单只是锦上添花，拿不到就保持空态提示。
+      if (mounted) setState(() => _hotLoading = false);
+    }
+    try {
+      final books = await _service.fetchHotLendBooks();
+      if (!mounted) return;
+      setState(
+        () => _hot = LibraryHotLists(keywords: _hot.keywords, lendBooks: books),
+      );
+    } catch (_) {
+      // 借阅榜拿不到就只显示检索词，不影响主流程。
     }
   }
 
@@ -311,8 +327,16 @@ class _LibraryPageState extends State<LibraryPage> {
       color: AppColors.textSecondary(context),
     );
     if (_hot.isEmpty) {
+      // 加载中要有明确反馈：这两个接口一个 0.26s、一个 1.6s，只显示静态提示
+      // 会让人以为页面坏了。
       return Center(
-        child: Text('输入关键词开始检索', style: secondary),
+        child: _hotLoading
+            ? const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.2),
+              )
+            : Text('输入关键词开始检索', style: secondary),
       );
     }
     Widget title(String text) => Padding(

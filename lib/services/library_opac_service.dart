@@ -223,25 +223,52 @@ class LibraryOpacService {
   /// 是 wordcloud2 的脚本（词表在 `list: [ ['词', 权重, 'url'], ... ]` 里）。
   /// `ajax_topten_adv.php`（热门图书）直接请求永远是空，数据在服务端模板里，
   /// 不在这里取。
-  Future<LibraryHotLists> fetchHotLists() async {
-    await _ensureSession();
-    Future<String> get(String path) async {
-      final response = await _client.get(
-        Uri.parse('$baseUrl$path'),
-        headers: _headers(),
-      );
-      if (response.statusCode != 200) return '';
-      return utf8.decode(response.bodyBytes);
-    }
+  /// 榜单结果按进程缓存的时长：热门词一天也变不了几回，重复进页面不该再等。
+  static const Duration _hotCacheTtl = Duration(minutes: 10);
+  static List<String>? _cachedKeywords;
+  static List<LibraryHotBook>? _cachedLendBooks;
+  static DateTime? _cachedAt;
 
-    final results = await Future.wait([
-      get('ajax_topkeywords_js_adv.php'),
-      get('ajax_top_lend_shelf.php'),
-    ]);
-    return LibraryHotLists(
-      keywords: parseKeywordCloud(results[0]),
-      lendBooks: parseLendShelfHtml(results[1]),
+  static bool get _hotCacheFresh =>
+      _cachedAt != null && DateTime.now().difference(_cachedAt!) < _hotCacheTtl;
+
+  /// 热门检索词。**实测不需要 Cookie**，所以不走 [_ensureSession]：
+  /// 那次请求要下 52KB 的 `search_adv.php`，白等半秒。
+  Future<List<String>> fetchHotKeywords({bool refresh = false}) async {
+    if (!refresh && _hotCacheFresh && _cachedKeywords != null) {
+      return _cachedKeywords!;
+    }
+    final body = await _getText('ajax_topkeywords_js_adv.php');
+    final words = parseKeywordCloud(body);
+    if (words.isNotEmpty) {
+      _cachedKeywords = words;
+      _cachedAt = DateTime.now();
+    }
+    return words;
+  }
+
+  /// 热门借阅。这个接口服务端要跑聚合，实测 **1.6 秒**（另一个榜只要 0.26 秒），
+  /// 所以页面必须分开渲染：先出快的那份，别等它。
+  Future<List<LibraryHotBook>> fetchHotLendBooks({bool refresh = false}) async {
+    if (!refresh && _hotCacheFresh && _cachedLendBooks != null) {
+      return _cachedLendBooks!;
+    }
+    final body = await _getText('ajax_top_lend_shelf.php');
+    final books = parseLendShelfHtml(body);
+    if (books.isNotEmpty) {
+      _cachedLendBooks = books;
+      _cachedAt = DateTime.now();
+    }
+    return books;
+  }
+
+  Future<String> _getText(String path) async {
+    final response = await _client.get(
+      Uri.parse('$baseUrl$path'),
+      headers: _headers(),
     );
+    if (response.statusCode != 200) return '';
+    return utf8.decode(response.bodyBytes);
   }
 
   /// 从 wordcloud2 脚本里取词：`list": [ ['百年孤独', 6, '...'], ... ]`。
