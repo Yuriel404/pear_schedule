@@ -1225,6 +1225,11 @@ class _LoginCardState extends State<LoginCard> {
                             key: const ValueKey('account'),
                             height: 360,
                             child: SingleChildScrollView(
+                              // 顶部留 10px：OutlineInputBorder 的浮动标签是**压在上
+                              // 边框上**的，标签上半截会超出输入框的排版盒。第一个
+                              // 输入框紧贴视口顶部时，那半截就被 ScrollView 的默认
+                              // 裁剪切掉了，看起来像「字被遮住一半」。
+                              padding: const EdgeInsets.only(top: 10),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
