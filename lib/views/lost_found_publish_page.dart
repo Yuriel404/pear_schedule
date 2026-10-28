@@ -26,10 +26,16 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
   final _contactName = TextEditingController();
   final _contactPhone = TextEditingController();
   final _pickup = TextEditingController(text: '线下联系自取');
+  final _place = TextEditingController();
+  final _time = TextEditingController();
+  final _note = TextEditingController();
 
   LostFoundType _type = LostFoundType.found;
   String _category = 'WP_QT';
   String _contactType = 'LXFS_SJ';
+  String _campus = '南京';
+
+  static const _campuses = ['南京', '江阴', '其他'];
   Uint8List? _imageBytes;
   String _imageName = 'image.jpg';
   bool _submitting = false;
@@ -44,6 +50,10 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _time.text =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-'
+        '${now.day.toString().padLeft(2, '0')}';
     _loadUser();
   }
 
@@ -54,6 +64,9 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
     _contactName.dispose();
     _contactPhone.dispose();
     _pickup.dispose();
+    _place.dispose();
+    _time.dispose();
+    _note.dispose();
     super.dispose();
   }
 
@@ -85,14 +98,38 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
     });
   }
 
+  /// 按学校常用模板拼完整描述，表单只负责收集各段。
+  String _buildDescription() {
+    final category = _type == LostFoundType.found ? '招领' : '寻物';
+    final contact = [
+      _contactName.text.trim(),
+      _contactPhone.text.trim(),
+    ].where((part) => part.isNotEmpty).join(' ');
+    return [
+      '【分类】$category',
+      '【校区】$_campus',
+      '【物品】${_title.text.trim()}',
+      '【地点】${_place.text.trim()}',
+      '【时间】${_time.text.trim()}',
+      '【详细描述】',
+      _description.text.trim(),
+      if (contact.isNotEmpty) ...['【联系方式】', contact],
+      if (_note.text.trim().isNotEmpty) ...['【补充说明】', _note.text.trim()],
+    ].join('\n');
+  }
+
   Future<void> _submit() async {
     if (_submitting) return;
     final title = _title.text.trim();
     final description = _description.text.trim();
     final name = _contactName.text.trim();
     final phone = _contactPhone.text.trim();
-    if (title.isEmpty || description.isEmpty || name.isEmpty || phone.isEmpty) {
-      _snack('标题、描述、联系人和联系方式都要填');
+    if (title.isEmpty ||
+        description.isEmpty ||
+        _place.text.trim().isEmpty ||
+        name.isEmpty ||
+        phone.isEmpty) {
+      _snack('标题、描述、地点、联系人和联系方式都要填');
       return;
     }
     setState(() => _submitting = true);
@@ -105,7 +142,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
       await _viewModel.publish(
         type: _type,
         title: title,
-        description: description,
+        description: _buildDescription(),
         categoryCode: _category,
         contactName: name,
         contactPhone: phone,
@@ -215,6 +252,21 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
             },
           ),
           const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: _campus,
+            decoration: const InputDecoration(
+              labelText: '校区',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final campus in _campuses)
+                DropdownMenuItem(value: campus, child: Text(campus)),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _campus = value);
+            },
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
@@ -259,10 +311,45 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
             ),
           ),
           const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _place,
+                  decoration: const InputDecoration(
+                    labelText: '地点',
+                    hintText: '三教 402',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _time,
+                  decoration: const InputDecoration(
+                    labelText: '时间',
+                    hintText: '2026-10-29',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: _pickup,
             decoration: const InputDecoration(
               labelText: '领取地点',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _note,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: '补充说明 选填',
               border: OutlineInputBorder(),
             ),
           ),
