@@ -49,32 +49,6 @@ class LibraryOpacService {
     ('pubYear', '出版日期'),
   ];
 
-  /// 校区 → 该校区所有馆藏地代码（`ajax_adv_info.php` 的 `deptLocationList`）。
-  ///
-  /// 服务端没有「校区」这一级分面，只有「馆藏地」（`locationFacet`），所以
-  /// 「只看江阴」= 把江阴的九个阅览室代码一次性塞进 `filters`。
-  /// 实测 `数据结构`：南京两室 614 条，江阴 0 条（江阴确实没有这本书）。
-  static const List<String> nanjingLocations = [
-    'xg301', 'xg302', 'xg303', 'xg304', 'xg401', 'xg404', 'xg501', 'xg503',
-    'xg504', 'xg602', 'xg702', 'xky01', 'xwlw ', 'xggjs', 'xgww1', 'xg601',
-    'xg201', 'xg604', 'xg703', 'mi104', 'mi106', 'mi110', 'mi111', 'mi112',
-    'mi113', 'mi114', 'xg118', 'xky02', 'xg5-2', 'xg5-1', 'xg7-1', 'xg2-1',
-    'xg-5 ', 'zhis ', 'qcsj ', 'xxzt ', '00002', 'mi105', 'mi107', 'wy209',
-    'xglxs', 'xzzwk', '716-1',
-  ];
-
-  static const List<String> jiangyinLocations = [
-    'zyzj ', 'bs-1 ', 'bs-2 ', 'jyxs ', 'zykj ', 'bs-3 ', 'bs-4 ', 'bs-5 ',
-    'bs-6 ',
-  ];
-
-  /// 检索时的校区范围。`all` 不带过滤。
-  static const List<(String, String)> campusOptions = [
-    ('all', '全部校区'),
-    ('nj', '南京校区'),
-    ('jy', '江阴校区'),
-  ];
-
   String? _cookie;
   bool _sessionReady = false;
 
@@ -113,7 +87,6 @@ class LibraryOpacService {
     int pageSize = 20,
     String sortField = 'relevance',
     String sortType = 'desc',
-    String campus = 'all',
   }) async {
     final key = keyword.trim();
     if (key.isEmpty) return LibrarySearchResult.empty;
@@ -126,13 +99,7 @@ class LibraryOpacService {
           ],
         },
       ],
-      'filters': <Object>[
-        if (campus == 'nj' || campus == 'jy')
-          {
-            'fieldName': 'locationFacet',
-            'values': campus == 'nj' ? nanjingLocations : jiangyinLocations,
-          },
-      ],
+      'filters': <Object>[],
       'limiter': <Object>[],
       'sortField': sortField,
       'sortType': sortType,
