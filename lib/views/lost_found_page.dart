@@ -47,6 +47,44 @@ class _LostFoundPageState extends State<LostFoundPage> {
     }
   }
 
+  /// 关闭自己发布的记录：先确认，再调删除接口并把它从列表移除。
+  Future<void> _confirmClose(LostFoundItem item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('关闭这条记录'),
+        content: Text('「${item.displayTitle}」将不再出现在失物招领列表里，确定吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await viewModel.closeItem(item);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('已关闭')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+    }
+  }
+
   Future<void> _openInBrowser(BuildContext context) async {
     final uri = Uri.parse(
       'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/index.do?THEME=magenta&EMAP_LANG=zh',
@@ -118,6 +156,11 @@ class _LostFoundPageState extends State<LostFoundPage> {
                 ),
                 const SizedBox(width: 8),
               ],
+              FilterChip(
+                label: const Text('我发布的'),
+                selected: viewModel.mine,
+                onSelected: viewModel.setMine,
+              ),
               const Spacer(),
               Text(
                 '共 ${viewModel.total} 条',
@@ -126,46 +169,49 @@ class _LostFoundPageState extends State<LostFoundPage> {
             ],
           ),
         ),
-        const SizedBox(height: 4),
-        SizedBox(
-          height: 40,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: LostFoundCategory.all.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final category = LostFoundCategory.all[index];
-              return FilterChip(
-                label: Text(category.label),
-                selected: viewModel.itemType == category.code,
-                onSelected: (_) => viewModel.setItemType(category.code),
-              );
-            },
+        // 「我发布的」只按类型分页，类别与关键词没有意义。
+        if (!viewModel.mine) ...[
+          const SizedBox(height: 4),
+          SizedBox(
+            height: 40,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: LostFoundCategory.all.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final category = LostFoundCategory.all[index];
+                return FilterChip(
+                  label: Text(category.label),
+                  selected: viewModel.itemType == category.code,
+                  onSelected: (_) => viewModel.setItemType(category.code),
+                );
+              },
+            ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: TextField(
-            controller: _search,
-            textInputAction: TextInputAction.search,
-            onChanged: viewModel.setSearchText,
-            onSubmitted: (_) => viewModel.applySearch(),
-            decoration: InputDecoration(
-              hintText: '搜索物品名称或描述',
-              isDense: true,
-              prefixIcon: const Icon(Icons.search_rounded, size: 20),
-              suffixIcon: IconButton(
-                tooltip: '搜索',
-                icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-                onPressed: viewModel.applySearch,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              onChanged: viewModel.setSearchText,
+              onSubmitted: (_) => viewModel.applySearch(),
+              decoration: InputDecoration(
+                hintText: '搜索物品名称或描述',
+                isDense: true,
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                suffixIcon: IconButton(
+                  tooltip: '搜索',
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+                  onPressed: viewModel.applySearch,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -226,6 +272,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
         return _LostFoundCard(
           item: item,
           imageFuture: viewModel.thumbnailOf(item),
+          onClose: viewModel.mine ? () => _confirmClose(item) : null,
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => LostFoundDetailPage(
@@ -246,11 +293,13 @@ class _LostFoundCard extends StatelessWidget {
     required this.item,
     required this.onTap,
     required this.imageFuture,
+    this.onClose,
   });
 
   final LostFoundItem item;
   final VoidCallback onTap;
   final Future<Uint8List?> imageFuture;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -320,6 +369,20 @@ class _LostFoundCard extends StatelessWidget {
                       fontSize: 12,
                       color: secondary,
                       height: 1.4,
+                    ),
+                  ),
+                ],
+                if (onClose != null) ...[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: onClose,
+                      icon: const Icon(
+                        Icons.check_circle_outline_rounded,
+                        size: 17,
+                      ),
+                      label: const Text('已找到 关闭'),
                     ),
                   ),
                 ],
@@ -432,7 +495,11 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
     final secondary = AppColors.textSecondary(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.fallbackTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: Text(
+          widget.fallbackTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         backgroundColor: Colors.transparent,
       ),
       body: _loading
@@ -510,8 +577,14 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
                 ),
                 const SizedBox(height: 6),
                 SelectableText(
-                  _detail!.description.isEmpty ? '（没有更多描述）' : _detail!.description,
-                  style: TextStyle(fontSize: 14, height: 1.6, color: titleColor),
+                  _detail!.description.isEmpty
+                      ? '（没有更多描述）'
+                      : _detail!.description,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.6,
+                    color: titleColor,
+                  ),
                 ),
               ],
             ),

@@ -15,6 +15,7 @@ class LostFoundViewModel extends ViewModel {
   LostFoundType _type = LostFoundType.found;
   String _itemType = 'all';
   String _searchText = '';
+  bool _mine = false;
   final List<LostFoundItem> _items = <LostFoundItem>[];
   int _total = 0;
   int _page = 1;
@@ -25,6 +26,7 @@ class LostFoundViewModel extends ViewModel {
   LostFoundType get type => _type;
   String get itemType => _itemType;
   String get searchText => _searchText;
+  bool get mine => _mine;
   List<LostFoundItem> get items => List.unmodifiable(_items);
   int get total => _total;
   bool get loading => _loading;
@@ -45,13 +47,19 @@ class LostFoundViewModel extends ViewModel {
     }
     notifyListeners();
     try {
-      final result = await _api.fetchLostFoundItems(
-        type: _type,
-        itemType: _itemType,
-        searchText: _searchText,
-        pageNumber: _page,
-        pageSize: pageSize,
-      );
+      final result = _mine
+          ? await _api.fetchMyLostFoundItems(
+              type: _type,
+              pageNumber: _page,
+              pageSize: pageSize,
+            )
+          : await _api.fetchLostFoundItems(
+              type: _type,
+              itemType: _itemType,
+              searchText: _searchText,
+              pageNumber: _page,
+              pageSize: pageSize,
+            );
       _total = result.total;
       _items
         ..clear()
@@ -71,13 +79,19 @@ class LostFoundViewModel extends ViewModel {
     notifyListeners();
     try {
       final nextPage = _page + 1;
-      final result = await _api.fetchLostFoundItems(
-        type: _type,
-        itemType: _itemType,
-        searchText: _searchText,
-        pageNumber: nextPage,
-        pageSize: pageSize,
-      );
+      final result = _mine
+          ? await _api.fetchMyLostFoundItems(
+              type: _type,
+              pageNumber: nextPage,
+              pageSize: pageSize,
+            )
+          : await _api.fetchLostFoundItems(
+              type: _type,
+              itemType: _itemType,
+              searchText: _searchText,
+              pageNumber: nextPage,
+              pageSize: pageSize,
+            );
       _page = nextPage;
       _total = result.total;
       final existing = {for (final item in _items) item.wid};
@@ -88,6 +102,26 @@ class LostFoundViewModel extends ViewModel {
       _loadingMore = false;
       notifyListeners();
     }
+  }
+
+  /// 切换到「我发布的」，只按类型分页，类别与关键词不参与。
+  void setMine(bool value) {
+    if (_mine == value) return;
+    _mine = value;
+    _items.clear();
+    _total = 0;
+    _page = 1;
+    _error = null;
+    notifyListeners();
+    load();
+  }
+
+  /// 关闭（删除）一条自己发布的记录。
+  Future<void> closeItem(LostFoundItem item) async {
+    await _api.removeLostFoundItem(item.wid);
+    _items.removeWhere((entry) => entry.wid == item.wid);
+    if (_total > 0) _total -= 1;
+    notifyListeners();
   }
 
   void setType(LostFoundType value) {

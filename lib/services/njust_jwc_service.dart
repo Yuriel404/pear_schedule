@@ -1320,35 +1320,32 @@ class NjustJwcService {
   Future<List<ClassroomBuilding>> fetchClassroomBuildings({
     required String campusCode,
   }) {
-    return _withSessionRecovery(
-      () async {
-        final response = await _postForm(
-          _classroomBuildingsUrl,
-          referer: _classroomSchedulePageUrl,
-          fields: {'xqid': campusCode},
-          label: '教室课表-教学楼列表',
-        );
-        final body = _decodeResponseBody(response.bodyBytes);
-        _ensureLoggedIn(body, response: response);
-        final decoded = jsonDecode(body);
-        if (decoded is! List) return const <ClassroomBuilding>[];
-        final buildings = <ClassroomBuilding>[];
-        for (final item in decoded) {
-          if (item is! Map) continue;
-          final id = (item['dm'] ?? '').toString().trim();
-          final name = (item['dmmc'] ?? '').toString().trim();
-          if (id.isEmpty || name.isEmpty) continue;
-          buildings.add(ClassroomBuilding(id: id, name: name));
-        }
-        _recordParsed(
-          '解析教学楼列表',
-          '校区 $campusCode · ${buildings.length} 栋：'
-              '${_joinTitles(buildings.map((building) => building.name).toList())}',
-        );
-        return buildings;
-      },
-      label: '教室课表-教学楼列表',
-    );
+    return _withSessionRecovery(() async {
+      final response = await _postForm(
+        _classroomBuildingsUrl,
+        referer: _classroomSchedulePageUrl,
+        fields: {'xqid': campusCode},
+        label: '教室课表-教学楼列表',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      _ensureLoggedIn(body, response: response);
+      final decoded = jsonDecode(body);
+      if (decoded is! List) return const <ClassroomBuilding>[];
+      final buildings = <ClassroomBuilding>[];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        final id = (item['dm'] ?? '').toString().trim();
+        final name = (item['dmmc'] ?? '').toString().trim();
+        if (id.isEmpty || name.isEmpty) continue;
+        buildings.add(ClassroomBuilding(id: id, name: name));
+      }
+      _recordParsed(
+        '解析教学楼列表',
+        '校区 $campusCode · ${buildings.length} 栋：'
+            '${_joinTitles(buildings.map((building) => building.name).toList())}',
+      );
+      return buildings;
+    }, label: '教室课表-教学楼列表');
   }
 
   /// 整栋教学楼某一周的**全周**课表（`xq=1..7`）。
@@ -1370,40 +1367,37 @@ class NjustJwcService {
     if (semesterName.trim().isEmpty) {
       throw Exception('当前学期信息缺失，请先同步课表');
     }
-    return _withSessionRecovery(
-      () async {
-        final response = await _postForm(
-          _classroomScheduleUrl,
-          referer: _classroomSchedulePageUrl,
-          fields: {
-            'xnxqh': semesterName,
-            'skyx': '',
-            'xqid': campusCode,
-            'jzwid': buildingId,
-            'zc1': week.toString(),
-            'zc2': week.toString(),
-            'xq': '1',
-            'xq2': '7',
-            // 空串 = 不限；与教务表单的「请选择」等价。
-            'jc1': sectionStart?.toString() ?? '',
-            'jc2': sectionEnd?.toString() ?? '',
-          },
-          label: '教室课表',
-        );
-        final body = _decodeResponseBody(response.bodyBytes);
-        _ensureLoggedIn(body, response: response);
-        final entries = parseClassroomScheduleHtml(body);
-        _recordParsed(
-          '解析教室课表',
-          '学期 $semesterName · 校区 $campusCode · 楼栋 $buildingId · 第 $week 周 · '
-              '节次 ${sectionStart ?? '-'}~${sectionEnd ?? '-'} · '
-              '${_uniqueTitles(entries.map((entry) => entry.roomName)).length} 间教室'
-              '（${entries.length} 个课程格）',
-        );
-        return entries;
-      },
-      label: '教室课表',
-    );
+    return _withSessionRecovery(() async {
+      final response = await _postForm(
+        _classroomScheduleUrl,
+        referer: _classroomSchedulePageUrl,
+        fields: {
+          'xnxqh': semesterName,
+          'skyx': '',
+          'xqid': campusCode,
+          'jzwid': buildingId,
+          'zc1': week.toString(),
+          'zc2': week.toString(),
+          'xq': '1',
+          'xq2': '7',
+          // 空串 = 不限；与教务表单的「请选择」等价。
+          'jc1': sectionStart?.toString() ?? '',
+          'jc2': sectionEnd?.toString() ?? '',
+        },
+        label: '教室课表',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      _ensureLoggedIn(body, response: response);
+      final entries = parseClassroomScheduleHtml(body);
+      _recordParsed(
+        '解析教室课表',
+        '学期 $semesterName · 校区 $campusCode · 楼栋 $buildingId · 第 $week 周 · '
+            '节次 ${sectionStart ?? '-'}~${sectionEnd ?? '-'} · '
+            '${_uniqueTitles(entries.map((entry) => entry.roomName)).length} 间教室'
+            '（${entries.length} 个课程格）',
+      );
+      return entries;
+    }, label: '教室课表');
   }
 
   /// `#kbtable` 网格：每行一间教室，后面是 7 天 × 6 个节次组的 42 个数据列。
@@ -1495,8 +1489,7 @@ class NjustJwcService {
       weeksText: weeksText,
       classNames: _splitClassNames(classSegment),
       dayIndex: dataColumnIndex ~/ CourseLocationEntry.sectionsPerDay,
-      sectionGroupIndex:
-          dataColumnIndex % CourseLocationEntry.sectionsPerDay,
+      sectionGroupIndex: dataColumnIndex % CourseLocationEntry.sectionsPerDay,
     );
   }
 
@@ -2481,8 +2474,9 @@ class NjustJwcService {
       normalizedUsername,
       forceRefresh: true,
       requireCaptcha: true,
-      accountType:
-          isGraduateAccount ? _PortalType.graduate : _PortalType.undergraduate,
+      accountType: isGraduateAccount
+          ? _PortalType.graduate
+          : _PortalType.undergraduate,
     );
   }
 
@@ -2495,8 +2489,9 @@ class NjustJwcService {
     final authContext = await _prepareIdsAuth(
       normalizedUsername,
       forceRefresh: true,
-      accountType:
-          isGraduateAccount ? _PortalType.graduate : _PortalType.undergraduate,
+      accountType: isGraduateAccount
+          ? _PortalType.graduate
+          : _PortalType.undergraduate,
     );
     return authContext.captchaImageBytes;
   }
@@ -2558,50 +2553,114 @@ class NjustJwcService {
     int pageNumber = 1,
     int pageSize = 10,
   }) {
-    return _withSessionRecovery(
-      () async {
-        final session = _requireSession();
-        await _ensureEhallSession(session);
-        final uri = Uri.parse(
-          '$_ehallSwzlBase/getLostAndFoundPagiNation.do',
-        ).replace(
-          queryParameters: {
-            'type': type.code,
-            'itemType': itemType,
-            'searchText': searchText,
-            'pageNumber': '$pageNumber',
-            'pageSize': '$pageSize',
-          },
-        );
-        final response = await session.get(
-          uri,
-          headers: _ehallSwzlHeaders,
-          followRedirects: false,
-          label: '失物招领列表',
-        );
-        final body = _decodeResponseBody(response.bodyBytes);
-        if (response.statusCode != 200) {
-          throw Exception(
-            '失物招领请求失败（${_responseSummary(response, body)}）',
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      final uri = Uri.parse('$_ehallSwzlBase/getLostAndFoundPagiNation.do')
+          .replace(
+            queryParameters: {
+              'type': type.code,
+              'itemType': itemType,
+              'searchText': searchText,
+              'pageNumber': '$pageNumber',
+              'pageSize': '$pageSize',
+            },
           );
-        }
-        final payload = jsonDecode(body);
-        if (payload is! Map) {
-          throw Exception(
-            '失物招领数据格式异常（${_responseSummary(response, body)}）',
-          );
-        }
-        final rawItems = payload['items'];
-        final items = rawItems is List
-            ? [
-                for (final item in rawItems)
-                  if (item is Map) LostFoundItem.fromJson(item),
-              ]
-            : const <LostFoundItem>[];
-        return (items: items, total: (payload['total'] as num?)?.toInt() ?? items.length);
-      },
-      label: '失物招领',
-    );
+      final response = await session.get(
+        uri,
+        headers: _ehallSwzlHeaders,
+        followRedirects: false,
+        label: '失物招领列表',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      if (response.statusCode != 200) {
+        throw Exception('失物招领请求失败（${_responseSummary(response, body)}）');
+      }
+      final payload = jsonDecode(body);
+      if (payload is! Map) {
+        throw Exception('失物招领数据格式异常（${_responseSummary(response, body)}）');
+      }
+      final rawItems = payload['items'];
+      final items = rawItems is List
+          ? [
+              for (final item in rawItems)
+                if (item is Map) LostFoundItem.fromJson(item),
+            ]
+          : const <LostFoundItem>[];
+      return (
+        items: items,
+        total: (payload['total'] as num?)?.toInt() ?? items.length,
+      );
+    }, label: '失物招领');
+  }
+
+  /// 我发布的记录；响应字段是 totalSize / rows，与公共列表不同。
+  Future<({List<LostFoundItem> items, int total})> fetchMyLostFoundItems({
+    required LostFoundType type,
+    int pageNumber = 1,
+    int pageSize = 10,
+  }) {
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      final uri = Uri.parse('$_ehallSwzlBase/getMyItemPagination.do').replace(
+        queryParameters: {
+          'type': type.code,
+          'pageNumber': '$pageNumber',
+          'pageSize': '$pageSize',
+        },
+      );
+      final response = await session.get(
+        uri,
+        headers: _ehallSwzlHeaders,
+        followRedirects: false,
+        label: '我发布的失物招领',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      if (response.statusCode != 200) {
+        throw Exception('读取我发布的内容失败（${_responseSummary(response, body)}）');
+      }
+      final payload = jsonDecode(body);
+      if (payload is! Map) {
+        throw Exception('我发布的内容格式异常（${_responseSummary(response, body)}）');
+      }
+      final rawItems = payload['rows'] ?? payload['items'];
+      final items = rawItems is List
+          ? [
+              for (final item in rawItems)
+                if (item is Map) LostFoundItem.fromJson(item),
+            ]
+          : const <LostFoundItem>[];
+      final total =
+          (payload['totalSize'] as num?)?.toInt() ??
+          (payload['total'] as num?)?.toInt() ??
+          items.length;
+      return (items: items, total: total);
+    }, label: '我发布的失物招领');
+  }
+
+  /// 关闭（删除）自己发布的记录。
+  ///
+  /// 删除接口要求 `type=sw`，不是发布时的 `zl/xw`。
+  Future<void> removeLostFoundItem(String wid) {
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      final uri = Uri.parse(
+        '$_ehallSwzlBase/itemRemoveByWid.do',
+      ).replace(queryParameters: {'WID': wid, 'type': 'sw'});
+      final response = await session.get(
+        uri,
+        headers: _ehallSwzlHeaders,
+        followRedirects: false,
+        label: '关闭失物招领',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      final payload = jsonDecode(body);
+      if (payload is! Map || payload['success'] != true) {
+        throw Exception('关闭失败（${_responseSummary(response, body)}）');
+      }
+    }, label: '关闭失物招领');
   }
 
   /// 失物招领详情；找不到返回 null。
@@ -2609,35 +2668,30 @@ class NjustJwcService {
     String wid, {
     required LostFoundType type,
   }) {
-    return _withSessionRecovery(
-      () async {
-        final session = _requireSession();
-        await _ensureEhallSession(session);
-        final uri = Uri.parse('$_ehallSwzlBase/getItemDetailById.do').replace(
-          queryParameters: {'WID': wid, 'type': type.code},
-        );
-        final response = await session.get(
-          uri,
-          headers: _ehallSwzlHeaders,
-          followRedirects: false,
-          label: '失物招领详情',
-        );
-        final body = _decodeResponseBody(response.bodyBytes);
-        if (response.statusCode != 200) {
-          throw Exception(
-            '失物招领详情请求失败（${_responseSummary(response, body)}）',
-          );
-        }
-        final payload = jsonDecode(body);
-        if (payload is! Map) return null;
-        // 移动端直接返回记录本身；保留一层 data 兼容后续包装。
-        final data = payload['data'];
-        final map = data is Map ? data : payload;
-        final detail = LostFoundDetail.fromJson(map);
-        return detail.wid.isEmpty ? null : detail;
-      },
-      label: '失物招领详情',
-    );
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      final uri = Uri.parse(
+        '$_ehallSwzlBase/getItemDetailById.do',
+      ).replace(queryParameters: {'WID': wid, 'type': type.code});
+      final response = await session.get(
+        uri,
+        headers: _ehallSwzlHeaders,
+        followRedirects: false,
+        label: '失物招领详情',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      if (response.statusCode != 200) {
+        throw Exception('失物招领详情请求失败（${_responseSummary(response, body)}）');
+      }
+      final payload = jsonDecode(body);
+      if (payload is! Map) return null;
+      // 移动端直接返回记录本身；保留一层 data 兼容后续包装。
+      final data = payload['data'];
+      final map = data is Map ? data : payload;
+      final detail = LostFoundDetail.fromJson(map);
+      return detail.wid.isEmpty ? null : detail;
+    }, label: '失物招领详情');
   }
 
   static const _ehallFileBase =
@@ -2650,57 +2704,51 @@ class NjustJwcService {
   Future<List<LostFoundAttachment>> fetchLostFoundAttachments(String token) {
     final cached = _lostFoundAttachments[token];
     if (cached != null) return Future.value(cached);
-    return _withSessionRecovery(
-      () async {
-        final session = _requireSession();
-        await _ensureEhallSession(session);
-        final response = await session.postForm(
-          Uri.parse('$_ehallFileBase/getUploadedAttachment/$token.do'),
-          headers: _ehallSwzlHeaders,
-          followRedirects: false,
-          label: '失物招领附件',
-        );
-        final body = _decodeResponseBody(response.bodyBytes);
-        if (response.statusCode != 200) return const <LostFoundAttachment>[];
-        final payload = jsonDecode(body);
-        if (payload is! Map) return const <LostFoundAttachment>[];
-        final items = payload['items'];
-        if (items is! List) return const <LostFoundAttachment>[];
-        final result = [
-          for (final item in items)
-            if (item is Map) LostFoundAttachment.fromJson(item),
-        ];
-        _lostFoundAttachments[token] = result;
-        return result;
-      },
-      label: '失物招领附件',
-    );
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      final response = await session.postForm(
+        Uri.parse('$_ehallFileBase/getUploadedAttachment/$token.do'),
+        headers: _ehallSwzlHeaders,
+        followRedirects: false,
+        label: '失物招领附件',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      if (response.statusCode != 200) return const <LostFoundAttachment>[];
+      final payload = jsonDecode(body);
+      if (payload is! Map) return const <LostFoundAttachment>[];
+      final items = payload['items'];
+      if (items is! List) return const <LostFoundAttachment>[];
+      final result = [
+        for (final item in items)
+          if (item is Map) LostFoundAttachment.fromJson(item),
+      ];
+      _lostFoundAttachments[token] = result;
+      return result;
+    }, label: '失物招领附件');
   }
 
   /// 下载一张附件图片；只接受 PNG / JPEG，避免把错误页当成图片。
   Future<Uint8List?> fetchLostFoundImage(String path) {
     if (path.isEmpty) return Future.value(null);
-    return _withSessionRecovery(
-      () async {
-        final session = _requireSession();
-        await _ensureEhallSession(session);
-        final uri = Uri.parse(
-          path.startsWith('http') ? path : 'https://ehall.njust.edu.cn$path',
-        );
-        final response = await session.get(
-          uri,
-          headers: _ehallSwzlHeaders,
-          label: '失物招领图片',
-        );
-        if (response.statusCode != 200) return null;
-        final bytes = response.bodyBytes;
-        if (bytes.length < 8) return null;
-        final isPng = bytes[0] == 0x89 && bytes[1] == 0x50;
-        final isJpeg = bytes[0] == 0xFF && bytes[1] == 0xD8;
-        return isPng || isJpeg ? bytes : null;
-      },
-      label: '失物招领图片',
-    );
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      final uri = Uri.parse(
+        path.startsWith('http') ? path : 'https://ehall.njust.edu.cn$path',
+      );
+      final response = await session.get(
+        uri,
+        headers: _ehallSwzlHeaders,
+        label: '失物招领图片',
+      );
+      if (response.statusCode != 200) return null;
+      final bytes = response.bodyBytes;
+      if (bytes.length < 8) return null;
+      final isPng = bytes[0] == 0x89 && bytes[1] == 0x50;
+      final isJpeg = bytes[0] == 0xFF && bytes[1] == 0xD8;
+      return isPng || isJpeg ? bytes : null;
+    }, label: '失物招领图片');
   }
 
   /// 列表缩略图（小图优先）。
@@ -2728,34 +2776,31 @@ class NjustJwcService {
 
   /// 发布者信息：学号、姓名、带 `86-` 前缀的手机号。
   Future<({String id, String name, String phone})> fetchEhallUser() {
-    return _withSessionRecovery(
-      () async {
-        final session = _requireSession();
-        await _ensureEhallSession(session);
-        final response = await session.get(
-          Uri.parse(
-            'https://ehall.njust.edu.cn/publicappnew/sys/itservicecommon/api/getUserDetails.do',
-          ),
-          headers: _ehallSwzlHeaders,
-          label: 'ehall 用户信息',
-        );
-        final body = _decodeResponseBody(response.bodyBytes);
-        if (response.statusCode != 200) {
-          throw Exception('读取用户信息失败（${_responseSummary(response, body)}）');
-        }
-        final payload = jsonDecode(body);
-        if (payload is! Map) return (id: '', name: '', phone: '');
-        final info = payload['info'];
-        final id = info is List && info.isNotEmpty
-            ? info[0]?.toString() ?? ''
-            : '';
-        final name = info is List && info.length > 1
-            ? info[1]?.toString() ?? ''
-            : '';
-        return (id: id, name: name, phone: payload['phone']?.toString() ?? '');
-      },
-      label: 'ehall 用户信息',
-    );
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      final response = await session.get(
+        Uri.parse(
+          'https://ehall.njust.edu.cn/publicappnew/sys/itservicecommon/api/getUserDetails.do',
+        ),
+        headers: _ehallSwzlHeaders,
+        label: 'ehall 用户信息',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      if (response.statusCode != 200) {
+        throw Exception('读取用户信息失败（${_responseSummary(response, body)}）');
+      }
+      final payload = jsonDecode(body);
+      if (payload is! Map) return (id: '', name: '', phone: '');
+      final info = payload['info'];
+      final id = info is List && info.isNotEmpty
+          ? info[0]?.toString() ?? ''
+          : '';
+      final name = info is List && info.length > 1
+          ? info[1]?.toString() ?? ''
+          : '';
+      return (id: id, name: name, phone: payload['phone']?.toString() ?? '');
+    }, label: 'ehall 用户信息');
   }
 
   /// 发布一条失物 / 招领。
@@ -2773,47 +2818,42 @@ class NjustJwcService {
     String pickupPlace = '线下联系自取',
     String? imageToken,
   }) {
-    return _withSessionRecovery(
-      () async {
-        final session = _requireSession();
-        await _ensureEhallSession(session);
-        final user = await fetchEhallUser();
-        final trimmedPhone = contactPhone.trim();
-        final phone = trimmedPhone.startsWith('86-')
-            ? trimmedPhone
-            : '86-$trimmedPhone';
-        final uri = Uri.parse(
-          '$_ehallSwzlBase/saveOrUpdateItemInfo.do',
-        ).replace(
-          queryParameters: {
-            'type': type.code,
-            'userId': user.id,
-            'BT': title,
-            'LXFS': phone,
-            'LXFSLX': contactType,
-            'LXRXM': contactName,
-            'WPLX': categoryCode,
-            'WPMS': description,
-            'LQDD': pickupPlace,
-            if (imageToken != null && imageToken.isNotEmpty) 'WPZP': imageToken,
-          },
-        );
-        final response = await session.get(
-          uri,
-          headers: _ehallSwzlHeaders,
-          followRedirects: false,
-          label: '发布失物招领',
-        );
-        final body = _decodeResponseBody(response.bodyBytes);
-        final payload = jsonDecode(body);
-        if (payload is! Map || payload['success'] != true) {
-          throw Exception('发布失败（${_responseSummary(response, body)}）');
-        }
-        final data = payload['data'];
-        return data is Map ? (data['WID']?.toString() ?? '') : '';
-      },
-      label: '发布失物招领',
-    );
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      final user = await fetchEhallUser();
+      final trimmedPhone = contactPhone.trim();
+      final phone = trimmedPhone.startsWith('86-')
+          ? trimmedPhone
+          : '86-$trimmedPhone';
+      final uri = Uri.parse('$_ehallSwzlBase/saveOrUpdateItemInfo.do').replace(
+        queryParameters: {
+          'type': type.code,
+          'userId': user.id,
+          'BT': title,
+          'LXFS': phone,
+          'LXFSLX': contactType,
+          'LXRXM': contactName,
+          'WPLX': categoryCode,
+          'WPMS': description,
+          'LQDD': pickupPlace,
+          if (imageToken != null && imageToken.isNotEmpty) 'WPZP': imageToken,
+        },
+      );
+      final response = await session.get(
+        uri,
+        headers: _ehallSwzlHeaders,
+        followRedirects: false,
+        label: '发布失物招领',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      final payload = jsonDecode(body);
+      if (payload is! Map || payload['success'] != true) {
+        throw Exception('发布失败（${_responseSummary(response, body)}）');
+      }
+      final data = payload['data'];
+      return data is Map ? (data['WID']?.toString() ?? '') : '';
+    }, label: '发布失物招领');
   }
 
   /// 上传一张配图并转正，返回可写入 `WPZP` 的 fileToken。
@@ -2824,95 +2864,95 @@ class NjustJwcService {
     required Uint8List bytes,
     required String filename,
   }) {
-    return _withSessionRecovery(
-      () async {
-        final session = _requireSession();
-        await _ensureEhallSession(session);
-        final scope =
-            '${DateTime.now().millisecondsSinceEpoch}'
-            '${math.Random().nextInt(90) + 10}';
-        final fileToken = '${scope}1';
-        final boundary = '----PearSchedule${DateTime.now().microsecondsSinceEpoch}';
-        final mime = filename.toLowerCase().endsWith('.png')
-            ? 'image/png'
-            : 'image/jpeg';
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      final scope =
+          '${DateTime.now().millisecondsSinceEpoch}'
+          '${math.Random().nextInt(90) + 10}';
+      final fileToken = '${scope}1';
+      final boundary =
+          '----PearSchedule${DateTime.now().microsecondsSinceEpoch}';
+      final mime = filename.toLowerCase().endsWith('.png')
+          ? 'image/png'
+          : 'image/jpeg';
 
-        final upload = BytesBuilder(copy: false);
-        void field(String name, String value) {
-          upload.add(
-            utf8.encode(
-              '--$boundary\r\n'
-              'Content-Disposition: form-data; name="$name"\r\n\r\n'
-              '$value\r\n',
-            ),
-          );
-        }
-
-        field('scope', scope);
-        field('fileToken', fileToken);
-        field('storeId', 'image');
+      final upload = BytesBuilder(copy: false);
+      void field(String name, String value) {
         upload.add(
           utf8.encode(
             '--$boundary\r\n'
-            'Content-Disposition: form-data; name="file"; '
-            'filename="$filename"\r\n'
-            'Content-Type: $mime\r\n\r\n',
+            'Content-Disposition: form-data; name="$name"\r\n\r\n'
+            '$value\r\n',
           ),
         );
-        upload.add(bytes);
-        upload.add(utf8.encode('\r\n--$boundary--\r\n'));
-        final uploadResponse = await session.sendBytes(
-          'POST',
-          Uri.parse('$_ehallFileBase/uploadTempFile.do'),
-          headers: {
-            ..._ehallSwzlHeaders,
-            'Content-Type': 'multipart/form-data; boundary=$boundary',
-          },
-          bodyBytes: upload.takeBytes(),
-          followRedirects: false,
-          label: '失物招领图片上传',
-        );
-        final uploadBody = _decodeResponseBody(uploadResponse.bodyBytes);
-        final uploadJson = jsonDecode(uploadBody);
-        if (uploadJson is! Map || uploadJson['success'] != true) {
-          throw Exception('图片上传失败（${_responseSummary(uploadResponse, uploadBody)}）');
-        }
+      }
 
-        final bind = BytesBuilder(copy: false);
-        void bindField(String name, String value) {
-          bind.add(
-            utf8.encode(
-              '--$boundary\r\n'
-              'Content-Disposition: form-data; name="$name"\r\n\r\n'
-              '$value\r\n',
-            ),
-          );
-        }
-
-        bindField('scope', scope);
-        bindField('fileToken', fileToken);
-        bindField('attachmentParam', '{"storeId":"image"}');
-        bind.add(utf8.encode('--$boundary--\r\n'));
-        final bindResponse = await session.sendBytes(
-          'POST',
-          Uri.parse('$_ehallFileBase/saveAttachment.do'),
-          headers: {
-            ..._ehallSwzlHeaders,
-            'Content-Type': 'multipart/form-data; boundary=$boundary',
-          },
-          bodyBytes: bind.takeBytes(),
-          followRedirects: false,
-          label: '失物招领图片绑定',
+      field('scope', scope);
+      field('fileToken', fileToken);
+      field('storeId', 'image');
+      upload.add(
+        utf8.encode(
+          '--$boundary\r\n'
+          'Content-Disposition: form-data; name="file"; '
+          'filename="$filename"\r\n'
+          'Content-Type: $mime\r\n\r\n',
+        ),
+      );
+      upload.add(bytes);
+      upload.add(utf8.encode('\r\n--$boundary--\r\n'));
+      final uploadResponse = await session.sendBytes(
+        'POST',
+        Uri.parse('$_ehallFileBase/uploadTempFile.do'),
+        headers: {
+          ..._ehallSwzlHeaders,
+          'Content-Type': 'multipart/form-data; boundary=$boundary',
+        },
+        bodyBytes: upload.takeBytes(),
+        followRedirects: false,
+        label: '失物招领图片上传',
+      );
+      final uploadBody = _decodeResponseBody(uploadResponse.bodyBytes);
+      final uploadJson = jsonDecode(uploadBody);
+      if (uploadJson is! Map || uploadJson['success'] != true) {
+        throw Exception(
+          '图片上传失败（${_responseSummary(uploadResponse, uploadBody)}）',
         );
-        final bindBody = _decodeResponseBody(bindResponse.bodyBytes);
-        final bindJson = jsonDecode(bindBody);
-        if (bindJson is! Map || bindJson['success'] != true) {
-          throw Exception('图片绑定失败（${_responseSummary(bindResponse, bindBody)}）');
-        }
-        return fileToken;
-      },
-      label: '失物招领图片上传',
-    );
+      }
+
+      final bind = BytesBuilder(copy: false);
+      void bindField(String name, String value) {
+        bind.add(
+          utf8.encode(
+            '--$boundary\r\n'
+            'Content-Disposition: form-data; name="$name"\r\n\r\n'
+            '$value\r\n',
+          ),
+        );
+      }
+
+      bindField('scope', scope);
+      bindField('fileToken', fileToken);
+      bindField('attachmentParam', '{"storeId":"image"}');
+      bind.add(utf8.encode('--$boundary--\r\n'));
+      final bindResponse = await session.sendBytes(
+        'POST',
+        Uri.parse('$_ehallFileBase/saveAttachment.do'),
+        headers: {
+          ..._ehallSwzlHeaders,
+          'Content-Type': 'multipart/form-data; boundary=$boundary',
+        },
+        bodyBytes: bind.takeBytes(),
+        followRedirects: false,
+        label: '失物招领图片绑定',
+      );
+      final bindBody = _decodeResponseBody(bindResponse.bodyBytes);
+      final bindJson = jsonDecode(bindBody);
+      if (bindJson is! Map || bindJson['success'] != true) {
+        throw Exception('图片绑定失败（${_responseSummary(bindResponse, bindBody)}）');
+      }
+      return fileToken;
+    }, label: '失物招领图片上传');
   }
 
   /// ehall2「新个人数据」卡片：一卡通 / 网络计费（校园网）/ 图书馆 / 邮箱。
@@ -3345,10 +3385,7 @@ class NjustJwcService {
           '$_authserverBase/qrCode/getCode'
           '?uuid=${Uri.encodeComponent(uuid)}',
         ),
-        headers: {
-          'User-Agent': _desktopUserAgent,
-          'Referer': _idsLoginUrl,
-        },
+        headers: {'User-Agent': _desktopUserAgent, 'Referer': _idsLoginUrl},
       );
       if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
         return response.bodyBytes;
