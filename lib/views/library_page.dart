@@ -27,6 +27,10 @@ class _LibraryPageState extends State<LibraryPage> {
 
   String _fieldCode = '';
   String _sortField = 'relevance';
+
+  /// 校区范围：`all` / `nj` / `jy`。服务端只有馆藏地分面，这里按校区的馆藏地
+  /// 清单一次性过滤（见 [LibraryOpacService.nanjingLocations]）。
+  String _campus = 'all';
   int _page = 1;
   bool _loading = false;
   String? _error;
@@ -63,6 +67,7 @@ class _LibraryPageState extends State<LibraryPage> {
         page: page,
         pageSize: _pageSize,
         sortField: _sortField,
+        campus: _campus,
       );
       if (!mounted) return;
       setState(() {
@@ -176,34 +181,52 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Widget _buildFilters(BuildContext context) {
     final style = TextStyle(fontSize: 12, color: AppColors.textSecondary(context));
-    return Row(
+    final dropStyle = TextStyle(
+      fontSize: 12.5,
+      color: AppColors.textPrimary(context),
+    );
+    Widget drop<T>({
+      required T value,
+      required List<(T, String)> options,
+      required ValueChanged<T> onChanged,
+    }) {
+      return DropdownButton<T>(
+        value: value,
+        isDense: true,
+        underline: const SizedBox.shrink(),
+        style: dropStyle,
+        items: [
+          for (final (code, label) in options)
+            DropdownMenuItem(value: code, child: Text(label)),
+        ],
+        onChanged: (next) {
+          if (next != null) onChanged(next);
+        },
+      );
+    }
+
+    // 三个下拉 + 计数，窄屏一行放不下，用 Wrap 自动折行。
+    return Wrap(
+      spacing: 10,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        DropdownButton<String>(
+        drop<String>(
           value: _fieldCode,
-          isDense: true,
-          underline: const SizedBox.shrink(),
-          style: TextStyle(fontSize: 12.5, color: AppColors.textPrimary(context)),
-          items: [
-            for (final (code, label) in LibraryOpacService.searchFields)
-              DropdownMenuItem(value: code, child: Text(label)),
-          ],
-          onChanged: (value) => setState(() => _fieldCode = value ?? ''),
+          options: LibraryOpacService.searchFields,
+          onChanged: (value) => setState(() => _fieldCode = value),
         ),
-        const SizedBox(width: 6),
-        DropdownButton<String>(
+        drop<String>(
+          value: _campus,
+          options: LibraryOpacService.campusOptions,
+          onChanged: (value) => setState(() => _campus = value),
+        ),
+        drop<String>(
           value: _sortField,
-          isDense: true,
-          underline: const SizedBox.shrink(),
-          style: TextStyle(fontSize: 12.5, color: AppColors.textPrimary(context)),
-          items: [
-            for (final (code, label) in LibraryOpacService.sortOptions)
-              DropdownMenuItem(value: code, child: Text(label)),
-          ],
-          onChanged: (value) => setState(() => _sortField = value ?? 'relevance'),
+          options: LibraryOpacService.sortOptions,
+          onChanged: (value) => setState(() => _sortField = value),
         ),
-        const Spacer(),
-        if (_result.total > 0)
-          Text('共 ${_result.total} 条', style: style),
+        if (_result.total > 0) Text('共 ${_result.total} 条', style: style),
       ],
     );
   }
