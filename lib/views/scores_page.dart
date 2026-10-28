@@ -511,7 +511,8 @@ class _ScoreRow extends StatelessWidget {
                 ),
               ],
               if (metaItems.isNotEmpty) ...[
-                const SizedBox(height: 3),
+                // 教师行（或课程名）与这组小字之间只留 1px，靠行高自然分隔。
+                const SizedBox(height: 1),
                 Text(
                   metaItems.join(' | '),
                   // 绩点、学分、性质、类别在中文字体下很容易挤满一行，
