@@ -88,6 +88,28 @@ class _ScoresPageState extends State<ScoresPage> {
             title: Text(hasCachedScores ? '成绩查询（缓存）' : '成绩查询'),
             backgroundColor: Colors.transparent,
             actions: [
+              // 同一门课的正考 / 补考 / 重修可以合并成一条，也可以原样列出。
+              // 默认合并（只显示最高分），避免成绩页被多次记录撑散。
+              PopupMenuButton<bool>(
+                tooltip: '成绩显示方式',
+                icon: const Icon(Icons.tune_rounded),
+                initialValue: viewModel.showAllScoreRecords,
+                onSelected: (value) => AppScope.of(
+                  context,
+                ).settings.setShowAllScoreRecords(value),
+                itemBuilder: (context) => [
+                  CheckedPopupMenuItem<bool>(
+                    value: false,
+                    checked: !viewModel.showAllScoreRecords,
+                    child: const Text('显示最高分'),
+                  ),
+                  CheckedPopupMenuItem<bool>(
+                    value: true,
+                    checked: viewModel.showAllScoreRecords,
+                    child: const Text('显示全部记录'),
+                  ),
+                ],
+              ),
               // 教师对照表平时用本地缓存；这里给一个手动重抓的入口，
               // 用户主动操作必须回显结果（成功给条数、失败给原因）。
               IconButton(
@@ -280,7 +302,10 @@ class _SemesterSectionState extends State<_SemesterSection> {
               ),
               const SizedBox(width: 8),
               Text(
-                '${widget.entries.length} \u95e8',
+                // 「显示全部记录」时这里是记录条数，按门称呼会误导。
+                viewModel.showAllScoreRecords
+                    ? '${widget.entries.length} 条'
+                    : '${widget.entries.length} 门',
                 style: TextStyle(
                   fontSize: 11,
                   color: textSecondary,
@@ -449,25 +474,28 @@ class _ScoreRow extends StatelessWidget {
             children: [
               Text(
                 teacher == null ? entry.title : '${entry.title} · （$teacher）',
-                maxLines: 1,
+                // 课程名带教师后经常超出一行，允许折行而不是截断成省略号。
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary(context),
-                  height: 1.15,
+                  height: 1.2,
                 ),
               ),
               if (metaItems.isNotEmpty) ...[
                 const SizedBox(height: 3),
                 Text(
                   metaItems.join(' | '),
-                  maxLines: 1,
+                  // 绩点、学分、性质、类别在中文字体下很容易挤满一行，
+                  // 允许折到第三行，避免只显示半截。
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
                     color: AppColors.textSecondary(context),
-                    height: 1.15,
+                    height: 1.35,
                   ),
                 ),
               ],

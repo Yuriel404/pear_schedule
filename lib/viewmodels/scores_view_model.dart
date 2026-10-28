@@ -1,5 +1,6 @@
 import '../repositories/course_teacher_repository.dart';
 import '../repositories/scores_repository.dart';
+import '../repositories/settings_repository.dart';
 import 'session_actions.dart';
 import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
@@ -14,12 +15,14 @@ class ScoresViewModel extends ViewModel {
   final ScoresRepository _scores;
   final SessionActions _session;
   final CourseTeacherRepository _courseTeachers;
+  final SettingsRepository _settings;
   ScoresViewModel(
     this._account,
     this._scores,
     this._session,
     this._courseTeachers,
-  ) : super([_session, _account, _scores, _courseTeachers]) {
+    this._settings,
+  ) : super([_session, _account, _scores, _courseTeachers, _settings]) {
     _syncSelectedEntries(notify: false);
   }
   final AccountRepository _account;
@@ -46,10 +49,22 @@ class ScoresViewModel extends ViewModel {
   bool get isLoggedIn => _account.isLoggedIn;
   List<ScoreEntry> get scores => _scores.scores;
 
-  /// 展示与统计用视图：同一学期、同一课程的多条记录（正考 / 补考 / 重修）
-  /// 合并成一条，`recordCount` 保留次数。原始 [scores] 仍然全量保留。
-  List<ScoreEntry> get displayScores =>
-      _displayCache ??= collapseScoreEntries(_scores.scores);
+  /// 是否原样列出每一条成绩记录（不合并正考 / 补考 / 重修）。
+  bool get showAllScoreRecords => _settings.showAllScoreRecords;
+
+  /// 展示与统计用视图。
+  ///
+  /// 默认把同一学期、同一课程的多条记录合并成一条（`recordCount` 保留次数）；
+  /// 用户在成绩页切到「显示全部」时原样返回每条记录。原始 [scores] 始终全量保留。
+  List<ScoreEntry> get displayScores {
+    final cached = _displayCache;
+    if (cached != null) return cached;
+    final all = _scores.scores;
+    return _displayCache = showAllScoreRecords
+        ? all
+        : collapseScoreEntries(all);
+  }
+
   List<ScoreEntry>? _displayCache;
 
   bool get isLoading => _account.isLoading || _session.running;
@@ -134,7 +149,9 @@ class ScoresViewModel extends ViewModel {
     var weightedGpaSum = 0.0;
     var totalWeight = 0.0;
 
-    for (final entry in entries) {
+    // 统计始终按课程去重：显示全部记录时同一门课会有多行，学分与 GPA
+    // 只能算一次。
+    for (final entry in collapseScoreEntries(entries)) {
       if (!isSelected(entry)) {
         continue;
       }

@@ -35,6 +35,11 @@ class SettingsViewModel extends ViewModel {
   String get progressFillStyle => _settings.progressFillStyle;
   String get todayColumnEdge => _settings.todayColumnEdge;
   bool get showNoteStar => _settings.showNoteStar;
+
+  /// 成绩页展示方式：false = 按课程合并只显示最高分，true = 原样列出每条记录。
+  bool get showAllScoreRecords => _settings.showAllScoreRecords;
+  Future<void> Function(bool) get setShowAllScoreRecords =>
+      _settings.setShowAllScoreRecords;
   bool get hideJiangyinInSchedule => _settings.hideJiangyinInSchedule;
   bool get showBuildingHintInDetail => _settings.showBuildingHintInDetail;
 

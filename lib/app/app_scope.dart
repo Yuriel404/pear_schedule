@@ -244,6 +244,7 @@ class AppDependencies {
       scoresRepository,
       session,
       courseTeachers,
+      settingsRepository,
     );
     // 选课情况汇总：成绩复用 scoresRepository 的缓存与请求通路，这里只多一个
     // 「课程号/课程名 → 选修类别」的远端分类表。
