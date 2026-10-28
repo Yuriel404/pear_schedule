@@ -1,5 +1,6 @@
 package com.njustschedule.njust_schedule
 
+import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
@@ -15,8 +16,29 @@ import java.io.File
 import java.io.IOException
 
 class MainActivity : FlutterActivity() {
+    private var screenCaptureChannel: MethodChannel? = null
+    private var screenCaptureCallback: Activity.ScreenCaptureCallback? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // 截屏提醒：Android 14（API 34）起系统提供「本页被截屏」的回调，免权限、
+        // 不读相册。更低版本没有官方接口，start 返回 false，Dart 侧静默不启用。
+        val screenCaptureChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/screen_capture",
+        )
+        this.screenCaptureChannel = screenCaptureChannel
+        screenCaptureChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> result.success(startScreenCapture())
+                "stop" -> {
+                    stopScreenCapture()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -57,6 +79,80 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // 二维码登录的剪贴板文案要带上设备型号，避免用户分不清链接属于哪台设备。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/device",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "model" -> {
+                    val model = listOf(Build.MANUFACTURER, Build.MODEL)
+                        .filter { !it.isNullOrBlank() }
+                        .joinToString(" ")
+                        .trim()
+                    result.success(model.ifEmpty { null })
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+
+        // GBK 解码：Dart 只内置 UTF-8，教务旧页面与 IP 归属地接口都是 GBK。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/text_codec",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "decodeGbk" -> {
+                    val bytes = call.arguments as? ByteArray
+                    if (bytes == null) {
+                        result.success(null)
+                    } else {
+                        result.success(String(bytes, charset("GBK")))
+                    }
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /**
+     * 注册「本页被截屏」回调；返回是否真的注册成功。
+     *
+     * 只在 API 34+ 存在这个能力：`Activity.ScreenCaptureCallback` 由系统在用户
+     * 截取当前界面时回调一次，不需要任何权限，也不需要读相册。
+     */
+    private fun startScreenCapture(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        if (screenCaptureCallback != null) return true
+        val callback = Activity.ScreenCaptureCallback {
+            screenCaptureChannel?.invokeMethod("onScreenshot", null)
+        }
+        return try {
+            registerScreenCaptureCallback(mainExecutor, callback)
+            screenCaptureCallback = callback
+            true
+        } catch (error: Exception) {
+            false
+        }
+    }
+
+    private fun stopScreenCapture() {
+        val callback = screenCaptureCallback ?: return
+        screenCaptureCallback = null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        try {
+            unregisterScreenCaptureCallback(callback)
+        } catch (_: Exception) {
+            // 反注册失败不影响后续启动，交给系统回收。
+        }
+    }
+
+    override fun onDestroy() {
+        stopScreenCapture()
+        super.onDestroy()
     }
 
     private fun handleSaveImage(call: MethodCall, result: MethodChannel.Result) {

@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../services/screenshot_watch.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/screenshot_privacy_hint.dart';
 
 class ScoresPage extends StatefulWidget {
   const ScoresPage({super.key});
@@ -20,6 +22,28 @@ class _ScoresPageState extends State<ScoresPage> {
   late final ScoresViewModel viewModel = AppScope.of(context).scores;
 
   bool _syncingTeachers = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(ScreenshotWatch.instance.add(_handleScreenshot));
+  }
+
+  @override
+  void dispose() {
+    ScreenshotWatch.instance.remove(_handleScreenshot);
+    super.dispose();
+  }
+
+  /// 截屏时提醒：这一页在最上层、且屏幕上确实有成绩才提示。
+  ///
+  /// 空列表（还没同步到 / 本学期没成绩）截图里没有分数，不必打扰。
+  void _handleScreenshot() {
+    if (!mounted) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    if (viewModel.scores.isEmpty && viewModel.cetScore == null) return;
+    showScreenshotPrivacyHint(context);
+  }
 
   /// 用户主动重新抓当前学期的课程教师：结果（条数 / 失败原因）用提示条回显。
   ///

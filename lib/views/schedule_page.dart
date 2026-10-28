@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
+import '../services/screenshot_watch.dart';
 import '../viewmodels/schedule_view_model.dart';
 import '../data/schedule_data.dart';
 // 设置页与自定义课程编辑器都只在用户点开时才用得到，改成 deferred 导入：
@@ -11,6 +14,7 @@ import '../data/schedule_data.dart';
 import 'custom_courses_page.dart' deferred as custom_courses_page;
 import 'settings_page.dart' deferred as settings_page;
 import '../widgets/schedule_grid.dart';
+import '../widgets/screenshot_privacy_hint.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/week_selector.dart';
 
@@ -23,6 +27,29 @@ class SchedulePage extends StatefulWidget {
 
 class _SchedulePageState extends State<SchedulePage> {
   late final ScheduleViewModel viewModel = AppScope.of(context).schedule;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(ScreenshotWatch.instance.add(_handleScreenshot));
+  }
+
+  @override
+  void dispose() {
+    ScreenshotWatch.instance.remove(_handleScreenshot);
+    super.dispose();
+  }
+
+  /// 截屏时提醒：只有这一页在最上层、且姓名 / 学号确实露着才提示。
+  ///
+  /// 用户点头像旁的「眼睛」隐藏之后就不再提示——那时截图里本来也没有能识别
+  /// 身份的东西，再提醒只是噪音。
+  void _handleScreenshot() {
+    if (!mounted) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    if (viewModel.hideStudentName || viewModel.studentName == null) return;
+    showScreenshotPrivacyHint(context);
+  }
 
   void _changeWeek(int delta) {
     if (delta == 0) {
