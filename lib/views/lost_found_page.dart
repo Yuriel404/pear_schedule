@@ -463,7 +463,8 @@ class _LostFoundThumb extends StatelessWidget {
           child: SizedBox(
             width: 88,
             height: 88,
-            child: Image.memory(bytes, fit: BoxFit.cover),
+            // 中图本身足够大，按 512 解码兼顾清晰度与内存。
+            child: Image.memory(bytes, fit: BoxFit.cover, cacheWidth: 512),
           ),
         );
       },
@@ -575,6 +576,7 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
                             bytes,
                             width: double.infinity,
                             fit: BoxFit.cover,
+                            cacheWidth: 1440,
                           ),
                         ),
                       );

@@ -2759,7 +2759,10 @@ class NjustJwcService {
       (item) => item.isImage,
       orElse: () => attachments.first,
     );
-    final url = image.smallUrl.isNotEmpty ? image.smallUrl : image.fileUrl;
+    // 列表用中图：小图只有 128px 左右，88dp 在 3x 屏上会明显发糊。
+    final url = image.middleUrl.isNotEmpty
+        ? image.middleUrl
+        : (image.smallUrl.isNotEmpty ? image.smallUrl : image.fileUrl);
     return fetchLostFoundImage(url);
   }
 
