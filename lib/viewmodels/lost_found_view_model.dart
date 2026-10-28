@@ -118,6 +118,6 @@ class LostFoundViewModel extends ViewModel {
 
   Future<void> applySearch() => load();
 
-  Future<LostFoundDetail?> fetchDetail(String wid) =>
-      _api.fetchLostFoundDetail(wid);
+  Future<LostFoundDetail?> fetchDetail(String wid, LostFoundType type) =>
+      _api.fetchLostFoundDetail(wid, type: type);
 }

@@ -125,7 +125,7 @@ class LostFoundCategory {
 /// 招领 / 失物。
 enum LostFoundType {
   found('zl', '招领'),
-  lost('sw', '失物');
+  lost('xw', '失物');
 
   const LostFoundType(this.code, this.label);
 

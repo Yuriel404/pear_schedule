@@ -2506,15 +2506,20 @@ class NjustJwcService {
   }
 
   // ---------------------------------------------------------------------------
-  // 失物招领（ehall 旧门户的 swzlxt 微应用）
+  // 失物招领（ehall 旧门户的 swzlxt 微应用，移动端 api）
   // ---------------------------------------------------------------------------
 
+  /// 移动端接口前缀。
+  ///
+  /// PC 端的 `itemFind/*`、`modelpage/*` 会被 nginx 兜底成 403 图片，只有
+  /// `api/*` 是移动端在用的正式接口；`type` 也随之为 `xw`（失物）而不是
+  /// PC 端的 `sw`。
   static const _ehallSwzlBase =
-      'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt';
+      'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/api';
   static const _ehallSwzlPageUrl =
-      'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/index.do?THEME=magenta&EMAP_LANG=zh';
+      'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/mobile/lostFound/index.html';
   static const _idsEhallLoginUrl =
-      'https://ids.njust.edu.cn/authserver/login?service=https%3A%2F%2Fehall.njust.edu.cn%2Fpublicappnew%2Fsys%2Fswzlxt%2Findex.do';
+      'https://ids.njust.edu.cn/authserver/login?service=https%3A%2F%2Fehall.njust.edu.cn%2Fpublicappnew%2Fsys%2Fswzlxt%2Fapi%2FgetLostAndFoundPagiNation.do%3Ftype%3Dzl';
 
   /// 确保 ehall 旧门户已有 CAS 会话。
   ///
@@ -2545,7 +2550,7 @@ class NjustJwcService {
 
   /// 失物招领列表。
   ///
-  /// [type] 区分招领（zl）与失物（sw）；[itemType] 为类别代码，`all` 表示不过滤。
+  /// [type] 区分招领（zl）与失物（xw）；[itemType] 为类别代码，`all` 表示不过滤。
   Future<({List<LostFoundItem> items, int total})> fetchLostFoundItems({
     required LostFoundType type,
     String itemType = 'all',
@@ -2557,16 +2562,20 @@ class NjustJwcService {
       () async {
         final session = _requireSession();
         await _ensureEhallSession(session);
-        final response = await session.postForm(
-          Uri.parse('$_ehallSwzlBase/itemFind/getLostItems.do'),
-          headers: _ehallSwzlHeaders,
-          fields: {
-            'itemType': itemType,
+        final uri = Uri.parse(
+          '$_ehallSwzlBase/getLostAndFoundPagiNation.do',
+        ).replace(
+          queryParameters: {
             'type': type.code,
+            'itemType': itemType,
             'searchText': searchText,
-            'pageSize': '$pageSize',
             'pageNumber': '$pageNumber',
+            'pageSize': '$pageSize',
           },
+        );
+        final response = await session.get(
+          uri,
+          headers: _ehallSwzlHeaders,
           followRedirects: false,
           label: '失物招领列表',
         );
@@ -2596,15 +2605,20 @@ class NjustJwcService {
   }
 
   /// 失物招领详情；找不到返回 null。
-  Future<LostFoundDetail?> fetchLostFoundDetail(String wid) {
+  Future<LostFoundDetail?> fetchLostFoundDetail(
+    String wid, {
+    required LostFoundType type,
+  }) {
     return _withSessionRecovery(
       () async {
         final session = _requireSession();
         await _ensureEhallSession(session);
-        final response = await session.postForm(
-          Uri.parse('$_ehallSwzlBase/modelpage/swzlxxgl/zl_select.do'),
+        final uri = Uri.parse('$_ehallSwzlBase/getItemDetailById.do').replace(
+          queryParameters: {'WID': wid, 'type': type.code},
+        );
+        final response = await session.get(
+          uri,
           headers: _ehallSwzlHeaders,
-          fields: {'WID': wid},
           followRedirects: false,
           label: '失物招领详情',
         );
@@ -2616,14 +2630,11 @@ class NjustJwcService {
         }
         final payload = jsonDecode(body);
         if (payload is! Map) return null;
-        final datas = payload['datas'];
-        if (datas is! Map) return null;
-        final block = datas['zl_select'];
-        if (block is! Map) return null;
-        final rows = block['rows'];
-        if (rows is! List || rows.isEmpty) return null;
-        final first = rows.first;
-        return first is Map ? LostFoundDetail.fromJson(first) : null;
+        // 移动端直接返回记录本身；保留一层 data 兼容后续包装。
+        final data = payload['data'];
+        final map = data is Map ? data : payload;
+        final detail = LostFoundDetail.fromJson(map);
+        return detail.wid.isEmpty ? null : detail;
       },
       label: '失物招领详情',
     );

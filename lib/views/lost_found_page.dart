@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -42,6 +43,18 @@ class _LostFoundPageState extends State<LostFoundPage> {
     if (!_scroll.hasClients) return;
     if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 200) {
       viewModel.loadMore();
+    }
+  }
+
+  Future<void> _openInBrowser(BuildContext context) async {
+    final uri = Uri.parse(
+      'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/index.do?THEME=magenta&EMAP_LANG=zh',
+    );
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('没有找到可用的浏览器')));
     }
   }
 
@@ -158,10 +171,21 @@ class _LostFoundPageState extends State<LostFoundPage> {
       return _Placeholder(
         icon: Icons.error_outline_rounded,
         title: '暂时打不开失物招领',
-        message: error,
-        action: TextButton(
-          onPressed: () => viewModel.load(),
-          child: const Text('重试'),
+        message:
+            '学校对非浏览器请求做了限制，App 内暂时拿不到数据。\n'
+            '可以先用浏览器打开，页面里能直接看。\n\n$error',
+        action: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              onPressed: () => viewModel.load(),
+              child: const Text('重试'),
+            ),
+            TextButton(
+              onPressed: () => _openInBrowser(context),
+              child: const Text('在浏览器打开'),
+            ),
+          ],
         ),
       );
     }
@@ -190,6 +214,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
             MaterialPageRoute<void>(
               builder: (_) => LostFoundDetailPage(
                 wid: item.wid,
+                type: viewModel.type,
                 fallbackTitle: item.displayTitle,
               ),
             ),
@@ -289,10 +314,12 @@ class LostFoundDetailPage extends StatefulWidget {
   const LostFoundDetailPage({
     super.key,
     required this.wid,
+    required this.type,
     required this.fallbackTitle,
   });
 
   final String wid;
+  final LostFoundType type;
   final String fallbackTitle;
 
   @override
@@ -317,7 +344,7 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
       _error = null;
     });
     try {
-      final detail = await _viewModel.fetchDetail(widget.wid);
+      final detail = await _viewModel.fetchDetail(widget.wid, widget.type);
       if (!mounted) return;
       setState(() {
         _detail = detail;
