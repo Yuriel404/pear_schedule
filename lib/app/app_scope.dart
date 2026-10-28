@@ -19,6 +19,7 @@ import '../background/background_sync_service.dart';
 import '../background/background_sync_state.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/notification_service.dart';
+import '../services/today_widget_sync.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
@@ -144,6 +145,12 @@ class AppDependencies {
     // 成绩里出现、本地却没有的学期由 SessionActions 在启动后补齐。
     // 要在 session 之前建好。
     courseTeachers = LocalCourseTeacherRepository(_api, preferences);
+    // 桌面小组件的数据源：监听课表与开学日期，变化后防抖写入。
+    todayWidget = TodayWidgetSync(
+      schedule: scheduleRepository,
+      settings: settingsRepository,
+      storage: preferences,
+    );
     session = SessionActions(
       account,
       scheduleRepository,
@@ -403,6 +410,9 @@ class AppDependencies {
   late final SessionActions session;
   late final SettingsRepository settingsRepository;
 
+  /// 桌面小组件的数据同步（把课表展开成日期 → 课程写入本地）。
+  late final TodayWidgetSync todayWidget;
+
   /// 考试 / 成绩的新增提醒（判定 + 已读去重）。
   late final ExamScoreAlertService alerts;
 
@@ -475,6 +485,7 @@ class AppDependencies {
     networkDiagnostic.dispose();
     about.dispose();
     notices.dispose();
+    todayWidget.dispose();
     session.dispose();
     account.dispose();
     scheduleRepository.dispose();

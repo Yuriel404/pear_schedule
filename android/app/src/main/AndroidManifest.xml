@@ -2,6 +2,10 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 桌面小组件要在「上课 / 下课」时刻立刻切换显示。系统默认的 30 分钟
+         周期刷新太粗，因此用 AlarmManager 精确预约；Android 12+ 未授予该权限
+         时自动退化为 setAndAllowWhileIdle，最多延迟十几分钟。 -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- 截屏提醒：Activity.registerScreenCaptureCallback 需要这条 **普通权限**
          （安装即授予，不弹运行时授权框）。缺了它注册会被系统拒绝，只在 logcat
          里留一句 Permission Denial，界面表现为「功能装上了但从不提示」。 -->
@@ -63,6 +67,19 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- 今日课程 / 下一节课桌面小组件。updatePeriodMillis 设为 0，
+             刷新完全交给 AlarmManager，避免系统 30 分钟周期刷新把精确调度
+             覆盖掉。 -->
+        <receiver
+            android:name=".TodayScheduleWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/today_widget_info" />
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

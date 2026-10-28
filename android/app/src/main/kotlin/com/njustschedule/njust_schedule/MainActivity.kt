@@ -94,6 +94,22 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // 桌面小组件：Dart 侧写完「日期 → 课程」后通知这里立即重绘，
+        // 不必等下一次 AlarmManager 触发。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/today_widget",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "refresh" -> {
+                    TodayScheduleWidgetProvider.updateAll(this)
+                    result.success(null)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+
         // 二维码登录的剪贴板文案要带上设备型号，避免用户分不清链接属于哪台设备。
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
