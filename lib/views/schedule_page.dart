@@ -46,8 +46,14 @@ class _SchedulePageState extends State<SchedulePage> {
   /// 身份的东西，再提醒只是噪音。
   void _handleScreenshot() {
     if (!mounted) return;
-    if (ModalRoute.of(context)?.isCurrent == false) return;
-    if (viewModel.hideStudentName || viewModel.studentName == null) return;
+    final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final hasName = viewModel.studentName != null;
+    final hidden = viewModel.hideStudentName;
+    debugPrint(
+      '[screenshot] schedule: current=$isCurrent hasName=$hasName hidden=$hidden',
+    );
+    if (!isCurrent) return;
+    if (hidden || !hasName) return;
     showScreenshotPrivacyHint(context);
   }
 

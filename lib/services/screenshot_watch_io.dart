@@ -43,6 +43,7 @@ class ScreenshotWatch {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     _channel.setMethodCallHandler((call) async {
       if (call.method != 'onScreenshot') return null;
+      debugPrint('[screenshot] event, listeners=${_listeners.length}');
       // 复制一份再遍历：回调里页面可能已经 dispose 并从列表里摘掉自己。
       for (final listener in List<VoidCallback>.of(_listeners)) {
         listener();
@@ -51,9 +52,11 @@ class ScreenshotWatch {
     });
     try {
       supported = await _channel.invokeMethod<bool>('start') ?? false;
-    } catch (_) {
+    } catch (error) {
       // 通道不可用（旧包、桌面端）就是「不支持」，不该让页面感知到异常。
+      debugPrint('[screenshot] start failed: $error');
       supported = false;
     }
+    debugPrint('[screenshot] start -> supported=$supported');
   }
 }

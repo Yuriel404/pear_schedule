@@ -2,6 +2,10 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 截屏提醒：Activity.registerScreenCaptureCallback 需要这条 **普通权限**
+         （安装即授予，不弹运行时授权框）。缺了它注册会被系统拒绝，只在 logcat
+         里留一句 Permission Denial，界面表现为「功能装上了但从不提示」。 -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
     <!-- Android 13（API 33）起发通知需要显式申请；更老的版本上这条会被忽略。
          用于「考试安排 / 成绩出分」的系统通知。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

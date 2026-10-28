@@ -40,8 +40,14 @@ class _ScoresPageState extends State<ScoresPage> {
   /// 空列表（还没同步到 / 本学期没成绩）截图里没有分数，不必打扰。
   void _handleScreenshot() {
     if (!mounted) return;
-    if (ModalRoute.of(context)?.isCurrent == false) return;
-    if (viewModel.scores.isEmpty && viewModel.cetScore == null) return;
+    final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final hasScores = viewModel.scores.isNotEmpty;
+    final hasCet = viewModel.cetScore != null;
+    debugPrint(
+      '[screenshot] scores: current=$isCurrent scores=$hasScores cet=$hasCet',
+    );
+    if (!isCurrent) return;
+    if (!hasScores && !hasCet) return;
     showScreenshotPrivacyHint(context);
   }
 

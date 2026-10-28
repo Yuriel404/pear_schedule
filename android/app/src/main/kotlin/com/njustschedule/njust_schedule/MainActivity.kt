@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -18,6 +19,7 @@ import java.io.IOException
 class MainActivity : FlutterActivity() {
     private var screenCaptureChannel: MethodChannel? = null
     private var screenCaptureCallback: Activity.ScreenCaptureCallback? = null
+    private var screenCaptureWanted = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -31,8 +33,20 @@ class MainActivity : FlutterActivity() {
         this.screenCaptureChannel = screenCaptureChannel
         screenCaptureChannel.setMethodCallHandler { call, result ->
             when (call.method) {
-                "start" -> result.success(startScreenCapture())
+                "start" -> {
+                    screenCaptureWanted = true
+                    // 能力判断与「这次是否注册成功」分开：start 发生在 onCreate 阶段，
+                    // 此时 Activity 还没 resume，注册可能直接抛异常。真正的注册交给
+                    // onPostResume，这里只回答「系统是否具备这个能力」。
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        registerScreenCapture()
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
                 "stop" -> {
+                    screenCaptureWanted = false
                     stopScreenCapture()
                     result.success(null)
                 }
@@ -118,24 +132,32 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        // resume 之后才注册：Activity 尚未 resume 时注册可能直接抛异常，而异常会被
+        // 静默吞掉，表现就是「功能装上了但从来不提示」。
+        if (screenCaptureWanted) registerScreenCapture()
+    }
+
     /**
-     * 注册「本页被截屏」回调；返回是否真的注册成功。
+     * 注册「本页被截屏」回调。API 34+ 才有，重复调用是幂等的。
      *
-     * 只在 API 34+ 存在这个能力：`Activity.ScreenCaptureCallback` 由系统在用户
-     * 截取当前界面时回调一次，不需要任何权限，也不需要读相册。
+     * `Activity.ScreenCaptureCallback` 由系统在用户截取当前界面时回调一次，
+     * 不需要任何权限，也不需要读相册。
      */
-    private fun startScreenCapture(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
-        if (screenCaptureCallback != null) return true
+    private fun registerScreenCapture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        if (screenCaptureCallback != null) return
         val callback = Activity.ScreenCaptureCallback {
+            Log.d("ScreenCapture", "screenshot captured")
             screenCaptureChannel?.invokeMethod("onScreenshot", null)
         }
-        return try {
+        try {
             registerScreenCaptureCallback(mainExecutor, callback)
             screenCaptureCallback = callback
-            true
+            Log.d("ScreenCapture", "registered")
         } catch (error: Exception) {
-            false
+            Log.w("ScreenCapture", "register failed", error)
         }
     }
 
