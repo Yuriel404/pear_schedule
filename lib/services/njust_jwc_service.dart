@@ -2817,6 +2817,7 @@ class NjustJwcService {
     required String contactType,
     String pickupPlace = '线下联系自取',
     String? imageToken,
+    String? wid,
   }) {
     return _withSessionRecovery(() async {
       final session = _requireSession();
@@ -2837,7 +2838,10 @@ class NjustJwcService {
           'WPLX': categoryCode,
           'WPMS': description,
           'LQDD': pickupPlace,
+          // 部分更新：不传 WPZP 时原图保留；WID 为空会变成“更新空记录”，
+          // 所以只在编辑且确实有 WID 时带上。
           if (imageToken != null && imageToken.isNotEmpty) 'WPZP': imageToken,
+          if (wid != null && wid.isNotEmpty) 'WID': wid,
         },
       );
       final response = await session.get(

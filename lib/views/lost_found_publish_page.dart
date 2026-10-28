@@ -13,7 +13,13 @@ import '../viewmodels/lost_found_view_model.dart';
 /// 字段与学校移动端一致；联系方式固定带 `86-` 前缀由服务层补。图片可选，
 /// 选了会先上传、绑定，再把 fileToken 作为 WPZP 提交。
 class LostFoundPublishPage extends StatefulWidget {
-  const LostFoundPublishPage({super.key});
+  const LostFoundPublishPage({super.key, this.editing, this.editingType});
+
+  /// 非空时进入编辑模式：预填原记录，提交时带 WID。
+  final LostFoundDetail? editing;
+
+  /// 编辑时的招领 / 失物类型（详情接口不返回 type）。
+  final LostFoundType? editingType;
 
   @override
   State<LostFoundPublishPage> createState() => _LostFoundPublishPageState();
@@ -50,11 +56,52 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    _time.text =
-        '${now.year}-${now.month.toString().padLeft(2, '0')}-'
-        '${now.day.toString().padLeft(2, '0')}';
+    final editing = widget.editing;
+    if (editing != null) {
+      _fillFromDetail(editing);
+      return;
+    }
+    _time.text = _today();
     _loadUser();
+  }
+
+  String _today() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-'
+        '${now.day.toString().padLeft(2, '0')}';
+  }
+
+  void _fillFromDetail(LostFoundDetail detail) {
+    _type = widget.editingType ?? LostFoundType.found;
+    _title.text = detail.title;
+    _contactName.text = detail.contactName;
+    _contactPhone.text = detail.contactPhone.replaceFirst('86-', '');
+    final parsed = _parseTemplate(detail.description);
+    _description.text = parsed['详细描述'] ?? detail.description;
+    _place.text = parsed['地点'] ?? '';
+    _time.text = parsed['时间'] ?? _today();
+    _note.text = parsed['补充说明'] ?? '';
+    _campus = parsed['校区'] ?? '南京';
+    _category = _categoryCodeOf(detail.categoryLabel);
+  }
+
+  /// 把发布时拼的【】模板拆回各字段；拆不出来时返回空表。
+  Map<String, String> _parseTemplate(String text) {
+    final result = <String, String>{};
+    final matches = RegExp(
+      r'【([^】]+)】([\s\S]*?)(?=【[^】]+】|$)',
+    ).allMatches(text);
+    for (final match in matches) {
+      result[match.group(1)!.trim()] = match.group(2)!.trim();
+    }
+    return result;
+  }
+
+  String _categoryCodeOf(String label) {
+    for (final category in LostFoundCategory.all) {
+      if (category.label == label) return category.code;
+    }
+    return 'WP_QT';
   }
 
   @override
@@ -134,10 +181,14 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
     }
     setState(() => _submitting = true);
     try {
+      final editing = widget.editing;
       String? token;
-      final bytes = _imageBytes;
-      if (bytes != null) {
-        token = await _viewModel.uploadImage(bytes, _imageName);
+      // 编辑只改文字：不传 WPZP，服务端会保留原图。
+      if (editing == null) {
+        final bytes = _imageBytes;
+        if (bytes != null) {
+          token = await _viewModel.uploadImage(bytes, _imageName);
+        }
       }
       await _viewModel.publish(
         type: _type,
@@ -151,6 +202,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
             ? '线下联系自取'
             : _pickup.text.trim(),
         imageToken: token,
+        wid: editing?.wid,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -172,7 +224,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
     final secondary = AppColors.textSecondary(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('发布'),
+        title: Text(widget.editing == null ? '发布' : '编辑'),
         backgroundColor: Colors.transparent,
         actions: [
           TextButton(
@@ -183,7 +235,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                     height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('提交'),
+                : Text(widget.editing == null ? '提交' : '保存'),
           ),
         ],
       ),
@@ -288,10 +340,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                   ),
                   items: [
                     for (final item in _contactTypes)
-                      DropdownMenuItem(
-                        value: item.$1,
-                        child: Text(item.$2),
-                      ),
+                      DropdownMenuItem(value: item.$1, child: Text(item.$2)),
                   ],
                   onChanged: (value) {
                     if (value != null) setState(() => _contactType = value);
@@ -355,7 +404,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
           ),
           const SizedBox(height: 16),
           Text(
-            '配图 可选',
+            widget.editing == null ? '配图 可选' : '配图',
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -363,7 +412,12 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
             ),
           ),
           const SizedBox(height: 8),
-          if (_imageBytes != null) ...[
+          if (widget.editing != null)
+            Text(
+              '编辑只修改文字，原图会保留。',
+              style: TextStyle(fontSize: 12, color: secondary),
+            )
+          else if (_imageBytes != null) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: Image.memory(

@@ -195,6 +195,7 @@ class LostFoundViewModel extends ViewModel {
     required String contactType,
     String pickupPlace = '线下联系自取',
     String? imageToken,
+    String? wid,
   }) => _api.publishLostFound(
     type: type,
     title: title,
@@ -205,5 +206,6 @@ class LostFoundViewModel extends ViewModel {
     contactType: contactType,
     pickupPlace: pickupPlace,
     imageToken: imageToken,
+    wid: wid,
   );
 }

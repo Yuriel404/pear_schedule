@@ -47,6 +47,40 @@ class _LostFoundPageState extends State<LostFoundPage> {
     }
   }
 
+  /// 编辑自己发布的记录：先取详情预填，保存后刷新列表。
+  Future<void> _editItem(LostFoundItem item) async {
+    LostFoundDetail? detail;
+    try {
+      detail = await viewModel.fetchDetail(item.wid, viewModel.type);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      return;
+    }
+    if (!mounted) return;
+    if (detail == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('这条记录已经不在了')));
+      return;
+    }
+    final updated = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) =>
+            LostFoundPublishPage(editing: detail, editingType: viewModel.type),
+      ),
+    );
+    if (updated == true && mounted) {
+      viewModel.load();
+    }
+  }
+
   /// 关闭自己发布的记录：先确认，再调删除接口并把它从列表移除。
   Future<void> _confirmClose(LostFoundItem item) async {
     final confirmed = await showDialog<bool>(
@@ -273,6 +307,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
           item: item,
           imageFuture: viewModel.thumbnailOf(item),
           onClose: viewModel.mine ? () => _confirmClose(item) : null,
+          onEdit: viewModel.mine ? () => _editItem(item) : null,
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => LostFoundDetailPage(
@@ -294,12 +329,14 @@ class _LostFoundCard extends StatelessWidget {
     required this.onTap,
     required this.imageFuture,
     this.onClose,
+    this.onEdit,
   });
 
   final LostFoundItem item;
   final VoidCallback onTap;
   final Future<Uint8List?> imageFuture;
   final VoidCallback? onClose;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -372,18 +409,27 @@ class _LostFoundCard extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (onClose != null) ...[
+                if (onEdit != null || onClose != null) ...[
                   const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: onClose,
-                      icon: const Icon(
-                        Icons.check_circle_outline_rounded,
-                        size: 17,
-                      ),
-                      label: const Text('已找到 关闭'),
-                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (onEdit != null)
+                        TextButton.icon(
+                          onPressed: onEdit,
+                          icon: const Icon(Icons.edit_outlined, size: 17),
+                          label: const Text('编辑'),
+                        ),
+                      if (onClose != null)
+                        TextButton.icon(
+                          onPressed: onClose,
+                          icon: const Icon(
+                            Icons.check_circle_outline_rounded,
+                            size: 17,
+                          ),
+                          label: const Text('已找到 关闭'),
+                        ),
+                    ],
                   ),
                 ],
               ],
