@@ -10,8 +10,11 @@ import '../viewmodels/scores_view_model.dart';
 
 /// 成绩单预览与图片分享。
 ///
-/// 图片里的数据全部来自本地缓存，不联网、也不回教务校验，因此卡片底部固定
-/// 带一行免责声明；分享前还有一次确认弹窗。
+/// 数据全部来自本地缓存，不联网、也不回教务校验，因此卡片底部固定带一行
+/// 免责声明；分享前还有一次确认弹窗。
+///
+/// 图片里的课程口径跟随成绩页的「显示最高分 / 显示全部记录」开关：
+/// 最高分时按课程合并，全部时原样列出正考、补考、重修的每一条。
 class ScoreReportPage extends StatefulWidget {
   const ScoreReportPage({super.key});
 
@@ -25,15 +28,21 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
 
   bool _sharing = false;
 
+  /// 是否在成绩单里显示姓名与学号。默认显示，分享前可一键隐藏。
+  bool _showIdentity = true;
+
   /// 固定宽度：不随屏幕变，导出的图片在不同设备上排版一致。
   static const double _cardWidth = 720;
 
   @override
   Widget build(BuildContext context) {
     final scores = AppScope.of(context).scores;
-    // 成绩单固定按课程合并（每门课一条，取最高分），不受成绩页「显示全部」
-    // 开关影响；否则补考 / 重修会在分享图里重复成好几门。
-    final entries = collapseScoreEntries(scores.scores);
+    final all = scores.scores;
+    // 与成绩页保持同一口径：选「显示最高分」时合并，选「显示全部记录」
+    // 时保留正考 / 补考 / 重修的每一条。
+    final entries = scores.showAllScoreRecords
+        ? all
+        : collapseScoreEntries(all);
     final grouped = scores.groupBySemester(entries);
     final semesters = grouped.keys.toList()
       ..sort(scores.compareSemesterDescending);
@@ -41,12 +50,22 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
       entries,
       cetScore: scores.isGraduateAccount ? null : scores.cetScore,
     );
+    final scope = AppScope.of(context);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('成绩单'),
         backgroundColor: Colors.transparent,
         actions: [
+          IconButton(
+            tooltip: _showIdentity ? '隐藏姓名与学号' : '显示姓名与学号',
+            icon: Icon(
+              _showIdentity
+                  ? Icons.visibility_rounded
+                  : Icons.visibility_off_rounded,
+            ),
+            onPressed: () => setState(() => _showIdentity = !_showIdentity),
+          ),
           IconButton(
             tooltip: '分享成绩单图片',
             icon: const Icon(Icons.ios_share_rounded),
@@ -83,6 +102,10 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
                     semesters: semesters,
                     stats: stats,
                     now: DateTime.now(),
+                    studentName: scope.schedule.studentName,
+                    studentId: scope.account.lastLoginStudentId,
+                    showIdentity: _showIdentity,
+                    showAllRecords: scores.showAllScoreRecords,
                   ),
                 ),
               ),
@@ -94,12 +117,16 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
   }
 
   Future<void> _share() async {
+    final identityNote = _showIdentity
+        ? '图片中会包含姓名与学号。'
+        : '图片中已隐藏姓名与学号。';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('分享成绩单'),
-        content: const Text(
+        content: Text(
           '将导出一张 PNG 图片并打开系统分享面板。\n\n'
+          '$identityNote\n'
           '数据来自本机缓存，未经教务系统核验，可能包含被修改过的内容，仅供娱乐。',
         ),
         actions: [
@@ -159,7 +186,9 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text('生成成绩单失败：${error.toString().replaceFirst('Exception: ', '')}'),
+            content: Text(
+              '生成成绩单失败：${error.toString().replaceFirst('Exception: ', '')}',
+            ),
           ),
         );
     } finally {
@@ -175,6 +204,10 @@ class _ReportContent extends StatelessWidget {
     required this.semesters,
     required this.stats,
     required this.now,
+    required this.studentName,
+    required this.studentId,
+    required this.showIdentity,
+    required this.showAllRecords,
   });
 
   final List<ScoreEntry> entries;
@@ -182,14 +215,26 @@ class _ReportContent extends StatelessWidget {
   final List<String> semesters;
   final SemesterStats stats;
   final DateTime now;
+  final String? studentName;
+  final String? studentId;
+  final bool showIdentity;
+  final bool showAllRecords;
 
   static const _titleColor = Color(0xFF1D2330);
   static const _subColor = Color(0xFF6B7280);
-  static const _lineColor = Color(0xFFE5E7EB);
+  static const _lineColor = Color(0xFFE9EAF0);
+  static const _softFill = Color(0xFFF7F7FB);
   static const _accent = Color(0xFF7C6BD6);
+  static const _accentSoft = Color(0xFFF0EDFB);
 
   @override
   Widget build(BuildContext context) {
+    final name = (studentName ?? '').trim();
+    final id = (studentId ?? '').trim();
+    final identity = <String>[
+      if (name.isNotEmpty) name,
+      if (id.isNotEmpty) '学号 $id',
+    ].join('  ·  ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -207,29 +252,70 @@ class _ReportContent extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                       color: _titleColor,
                       height: 1.15,
+                      letterSpacing: 0.2,
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Container(
+                        width: 18,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: _accent,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        showIdentity
+                            ? (identity.isEmpty ? '姓名 / 学号未获取' : identity)
+                            : '姓名与学号已隐藏',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          color: _subColor,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 6),
                   Text(
                     '生成于 ${now.year}-${_two(now.month)}-${_two(now.day)}',
-                    style: const TextStyle(fontSize: 13, color: _subColor),
+                    style: const TextStyle(fontSize: 12, color: _subColor),
                   ),
                 ],
               ),
             ),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
               decoration: BoxDecoration(
-                color: const Color(0xFFF1EEFB),
-                borderRadius: BorderRadius.circular(999),
+                color: _accentSoft,
+                borderRadius: BorderRadius.circular(16),
               ),
-              child: Text(
-                'GPA ${stats.gpa?.toStringAsFixed(2) ?? '--'}',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: _accent,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Text(
+                    stats.gpa?.toStringAsFixed(2) ?? '--',
+                    style: const TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w800,
+                      color: _accent,
+                      height: 1.0,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'GPA',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: _accent,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -237,21 +323,26 @@ class _ReportContent extends StatelessWidget {
         const SizedBox(height: 22),
         Row(
           children: [
-            _Stat(label: '总学分', value: _num(stats.totalCredits)),
+            _Stat(label: '加权均分', value: stats.averageScore?.toStringAsFixed(2) ?? '--'),
             _Stat(
-              label: '加权均分',
-              value: stats.averageScore?.toStringAsFixed(2) ?? '--',
+              label: '总学分',
+              value: _trimNumber(stats.totalCredits),
             ),
-            _Stat(label: '课程数', value: '${entries.length}'),
+            _Stat(label: '总学时', value: _trimNumber(_totalHoursOf(entries))),
+            _Stat(
+              label: showAllRecords ? '记录数' : '课程数',
+              value: '${entries.length}',
+            ),
           ],
         ),
-        const SizedBox(height: 8),
-        const Divider(height: 28, thickness: 1, color: _lineColor),
+        const SizedBox(height: 6),
+        const Divider(height: 26, thickness: 1, color: _lineColor),
         for (var index = 0; index < semesters.length; index++) ...[
-          if (index > 0) const SizedBox(height: 18),
+          if (index > 0) const SizedBox(height: 16),
           _SemesterBlock(
             semester: semesters[index],
             entries: grouped[semesters[index]] ?? const [],
+            showAllRecords: showAllRecords,
           ),
         ],
         const SizedBox(height: 26),
@@ -268,18 +359,47 @@ class _ReportContent extends StatelessWidget {
 
   static String _two(int value) => value.toString().padLeft(2, '0');
 
-  static String _num(double value) =>
+  static String _trimNumber(double value) =>
       value % 1 == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
+
+  /// 同一门课的多条记录学时可能不同（重修那条常为 0），按课程取最大的
+  /// 非零学时再求和，避免重复累加或整门课被 0 抵消。
+  static double _totalHoursOf(Iterable<ScoreEntry> entries) {
+    final byCourse = <String, double>{};
+    for (final entry in entries) {
+      final hours = double.tryParse(entry.totalHours.trim().replaceAll(',', '.'));
+      if (hours == null || hours <= 0) continue;
+      final current = byCourse[entry.groupKey] ?? 0;
+      if (hours > current) {
+        byCourse[entry.groupKey] = hours;
+      }
+    }
+    return byCourse.values.fold(0, (sum, value) => sum + value);
+  }
 }
 
 class _SemesterBlock extends StatelessWidget {
-  const _SemesterBlock({required this.semester, required this.entries});
+  const _SemesterBlock({
+    required this.semester,
+    required this.entries,
+    required this.showAllRecords,
+  });
 
   final String semester;
   final List<ScoreEntry> entries;
+  final bool showAllRecords;
 
   @override
   Widget build(BuildContext context) {
+    final scores = AppScope.of(context).scores;
+    final stats = scores.buildStats(entries);
+    final summary = <String>[
+      if (stats.gpa != null) 'GPA ${stats.gpa!.toStringAsFixed(2)}',
+      if (stats.averageScore != null)
+        '均分 ${stats.averageScore!.toStringAsFixed(2)}',
+      if (stats.totalCredits > 0) '学分 ${_ReportContent._trimNumber(stats.totalCredits)}',
+      '${entries.length} ${showAllRecords ? '条' : '门'}',
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -289,22 +409,26 @@ class _SemesterBlock extends StatelessWidget {
               child: Text(
                 semester,
                 style: const TextStyle(
-                  fontSize: 16,
+                  fontSize: 16.5,
                   fontWeight: FontWeight.w700,
                   color: _ReportContent._titleColor,
+                  height: 1.3,
                 ),
               ),
             ),
+            const SizedBox(width: 12),
             Text(
-              '${entries.length} 门',
+              summary.join(' · '),
               style: const TextStyle(
-                fontSize: 12,
+                fontSize: 11.5,
                 color: _ReportContent._subColor,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
+        Container(height: 1, color: _ReportContent._lineColor),
+        const SizedBox(height: 2),
         for (final entry in entries) _CourseLine(entry: entry),
       ],
     );
@@ -319,14 +443,19 @@ class _CourseLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final numeric = parseScoreNumber(entry.score);
+    // 与成绩页同一来源：教务表没有教师列时，用课表同步来的课程号对照表兜底。
+    final teacher = AppScope.of(context).scores.teacherOf(entry)?.trim() ?? '';
     final meta = <String>[
+      if (teacher.isNotEmpty) teacher,
       if (entry.credit.isNotEmpty) '学分 ${entry.credit}',
       if (numeric != null)
         '绩点 ${gpaFromNumericScore(numeric).toStringAsFixed(1)}',
+      if (entry.courseAttribute.isNotEmpty) entry.courseAttribute,
+      if (entry.courseNature.isNotEmpty) entry.courseNature,
       if (entry.recordCount > 1) '含 ${entry.recordCount} 次记录',
     ];
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -348,11 +477,11 @@ class _CourseLine extends StatelessWidget {
                 if (meta.isNotEmpty) ...[
                   const SizedBox(height: 3),
                   Text(
-                    meta.join(' · '),
+                    meta.join('  ·  '),
                     style: const TextStyle(
                       fontSize: 11.5,
                       color: _ReportContent._subColor,
-                      height: 1.3,
+                      height: 1.35,
                     ),
                   ),
                 ],
@@ -360,12 +489,20 @@ class _CourseLine extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 16),
-          Text(
-            entry.score.isEmpty ? '—' : entry.score,
-            style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: _ReportContent._titleColor,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: _ReportContent._accentSoft,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              entry.score.isEmpty ? '—' : entry.score,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: _ReportContent._accent,
+                height: 1.0,
+              ),
             ),
           ),
         ],
@@ -383,27 +520,37 @@ class _Stat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: _ReportContent._titleColor,
-              height: 1.1,
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(
+          color: _ReportContent._softFill,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+                color: _ReportContent._titleColor,
+                height: 1.1,
+              ),
             ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11.5,
-              color: _ReportContent._subColor,
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11,
+                color: _ReportContent._subColor,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
