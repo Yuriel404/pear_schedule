@@ -233,12 +233,12 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                             label: const Text('网络诊断'),
                           ),
-                          // 反馈群：给出群号与加群链接，遇到问题能直接找到作者。
+                          // 反馈群：跳到网页版反馈页，遇到问题能直接找到作者。
                           OutlinedButton.icon(
                             onPressed: () {
                               AppScope.of(
                                 dialogContext,
-                              ).diagnostics.addAction('打开反馈交流群');
+                              ).diagnostics.addAction('打开反馈群');
                               unawaited(
                                 pushDeferredPage(
                                   dialogContext,
@@ -249,7 +249,7 @@ class _LoginPageState extends State<LoginPage> {
                               );
                             },
                             icon: const Icon(Icons.forum_outlined, size: 18),
-                            label: const Text('反馈交流群'),
+                            label: const Text('反馈群'),
                           ),
                         ],
                       ),
@@ -1107,7 +1107,7 @@ class _LoginCardState extends State<LoginCard> {
                   _WebProxyFailureReminders(
                     kind: viewModel.webProxyFailureKind,
                     onOpenGroup: () => _openExternalUrl(
-                      WebProxyFailureHint.groupUrl,
+                      WebProxyFailureHint.feedbackUrl,
                       '打开反馈群',
                     ),
                   ),
@@ -2180,14 +2180,14 @@ class _WebProxyFailureReminders extends StatelessWidget {
             TextSpan(
               style: baseStyle,
               children: [
-                const TextSpan(text: '加群反馈：'),
+                const TextSpan(text: '问题反馈：'),
                 WidgetSpan(
                   alignment: PlaceholderAlignment.baseline,
                   baseline: TextBaseline.alphabetic,
                   child: GestureDetector(
                     onTap: onOpenGroup,
                     child: Text(
-                      '${WebProxyFailureHint.groupNumber} 群（点此加群）',
+                      '反馈群',
                       style: TextStyle(
                         fontSize: 12,
                         color: linkColor,

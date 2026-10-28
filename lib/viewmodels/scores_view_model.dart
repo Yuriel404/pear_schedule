@@ -1,21 +1,28 @@
 import '../repositories/course_teacher_repository.dart';
 import '../repositories/scores_repository.dart';
+import '../repositories/settings_repository.dart';
 import 'session_actions.dart';
 import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
 
+// 成绩折算函数已下沉到 `ScoreEntry` 所在模型文件（成绩页与选课汇总共用），
+// 这里继续导出，现有 import 不需要改。
+export '../models/score_entry.dart' show parseScoreNumber;
+
 class ScoresViewModel extends ViewModel {
   final ScoresRepository _scores;
   final SessionActions _session;
   final CourseTeacherRepository _courseTeachers;
+  final SettingsRepository _settings;
   ScoresViewModel(
     this._account,
     this._scores,
     this._session,
     this._courseTeachers,
-  ) : super([_session, _account, _scores, _courseTeachers]) {
+    this._settings,
+  ) : super([_session, _account, _scores, _courseTeachers, _settings]) {
     _syncSelectedEntries(notify: false);
   }
   final AccountRepository _account;
@@ -41,6 +48,25 @@ class ScoresViewModel extends ViewModel {
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
   List<ScoreEntry> get scores => _scores.scores;
+
+  /// 是否原样列出每一条成绩记录（不合并正考 / 补考 / 重修）。
+  bool get showAllScoreRecords => _settings.showAllScoreRecords;
+
+  /// 展示与统计用视图。
+  ///
+  /// 默认把同一学期、同一课程的多条记录合并成一条（`recordCount` 保留次数）；
+  /// 用户在成绩页切到「显示全部」时原样返回每条记录。原始 [scores] 始终全量保留。
+  List<ScoreEntry> get displayScores {
+    final cached = _displayCache;
+    if (cached != null) return cached;
+    final all = _scores.scores;
+    return _displayCache = showAllScoreRecords
+        ? all
+        : collapseScoreEntries(all);
+  }
+
+  List<ScoreEntry>? _displayCache;
+
   bool get isLoading => _account.isLoading || _session.running;
   Set<String> _selectedEntryKeys = <String>{};
   Set<String> _knownEntryKeys = <String>{};
@@ -53,17 +79,18 @@ class ScoresViewModel extends ViewModel {
   }
 
   void _syncSelectedEntries({bool notify = true}) {
-    final validKeys = {for (final entry in scores) _scoreEntryKey(entry)};
+    final entries = displayScores;
+    final validKeys = {for (final entry in entries) entry.groupKey};
     if (_setEquals(_knownEntryKeys, validKeys)) {
       return;
     }
     final previousKeys = _knownEntryKeys;
     _knownEntryKeys = validKeys;
     final nextSelected = _selectedEntryKeys.intersection(validKeys);
-    for (final entry in scores) {
-      if (!previousKeys.contains(_scoreEntryKey(entry)) &&
+    for (final entry in entries) {
+      if (!previousKeys.contains(entry.groupKey) &&
           _shouldSelectScoreByDefault(entry)) {
-        nextSelected.add(_scoreEntryKey(entry));
+        nextSelected.add(entry.groupKey);
       }
     }
     if (_setEquals(_selectedEntryKeys, nextSelected)) {
@@ -91,14 +118,14 @@ class ScoresViewModel extends ViewModel {
   }
 
   bool isSelected(ScoreEntry entry) {
-    return _selectedEntryKeys.contains(_scoreEntryKey(entry));
+    return _selectedEntryKeys.contains(entry.groupKey);
   }
 
   void setEntrySelected(ScoreEntry entry, bool selected) {
     if (isDisposed) {
       return;
     }
-    final key = _scoreEntryKey(entry);
+    final key = entry.groupKey;
     updateState(() {
       if (selected) {
         _selectedEntryKeys.add(key);
@@ -122,7 +149,9 @@ class ScoresViewModel extends ViewModel {
     var weightedGpaSum = 0.0;
     var totalWeight = 0.0;
 
-    for (final entry in entries) {
+    // 统计始终按课程去重：显示全部记录时同一门课会有多行，学分与 GPA
+    // 只能算一次。
+    for (final entry in collapseScoreEntries(entries)) {
       if (!isSelected(entry)) {
         continue;
       }
@@ -198,37 +227,9 @@ class ScoresViewModel extends ViewModel {
 
   @override
   void onDataChanged() {
+    _displayCache = null;
     _syncSelectedEntries();
     super.onDataChanged();
-  }
-}
-
-double? parseScoreNumber(String value) {
-  final trimmed = value.trim();
-  if (trimmed.isEmpty) {
-    return null;
-  }
-  switch (trimmed) {
-    case '优':
-      return 90;
-    case '优-':
-      return 87;
-    case '良+':
-      return 83;
-    case '良':
-      return 80;
-    case '良-':
-      return 76;
-    case '中+':
-      return 73;
-    case '中':
-      return 70;
-    case '中-':
-      return 66;
-    case '及格':
-      return 60;
-    default:
-      return double.tryParse(trimmed.replaceAll(',', '.'));
   }
 }
 
@@ -269,17 +270,6 @@ bool _shouldSelectScoreByDefault(ScoreEntry entry) {
       entry.courseName.contains('通用英语'));
 }
 
-String _scoreEntryKey(ScoreEntry entry) {
-  return [
-    entry.semester,
-    entry.courseCode,
-    entry.courseName,
-    entry.score,
-    entry.credit,
-    entry.courseAttribute,
-    entry.courseNature,
-  ].join('|');
-}
 
 class SemesterStats {
   const SemesterStats({

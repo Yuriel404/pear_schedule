@@ -27,12 +27,15 @@ void main() {
     double units = 2,
     bool hasOverlap = false,
     bool hasNote = false,
+    // 渲染端每张卡都会带节次行文本（如「1-2节」），行高计算按它量行数。
+    String sectionLabel = '1-2节',
   }) => ScheduleCardFitRequest(
     title: title,
     location: location,
     units: units,
     hasOverlap: hasOverlap,
     hasNote: hasNote,
+    sectionLabel: sectionLabel,
   );
 
   test('没有课程时保持基准行高', () {

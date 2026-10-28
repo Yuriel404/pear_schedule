@@ -189,7 +189,7 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
       dependencies.diagnostics.addAction(score ? '开启后台检查成绩' : '关闭后台检查成绩');
       await dependencies.settings.setBackgroundScoreCheckEnabled(score);
     }
-    await dependencies.backgroundSyncController.sync();
+    await dependencies.syncBackgroundSchedule();
   }
 
   Future<void> _runNow(BuildContext context) async {

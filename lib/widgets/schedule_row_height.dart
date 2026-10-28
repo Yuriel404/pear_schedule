@@ -28,6 +28,7 @@ class ScheduleCardFitRequest {
     required this.units,
     required this.hasOverlap,
     required this.hasNote,
+    this.sectionLabel = '',
   });
 
   /// 卡片上显示的课程名（已经过「半角括号」「去掉江阴」等显示层处理）。
@@ -44,6 +45,10 @@ class ScheduleCardFitRequest {
 
   /// 本周是否有备注（备注行固定占一行）。
   final bool hasNote;
+
+  /// 卡片底部的节次行（如「1-2节」）。渲染端允许它换行，
+  /// 所以这里要按实际文本量出需要几行（1~2）。
+  final String sectionLabel;
 
   bool get hasLocation => location.isNotEmpty;
 }
@@ -75,7 +80,8 @@ double requiredRowHeightForFullContent({
       4.0,
       8.0,
     );
-    final cardPadding = courseInset * 1.6;
+    // 与渲染端一致：左右内边距固定为下限，不再随卡片内容收缩。
+    final cardPadding = minScheduleCardPadding;
     final baseTextWidth = dayColumnWidth - courseInset * 2 - cardPadding * 2;
     if (baseTextWidth <= 0) return baseRowHeight;
 
@@ -83,7 +89,8 @@ double requiredRowHeightForFullContent({
     // 这里是"算"，那边是"画"，两边不一致就会出现"算出来放得下、画出来还是挤"。
     // 行距比原来宽一半：空白 = 行高 - 1，即 0.28→0.42、紧凑 0.08→0.12。
     final titleStyle = TextStyle(
-      fontSize: compactMode ? titleFontSize - 0.4 : titleFontSize,
+      // 与 schedule_grid.dart 的课程名字号一致（基准 + 1）。
+      fontSize: (compactMode ? titleFontSize - 0.4 : titleFontSize) + 1.0,
       fontWeight: FontWeight.w700,
       height: compactMode ? 1.12 : 1.42,
     );
@@ -106,30 +113,12 @@ double requiredRowHeightForFullContent({
 
     final sectionGap = courseInset * (compactMode ? 0.2 : 0.4);
     final locationGap = courseInset * (compactMode ? 0.2 : 0.35);
-    // 节次行（如「1-2节」）与备注行是"必显示区"，渲染时先预留，这里照算。
-    final sectionReserve = showCardSectionRange
-        ? metaLineHeight + sectionGap
-        : 0.0;
 
     var required = baseRowHeight;
     for (final card in cards) {
       if (card.units <= 0) continue;
-      // 与渲染一致：课程名（含教室行）「只差一点点」就换行时，渲染侧会把左右
-      // 内边距收一点把它挤回当前行。这里按同一个算法、逐卡片算出文本宽度，
-      // 否则会"算着要两行、画出来只有一行"，行高被白白拉高。
-      final textFit = fitCardTextWidth(
-        cardWidth: math.max(1.0, dayColumnWidth - courseInset * 2),
-        basePaddingH: cardPadding,
-        minPaddingH: minScheduleCardPadding,
-        texts: [
-          FittedText(text: card.title, style: titleStyle),
-          if (card.hasLocation)
-            FittedText(text: card.location, style: metaStyle),
-        ],
-        textScaler: textScaler,
-        textDirection: textDirection,
-      );
-      final textWidth = textFit.textWidth;
+      // 渲染端不再做内边距收缩，这里直接用固定文本宽度量行数。
+      final textWidth = baseTextWidth;
       final noteReserve = card.hasNote
           ? bodyFontSize * 1.25 + courseInset * 0.28
           : 0.0;
@@ -149,10 +138,25 @@ double requiredRowHeightForFullContent({
               textDirection: textDirection,
             )
           : 0;
+      // 节次行与渲染端同一字号、同样允许换行（1~2 行），逐卡测量。
+      final sectionNeededLines =
+          showCardSectionRange && card.sectionLabel.isNotEmpty
+          ? measureNeededLines(
+              text: card.sectionLabel,
+              style: metaStyle,
+              maxWidth: textWidth,
+              textScaler: textScaler,
+              textDirection: textDirection,
+            ).clamp(1, 2)
+          : 0;
+      final sectionReserve = sectionNeededLines > 0
+          ? metaLineHeight * sectionNeededLines + sectionGap
+          : 0.0;
 
       double textNeeded;
       if (card.hasLocation && neededLocationLines > 0) {
-        // 教室优先：两行都要完整，中间留 locationGap（与 allocateLines 一致）。
+        // 渲染端是「课程名优先」：课程名按需给足，教室能放几行放几行。
+        // 这里按两者都完整保留来算，宁可行高略高，也不让内容被裁掉。
         textNeeded =
             locationGap +
             neededTitleLines * lineHeight +
@@ -168,7 +172,7 @@ double requiredRowHeightForFullContent({
       final contentNeeded =
           textNeeded + sectionReserve + noteReserve + overlapReserve;
       final cardNeeded =
-          contentNeeded + courseInset * 1.6 * 2 + courseInset * 2;
+          contentNeeded + minScheduleCardPadding * 2 + courseInset * 2;
       final rowNeeded = cardNeeded / card.units;
       if (rowNeeded > required) required = rowNeeded;
     }

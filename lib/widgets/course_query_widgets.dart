@@ -475,13 +475,19 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
     required this.blocks,
     required this.onTap,
     this.highlightedDayIndex,
+    this.headerDates,
   });
 
   final List<CourseBlockData> blocks;
   final ValueChanged<CourseBlockData> onTap;
   final int? highlightedDayIndex;
 
-  static const double _headerHeight = 32.0;
+  /// 表头第二行的月/日（`10/27`），长度需与 [scheduleDays] 一致。
+  ///
+  /// 主课表的表头就是「一 / 10/27」两行，这里对齐同一套。
+  final List<String>? headerDates;
+
+  static const double _headerHeight = 44.0;
 
   /// 手机上要把 14 行挤进一屏会看不清字，给一个最小行高让它纵向滚动。
   static const double _minRowHeight = 44.0;
@@ -531,6 +537,31 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
     color: AppColors.textSecondary(context),
   );
 
+  /// 卡片第三行（上下课时间）样式。
+  static TextStyle sectionStyleOf(BuildContext context) => TextStyle(
+    fontSize: 9.5,
+    height: 1.2,
+    fontWeight: FontWeight.w500,
+    color: AppColors.textSecondary(context),
+  );
+
+  /// 卡片上的上下课时间，例如 `10:40-12:15`。
+  ///
+  /// 与主课表同一套口径：起始节的开课时间到结束节的结束时间；节次越界时
+  /// 夹到时间表末尾，取不到就返回空串（不画这一行）。
+  static String sectionTimeTextOf(CourseBlockData block) {
+    if (scheduleTimes.isEmpty || scheduleEndTimes.isEmpty) return '';
+    final startIndex = block.startSection.clamp(0, scheduleTimes.length - 1);
+    final endIndex = (block.startSection + block.sectionCount - 1).clamp(
+      0,
+      scheduleEndTimes.length - 1,
+    );
+    final start = scheduleTimes[startIndex];
+    final end = scheduleEndTimes[endIndex];
+    if (start.isEmpty || end.isEmpty) return '';
+    return '$start-$end';
+  }
+
   /// 左侧时间列的节次序号样式。
   static TextStyle sectionLabelStyleOf(BuildContext context) => TextStyle(
     fontSize: 12,
@@ -547,6 +578,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
     required double textWidth,
     required TextStyle titleStyle,
     required TextStyle locationStyle,
+    required TextStyle sectionStyle,
     required TextScaler scaler,
   }) {
     final titleLineHeight = measureLineHeight(
@@ -572,9 +604,14 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
       style: locationStyle,
       textScaler: scaler,
     );
+    final sectionLineHeight = measureLineHeight(
+      style: sectionStyle,
+      textScaler: scaler,
+    );
     return cardPaddingV * 2 +
         titleLines * titleLineHeight +
-        (hasLocation ? locationGap + locationLines * locationLineHeight : 0.0);
+        (hasLocation ? locationGap + locationLines * locationLineHeight : 0.0) +
+        (sectionTimeTextOf(block).isEmpty ? 0.0 : locationGap + sectionLineHeight);
   }
 
   @override
@@ -585,9 +622,10 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
+        // 左列要放得下两位数的节次序号，窄了会被裁掉。
         final timeColumnWidth = math.min(
           width,
-          (width * 0.09).clamp(30.0, 38.0),
+          (width * 0.11).clamp(34.0, 44.0),
         );
         final columnWidth = (width - timeColumnWidth) / dayCount;
         // 基准行高：一屏放得下就均分，放不下就用最小行高、整张表纵向滚动。
@@ -599,6 +637,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
         final scaler = MediaQuery.textScalerOf(context);
         final titleStyle = titleStyleOf(context);
         final locationStyle = locationStyleOf(context);
+        final sectionStyle = sectionStyleOf(context);
         final cardWidth = columnWidth - blockInset * 2;
         final neededHeights = List<double>.filled(rowCount, 0.0);
         for (final block in blocks) {
@@ -621,6 +660,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
             textWidth: textFit.textWidth,
             titleStyle: titleStyle,
             locationStyle: locationStyle,
+            sectionStyle: sectionStyle,
             scaler: scaler,
           );
           final perRow = required / block.sectionCount;
@@ -744,15 +784,35 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                       width: columnWidth,
                       height: _headerHeight,
                       child: Center(
-                        child: Text(
-                          scheduleDays[index],
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: highlightedDayIndex == index
-                                ? AppColors.primaryDeep
-                                : AppColors.textSecondary(context),
-                          ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            // 与主课表一致：手机宽度下列头只留「一/二/三」，
+                            // 不加「周」字，省下的宽度给日期。
+                            Text(
+                              scheduleDays[index].replaceFirst('周', ''),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: highlightedDayIndex == index
+                                    ? AppColors.primaryDeep
+                                    : AppColors.textPrimary(context),
+                              ),
+                            ),
+                            if (headerDates != null &&
+                                headerDates!.length == dayCount) ...[
+                              const SizedBox(height: 1),
+                              Text(
+                                headerDates![index],
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textSecondary(context),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ),
@@ -765,7 +825,9 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                       child: Center(
                         child: Text(
                           '${index + 1}',
-                          style: sectionLabelStyleOf(context),
+                          style: sectionLabelStyleOf(context).copyWith(
+                            color: AppColors.textPrimary(context),
+                          ),
                         ),
                       ),
                     ),
@@ -820,12 +882,24 @@ class _ReadOnlyCourseCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
-        // 只用一层色块 + 圆角，不再给卡片描边：卡片外面已经有一层结果面板
-        // 的边框，两层描边叠在一起会看成"框中框"。
+        // 与主课表卡片同一套观感：底色 + 细描边 + 轻阴影。
         child: Ink(
           decoration: BoxDecoration(
             color: AppColors.courseCardColor(context, block.color),
             borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: AppColors.isDark(context)
+                  ? const Color(0x3AFFFFFF)
+                  : const Color(0x220F172A),
+              width: 0.8,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x16000000),
+                blurRadius: 12,
+                offset: Offset(0, 6),
+              ),
+            ],
           ),
           // 内边距不在这里给：左右内边距要按「课程名差多少」动态收窄
           // （见下面的 textFit），改由内容外侧的 Padding 施加。
@@ -855,8 +929,22 @@ class _ReadOnlyCourseCard extends StatelessWidget {
                 textScaler: scaler,
               );
               final textWidth = textFit.textWidth;
+              // 时间行固定占一行，先从可用高度里扣掉，剩下的才给课程名和地点
+              // 分配行数——与网格那一侧 `requiredBlockHeight` 的算法一致。
+              final sectionStyle = ReadOnlyScheduleGrid.sectionStyleOf(context);
+              final sectionText = ReadOnlyScheduleGrid.sectionTimeTextOf(block);
+              final hasSection = sectionText.isNotEmpty;
+              final sectionLineHeight = measureLineHeight(
+                style: sectionStyle,
+                textScaler: scaler,
+              );
+              final sectionReserved = hasSection
+                  ? ReadOnlyScheduleGrid.locationGap + sectionLineHeight
+                  : 0.0;
               final availableHeight =
-                  constraints.maxHeight - ReadOnlyScheduleGrid.cardPaddingV * 2;
+                  constraints.maxHeight -
+                  ReadOnlyScheduleGrid.cardPaddingV * 2 -
+                  sectionReserved;
               final hasLocation = block.location.trim().isNotEmpty;
               final neededTitleLines = measureNeededLines(
                 text: block.title,
@@ -918,6 +1006,15 @@ class _ReadOnlyCourseCard extends StatelessWidget {
                         maxLines: allocation.subLines,
                         overflow: TextOverflow.ellipsis,
                         style: locationStyle,
+                      ),
+                    ],
+                    if (hasSection) ...[
+                      const SizedBox(height: ReadOnlyScheduleGrid.locationGap),
+                      Text(
+                        sectionText,
+                        maxLines: 1,
+                        overflow: TextOverflow.clip,
+                        style: sectionStyle,
                       ),
                     ],
                   ],

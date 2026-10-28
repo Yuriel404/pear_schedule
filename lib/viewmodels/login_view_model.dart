@@ -11,6 +11,7 @@ import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/ids_login_failure_hint.dart';
 import '../services/ids_single_session.dart';
+import '../services/njust_jwc_service.dart';
 import '../services/web_proxy_failure_hint.dart';
 import 'session_actions.dart';
 
@@ -121,6 +122,36 @@ class LoginViewModel extends ViewModel {
   void cancelSingleSessionDecision() {
     _account.cancelSingleSessionDecision();
   }
+
+  /// 勾选后，遇到「单处登录提示」直接踢出其它会话继续登录，不再弹窗询问。
+  bool get forceSingleSessionLogin => _account.forceSingleSessionLogin;
+
+  /// 申请二维码登录的 uuid（链接由界面拼）。
+  Future<String?> startQrLogin() => _account.startQrLogin();
+
+  /// 二维码授权链接：用户在手机上打开、点「确认登录」。
+  String qrLoginLink(String uuid) => NjustJwcService.qrLoginLink(uuid);
+
+  /// 本机公网 IP 与归属地：只用于免密登录的安全提醒，失败不影响登录。
+  Future<String?> fetchClientIp() => _account.fetchClientIp();
+
+  Future<String?> fetchIpLocation(String ip) => _account.fetchIpLocation(ip);
+
+  /// 二维码图片（PNG），用于生成可分享的登录卡片。
+  Future<Uint8List?> fetchQrCodeImage(String uuid) =>
+      _account.fetchQrCodeImage(uuid);
+
+  /// 轮询二维码状态：0 未扫 / 1 已确认 / 2 已扫描待确认 / 3 已失效。
+  Future<int?> pollQrLoginStatus() => _account.pollQrLoginStatus();
+
+  /// 用户确认后完成二维码登录并同步课表。
+  Future<bool> loginWithQrCode() => _session.loginWithQrCode();
+
+  /// 取消二维码登录，丢弃临时会话。
+  void cancelQrLogin() => _account.cancelQrLogin();
+
+  Future<void> setForceSingleSessionLogin(bool value) =>
+      _account.setForceSingleSessionLogin(value);
 
   /// 登录错误是否疑似「账号密码错误 / 账户未激活」，用于在错误文字下方
   /// 追加 IDS 账户状态与「单浏览器登录」偏好的排查提醒（纯本地判断）。

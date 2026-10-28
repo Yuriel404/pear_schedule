@@ -81,7 +81,8 @@ dispatcher 里被兜住并按“本次结束”返回，**绝不把异常抛给 
 
 ## 6. 登录态
 
-- 只用本地保存的凭据（`saved_username` / 混淆后的 `saved_password`）静默登录：
+- 注册只要求本地保存的凭据（`saved_username` / 混淆后的 `saved_password`），
+  不要求内存中的 `isLoggedIn`：冷启动时后者要等网络静默重登后才恢复：
   本地会话优先（绑学号、6 小时有效期），失效则 `_withSessionRecovery` 重登重放。
 - 需要验证码、或凭据已失效 → `login()` 返回 false → 静默结束本次任务：
   **不弹窗、不发错误通知、不循环重试**，等下一次系统调度。
@@ -233,7 +234,7 @@ dispatcher 里被兜住并按“本次结束”返回，**绝不把异常抛给 
 
 | 场景 | 处理 |
 | --- | --- |
-| 首次启动 | `initializeBackgroundSync()` + 按设置/登录态 `sync()` |
+| 首次启动 | 先等 `root.initialize()` 恢复本地账号与设置，再 `initializeBackgroundSync()` + `sync()` |
 | 正常启动 | `ExistingPeriodicWorkPolicy.keep`，不产生第二个任务 |
 | 打开开关 | 注册（幂等） |
 | 关闭开关 | `cancelByUniqueName`，**不删任何考试/成绩数据** |
@@ -244,7 +245,8 @@ dispatcher 里被兜住并按“本次结束”返回，**绝不把异常抛给 
 | 关掉弹窗 / 通知 | **不影响**同步：数据照常写回本地 |
 
 触发点：`MyApp.initState` / `didChangeAppLifecycleState(resumed)`、`RootPage` 登录态变化、
-设置页开关回调。
+设置页开关回调。所有早期触发点都会先等本地恢复完成，不能在设置与凭据尚未恢复时
+用默认空状态取消任务。
 
 > 注：`ExamScoreAlertService.reset()` 此前**没有任何调用点**，是个已存在的串号隐患，
 > 本次由 `BackgroundSyncController` 接上。
@@ -276,7 +278,7 @@ Manifest 里合并进来的（expedited work 走 shortService）；本项目既�
 
 ## 14. 测试与验证
 
-单测（`test/background/`，18 例，离线可跑）：
+单测（`test/background/`，19 例，离线可跑）：
 
 - 开关关闭不发请求 / 无凭据 / 需要验证码 / 缺学期名
 - 新考试通知一次，第二次不再通知；考试改时间走“调整”

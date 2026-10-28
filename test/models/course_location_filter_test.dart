@@ -38,10 +38,56 @@ void main() {
         CourseLocationFilters.empty.withWeekRange(end: 8).weekRangeFields,
         const ['1', '8'],
       );
+      // 节次的一端补到的也是**大节边界**（第一组首 / 第五组尾）。
       expect(
-        CourseLocationFilters.empty.withSectionRange(end: 10).sectionRangeFields,
-        const ['1', '10'],
+        CourseLocationFilters.empty.withSectionRange(end: 2).sectionRangeFields,
+        const ['1', '5'],
       );
+      expect(
+        CourseLocationFilters.empty
+            .withSectionRange(start: 3)
+            .sectionRangeFields,
+        const ['6', '13'],
+      );
+    });
+
+    test('节次按大节提交：jc1/jc2 永远落在节次组边界上', () {
+      expect(
+        CourseLocationFilters.empty
+            .withSectionRange(start: 1, end: 1)
+            .sectionRangeFields,
+        const ['1', '3'],
+      );
+      expect(
+        CourseLocationFilters.empty
+            .withSectionRange(start: 4, end: 5)
+            .sectionRangeFields,
+        const ['8', '13'],
+      );
+
+      // 教务只认大节：组内的小节号（1-2、2-4 之类）会被当成整组处理，
+      // 所以模型必须构造不出这种值。
+      final starts = <int>{};
+      final ends = <int>{};
+      for (
+        var start = CourseLocationFilters.minSectionGroup;
+        start <= CourseLocationFilters.maxSectionGroup;
+        start++
+      ) {
+        for (
+          var end = start;
+          end <= CourseLocationFilters.maxSectionGroup;
+          end++
+        ) {
+          final fields = CourseLocationFilters.empty
+              .withSectionRange(start: start, end: end)
+              .sectionRangeFields;
+          starts.add(int.parse(fields[0]));
+          ends.add(int.parse(fields[1]));
+        }
+      }
+      expect(starts, {1, 4, 6, 8, 11});
+      expect(ends, {3, 5, 7, 10, 13});
     });
 
     test('两端都给就原样提交', () {
@@ -76,8 +122,8 @@ void main() {
       );
       expect(
         CourseLocationFilters.empty.withSectionRange(
-          start: 6,
-          end: 2,
+          start: 3,
+          end: 1,
         ).hasValidRanges,
         isFalse,
       );
@@ -100,13 +146,41 @@ void main() {
           '开课院系 学生工作处',
           '类型 公选',
           '第 3-7 周',
-          '第 1-2 节',
+          '第一大节至第二大节',
         ],
       );
       expect(
         summaries.first.kind,
         CourseLocationFilterKind.teachingDepartment,
       );
+    });
+
+    test('节次摘要只说大节，不写小节号', () {
+      expect(
+        CourseLocationFilters.empty
+            .withSectionRange(start: 2, end: 2)
+            .summaries(options)
+            .single
+            .label,
+        '第二大节',
+      );
+      expect(
+        CourseLocationFilters.empty
+            .withSectionRange(start: 2)
+            .summaries(options)
+            .single
+            .label,
+        '第二大节起',
+      );
+      expect(
+        CourseLocationFilters.empty
+            .withSectionRange(end: 3)
+            .summaries(options)
+            .single
+            .label,
+        '第三大节止',
+      );
+      expect(CourseLocationFilters.sectionGroupLabel(5), '第五大节');
     });
 
     test('选项还没抓到时退回显示 value，不让用户看不懂自己的选择', () {

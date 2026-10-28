@@ -14,6 +14,7 @@ import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
 import '../background/background_sync_controller.dart';
 import '../background/background_sync_run_log.dart';
+import '../background/background_sync_scheduler.dart';
 import '../background/background_sync_service.dart';
 import '../background/background_sync_state.dart';
 import '../services/exam_score_alerts.dart';
@@ -32,6 +33,7 @@ import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../repositories/semester_sync_repository.dart';
 import '../repositories/classroom_repository.dart';
+import '../repositories/classroom_schedule_repository.dart';
 import '../repositories/course_teacher_repository.dart';
 import '../repositories/teacher_schedule_repository.dart';
 import '../services/teacher_directory_store.dart';
@@ -47,9 +49,12 @@ import '../viewmodels/settings_view_model.dart';
 import '../viewmodels/semester_sync_view_model.dart';
 import '../viewmodels/background_settings_view_model.dart';
 import '../viewmodels/apps_view_model.dart';
+import '../viewmodels/classroom_schedule_view_model.dart';
 import '../viewmodels/free_classrooms_view_model.dart';
 import '../viewmodels/network_diagnostic_view_model.dart';
 import '../viewmodels/teacher_schedule_view_model.dart';
+import '../viewmodels/course_selection_view_model.dart';
+import '../services/course_category_service.dart';
 
 /// Composition root. No process-global mutable application state.
 class AppDependencies {
@@ -108,6 +113,12 @@ class AppDependencies {
       images ?? ImagePickerService(),
     );
     classrooms = ClassroomRepository(_api);
+    // 教室课表：整楼整周数据在仓库里做内存在场缓存；上次浏览的校区/教学楼
+    // 也由它自己保管（只服务这个页面，不塞进全局设置接口）。
+    classroomScheduleRepository = ClassroomScheduleRepository(
+      _api,
+      preferences,
+    );
     // 教师名单缓存：约 4190 条 JSON，落在应用支持目录（Web 端退化为 localStorage），
     // 与学期无关，全局一份；名单抓不到时不影响其余功能。
     teacherScheduleRepository = LocalTeacherScheduleRepository(
@@ -233,6 +244,16 @@ class AppDependencies {
       scoresRepository,
       session,
       courseTeachers,
+      settingsRepository,
+    );
+    // 选课情况汇总：成绩复用 scoresRepository 的缓存与请求通路，这里只多一个
+    // 「课程号/课程名 → 选修类别」的远端分类表。
+    courseCategories = CourseCategoryService(diagnostics: diagnostics);
+    courseSelection = CourseSelectionViewModel(
+      account,
+      scoresRepository,
+      session,
+      courseCategories,
     );
     exams = ExamsViewModel(
       account,
@@ -255,6 +276,12 @@ class AppDependencies {
       scheduleRepository,
       settingsRepository,
       classrooms,
+    );
+    classroomSchedule = ClassroomScheduleViewModel(
+      account,
+      scheduleRepository,
+      settingsRepository,
+      classroomScheduleRepository,
     );
     teacherSchedule = TeacherScheduleViewModel(
       account,
@@ -294,6 +321,27 @@ class AppDependencies {
       diagnostics: diagnostics,
     );
     return service.run();
+  }
+
+  Future<void>? _backgroundSyncInitialized;
+
+  /// 等本地状态恢复完成后，初始化 WorkManager 并按当前配置对齐任务。
+  ///
+  /// 所有触发点（冷启动、回前台、登录变化、设置开关）都走这里，避免在账号
+  /// 或设置尚未恢复、WorkManager 尚未初始化时用默认空状态取消任务。
+  Future<void> syncBackgroundSchedule() async {
+    await root.initialize();
+    try {
+      await (_backgroundSyncInitialized ??= initializeBackgroundSync());
+      await backgroundSyncController.sync();
+    } catch (error) {
+      _backgroundSyncInitialized = null;
+      diagnostics.addAction(
+        '后台周期任务注册失败',
+        detail: error.toString().replaceFirst('Exception: ', ''),
+        isError: true,
+      );
+    }
   }
 
   /// 后台同步写回磁盘后，把最新的考试 / 成绩读回内存。
@@ -368,6 +416,9 @@ class AppDependencies {
   late final SemesterSyncRepository semesterSyncRepository;
   late final ClassroomRepository classrooms;
 
+  /// 教室课表：整楼整周课表的请求与缓存。
+  late final ClassroomScheduleRepository classroomScheduleRepository;
+
   /// 教师名单缓存与两条查询通路（找教师课表 / 蹭课查询）。
   late final TeacherScheduleRepository teacherScheduleRepository;
 
@@ -377,6 +428,13 @@ class AppDependencies {
   late final LoginViewModel login;
   late final ScheduleViewModel schedule;
   late final ScoresViewModel scores;
+
+  /// 选修课分类表（课程号 / 课程名 → 类别）。
+  late final CourseCategoryService courseCategories;
+
+  /// 选课情况汇总（选修课按类别统计）。
+  late final CourseSelectionViewModel courseSelection;
+
   late final ExamsViewModel exams;
   late final CustomCoursesViewModel customCourses;
   late final SettingsViewModel settings;
@@ -386,6 +444,9 @@ class AppDependencies {
   late final BackgroundSettingsViewModel backgroundSettings;
   late final AppsViewModel apps;
   late final FreeClassroomsViewModel freeClassrooms;
+
+  /// 教室课表（按教学楼整楼查询，点教室看整周）。
+  late final ClassroomScheduleViewModel classroomSchedule;
 
   /// 教师课表查询（按教师姓名；教务下拉不提供工号）。
   late final TeacherScheduleViewModel teacherSchedule;
@@ -400,6 +461,7 @@ class AppDependencies {
     login.dispose();
     schedule.dispose();
     scores.dispose();
+    courseSelection.dispose();
     exams.dispose();
     customCourses.dispose();
     settings.dispose();
@@ -407,6 +469,7 @@ class AppDependencies {
     backgroundSettings.dispose();
     apps.dispose();
     freeClassrooms.dispose();
+    classroomSchedule.dispose();
     teacherSchedule.dispose();
     courseLocation.dispose();
     networkDiagnostic.dispose();

@@ -164,13 +164,18 @@ void main() {
     test('文案说明功能、影响与两个选项', () {
       expect(IdsSingleSessionHint.title, '单处登录提示');
       expect(IdsSingleSessionHint.introLead, contains('同一账号仅允许一个活跃登录会话'));
-      expect(IdsSingleSessionHint.introEmphasis, contains('会影响梨课程的自动登录'));
-      expect(IdsSingleSessionHint.introEmphasis, contains('推荐您关闭此功能'));
+      // 两件事都要说清：其他设备的 IDS 登录失效、梨课程的登录失效。
+      expect(
+        IdsSingleSessionHint.introEmphasis,
+        contains('其他设备的统一身份认证登录失效'),
+      );
+      expect(IdsSingleSessionHint.introEmphasis, contains('梨课程的登录失效'));
+      expect(IdsSingleSessionHint.introEmphasis, contains('还可能影响自动登录功能'));
       expect(
         IdsSingleSessionHint.activeSessionsTitle,
-        contains('继续登录将踢出以下活跃会话'),
+        contains('继续登录将退出以下设备'),
       );
-      expect(IdsSingleSessionHint.continueAction, '踢出以上会话并继续登录');
+      expect(IdsSingleSessionHint.continueAction, '踢出并继续登录');
       expect(IdsSingleSessionHint.closeAction, contains('关闭单处登录'));
     });
 

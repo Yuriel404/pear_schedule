@@ -69,14 +69,11 @@ class SessionActions extends ChangeNotifier {
       _exams.restore(),
       if (_courseTeachers != null) _courseTeachers.restore(),
     ]);
-    // 缓存刚恢复完、还没联网：把"本地已经有的"登记成提醒基线（详见
-    // ExamScoreAlertService.seedBaseline）。新生 / 清过数据的设备此刻是空的，
-    // 于是第一批联网数据会全部提醒一次；老用户则是缓存里的历史不重弹。
-    await _alerts?.seedBaseline(
-      exams: _exams.exams,
-      scores: _scores.scores,
-      currentSemester: _schedule.semesterName,
-    );
+    // 缓存刚恢复完、还没联网：只把本地已有的考试登记成基线（详见
+    // ExamScoreAlertService.seedBaseline）。成绩不在这里建基线——旧缓存可能是
+    // `xsfs=max` 合并过的数据，拿它当基准会让升级后第一次 `all` 拉取把补考 /
+    // 重修记录当成新增弹出来；成绩基线在第一次成功拉取时自动建立。
+    await _alerts?.seedBaseline(exams: _exams.exams);
   }
 
   Future<bool> _refresh({
@@ -226,6 +223,55 @@ class SessionActions extends ChangeNotifier {
     } catch (error) {
       _error = error.toString().replaceFirst('Exception: ', '');
       _recordFailure('登录（$_accountKindLabel）', _error);
+      return false;
+    } finally {
+      _setRunning(false);
+    }
+  }
+
+  /// 二维码登录：账号密码完全不参与，登录后由 CAS 读回学号。
+  ///
+  /// 登录本身在 [AccountRepository.completeQrLoginLogin] 里完成（含取学号），
+  /// 这里只负责与密码登录相同的收尾：对齐本地存档、按需清远程缓存、拉课表。
+  Future<bool> loginWithQrCode({bool refreshScores = true}) async {
+    if (_running) return false;
+    _error = null;
+    _setRunning(true);
+    try {
+      final ok = await _account.completeQrLoginLogin();
+      if (!ok) {
+        _error = _account.lastError;
+        _recordFailure('登录（二维码）', _error);
+        return false;
+      }
+      final username = _account.savedUsername ?? '';
+      final studentId = AccountRepository.studentIdOf(username);
+      final previousStudentId = _account.lastLoginStudentId;
+      final changed = previousStudentId == null
+          ? _schedule.hasLiveData ||
+                _scores.hasScoresCache ||
+                _exams.hasExamsCache
+          : previousStudentId != studentId;
+      await _schedule.useAccount(studentId);
+      if (changed) {
+        await _schedule.clearRemoteState();
+        await _scores.clearRemoteState();
+        await _exams.clearRemoteState();
+      }
+      final succeeded = await _refresh(
+        refreshScores: refreshScores,
+        jitter: false,
+      );
+      if (succeeded) {
+        _diagnostics?.add(
+          step: '登录并同步（二维码）',
+          detail: '成功，当前学期 ${_schedule.semesterName ?? '未知'}',
+        );
+      }
+      return succeeded;
+    } catch (error) {
+      _error = error.toString().replaceFirst('Exception: ', '');
+      _recordFailure('登录（二维码）', _error);
       return false;
     } finally {
       _setRunning(false);

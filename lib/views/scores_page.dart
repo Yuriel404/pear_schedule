@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../services/screenshot_watch.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/screenshot_privacy_hint.dart';
+import 'score_report_page.dart';
 
 class ScoresPage extends StatefulWidget {
   const ScoresPage({super.key});
@@ -20,6 +23,34 @@ class _ScoresPageState extends State<ScoresPage> {
   late final ScoresViewModel viewModel = AppScope.of(context).scores;
 
   bool _syncingTeachers = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(ScreenshotWatch.instance.add(_handleScreenshot));
+  }
+
+  @override
+  void dispose() {
+    ScreenshotWatch.instance.remove(_handleScreenshot);
+    super.dispose();
+  }
+
+  /// 截屏时提醒：这一页在最上层、且屏幕上确实有成绩才提示。
+  ///
+  /// 空列表（还没同步到 / 本学期没成绩）截图里没有分数，不必打扰。
+  void _handleScreenshot() {
+    if (!mounted) return;
+    final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final hasScores = viewModel.scores.isNotEmpty;
+    final hasCet = viewModel.cetScore != null;
+    debugPrint(
+      '[screenshot] scores: current=$isCurrent scores=$hasScores cet=$hasCet',
+    );
+    if (!isCurrent) return;
+    if (!hasScores && !hasCet) return;
+    showScreenshotPrivacyHint(context);
+  }
 
   /// 用户主动重新抓当前学期的课程教师：结果（条数 / 失败原因）用提示条回显。
   ///
@@ -45,7 +76,9 @@ class _ScoresPageState extends State<ScoresPage> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
-        final groupedScores = viewModel.groupBySemester(viewModel.scores);
+        final groupedScores = viewModel.groupBySemester(
+          viewModel.displayScores,
+        );
         final semesters = groupedScores.keys.toList()
           ..sort(viewModel.compareSemesterDescending);
         final hasCachedScores =
@@ -56,12 +89,43 @@ class _ScoresPageState extends State<ScoresPage> {
             title: Text(hasCachedScores ? '成绩查询（缓存）' : '成绩查询'),
             backgroundColor: Colors.transparent,
             actions: [
+              // 同一门课的正考 / 补考 / 重修可以合并成一条，也可以原样列出。
+              // 默认合并（只显示最高分），避免成绩页被多次记录撑散。
+              PopupMenuButton<bool>(
+                tooltip: '成绩显示方式',
+                icon: const Icon(Icons.tune_rounded),
+                initialValue: viewModel.showAllScoreRecords,
+                onSelected: (value) => AppScope.of(
+                  context,
+                ).settings.setShowAllScoreRecords(value),
+                itemBuilder: (context) => [
+                  CheckedPopupMenuItem<bool>(
+                    value: false,
+                    checked: !viewModel.showAllScoreRecords,
+                    child: const Text('显示最高分'),
+                  ),
+                  CheckedPopupMenuItem<bool>(
+                    value: true,
+                    checked: viewModel.showAllScoreRecords,
+                    child: const Text('显示全部记录'),
+                  ),
+                ],
+              ),
               // 教师对照表平时用本地缓存；这里给一个手动重抓的入口，
               // 用户主动操作必须回显结果（成功给条数、失败给原因）。
               IconButton(
                 tooltip: '重新同步课程教师',
                 icon: const Icon(Icons.sync_rounded),
                 onPressed: _syncingTeachers ? null : _syncCourseTeachers,
+              ),
+              IconButton(
+                tooltip: '生成成绩单图片',
+                icon: const Icon(Icons.ios_share_rounded),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const ScoreReportPage(),
+                  ),
+                ),
               ),
             ],
           ),
@@ -77,7 +141,7 @@ class _ScoresPageState extends State<ScoresPage> {
               semesters: semesters,
               groupedScores: groupedScores,
               globalStats: viewModel.buildStats(
-                viewModel.scores,
+                viewModel.displayScores,
                 cetScore: viewModel.isGraduateAccount
                     ? null
                     : viewModel.cetScore,
@@ -248,7 +312,10 @@ class _SemesterSectionState extends State<_SemesterSection> {
               ),
               const SizedBox(width: 8),
               Text(
-                '${widget.entries.length} \u95e8',
+                // 「显示全部记录」时这里是记录条数，按门称呼会误导。
+                viewModel.showAllScoreRecords
+                    ? '${widget.entries.length} 条'
+                    : '${widget.entries.length} 门',
                 style: TextStyle(
                   fontSize: 11,
                   color: textSecondary,
@@ -385,12 +452,14 @@ class _ScoreRow extends StatelessWidget {
     final viewModel = AppScope.of(context).scores;
     final isGraduateAccount = viewModel.isGraduateAccount;
     // 「改革开放史 · （张娜）」：教师按课程号从对照表里查；查不到就只显示课程名。
-    final teacher = viewModel.teacherOf(entry);
+    final teacher = viewModel.teacherOf(entry)?.trim();
     final numericScore = parseScoreNumber(entry.score);
     final metaItems = <String>[
       if (!isGraduateAccount && numericScore != null)
         '绩点 ${gpaFromNumericScore(numericScore).toStringAsFixed(1)}',
       if (entry.credit.isNotEmpty) '学分 ${entry.credit}',
+      // 同课程的正考 / 补考 / 重修已合并成一行，这里说明合并了几条。
+      if (entry.recordCount > 1) '共 ${entry.recordCount} 次记录',
       if (entry.courseAttribute.isNotEmpty) entry.courseAttribute,
       if (!isGraduateAccount && entry.courseNature.isNotEmpty)
         entry.courseNature,
@@ -414,26 +483,46 @@ class _ScoreRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                teacher == null ? entry.title : '${entry.title} · （$teacher）',
-                maxLines: 1,
+                entry.title,
+                // 课程名可能很长，允许折行而不是截断成省略号。
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary(context),
-                  height: 1.15,
+                  height: 1.2,
                 ),
               ),
-              if (metaItems.isNotEmpty) ...[
-                const SizedBox(height: 3),
+              // 教师单独占一行、用与绩点相同的小字，不拼进课程名，也不加
+              // 分隔符或括号；名字本身不允许中途换行。
+              if (teacher != null && teacher.isNotEmpty) ...[
+                const SizedBox(height: 2),
                 Text(
-                  metaItems.join(' | '),
+                  teacher,
                   maxLines: 1,
+                  softWrap: false,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
                     color: AppColors.textSecondary(context),
-                    height: 1.15,
+                    height: 1.2,
+                  ),
+                ),
+              ],
+              if (metaItems.isNotEmpty) ...[
+                // 教师行（或课程名）与这组小字之间只留 1px，靠行高自然分隔。
+                const SizedBox(height: 1),
+                Text(
+                  metaItems.join(' | '),
+                  // 绩点、学分、性质、类别在中文字体下很容易挤满一行，
+                  // 允许折到第三行，避免只显示半截。
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary(context),
+                    height: 1.35,
                   ),
                 ),
               ],

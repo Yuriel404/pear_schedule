@@ -42,4 +42,13 @@ class RemoteEndpoints {
     defaultValue:
         'https://course-cdn.njust.store/NJUSTSchedule/releases/download/{new_version}/app-release.apk',
   );
+
+  /// 选修课分类表（课程号 / 课程名 → 类别）。
+  ///
+  /// 这份数据由学生维护在 `enhance.njust.store`（非学校系统），Web 端该站
+  /// 已返回 `access-control-allow-origin: *`，可直接跨域请求。
+  static const String courseCategoryUrl = String.fromEnvironment(
+    'COURSE_CATEGORY_URL',
+    defaultValue: 'https://enhance.njust.store/data/xxk.json',
+  );
 }

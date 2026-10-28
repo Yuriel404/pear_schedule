@@ -148,6 +148,12 @@ abstract class SettingsRepository extends Repository {
   /// 有备注的课程是否在卡片右上角显示星标提示。
   bool get showNoteStar;
 
+  /// 成绩页是否显示全部记录（正考 / 补考 / 重修各占一行）。
+  ///
+  /// false（默认）时按课程合并、只展示最高分；true 时不合并，原样列出每一条。
+  /// 只影响列表展示，统计始终按课程去重。
+  bool get showAllScoreRecords;
+
   /// 课表卡片上是否移除地点里冗余的「江阴」（详情页仍保留原文）。
   bool get hideJiangyinInSchedule;
 
@@ -182,6 +188,7 @@ abstract class SettingsRepository extends Repository {
   Future<void> setOverlapOffsetEnabled(bool value);
   Future<void> setShowNowIndicator(bool value);
   Future<void> setShowNoteStar(bool value);
+  Future<void> setShowAllScoreRecords(bool value);
   Future<void> setHideJiangyinInSchedule(bool value);
   Future<void> setShowBuildingHintInDetail(bool value);
   Future<void> setHalfWidthBracketsInSchedule(bool value);
@@ -369,6 +376,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showNoteStar => _showNoteStar;
 
   @override
+  bool get showAllScoreRecords => _showAllScoreRecords;
+
+  @override
   bool get hideJiangyinInSchedule => _hideJiangyinInSchedule;
 
   @override
@@ -451,6 +461,7 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 合法的列描边模式值。
   static const _todayColumnEdgeValues = {'on', 'off', 'follow'};
   bool _showNoteStar = true;
+  bool _showAllScoreRecords = false;
   bool _hideJiangyinInSchedule = false;
   bool _showBuildingHintInDetail = true;
   bool _halfWidthBracketsInSchedule = false;
@@ -531,6 +542,7 @@ class LocalSettingsRepository extends SettingsRepository {
         };
     _todayColumnEdge = prefs.getString(_todayColumnEdgeKey) ?? 'on';
     _showNoteStar = prefs.getBool(_showNoteStarKey) ?? true;
+    _showAllScoreRecords = prefs.getBool(_showAllScoreRecordsKey) ?? false;
     _hideJiangyinInSchedule =
         prefs.getBool(_hideJiangyinInScheduleKey) ?? false;
     _showBuildingHintInDetail =
@@ -723,6 +735,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _scheduleRowHeightModeKey = 'schedule_row_height_mode';
   static const _scheduleRowHeightScaleKey = 'schedule_row_height_scale';
   static const _showNoteStarKey = 'show_note_star';
+  static const _showAllScoreRecordsKey = 'score_show_all_records';
   static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
   static const _halfWidthBracketsInScheduleKey =
@@ -1059,6 +1072,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_showNoteStarKey, value);
+  }
+
+  @override
+  Future<void> setShowAllScoreRecords(bool value) async {
+    if (_showAllScoreRecords == value) return;
+    _showAllScoreRecords = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showAllScoreRecordsKey, value);
   }
 
   @override

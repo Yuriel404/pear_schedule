@@ -18,8 +18,10 @@ import '../widgets/text_fit.dart';
 // 而同一个库不能既被延迟导入又被普通导入，所以它留在主 chunk 里。
 import 'background_settings_page.dart' deferred as background_settings_page;
 import 'campus_tools_page.dart';
+import 'classroom_schedule_page.dart' deferred as classroom_schedule_page;
 import 'common_links_page.dart' deferred as common_links_page;
 import 'course_location_page.dart' deferred as course_location_page;
+import 'course_selection_page.dart' deferred as course_selection_page;
 import 'custom_courses_page.dart' deferred as custom_courses_page;
 import 'exams_page.dart' deferred as exams_page;
 import 'free_classrooms_page.dart' deferred as free_classrooms_page;
@@ -41,60 +43,31 @@ class _AppsPageState extends State<AppsPage> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
+        // 图标底色/前景统一走 AppColors，卡片本身不再携带各自的色值。
         final cards = [
-          const QuickEntryData(
-            '成绩查询',
-            Icons.query_stats_rounded,
-            Color(0xFFDCCFFF),
-          ),
-          const QuickEntryData(
-            '自定义课程',
-            Icons.edit_calendar_outlined,
-            Color(0xFFE4D8FF),
-          ),
-          const QuickEntryData(
-            '校园工具',
-            Icons.explore_rounded,
-            Color(0xFFE7E0FF),
-          ),
-          const QuickEntryData('常用链接', Icons.link_rounded, Color(0xFFE8E1FF)),
-          const QuickEntryData(
-            '课表背景',
-            Icons.wallpaper_rounded,
-            Color(0xFFE8DDFF),
-          ),
+          const QuickEntryData('成绩查询', Icons.query_stats_rounded),
           if (!viewModel.isGraduateAccount)
-            const QuickEntryData(
-              '考试安排',
-              Icons.fact_check_outlined,
-              Color(0xFFD6CCFF),
-            ),
+            const QuickEntryData('选课情况汇总', Icons.checklist_rounded),
+          const QuickEntryData('自定义课程', Icons.edit_calendar_outlined),
+          const QuickEntryData('校园工具', Icons.explore_rounded),
+          const QuickEntryData('常用链接', Icons.link_rounded),
+          const QuickEntryData('课表背景', Icons.wallpaper_rounded),
           if (!viewModel.isGraduateAccount)
-            const QuickEntryData(
-              '空闲教室',
-              Icons.meeting_room_outlined,
-              Color(0xFFF1E7FF),
-            ),
+            const QuickEntryData('考试安排', Icons.fact_check_outlined),
           if (!viewModel.isGraduateAccount)
-            const QuickEntryData(
-              '教师课表',
-              Icons.person_search_outlined,
-              Color(0xFFDCCFFF),
-            ),
+            const QuickEntryData('空闲教室', Icons.meeting_room_outlined),
           if (!viewModel.isGraduateAccount)
-            const QuickEntryData(
-              '课程查询',
-              Icons.place_outlined,
-              Color(0xFFE0D7FF),
-            ),
-          const QuickEntryData(
-            '设置',
-            Icons.settings_outlined,
-            Color(0xFFE3D6FF),
-          ),
+            const QuickEntryData('教室课表', Icons.view_week_outlined),
+          if (!viewModel.isGraduateAccount)
+            const QuickEntryData('教师课表', Icons.person_search_outlined),
+          if (!viewModel.isGraduateAccount)
+            const QuickEntryData('课程查询', Icons.place_outlined),
+          const QuickEntryData('设置', Icons.settings_outlined),
         ];
         final titleColor = AppColors.textPrimary(context);
         final subtitleColor = AppColors.textSecondary(context);
+        final iconBackground = AppColors.appIconBackground(context);
+        final iconColor = AppColors.appIconForeground(context);
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
           child: Column(
@@ -154,14 +127,6 @@ class _AppsPageState extends State<AppsPage> {
                       ),
                       itemBuilder: (context, index) {
                         final card = cards[index];
-                        final iconBackground = AppColors.appIconBackground(
-                          context,
-                          card.tint,
-                        );
-                        final iconColor = AppColors.appIconForeground(
-                          context,
-                          card.tint,
-                        );
 
                         return Material(
                           color: Colors.transparent,
@@ -235,6 +200,8 @@ class _AppsPageState extends State<AppsPage> {
             : viewModel.isLoggedIn
             ? '已同步 ${viewModel.scores.length} 条'
             : '缓存 ${viewModel.scores.length} 条';
+      case '选课情况汇总':
+        return viewModel.isLoggedIn ? '按课程性质汇总已修课程' : '登录后可用';
       case '课表背景':
         return viewModel.hasScheduleBackground ? '已设置背景图片' : '自定义背景';
       case '自定义课程':
@@ -262,6 +229,14 @@ class _AppsPageState extends State<AppsPage> {
           return '设置开学日期后可用';
         }
         return '空闲教室查询';
+      case '教室课表':
+        if (!viewModel.isLoggedIn) {
+          return '登录后可用';
+        }
+        if (!viewModel.hasSemesterStartDate) {
+          return '设置开学日期后可用';
+        }
+        return '查看教室正在上什么课';
       case '教师课表':
         if (!viewModel.isLoggedIn) {
           return '登录后可用';
@@ -368,6 +343,27 @@ class _AppsPageState extends State<AppsPage> {
           load: scores_page.loadLibrary,
           path: '/scores',
           builder: () => scores_page.ScoresPage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '选课情况汇总') {
+      // 与成绩查询同一套拦截：需要教务成绩，未登录时只允许看缓存。
+      if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
+        blocked('未登录且无缓存，已提示先登录');
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        return;
+      }
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: course_selection_page.loadLibrary,
+          path: '/course-selection',
+          builder: () => course_selection_page.CourseSelectionPage(),
         ),
       );
       return;
@@ -515,6 +511,33 @@ class _AppsPageState extends State<AppsPage> {
           load: course_location_page.loadLibrary,
           path: '/course-location',
           builder: () => course_location_page.CourseLocationPage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '教室课表') {
+      if (!viewModel.isLoggedIn) {
+        blocked('未登录，已提示先登录');
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        return;
+      }
+      if (!viewModel.hasSemesterStartDate) {
+        blocked('未设置开学日期，已提示先设置');
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('请先设置开学日期')));
+        return;
+      }
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: classroom_schedule_page.loadLibrary,
+          path: '/classroom-schedule',
+          builder: () => classroom_schedule_page.ClassroomSchedulePage(),
         ),
       );
       return;

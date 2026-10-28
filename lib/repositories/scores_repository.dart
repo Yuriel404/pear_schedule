@@ -18,10 +18,13 @@ abstract class ScoresRepository extends Repository {
   /// 启动批量刷新用 1s 错峰，避免连着打教务处。
   /// [jitter] 默认 false：查成绩是用户点出来的操作，不该人为延后；
   /// 只有后台静默补拉会显式传 true。
+  /// [includeCet] 默认 true。只关心课程成绩的页面（如「选课情况汇总」）
+  /// 传 false，跳过四六级那次请求，已有的四六级缓存保持不变。
   Future<void> refresh({
     required bool isGraduateAccount,
     bool jitter = false,
     Duration? spacing,
+    bool includeCet = true,
   });
   Future<void> clearRemoteState();
 }
@@ -65,20 +68,30 @@ class LocalScoresRepository extends ScoresRepository {
     required bool isGraduateAccount,
     bool jitter = false,
     Duration? spacing,
+    bool includeCet = true,
   }) async {
     if (_isRefreshing) return;
     _isRefreshing = true;
     _lastError = null;
     notifyListeners();
     try {
-      _scores = await _service.fetchScores(jitter: jitter);
-      if (spacing != null && !isGraduateAccount) {
-        // 两次请求之间留出间隔（研究生没有四六级，不必等）。
-        await Future<void>.delayed(spacing);
+      final latest = await _service.fetchScores(jitter: jitter);
+      // 教务返回空列表多半是会话异常 / 页面改版 / 参数被拒，不是“成绩被清空”。
+      // 直接覆盖会让本地缓存凭空消失，因此保留旧数据并报错，等下次刷新。
+      if (latest.isEmpty && _scores.isNotEmpty) {
+        _lastError = '成绩查询返回空列表，已保留本地数据';
+        return;
       }
-      _cetScore = isGraduateAccount
-          ? null
-          : await _service.fetchBestCetScore(jitter: jitter);
+      _scores = latest;
+      if (includeCet) {
+        if (spacing != null && !isGraduateAccount) {
+          // 两次请求之间留出间隔（研究生没有四六级，不必等）。
+          await Future<void>.delayed(spacing);
+        }
+        _cetScore = isGraduateAccount
+            ? null
+            : await _service.fetchBestCetScore(jitter: jitter);
+      }
       await _persist();
     } catch (error) {
       _lastError = error.toString().replaceFirst('Exception: ', '');

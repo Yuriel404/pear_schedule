@@ -28,6 +28,11 @@ class IdsLoginFailureHint {
   /// IDS 主页：用于检查账户是否可用。
   static const idsHomeUrl = 'https://ids.njust.edu.cn';
 
+  /// 找回密码（手机版 SPA 路由）：忘了密码时不必先登录，直接从这里重置。
+  static const retrievePasswordUrl =
+      'https://ids.njust.edu.cn/retrieve-password/passwordMobile/index.html'
+      '#/home';
+
   /// 「个人中心 → 偏好设置」页（手机版 SPA 路由）。
   ///
   /// APK 用户以手机为主；手机版页面直接定位到「其他设置」里的单处登录开关，

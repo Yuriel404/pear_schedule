@@ -1,14 +1,19 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/remote_notice.dart';
+import '../services/device_model_service.dart';
 import '../services/ids_login_failure_hint.dart';
 import '../services/ids_single_session.dart';
 import '../services/ids_single_session_hint.dart';
@@ -238,12 +243,12 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                             label: const Text('网络诊断'),
                           ),
-                          // 反馈群：给出群号与加群链接，遇到问题能直接找到作者。
+                          // 反馈群：跳到网页版反馈页，遇到问题能直接找到作者。
                           OutlinedButton.icon(
                             onPressed: () {
                               AppScope.of(
                                 dialogContext,
-                              ).diagnostics.addAction('打开反馈交流群');
+                              ).diagnostics.addAction('打开反馈群');
                               unawaited(
                                 pushDeferredPage(
                                   dialogContext,
@@ -255,7 +260,7 @@ class _LoginPageState extends State<LoginPage> {
                               );
                             },
                             icon: const Icon(Icons.forum_outlined, size: 18),
-                            label: const Text('反馈交流群'),
+                            label: const Text('反馈群'),
                           ),
                         ],
                       ),
@@ -786,6 +791,10 @@ class _LoginCardState extends State<LoginCard> {
   final _usernameFocusNode = FocusNode();
   final _passwordController = TextEditingController();
   final _captchaController = TextEditingController();
+
+  /// 登录卡片当前展示哪一种方式：账密表单，或免密登录面板。
+  _LoginMode _loginMode = _LoginMode.account;
+
   bool _didRestoreInputs = false;
   String? _restoredIdentity;
   bool _isRestoringInputs = false;
@@ -843,7 +852,7 @@ class _LoginCardState extends State<LoginCard> {
   Future<void> _showSingleSessionDialog() async {
     if (_singleSessionDialogVisible) return;
     _singleSessionDialogVisible = true;
-    final action = await showDialog<_SingleSessionAction>(
+    final result = await showDialog<_SingleSessionResult>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => _SingleSessionDialog(
@@ -853,6 +862,15 @@ class _LoginCardState extends State<LoginCard> {
     );
     _singleSessionDialogVisible = false;
     if (!mounted) return;
+
+    final action = result?.action;
+    // 「记住选择」只在用户真的点了「踢出以上会话并继续登录」时生效：
+    // 它等同于登录页的「强制登录」开关，保存后下次不再弹窗询问。
+    if (action == _SingleSessionAction.continueLogin &&
+        (result?.remember ?? false)) {
+      await viewModel.setForceSingleSessionLogin(true);
+      if (!mounted) return;
+    }
 
     switch (action) {
       case _SingleSessionAction.continueLogin:
@@ -885,6 +903,81 @@ class _LoginCardState extends State<LoginCard> {
     if (!_usernameFocusNode.hasFocus) {
       viewModel.checkLoginCaptchaIfComplete(_usernameController.text);
     }
+  }
+
+  /// 「强制登录」勾选框的完整说明：为什么会出现那条提示、勾选后会发生什么。
+  Future<void> _showForceSingleSessionExplain() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final bodyStyle = Theme.of(
+          dialogContext,
+        ).textTheme.bodyMedium?.copyWith(height: 1.5);
+        return AlertDialog(
+          backgroundColor: AppColors.card(dialogContext),
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
+          title: const Text('强制登录'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '开启单处登录后，同一账号在同一时间只能有一个登录会话。'
+                  '（如您账号没有开启单处登录功能，请您忽略该选项。）',
+                  style: bodyStyle,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '当您勾选强制登录选项后，若统一身份认证系统提示账号已在其他设备'
+                  '登录，梨课程会自动选择「踢出会话并继续」完成登录。',
+                  style: bodyStyle,
+                ),
+                const SizedBox(height: 8),
+                Text('这将导致您其他设备的统一身份认证登录失效。', style: bodyStyle),
+                const SizedBox(height: 8),
+                Text(
+                  '如您不选择该选项，若统一身份认证系统提示账号已在其他设备登录，'
+                  '梨课程会展示弹窗询问是否踢出会话并继续登录。',
+                  style: bodyStyle,
+                ),
+                const SizedBox(height: 8),
+                Text.rich(
+                  TextSpan(
+                    style: bodyStyle,
+                    children: [
+                      const TextSpan(text: '如您对账号安全没有特殊需求，推荐您 '),
+                      _closeSingleSessionSpan(dialogContext, () {
+                        Navigator.of(dialogContext).pop();
+                        unawaited(
+                          _openExternalUrl(
+                            // 与「单处登录提示」弹窗同一个设置页地址。
+                            IdsSingleSessionHint.preferencesUrl,
+                            '打开统一身份认证偏好设置页',
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryDeep,
+              ),
+              child: const Text('知道了'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   void _handleUsernameChanged() {
@@ -1105,8 +1198,42 @@ class _LoginCardState extends State<LoginCard> {
                   onOpenScores: _openScoresPage,
                   onLogout: viewModel.logout,
                 )
-              else ...[
-                _InputField(
+              else
+                // 两种方式共用同一张卡片：AnimatedSize 让高度平滑变化，
+                // AnimatedSwitcher 负责内容淡入淡出，切换时不会跳一下。
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeInOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: Alignment.topCenter,
+                      children: [...previous, ?current],
+                    ),
+                    child: _loginMode == _LoginMode.qr
+                        ? _QrLoginPanel(
+                            key: const ValueKey('qr'),
+                            viewModel: viewModel,
+                            onSwitchToPassword: () => setState(
+                              () => _loginMode = _LoginMode.account,
+                            ),
+                          )
+                        : SizedBox(
+                            key: const ValueKey('account'),
+                            height: 360,
+                            child: SingleChildScrollView(
+                              // 顶部留 10px：OutlineInputBorder 的浮动标签是**压在上
+                              // 边框上**的，标签上半截会超出输入框的排版盒。第一个
+                              // 输入框紧贴视口顶部时，那半截就被 ScrollView 的默认
+                              // 裁剪切掉了，看起来像「字被遮住一半」。
+                              padding: const EdgeInsets.only(top: 10),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                              _InputField(
                   label: _usernameLabel,
                   controller: _usernameController,
                   focusNode: _usernameFocusNode,
@@ -1172,7 +1299,20 @@ class _LoginCardState extends State<LoginCard> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 20),
+                _ForceSingleSessionOption(
+                  value: viewModel.forceSingleSessionLogin,
+                  onChanged: (value) =>
+                      unawaited(viewModel.setForceSingleSessionLogin(value)),
+                  onShowHelp: () =>
+                      unawaited(_showForceSingleSessionExplain()),
+                  onOpenRetrievePassword: () => unawaited(
+                    _openExternalUrl(
+                      IdsLoginFailureHint.retrievePasswordUrl,
+                      '打开统一身份认证找回密码页',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
@@ -1201,7 +1341,53 @@ class _LoginCardState extends State<LoginCard> {
                 ),
                 const SizedBox(height: 8),
                 _IdsPortalHint(url: _idsPortalUrl, onOpen: _openIdsPortal),
-              ],
+                // 免密登录是「另一种登录方式」，不该和主操作平级抢权重：
+                // 用带「或」的分隔线隔开，符合 Material 的替代操作写法。
+                Row(
+                  children: [
+                    Expanded(
+                      child: Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: AppColors.divider(context),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        '或',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary(context),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: AppColors.divider(context),
+                      ),
+                    ),
+                  ],
+                ),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: viewModel.isLoading
+                        ? null
+                        : () => setState(() => _loginMode = _LoginMode.qr),
+                    // 不用钥匙：Material 里钥匙（vpn_key）代表「密码 / 密钥」，
+                    // 放在免密入口上正好说反了。这里是「手机上确认」，用手机图标。
+                    icon: const Icon(Icons.phone_iphone_rounded, size: 18),
+                    label: const Text('使用免密登录'),
+                  ),
+                ),
+                                ],
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
               if (viewModel.lastError?.isNotEmpty ?? false) ...[
                 const SizedBox(height: 12),
                 SelectableText(
@@ -1221,7 +1407,7 @@ class _LoginCardState extends State<LoginCard> {
                   _WebProxyFailureReminders(
                     kind: viewModel.webProxyFailureKind,
                     onOpenGroup: () =>
-                        _openExternalUrl(WebProxyFailureHint.groupUrl, '打开反馈群'),
+                        _openExternalUrl(WebProxyFailureHint.feedbackUrl, '打开反馈群'),
                   ),
                 ],
                 // 疑似「账号密码错误 / 账户未激活」时，引导用户检查 IDS 账户
@@ -2116,6 +2302,92 @@ class _InputFieldState extends State<_InputField> {
   }
 }
 
+/// 「强制登录」开关：遇到单处登录提示时直接继续，不再询问。
+///
+/// 只有账号开启了单处登录、且已有其它会话时才会走到这条提示；没开启时
+/// 这个开关不起任何作用，所以文案只描述「跳过提示」，不谈踢出。
+class _ForceSingleSessionOption extends StatelessWidget {
+  const _ForceSingleSessionOption({
+    required this.value,
+    required this.onChanged,
+    required this.onShowHelp,
+    required this.onOpenRetrievePassword,
+  });
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  /// 点「?」时展示完整前因后果。
+  final VoidCallback onShowHelp;
+
+  /// 同一行右侧的「找回密码」链接。
+  final VoidCallback onOpenRetrievePassword;
+
+  @override
+  Widget build(BuildContext context) {
+    final textSecondary = AppColors.textSecondary(context);
+    final linkColor = AppColors.isDark(context)
+        ? AppColors.primary
+        : AppColors.primaryDeep;
+    return Row(
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => onChanged(!value),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Checkbox(
+                value: value,
+                onChanged: (checked) => onChanged(checked ?? false),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                activeColor: AppColors.primaryDeep,
+              ),
+              const SizedBox(width: 2),
+              Text(
+                '强制登录',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+        IconButton(
+          onPressed: onShowHelp,
+          tooltip: '了解这项设置',
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          icon: Icon(Icons.help_outline_rounded, size: 16, color: textSecondary),
+        ),
+        // 找回密码与强制登录同处一行，靠右放置，避免登录按钮下方再堆一行文字。
+        const Spacer(),
+        InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: onOpenRetrievePassword,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: Text(
+              '找回密码',
+              style: TextStyle(
+                fontSize: 12,
+                color: linkColor,
+                fontWeight: FontWeight.w700,
+                decoration: TextDecoration.underline,
+                decorationColor: linkColor,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// 登录失败（疑似「账号密码错误 / 账户未激活」）时的排查提醒。
 ///
 /// 只做静态引导：提示用户自行前往 IDS 检查账户状态与「单浏览器登录」偏好，
@@ -2251,6 +2523,7 @@ class _SingleSessionDialog extends StatefulWidget {
 
 class _SingleSessionDialogState extends State<_SingleSessionDialog> {
   final _scrollController = ScrollController();
+  bool _remember = false;
 
   @override
   void dispose() {
@@ -2258,11 +2531,31 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
     super.dispose();
   }
 
+  void _close(_SingleSessionAction action) {
+    Navigator.of(context).pop((action: action, remember: _remember));
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final sessions = widget.form?.sessions ?? const <IdsSingleSessionEntry>[];
+    // 正文按「一段一件事」拆开，段落间距 10dp；整段挤在一起时阅读时容易
+    // 分不清哪句是限制、哪句是副作用。
+    final bodyStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.5);
+    final noteStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colorScheme.onSurfaceVariant,
+      height: 1.5,
+    );
+
     return AlertDialog(
-      icon: const Icon(Icons.login_outlined),
+      backgroundColor: AppColors.card(context),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      icon: const Icon(
+        Icons.login_outlined,
+        color: AppColors.primaryDeep,
+      ),
       title: const Text(IdsSingleSessionHint.title),
       content: Scrollbar(
         controller: _scrollController,
@@ -2273,63 +2566,114 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text(IdsSingleSessionHint.introLead, style: bodyStyle),
+              const SizedBox(height: 8),
+              // 这段是两句话的完整说明，不再整段加粗：M3 的正文强调靠文案
+              // 顺序，整段 bold 反而更难读。
+              Text(IdsSingleSessionHint.introEmphasis, style: bodyStyle),
+              const SizedBox(height: 8),
               Text.rich(
                 TextSpan(
+                  style: bodyStyle,
                   children: [
-                    const TextSpan(text: IdsSingleSessionHint.introLead),
-                    const TextSpan(
-                      text: IdsSingleSessionHint.introEmphasis,
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                    const TextSpan(text: '如您对账号安全没有特殊需求，推荐您 '),
+                    _closeSingleSessionSpan(
+                      context,
+                      () => _close(_SingleSessionAction.openPreferences),
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () => Navigator.of(
-                    context,
-                  ).pop(_SingleSessionAction.openPreferences),
-                  child: const Text(IdsSingleSessionHint.closeAction),
                 ),
               ),
               const SizedBox(height: 12),
               Text(
                 IdsSingleSessionHint.activeSessionsTitle,
-                style: Theme.of(context).textTheme.titleSmall,
+                style: theme.textTheme.titleSmall,
               ),
               const SizedBox(height: 6),
               if (sessions.isNotEmpty) ...[
                 for (final session in sessions)
                   _SingleSessionEntryCard(entry: session),
               ] else
-                Text(IdsSingleSessionHint.noSessionDetail),
+                Text(IdsSingleSessionHint.noSessionDetail, style: noteStyle),
               if (!widget.canContinue) ...[
                 const SizedBox(height: 8),
-                Text(IdsSingleSessionHint.continueUnavailable),
+                Text(
+                  IdsSingleSessionHint.continueUnavailable,
+                  style: noteStyle,
+                ),
               ],
+              const SizedBox(height: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => setState(() => _remember = !_remember),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Checkbox(
+                        value: _remember,
+                        onChanged: (value) =>
+                            setState(() => _remember = value ?? false),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        activeColor: AppColors.primaryDeep,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          IdsSingleSessionHint.rememberLabel,
+                          style: bodyStyle?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () =>
-              Navigator.of(context).pop(_SingleSessionAction.cancel),
+          onPressed: () => _close(_SingleSessionAction.cancel),
           child: const Text('取消'),
         ),
         FilledButton(
           onPressed: widget.canContinue
-              ? () => Navigator.of(
-                  context,
-                ).pop(_SingleSessionAction.continueLogin)
+              ? () => _close(_SingleSessionAction.continueLogin)
               : null,
           child: const Text(IdsSingleSessionHint.continueAction),
         ),
       ],
     );
   }
+}
+
+/// 句内链接「关闭单处登录」：「单处登录提示」与「强制登录」说明共用。
+InlineSpan _closeSingleSessionSpan(BuildContext context, VoidCallback onTap) {
+  final linkColor = AppColors.isDark(context)
+      ? AppColors.primary
+      : AppColors.primaryDeep;
+  return WidgetSpan(
+    alignment: PlaceholderAlignment.baseline,
+    baseline: TextBaseline.alphabetic,
+    child: GestureDetector(
+      onTap: onTap,
+      child: Text(
+        IdsSingleSessionHint.closeAction,
+        style: TextStyle(
+          fontSize: 14,
+          color: linkColor,
+          fontWeight: FontWeight.w700,
+          decoration: TextDecoration.underline,
+          decorationColor: linkColor,
+        ),
+      ),
+    ),
+  );
 }
 
 /// 弹窗里的单条活跃会话：IP / 浏览器 / 登录时间 / 认证类型。
@@ -2342,29 +2686,21 @@ class _SingleSessionEntryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final labelStyle = theme.textTheme.bodySmall?.copyWith(
+    final secondary = theme.textTheme.labelSmall?.copyWith(
       color: colorScheme.onSurfaceVariant,
+      height: 1.3,
     );
-    final valueStyle = theme.textTheme.bodySmall?.copyWith(
-      color: colorScheme.onSurface,
-    );
-    Widget row(String label, String value) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 3),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(width: 62, child: Text(label, style: labelStyle)),
-            Expanded(child: Text(value, style: valueStyle)),
-          ],
-        ),
-      );
-    }
+    // 一条会话压成两行：IP + 认证类型一行，浏览器与时间一行。
+    // 原来四项各占一行，两三条设备就会把弹窗撑满。
+    final detail = [
+      if (entry.browser.isNotEmpty) entry.browser,
+      if (entry.loginTime.isNotEmpty) entry.loginTime,
+    ].join(' · ');
 
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(10),
@@ -2372,10 +2708,41 @@ class _SingleSessionEntryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          row('IP 地址', entry.ip),
-          row('浏览器', entry.browser),
-          row('登录时间', entry.loginTime),
-          row('认证类型', entry.authType),
+          Row(
+            children: [
+              Icon(
+                Icons.devices_rounded,
+                size: 14,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  entry.ip.isEmpty ? '未知 IP' : entry.ip,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+              if (entry.authType.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text(entry.authType, style: secondary),
+              ],
+            ],
+          ),
+          if (detail.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              detail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: secondary,
+            ),
+          ],
         ],
       ),
     );
@@ -2383,6 +2750,12 @@ class _SingleSessionEntryCard extends StatelessWidget {
 }
 
 enum _SingleSessionAction { cancel, openPreferences, continueLogin }
+
+/// 单处登录弹窗的返回值：用户选择的动作 + 是否勾选了「记住选择」。
+typedef _SingleSessionResult = ({
+  _SingleSessionAction action,
+  bool remember,
+});
 
 /// 网页代理失败时的排查提醒（文案见 [WebProxyFailureHint]）。
 ///
@@ -2445,14 +2818,14 @@ class _WebProxyFailureReminders extends StatelessWidget {
             TextSpan(
               style: baseStyle,
               children: [
-                const TextSpan(text: '加群反馈：'),
+                const TextSpan(text: '问题反馈：'),
                 WidgetSpan(
                   alignment: PlaceholderAlignment.baseline,
                   baseline: TextBaseline.alphabetic,
                   child: GestureDetector(
                     onTap: onOpenGroup,
                     child: Text(
-                      '${WebProxyFailureHint.groupNumber} 群（点此加群）',
+                      '反馈群',
                       style: TextStyle(
                         fontSize: 12,
                         color: linkColor,
@@ -2461,6 +2834,652 @@ class _WebProxyFailureReminders extends StatelessWidget {
                       ),
                     ),
                   ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 登录卡片当前展示哪一种方式。
+enum _LoginMode { account, qr }
+
+/// 免密登录面板：把二维码授权链接交给用户，并轮询授权状态。
+///
+/// 二维码登录的本质是把 CAS 的「手机确认」环节搬到用户自己手机上：链接在
+/// 手机浏览器/微信里打开、点确认，App 这边轮询到状态 1 后提交表单即可完成。
+///
+/// 它是登录卡片的**第二屏**而不是弹窗：免密是一整套流程（四步说明 + 链接 +
+/// 状态），塞进半屏弹层会很挤，也容易被误关。
+class _QrLoginPanel extends StatefulWidget {
+  const _QrLoginPanel({
+    super.key,
+    required this.viewModel,
+    required this.onSwitchToPassword,
+  });
+
+  final LoginViewModel viewModel;
+
+  /// 底部「密码登录」：切回账密表单。
+  final VoidCallback onSwitchToPassword;
+
+  @override
+  State<_QrLoginPanel> createState() => _QrLoginPanelState();
+}
+
+class _QrLoginPanelState extends State<_QrLoginPanel> {
+  String? _link;
+
+  /// 链接生成时刻：剪贴板里的「生成时间」固定用它，重复复制不会变。
+  DateTime? _generatedAt;
+  String _deviceModel = '这台设备';
+  String _status = '';
+  Timer? _timer;
+  bool _busy = false;
+  bool _expired = false;
+  int _elapsedSeconds = 0;
+
+  /// 当前进行到第几步（0 起步），驱动步骤清单的图标与文字状态。
+  int _step = 0;
+
+  /// 用户取消了系统分享：此时给出手动粘贴的兜底提示。
+  bool _shareCancelled = false;
+
+  /// 发起授权时的公网 IP 与归属地：写进安全提醒，便于用户判断是否本人操作。
+  String? _clientIp;
+  String? _ipLocation;
+
+  /// 离屏卡片：分享时把它截图成 PNG。
+  final GlobalKey _cardKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadDeviceModel());
+  }
+
+  Future<void> _loadDeviceModel() async {
+    final model = await DeviceModelService.model();
+    if (!mounted) return;
+    setState(() => _deviceModel = model);
+  }
+
+  Future<void> _requestLink() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _expired = false;
+      _shareCancelled = false;
+      _step = 0;
+      _status = '正在向教务申请授权码…';
+    });
+    final uuid = await widget.viewModel.startQrLogin();
+    if (!mounted) return;
+    if (uuid == null) {
+      setState(() {
+        _busy = false;
+        _status = '获取失败，请稍后重试';
+      });
+      return;
+    }
+    _generatedAt = DateTime.now();
+    // IP 与归属地只用于安全提醒：拿不到就不写，绝不阻塞分享。
+    // 必须先取到再拼链接——确认页要把它们显示出来。
+    _clientIp = await widget.viewModel.fetchClientIp();
+    final ip = _clientIp;
+    _ipLocation = ip == null ? null : await widget.viewModel.fetchIpLocation(ip);
+    if (!mounted) return;
+    final link = _shareLink(uuid);
+    final text = _clipboardText(link);
+    // 剪贴板作为保底：分享失败或被取消时用户仍能自己粘贴。
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _link = link;
+      _step = 1;
+      _status = '已复制链接';
+    });
+    _startPolling();
+    // 直接拉起系统分享，省去用户退到微信、找传输助手、再粘贴。
+    await _shareCard(text);
+  }
+
+  /// 分享登录卡片（二维码 + 全部说明）；拿不到二维码时退回纯文本。
+  Future<void> _shareCard(String text) async {
+    try {
+      // 卡片是随 setState 才入树的：等一帧再留一点余量，确保已经画完。
+      await WidgetsBinding.instance.endOfFrame;
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (!mounted) return;
+      final boundary = _cardKey.currentContext?.findRenderObject()
+          as RenderRepaintBoundary?;
+      if (boundary == null) {
+        await _shareText(text);
+        return;
+      }
+      final image = await boundary.toImage(pixelRatio: 3);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (data == null) {
+        await _shareText(text);
+        return;
+      }
+      if (!mounted) return;
+      final box = context.findRenderObject() as RenderBox?;
+      final result = await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              data.buffer.asUint8List(),
+              name: '梨课程免密登录.png',
+              mimeType: 'image/png',
+            ),
+          ],
+          text: text,
+          subject: '梨课程免密登录',
+          sharePositionOrigin: box == null
+              ? null
+              : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+      if (!mounted) return;
+      if (result.status == ShareResultStatus.dismissed) {
+        setState(() => _shareCancelled = true);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      await _shareText(text);
+    }
+  }
+
+  /// 分享出去的就是 CAS 官方的扫码确认页。
+  ///
+  /// 曾经在这外面套过一层自建静态页（`course.njust.store/login-auth.html`）：
+  /// 用 URL 参数展示发起设备与有效期，再用前端 HMAC 签名防篡改。那层已经去掉——
+  /// 密钥写死在公开页面里等于没有，还多一个「代码发了、页面没发」的部署依赖，
+  /// 也让用户在非学校域名上点「确认登录」。官方链接本身就会要求已登录的统一
+  /// 身份认证账号确认，多包一层只是多一个故障点。
+  String _shareLink(String uuid) => widget.viewModel.qrLoginLink(uuid);
+
+  /// 拉起系统分享面板（微信用「发送给朋友 → 文件传输助手」即可）。
+  Future<void> _shareText(String text) async {
+    try {
+      final box = context.findRenderObject() as RenderBox?;
+      final result = await SharePlus.instance.share(
+        ShareParams(
+          text: text,
+          subject: '梨课程免密登录',
+          // iPad 必须有锚点矩形，否则系统分享会崩。
+          sharePositionOrigin: box == null
+              ? null
+              : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+      if (!mounted) return;
+      if (result.status == ShareResultStatus.dismissed) {
+        setState(() => _shareCancelled = true);
+      }
+    } catch (_) {
+      // 分享不可用（桌面 / Web / 无可用目标）：内容已经在剪贴板里，给出手动粘贴提示。
+      if (!mounted) return;
+      setState(() => _shareCancelled = true);
+    }
+  }
+
+  /// 复制到剪贴板的完整说明：链接、生成时间、有效期与设备核对提醒。
+  ///
+  /// 用户多半会把链接粘到微信里再点开，所以必须写清「是谁在登录哪台设备」，
+  /// 否则被转发后对方无从判断。
+  String _clipboardText(String link) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    // 固定按 UTC+8 展示：设备时区不一致时，用户对不上「什么时候生成的」。
+    final utc8 = (_generatedAt ?? DateTime.now())
+        .toUtc()
+        .add(const Duration(hours: 8));
+    final stamp =
+        '${utc8.year}-${two(utc8.month)}-${two(utc8.day)} '
+        '${two(utc8.hour)}:${two(utc8.minute)}:${two(utc8.second)}'
+        '（UTC+8）';
+    return '请用微信扫一扫打开下面的链接，按提示确认登录：\n\n'
+        '$link\n'
+        '-------\n\n'
+        '生成时间：$stamp\n\n'
+        '链接约 2 分钟内有效，请尽快访问。\n\n'
+        '${_clientIp == null && _ipLocation == null ? '' : '本次授权申请自：${_ipLocation ?? '未知地区'}${_clientIp == null ? '' : '（IP $_clientIp）'}\n\n'}'
+        '安全提醒\n\n'
+        '打开链接将授权您的 南京理工大学统一身份认证账号 登录到'
+        '「$_deviceModel」设备上的梨课程 APP 中。请确认确属您本人操作。'
+        '若链接由他人发送给您，或设备名称与你的实际设备不符，'
+        '请勿点击，以免账号被他人盗用。';
+  }
+
+  void _startPolling() {
+    _timer?.cancel();
+    _elapsedSeconds = 0;
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (!mounted || _expired) return;
+      _elapsedSeconds += 2;
+      // 教务侧的授权码约 2 分钟失效（实测 65 秒仍有效、195 秒已返回 3），
+      // 本地超时对齐到 120 秒，避免用户对着一条已经作废的链接干等。
+      if (_elapsedSeconds > 120) {
+        _markExpired();
+        return;
+      }
+      final status = await widget.viewModel.pollQrLoginStatus();
+      if (!mounted || _expired) return;
+      switch (status) {
+        case 1:
+          _timer?.cancel();
+          setState(() {
+            _step = 3;
+            _status = '已确认，正在提交授权…';
+          });
+          final ok = await widget.viewModel.loginWithQrCode();
+          if (!mounted) return;
+          if (ok) {
+            // 登录成功后 isLoggedIn 变真，整张卡片会切到账号面板，
+            // 这里只补一句结果提示。
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(content: Text('登录成功，已同步课表与成绩')),
+              );
+          } else {
+            setState(
+              () => _status = widget.viewModel.lastError ?? '登录失败，请重试',
+            );
+          }
+        case 2:
+          setState(() {
+            _step = 2;
+            _status = '已扫描，等待你点击「确认登录」';
+          });
+        case 3:
+          _markExpired();
+      }
+    });
+  }
+
+  void _markExpired() {
+    _timer?.cancel();
+    widget.viewModel.cancelQrLogin();
+    if (!mounted) return;
+    setState(() {
+      _expired = true;
+      _step = 0;
+      _status = '授权码已失效，请重新获取';
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    widget.viewModel.cancelQrLogin();
+    super.dispose();
+  }
+
+  static const _qrSteps = [
+    '点击「获取链接」并发送给「文件传输助手」',
+    '在微信「文件传输助手」对话框中打开链接',
+    '点击页面上的「确认登录」',
+    '返回梨课程，自动完成登录',
+  ];
+
+  /// 第 [index] 步的状态：0 未开始、1 当前、2 已完成。
+  ///
+  /// 第 2、3 步合成一个阶段：粘贴与点击是连续动作，App 感知不到中间事件，
+  /// 硬拆会让第 2 步永远不推进。
+  int _stateOf(int index) {
+    switch (_step) {
+      case 0:
+        return index == 0 ? 1 : 0;
+      case 1:
+        if (index == 0) return 2;
+        return index <= 2 ? 1 : 0;
+      case 2:
+        return index <= 2 ? 2 : 1;
+      default:
+        return 2;
+    }
+  }
+
+  Widget _buildStepRow(int index, Color textSecondary) {
+    final state = _stateOf(index);
+    final color = state == 0
+        ? AppColors.divider(context)
+        : AppColors.primaryDeep;
+    final textColor = state == 0
+        ? textSecondary
+        : (state == 1 ? AppColors.textPrimary(context) : textSecondary);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            state == 2
+                ? Icons.check_circle_rounded
+                : (state == 1
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked),
+            size: 16,
+            color: color,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${index + 1}. ${_qrSteps[index]}',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: textColor,
+                fontWeight: state == 1 ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textSecondary = AppColors.textSecondary(context);
+    // 固定高度 + 固定底栏：按钮和「或」永远贴在卡片底部，
+    // 上面的状态、链接再长也不会把按钮推得上下跳。
+    return SizedBox(
+      height: 360,
+      child: Stack(
+        children: [
+          Column(
+            children: [
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '免密登录',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '在手机上打开链接并点击确认，无需输入密码。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  for (var index = 0; index < _qrSteps.length; index++)
+                    _buildStepRow(index, textSecondary),
+                  if (_status.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _status,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (_shareCancelled) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '分享失败？请手动粘贴到文件传输助手并点击链接',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.4,
+                        color: textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (_link != null) ...[
+                    const SizedBox(height: 8),
+                    SelectableText(
+                      _link!,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.4,
+                        color: textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (_ipLocation != null || _clientIp != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      '本次授权申请自：${_ipLocation ?? '未知地区'}'
+                      '${_clientIp == null ? '' : '（IP $_clientIp）'}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.4,
+                        color: textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _busy ? null : () => unawaited(_requestLink()),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryDeep,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              child: Text(
+                _link == null ? '获取链接' : (_expired ? '重新获取' : '再次分享'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: AppColors.divider(context),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  '或',
+                  style: TextStyle(fontSize: 12, color: textSecondary),
+                ),
+              ),
+              Expanded(
+                child: Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: AppColors.divider(context),
+                ),
+              ),
+            ],
+          ),
+          Center(
+            child: TextButton.icon(
+              onPressed: widget.viewModel.isLoading
+                  ? null
+                  : widget.onSwitchToPassword,
+              icon: const Icon(Icons.password_rounded, size: 18),
+              label: const Text('密码登录'),
+            ),
+          ),
+            ],
+          ),
+          // 离屏卡片：放在屏幕外，仅用于截图成 PNG 分享，不参与可见布局。
+          if (_link != null)
+            Positioned(
+              left: -1400,
+              top: 0,
+              child: RepaintBoundary(
+                key: _cardKey,
+                child: _QrShareCard(
+                  link: _link!,
+                  deviceModel: _deviceModel,
+                  generatedAt: _generatedAt,
+                  location: _ipLocation,
+                  clientIp: _clientIp,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 分享用的登录卡片：二维码 + 链接 + 时间 + 归属地 + 安全提醒。
+///
+/// 微信只会取图片、丢掉文本，所以卡片必须自带全部信息。
+class _QrShareCard extends StatelessWidget {
+  const _QrShareCard({
+    required this.link,
+    required this.deviceModel,
+    required this.generatedAt,
+    this.location,
+    this.clientIp,
+  });
+
+  final String link;
+  final String deviceModel;
+  final DateTime? generatedAt;
+  final String? location;
+  final String? clientIp;
+
+  @override
+  Widget build(BuildContext context) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    final t = (generatedAt ?? DateTime.now())
+        .toUtc()
+        .add(const Duration(hours: 8));
+    final stamp =
+        '${t.year}-${two(t.month)}-${two(t.day)} '
+        '${two(t.hour)}:${two(t.minute)}:${two(t.second)}（UTC+8）';
+    final secondary = TextStyle(
+      fontSize: 10,
+      height: 1.5,
+      color: const Color(0xFF5A6270),
+    );
+    return Container(
+      width: 320,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 品牌色头部：这张图会被转发到微信里，第一眼要看得出是「梨课程」的
+          // 授权页，而不是一张来路不明的二维码。
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF6D5BD0), Color(0xFF9184EA)],
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '梨课程 · 扫码登录',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '用微信扫一扫，在手机上确认登录',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.4,
+                    color: Colors.white.withValues(alpha: 0.92),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFE6E3F2)),
+                    ),
+                    // 本地生成二维码：不额外请求教务，也不受 Referer / Cookie 影响。
+                    child: QrImageView(
+                      data: link,
+                      size: 176,
+                      backgroundColor: Colors.white,
+                      padding: EdgeInsets.zero,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Center(
+                  child: Text(
+                    '扫不出来时，可在微信里打开下方链接',
+                    textAlign: TextAlign.center,
+                    style: secondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(link, style: secondary),
+                const SizedBox(height: 10),
+                Container(height: 0.6, color: const Color(0xFFE6E3F2)),
+                const SizedBox(height: 10),
+                Text('生成时间：$stamp', style: secondary),
+                Text('链接约 2 分钟内有效，请尽快访问。', style: secondary),
+                if (location != null || clientIp != null)
+                  Text(
+                    '本次授权申请自：${location ?? '未知地区'}'
+                    '${clientIp == null ? '' : '（IP $clientIp）'}',
+                    style: secondary,
+                  ),
+                const SizedBox(height: 10),
+                const Text(
+                  '安全提醒',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1F2430),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '打开链接将授权您的 南京理工大学统一身份认证账号 登录到'
+                  '「$deviceModel」设备上的梨课程 APP 中。请确认确属您本人操作。'
+                  '若链接由他人发送给您，或设备名称与你的实际设备不符，'
+                  '请勿点击，以免账号被他人盗用。',
+                  style: secondary,
                 ),
               ],
             ),
@@ -2509,7 +3528,9 @@ class _IdsPortalHint extends StatelessWidget {
               ),
             ),
           ),
-          const TextSpan(text: '）的账号密码。学号以 9 开头为本科生，其余为研究生。'),
+          const TextSpan(
+            text: '）的账号密码。学号去掉字母前缀后以 9 开头为本科生，其余为研究生。',
+          ),
         ],
       ),
     );
