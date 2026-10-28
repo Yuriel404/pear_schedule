@@ -98,6 +98,28 @@ class LibraryHolding {
   }
 }
 
+/// 首页榜单里的一个条目（热门借阅）。
+class LibraryHotBook {
+  const LibraryHotBook({required this.title, required this.marcRecNo});
+
+  final String title;
+  final String marcRecNo;
+}
+
+/// 首页榜单：热门检索词 + 热门借阅。
+///
+/// 没有关键词时展示，点任一项直接发起检索，省得用户空着屏幕不知道搜什么。
+class LibraryHotLists {
+  const LibraryHotLists({required this.keywords, required this.lendBooks});
+
+  final List<String> keywords;
+  final List<LibraryHotBook> lendBooks;
+
+  bool get isEmpty => keywords.isEmpty && lendBooks.isEmpty;
+
+  static const empty = LibraryHotLists(keywords: [], lendBooks: []);
+}
+
 /// 一次检索的结果：命中总数 + 当前页。
 class LibrarySearchResult {
   const LibrarySearchResult({required this.total, required this.books});

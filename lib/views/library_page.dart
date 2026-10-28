@@ -42,6 +42,30 @@ class _LibraryPageState extends State<LibraryPage> {
   List<LibraryHolding> _holdings = const [];
   bool _holdingsLoading = false;
 
+  /// 首页榜单：没搜索时展示，点任一项直接搜。
+  LibraryHotLists _hot = LibraryHotLists.empty;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadHotLists());
+  }
+
+  Future<void> _loadHotLists() async {
+    try {
+      final hot = await _service.fetchHotLists();
+      if (!mounted) return;
+      setState(() => _hot = hot);
+    } catch (_) {
+      // 榜单只是锦上添花，拿不到就保持空态提示。
+    }
+  }
+
+  void _searchWith(String keyword) {
+    _controller.text = keyword;
+    unawaited(_search());
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -245,12 +269,18 @@ class _LibraryPageState extends State<LibraryPage> {
       );
     }
     if (_result.books.isEmpty) {
-      return Center(
-        child: Text(
-          _appliedKeyword.isEmpty ? '输入关键词开始检索' : '没有找到「$_appliedKeyword」',
-          style: TextStyle(fontSize: 13, color: AppColors.textSecondary(context)),
-        ),
-      );
+      if (_appliedKeyword.isNotEmpty) {
+        return Center(
+          child: Text(
+            '没有找到「$_appliedKeyword」',
+            style: TextStyle(
+              fontSize: 13,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+        );
+      }
+      return _buildHotLists(context);
     }
     return ListView.separated(
       padding: EdgeInsets.zero,
@@ -270,6 +300,84 @@ class _LibraryPageState extends State<LibraryPage> {
           onTap: () => unawaited(_toggleHoldings(index, book)),
         );
       },
+    );
+  }
+
+  /// 空态：首页榜单。点检索词或借阅书名直接发起检索。
+  Widget _buildHotLists(BuildContext context) {
+    final secondary = TextStyle(
+      fontSize: 12,
+      height: 1.5,
+      color: AppColors.textSecondary(context),
+    );
+    if (_hot.isEmpty) {
+      return Center(
+        child: Text('输入关键词开始检索', style: secondary),
+      );
+    }
+    Widget title(String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: AppColors.textPrimary(context),
+        ),
+      ),
+    );
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        if (_hot.keywords.isNotEmpty) ...[
+          title('热门检索词'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final word in _hot.keywords.take(18))
+                ActionChip(
+                  label: Text(word, style: const TextStyle(fontSize: 12)),
+                  onPressed: () => _searchWith(word),
+                  backgroundColor: AppColors.cardSoft(context),
+                  side: BorderSide(color: AppColors.divider(context)),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+        ],
+        if (_hot.lendBooks.isNotEmpty) ...[
+          title('热门借阅'),
+          for (final book in _hot.lendBooks.take(10))
+            InkWell(
+              onTap: () => _searchWith(book.title),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        book.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textPrimary(context),
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.search_rounded,
+                      size: 15,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ],
     );
   }
 

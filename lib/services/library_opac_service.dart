@@ -217,6 +217,64 @@ class LibraryOpacService {
     return holdings;
   }
 
+  /// 首页的三个榜单（没有关键词时展示）。
+  ///
+  /// 实测：`ajax_top_lend_shelf.php` 是 HTML 列表、`ajax_topkeywords_js_adv.php`
+  /// 是 wordcloud2 的脚本（词表在 `list: [ ['词', 权重, 'url'], ... ]` 里）。
+  /// `ajax_topten_adv.php`（热门图书）直接请求永远是空，数据在服务端模板里，
+  /// 不在这里取。
+  Future<LibraryHotLists> fetchHotLists() async {
+    await _ensureSession();
+    Future<String> get(String path) async {
+      final response = await _client.get(
+        Uri.parse('$baseUrl$path'),
+        headers: _headers(),
+      );
+      if (response.statusCode != 200) return '';
+      return utf8.decode(response.bodyBytes);
+    }
+
+    final results = await Future.wait([
+      get('ajax_topkeywords_js_adv.php'),
+      get('ajax_top_lend_shelf.php'),
+    ]);
+    return LibraryHotLists(
+      keywords: parseKeywordCloud(results[0]),
+      lendBooks: parseLendShelfHtml(results[1]),
+    );
+  }
+
+  /// 从 wordcloud2 脚本里取词：`list": [ ['百年孤独', 6, '...'], ... ]`。
+  @visibleForTesting
+  static List<String> parseKeywordCloud(String js) {
+    final matches = RegExp(r"\[\s*'([^']+)'\s*,\s*\d+").allMatches(js);
+    final seen = <String>{};
+    return [
+      for (final match in matches)
+        if (seen.add(match.group(1)!)) match.group(1)!,
+    ];
+  }
+
+  /// 解析「热门借阅」列表：`<li><a href="item.php?marc_no=...">书名</a></li>`。
+  @visibleForTesting
+  static List<LibraryHotBook> parseLendShelfHtml(String html) {
+    final document = html_parser.parse(html);
+    final books = <LibraryHotBook>[];
+    for (final link in document.querySelectorAll('li a')) {
+      final href = link.attributes['href'] ?? '';
+      final index = href.indexOf('marc_no=');
+      final title = _clean(link.text).replaceAll(RegExp(r'\.{3}$'), '');
+      if (index < 0 || title.isEmpty) continue;
+      books.add(
+        LibraryHotBook(
+          title: title,
+          marcRecNo: href.substring(index + 'marc_no='.length),
+        ),
+      );
+    }
+    return books;
+  }
+
   static String _clean(String raw) => raw
       .replaceAll('\u00a0', ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
