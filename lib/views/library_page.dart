@@ -82,6 +82,25 @@ class _LibraryPageState extends State<LibraryPage> {
     unawaited(_search());
   }
 
+  /// 榜单里的书**不要拿去当关键词搜**。
+  ///
+  /// 热门借阅的标题来自书目记录（`高等工程数学.第2版` 这种，带书名点号与版本
+  /// 号），而检索走的是词条索引：标点在索引里和标题并不是同一个词，整串丢进去
+  /// 就是查不到。榜单条目本身带着 `marc_no`，直接按记录号取馆藏才是正解。
+  Future<void> _openHotBook(LibraryHotBook book) {
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => _HotBookSheet(
+        title: book.title,
+        future: _service.holdings(book.marcRecNo),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -375,7 +394,7 @@ class _LibraryPageState extends State<LibraryPage> {
           title('热门借阅'),
           for (final book in _hot.lendBooks.take(10))
             InkWell(
-              onTap: () => _searchWith(book.title),
+              onTap: () => unawaited(_openHotBook(book)),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 7),
                 child: Row(
@@ -430,6 +449,105 @@ class _LibraryPageState extends State<LibraryPage> {
             icon: Icon(Icons.chevron_right_rounded, color: small),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 榜单里点一本书弹出的馆藏面板（直接按 marc_no 查，不经过关键词检索）。
+class _HotBookSheet extends StatelessWidget {
+  const _HotBookSheet({required this.title, required this.future});
+
+  final String title;
+  final Future<List<LibraryHolding>> future;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = TextStyle(
+      fontSize: 12.5,
+      height: 1.5,
+      color: AppColors.textSecondary(context),
+    );
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary(context),
+              ),
+            ),
+            const SizedBox(height: 10),
+            FutureBuilder<List<LibraryHolding>>(
+              future: future,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Row(
+                      children: [
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 10),
+                        Text('正在读取馆藏…', style: secondary),
+                      ],
+                    ),
+                  );
+                }
+                final holdings = snapshot.data ?? const <LibraryHolding>[];
+                if (holdings.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Text('暂无馆藏信息', style: secondary),
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final holding in holdings)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              holding.isAvailable
+                                  ? Icons.check_circle_outline_rounded
+                                  : Icons.remove_circle_outline_rounded,
+                              size: 15,
+                              color: holding.isAvailable
+                                  ? const Color(0xFF2E7D32)
+                                  : AppColors.textSecondary(context),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${holding.room} · ${holding.status}'
+                                '${holding.callNo.isEmpty ? '' : ' · ${holding.callNo}'}',
+                                style: secondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
