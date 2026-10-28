@@ -285,7 +285,7 @@ class CourseLocationViewModel extends CourseQueryViewModel {
       for (final entry in entries)
         CourseBlockData(
           title: entry.courseName,
-          location: entry.hasLocation ? entry.location : '地点未安排',
+          location: entry.hasLocation ? entry.location : '地点未知',
           teacher: entry.teacher,
           className: entry.classesText,
           dayIndex: entry.dayIndex,

@@ -27,12 +27,41 @@ class CourseLocationFilters {
   static const int minWeek = 1;
   static const int maxWeek = 30;
 
-  /// 教务表单里节次的取值区间（`jc1` / `jc2`）。
+  /// 节次筛选：**提交按小节理解，结果按节次组呈现**。
   ///
-  /// 注意只有 1–12 节：课表格子还有第 13、14 节与「网课」行，它们不在教务的
-  /// 节次筛选范围内，筛选时可能整段不出现。
-  static const int minSection = 1;
-  static const int maxSection = 12;
+  /// 实测（2026-10-28，带登录态直接打接口，`kc=高等数学`）：
+  /// - `jc1=6&jc2=10` → 响应 15 列，标签是 `0607` + `080910`（跨组才看得出差别）；
+  /// - `jc1=1&jc2=2` 与 `jc1=1&jc2=3` → 都是整组 `010203`，逐字节相同。
+  ///
+  /// 也就是说服务端收的是小节号，但返回的格子只有「节次组」这一级精度：范围落
+  /// 在同一组内时，筛与不筛的结果完全一样。界面上按大节给选项因此不损失能力
+  /// （任何小节范围都等价于它覆盖的整组），还能避免「选了前两节却看到第 3 节
+  /// 的课」这种困惑。提交时再映射成每组首尾的小节号。
+  static const List<(int, int)> sectionGroups = [
+    (1, 3), // 第一大节
+    (4, 5), // 第二大节
+    (6, 7), // 第三大节
+    (8, 10), // 第四大节
+    (11, 13), // 第五大节
+  ];
+
+  /// 可选的大节序号区间（1–5）。上限跟着 [sectionGroups] 走，加组不用改两处。
+  static const int minSectionGroup = 1;
+  static int get maxSectionGroup => sectionGroups.length;
+
+  static const List<String> _sectionGroupNumerals = ['一', '二', '三', '四', '五'];
+
+  /// 第 [group] 大节的文案：「第二大节」。
+  ///
+  /// 刻意不带小节号：教务只按大节生效，写出「第 4-5 节」会让用户以为能精确到
+  /// 小节。
+  static String sectionGroupLabel(int group) {
+    final index = group - 1;
+    if (index < 0 || index >= _sectionGroupNumerals.length) {
+      return '第 $group 大节';
+    }
+    return '第${_sectionGroupNumerals[index]}大节';
+  }
 
   /// 上课院系（`skyx`），存下拉选项的 value。
   final String? teachingDepartment;
@@ -49,10 +78,12 @@ class CourseLocationFilters {
   /// 周次范围终点（`zc2`）；null 表示不限。
   final int? weekEnd;
 
-  /// 节次范围起点（`jc1`）；null 表示不限。
+  /// 节次范围起点：第几大节（1–5）；null 表示不限。
+  ///
+  /// 存的是大节序号而非小节号，映射成 `jc1` 由 [sectionRangeFields] 负责。
   final int? sectionStart;
 
-  /// 节次范围终点（`jc2`）；null 表示不限。
+  /// 节次范围终点：第几大节（1–5）；null 表示不限。
   final int? sectionEnd;
 
   /// 一个条件都没选：此时必须靠关键词限定范围。
@@ -87,9 +118,16 @@ class CourseLocationFilters {
   List<String> get weekRangeFields =>
       _rangeFields(weekStart, weekEnd, minWeek, maxWeek);
 
-  /// 节次字段（`jc1` / `jc2`），规则同 [weekRangeFields]。
-  List<String> get sectionRangeFields =>
-      _rangeFields(sectionStart, sectionEnd, minSection, maxSection);
+  /// 节次字段（`jc1` / `jc2`）：把大节序号换成该组的首尾小节号。
+  ///
+  /// 只给一端时同样补到组边界（1 或 13）。这是教务唯一认的写法——组内的小节号
+  /// 会被当成整组处理，所以这里不可能产出「1-2」这类值。
+  List<String> get sectionRangeFields {
+    if (sectionStart == null && sectionEnd == null) return const ['', ''];
+    final start = _sectionGroup(sectionStart ?? minSectionGroup).$1;
+    final end = _sectionGroup(sectionEnd ?? maxSectionGroup).$2;
+    return ['$start', '$end'];
+  }
 
   CourseLocationFilters withTeachingDepartment(String? value) =>
       CourseLocationFilters(
@@ -212,13 +250,7 @@ class CourseLocationFilters {
         ),
       );
     }
-    final sectionLabel = _rangeLabel(
-      sectionStart,
-      sectionEnd,
-      suffix: '节',
-      fallbackStart: minSection,
-      fallbackEnd: maxSection,
-    );
+    final sectionLabel = _sectionGroupRangeLabel(sectionStart, sectionEnd);
     if (sectionLabel != null) {
       result.add(
         CourseFilterSummary(
@@ -269,6 +301,22 @@ class CourseLocationFilters {
 
   static String? _nullable(String? value) =>
       (value == null || value.isEmpty) ? null : value;
+
+  /// 取第 N 大节的（起始小节, 结束小节）；越界一律夹到合法区间，不抛错。
+  static (int, int) _sectionGroup(int group) =>
+      sectionGroups[group.clamp(minSectionGroup, maxSectionGroup) - 1];
+
+  /// 「第二大节」「第一大节至第三大节」「第二大节起」这样的文案。
+  static String? _sectionGroupRangeLabel(int? start, int? end) {
+    if (start == null && end == null) return null;
+    if (start != null && end != null) {
+      return start == end
+          ? sectionGroupLabel(start)
+          : '${sectionGroupLabel(start)}至${sectionGroupLabel(end)}';
+    }
+    if (start != null) return '${sectionGroupLabel(start)}起';
+    return '${sectionGroupLabel(end!)}止';
+  }
 
   /// 「第 3 周起」/「第 10 周止」/「第 3-10 周」这样的范围文案。
   static String? _rangeLabel(

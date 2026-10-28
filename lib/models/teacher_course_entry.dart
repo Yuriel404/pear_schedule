@@ -68,7 +68,7 @@ class TeacherCourseEntry {
   }
 
   /// 网课等没有实体教室的记录地点为空，界面需要一个稳定占位。
-  String get displayLocation => location.isEmpty ? '地点未安排' : location;
+  String get displayLocation => location.isEmpty ? '地点未知' : location;
 
   /// 解析「开课时间」列里可能存在的多个时段编码。
   ///

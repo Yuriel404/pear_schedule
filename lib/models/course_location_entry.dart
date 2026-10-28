@@ -2,12 +2,19 @@ import 'week_spec.dart';
 
 /// 按课程名查询（`kbcx/kbxx_kc_ifr`）命中的一个上课格子。
 ///
-/// 响应里的 `#kbtable` 每行一门课程，后面跟着 7 天 × 6 个节次组共 42 个数据列；
+/// 响应里的 `#kbtable` 每行一门课程，后面跟着「7 天 × **被查询的**节次组」若干
+/// 数据列：无筛选 42 列，只查一个大节只有 7 列。列的含义必须从表头读出来，
+/// 不能按固定 42 列硬算。
+///
 /// 命中格子是 `<div class="kbcontent1">`，按 `<br>` 拆段后为
 /// 班级[、] / 教师 + 周次（同一段） / 地点（**可能为空**）。
 class CourseLocationEntry {
-  /// `#kbtable` 的网格是「7 天 × 6 个节次组」，共 42 个数据列。
+  /// 一周 7 天。表头第二行的数据列数 = 7 × 本次查询的节次组数。
   static const int daysPerWeek = 7;
+
+  /// 教务把一天切成的节次组数（无筛选时才有这么多组）。
+  ///
+  /// 只在表头读不出来时用作换算回退，不要拿它假设响应一定有 42 列。
   static const int sectionsPerDay = 6;
 
   const CourseLocationEntry({
@@ -32,10 +39,12 @@ class CourseLocationEntry {
   /// 周次原文，例如 `4-5,7-15周`。
   final String weeksText;
 
-  /// 0=周一…6=周日，由数据列序号 `(列序-1) ~/ 6` 得出。
+  /// 0=周一…6=周日。由表头列映射得出，**不是**按列序硬算：列数随筛选变化。
   final int dayIndex;
 
-  /// 节次组序号 0–5，由数据列序号 `(列序-1) % 6` 得出。
+  /// 节次组序号 0–5（`010203` / `0405` / `0607` / `080910` / `111213` / `14`）。
+  ///
+  /// 同样来自表头标签，所以只查一个大节时也不会被算成「第 0 组」以外的值。
   final int sectionGroupIndex;
 
   bool get hasLocation => location.isNotEmpty;

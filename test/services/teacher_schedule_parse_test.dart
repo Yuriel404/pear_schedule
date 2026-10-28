@@ -192,7 +192,7 @@ void main() {
       expect(entry.classNames, ['9231082601', '9231082602']);
       // 地点为空（网课/未排教室）→ 占位文案而不是空白。
       expect(entry.location, isEmpty);
-      expect(entry.displayLocation, '地点未安排');
+      expect(entry.displayLocation, '地点未知');
       expect(entry.displayName, '自动控制原理-甲组');
       // 单周过滤：4-6,8-15 里只留奇数周。
       expect(entry.activeWeeks, [5, 9, 11, 13, 15]);
@@ -245,6 +245,7 @@ void main() {
 
   group('按课程名的网格（#kbtable）', () {
     test('多门课多行 + 42 列定位 + 三种真实单元格形态', () {
+      // 无筛选时表头是 43 列（课程 + 7 天 × 6 组），这条用例守回退路径。
       // 每行的 42 个数据列 = 7 天 × 6 个节次组；空格子为 &nbsp;。
       final html =
           '<table id="kbtable">'
@@ -305,6 +306,56 @@ void main() {
       expect(last.sectionCount, 1);
       expect(last.timeText(const ['周一', '周二', '周三', '周四', '周五', '周六', '周日']),
           '周日 第 14 节');
+    });
+
+    test('只查一个大节：表头只有 7 列，不能按 42 列硬算', () {
+      // 实测 `jc1=1&jc2=3` 的响应：课程 + 7 天 = 8 列，每列标签都是 010203。
+      // 按 42 列硬算会把「星期四」读成「星期二」，时间全错位。
+      final html =
+          '<table id="kbtable">'
+          '<tr><td>&nbsp;</td><td>星期一</td><td>星期二</td><td>星期三</td>'
+          '<td>星期四</td><td>星期五</td><td>星期六</td><td>星期日</td></tr>'
+          '<tr><td>课程\\节次</td>${'<td>010203</td>' * 7}</tr>'
+          '${_kbRow('飞行器结构力学', {
+            3: _kbCell('临班1', '李老师(1-8周)', 'Ⅳ-A101'),
+          }, columnCount: 7)}'
+          '</table>';
+
+      final entries = NjustJwcService.parseCourseLocationHtml(html);
+      expect(entries, hasLength(1));
+      expect(entries.single.dayIndex, 3);
+      expect(entries.single.sectionGroupIndex, 0);
+      expect(
+        entries.single.timeText(const ['周一', '周二', '周三', '周四', '周五', '周六', '周日']),
+        '周四 第 1-3 节',
+      );
+    });
+
+    test('查两个大节：14 个数据列按「天优先」定位', () {
+      // 实测 `jc1=1&jc2=5`：周一 010203、周一 0405、周二 010203…共 14 列。
+      final header = StringBuffer('<tr><td>课程\\节次</td>');
+      for (var day = 0; day < 7; day++) {
+        header.write('<td>010203</td><td>0405</td>');
+      }
+      header.write('</tr>');
+      final html =
+          '<table id="kbtable">'
+          '<tr><td>&nbsp;</td>${'<td>星期</td>' * 7}</tr>'
+          '$header'
+          '${_kbRow('飞行控制器件原理', {
+            7: _kbCell('9231083201', '李岩(5,7-12周)', 'Ⅳ-B409'),
+          }, columnCount: 14)}'
+          '</table>';
+
+      final entries = NjustJwcService.parseCourseLocationHtml(html);
+      expect(entries, hasLength(1));
+      // 第 8 个数据列（索引 7）= 星期四 第二大节。
+      expect(entries.single.dayIndex, 3);
+      expect(entries.single.sectionGroupIndex, 1);
+      expect(
+        entries.single.timeText(const ['周一', '周二', '周三', '周四', '周五', '周六', '周日']),
+        '周四 第 4-5 节',
+      );
     });
 
     test('同一门课的多个格子都保留；空格子被跳过', () {
@@ -510,9 +561,13 @@ void main() {
 }
 
 /// 课程网格里的一行：首列课程名，其后 42 个数据列。
-String _kbRow(String courseName, Map<int, String> cells) {
+String _kbRow(
+  String courseName,
+  Map<int, String> cells, {
+  int columnCount = 42,
+}) {
   final buffer = StringBuffer('<tr><td><nobr>$courseName</nobr></td>');
-  for (var column = 0; column < 42; column++) {
+  for (var column = 0; column < columnCount; column++) {
     buffer.write('<td>${cells[column] ?? '&nbsp;'}</td>');
   }
   buffer.write('</tr>');

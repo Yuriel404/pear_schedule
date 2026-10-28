@@ -458,11 +458,14 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                     end: _draft.sectionEnd,
                     options: [
                       for (
-                        var section = CourseLocationFilters.minSection;
-                        section <= CourseLocationFilters.maxSection;
-                        section++
+                        var group = CourseLocationFilters.minSectionGroup;
+                        group <= CourseLocationFilters.maxSectionGroup;
+                        group++
                       )
-                        _RangeChoice(value: section, label: '第 $section 节'),
+                        _RangeChoice(
+                          value: group,
+                          label: CourseLocationFilters.sectionGroupLabel(group),
+                        ),
                     ],
                     onStartChanged: (value) => setState(
                       () => _draft = _draft.withSectionRange(
@@ -479,8 +482,8 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    '周次 1–30、节次 1–12 是教务给出的范围：第 13、14 节与'
-                    '「网课」不在教务的节次筛选里，只填节次时它们可能不出现。',
+                    '第 13、14 节与「网课」不属于这五个大节，'
+                    '只筛节次时它们不会出现在结果里。',
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.4,
@@ -861,7 +864,7 @@ class _CourseLocationList extends StatelessWidget {
         final entry = entries[index];
         return CourseQueryLessonTile(
           title: entry.courseName,
-          location: entry.hasLocation ? entry.location : '地点未安排',
+          location: entry.hasLocation ? entry.location : '地点未知',
           teacher: entry.teacher,
           timeText: entry.timeText(scheduleDays),
           weeksText: entry.displayWeeks,
