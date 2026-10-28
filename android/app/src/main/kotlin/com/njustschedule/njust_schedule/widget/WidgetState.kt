@@ -210,29 +210,48 @@ object WidgetStateResolver {
         // 今天有课，但都已经结束。
         if (tomorrow.isNotEmpty()) {
             val first = tomorrow.first()
+            val second = tomorrow.getOrNull(1)
+            val tail = when {
+                second != null && tomorrow.size == 2 -> "　　${courseLine(second)}"
+                tomorrow.size > 2 -> "　　还有 ${tomorrow.size - 1} 门课"
+                else -> "　　明天共 ${tomorrow.size} 门课"
+            }
             return WidgetRender(
-                header = "$weekday 今日已结束",
-                primary = "明天首节 ${first.title}",
-                secondary = "${first.start} - ${first.end} / ${first.location}",
-                tertiary = "明天共 ${tomorrow.size} 门课程",
+                header = "$weekday 今天已结束",
+                primary = "早点休息吧",
+                secondary = "明日 ${courseLine(first)}",
+                tertiary = tail,
             )
         }
         val nextDay = data.nextSchoolDay(today)
         if (nextDay != null) {
             val first = nextDay.courses.first()
             return WidgetRender(
-                header = "$weekday 今日已结束",
+                header = "$weekday 今天已结束",
                 primary = "明天全天无课",
                 secondary = "尽情享受休息日",
                 tertiary = "最近一节 ${WidgetDates.weekdayOf(nextDay.date)} ${first.start}",
             )
         }
         return WidgetRender(
-            header = "$weekday 今日已结束",
+            header = "$weekday 今天已结束",
             primary = "明天全天无课",
             secondary = "尽情享受休息日",
             tertiary = "最近 7 天没有课",
         )
+    }
+
+    /** 一行课程：`14:00-15:35 电力系统继电保护 IV-101`，网课没有时刻。 */
+    private fun courseLine(course: WidgetCourse): String {
+        val parts = mutableListOf<String>()
+        if (course.online) {
+            parts.add("网课")
+        } else if (course.start.isNotEmpty() && course.end.isNotEmpty()) {
+            parts.add("${course.start}-${course.end}")
+        }
+        if (course.title.isNotEmpty()) parts.add(course.title)
+        if (course.location.isNotEmpty()) parts.add(course.location)
+        return parts.joinToString(" ")
     }
 
     fun duration(minutes: Int): String {

@@ -124,6 +124,7 @@ class TodayWidgetSync {
       'end': end,
       'online': start == '网课' || end == '网课',
       'startSection': course.startSection,
+      'sectionCount': course.sectionCount,
       'color': course.color.toARGB32(),
     };
   }

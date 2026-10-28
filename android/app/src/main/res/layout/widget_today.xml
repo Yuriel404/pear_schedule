@@ -28,7 +28,7 @@
         android:maxLines="2"
         android:text="大学英语"
         android:textColor="#1D2330"
-        android:textSize="16sp"
+        android:textSize="17sp"
         android:textStyle="bold" />
 
     <TextView

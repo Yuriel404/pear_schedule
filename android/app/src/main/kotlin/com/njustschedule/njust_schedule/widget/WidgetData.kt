@@ -16,6 +16,9 @@ data class WidgetCourse(
     val online: Boolean,
     val startMinutes: Int?,
     val endMinutes: Int?,
+    val startSection: Int = 0,
+    val sectionCount: Int = 1,
+    val color: Int = 0xFF7C6BD6.toInt(),
 ) {
     /**
      * 楼栋前缀，用于判断两节课是否跨楼。
@@ -100,6 +103,9 @@ object WidgetStore {
                             online = item.optBoolean("online"),
                             startMinutes = WidgetDates.parseMinutes(item.optString("start")),
                             endMinutes = WidgetDates.parseMinutes(item.optString("end")),
+                            startSection = item.optInt("startSection"),
+                            sectionCount = item.optInt("sectionCount", 1),
+                            color = item.optInt("color", 0xFF7C6BD6.toInt()),
                         ),
                     )
                 }
