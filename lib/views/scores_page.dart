@@ -442,7 +442,7 @@ class _ScoreRow extends StatelessWidget {
     final viewModel = AppScope.of(context).scores;
     final isGraduateAccount = viewModel.isGraduateAccount;
     // 「改革开放史 · （张娜）」：教师按课程号从对照表里查；查不到就只显示课程名。
-    final teacher = viewModel.teacherOf(entry);
+    final teacher = viewModel.teacherOf(entry)?.trim();
     final numericScore = parseScoreNumber(entry.score);
     final metaItems = <String>[
       if (!isGraduateAccount && numericScore != null)
@@ -473,8 +473,8 @@ class _ScoreRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                teacher == null ? entry.title : '${entry.title} · （$teacher）',
-                // 课程名带教师后经常超出一行，允许折行而不是截断成省略号。
+                entry.title,
+                // 课程名可能很长，允许折行而不是截断成省略号。
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -484,6 +484,22 @@ class _ScoreRow extends StatelessWidget {
                   height: 1.2,
                 ),
               ),
+              // 教师单独占一行、用与绩点相同的小字，不拼进课程名，也不加
+              // 分隔符或括号；名字本身不允许中途换行。
+              if (teacher != null && teacher.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  teacher,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary(context),
+                    height: 1.2,
+                  ),
+                ),
+              ],
               if (metaItems.isNotEmpty) ...[
                 const SizedBox(height: 3),
                 Text(
