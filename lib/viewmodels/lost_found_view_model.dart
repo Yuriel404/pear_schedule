@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../models/lost_found_item.dart';
 import '../services/njust_jwc_service.dart';
 import 'view_model.dart';
@@ -120,4 +122,54 @@ class LostFoundViewModel extends ViewModel {
 
   Future<LostFoundDetail?> fetchDetail(String wid, LostFoundType type) =>
       _api.fetchLostFoundDetail(wid, type: type);
+
+  final Map<String, Future<Uint8List?>> _thumbnailCache = {};
+
+  /// 列表缩略图；按图片 token 缓存 Future，滚动重建不会重复下载。
+  Future<Uint8List?> thumbnailOf(LostFoundItem item) {
+    final token = item.imageToken;
+    if (token == null || token.isEmpty) return Future.value(null);
+    return _thumbnailCache.putIfAbsent(
+      token,
+      () => _api.fetchLostFoundThumbnail(token),
+    );
+  }
+
+  /// 详情原图；每次详情加载只请求一次。
+  Future<Uint8List?> originalImageOf(LostFoundDetail detail) {
+    final token = detail.imageToken;
+    if (token == null || token.isEmpty) return Future.value(null);
+    return _api.fetchLostFoundOriginalImage(token);
+  }
+
+  /// 发布表单预填用：学号、姓名、带 86- 前缀的手机号。
+  Future<({String id, String name, String phone})> fetchUser() =>
+      _api.fetchEhallUser();
+
+  /// 上传配图，返回可写入 WPZP 的 token。
+  Future<String> uploadImage(Uint8List bytes, String filename) =>
+      _api.uploadLostFoundImage(bytes: bytes, filename: filename);
+
+  /// 发布一条记录，返回新记录的 WID。
+  Future<String> publish({
+    required LostFoundType type,
+    required String title,
+    required String description,
+    required String categoryCode,
+    required String contactName,
+    required String contactPhone,
+    required String contactType,
+    String pickupPlace = '线下联系自取',
+    String? imageToken,
+  }) => _api.publishLostFound(
+    type: type,
+    title: title,
+    description: description,
+    categoryCode: categoryCode,
+    contactName: contactName,
+    contactPhone: contactPhone,
+    contactType: contactType,
+    pickupPlace: pickupPlace,
+    imageToken: imageToken,
+  );
 }

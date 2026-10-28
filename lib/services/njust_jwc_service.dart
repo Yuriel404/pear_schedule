@@ -2640,6 +2640,281 @@ class NjustJwcService {
     );
   }
 
+  static const _ehallFileBase =
+      'https://ehall.njust.edu.cn/publicappnew/sys/emapcomponent/file';
+
+  /// 附件列表缓存：同一个 WPZP 在列表和详情里只查一次。
+  final Map<String, List<LostFoundAttachment>> _lostFoundAttachments = {};
+
+  /// WPZP → 附件列表。`WPZP` 是业务外键，必须 POST 才能拿到 `items`。
+  Future<List<LostFoundAttachment>> fetchLostFoundAttachments(String token) {
+    final cached = _lostFoundAttachments[token];
+    if (cached != null) return Future.value(cached);
+    return _withSessionRecovery(
+      () async {
+        final session = _requireSession();
+        await _ensureEhallSession(session);
+        final response = await session.postForm(
+          Uri.parse('$_ehallFileBase/getUploadedAttachment/$token.do'),
+          headers: _ehallSwzlHeaders,
+          followRedirects: false,
+          label: '失物招领附件',
+        );
+        final body = _decodeResponseBody(response.bodyBytes);
+        if (response.statusCode != 200) return const <LostFoundAttachment>[];
+        final payload = jsonDecode(body);
+        if (payload is! Map) return const <LostFoundAttachment>[];
+        final items = payload['items'];
+        if (items is! List) return const <LostFoundAttachment>[];
+        final result = [
+          for (final item in items)
+            if (item is Map) LostFoundAttachment.fromJson(item),
+        ];
+        _lostFoundAttachments[token] = result;
+        return result;
+      },
+      label: '失物招领附件',
+    );
+  }
+
+  /// 下载一张附件图片；只接受 PNG / JPEG，避免把错误页当成图片。
+  Future<Uint8List?> fetchLostFoundImage(String path) {
+    if (path.isEmpty) return Future.value(null);
+    return _withSessionRecovery(
+      () async {
+        final session = _requireSession();
+        await _ensureEhallSession(session);
+        final uri = Uri.parse(
+          path.startsWith('http') ? path : 'https://ehall.njust.edu.cn$path',
+        );
+        final response = await session.get(
+          uri,
+          headers: _ehallSwzlHeaders,
+          label: '失物招领图片',
+        );
+        if (response.statusCode != 200) return null;
+        final bytes = response.bodyBytes;
+        if (bytes.length < 8) return null;
+        final isPng = bytes[0] == 0x89 && bytes[1] == 0x50;
+        final isJpeg = bytes[0] == 0xFF && bytes[1] == 0xD8;
+        return isPng || isJpeg ? bytes : null;
+      },
+      label: '失物招领图片',
+    );
+  }
+
+  /// 列表缩略图（小图优先）。
+  Future<Uint8List?> fetchLostFoundThumbnail(String token) async {
+    final attachments = await fetchLostFoundAttachments(token);
+    if (attachments.isEmpty) return null;
+    final image = attachments.firstWhere(
+      (item) => item.isImage,
+      orElse: () => attachments.first,
+    );
+    final url = image.smallUrl.isNotEmpty ? image.smallUrl : image.fileUrl;
+    return fetchLostFoundImage(url);
+  }
+
+  /// 详情原图。
+  Future<Uint8List?> fetchLostFoundOriginalImage(String token) async {
+    final attachments = await fetchLostFoundAttachments(token);
+    if (attachments.isEmpty) return null;
+    final image = attachments.firstWhere(
+      (item) => item.isImage,
+      orElse: () => attachments.first,
+    );
+    return fetchLostFoundImage(image.fileUrl);
+  }
+
+  /// 发布者信息：学号、姓名、带 `86-` 前缀的手机号。
+  Future<({String id, String name, String phone})> fetchEhallUser() {
+    return _withSessionRecovery(
+      () async {
+        final session = _requireSession();
+        await _ensureEhallSession(session);
+        final response = await session.get(
+          Uri.parse(
+            'https://ehall.njust.edu.cn/publicappnew/sys/itservicecommon/api/getUserDetails.do',
+          ),
+          headers: _ehallSwzlHeaders,
+          label: 'ehall 用户信息',
+        );
+        final body = _decodeResponseBody(response.bodyBytes);
+        if (response.statusCode != 200) {
+          throw Exception('读取用户信息失败（${_responseSummary(response, body)}）');
+        }
+        final payload = jsonDecode(body);
+        if (payload is! Map) return (id: '', name: '', phone: '');
+        final info = payload['info'];
+        final id = info is List && info.isNotEmpty
+            ? info[0]?.toString() ?? ''
+            : '';
+        final name = info is List && info.length > 1
+            ? info[1]?.toString() ?? ''
+            : '';
+        return (id: id, name: name, phone: payload['phone']?.toString() ?? '');
+      },
+      label: 'ehall 用户信息',
+    );
+  }
+
+  /// 发布一条失物 / 招领。
+  ///
+  /// 接口是 GET，参数全部放在 query string；联系方式需要带 `86-` 前缀。
+  /// 返回新记录的 WID。
+  Future<String> publishLostFound({
+    required LostFoundType type,
+    required String title,
+    required String description,
+    required String categoryCode,
+    required String contactName,
+    required String contactPhone,
+    required String contactType,
+    String pickupPlace = '线下联系自取',
+    String? imageToken,
+  }) {
+    return _withSessionRecovery(
+      () async {
+        final session = _requireSession();
+        await _ensureEhallSession(session);
+        final user = await fetchEhallUser();
+        final trimmedPhone = contactPhone.trim();
+        final phone = trimmedPhone.startsWith('86-')
+            ? trimmedPhone
+            : '86-$trimmedPhone';
+        final uri = Uri.parse(
+          '$_ehallSwzlBase/saveOrUpdateItemInfo.do',
+        ).replace(
+          queryParameters: {
+            'type': type.code,
+            'userId': user.id,
+            'BT': title,
+            'LXFS': phone,
+            'LXFSLX': contactType,
+            'LXRXM': contactName,
+            'WPLX': categoryCode,
+            'WPMS': description,
+            'LQDD': pickupPlace,
+            if (imageToken != null && imageToken.isNotEmpty) 'WPZP': imageToken,
+          },
+        );
+        final response = await session.get(
+          uri,
+          headers: _ehallSwzlHeaders,
+          followRedirects: false,
+          label: '发布失物招领',
+        );
+        final body = _decodeResponseBody(response.bodyBytes);
+        final payload = jsonDecode(body);
+        if (payload is! Map || payload['success'] != true) {
+          throw Exception('发布失败（${_responseSummary(response, body)}）');
+        }
+        final data = payload['data'];
+        return data is Map ? (data['WID']?.toString() ?? '') : '';
+      },
+      label: '发布失物招领',
+    );
+  }
+
+  /// 上传一张配图并转正，返回可写入 `WPZP` 的 fileToken。
+  ///
+  /// 两步缺一不可：只上传文件在临时区，查询附件时拿不到 `items`；绑定之后
+  /// 才会生成三级图。
+  Future<String> uploadLostFoundImage({
+    required Uint8List bytes,
+    required String filename,
+  }) {
+    return _withSessionRecovery(
+      () async {
+        final session = _requireSession();
+        await _ensureEhallSession(session);
+        final scope =
+            '${DateTime.now().millisecondsSinceEpoch}'
+            '${math.Random().nextInt(90) + 10}';
+        final fileToken = '${scope}1';
+        final boundary = '----PearSchedule${DateTime.now().microsecondsSinceEpoch}';
+        final mime = filename.toLowerCase().endsWith('.png')
+            ? 'image/png'
+            : 'image/jpeg';
+
+        final upload = BytesBuilder(copy: false);
+        void field(String name, String value) {
+          upload.add(
+            utf8.encode(
+              '--$boundary\r\n'
+              'Content-Disposition: form-data; name="$name"\r\n\r\n'
+              '$value\r\n',
+            ),
+          );
+        }
+
+        field('scope', scope);
+        field('fileToken', fileToken);
+        field('storeId', 'image');
+        upload.add(
+          utf8.encode(
+            '--$boundary\r\n'
+            'Content-Disposition: form-data; name="file"; '
+            'filename="$filename"\r\n'
+            'Content-Type: $mime\r\n\r\n',
+          ),
+        );
+        upload.add(bytes);
+        upload.add(utf8.encode('\r\n--$boundary--\r\n'));
+        final uploadResponse = await session.sendBytes(
+          'POST',
+          Uri.parse('$_ehallFileBase/uploadTempFile.do'),
+          headers: {
+            ..._ehallSwzlHeaders,
+            'Content-Type': 'multipart/form-data; boundary=$boundary',
+          },
+          bodyBytes: upload.takeBytes(),
+          followRedirects: false,
+          label: '失物招领图片上传',
+        );
+        final uploadBody = _decodeResponseBody(uploadResponse.bodyBytes);
+        final uploadJson = jsonDecode(uploadBody);
+        if (uploadJson is! Map || uploadJson['success'] != true) {
+          throw Exception('图片上传失败（${_responseSummary(uploadResponse, uploadBody)}）');
+        }
+
+        final bind = BytesBuilder(copy: false);
+        void bindField(String name, String value) {
+          bind.add(
+            utf8.encode(
+              '--$boundary\r\n'
+              'Content-Disposition: form-data; name="$name"\r\n\r\n'
+              '$value\r\n',
+            ),
+          );
+        }
+
+        bindField('scope', scope);
+        bindField('fileToken', fileToken);
+        bindField('attachmentParam', '{"storeId":"image"}');
+        bind.add(utf8.encode('--$boundary--\r\n'));
+        final bindResponse = await session.sendBytes(
+          'POST',
+          Uri.parse('$_ehallFileBase/saveAttachment.do'),
+          headers: {
+            ..._ehallSwzlHeaders,
+            'Content-Type': 'multipart/form-data; boundary=$boundary',
+          },
+          bodyBytes: bind.takeBytes(),
+          followRedirects: false,
+          label: '失物招领图片绑定',
+        );
+        final bindBody = _decodeResponseBody(bindResponse.bodyBytes);
+        final bindJson = jsonDecode(bindBody);
+        if (bindJson is! Map || bindJson['success'] != true) {
+          throw Exception('图片绑定失败（${_responseSummary(bindResponse, bindBody)}）');
+        }
+        return fileToken;
+      },
+      label: '失物招领图片上传',
+    );
+  }
+
   /// ehall2「新个人数据」卡片：一卡通 / 网络计费（校园网）/ 图书馆 / 邮箱。
   static const _ehall2Base = 'https://ehall2.njust.edu.cn';
   static const _ehall2DefaultPageUrl =

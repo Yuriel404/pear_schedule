@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
+import 'lost_found_publish_page.dart';
 
 /// 失物招领（ehall 微应用 swzlxt）。
 ///
@@ -68,6 +69,20 @@ class _LostFoundPageState extends State<LostFoundPage> {
             title: const Text('失物招领'),
             backgroundColor: Colors.transparent,
             actions: [
+              IconButton(
+                tooltip: '发布',
+                icon: const Icon(Icons.add_rounded),
+                onPressed: () async {
+                  final published = await Navigator.of(context).push<bool>(
+                    MaterialPageRoute(
+                      builder: (_) => const LostFoundPublishPage(),
+                    ),
+                  );
+                  if (published == true && mounted) {
+                    viewModel.load();
+                  }
+                },
+              ),
               IconButton(
                 tooltip: '刷新',
                 icon: const Icon(Icons.refresh_rounded),
@@ -210,6 +225,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
         final item = viewModel.items[index];
         return _LostFoundCard(
           item: item,
+          imageFuture: viewModel.thumbnailOf(item),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => LostFoundDetailPage(
@@ -226,10 +242,15 @@ class _LostFoundPageState extends State<LostFoundPage> {
 }
 
 class _LostFoundCard extends StatelessWidget {
-  const _LostFoundCard({required this.item, required this.onTap});
+  const _LostFoundCard({
+    required this.item,
+    required this.onTap,
+    required this.imageFuture,
+  });
 
   final LostFoundItem item;
   final VoidCallback onTap;
+  final Future<Uint8List?> imageFuture;
 
   @override
   Widget build(BuildContext context) {
@@ -248,6 +269,8 @@ class _LostFoundCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                _LostFoundThumb(future: imageFuture),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     Container(
@@ -303,6 +326,41 @@ class _LostFoundCard extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 列表缩略图：没有配图或加载失败时显示占位图标。
+class _LostFoundThumb extends StatelessWidget {
+  const _LostFoundThumb({required this.future});
+
+  final Future<Uint8List?> future;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox(
+        width: 56,
+        height: 56,
+        child: FutureBuilder<Uint8List?>(
+          future: future,
+          builder: (context, snapshot) {
+            final bytes = snapshot.data;
+            if (bytes != null) {
+              return Image.memory(bytes, fit: BoxFit.cover);
+            }
+            return Container(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: Icon(
+                Icons.image_outlined,
+                size: 20,
+                color: AppColors.textSecondary(context),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -395,6 +453,26 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
               children: [
+                if (_detail!.imageToken != null) ...[
+                  FutureBuilder<Uint8List?>(
+                    future: _viewModel.originalImageOf(_detail!),
+                    builder: (context, snapshot) {
+                      final bytes = snapshot.data;
+                      if (bytes == null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Image.memory(
+                            bytes,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
                 Text(
                   _detail!.displayTitle,
                   style: TextStyle(

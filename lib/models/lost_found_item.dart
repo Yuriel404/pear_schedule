@@ -97,6 +97,38 @@ class LostFoundDetail {
   String get displayTime => _trimMillis(publishedAt);
 }
 
+/// 一条记录挂的附件。`WPZP` 不是文件 id，需要先查这个列表再按 URL 下载。
+class LostFoundAttachment {
+  const LostFoundAttachment({
+    required this.id,
+    required this.name,
+    required this.fileUrl,
+    required this.smallUrl,
+    required this.middleUrl,
+    required this.isImage,
+  });
+
+  final String id;
+  final String name;
+
+  /// 原图，形如 `/publicappnew/sys/emapcomponent/file/getAttachmentFile/xxx.do`。
+  final String fileUrl;
+  final String smallUrl;
+  final String middleUrl;
+  final bool isImage;
+
+  factory LostFoundAttachment.fromJson(Map<dynamic, dynamic> json) {
+    return LostFoundAttachment(
+      id: json['id']?.toString() ?? '',
+      name: (json['name']?.toString() ?? '').trim(),
+      fileUrl: (json['fileUrl']?.toString() ?? '').trim(),
+      smallUrl: (json['smallSizeImageUrl']?.toString() ?? '').trim(),
+      middleUrl: (json['middleSizeImageUrl']?.toString() ?? '').trim(),
+      isImage: json['isImage'] == true,
+    );
+  }
+}
+
 /// 平台的类别筛选。`all` 表示不筛选。
 class LostFoundCategory {
   const LostFoundCategory(this.code, this.label);
