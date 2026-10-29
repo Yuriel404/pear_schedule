@@ -263,7 +263,7 @@ class _SectionCard extends StatelessWidget {
               style: TextStyle(
                 color: AppColors.textPrimary(context),
                 fontSize: 18,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(height: 6),
@@ -299,7 +299,7 @@ class _GroupLabel extends StatelessWidget {
         style: TextStyle(
           color: AppColors.primaryDeep,
           fontSize: 13,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
         ),
       ),
     );
@@ -341,7 +341,7 @@ class _SwitchRow extends StatelessWidget {
                   style: TextStyle(
                     color: AppColors.textPrimary(context),
                     fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -401,7 +401,7 @@ class _NavRow extends StatelessWidget {
                       style: TextStyle(
                         color: AppColors.textPrimary(context),
                         fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 2),

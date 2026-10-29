@@ -193,7 +193,7 @@ class _ScoresPageState extends State<ScoresPage> {
               style: TextStyle(
                 color: AppColors.textSecondary(context),
                 fontSize: 13,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.normal,
               ),
             ),
           ),
@@ -304,7 +304,7 @@ class _SemesterSectionState extends State<_SemesterSection> {
                   widget.semester,
                   style: TextStyle(
                     fontSize: 15,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: textPrimary,
                   ),
                 ),
@@ -316,9 +316,9 @@ class _SemesterSectionState extends State<_SemesterSection> {
                     ? '${widget.entries.length} 条'
                     : '${widget.entries.length} 门',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12,
                   color: textSecondary,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.normal,
                 ),
               ),
             ],
@@ -350,7 +350,7 @@ class _SemesterSectionState extends State<_SemesterSection> {
                           '成绩统计',
                           style: TextStyle(
                             fontSize: 13,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w500,
                             color: textPrimary,
                           ),
                         ),
@@ -360,9 +360,9 @@ class _SemesterSectionState extends State<_SemesterSection> {
                             ? '--'
                             : '均分 ${stats.averageScore!.toStringAsFixed(2)}',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           color: textSecondary,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.normal,
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -488,7 +488,7 @@ class _ScoreRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textPrimary(context),
                   height: 1.2,
                 ),
@@ -503,7 +503,7 @@ class _ScoreRow extends StatelessWidget {
                   softWrap: false,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: AppColors.textSecondary(context),
                     height: 1.2,
                   ),
@@ -519,7 +519,7 @@ class _ScoreRow extends StatelessWidget {
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: AppColors.textSecondary(context),
                     height: 1.35,
                   ),
@@ -540,7 +540,7 @@ class _ScoreRow extends StatelessWidget {
               entry.score,
               style: const TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 color: AppColors.primaryDeep,
                 height: 1.0,
               ),
@@ -568,8 +568,8 @@ class _StatChip extends StatelessWidget {
       child: Text(
         '$label $value',
         style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
+          fontSize: 12,
+          fontWeight: FontWeight.normal,
           color: AppColors.textSecondary(context),
         ),
       ),
@@ -603,7 +603,7 @@ class _GlobalStatsPanel extends StatelessWidget {
               '已勾选课程统计',
               style: TextStyle(
                 fontSize: 14,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 color: AppColors.textPrimary(context),
               ),
             ),
@@ -663,7 +663,7 @@ class _GlobalStatsPanel extends StatelessWidget {
                             '四六级成绩',
                             style: TextStyle(
                               fontSize: 13,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                               color: AppColors.textPrimary(context),
                             ),
                           ),
@@ -671,8 +671,8 @@ class _GlobalStatsPanel extends StatelessWidget {
                           Text(
                             '${cetScore!.examLevel} ${cetScore!.totalScore} | 折算 ${cetScore!.normalizedScore.toStringAsFixed(2)} | 学分 8',
                             style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                              fontWeight: FontWeight.normal,
                               color: AppColors.textSecondary(context),
                             ),
                           ),
@@ -683,8 +683,8 @@ class _GlobalStatsPanel extends StatelessWidget {
                       Text(
                         cetScore!.examDate,
                         style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          fontWeight: FontWeight.normal,
                           color: AppColors.textSecondary(context),
                         ),
                       ),
@@ -725,7 +725,7 @@ class _ScoresPlaceholder extends StatelessWidget {
                 title,
                 style: TextStyle(
                   fontSize: 18,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textPrimary(context),
                 ),
               ),

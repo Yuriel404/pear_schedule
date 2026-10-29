@@ -5,7 +5,12 @@ import 'package:flutter_miuix/miuix.dart';
 import 'app_colors.dart';
 
 class AppTheme {
+  static final _textStyles = defaultTextStyles().copy(
+    subtitle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+  );
+
   static final light = MiuixThemeData.light(
+    textStyles: _textStyles,
     colors: lightColorScheme().copy(
       primary: AppColors.primaryDeep,
       primaryVariant: AppColors.primaryDeep,
@@ -20,6 +25,7 @@ class AppTheme {
     ),
   );
   static final dark = MiuixThemeData.dark(
+    textStyles: _textStyles,
     colors: darkColorScheme().copy(
       primary: AppColors.primary,
       onPrimary: const Color(0xFF242038),

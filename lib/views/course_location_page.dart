@@ -210,7 +210,7 @@ class _AdvancedSearchButton extends StatelessWidget {
                   '$count',
                   style: const TextStyle(
                     fontSize: 10,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: Colors.white,
                   ),
                 ),
@@ -281,7 +281,7 @@ class _FilterChip extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 color: AppColors.primaryDeep,
               ),
             ),
@@ -354,7 +354,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                         '高级搜索',
                         style: TextStyle(
                           fontSize: 17,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                           color: AppColors.textPrimary(context),
                         ),
                       ),
@@ -528,7 +528,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
             '正在获取院系列表…',
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.normal,
               color: AppColors.textSecondary(context),
             ),
           ),
@@ -544,7 +544,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
               '院系列表获取失败，可先用课程名与周次 / 节次筛选',
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.normal,
                 color: AppColors.textSecondary(context),
               ),
             ),
@@ -614,7 +614,7 @@ class _RangeRow extends StatelessWidget {
           label,
           style: TextStyle(
             fontSize: 12,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.normal,
             color: AppColors.textSecondary(context),
           ),
         ),

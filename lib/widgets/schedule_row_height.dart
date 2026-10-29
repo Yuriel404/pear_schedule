@@ -91,12 +91,12 @@ double requiredRowHeightForFullContent({
     final titleStyle = TextStyle(
       // 与 schedule_grid.dart 的课程名字号一致（基准 + 1）。
       fontSize: (compactMode ? titleFontSize - 0.4 : titleFontSize) + 1.0,
-      fontWeight: FontWeight.w700,
+      fontWeight: FontWeight.w500,
       height: compactMode ? 1.12 : 1.42,
     );
     final metaStyle = TextStyle(
       fontSize: metaFontSize,
-      fontWeight: FontWeight.w500,
+      fontWeight: FontWeight.normal,
       height: 1.25,
     );
     final lineHeight = measureLineHeight(

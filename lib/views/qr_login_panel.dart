@@ -335,7 +335,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                         '免密登录',
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                           color: AppColors.textPrimary(context),
                         ),
                       ),
@@ -532,7 +532,7 @@ class _QrShareCard extends StatelessWidget {
                   '梨课程 · 扫码登录',
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: Colors.white,
                   ),
                 ),
@@ -596,7 +596,7 @@ class _QrShareCard extends StatelessWidget {
                   '安全提醒',
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: Color(0xFF1F2430),
                   ),
                 ),

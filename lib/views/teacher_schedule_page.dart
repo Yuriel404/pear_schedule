@@ -115,7 +115,7 @@ class _DirectorySyncRow extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.normal,
               color: AppColors.textSecondary(context),
             ),
           ),
@@ -200,7 +200,7 @@ class _TeacherSearchResults extends StatelessWidget {
               teacher.name.substring(0, 1),
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 color: AppColors.primaryDeep,
               ),
             ),
@@ -209,7 +209,7 @@ class _TeacherSearchResults extends StatelessWidget {
             teacher.name,
             style: TextStyle(
               fontSize: 14,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
               color: AppColors.textPrimary(context),
             ),
           ),

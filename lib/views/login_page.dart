@@ -285,7 +285,7 @@ class _LoginPageState extends State<LoginPage> {
                       style: TextStyle(
                         color: textPrimary,
                         fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -487,7 +487,7 @@ class _UpdateCapsule extends StatelessWidget {
                 '发现新版本',
                 style: TextStyle(
                   fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.primaryDeep,
                 ),
               ),
@@ -523,7 +523,7 @@ class _AboutSection extends StatelessWidget {
               title,
               style: TextStyle(
                 color: AppColors.textPrimary(context),
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(height: 8),
@@ -604,7 +604,7 @@ class _AboutFeedbackLink extends StatelessWidget {
                         text: url,
                         style: TextStyle(
                           color: linkColor,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                           decoration: TextDecoration.underline,
                           decorationColor: linkColor,
                         ),
@@ -651,7 +651,7 @@ class _AboutSponsorCard extends StatelessWidget {
               title,
               style: TextStyle(
                 color: AppColors.textPrimary(context),
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(height: 8),
@@ -1264,7 +1264,7 @@ class _LoginCardState extends State<LoginCard> {
                 fontSize: 12,
                 height: 1.4,
                 color: Color(0xFFB42318),
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
               ),
             ),
             // 疑似网页代理失败（出口被学校屏蔽 / 代理不可达 / 页面结构变了）：
@@ -1764,7 +1764,7 @@ class _EmailDialogOption extends StatelessWidget {
                       title,
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -1945,7 +1945,7 @@ class _IdsFailureReminders extends StatelessWidget {
                 '排查建议',
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: accent,
                 ),
               ),
@@ -1985,7 +1985,7 @@ class _IdsFailureReminders extends StatelessWidget {
                 fontSize: 12,
                 height: 1.5,
                 color: linkColor,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 decoration: TextDecoration.underline,
               ),
             ),
@@ -2006,7 +2006,7 @@ class _IdsFailureReminders extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             color: color,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w500,
             decoration: TextDecoration.underline,
           ),
         ),
@@ -2123,7 +2123,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
                         child: Text(
                           IdsSingleSessionHint.rememberLabel,
                           style: bodyStyle?.copyWith(
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ),
@@ -2167,7 +2167,7 @@ InlineSpan _closeSingleSessionSpan(BuildContext context, VoidCallback onTap) {
         style: TextStyle(
           fontSize: 14,
           color: linkColor,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
           decoration: TextDecoration.underline,
           decorationColor: linkColor,
         ),
@@ -2223,7 +2223,7 @@ class _SingleSessionEntryCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     height: 1.3,
                   ),
                 ),
@@ -2302,7 +2302,7 @@ class _WebProxyFailureReminders extends StatelessWidget {
                 '网页代理异常',
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: accent,
                 ),
               ),
@@ -2326,7 +2326,7 @@ class _WebProxyFailureReminders extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         color: linkColor,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         decoration: TextDecoration.underline,
                       ),
                     ),

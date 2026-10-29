@@ -52,7 +52,7 @@ class MarkdownLite extends StatelessWidget {
             style: TextStyle(
               color: titleColor,
               fontSize: baseSize + (4 - block.level).clamp(0, 4).toDouble(),
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
               height: 1.4,
             ),
             children: _inline(block.text, codeBackground),
@@ -153,7 +153,7 @@ class MarkdownLite extends StatelessWidget {
                             fontSize: baseSize,
                             height: 1.4,
                             fontWeight: r == 0
-                                ? FontWeight.w700
+                                ? FontWeight.w500
                                 : FontWeight.w400,
                           ),
                           children: _inline(table.rows[r][c], codeBackground),
@@ -184,7 +184,7 @@ class MarkdownLite extends StatelessWidget {
         spans.add(
           TextSpan(
             text: token.substring(2, token.length - 2),
-            style: const TextStyle(fontWeight: FontWeight.w700),
+            style: const TextStyle(fontWeight: FontWeight.w500),
           ),
         );
       } else if (token.startsWith('`')) {

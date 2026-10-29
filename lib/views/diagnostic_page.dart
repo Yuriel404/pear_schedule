@@ -235,7 +235,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 '需要留意（${alerts.length}）',
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: textPrimary,
                 ),
               ),
@@ -295,14 +295,14 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                       text: '记录诊断日志',
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         color: AppColors.textPrimary(context),
                       ),
                     ),
                     TextSpan(
                       text: '\n默认关闭。需要反馈问题时再打开；关闭后不再写入新日志，已保存内容仍可导出',
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         height: 1.4,
                         color: textSecondary,
                       ),
@@ -323,9 +323,9 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             child: Text(
               '日志记录已关闭，当前不会写入新内容。',
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 height: 1.4,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 color: const Color(0xFFB26A00),
               ),
             ),
@@ -334,14 +334,14 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           '界面显示最近 $count 条 · 磁盘 ${info?.segmentCount ?? 0} 段 / '
           '${formatDiagnosticBytes(info?.bytes ?? 0)}'
           '${info?.oldestAt == null ? '' : ' · 最早 ${formatDiagnosticTime(info!.oldestAt!)}'}',
-          style: TextStyle(fontSize: 11.5, height: 1.45, color: textSecondary),
+          style: TextStyle(fontSize: 12, height: 1.45, color: textSecondary),
         ),
         const SizedBox(height: 2),
         Text(
           '自动清理：每段上限 ${formatDiagnosticBytes(policy.segmentMaxBytes)}，'
           '最多 ${policy.maxSegments} 段（约 ${formatDiagnosticBytes(policy.maxTotalBytes)}），'
           '保留 ${policy.maxAge.inDays} 天',
-          style: TextStyle(fontSize: 11.5, height: 1.45, color: textSecondary),
+          style: TextStyle(fontSize: 12, height: 1.45, color: textSecondary),
         ),
         const SizedBox(height: 10),
         SizedBox(
@@ -374,7 +374,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               style: TextStyle(
                 fontSize: 12,
                 height: 1.45,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 color: AppColors.textPrimary(context),
               ),
             ),
@@ -446,7 +446,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
             '${entry.tag}${entry.step.isEmpty ? (record == null ? '记录' : '请求') : entry.step}',
             style: TextStyle(
               fontSize: 13,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
               color: accent,
             ),
           ),
@@ -458,7 +458,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
                   : '${record.method} ${record.url.split('?').first}\n'
                         '→ ${record.statusLine}${record.sizeLabel}',
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 height: 1.45,
                 color: textSecondary,
               ),
@@ -521,7 +521,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.45,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textPrimary(context),
                 ),
               ),
@@ -558,7 +558,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
                   title,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: AppColors.textPrimary(context),
                   ),
                 ),
@@ -591,7 +591,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
               child: SelectableText(
                 content,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12,
                   height: 1.45,
                   fontFamily: 'monospace',
                   color: AppColors.textSecondary(context),

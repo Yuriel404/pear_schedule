@@ -1,3 +1,4 @@
+import '../widgets/app_tab_row.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -581,7 +582,7 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
               ),
               MiuixBasicComponent(
                 title: '自动更新间隔',
-                bottomAction: MiuixTabRowWithContour(
+                bottomAction: AppTabRow(
                   tabs: [
                     for (final option in ScheduleSyncInterval.values)
                       option.label,
@@ -601,7 +602,7 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
                   style: TextStyle(
                     color: AppColors.textPrimary(context),
                     fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -716,7 +717,7 @@ Widget _rowHeightSetting(BuildContext context) {
                   style: TextStyle(
                     color: AppColors.textPrimary(context),
                     fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -745,7 +746,7 @@ Widget _rowHeightTabs(BuildContext context) {
     ScheduleRowHeightMode.custom,
   ];
   final settings = AppScope.of(context).settings;
-  return MiuixTabRowWithContour(
+  return AppTabRow(
     tabs: [for (final mode in modes) mode.label],
     selectedTabIndex: modes.indexOf(settings.scheduleRowHeightMode),
     onTabSelected: (index) => settings.setScheduleRowHeightMode(modes[index]),
@@ -754,7 +755,7 @@ Widget _rowHeightTabs(BuildContext context) {
 
 Widget _snackBarStyleTabs(BuildContext context) {
   final settings = AppScope.of(context).settings;
-  return MiuixTabRowWithContour(
+  return AppTabRow(
     tabs: const ['Toast', 'SnackBar'],
     selectedTabIndex: settings.floatingSnackBar ? 0 : 1,
     onTabSelected: (index) => settings.setFloatingSnackBar(index == 0),
@@ -764,7 +765,7 @@ Widget _snackBarStyleTabs(BuildContext context) {
 Widget _progressFillTabs(BuildContext context) {
   const options = [('none', '无'), ('solid', '纯色'), ('gradient', '渐变')];
   final settings = AppScope.of(context).settings;
-  return MiuixTabRowWithContour(
+  return AppTabRow(
     tabs: [for (final option in options) option.$2],
     selectedTabIndex: options.indexWhere(
       (option) => option.$1 == settings.progressFillStyle,
@@ -776,7 +777,7 @@ Widget _progressFillTabs(BuildContext context) {
 Widget _edgeTabs(BuildContext context) {
   const options = [('on', '显示'), ('off', '隐藏'), ('follow', '跟随进度')];
   final settings = AppScope.of(context).settings;
-  return MiuixTabRowWithContour(
+  return AppTabRow(
     tabs: [for (final option in options) option.$2],
     selectedTabIndex: options.indexWhere(
       (option) => option.$1 == settings.todayColumnEdge,
@@ -788,7 +789,7 @@ Widget _edgeTabs(BuildContext context) {
 Widget _themeModeTabs(BuildContext context) {
   const options = [('light', '浅色'), ('dark', '暗色'), ('system', '跟随系统')];
   final settings = AppScope.of(context).settings;
-  return MiuixTabRowWithContour(
+  return AppTabRow(
     tabs: [for (final option in options) option.$2],
     selectedTabIndex: options.indexWhere(
       (option) => option.$1 == settings.themeMode,

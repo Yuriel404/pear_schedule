@@ -158,7 +158,7 @@ class _CustomCourseCard extends StatelessWidget {
                       course.title,
                       style: TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -167,7 +167,7 @@ class _CustomCourseCard extends StatelessWidget {
                       _formatTimeLine(course),
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.normal,
                         color: AppColors.textSecondary(context),
                       ),
                     ),
@@ -276,7 +276,7 @@ class _InfoChip extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.normal,
               color: AppColors.textSecondary(context),
             ),
           ),
@@ -309,7 +309,7 @@ class _EmptyCustomCourseView extends StatelessWidget {
                 '还没有自定义课程',
                 style: TextStyle(
                   fontSize: 18,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textPrimary(context),
                 ),
               ),

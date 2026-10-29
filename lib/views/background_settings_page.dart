@@ -93,7 +93,7 @@ class _BackgroundContent extends StatelessWidget {
               style: TextStyle(
                 color: AppColors.textPrimary(context),
                 fontSize: 18,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(height: 16),
@@ -131,7 +131,7 @@ class _BackgroundContent extends StatelessWidget {
                             '当前背景预览',
                             style: TextStyle(
                               color: Colors.white,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         )
@@ -140,7 +140,7 @@ class _BackgroundContent extends StatelessWidget {
                             '还没有设置课表背景',
                             style: TextStyle(
                               color: AppColors.textSecondary(context),
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         ),
@@ -180,7 +180,7 @@ class _BackgroundContent extends StatelessWidget {
                     style: TextStyle(
                       color: AppColors.textSecondary(context),
                       fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.normal,
                     ),
                   ),
                   const Spacer(),
@@ -189,7 +189,7 @@ class _BackgroundContent extends StatelessWidget {
                     style: TextStyle(
                       color: AppColors.textPrimary(context),
                       fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                   const Spacer(),
@@ -198,7 +198,7 @@ class _BackgroundContent extends StatelessWidget {
                     style: TextStyle(
                       color: AppColors.textSecondary(context),
                       fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.normal,
                     ),
                   ),
                 ],

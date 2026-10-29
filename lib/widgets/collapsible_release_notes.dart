@@ -40,7 +40,7 @@ class _CollapsibleReleaseNotesState extends State<CollapsibleReleaseNotes> {
                     style: TextStyle(
                       color: textPrimary,
                       fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),

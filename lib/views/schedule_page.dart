@@ -1,3 +1,4 @@
+import '../widgets/app_tab_row.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -245,7 +246,7 @@ class _SchedulePageState extends State<SchedulePage> {
                                   constraints: const BoxConstraints(
                                     maxWidth: 260,
                                   ),
-                                  child: MiuixTabRowWithContour(
+                                  child: AppTabRow(
                                     tabs: const ['单周', '整学期'],
                                     minWidth: 64,
                                     selectedTabIndex:
@@ -418,7 +419,7 @@ class _SchedulePlaceholder extends StatelessWidget {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 18,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w500,
                             color: AppColors.textPrimary(context),
                           ),
                         ),

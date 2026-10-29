@@ -120,7 +120,7 @@ class _GroupHeader extends StatelessWidget {
         title,
         style: TextStyle(
           fontSize: 14,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
           letterSpacing: 0.5,
           color: AppColors.textSecondary(context),
         ),
@@ -200,7 +200,7 @@ class _LinkCard extends StatelessWidget {
                         title,
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                           color: AppColors.textPrimary(context),
                         ),
                       ),
@@ -220,7 +220,7 @@ class _LinkCard extends StatelessWidget {
                   '打开',
                   style: TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: AppColors.primaryDeep,
                   ),
                 ),

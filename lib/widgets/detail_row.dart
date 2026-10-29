@@ -25,7 +25,7 @@ class DetailRow extends StatelessWidget {
               style: TextStyle(
                 color: AppColors.textSecondary(context),
                 fontSize: 14,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),
@@ -35,7 +35,7 @@ class DetailRow extends StatelessWidget {
               style: TextStyle(
                 color: AppColors.textPrimary(context),
                 fontSize: 15,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 height: 1.4,
               ),
             ),

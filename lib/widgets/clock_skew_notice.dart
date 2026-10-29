@@ -97,7 +97,7 @@ class ClockSkewWarningCard extends StatelessWidget {
                 style: TextStyle(
                   color: AppColors.textPrimary(context),
                   fontSize: 18,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],

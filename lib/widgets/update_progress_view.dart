@@ -52,7 +52,7 @@ class UpdateProgressView extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   value.sizeLabel,
-                  style: TextStyle(fontSize: 11, color: secondary),
+                  style: TextStyle(fontSize: 12, color: secondary),
                 ),
               ],
             ],

@@ -250,7 +250,7 @@ class _ReportContent extends StatelessWidget {
                     '梨课程 · 成绩单',
                     style: TextStyle(
                       fontSize: 30,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w500,
                       color: _titleColor,
                       height: 1.15,
                       letterSpacing: 0.2,
@@ -301,7 +301,7 @@ class _ReportContent extends StatelessWidget {
                     stats.gpa?.toStringAsFixed(2) ?? '--',
                     style: const TextStyle(
                       fontSize: 30,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w500,
                       color: _accent,
                       height: 1.0,
                     ),
@@ -311,7 +311,7 @@ class _ReportContent extends StatelessWidget {
                     'GPA',
                     style: TextStyle(
                       fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                       color: _accent,
                       letterSpacing: 1.2,
                     ),
@@ -414,7 +414,7 @@ class _SemesterBlock extends StatelessWidget {
                 semester,
                 style: const TextStyle(
                   fontSize: 16.5,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: _ReportContent._titleColor,
                   height: 1.3,
                 ),
@@ -473,7 +473,7 @@ class _CourseLine extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 15,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     color: _ReportContent._titleColor,
                     height: 1.3,
                   ),
@@ -503,7 +503,7 @@ class _CourseLine extends StatelessWidget {
               entry.score.isEmpty ? '—' : entry.score,
               style: const TextStyle(
                 fontSize: 15,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 color: _ReportContent._accent,
                 height: 1.0,
               ),
@@ -540,7 +540,7 @@ class _Stat extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 21,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w500,
                 color: _ReportContent._titleColor,
                 height: 1.1,
               ),

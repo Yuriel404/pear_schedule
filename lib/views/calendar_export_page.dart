@@ -363,7 +363,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
               style: TextStyle(
                 color: AppColors.textPrimary(context),
                 fontSize: 18,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
             if (subtitle != null) ...[
@@ -409,7 +409,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                   style: TextStyle(
                     color: AppColors.textPrimary(context),
                     fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(height: 6),

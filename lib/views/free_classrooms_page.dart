@@ -1,3 +1,4 @@
+import '../widgets/app_tab_row.dart';
 import '../widgets/app_menu.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
@@ -200,7 +201,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                             : viewModel.selectedDateLabel,
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.normal,
                           color: AppColors.textSecondary(context),
                         ),
                       ),
@@ -298,7 +299,7 @@ class _DateModeSwitch extends StatelessWidget {
   final ValueChanged<FreeClassroomDateMode> onChanged;
   @override
   Widget build(BuildContext context) => dateEnabled
-      ? MiuixTabRowWithContour(
+      ? AppTabRow(
           tabs: const ['按周次', '按日期'],
           selectedTabIndex: mode == FreeClassroomDateMode.week ? 0 : 1,
           onTabSelected: (index) => onChanged(
@@ -420,7 +421,7 @@ class _RealtimeNote extends StatelessWidget {
             style: TextStyle(
               fontSize: 11.5,
               height: 1.35,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.normal,
               color: AppColors.textSecondary(context),
             ),
           ),

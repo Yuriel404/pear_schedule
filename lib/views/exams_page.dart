@@ -72,7 +72,7 @@ class _ExamsPageState extends State<ExamsPage> {
               style: TextStyle(
                 color: AppColors.textSecondary(context),
                 fontSize: 13,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.normal,
               ),
             ),
           ),
@@ -101,7 +101,7 @@ class _ExamsPageState extends State<ExamsPage> {
                       viewModel.semesterName ?? '当前学期',
                       style: TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -153,7 +153,7 @@ class _ExamCard extends StatelessWidget {
                       exam.title,
                       style: TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -163,7 +163,7 @@ class _ExamCard extends StatelessWidget {
                         exam.courseCode,
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.normal,
                           color: AppColors.textSecondary(context),
                         ),
                       ),
@@ -185,7 +185,7 @@ class _ExamCard extends StatelessWidget {
                     '座位 ${exam.seatNumber}',
                     style: const TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: AppColors.primaryDeep,
                     ),
                   ),
@@ -235,7 +235,7 @@ class _ExamChip extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.normal,
               color: AppColors.textSecondary(context),
             ),
           ),
@@ -271,7 +271,7 @@ class _ExamPlaceholder extends StatelessWidget {
                 title,
                 style: TextStyle(
                   fontSize: 18,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textPrimary(context),
                 ),
               ),

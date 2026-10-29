@@ -57,7 +57,7 @@ Future<void> showCourseDetailSheet(
               '课程详情',
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 color: AppColors.textPrimary(context),
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(height: 10),
@@ -87,7 +87,7 @@ Future<void> showCourseDetailSheet(
                           style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(
                                 color: AppColors.textPrimary(context),
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w500,
                               ),
                         ),
                       ),
@@ -106,7 +106,7 @@ Future<void> showCourseDetailSheet(
                             data.badgeLabel!,
                             style: const TextStyle(
                               fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                               color: AppColors.primaryDeep,
                             ),
                           ),

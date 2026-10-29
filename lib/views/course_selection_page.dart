@@ -154,7 +154,7 @@ class _OverviewCard extends StatelessWidget {
                   '通识选修汇总',
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: textPrimary,
                   ),
                 ),
@@ -301,7 +301,7 @@ class _NatureCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 15,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: textPrimary,
                   ),
                 ),
@@ -310,8 +310,8 @@ class _NatureCard extends StatelessWidget {
               Text(
                 '${group.courseCount} 门',
                 style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                  fontWeight: FontWeight.normal,
                   color: textSecondary,
                 ),
               ),
@@ -319,8 +319,8 @@ class _NatureCard extends StatelessWidget {
               Text(
                 '${formatCredits(group.earnedCredits)} 学分',
                 style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
                   color: isElective ? AppColors.primaryDeep : textSecondary,
                 ),
               ),
@@ -328,7 +328,7 @@ class _NatureCard extends StatelessWidget {
           ),
           subtitle: Text(
             passedText,
-            style: TextStyle(fontSize: 11, color: textSecondary),
+            style: TextStyle(fontSize: 12, color: textSecondary),
           ),
           children: [
             if (group.categories.isNotEmpty)
@@ -408,7 +408,7 @@ class _CategoryBlock extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: category.isUnclassified
                         ? textSecondary
                         : textPrimary,
@@ -420,8 +420,8 @@ class _CategoryBlock extends StatelessWidget {
                 '${category.courseCount} 门 · '
                 '${formatCredits(category.earnedCredits)} 学分',
                 style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                  fontWeight: FontWeight.normal,
                   color: textSecondary,
                 ),
               ),
@@ -433,7 +433,7 @@ class _CategoryBlock extends StatelessWidget {
               child: Text(
                 '分类表里没有匹配到这些课程的课程号或名称。',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12,
                   color: textSecondary,
                   height: 1.4,
                 ),
@@ -508,7 +508,7 @@ class _CourseRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: textPrimary,
                   height: 1.2,
                 ),
@@ -523,7 +523,7 @@ class _CourseRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12,
                   color: passed ? textSecondary : errorColor,
                   height: 1.2,
                 ),
@@ -543,7 +543,7 @@ class _CourseRow extends StatelessWidget {
               entry.score,
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 color: scoreForeground,
                 height: 1.0,
               ),
@@ -582,7 +582,7 @@ class _DataNotesCard extends StatelessWidget {
             '数据说明',
             style: TextStyle(
               fontSize: 14,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
               color: textPrimary,
             ),
           ),
@@ -646,7 +646,7 @@ class _Metric extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: emphasized ? 24 : 20,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w500,
             color: emphasized
                 ? AppColors.primaryDeep
                 : AppColors.textPrimary(context),
@@ -659,7 +659,7 @@ class _Metric extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             color: AppColors.textSecondary(context),
           ),
         ),
@@ -733,7 +733,7 @@ class _Banner extends StatelessWidget {
               style: TextStyle(
                 color: AppColors.textSecondary(context),
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.normal,
                 height: 1.4,
               ),
             ),
@@ -773,7 +773,7 @@ class _ErrorBanner extends StatelessWidget {
               '成绩刷新失败：$message',
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 height: 1.4,
                 color: Theme.of(context).colorScheme.onErrorContainer,
               ),
@@ -811,7 +811,7 @@ class _EmptyState extends StatelessWidget {
                 title,
                 style: TextStyle(
                   fontSize: 18,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textPrimary(context),
                 ),
               ),

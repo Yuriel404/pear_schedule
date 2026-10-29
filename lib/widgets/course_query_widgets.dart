@@ -51,7 +51,7 @@ class QueryHintBanner extends StatelessWidget {
               message,
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.normal,
                 color: AppColors.textSecondary(context),
               ),
             ),
@@ -78,7 +78,7 @@ class QueryPlaceholderPanel extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 14,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
             color: AppColors.textSecondary(context),
           ),
         ),
@@ -180,7 +180,7 @@ class CourseQueryResultPanel extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                           color: AppColors.textPrimary(context),
                         ),
                       ),
@@ -391,7 +391,7 @@ class CourseQueryLessonTile extends StatelessWidget {
                   title,
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: AppColors.textPrimary(context),
                   ),
                 ),
@@ -412,7 +412,7 @@ class CourseQueryLessonTile extends StatelessWidget {
                     canAudit ? '可蹭' : '冲突',
                     style: const TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: AppColors.primaryDeep,
                     ),
                   ),
@@ -424,7 +424,7 @@ class CourseQueryLessonTile extends StatelessWidget {
             '$timeText · $location',
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.normal,
               color: AppColors.textSecondary(context),
             ),
           ),
@@ -452,7 +452,7 @@ class CourseQueryLessonTile extends StatelessWidget {
               '与你的「${conflict.title}」时间冲突',
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.normal,
                 color: AppColors.textSecondary(context),
               ),
             ),
@@ -523,7 +523,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
   static TextStyle titleStyleOf(BuildContext context) => TextStyle(
     fontSize: 11,
     height: 1.3,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w500,
     color: AppColors.textPrimary(context),
   );
 
@@ -531,7 +531,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
   static TextStyle locationStyleOf(BuildContext context) => TextStyle(
     fontSize: 10,
     height: 1.25,
-    fontWeight: FontWeight.w500,
+    fontWeight: FontWeight.normal,
     color: AppColors.textSecondary(context),
   );
 
@@ -539,7 +539,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
   static TextStyle sectionStyleOf(BuildContext context) => TextStyle(
     fontSize: 9.5,
     height: 1.2,
-    fontWeight: FontWeight.w500,
+    fontWeight: FontWeight.normal,
     color: AppColors.textSecondary(context),
   );
 
@@ -563,7 +563,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
   /// 左侧时间列的节次序号样式。
   static TextStyle sectionLabelStyleOf(BuildContext context) => TextStyle(
     fontSize: 12,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.normal,
     color: AppColors.textSecondary(context),
   );
 
@@ -793,7 +793,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                               scheduleDays[index].replaceFirst('周', ''),
                               style: TextStyle(
                                 fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w500,
                                 color: highlightedDayIndex == index
                                     ? AppColors.primaryDeep
                                     : AppColors.textPrimary(context),
@@ -807,7 +807,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                                 maxLines: 1,
                                 style: TextStyle(
                                   fontSize: 9.5,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.normal,
                                   color: AppColors.textSecondary(context),
                                 ),
                               ),
@@ -1063,7 +1063,7 @@ void showCourseQueryDetails(
                   block.title,
                   style: TextStyle(
                     fontSize: 17,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: AppColors.textPrimary(sheetContext),
                   ),
                 ),
@@ -1099,7 +1099,7 @@ void showCourseQueryDetails(
                         : '与你的「${conflict.title}」时间冲突',
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: AppColors.textPrimary(sheetContext),
                     ),
                   ),

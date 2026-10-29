@@ -134,7 +134,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                             style: TextStyle(
                               color: textPrimary,
                               fontSize: 18,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -166,7 +166,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                             style: TextStyle(
                               color: textPrimary,
                               fontSize: 16,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -256,7 +256,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
               style: TextStyle(
                 color: enabled ? textPrimary : textSecondary,
                 fontSize: 15,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),
@@ -266,7 +266,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
             style: TextStyle(
               color: enabled ? AppColors.primaryDeep : textSecondary,
               fontSize: 14,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ],

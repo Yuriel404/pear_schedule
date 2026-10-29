@@ -94,7 +94,7 @@ class _NoticeItem extends StatelessWidget {
                 notice.title,
                 style: TextStyle(
                   fontSize: 15,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   height: 1.4,
                   color: AppColors.textPrimary(context),
                 ),

@@ -65,7 +65,18 @@ class AppNavigationBar extends StatelessWidget {
                   ),
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(label, maxLines: 1),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style:
+                          TextStyle(
+                            fontWeight: currentIndex == index
+                                ? FontWeight.w500
+                                : FontWeight.normal,
+                          ).withMiuixWeight(
+                            MiuixTheme.of(context).fontWeightAdjustment,
+                          ),
+                    ),
                   ),
                 ),
               ),

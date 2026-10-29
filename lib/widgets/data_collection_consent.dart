@@ -264,7 +264,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                       style: TextStyle(
                         color: AppColors.textPrimary(context),
                         fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     if (subtitle != null) ...[
@@ -304,7 +304,7 @@ Widget _buildPolicyLink(BuildContext context) {
       '《隐私政策》',
       style: baseStyle.copyWith(
         color: Theme.of(context).colorScheme.primary,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w500,
         decoration: TextDecoration.underline,
         decorationColor: Theme.of(context).colorScheme.primary,
       ),

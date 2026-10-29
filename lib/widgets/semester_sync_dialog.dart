@@ -150,7 +150,7 @@ class _PlanRow extends StatelessWidget {
           value,
           style: TextStyle(
             fontSize: 14,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w500,
             color: isHighlight
                 ? Theme.of(context).colorScheme.primary
                 : AppColors.textPrimary(context),

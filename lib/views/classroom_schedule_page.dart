@@ -62,7 +62,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     viewModel.dateDetail,
                     style: TextStyle(
                       fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.normal,
                       color: AppColors.textSecondary(context),
                     ),
                   ),
@@ -247,7 +247,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             '至',
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.normal,
               color: AppColors.textSecondary(context),
             ),
           ),
@@ -303,7 +303,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
               text: '正在查询教室课表',
               style: TextStyle(
                 fontSize: 14,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 color: AppColors.textSecondary(context),
               ),
             ),
@@ -333,7 +333,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                         color: AppColors.textSecondary(context),
                       ),
                     ),
@@ -369,7 +369,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
               viewModel.resultTitle,
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 color: AppColors.textPrimary(context),
               ),
             ),
@@ -378,7 +378,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
               '${rooms.length} 间教室',
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.normal,
                 color: AppColors.textSecondary(context),
               ),
             ),
@@ -455,7 +455,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     text: '查询中',
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: Colors.white,
                     ),
                   )
@@ -463,7 +463,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     '查询',
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: Colors.white,
                     ),
                   ),
@@ -502,7 +502,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     '按周次选择',
                     style: TextStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: AppColors.textPrimary(context),
                     ),
                   ),
@@ -605,7 +605,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     '筛选',
                     style: TextStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: AppColors.textPrimary(context),
                     ),
                   ),
@@ -823,7 +823,7 @@ class _SmallFieldButton extends StatelessWidget {
                     label ?? '',
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: foreground,
                     ),
                   ),
@@ -871,7 +871,7 @@ class _QuickModeButton extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: 12.5,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
               color: selected
                   ? AppColors.primaryDeep
                   : AppColors.textPrimary(context),
@@ -920,7 +920,7 @@ class _FilterButton extends StatelessWidget {
                 '筛选',
                 style: TextStyle(
                   fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                   color: color,
                 ),
               ),
@@ -984,7 +984,7 @@ class _RoomTile extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 12.5,
                             height: 1.15,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w500,
                             color: AppColors.primaryDeep,
                           ),
                         ),
@@ -1056,7 +1056,7 @@ class _RoomCourseBlock extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -1073,7 +1073,7 @@ class _RoomCourseBlock extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 11.5,
                   height: 1.35,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.normal,
                   color: AppColors.textSecondary(context),
                 ),
               ),
@@ -1101,7 +1101,7 @@ class _NowBadge extends StatelessWidget {
         '上课中',
         style: TextStyle(
           fontSize: 11,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w500,
           color: isDark ? const Color(0xFF8FD9AA) : const Color(0xFF2F7D4F),
         ),
       ),
@@ -1130,7 +1130,7 @@ class _WholeDayEntry extends StatelessWidget {
                 '查看全天排课',
                 style: TextStyle(
                   fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textPrimary(context),
                 ),
               ),
@@ -1186,7 +1186,7 @@ class _ErrorPanel extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textSecondary(context),
                 ),
               ),
@@ -1251,7 +1251,7 @@ class ClassroomWeekPage extends StatelessWidget {
                 week == null ? '本周排课' : '第 $week 周',
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textPrimary(context),
                 ),
               ),
@@ -1273,7 +1273,7 @@ class ClassroomWeekPage extends StatelessWidget {
                           '该教室本周没有排课',
                           style: TextStyle(
                             fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w500,
                             color: AppColors.textSecondary(context),
                           ),
                         ),

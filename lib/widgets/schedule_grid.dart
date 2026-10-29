@@ -235,7 +235,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                       '课程详情',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                         color: AppColors.textPrimary(context),
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -255,7 +255,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                           style: TextStyle(
                             color: AppColors.textSecondary(context),
                             fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.normal,
                           ),
                         ),
                       ],
@@ -398,7 +398,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                   item.title,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     color: AppColors.textPrimary(context),
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -416,7 +416,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     item.sourceLabel,
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: AppColors.primaryDeep,
                     ),
                   ),
@@ -1142,7 +1142,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                         '${index + 1}',
                                         maxLines: 1,
                                         style: TextStyle(
-                                          fontWeight: FontWeight.w700,
+                                          fontWeight: FontWeight.w500,
                                           color: primaryTextColor,
                                           fontSize: indexFontSize,
                                           height: 1,
@@ -1326,7 +1326,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                       index
                                                   ? primaryTextColor
                                                   : secondaryTextColor,
-                                              fontWeight: FontWeight.w700,
+                                              fontWeight: FontWeight.w500,
                                               fontSize:
                                                   (dayColumnWidth *
                                                           (compactMode
@@ -1358,7 +1358,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                         .withValues(
                                                           alpha: 0.88,
                                                         ),
-                                                fontWeight: FontWeight.w600,
+                                                fontWeight: FontWeight.w500,
                                                 fontSize:
                                                     (dayColumnWidth *
                                                             (compactMode
@@ -1504,7 +1504,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                         color:
                                                             secondaryTextColor,
                                                         fontWeight:
-                                                            FontWeight.w500,
+                                                            FontWeight.normal,
                                                         height: 1.25,
                                                       );
                                                   final cardSectionText =
@@ -1534,7 +1534,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                       1.0;
                                                   final titleStyle = TextStyle(
                                                     color: primaryTextColor,
-                                                    fontWeight: FontWeight.w700,
+                                                    fontWeight: FontWeight.w500,
                                                     fontSize: titleSize,
                                                     // 行距比原来宽一半：课程名折成
                                                     // 两三行时，行与行贴在一起很难
@@ -1551,7 +1551,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                   final metaStyle = TextStyle(
                                                     fontSize: metaFontSize,
                                                     color: secondaryTextColor,
-                                                    fontWeight: FontWeight.w500,
+                                                    fontWeight:
+                                                        FontWeight.normal,
                                                     height: 1.25,
                                                   );
                                                   // 内边距已在上面按列宽定好并固定下来：这里不再

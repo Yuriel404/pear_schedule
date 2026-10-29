@@ -95,7 +95,7 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
                     overall.label,
                     style: TextStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: running ? textSecondary : accent,
                     ),
                   ),
@@ -239,7 +239,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
                           target.name,
                           style: TextStyle(
                             fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w500,
                             color: textPrimary,
                           ),
                         ),
@@ -294,7 +294,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
             '正在检测…',
             style: TextStyle(
               fontSize: 13,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.normal,
               color: textSecondary,
             ),
           ),
@@ -315,7 +315,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
               : '${result.status.label} · $total ms',
           style: TextStyle(
             fontSize: 13,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w500,
             color: color,
           ),
         ),
@@ -416,7 +416,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
             title,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
               color: AppColors.textPrimary(context),
             ),
           ),
@@ -438,7 +438,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
                     child: SelectableText(
                       content[index],
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         height: 1.45,
                         color: AppColors.textSecondary(context),
                       ),
