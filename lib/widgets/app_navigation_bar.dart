@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -40,16 +42,23 @@ class AppNavigationBar extends StatelessWidget {
         ],
       );
     }
-    return MiuixNavigationBar(
-      children: [
-        for (final (index, label, icon, activeIcon) in destinations)
-          MiuixNavigationBarItem(
-            selected: currentIndex == index,
-            onPressed: () => onSelected(index),
-            icon: Icon(currentIndex == index ? activeIcon : icon),
-            label: label,
-          ),
-      ],
+    final sigma = 24 * MiuixBlurDefaults.blurRadiusToSigma;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        child: MiuixNavigationBar(
+          color: MiuixTheme.of(context).colors.surface.withValues(alpha: 0.55),
+          children: [
+            for (final (index, label, icon, activeIcon) in destinations)
+              MiuixNavigationBarItem(
+                selected: currentIndex == index,
+                onPressed: () => onSelected(index),
+                icon: Icon(currentIndex == index ? activeIcon : icon),
+                label: label,
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

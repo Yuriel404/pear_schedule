@@ -574,6 +574,7 @@ class _RootPageState extends State<RootPage> {
               ],
             );
             return Scaffold(
+              extendBody: !rail,
               body: rail
                   ? SafeArea(
                       top: false,

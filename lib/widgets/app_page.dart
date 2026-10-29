@@ -48,6 +48,7 @@ class _AppPageState extends State<AppPage> {
           child: MiuixScaffold(
             topBar: MiuixTopAppBar(
               title: widget.title,
+              blurred: true,
               subtitle: widget.subtitle,
               scrollBehavior: widget.scrollable ? _scrollBehavior : null,
               navigationIcon: widget.showBack
