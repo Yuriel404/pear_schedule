@@ -35,14 +35,11 @@ StorageCleanupService createStorageCleanupService({
 
 class _WebStorageCleanupService extends StorageCleanupService {
   _WebStorageCleanupService({
-    required PreferencesService preferences,
-    required DiagnosticLog diagnostics,
-    required Future<void> Function() clearRemoteDataCache,
-    required List<StorageCleanupExtraItem> extraItems,
-  }) : _preferences = preferences,
-       _diagnostics = diagnostics,
-       _clearRemoteDataCache = clearRemoteDataCache,
-       _extraItems = extraItems;
+    required this._preferences,
+    required this._diagnostics,
+    required this._clearRemoteDataCache,
+    required this._extraItems,
+  });
 
   final PreferencesService _preferences;
   final DiagnosticLog _diagnostics;

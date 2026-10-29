@@ -18,13 +18,11 @@ import 'server_clock.dart';
 /// 可见的错误。上层拿不到数据就什么都不做，效果等同于没调用过。
 class RemoteContentService {
   RemoteContentService({
-    http.Client? client,
+    this._client,
     this.timeout = const Duration(seconds: 8),
-    DiagnosticLog? diagnostics,
-    ServerClock? clock,
-  }) : _client = client,
-       _diagnostics = diagnostics,
-       _clock = clock;
+    this._diagnostics,
+    this._clock,
+  });
 
   /// 更新信息（`version` / `notes`）。
   static final Uri updateUri = Uri.parse(RemoteEndpoints.packageInfoUrl);

@@ -1,3 +1,5 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -44,25 +46,25 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
       listenable: viewModel,
       builder: (context, child) {
         final summary = viewModel.buildSummary();
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('选课情况汇总'),
-            backgroundColor: Colors.transparent,
-            actions: [
-              IconButton(
-                tooltip: '刷新',
-                onPressed: viewModel.isRefreshing ? null : _refresh,
-                icon: viewModel.isRefreshing
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.refresh_rounded),
-              ),
-            ],
+        return AppPage(
+          title: '选课情况汇总',
+          actions: [
+            IconButton(
+              tooltip: '刷新',
+              onPressed: viewModel.isRefreshing ? null : _refresh,
+              icon: viewModel.isRefreshing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded),
+            ),
+          ],
+          content: (contentPadding) => Padding(
+            padding: contentPadding,
+            child: _buildBody(context, summary),
           ),
-          body: _buildBody(context, summary),
         );
       },
     );
@@ -845,21 +847,9 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: child,
+      child: MiuixCard(insideMargin: padding, child: child),
     );
   }
 }

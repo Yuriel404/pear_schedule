@@ -19,12 +19,10 @@ class SessionActions extends ChangeNotifier {
     this._scores,
     this._exams,
     this._settings, {
-    CourseTeacherRepository? courseTeachers,
-    ExamScoreAlertService? alerts,
-    DiagnosticLog? diagnostics,
-  }) : _courseTeachers = courseTeachers,
-       _alerts = alerts,
-       _diagnostics = diagnostics;
+    this._courseTeachers,
+    this._alerts,
+    this._diagnostics,
+  });
   final AccountRepository _account;
   final ScheduleRepository _schedule;
   final ScoresRepository _scores;

@@ -14,11 +14,10 @@ import 'remote_endpoints.dart';
 /// 不弹提示——分类表拉不到时页面把所有选修课归入「未分类」，功能仍可用。
 class CourseCategoryService {
   CourseCategoryService({
-    http.Client? client,
+    this._client,
     this.timeout = const Duration(seconds: 8),
-    DiagnosticLog? diagnostics,
-  }) : _client = client,
-       _diagnostics = diagnostics;
+    this._diagnostics,
+  });
 
   /// 分类表地址（可在构建时用 `--dart-define=COURSE_CATEGORY_URL=...` 覆盖）。
   static final Uri catalogUri = Uri.parse(RemoteEndpoints.courseCategoryUrl);

@@ -1,3 +1,5 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -6,7 +8,6 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/storage_cleanup.dart';
 import '../widgets/app_confirm_dialog.dart';
-import '../widgets/bottom_safe_area.dart';
 
 /// 「存储与清理」：把各处能自动恢复的缓存与临时文件集中到一页。
 ///
@@ -112,140 +113,114 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
   Widget build(BuildContext context) {
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('存储与清理'),
-        backgroundColor: Colors.transparent,
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                12,
-                16,
-                16 + bottomSafePadding(context),
-              ),
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: AppColors.card(context),
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.shadow(context),
-                        blurRadius: 18,
-                        offset: const Offset(0, 10),
+    return AppPage(
+      title: '存储与清理',
+      content: (contentPadding) => Padding(
+        padding: contentPadding,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    child: MiuixCard(
+                      insideMargin: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '可清理内容',
+                            style: TextStyle(
+                              color: textPrimary,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _hasClearable
+                                ? '当前约有 ${formatStorageBytes(_totalClearableBytes)} 缓存与临时文件'
+                                : '当前没有需要清理的缓存',
+                            style: TextStyle(
+                              color: textSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          for (final item in _items) _buildRow(context, item),
+                        ],
                       ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '可清理内容',
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _hasClearable
-                            ? '当前约有 ${formatStorageBytes(_totalClearableBytes)} 缓存与临时文件'
-                            : '当前没有需要清理的缓存',
-                        style: TextStyle(color: textSecondary, fontSize: 13),
-                      ),
-                      const SizedBox(height: 8),
-                      for (final item in _items) _buildRow(context, item),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: AppColors.card(context),
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.shadow(context),
-                        blurRadius: 18,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '不会被清理',
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '自定义课程、课程备注与按周备注、本地调课、教务课程的编辑覆盖、'
-                        '课表背景图、学期开始日期、显示偏好，以及账号与登录会话。'
-                        '这些是你自己的内容，只能由你在对应页面里显式删除。',
-                        style: TextStyle(
-                          color: textSecondary,
-                          fontSize: 13,
-                          height: 1.45,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _busy || _selected.isEmpty
-                        ? null
-                        : () => _clear(Set<StorageCleanupTarget>.of(_selected)),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primaryDeep,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    child: Text(
-                      _selected.isEmpty
-                          ? '清理选中项'
-                          : '清理选中项（约 ${formatStorageBytes(_selectedBytes)}）',
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: _busy || !_hasClearable
-                        ? null
-                        : () => _clear({
-                            for (final item in _items)
-                              if (item.clearable && item.bytes > 0) item.target,
-                          }),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.primaryDeep,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    child: const Text('一键清理全部'),
-                  ),
-                ),
-                if (_busy) ...[
                   const SizedBox(height: 16),
-                  const Center(child: CircularProgressIndicator()),
+                  SizedBox(
+                    width: double.infinity,
+                    child: MiuixCard(
+                      insideMargin: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '不会被清理',
+                            style: TextStyle(
+                              color: textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '自定义课程、课程备注与按周备注、本地调课、教务课程的编辑覆盖、'
+                            '课表背景图、学期开始日期、显示偏好，以及账号与登录会话。'
+                            '这些是你自己的内容，只能由你在对应页面里显式删除。',
+                            style: TextStyle(
+                              color: textSecondary,
+                              fontSize: 13,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: MiuixButton(
+                      onPressed: _busy || _selected.isEmpty
+                          ? null
+                          : () =>
+                                _clear(Set<StorageCleanupTarget>.of(_selected)),
+                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                      child: Text(
+                        _selected.isEmpty
+                            ? '清理选中项'
+                            : '清理选中项（约 ${formatStorageBytes(_selectedBytes)}）',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: MiuixButton(
+                      onPressed: _busy || !_hasClearable
+                          ? null
+                          : () => _clear({
+                              for (final item in _items)
+                                if (item.clearable && item.bytes > 0)
+                                  item.target,
+                            }),
+                      child: const Text('一键清理全部'),
+                    ),
+                  ),
+                  if (_busy) ...[
+                    const SizedBox(height: 16),
+                    const Center(child: CircularProgressIndicator()),
+                  ],
                 ],
-              ],
-            ),
+              ),
+      ),
     );
   }
 

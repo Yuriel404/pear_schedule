@@ -103,8 +103,8 @@ class LocalScheduleRepository extends ScheduleRepository {
   LocalScheduleRepository(
     this._service,
     this._storage, {
-    String? Function()? accountKeyProvider,
-  }) : _accountKeyProvider = accountKeyProvider;
+    this._accountKeyProvider,
+  });
   final NjustJwcService _service;
   final PreferencesService _storage;
 

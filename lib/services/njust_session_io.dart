@@ -23,9 +23,8 @@ class RedirectNotAllowedException implements Exception {
 }
 
 class NjustSession {
-  NjustSession({HttpClient? client, DiagnosticSink? diagnostics})
-    : _client = client ?? HttpClient(),
-      _diagnostics = diagnostics;
+  NjustSession({HttpClient? client, this._diagnostics})
+    : _client = client ?? HttpClient();
 
   final HttpClient _client;
   final SessionCookieJar _cookies = SessionCookieJar();

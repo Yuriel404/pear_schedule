@@ -16,9 +16,8 @@ class AppViewModel extends ViewModel {
     this._settings,
     this._semesterSync,
     this._session, {
-    DiagnosticLog? diagnostics,
-  }) : _diagnostics = diagnostics,
-       super([_session, _account, _schedule, _settings]);
+    this._diagnostics,
+  }) : super([_session, _account, _schedule, _settings]);
   final AccountRepository _account;
   final SettingsRepository _settings;
   final SemesterSyncRepository _semesterSync;

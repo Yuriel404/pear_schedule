@@ -1,9 +1,10 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
 import '../app/app_scope.dart';
 
 import '../app/app_colors.dart';
 import '../services/favicon_url.dart';
-import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
 
 /// 常用链接页：按服务类型分组展示。
@@ -19,29 +20,24 @@ class CommonLinksPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('常用链接'),
-        backgroundColor: Colors.transparent,
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          24 + bottomSafePadding(context),
-        ),
-        children: [
-          for (final group in _linkGroups) ...[
-            _GroupHeader(title: group.title),
-            for (final link in group.links)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: _LinkCard(title: link.title, url: link.url),
-              ),
-            const SizedBox(height: 4),
-          ],
-        ],
+    final pageChildren = <Widget>[
+      for (final group in _linkGroups) ...[
+        _GroupHeader(title: group.title),
+        for (final link in group.links)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: _LinkCard(title: link.title, url: link.url),
+          ),
+        const SizedBox(height: 4),
+      ],
+    ];
+
+    return AppPage(
+      title: '常用链接',
+      scrollable: true,
+      content: (contentPadding) => ListView(
+        padding: contentPadding + EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: pageChildren,
       ),
     );
   }
@@ -188,57 +184,48 @@ class _LinkCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(24),
         onTap: () => _openLink(context),
-        child: Container(
+        child: SizedBox(
           width: double.infinity,
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.shadow(context),
-                blurRadius: 18,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              _LinkFavicon(pageUrl: url),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary(context),
+          child: MiuixCard(
+            insideMargin: const EdgeInsets.all(18),
+            child: Row(
+              children: [
+                _LinkFavicon(pageUrl: url),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary(context),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      url,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textSecondary(context),
+                      const SizedBox(height: 4),
+                      Text(
+                        url,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textSecondary(context),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                '打开',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primaryDeep,
+                const SizedBox(width: 12),
+                Text(
+                  '打开',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryDeep,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

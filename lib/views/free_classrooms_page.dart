@@ -1,3 +1,5 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -63,20 +65,15 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
         final isGraduate = viewModel.isGraduateAccount;
         final buildings = campusBuildings[viewModel.selectedCampus]!;
 
-        return Scaffold(
-          appBar: AppBar(title: const Text('空闲教室')),
-          body: SafeArea(
-            // 整页滚动：查询结果随内容自适应高度，结果多时靠页面滚动查看，
-            // 不再挤在固定高度的结果框里各自滚动。
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(20),
-                ),
+        return AppPage(
+          title: '空闲教室',
+          scrollable: true,
+          content: (contentPadding) => SingleChildScrollView(
+            padding: contentPadding + const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: MiuixCard(
+                insideMargin: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -84,18 +81,14 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                       _PlaceholderPanel(message: '研究生暂不支持空闲教室查询')
                     else ...[
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
                             child: QueryDropdownField<String>(
                               label: '校区',
                               value: viewModel.selectedCampus,
                               items: campusBuildings.keys
-                                  .map(
-                                    (campus) => DropdownMenuItem<String>(
-                                      value: campus,
-                                      child: Text(campus),
-                                    ),
-                                  )
+                                  .map((campus) => (campus, campus))
                                   .toList(),
                               onChanged: viewModel.selectCampus,
                             ),
@@ -109,12 +102,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                                   ? viewModel.selectedBuilding
                                   : buildings.first,
                               items: buildings
-                                  .map(
-                                    (building) => DropdownMenuItem<String>(
-                                      value: building,
-                                      child: Text(building),
-                                    ),
-                                  )
+                                  .map((building) => (building, building))
                                   .toList(),
                               onChanged: viewModel.selectBuilding,
                             ),
@@ -130,6 +118,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                       const SizedBox(height: 12),
                       if (viewModel.dateMode == FreeClassroomDateMode.week)
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(
                               child: QueryDropdownField<int>(
@@ -141,10 +130,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                                     week <= FreeClassroomsViewModel.maxWeek;
                                     week++
                                   )
-                                    DropdownMenuItem<int>(
-                                      value: week,
-                                      child: Text('第 $week 周'),
-                                    ),
+                                    (week, '第 $week 周'),
                                 ],
                                 onChanged: viewModel.selectWeek,
                               ),
@@ -162,13 +148,10 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                                         FreeClassroomsViewModel.maxWeekday;
                                     weekday++
                                   )
-                                    DropdownMenuItem<int>(
-                                      value: weekday,
-                                      child: Text(
-                                        weekdayLabels[weekday -
-                                            FreeClassroomsViewModel
-                                                .minWeekday],
-                                      ),
+                                    (
+                                      weekday,
+                                      weekdayLabels[weekday -
+                                          FreeClassroomsViewModel.minWeekday],
                                     ),
                                 ],
                                 onChanged: viewModel.selectWeekday,
@@ -232,76 +215,24 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                         ),
                       ],
                       const SizedBox(height: 12),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-                        decoration: BoxDecoration(
-                          color: AppColors.cardSoft(context),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '时间',
-                              style: TextStyle(
-                                color: AppColors.textPrimary(context),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
+                      MiuixOverlayDropdownMenu(
+                        title: '时间',
+                        summary: viewModel.selectedSections.join('、'),
+                        collapseOnSelection: false,
+                        insideMargin: const EdgeInsets.symmetric(vertical: 16),
+                        entry: MiuixDropdownEntry(
+                          items: [
+                            for (final section in timeSections)
+                              MiuixDropdownItem(
+                                text: section,
+                                selected: viewModel.selectedSections.contains(
+                                  section,
+                                ),
+                                onClick: () => viewModel.selectSection(
+                                  section,
+                                  !viewModel.selectedSections.contains(section),
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: timeSections
-                                  .map(
-                                    (section) => FilterChip(
-                                      label: Text(section),
-                                      selected: viewModel.selectedSections
-                                          .contains(section),
-                                      showCheckmark: false,
-                                      selectedColor: AppColors.placeholderTint(
-                                        context,
-                                      ),
-                                      backgroundColor: AppColors.card(context),
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      visualDensity: const VisualDensity(
-                                        horizontal: -2,
-                                        vertical: -3,
-                                      ),
-                                      labelPadding: const EdgeInsets.symmetric(
-                                        horizontal: 2,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      side: BorderSide(
-                                        color:
-                                            viewModel.selectedSections.contains(
-                                              section,
-                                            )
-                                            ? AppColors.primaryDeep
-                                            : AppColors.divider(context),
-                                      ),
-                                      labelStyle: TextStyle(
-                                        fontSize: 12,
-                                        color:
-                                            viewModel.selectedSections.contains(
-                                              section,
-                                            )
-                                            ? AppColors.primaryDeep
-                                            : AppColors.textPrimary(context),
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                      onSelected: (selected) => viewModel
-                                          .selectSection(section, selected),
-                                    ),
-                                  )
-                                  .toList(),
-                            ),
                           ],
                         ),
                       ),
@@ -316,7 +247,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                       const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
-                        child: FilledButton(
+                        child: MiuixButton(
                           onPressed: viewModel.isRefreshing
                               ? null
                               : () {
@@ -327,18 +258,8 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                                   );
                                   viewModel.refreshFreeClassrooms();
                                 },
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primaryDeep,
-                            disabledBackgroundColor: AppColors.divider(context),
-                            minimumSize: const Size.fromHeight(42),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            textStyle: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                            ),
+                          colors: MiuixButtonDefaults.buttonColorsPrimary(
+                            context,
                           ),
                           child: viewModel.isRefreshing
                               ? const AnimatedEllipsis(text: '查询中')
@@ -364,82 +285,23 @@ class _DateModeSwitch extends StatelessWidget {
     required this.dateEnabled,
     required this.onChanged,
   });
-
   final FreeClassroomDateMode mode;
-
-  /// 没有学期开始日期时无法把日期换算成周次，日期模式不可用。
   final bool dateEnabled;
   final ValueChanged<FreeClassroomDateMode> onChanged;
-
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _buildSegment(
-              context,
-              label: '按周次',
-              value: FreeClassroomDateMode.week,
-              enabled: true,
-            ),
+  Widget build(BuildContext context) => dateEnabled
+      ? MiuixTabRowWithContour(
+          tabs: const ['按周次', '按日期'],
+          selectedTabIndex: mode == FreeClassroomDateMode.week ? 0 : 1,
+          onTabSelected: (index) => onChanged(
+            index == 0
+                ? FreeClassroomDateMode.week
+                : FreeClassroomDateMode.date,
           ),
-          const SizedBox(width: 3),
-          Expanded(
-            child: _buildSegment(
-              context,
-              label: '按日期',
-              value: FreeClassroomDateMode.date,
-              enabled: dateEnabled,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSegment(
-    BuildContext context, {
-    required String label,
-    required FreeClassroomDateMode value,
-    required bool enabled,
-  }) {
-    final selected = mode == value;
-    final textColor = !enabled
-        ? AppColors.textSecondary(context).withValues(alpha: 0.5)
-        : selected
-        ? AppColors.primaryDeep
-        : AppColors.textSecondary(context);
-    return Material(
-      color: selected ? AppColors.placeholderTint(context) : Colors.transparent,
-      borderRadius: BorderRadius.circular(9),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: enabled && !selected ? () => onChanged(value) : null,
-        child: SizedBox(
-          height: 34,
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: textColor,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+        )
+      : const SizedBox.shrink();
 }
 
-/// 可点击的日期显示框，点击后弹出日历。
 class _DateField extends StatelessWidget {
   const _DateField({required this.date, required this.onTap});
 
@@ -447,44 +309,11 @@ class _DateField extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: '日期',
-          isDense: true,
-          contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-          filled: true,
-          fillColor: AppColors.cardSoft(context),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide.none,
-          ),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                date == null ? '未设置' : '${date!.month} 月 ${date!.day} 日',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary(context),
-                ),
-              ),
-            ),
-            Icon(
-              Icons.calendar_month_rounded,
-              size: 18,
-              color: AppColors.textSecondary(context),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => MiuixArrowPreference(
+    title: '日期',
+    summary: date == null ? '未设置' : '${date!.month} 月 ${date!.day} 日',
+    onClick: onTap,
+  );
 }
 
 /// 快捷日期按钮：今天 / 明天 / 后天。
@@ -500,40 +329,11 @@ class _QuickDateButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected
-          ? AppColors.placeholderTint(context)
-          : AppColors.cardSoft(context),
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Container(
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected
-                  ? AppColors.primaryDeep
-                  : AppColors.divider(context),
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: selected
-                  ? AppColors.primaryDeep
-                  : AppColors.textPrimary(context),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => MiuixButton(
+    onPressed: onTap,
+    colors: selected ? MiuixButtonDefaults.buttonColorsPrimary(context) : null,
+    child: Text(label),
+  );
 }
 
 class _PlaceholderPanel extends StatelessWidget {
@@ -542,32 +342,7 @@ class _PlaceholderPanel extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      // 整页滚动后没有 Expanded 撑高度，这里给个下限，避免只剩一行字。
-      constraints: const BoxConstraints(minHeight: 160),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.divider(context)),
-      ),
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          child: Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => MiuixBasicComponent(title: message);
 }
 
 class _ResultsPanel extends StatelessWidget {
@@ -587,121 +362,22 @@ class _ResultsPanel extends StatelessWidget {
   final String? hintMessage;
   final DateTime? lastRefreshedAt;
 
-  /// 空态最小高度：整页滚动后结果区不再被 Expanded 撑满，需要显式下限，
-  /// 否则没有结果时会塌成一条细线。
-  static const double _emptyMinHeight = 160;
-
   @override
   Widget build(BuildContext context) {
+    if (!hasQueried && !isRefreshing && hintMessage == null) {
+      return const SizedBox.shrink();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _RealtimeNote(lastRefreshedAt: lastRefreshedAt),
-        const SizedBox(height: 8),
-        Container(
-          width: double.infinity,
-          constraints: const BoxConstraints(minHeight: _emptyMinHeight),
-          decoration: BoxDecoration(
-            color: AppColors.cardSoft(context),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.divider(context)),
-          ),
-          child: entries.isEmpty
-              ? _buildEmptyState(context)
-              : _buildGrid(context),
-        ),
+        if (isRefreshing) const LinearProgressIndicator(minHeight: 2),
+        if (hintMessage?.isNotEmpty ?? false)
+          MiuixBasicComponent(title: hintMessage!),
+        if (entries.isEmpty && hasQueried && !isRefreshing)
+          const MiuixBasicComponent(title: '所选日期与时间段没有空闲教室'),
+        for (final entry in entries) MiuixBasicComponent(title: entry.roomName),
+        if (hasQueried) _RealtimeNote(lastRefreshedAt: lastRefreshedAt),
       ],
-    );
-  }
-
-  Widget _buildEmptyState(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-        child: isRefreshing
-            ? AnimatedEllipsis(
-                text: '正在查询',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary(context),
-                ),
-              )
-            : Text(
-                hintMessage?.trim().isNotEmpty == true
-                    ? hintMessage!.trim()
-                    : hasQueried
-                    ? '所选日期与时间段没有空闲教室'
-                    : '选择日期与时间段后点击「查询」',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
-      ),
-    );
-  }
-
-  /// 结果网格：shrinkWrap + 禁用自身滚动，把滚动交给外层整页。
-  Widget _buildGrid(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final crossAxisCount = constraints.maxWidth >= 900
-            ? 5
-            : constraints.maxWidth >= 760
-            ? 4
-            : constraints.maxWidth >= 620
-            ? 3
-            : 2;
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(10),
-          itemCount: entries.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            mainAxisSpacing: 6,
-            crossAxisSpacing: 6,
-            childAspectRatio: constraints.maxWidth >= 620 ? 3.3 : 2.8,
-          ),
-          itemBuilder: (context, index) {
-            final entry = entries[index];
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.card(context),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.divider(context)),
-              ),
-              child: LayoutBuilder(
-                builder: (context, boxConstraints) {
-                  return Center(
-                    child: SizedBox(
-                      width: boxConstraints.maxWidth,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          entry.roomName,
-                          maxLines: 1,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary(context),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            );
-          },
-        );
-      },
     );
   }
 }

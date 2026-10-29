@@ -1,3 +1,5 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -8,7 +10,6 @@ import '../services/screenshot_watch.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
-import '../widgets/bottom_safe_area.dart';
 import '../widgets/screenshot_privacy_hint.dart';
 import 'score_report_page.dart';
 
@@ -84,67 +85,59 @@ class _ScoresPageState extends State<ScoresPage> {
         final hasCachedScores =
             !viewModel.isLoggedIn && viewModel.hasScoresCache;
 
-        return Scaffold(
-          appBar: AppBar(
-            title: Text(hasCachedScores ? '成绩查询（缓存）' : '成绩查询'),
-            backgroundColor: Colors.transparent,
-            actions: [
-              // 同一门课的正考 / 补考 / 重修可以合并成一条，也可以原样列出。
-              // 默认合并（只显示最高分），避免成绩页被多次记录撑散。
-              PopupMenuButton<bool>(
-                tooltip: '成绩显示方式',
-                icon: const Icon(Icons.tune_rounded),
-                initialValue: viewModel.showAllScoreRecords,
-                onSelected: (value) => AppScope.of(
-                  context,
-                ).settings.setShowAllScoreRecords(value),
-                itemBuilder: (context) => [
-                  CheckedPopupMenuItem<bool>(
-                    value: false,
-                    checked: !viewModel.showAllScoreRecords,
-                    child: const Text('显示最高分'),
-                  ),
-                  CheckedPopupMenuItem<bool>(
-                    value: true,
-                    checked: viewModel.showAllScoreRecords,
-                    child: const Text('显示全部记录'),
-                  ),
-                ],
-              ),
-              // 教师对照表平时用本地缓存；这里给一个手动重抓的入口，
-              // 用户主动操作必须回显结果（成功给条数、失败给原因）。
-              IconButton(
-                tooltip: '重新同步课程教师',
-                icon: const Icon(Icons.sync_rounded),
-                onPressed: _syncingTeachers ? null : _syncCourseTeachers,
-              ),
-              IconButton(
-                tooltip: '生成成绩单图片',
-                icon: const Icon(Icons.ios_share_rounded),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const ScoreReportPage(),
-                  ),
+        return AppPage(
+          title: hasCachedScores ? '成绩查询（缓存）' : '成绩查询',
+          actions: [
+            // 同一门课的正考 / 补考 / 重修可以合并成一条，也可以原样列出。
+            // 默认合并（只显示最高分），避免成绩页被多次记录撑散。
+            PopupMenuButton<bool>(
+              tooltip: '成绩显示方式',
+              icon: const Icon(Icons.tune_rounded),
+              initialValue: viewModel.showAllScoreRecords,
+              onSelected: (value) =>
+                  AppScope.of(context).settings.setShowAllScoreRecords(value),
+              itemBuilder: (context) => [
+                CheckedPopupMenuItem<bool>(
+                  value: false,
+                  checked: !viewModel.showAllScoreRecords,
+                  child: const Text('显示最高分'),
                 ),
-              ),
-            ],
-          ),
-          body: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              16 + bottomSafePadding(context),
+                CheckedPopupMenuItem<bool>(
+                  value: true,
+                  checked: viewModel.showAllScoreRecords,
+                  child: const Text('显示全部记录'),
+                ),
+              ],
             ),
-            child: _buildBody(
-              context: context,
-              semesters: semesters,
-              groupedScores: groupedScores,
-              globalStats: viewModel.buildStats(
-                viewModel.displayScores,
-                cetScore: viewModel.isGraduateAccount
-                    ? null
-                    : viewModel.cetScore,
+            // 教师对照表平时用本地缓存；这里给一个手动重抓的入口，
+            // 用户主动操作必须回显结果（成功给条数、失败给原因）。
+            IconButton(
+              tooltip: '重新同步课程教师',
+              icon: const Icon(Icons.sync_rounded),
+              onPressed: _syncingTeachers ? null : _syncCourseTeachers,
+            ),
+            IconButton(
+              tooltip: '生成成绩单图片',
+              icon: const Icon(Icons.ios_share_rounded),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const ScoreReportPage()),
+              ),
+            ),
+          ],
+          content: (contentPadding) => Padding(
+            padding: contentPadding,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: _buildBody(
+                context: context,
+                semesters: semesters,
+                groupedScores: groupedScores,
+                globalStats: viewModel.buildStats(
+                  viewModel.displayScores,
+                  cetScore: viewModel.isGraduateAccount
+                      ? null
+                      : viewModel.cetScore,
+                ),
               ),
             ),
           ),
@@ -593,112 +586,108 @@ class _GlobalStatsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 16,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '已勾选课程统计',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary(context),
+      child: MiuixCard(
+        insideMargin: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '已勾选课程统计',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary(context),
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _StatChip(
-                label: '总学分',
-                value: stats.totalCredits.toStringAsFixed(
-                  stats.totalCredits % 1 == 0 ? 0 : 1,
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _StatChip(
+                  label: '总学分',
+                  value: stats.totalCredits.toStringAsFixed(
+                    stats.totalCredits % 1 == 0 ? 0 : 1,
+                  ),
                 ),
-              ),
-              _StatChip(
-                label: '平均分',
-                value: stats.averageScore == null
-                    ? '--'
-                    : stats.averageScore!.toStringAsFixed(2),
-              ),
-              _StatChip(
-                label: 'GPA',
-                value: stats.gpa == null ? '--' : stats.gpa!.toStringAsFixed(2),
-              ),
-            ],
-          ),
-          if (cetScore != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.cardSoft(context),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                children: [
-                  Checkbox(
-                    value: includeCetScore,
-                    onChanged: (value) => onCetChanged(value ?? false),
-                    visualDensity: const VisualDensity(
-                      horizontal: -4,
-                      vertical: -4,
+                _StatChip(
+                  label: '平均分',
+                  value: stats.averageScore == null
+                      ? '--'
+                      : stats.averageScore!.toStringAsFixed(2),
+                ),
+                _StatChip(
+                  label: 'GPA',
+                  value: stats.gpa == null
+                      ? '--'
+                      : stats.gpa!.toStringAsFixed(2),
+                ),
+              ],
+            ),
+            if (cetScore != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.cardSoft(context),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    Checkbox(
+                      value: includeCetScore,
+                      onChanged: (value) => onCetChanged(value ?? false),
+                      visualDensity: const VisualDensity(
+                        horizontal: -4,
+                        vertical: -4,
+                      ),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '四六级成绩',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary(context),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '四六级成绩',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary(context),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${cetScore!.examLevel} ${cetScore!.totalScore} | 折算 ${cetScore!.normalizedScore.toStringAsFixed(2)} | 学分 8',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary(context),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${cetScore!.examLevel} ${cetScore!.totalScore} | 折算 ${cetScore!.normalizedScore.toStringAsFixed(2)} | 学分 8',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSecondary(context),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (cetScore!.examDate.isNotEmpty)
-                    Text(
-                      cetScore!.examDate,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary(context),
+                        ],
                       ),
                     ),
-                ],
+                    if (cetScore!.examDate.isNotEmpty)
+                      Text(
+                        cetScore!.examDate,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary(context),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -713,48 +702,39 @@ class _ScoresPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Container(
+      child: SizedBox(
         width: double.infinity,
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: AppColors.card(context),
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadow(context),
-              blurRadius: 18,
-              offset: Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.query_stats_rounded,
-              size: 40,
-              color: AppColors.primaryDeep,
-            ),
-            const SizedBox(height: 14),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
+        child: MiuixCard(
+          insideMargin: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.query_stats_rounded,
+                size: 40,
+                color: AppColors.primaryDeep,
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                color: AppColors.textSecondary(context),
-                height: 1.5,
+              const SizedBox(height: 14),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(context),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: AppColors.textSecondary(context),
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,10 +1,11 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/network_diagnostic.dart';
 import '../viewmodels/network_diagnostic_view_model.dart';
-import '../widgets/bottom_safe_area.dart';
 
 /// 「网络诊断」页面。
 ///
@@ -39,30 +40,25 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
   @override
   Widget build(BuildContext context) {
     final viewModel = AppScope.of(context).networkDiagnostic;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('网络诊断'),
-        backgroundColor: Colors.transparent,
-      ),
-      body: ListenableBuilder(
-        listenable: viewModel,
-        builder: (context, child) {
-          return ListView(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              24 + bottomSafePadding(context),
-            ),
-            children: [
-              _buildSummaryCard(context, viewModel),
-              const SizedBox(height: 16),
-              ..._buildTargetCards(context, viewModel),
-              const SizedBox(height: 16),
-              _buildFooter(context, viewModel),
-            ],
-          );
-        },
+    return AppPage(
+      title: '网络诊断',
+      content: (contentPadding) => Padding(
+        padding: contentPadding,
+        child: ListenableBuilder(
+          listenable: viewModel,
+          builder: (context, child) {
+            return ListView(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 24),
+              children: [
+                _buildSummaryCard(context, viewModel),
+                const SizedBox(height: 16),
+                ..._buildTargetCards(context, viewModel),
+                const SizedBox(height: 16),
+                _buildFooter(context, viewModel),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -76,72 +72,74 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
     final accent = _overallColor(context, overall);
     final textSecondary = AppColors.textSecondary(context);
 
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              if (running)
-                const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              else
-                Icon(_overallIcon(overall), size: 18, color: accent),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  overall.label,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: running ? textSecondary : accent,
+      child: MiuixCard(
+        insideMargin: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                if (running)
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  Icon(_overallIcon(overall), size: 18, color: accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    overall.label,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: running ? textSecondary : accent,
+                    ),
                   ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '用于检测梨课程相关服务的网络可达性。',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.5,
+                color: textSecondary,
+              ),
+            ),
+            if (running && viewModel.activeHost.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                '正在检测 ${viewModel.activeHost}…',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: textSecondary,
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '用于检测梨课程相关服务的网络可达性。',
-            style: TextStyle(fontSize: 12.5, height: 1.5, color: textSecondary),
-          ),
-          if (running && viewModel.activeHost.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              '正在检测 ${viewModel.activeHost}…',
-              style: TextStyle(fontSize: 12, height: 1.5, color: textSecondary),
-            ),
-          ],
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: running ? null : viewModel.run,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: Text(running ? '正在检测…' : '重新检测'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDeep,
-                padding: const EdgeInsets.symmetric(vertical: 12),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: MiuixButton(
+                onPressed: running ? null : viewModel.run,
+                colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.refresh_rounded, size: 18),
+                    const SizedBox(width: 8),
+                    Text(running ? '正在检测…' : '重新检测'),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

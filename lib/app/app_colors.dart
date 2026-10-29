@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 class AppColors {
   static const primary = Color(0xFF9A8AE6);
@@ -9,22 +10,19 @@ class AppColors {
       Theme.of(context).brightness == Brightness.dark;
 
   static Color card(BuildContext context) =>
-      isDark(context) ? const Color(0xFF322E48) : Colors.white;
+      MiuixTheme.of(context).colors.surfaceContainer;
 
   static Color cardSoft(BuildContext context) =>
-      isDark(context) ? const Color(0xFF3B3655) : const Color(0xFFF7F4FF);
-
-  static Color navBackground(BuildContext context) =>
-      isDark(context) ? const Color(0xFF302C45) : Colors.white;
+      MiuixTheme.of(context).colors.secondaryVariant;
 
   static Color textPrimary(BuildContext context) =>
-      isDark(context) ? const Color(0xFFF7F4FF) : const Color(0xFF30264C);
+      MiuixTheme.of(context).colors.onSurface;
 
   static Color textSecondary(BuildContext context) =>
-      isDark(context) ? const Color(0xFFD2CBE8) : const Color(0xFF7E719C);
+      MiuixTheme.of(context).colors.onSurfaceVariantSummary;
 
   static Color divider(BuildContext context) =>
-      isDark(context) ? const Color(0xFF4B4566) : const Color(0xFFE7E0F6);
+      MiuixTheme.of(context).colors.dividerLine;
 
   static Color shadow(BuildContext context) =>
       isDark(context) ? const Color(0x22000000) : const Color(0x120F172A);
@@ -33,7 +31,7 @@ class AppColors {
       isDark(context) ? const Color(0xFFE5DDF8) : const Color(0xFFEDE7FF);
 
   static Color dropdownSurface(BuildContext context) =>
-      isDark(context) ? const Color(0xFF433D61) : const Color(0xFFF7F4FF);
+      MiuixTheme.of(context).colors.surfaceContainerHigh;
 
   /// 应用中心入口图标块的统一底色。
   ///
@@ -57,13 +55,6 @@ class AppColors {
     }
     return Color.lerp(primaryTint, const Color(0xFFD8CDF8), 0.55)!;
   }
-
-  /// 顶部信息区底色：取原渐变里最深的一端，保留品牌观感但不再使用渐变。
-  ///
-  /// Material 3 的大面积容器用纯色表面表达层级，渐变既不属于 surface 层级，
-  /// 也会让同一行文字的对比度随位置变化，故这里收敛成单一色值。
-  static Color heroSurface(BuildContext context) =>
-      isDark(context) ? const Color(0xFF6F61A8) : const Color(0xFF9988E6);
 
   static Color scheduleOverlay(BuildContext context) =>
       isDark(context) ? const Color(0x84322E48) : const Color(0x8CFBF8FF);

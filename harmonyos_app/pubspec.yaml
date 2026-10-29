@@ -29,7 +29,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # release/package_info.json（版本指针源副本，保留 notes）。
 version: 1.1.8+10112
 environment:
-  # 原工程为 ^3.11.4；鸿蒙 fork（oh-3.44.9-dev）的 Dart 工具链是 3.9.2，
+  # 主工程为 ^3.12.2；鸿蒙 fork（oh-3.44.9-dev）的 Dart 工具链是 3.9.2，
   # 副本放宽约束以兼容 OHOS 构建环境。
   sdk: ^3.9.0
 

@@ -1,3 +1,5 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -131,19 +133,8 @@ class _CustomCourseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
+    return MiuixCard(
+      insideMargin: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -292,48 +283,39 @@ class _EmptyCustomCourseView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Container(
+      child: SizedBox(
         width: double.infinity,
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: AppColors.card(context),
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadow(context),
-              blurRadius: 18,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.edit_calendar_outlined,
-              size: 40,
-              color: AppColors.primaryDeep,
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '还没有自定义课程',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
+        child: MiuixCard(
+          insideMargin: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.edit_calendar_outlined,
+                size: 40,
+                color: AppColors.primaryDeep,
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '手动添加、编辑或删除本地课程',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.5,
-                color: AppColors.textSecondary(context),
+              const SizedBox(height: 14),
+              Text(
+                '还没有自定义课程',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(context),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                '手动添加、编辑或删除本地课程',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.5,
+                  color: AppColors.textSecondary(context),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -387,18 +369,11 @@ class _CustomCourseEditorPageState extends State<CustomCourseEditorPage> {
         if (didPop) return;
         _handleExit();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(widget.initialCourse == null ? '添加课程' : '编辑课程'),
-          backgroundColor: Colors.transparent,
-        ),
-        body: ListView(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            12,
-            16,
-            20 + bottomSafePadding(context),
-          ),
+      child: AppPage(
+        title: widget.initialCourse == null ? '添加课程' : '编辑课程',
+        scrollable: true,
+        content: (contentPadding) => ListView(
+          padding: contentPadding + EdgeInsets.fromLTRB(16, 12, 16, 20),
           children: [
             _CustomCourseEditorForm(
               initialCourse: widget.initialCourse,
@@ -743,12 +718,9 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
         const SizedBox(height: 18),
         SizedBox(
           width: double.infinity,
-          child: FilledButton(
+          child: MiuixButton(
             onPressed: _submit,
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-            ),
+            colors: MiuixButtonDefaults.buttonColorsPrimary(context),
             child: const Text('保存课程'),
           ),
         ),
@@ -966,21 +938,7 @@ class _EditorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: child,
-    );
+    return MiuixCard(insideMargin: const EdgeInsets.all(18), child: child);
   }
 }
 

@@ -9,9 +9,8 @@ import 'view_model.dart';
 /// 判断逻辑全部在 [SemesterSyncRepository] 里，这里只负责顺序
 /// （先读存档、必要时再补拉校历）与结果文案，供界面直接展示。
 class SemesterSyncViewModel extends ViewModel {
-  SemesterSyncViewModel(this._sync, {DiagnosticLog? diagnostics})
-    : _diagnostics = diagnostics,
-      super([_sync]);
+  SemesterSyncViewModel(this._sync, {this._diagnostics})
+    : super([_sync]);
 
   final SemesterSyncRepository _sync;
   final DiagnosticLog? _diagnostics;

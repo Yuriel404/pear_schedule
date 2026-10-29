@@ -1,19 +1,17 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter/services.dart';
-import 'package:qr_flutter/qr_flutter.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
+import '../widgets/app_page.dart';
+import 'qr_login_panel.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/remote_notice.dart';
-import '../services/device_model_service.dart';
 import '../services/ids_login_failure_hint.dart';
 import '../services/ids_single_session.dart';
 import '../services/ids_single_session_hint.dart';
@@ -22,7 +20,6 @@ import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
 import '../widgets/collapsible_release_notes.dart';
-import '../widgets/semester_selector.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
 // 这四个页面只有点进去才用得到（成绩、诊断日志、网络诊断、反馈群），改成
@@ -124,10 +121,12 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: '关闭',
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                    icon: Icon(Icons.close_rounded, color: textSecondary),
+                  Tooltip(
+                    message: '关闭',
+                    child: MiuixIconButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: Icon(Icons.close_rounded, color: textSecondary),
+                    ),
                   ),
                 ],
               ),
@@ -163,7 +162,7 @@ class _LoginPageState extends State<LoginPage> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           if (about.shouldShowApkUpdate)
-                            FilledButton.icon(
+                            MiuixButton(
                               onPressed: about.isCheckingUpdate
                                   ? null
                                   : () async {
@@ -185,22 +184,33 @@ class _LoginPageState extends State<LoginPage> {
                                         dismissBefore: dialogContext,
                                       );
                                     },
-                              icon: about.isCheckingUpdate
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : const Icon(Icons.system_update_alt_rounded),
-                              label: Text(
-                                about.isCheckingUpdate ? '检测中...' : '检查更新',
+                              colors: MiuixButtonDefaults.buttonColorsPrimary(
+                                context,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  about.isCheckingUpdate
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.system_update_alt_rounded,
+                                        ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    about.isCheckingUpdate ? '检测中...' : '检查更新',
+                                  ),
+                                ],
                               ),
                             ),
                           // 诊断日志不常显，入口放在「关于」里，需要时再查看/导出。
-                          OutlinedButton.icon(
+                          MiuixButton(
                             onPressed: () {
                               AppScope.of(
                                 dialogContext,
@@ -215,14 +225,17 @@ class _LoginPageState extends State<LoginPage> {
                                 ),
                               );
                             },
-                            icon: const Icon(
-                              Icons.bug_report_outlined,
-                              size: 18,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.bug_report_outlined, size: 18),
+                                const SizedBox(width: 8),
+                                const Text('诊断日志'),
+                              ],
                             ),
-                            label: const Text('诊断日志'),
                           ),
                           // 网络诊断也是排障工具，与「诊断日志」并列。
-                          OutlinedButton.icon(
+                          MiuixButton(
                             onPressed: () {
                               AppScope.of(
                                 dialogContext,
@@ -237,14 +250,20 @@ class _LoginPageState extends State<LoginPage> {
                                 ),
                               );
                             },
-                            icon: const Icon(
-                              Icons.wifi_tethering_rounded,
-                              size: 18,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.wifi_tethering_rounded,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 8),
+                                const Text('网络诊断'),
+                              ],
                             ),
-                            label: const Text('网络诊断'),
                           ),
                           // 反馈群：跳到网页版反馈页，遇到问题能直接找到作者。
-                          OutlinedButton.icon(
+                          MiuixButton(
                             onPressed: () {
                               AppScope.of(
                                 dialogContext,
@@ -259,8 +278,14 @@ class _LoginPageState extends State<LoginPage> {
                                 ),
                               );
                             },
-                            icon: const Icon(Icons.forum_outlined, size: 18),
-                            label: const Text('反馈群'),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.forum_outlined, size: 18),
+                                const SizedBox(width: 8),
+                                const Text('反馈群'),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -389,11 +414,9 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
               actions: [
-                FilledButton(
+                MiuixButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryDeep,
-                  ),
+                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                   child: const Text('知道了'),
                 ),
               ],
@@ -414,66 +437,46 @@ class _LoginPageState extends State<LoginPage> {
         // 图书馆/邮箱条目（异步加载完成后才出现），未登录时还有验证码与排查
         // 提示。不可滚动的话，矮屏或小字体设置下底部按钮会被挤出可视区，
         // 表现为「按钮被遮挡、点不到」，因此这里必须用滚动容器。
-        return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      viewModel.isLoggedIn ? '账号' : '登录',
-                      style: Theme.of(context).textTheme.headlineMedium
-                          ?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: headerColor,
-                          ),
-                    ),
-                  ),
-                  // 有可用更新时，右上角多出一枚「发现新版本」胶囊：
-                  // 点击直接打开更新弹窗；装上新版本前一直显示。
-                  ListenableBuilder(
-                    listenable: _notices,
-                    builder: (context, _) {
-                      final update = _notices.availableUpdate;
-                      if (update == null) return SizedBox.shrink();
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: _UpdateCapsule(
-                          onTap: () => _openUpdateDialog(update),
-                        ),
-                      );
-                    },
-                  ),
-                  IconButton(
-                    tooltip: '关于',
-                    onPressed: () => _showAboutDialog(context),
-                    icon: Icon(Icons.info_outline_rounded, color: headerColor),
-                  ),
-                  IconButton(
-                    tooltip: viewModel.themeMode == 'dark'
-                        ? '切换到浅色主题'
-                        : '切换到暗色主题',
-                    onPressed: viewModel.toggleTheme,
-                    icon: Icon(
-                      viewModel.themeMode == 'dark'
-                          ? Icons.light_mode_rounded
-                          : Icons.dark_mode_rounded,
-                      color: headerColor,
-                    ),
-                  ),
-                ],
+        return AppPage(
+          title: viewModel.isLoggedIn ? '账号' : '登录',
+          showBack: false,
+          maxContentWidth: 560,
+          actions: [
+            ListenableBuilder(
+              listenable: _notices,
+              builder: (context, _) {
+                final update = _notices.availableUpdate;
+                if (update == null) return SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: _UpdateCapsule(onTap: () => _openUpdateDialog(update)),
+                );
+              },
+            ),
+            Tooltip(
+              message: '关于',
+              child: MiuixIconButton(
+                onPressed: () => _showAboutDialog(context),
+                child: Icon(Icons.info_outline_rounded, color: headerColor),
               ),
-              const SizedBox(height: 8),
-              Text(
-                viewModel.isLoggedIn
-                    ? '已登录，可在这里查看成绩、重新同步或退出登录。'
-                    : '登录教务系统以同步课表。',
+            ),
+            Tooltip(
+              message: viewModel.themeMode == 'dark' ? '切换到浅色主题' : '切换到暗色主题',
+              child: MiuixIconButton(
+                onPressed: viewModel.toggleTheme,
+                child: Icon(
+                  viewModel.themeMode == 'dark'
+                      ? Icons.light_mode_rounded
+                      : Icons.dark_mode_rounded,
+                  color: headerColor,
+                ),
               ),
-              const SizedBox(height: 20),
-              const LoginCard(),
-            ],
+            ),
+          ],
+          scrollable: true,
+          content: (contentPadding) => SingleChildScrollView(
+            padding: contentPadding + EdgeInsets.fromLTRB(20, 8, 20, 24),
+            child: LoginCard(),
           ),
         );
       },
@@ -533,36 +536,39 @@ class _AboutSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: AppColors.textPrimary(context),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 8),
-          for (final item in items) ...[
+      child: MiuixCard(
+        cornerRadius: 18,
+        colors: MiuixCardColors(
+          color: AppColors.cardSoft(context),
+          contentColor: AppColors.textPrimary(context),
+        ),
+        insideMargin: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Text(
-              item,
+              title,
               style: TextStyle(
-                color: AppColors.textSecondary(context),
-                height: 1.45,
-                fontSize: 10,
+                color: AppColors.textPrimary(context),
+                fontWeight: FontWeight.w700,
               ),
             ),
-            if (item != items.last) const SizedBox(height: 4),
+            const SizedBox(height: 8),
+            for (final item in items) ...[
+              Text(
+                item,
+                style: TextStyle(
+                  color: AppColors.textSecondary(context),
+                  height: 1.45,
+                  fontSize: 10,
+                ),
+              ),
+              if (item != items.last) const SizedBox(height: 4),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -658,71 +664,74 @@ class _AboutSponsorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final normalizedImageUrl = imageUrl.trim();
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: AppColors.textPrimary(context),
-              fontWeight: FontWeight.w700,
+      child: MiuixCard(
+        cornerRadius: 18,
+        colors: MiuixCardColors(
+          color: AppColors.cardSoft(context),
+          contentColor: AppColors.textPrimary(context),
+        ),
+        insideMargin: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                color: AppColors.textPrimary(context),
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            description,
-            style: TextStyle(
-              color: AppColors.textSecondary(context),
-              height: 1.45,
-              fontSize: 11,
+            const SizedBox(height: 8),
+            Text(
+              description,
+              style: TextStyle(
+                color: AppColors.textSecondary(context),
+                height: 1.45,
+                fontSize: 11,
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          if (normalizedImageUrl.isEmpty)
-            _AboutSponsorImageFrame(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(
-                  '在代码中填写赞助图片路径后会显示在这里。',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppColors.textSecondary(context),
-                    fontSize: 11,
-                    height: 1.45,
+            const SizedBox(height: 12),
+            if (normalizedImageUrl.isEmpty)
+              _AboutSponsorImageFrame(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    '在代码中填写赞助图片路径后会显示在这里。',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.textSecondary(context),
+                      fontSize: 11,
+                      height: 1.45,
+                    ),
                   ),
                 ),
+              )
+            else
+              _AboutSponsorImageFrame(
+                child: normalizedImageUrl.startsWith('http')
+                    ? Image.network(
+                        normalizedImageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          return const _AboutSponsorImageError(
+                            message: '赞助图片加载失败，请检查图片链接。',
+                          );
+                        },
+                      )
+                    : Image.asset(
+                        normalizedImageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          return const _AboutSponsorImageError(
+                            message: '赞助图片加载失败，请检查资源路径。',
+                          );
+                        },
+                      ),
               ),
-            )
-          else
-            _AboutSponsorImageFrame(
-              child: normalizedImageUrl.startsWith('http')
-                  ? Image.network(
-                      normalizedImageUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) {
-                        return const _AboutSponsorImageError(
-                          message: '赞助图片加载失败，请检查图片链接。',
-                        );
-                      },
-                    )
-                  : Image.asset(
-                      normalizedImageUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) {
-                        return const _AboutSponsorImageError(
-                          message: '赞助图片加载失败，请检查资源路径。',
-                        );
-                      },
-                    ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -967,11 +976,9 @@ class _LoginCardState extends State<LoginCard> {
             ),
           ),
           actions: [
-            FilledButton(
+            MiuixButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDeep,
-              ),
+              colors: MiuixButtonDefaults.buttonColorsPrimary(context),
               child: const Text('知道了'),
             ),
           ],
@@ -1161,277 +1168,192 @@ class _LoginCardState extends State<LoginCard> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: viewModel,
-      builder: (context, child) {
-        _scheduleRestoreInputsFromStore();
-
-        return Container(
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.shadow(context),
-                blurRadius: 18,
-                offset: const Offset(0, 10),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: viewModel,
+    builder: (context, child) {
+      _scheduleRestoreInputsFromStore();
+      final canSubmit =
+          !viewModel.isLoading && !viewModel.needsSingleSessionDecision;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (viewModel.isLoggedIn)
+            _LoggedInPanel(
+              username: viewModel.savedUsername ?? '',
+              studentName: viewModel.studentName,
+              semesterName: viewModel.semesterName,
+              semesterNames: viewModel.semesterNames,
+              scoreCount: viewModel.scores.length,
+              isGraduateAccount: viewModel.isGraduateAccount,
+              isLoading: viewModel.isLoading,
+              errorText: viewModel.lastError,
+              onRefresh: viewModel.resync,
+              onSelectSemester: _selectSemester,
+              onOpenScores: _openScoresPage,
+              onLogout: viewModel.logout,
+            )
+          else if (_loginMode == _LoginMode.qr)
+            QrLoginPanel(
+              viewModel: viewModel,
+              onSwitchToPassword: () =>
+                  setState(() => _loginMode = _LoginMode.account),
+            )
+          else ...[
+            _InputField(
+              label: _usernameLabel,
+              controller: _usernameController,
+              focusNode: _usernameFocusNode,
+            ),
+            if (viewModel.isStudentIdIncomplete)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('学号可能不完整'),
               ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (viewModel.isLoggedIn)
-                _LoggedInPanel(
-                  username: viewModel.savedUsername ?? '',
-                  studentName: viewModel.studentName,
-                  semesterName: viewModel.semesterName,
-                  semesterNames: viewModel.semesterNames,
-                  scoreCount: viewModel.scores.length,
-                  isGraduateAccount: viewModel.isGraduateAccount,
-                  isLoading: viewModel.isLoading,
-                  errorText: viewModel.lastError,
-                  onRefresh: viewModel.resync,
-                  onSelectSemester: _selectSemester,
-                  onOpenScores: _openScoresPage,
-                  onLogout: viewModel.logout,
-                )
-              else
-                // 两种方式共用同一张卡片：AnimatedSize 让高度平滑变化，
-                // AnimatedSwitcher 负责内容淡入淡出，切换时不会跳一下。
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 260),
-                  curve: Curves.easeInOutCubic,
-                  alignment: Alignment.topCenter,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    layoutBuilder: (current, previous) => Stack(
-                      alignment: Alignment.topCenter,
-                      children: [...previous, ?current],
-                    ),
-                    child: _loginMode == _LoginMode.qr
-                        ? _QrLoginPanel(
-                            key: const ValueKey('qr'),
-                            viewModel: viewModel,
-                            onSwitchToPassword: () => setState(
-                              () => _loginMode = _LoginMode.account,
-                            ),
-                          )
-                        : SizedBox(
-                            key: const ValueKey('account'),
-                            height: 360,
-                            child: SingleChildScrollView(
-                              // 顶部留 10px：OutlineInputBorder 的浮动标签是**压在上
-                              // 边框上**的，标签上半截会超出输入框的排版盒。第一个
-                              // 输入框紧贴视口顶部时，那半截就被 ScrollView 的默认
-                              // 裁剪切掉了，看起来像「字被遮住一半」。
-                              padding: const EdgeInsets.only(top: 10),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                              _InputField(
-                  label: _usernameLabel,
-                  controller: _usernameController,
-                  focusNode: _usernameFocusNode,
-                ),
-                if (viewModel.isStudentIdIncomplete) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    '学号可能不完整',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary(context),
+            const SizedBox(height: 16),
+            _InputField(
+              label: '统一身份认证密码',
+              obscure: true,
+              controller: _passwordController,
+              textInputAction: viewModel.needsLoginCaptcha
+                  ? TextInputAction.next
+                  : TextInputAction.done,
+              onSubmitted: canSubmit && !viewModel.needsLoginCaptcha
+                  ? (_) => _submit()
+                  : null,
+            ),
+            if (viewModel.needsLoginCaptcha) ...[
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: _InputField(
+                      label: '验证码',
+                      controller: _captchaController,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: canSubmit ? (_) => _submit() : null,
                     ),
                   ),
-                ],
-                const SizedBox(height: 16),
-                _InputField(
-                  label: '统一身份认证密码',
-                  obscure: true,
-                  controller: _passwordController,
-                ),
-                if (viewModel.needsLoginCaptcha) ...[
-                  const SizedBox(height: 16),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.cardSoft(context),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _InputField(
-                            label: '验证码',
-                            controller: _captchaController,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: viewModel.isLoading
-                                ? null
-                                : () {
-                                    _captchaController.clear();
-                                    viewModel.refreshLoginCaptcha(
-                                      _usernameController.text,
-                                    );
-                                  },
-                            child: SizedBox(
-                              width: 132,
-                              height: 56,
-                              child: Image.memory(
-                                viewModel.loginCaptchaImageBytes!,
-                                fit: BoxFit.contain,
-                                alignment: Alignment.centerRight,
-                                filterQuality: FilterQuality.medium,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                _ForceSingleSessionOption(
-                  value: viewModel.forceSingleSessionLogin,
-                  onChanged: (value) =>
-                      unawaited(viewModel.setForceSingleSessionLogin(value)),
-                  onShowHelp: () =>
-                      unawaited(_showForceSingleSessionExplain()),
-                  onOpenRetrievePassword: () => unawaited(
-                    _openExternalUrl(
-                      IdsLoginFailureHint.retrievePasswordUrl,
-                      '打开统一身份认证找回密码页',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    // 账密已经验证通过，只是卡在「单处登录」决定；此时再点
-                    // 登录会重放已经消费的 execution，必须等用户先选卡片里的
-                    // 「去关闭 / 继续登录 / 取消」。
-                    onPressed:
-                        viewModel.isLoading ||
-                            viewModel.needsSingleSessionDecision
-                        ? null
-                        : _submit,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primaryDeep,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                    ),
-                    child: viewModel.isLoading
-                        ? AnimatedEllipsis(
-                            text: viewModel.hasSavedCredentials ? '恢复中' : '同步中',
-                          )
-                        : Text(
-                            viewModel.needsSingleSessionDecision
-                                ? '请先处理单处登录'
-                                : '登录',
-                          ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _IdsPortalHint(url: _idsPortalUrl, onOpen: _openIdsPortal),
-                // 免密登录是「另一种登录方式」，不该和主操作平级抢权重：
-                // 用带「或」的分隔线隔开，符合 Material 的替代操作写法。
-                Row(
-                  children: [
-                    Expanded(
-                      child: Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: AppColors.divider(context),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        '或',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary(context),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: AppColors.divider(context),
-                      ),
-                    ),
-                  ],
-                ),
-                Center(
-                  child: TextButton.icon(
+                  const SizedBox(width: 12),
+                  MiuixCard(
                     onPressed: viewModel.isLoading
                         ? null
-                        : () => setState(() => _loginMode = _LoginMode.qr),
-                    // 不用钥匙：Material 里钥匙（vpn_key）代表「密码 / 密钥」，
-                    // 放在免密入口上正好说反了。这里是「手机上确认」，用手机图标。
-                    icon: const Icon(Icons.phone_iphone_rounded, size: 18),
-                    label: const Text('使用免密登录'),
-                  ),
-                ),
-                                ],
-                              ),
-                            ),
-                          ),
-                  ),
-                ),
-              if (viewModel.lastError?.isNotEmpty ?? false) ...[
-                const SizedBox(height: 12),
-                SelectableText(
-                  viewModel.lastError!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: Color(0xFFB42318),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                // 疑似网页代理失败（出口被学校屏蔽 / 代理不可达 / 页面结构变了）：
-                // 说清「不是你的账号问题」并给出反馈入口——这类故障重试也不会好。
-                if (viewModel.webProxyFailureKind !=
-                    WebProxyFailureKind.none) ...[
-                  const SizedBox(height: 10),
-                  _WebProxyFailureReminders(
-                    kind: viewModel.webProxyFailureKind,
-                    onOpenGroup: () =>
-                        _openExternalUrl(WebProxyFailureHint.feedbackUrl, '打开反馈群'),
-                  ),
-                ],
-                // 疑似「账号密码错误 / 账户未激活」时，引导用户检查 IDS 账户
-                // 状态与「单浏览器登录」偏好；纯静态提醒，应用不代为操作。
-                if (viewModel.showIdsLoginFailureHint) ...[
-                  const SizedBox(height: 10),
-                  _IdsFailureReminders(
-                    onOpenHome: () => _openExternalUrl(
-                      IdsLoginFailureHint.idsHomeUrl,
-                      '打开统一身份认证（排查账户状态）',
-                    ),
-                    onOpenPreferences: () => _openExternalUrl(
-                      IdsLoginFailureHint.preferencesUrl,
-                      '打开统一身份认证偏好设置页',
+                        : () {
+                            _captchaController.clear();
+                            viewModel.refreshLoginCaptcha(
+                              _usernameController.text,
+                            );
+                          },
+                    child: SizedBox(
+                      width: 120,
+                      height: 56,
+                      child: Image.memory(
+                        viewModel.loginCaptchaImageBytes!,
+                        fit: BoxFit.contain,
+                      ),
                     ),
                   ),
                 ],
-              ],
+              ),
             ],
-          ),
-        );
-      },
-    );
-  }
+            const SizedBox(height: 12),
+            MiuixCheckboxPreference(
+              title: '强制登录',
+              value: viewModel.forceSingleSessionLogin,
+              onChanged: (value) =>
+                  unawaited(viewModel.setForceSingleSessionLogin(value)),
+              insideMargin: const EdgeInsets.symmetric(vertical: 12),
+              endActions: [
+                Tooltip(
+                  message: '了解这项设置',
+                  child: MiuixIconButton(
+                    onPressed: () =>
+                        unawaited(_showForceSingleSessionExplain()),
+                    child: const Icon(Icons.help_outline_rounded),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            MiuixButton(
+              onPressed: canSubmit ? _submit : null,
+              colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+              child: viewModel.isLoading
+                  ? AnimatedEllipsis(
+                      text: viewModel.hasSavedCredentials ? '恢复中' : '同步中',
+                    )
+                  : Text(
+                      viewModel.needsSingleSessionDecision ? '请先处理单处登录' : '登录',
+                    ),
+            ),
+            const SizedBox(height: 12),
+            MiuixButton(
+              onPressed: viewModel.isLoading
+                  ? null
+                  : () => setState(() => _loginMode = _LoginMode.qr),
+              child: const Text('使用免密登录'),
+            ),
+            const SizedBox(height: 20),
+            MiuixCard(
+              child: Column(
+                children: [
+                  MiuixArrowPreference(
+                    title: '找回密码',
+                    onClick: () => unawaited(
+                      _openExternalUrl(
+                        IdsLoginFailureHint.retrievePasswordUrl,
+                        '打开统一身份认证找回密码页',
+                      ),
+                    ),
+                  ),
+                  MiuixArrowPreference(
+                    title: '统一身份认证',
+                    onClick: _openIdsPortal,
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (viewModel.lastError?.isNotEmpty ?? false) ...[
+            const SizedBox(height: 12),
+            SelectableText(
+              viewModel.lastError!,
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.4,
+                color: Color(0xFFB42318),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            // 疑似网页代理失败（出口被学校屏蔽 / 代理不可达 / 页面结构变了）：
+            // 说清「不是你的账号问题」并给出反馈入口——这类故障重试也不会好。
+            if (viewModel.webProxyFailureKind != WebProxyFailureKind.none) ...[
+              const SizedBox(height: 10),
+              _WebProxyFailureReminders(
+                kind: viewModel.webProxyFailureKind,
+                onOpenGroup: () =>
+                    _openExternalUrl(WebProxyFailureHint.feedbackUrl, '打开反馈群'),
+              ),
+            ],
+            // 疑似「账号密码错误 / 账户未激活」时，引导用户检查 IDS 账户
+            // 状态与「单浏览器登录」偏好；纯静态提醒，应用不代为操作。
+            if (viewModel.showIdsLoginFailureHint) ...[
+              const SizedBox(height: 10),
+              _IdsFailureReminders(
+                onOpenHome: () => _openExternalUrl(
+                  IdsLoginFailureHint.idsHomeUrl,
+                  '打开统一身份认证（排查账户状态）',
+                ),
+                onOpenPreferences: () => _openExternalUrl(
+                  IdsLoginFailureHint.preferencesUrl,
+                  '打开统一身份认证偏好设置页',
+                ),
+              ),
+            ],
+          ],
+        ],
+      );
+    },
+  );
 }
 
 class _LoggedInPanel extends StatelessWidget {
@@ -1464,153 +1386,81 @@ class _LoggedInPanel extends StatelessWidget {
   final Future<void> Function() onLogout;
 
   @override
-  Widget build(BuildContext context) {
-    final textPrimary = AppColors.textPrimary(context);
-    final textSecondary = AppColors.textSecondary(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      MiuixCard(
+        child: Column(
           children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                color: AppColors.primaryTint,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Icon(
-                Icons.verified_user_rounded,
-                color: AppColors.primaryDeep,
-              ),
+            MiuixBasicComponent(
+              title: studentName?.isNotEmpty == true ? studentName! : username,
+              summary: isGraduateAccount ? '研究生' : '本科生',
+              startAction: const Icon(Icons.person_outline_rounded),
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '已登录',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    studentName?.isNotEmpty == true ? studentName! : username,
-                    style: TextStyle(fontSize: 14, color: textSecondary),
-                  ),
-                ],
+            if (!isGraduateAccount)
+              _SelectInfoTile(
+                label: '当前学期',
+                values: semesterNames,
+                selected: semesterName,
+                enabled: !isLoading,
+                onChanged: onSelectSemester,
               ),
+            MiuixArrowPreference(
+              title: '成绩查询',
+              summary: '$scoreCount 条',
+              onClick: onOpenScores,
             ),
           ],
         ),
-        const SizedBox(height: 18),
-        // 不再单列「账号」：顶部已展示姓名与学号，重复一栏没有信息量。
-        _InfoTile(label: '类型', value: isGraduateAccount ? '研究生' : '本科生'),
-        if (!isGraduateAccount)
-          _SelectInfoTile(
-            label: '当前学期',
-            values: semesterNames,
-            selected: semesterName,
-            enabled: !isLoading,
-            onChanged: onSelectSemester,
-          ),
-        _InfoTile(label: '成绩数量', value: '$scoreCount 条'),
-        if (errorText?.isNotEmpty ?? false) ...[
-          const SizedBox(height: 4),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      ),
+      if (errorText?.isNotEmpty ?? false)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Row(
             children: [
               Expanded(
                 child: SelectableText(
                   errorText!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: Color(0xFFB42318),
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: TextStyle(color: MiuixTheme.of(context).colors.error),
                 ),
               ),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: errorText!));
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(const SnackBar(content: Text('错误信息已复制')));
-                },
-                icon: const Icon(Icons.copy_rounded, size: 16),
-                label: const Text('复制'),
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFFB42318),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  visualDensity: VisualDensity.compact,
+              Tooltip(
+                message: '复制',
+                child: MiuixIconButton(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: errorText!));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(const SnackBar(content: Text('错误信息已复制')));
+                  },
+                  child: const Icon(Icons.copy_rounded),
                 ),
               ),
             ],
           ),
-          Text(
-            '日志默认关闭：在「关于 → 诊断日志」打开记录后复现问题，即可导出完整请求与响应',
-            style: TextStyle(
-              fontSize: 11,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-        ],
-        const _PersonalDataSection(),
-        const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: isLoading ? null : onRefresh,
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-            ),
-            child: isLoading
-                ? const AnimatedEllipsis(text: '同步中')
-                : Text(isGraduateAccount ? '重新同步课表' : '重新同步课表与成绩'),
-          ),
         ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: onOpenScores,
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                child: const Text('查看成绩'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: OutlinedButton(
-                onPressed: isLoading
-                    ? null
-                    : () {
-                        AppScope.of(context).diagnostics.addAction('退出登录');
-                        onLogout();
-                      },
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  foregroundColor: AppColors.primaryDeep,
-                ),
-                child: const Text('退出登录'),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+      const _PersonalDataSection(),
+      const SizedBox(height: 16),
+      MiuixButton(
+        onPressed: isLoading ? null : onRefresh,
+        colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+        child: isLoading
+            ? const AnimatedEllipsis(text: '同步中')
+            : Text(isGraduateAccount ? '重新同步课表' : '重新同步课表与成绩'),
+      ),
+      const SizedBox(height: 12),
+      MiuixButton(
+        onPressed: isLoading
+            ? null
+            : () {
+                AppScope.of(context).diagnostics.addAction('退出登录');
+                onLogout();
+              },
+        child: const Text('退出登录'),
+      ),
+    ],
+  );
 }
 
 /// ehall2「新个人数据」区块：一卡通 / 校园网 / 图书馆 / 邮箱。
@@ -1678,42 +1528,18 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     final displayItems = (items == null || items.isEmpty)
         ? _placeholderItems(items == null ? '加载中…' : '暂无数据')
         : items;
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(top: 4, bottom: 4),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var i = 0; i < displayItems.length; i += 2)
-            Padding(
-              padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: _PersonalDataTile(
-                      item: displayItems[i],
-                      onTap: _tapActionFor(context, displayItems[i]),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: i + 1 < displayItems.length
-                        ? _PersonalDataTile(
-                            item: displayItems[i + 1],
-                            onTap: _tapActionFor(context, displayItems[i + 1]),
-                          )
-                        : const SizedBox(),
-                  ),
-                ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: MiuixCard(
+        child: Column(
+          children: [
+            for (final item in displayItems)
+              _PersonalDataTile(
+                item: item,
+                onTap: _tapActionFor(context, item),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1799,65 +1625,15 @@ class _PersonalDataTile extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      // opaque：整个条目区域（含文字间的空白）都可点，否则只有文字本身
-      // 能命中，点击体验很差。
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Ehall2PersonalDataItem.displayIcon(item.wid),
-                size: 15,
-                color: AppColors.primaryDeep,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  item.displayTitle,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            item.displayMainInfo,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary(context),
-            ),
-          ),
-          // 小字这一行**始终占位**，没有内容时放一个空格。
-          //
-          // 只把 if 判断去掉是不够的：`Text('')` 的高度是 0，占不住这一行；
-          // 放一个空格才有真实行高。这样数据回来时条目不会突然长高，
-          // 上下两块半屏的对齐也不会跟着跳。
-          Text(
-            item.displaySubInfo.isEmpty ? ' ' : item.displaySubInfo,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => MiuixBasicComponent(
+    title: item.displayTitle,
+    summary: [
+      item.displayMainInfo,
+      if (item.displaySubInfo.isNotEmpty) item.displaySubInfo,
+    ].join('\n'),
+    startAction: Icon(Ehall2PersonalDataItem.displayIcon(item.wid), size: 22),
+    onClick: onTap,
+  );
 }
 
 /// 打开外部链接；先把当前弹窗关掉，失败时提示并写诊断日志。
@@ -2124,49 +1900,6 @@ class _EmailDialogOption extends StatelessWidget {
   }
 }
 
-class _InfoTile extends StatelessWidget {
-  const _InfoTile({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 72,
-            child: Text(
-              label,
-              style: TextStyle(
-                color: AppColors.textSecondary(context),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                color: AppColors.textPrimary(context),
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _SelectInfoTile extends StatelessWidget {
   const _SelectInfoTile({
     required this.label,
@@ -2184,61 +1917,20 @@ class _SelectInfoTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 当前生效学期可能来自缓存或服务端回退值，未必出现在列表中，
-    // 补齐后才能正确回显，避免下拉框显示为空。
-    final options = <String>[...values];
-    final current = selected?.trim() ?? '';
-    if (current.isNotEmpty && !options.contains(current)) {
-      options.insert(0, current);
+    final options = values
+        .where((value) => value.trim().isNotEmpty)
+        .toSet()
+        .toList();
+    if (options.isEmpty) {
+      return MiuixBasicComponent(title: label, summary: '暂无学期列表');
     }
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 72,
-            child: Text(
-              label,
-              style: TextStyle(
-                color: AppColors.textSecondary(context),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          Expanded(
-            child: SizedBox(
-              height: 22,
-              child: options.isEmpty
-                  ? Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        '暂无学期列表',
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          color: AppColors.textSecondary(context),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    )
-                  : SemesterSelector(
-                      value: options,
-                      selected: current.isEmpty ? null : current,
-                      onChanged: enabled
-                          ? (semesterName) {
-                              onChanged(semesterName);
-                            }
-                          : null,
-                    ),
-            ),
-          ),
-        ],
-      ),
+    final index = options.indexOf(selected ?? '');
+    return MiuixOverlaySpinnerPreference(
+      title: label,
+      items: [for (final option in options) MiuixDropdownItem(text: option)],
+      selectedIndex: index < 0 ? 0 : index,
+      enabled: enabled,
+      onSelectedIndexChange: (index) => onChanged(options[index]),
     );
   }
 }
@@ -2249,8 +1941,12 @@ class _InputField extends StatefulWidget {
     required this.controller,
     this.obscure = false,
     this.focusNode,
+    this.textInputAction = TextInputAction.next,
+    this.onSubmitted,
   });
 
+  final TextInputAction textInputAction;
+  final ValueChanged<String>? onSubmitted;
   final String label;
   final TextEditingController controller;
   final bool obscure;
@@ -2265,21 +1961,18 @@ class _InputFieldState extends State<_InputField> {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
+    return MiuixTextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
       obscureText: widget.obscure && _obscured,
-      decoration: InputDecoration(
-        labelText: widget.label,
-        filled: true,
-        fillColor: AppColors.cardSoft(context),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: BorderSide.none,
-        ),
-        suffixIcon: widget.obscure
-            ? IconButton(
-                tooltip: _obscured ? '显示密码' : '隐藏密码',
+      label: widget.label,
+      singleLine: true,
+      textInputAction: widget.textInputAction,
+      onSubmitted: widget.onSubmitted,
+      trailingIcon: widget.obscure
+          ? Tooltip(
+              message: _obscured ? '显示密码' : '隐藏密码',
+              child: MiuixIconButton(
                 onPressed: () {
                   setState(() {
                     _obscured = !_obscured;
@@ -2288,102 +1981,18 @@ class _InputFieldState extends State<_InputField> {
                     context,
                   ).diagnostics.addAction(_obscured ? '隐藏密码' : '显示密码');
                 },
-                color: AppColors.textSecondary(context),
-                icon: Icon(
-                  _obscured
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  size: 20,
-                ),
-              )
-            : null,
-      ),
-    );
-  }
-}
-
-/// 「强制登录」开关：遇到单处登录提示时直接继续，不再询问。
-///
-/// 只有账号开启了单处登录、且已有其它会话时才会走到这条提示；没开启时
-/// 这个开关不起任何作用，所以文案只描述「跳过提示」，不谈踢出。
-class _ForceSingleSessionOption extends StatelessWidget {
-  const _ForceSingleSessionOption({
-    required this.value,
-    required this.onChanged,
-    required this.onShowHelp,
-    required this.onOpenRetrievePassword,
-  });
-
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  /// 点「?」时展示完整前因后果。
-  final VoidCallback onShowHelp;
-
-  /// 同一行右侧的「找回密码」链接。
-  final VoidCallback onOpenRetrievePassword;
-
-  @override
-  Widget build(BuildContext context) {
-    final textSecondary = AppColors.textSecondary(context);
-    final linkColor = AppColors.isDark(context)
-        ? AppColors.primary
-        : AppColors.primaryDeep;
-    return Row(
-      children: [
-        InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => onChanged(!value),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Checkbox(
-                value: value,
-                onChanged: (checked) => onChanged(checked ?? false),
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                activeColor: AppColors.primaryDeep,
-              ),
-              const SizedBox(width: 2),
-              Text(
-                '强制登录',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary(context),
+                child: IconTheme.merge(
+                  data: IconThemeData(color: AppColors.textSecondary(context)),
+                  child: Icon(
+                    _obscured
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 20,
+                  ),
                 ),
               ),
-            ],
-          ),
-        ),
-        IconButton(
-          onPressed: onShowHelp,
-          tooltip: '了解这项设置',
-          visualDensity: VisualDensity.compact,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-          icon: Icon(Icons.help_outline_rounded, size: 16, color: textSecondary),
-        ),
-        // 找回密码与强制登录同处一行，靠右放置，避免登录按钮下方再堆一行文字。
-        const Spacer(),
-        InkWell(
-          borderRadius: BorderRadius.circular(6),
-          onTap: onOpenRetrievePassword,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: Text(
-              '找回密码',
-              style: TextStyle(
-                fontSize: 12,
-                color: linkColor,
-                fontWeight: FontWeight.w700,
-                decoration: TextDecoration.underline,
-                decorationColor: linkColor,
-              ),
-            ),
-          ),
-        ),
-      ],
+            )
+          : null,
     );
   }
 }
@@ -2552,10 +2161,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
       backgroundColor: AppColors.card(context),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      icon: const Icon(
-        Icons.login_outlined,
-        color: AppColors.primaryDeep,
-      ),
+      icon: const Icon(Icons.login_outlined, color: AppColors.primaryDeep),
       title: const Text(IdsSingleSessionHint.title),
       content: Scrollbar(
         controller: _scrollController,
@@ -2611,13 +2217,10 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Checkbox(
+                      MiuixCheckbox(
                         value: _remember,
                         onChanged: (value) =>
                             setState(() => _remember = value ?? false),
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        activeColor: AppColors.primaryDeep,
                       ),
                       const SizedBox(width: 4),
                       Expanded(
@@ -2641,10 +2244,11 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
           onPressed: () => _close(_SingleSessionAction.cancel),
           child: const Text('取消'),
         ),
-        FilledButton(
+        MiuixButton(
           onPressed: widget.canContinue
               ? () => _close(_SingleSessionAction.continueLogin)
               : null,
+          colors: MiuixButtonDefaults.buttonColorsPrimary(context),
           child: const Text(IdsSingleSessionHint.continueAction),
         ),
       ],
@@ -2752,10 +2356,7 @@ class _SingleSessionEntryCard extends StatelessWidget {
 enum _SingleSessionAction { cancel, openPreferences, continueLogin }
 
 /// 单处登录弹窗的返回值：用户选择的动作 + 是否勾选了「记住选择」。
-typedef _SingleSessionResult = ({
-  _SingleSessionAction action,
-  bool remember,
-});
+typedef _SingleSessionResult = ({_SingleSessionAction action, bool remember});
 
 /// 网页代理失败时的排查提醒（文案见 [WebProxyFailureHint]）。
 ///
@@ -2854,685 +2455,3 @@ enum _LoginMode { account, qr }
 ///
 /// 它是登录卡片的**第二屏**而不是弹窗：免密是一整套流程（四步说明 + 链接 +
 /// 状态），塞进半屏弹层会很挤，也容易被误关。
-class _QrLoginPanel extends StatefulWidget {
-  const _QrLoginPanel({
-    super.key,
-    required this.viewModel,
-    required this.onSwitchToPassword,
-  });
-
-  final LoginViewModel viewModel;
-
-  /// 底部「密码登录」：切回账密表单。
-  final VoidCallback onSwitchToPassword;
-
-  @override
-  State<_QrLoginPanel> createState() => _QrLoginPanelState();
-}
-
-class _QrLoginPanelState extends State<_QrLoginPanel> {
-  String? _link;
-
-  /// 链接生成时刻：剪贴板里的「生成时间」固定用它，重复复制不会变。
-  DateTime? _generatedAt;
-  String _deviceModel = '这台设备';
-  String _status = '';
-  Timer? _timer;
-  bool _busy = false;
-  bool _expired = false;
-  int _elapsedSeconds = 0;
-
-  /// 当前进行到第几步（0 起步），驱动步骤清单的图标与文字状态。
-  int _step = 0;
-
-  /// 用户取消了系统分享：此时给出手动粘贴的兜底提示。
-  bool _shareCancelled = false;
-
-  /// 发起授权时的公网 IP 与归属地：写进安全提醒，便于用户判断是否本人操作。
-  String? _clientIp;
-  String? _ipLocation;
-
-  /// 离屏卡片：分享时把它截图成 PNG。
-  final GlobalKey _cardKey = GlobalKey();
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_loadDeviceModel());
-  }
-
-  Future<void> _loadDeviceModel() async {
-    final model = await DeviceModelService.model();
-    if (!mounted) return;
-    setState(() => _deviceModel = model);
-  }
-
-  Future<void> _requestLink() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _expired = false;
-      _shareCancelled = false;
-      _step = 0;
-      _status = '正在向教务申请授权码…';
-    });
-    final uuid = await widget.viewModel.startQrLogin();
-    if (!mounted) return;
-    if (uuid == null) {
-      setState(() {
-        _busy = false;
-        _status = '获取失败，请稍后重试';
-      });
-      return;
-    }
-    _generatedAt = DateTime.now();
-    // IP 与归属地只用于安全提醒：拿不到就不写，绝不阻塞分享。
-    // 必须先取到再拼链接——确认页要把它们显示出来。
-    _clientIp = await widget.viewModel.fetchClientIp();
-    final ip = _clientIp;
-    _ipLocation = ip == null ? null : await widget.viewModel.fetchIpLocation(ip);
-    if (!mounted) return;
-    final link = _shareLink(uuid);
-    final text = _clipboardText(link);
-    // 剪贴板作为保底：分享失败或被取消时用户仍能自己粘贴。
-    await Clipboard.setData(ClipboardData(text: text));
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _link = link;
-      _step = 1;
-      _status = '已复制链接';
-    });
-    _startPolling();
-    // 直接拉起系统分享，省去用户退到微信、找传输助手、再粘贴。
-    await _shareCard(text);
-  }
-
-  /// 分享登录卡片（二维码 + 全部说明）；拿不到二维码时退回纯文本。
-  Future<void> _shareCard(String text) async {
-    try {
-      // 卡片是随 setState 才入树的：等一帧再留一点余量，确保已经画完。
-      await WidgetsBinding.instance.endOfFrame;
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      if (!mounted) return;
-      final boundary = _cardKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
-      if (boundary == null) {
-        await _shareText(text);
-        return;
-      }
-      final image = await boundary.toImage(pixelRatio: 3);
-      final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (data == null) {
-        await _shareText(text);
-        return;
-      }
-      if (!mounted) return;
-      final box = context.findRenderObject() as RenderBox?;
-      final result = await SharePlus.instance.share(
-        ShareParams(
-          files: [
-            XFile.fromData(
-              data.buffer.asUint8List(),
-              name: '梨课程免密登录.png',
-              mimeType: 'image/png',
-            ),
-          ],
-          text: text,
-          subject: '梨课程免密登录',
-          sharePositionOrigin: box == null
-              ? null
-              : box.localToGlobal(Offset.zero) & box.size,
-        ),
-      );
-      if (!mounted) return;
-      if (result.status == ShareResultStatus.dismissed) {
-        setState(() => _shareCancelled = true);
-      }
-    } catch (_) {
-      if (!mounted) return;
-      await _shareText(text);
-    }
-  }
-
-  /// 分享出去的就是 CAS 官方的扫码确认页。
-  ///
-  /// 曾经在这外面套过一层自建静态页（`course.njust.store/login-auth.html`）：
-  /// 用 URL 参数展示发起设备与有效期，再用前端 HMAC 签名防篡改。那层已经去掉——
-  /// 密钥写死在公开页面里等于没有，还多一个「代码发了、页面没发」的部署依赖，
-  /// 也让用户在非学校域名上点「确认登录」。官方链接本身就会要求已登录的统一
-  /// 身份认证账号确认，多包一层只是多一个故障点。
-  String _shareLink(String uuid) => widget.viewModel.qrLoginLink(uuid);
-
-  /// 拉起系统分享面板（微信用「发送给朋友 → 文件传输助手」即可）。
-  Future<void> _shareText(String text) async {
-    try {
-      final box = context.findRenderObject() as RenderBox?;
-      final result = await SharePlus.instance.share(
-        ShareParams(
-          text: text,
-          subject: '梨课程免密登录',
-          // iPad 必须有锚点矩形，否则系统分享会崩。
-          sharePositionOrigin: box == null
-              ? null
-              : box.localToGlobal(Offset.zero) & box.size,
-        ),
-      );
-      if (!mounted) return;
-      if (result.status == ShareResultStatus.dismissed) {
-        setState(() => _shareCancelled = true);
-      }
-    } catch (_) {
-      // 分享不可用（桌面 / Web / 无可用目标）：内容已经在剪贴板里，给出手动粘贴提示。
-      if (!mounted) return;
-      setState(() => _shareCancelled = true);
-    }
-  }
-
-  /// 复制到剪贴板的完整说明：链接、生成时间、有效期与设备核对提醒。
-  ///
-  /// 用户多半会把链接粘到微信里再点开，所以必须写清「是谁在登录哪台设备」，
-  /// 否则被转发后对方无从判断。
-  String _clipboardText(String link) {
-    String two(int value) => value.toString().padLeft(2, '0');
-    // 固定按 UTC+8 展示：设备时区不一致时，用户对不上「什么时候生成的」。
-    final utc8 = (_generatedAt ?? DateTime.now())
-        .toUtc()
-        .add(const Duration(hours: 8));
-    final stamp =
-        '${utc8.year}-${two(utc8.month)}-${two(utc8.day)} '
-        '${two(utc8.hour)}:${two(utc8.minute)}:${two(utc8.second)}'
-        '（UTC+8）';
-    return '请用微信扫一扫打开下面的链接，按提示确认登录：\n\n'
-        '$link\n'
-        '-------\n\n'
-        '生成时间：$stamp\n\n'
-        '链接约 2 分钟内有效，请尽快访问。\n\n'
-        '${_clientIp == null && _ipLocation == null ? '' : '本次授权申请自：${_ipLocation ?? '未知地区'}${_clientIp == null ? '' : '（IP $_clientIp）'}\n\n'}'
-        '安全提醒\n\n'
-        '打开链接将授权您的 南京理工大学统一身份认证账号 登录到'
-        '「$_deviceModel」设备上的梨课程 APP 中。请确认确属您本人操作。'
-        '若链接由他人发送给您，或设备名称与你的实际设备不符，'
-        '请勿点击，以免账号被他人盗用。';
-  }
-
-  void _startPolling() {
-    _timer?.cancel();
-    _elapsedSeconds = 0;
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) async {
-      if (!mounted || _expired) return;
-      _elapsedSeconds += 2;
-      // 教务侧的授权码约 2 分钟失效（实测 65 秒仍有效、195 秒已返回 3），
-      // 本地超时对齐到 120 秒，避免用户对着一条已经作废的链接干等。
-      if (_elapsedSeconds > 120) {
-        _markExpired();
-        return;
-      }
-      final status = await widget.viewModel.pollQrLoginStatus();
-      if (!mounted || _expired) return;
-      switch (status) {
-        case 1:
-          _timer?.cancel();
-          setState(() {
-            _step = 3;
-            _status = '已确认，正在提交授权…';
-          });
-          final ok = await widget.viewModel.loginWithQrCode();
-          if (!mounted) return;
-          if (ok) {
-            // 登录成功后 isLoggedIn 变真，整张卡片会切到账号面板，
-            // 这里只补一句结果提示。
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(
-                const SnackBar(content: Text('登录成功，已同步课表与成绩')),
-              );
-          } else {
-            setState(
-              () => _status = widget.viewModel.lastError ?? '登录失败，请重试',
-            );
-          }
-        case 2:
-          setState(() {
-            _step = 2;
-            _status = '已扫描，等待你点击「确认登录」';
-          });
-        case 3:
-          _markExpired();
-      }
-    });
-  }
-
-  void _markExpired() {
-    _timer?.cancel();
-    widget.viewModel.cancelQrLogin();
-    if (!mounted) return;
-    setState(() {
-      _expired = true;
-      _step = 0;
-      _status = '授权码已失效，请重新获取';
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    widget.viewModel.cancelQrLogin();
-    super.dispose();
-  }
-
-  static const _qrSteps = [
-    '点击「获取链接」并发送给「文件传输助手」',
-    '在微信「文件传输助手」对话框中打开链接',
-    '点击页面上的「确认登录」',
-    '返回梨课程，自动完成登录',
-  ];
-
-  /// 第 [index] 步的状态：0 未开始、1 当前、2 已完成。
-  ///
-  /// 第 2、3 步合成一个阶段：粘贴与点击是连续动作，App 感知不到中间事件，
-  /// 硬拆会让第 2 步永远不推进。
-  int _stateOf(int index) {
-    switch (_step) {
-      case 0:
-        return index == 0 ? 1 : 0;
-      case 1:
-        if (index == 0) return 2;
-        return index <= 2 ? 1 : 0;
-      case 2:
-        return index <= 2 ? 2 : 1;
-      default:
-        return 2;
-    }
-  }
-
-  Widget _buildStepRow(int index, Color textSecondary) {
-    final state = _stateOf(index);
-    final color = state == 0
-        ? AppColors.divider(context)
-        : AppColors.primaryDeep;
-    final textColor = state == 0
-        ? textSecondary
-        : (state == 1 ? AppColors.textPrimary(context) : textSecondary);
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            state == 2
-                ? Icons.check_circle_rounded
-                : (state == 1
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked),
-            size: 16,
-            color: color,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '${index + 1}. ${_qrSteps[index]}',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: textColor,
-                fontWeight: state == 1 ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final textSecondary = AppColors.textSecondary(context);
-    // 固定高度 + 固定底栏：按钮和「或」永远贴在卡片底部，
-    // 上面的状态、链接再长也不会把按钮推得上下跳。
-    return SizedBox(
-      height: 360,
-      child: Stack(
-        children: [
-          Column(
-            children: [
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '免密登录',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary(context),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '在手机上打开链接并点击确认，无需输入密码。',
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.4,
-                      color: textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  for (var index = 0; index < _qrSteps.length; index++)
-                    _buildStepRow(index, textSecondary),
-                  if (_status.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      _status,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: textSecondary,
-                      ),
-                    ),
-                  ],
-                  if (_shareCancelled) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '分享失败？请手动粘贴到文件传输助手并点击链接',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.4,
-                        color: textSecondary,
-                      ),
-                    ),
-                  ],
-                  if (_link != null) ...[
-                    const SizedBox(height: 8),
-                    SelectableText(
-                      _link!,
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.4,
-                        color: textSecondary,
-                      ),
-                    ),
-                  ],
-                  if (_ipLocation != null || _clientIp != null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      '本次授权申请自：${_ipLocation ?? '未知地区'}'
-                      '${_clientIp == null ? '' : '（IP $_clientIp）'}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.4,
-                        color: textSecondary,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _busy ? null : () => unawaited(_requestLink()),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDeep,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              child: Text(
-                _link == null ? '获取链接' : (_expired ? '重新获取' : '再次分享'),
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Expanded(
-                child: Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: AppColors.divider(context),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(
-                  '或',
-                  style: TextStyle(fontSize: 12, color: textSecondary),
-                ),
-              ),
-              Expanded(
-                child: Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: AppColors.divider(context),
-                ),
-              ),
-            ],
-          ),
-          Center(
-            child: TextButton.icon(
-              onPressed: widget.viewModel.isLoading
-                  ? null
-                  : widget.onSwitchToPassword,
-              icon: const Icon(Icons.password_rounded, size: 18),
-              label: const Text('密码登录'),
-            ),
-          ),
-            ],
-          ),
-          // 离屏卡片：放在屏幕外，仅用于截图成 PNG 分享，不参与可见布局。
-          if (_link != null)
-            Positioned(
-              left: -1400,
-              top: 0,
-              child: RepaintBoundary(
-                key: _cardKey,
-                child: _QrShareCard(
-                  link: _link!,
-                  deviceModel: _deviceModel,
-                  generatedAt: _generatedAt,
-                  location: _ipLocation,
-                  clientIp: _clientIp,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 分享用的登录卡片：二维码 + 链接 + 时间 + 归属地 + 安全提醒。
-///
-/// 微信只会取图片、丢掉文本，所以卡片必须自带全部信息。
-class _QrShareCard extends StatelessWidget {
-  const _QrShareCard({
-    required this.link,
-    required this.deviceModel,
-    required this.generatedAt,
-    this.location,
-    this.clientIp,
-  });
-
-  final String link;
-  final String deviceModel;
-  final DateTime? generatedAt;
-  final String? location;
-  final String? clientIp;
-
-  @override
-  Widget build(BuildContext context) {
-    String two(int value) => value.toString().padLeft(2, '0');
-    final t = (generatedAt ?? DateTime.now())
-        .toUtc()
-        .add(const Duration(hours: 8));
-    final stamp =
-        '${t.year}-${two(t.month)}-${two(t.day)} '
-        '${two(t.hour)}:${two(t.minute)}:${two(t.second)}（UTC+8）';
-    final secondary = TextStyle(
-      fontSize: 10,
-      height: 1.5,
-      color: const Color(0xFF5A6270),
-    );
-    return Container(
-      width: 320,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 品牌色头部：这张图会被转发到微信里，第一眼要看得出是「梨课程」的
-          // 授权页，而不是一张来路不明的二维码。
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF6D5BD0), Color(0xFF9184EA)],
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '梨课程 · 扫码登录',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '用微信扫一扫，在手机上确认登录',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.4,
-                    color: Colors.white.withValues(alpha: 0.92),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFFE6E3F2)),
-                    ),
-                    // 本地生成二维码：不额外请求教务，也不受 Referer / Cookie 影响。
-                    child: QrImageView(
-                      data: link,
-                      size: 176,
-                      backgroundColor: Colors.white,
-                      padding: EdgeInsets.zero,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Center(
-                  child: Text(
-                    '扫不出来时，可在微信里打开下方链接',
-                    textAlign: TextAlign.center,
-                    style: secondary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(link, style: secondary),
-                const SizedBox(height: 10),
-                Container(height: 0.6, color: const Color(0xFFE6E3F2)),
-                const SizedBox(height: 10),
-                Text('生成时间：$stamp', style: secondary),
-                Text('链接约 2 分钟内有效，请尽快访问。', style: secondary),
-                if (location != null || clientIp != null)
-                  Text(
-                    '本次授权申请自：${location ?? '未知地区'}'
-                    '${clientIp == null ? '' : '（IP $clientIp）'}',
-                    style: secondary,
-                  ),
-                const SizedBox(height: 10),
-                const Text(
-                  '安全提醒',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF1F2430),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '打开链接将授权您的 南京理工大学统一身份认证账号 登录到'
-                  '「$deviceModel」设备上的梨课程 APP 中。请确认确属您本人操作。'
-                  '若链接由他人发送给您，或设备名称与你的实际设备不符，'
-                  '请勿点击，以免账号被他人盗用。',
-                  style: secondary,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 登录说明：统一身份认证的网址可点击直接打开。
-class _IdsPortalHint extends StatelessWidget {
-  const _IdsPortalHint({required this.url, required this.onOpen});
-
-  final String url;
-  final VoidCallback onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final linkColor = AppColors.isDark(context)
-        ? AppColors.primary
-        : AppColors.primaryDeep;
-    return Text.rich(
-      TextSpan(
-        style: TextStyle(
-          fontSize: 12,
-          height: 1.5,
-          color: AppColors.textSecondary(context),
-        ),
-        children: [
-          const TextSpan(text: '请使用统一身份认证（'),
-          WidgetSpan(
-            alignment: PlaceholderAlignment.baseline,
-            baseline: TextBaseline.alphabetic,
-            child: GestureDetector(
-              onTap: onOpen,
-              child: Text(
-                url,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: linkColor,
-                  fontWeight: FontWeight.w700,
-                  decoration: TextDecoration.underline,
-                  decorationColor: linkColor,
-                ),
-              ),
-            ),
-          ),
-          const TextSpan(
-            text: '）的账号密码。学号去掉字母前缀后以 9 开头为本科生，其余为研究生。',
-          ),
-        ],
-      ),
-    );
-  }
-}

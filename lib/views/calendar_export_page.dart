@@ -1,3 +1,5 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -6,7 +8,6 @@ import '../models/course_block_data.dart';
 import '../services/calendar_export_service.dart';
 import '../services/diagnostic_export_service.dart' show shareOriginOf;
 import '../widgets/app_confirm_dialog.dart';
-import '../widgets/bottom_safe_area.dart';
 
 /// 课表导出为 .ics 日历文件。
 ///
@@ -59,204 +60,209 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
         final canExport =
             startDate != null && courses.isNotEmpty && eventCount > 0;
 
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('导出到日历'),
-            backgroundColor: Colors.transparent,
-          ),
-          body: ListView(
-            // 底部是主操作按钮，必须给三键导航的系统栏留位置。
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              16 + bottomSafePadding(context),
-            ),
-            children: [
-              if (startDate == null) ...[
-                _buildCard(
+        final pageChildren = <Widget>[
+          if (startDate == null) ...[
+            _buildCard(
+              context,
+              title: '缺少学期开始日期',
+              children: [
+                _buildNote(
                   context,
-                  title: '缺少学期开始日期',
-                  children: [
-                    _buildNote(
-                      context,
-                      text:
-                          '课程日期由「学期开始日期」推算。请先回到设置页设置该学期'
-                          '第 1 周星期一的日期，再来导出。',
-                    ),
-                    const SizedBox(height: 14),
-                    OutlinedButton.icon(
-                      onPressed: () => Navigator.of(context).maybePop(),
-                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                      label: const Text('返回设置'),
-                    ),
-                  ],
+                  text:
+                      '课程日期由「学期开始日期」推算。请先回到设置页设置该学期'
+                      '第 1 周星期一的日期，再来导出。',
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
+                MiuixButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.arrow_back_rounded, size: 18),
+                      const SizedBox(width: 8),
+                      const Text('返回设置'),
+                    ],
+                  ),
+                ),
               ],
-              _buildCard(
+            ),
+            const SizedBox(height: 16),
+          ],
+          _buildCard(
+            context,
+            title: '导出范围',
+            subtitle: '教务课程、自定义课程与考试可分别取舍',
+            children: [
+              _buildSwitchRow(
                 context,
-                title: '导出范围',
-                subtitle: '教务课程、自定义课程与考试可分别取舍',
+                title: '教务课程',
+                description: '从教务系统拉取的课表（含本地调整）',
+                value: includeRemote,
+                onChanged: (value) => setState(() => includeRemote = value),
+              ),
+              const SizedBox(height: 16),
+              _buildSwitchRow(
+                context,
+                title: '自定义课程',
+                description: '自己添加的课程与事务',
+                value: includeCustom,
+                onChanged: (value) => setState(() => includeCustom = value),
+              ),
+              const SizedBox(height: 16),
+              _buildSwitchRow(
+                context,
+                title: '考试安排',
+                description: '考试时间与考场',
+                value: includeExams,
+                onChanged: (value) => setState(() => includeExams = value),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                courses.isEmpty
+                    ? '暂无可导出的课程'
+                    : '已选 ${courses.length} 门课程，将生成 $eventCount 个日程',
+                style: TextStyle(
+                  color: AppColors.textSecondary(context),
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _buildCard(
+            context,
+            title: '上课提醒',
+            subtitle: '日程自带的闹钟，导入后由日历应用触发',
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  _buildSwitchRow(
-                    context,
-                    title: '教务课程',
-                    description: '从教务系统拉取的课表（含本地调整）',
-                    value: includeRemote,
-                    onChanged: (value) => setState(() => includeRemote = value),
+                  for (final minutes in remindOptions)
+                    ChoiceChip(
+                      label: Text(minutes == 0 ? '不提醒' : '提前 $minutes 分钟'),
+                      selected: remindMinutes == minutes,
+                      onSelected: (_) =>
+                          setState(() => remindMinutes = minutes),
+                      selectedColor: AppColors.primaryDeep.withValues(
+                        alpha: 0.18,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _buildCard(
+            context,
+            title: '描述格式',
+            subtitle: '日程详情里多条信息的排布方式',
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('每条一行'),
+                    selected:
+                        descriptionStyle == CalendarDescriptionStyle.newline,
+                    onSelected: (_) => setState(
+                      () => descriptionStyle = CalendarDescriptionStyle.newline,
+                    ),
+                    selectedColor: AppColors.primaryDeep.withValues(
+                      alpha: 0.18,
+                    ),
                   ),
-                  const SizedBox(height: 16),
-                  _buildSwitchRow(
-                    context,
-                    title: '自定义课程',
-                    description: '自己添加的课程与事务',
-                    value: includeCustom,
-                    onChanged: (value) => setState(() => includeCustom = value),
-                  ),
-                  const SizedBox(height: 16),
-                  _buildSwitchRow(
-                    context,
-                    title: '考试安排',
-                    description: '考试时间与考场',
-                    value: includeExams,
-                    onChanged: (value) => setState(() => includeExams = value),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    courses.isEmpty
-                        ? '暂无可导出的课程'
-                        : '已选 ${courses.length} 门课程，将生成 $eventCount 个日程',
-                    style: TextStyle(
-                      color: AppColors.textSecondary(context),
-                      fontSize: 13,
+                  ChoiceChip(
+                    label: const Text('单行 · 分隔'),
+                    selected:
+                        descriptionStyle == CalendarDescriptionStyle.inline,
+                    onSelected: (_) => setState(
+                      () => descriptionStyle = CalendarDescriptionStyle.inline,
+                    ),
+                    selectedColor: AppColors.primaryDeep.withValues(
+                      alpha: 0.18,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              _buildCard(
+              const SizedBox(height: 14),
+              _buildNote(
                 context,
-                title: '上课提醒',
-                subtitle: '日程自带的闹钟，导入后由日历应用触发',
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final minutes in remindOptions)
-                        ChoiceChip(
-                          label: Text(minutes == 0 ? '不提醒' : '提前 $minutes 分钟'),
-                          selected: remindMinutes == minutes,
-                          onSelected: (_) =>
-                              setState(() => remindMinutes = minutes),
-                          selectedColor: AppColors.primaryDeep.withValues(
-                            alpha: 0.18,
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
+                text: descriptionStyle == CalendarDescriptionStyle.newline
+                    ? '周次、节次、教师、地点、备注各占一行。华为、Google、'
+                          'Apple 日历等大多数应用都能显示换行。'
+                    : '全部并成一行、用「·」分隔。若你的日历把换行显示成字面量'
+                          ' \\n，改用这个。',
               ),
-              const SizedBox(height: 16),
-              _buildCard(
+            ],
+          ),
+          const SizedBox(height: 16),
+          _buildCard(
+            context,
+            title: '导出',
+            subtitle: '生成 .ics 文件，优先用日历应用打开',
+            children: [
+              _buildNote(
                 context,
-                title: '描述格式',
-                subtitle: '日程详情里多条信息的排布方式',
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('每条一行'),
-                        selected:
-                            descriptionStyle ==
-                            CalendarDescriptionStyle.newline,
-                        onSelected: (_) => setState(
-                          () => descriptionStyle =
-                              CalendarDescriptionStyle.newline,
-                        ),
-                        selectedColor: AppColors.primaryDeep.withValues(
-                          alpha: 0.18,
-                        ),
-                      ),
-                      ChoiceChip(
-                        label: const Text('单行 · 分隔'),
-                        selected:
-                            descriptionStyle == CalendarDescriptionStyle.inline,
-                        onSelected: (_) => setState(
-                          () => descriptionStyle =
-                              CalendarDescriptionStyle.inline,
-                        ),
-                        selectedColor: AppColors.primaryDeep.withValues(
-                          alpha: 0.18,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  _buildNote(
-                    context,
-                    text: descriptionStyle == CalendarDescriptionStyle.newline
-                        ? '周次、节次、教师、地点、备注各占一行。华为、Google、'
-                              'Apple 日历等大多数应用都能显示换行。'
-                        : '全部并成一行、用「·」分隔。若你的日历把换行显示成字面量'
-                              ' \\n，改用这个。',
-                  ),
-                ],
+                text:
+                    '会先尝试唤起系统日历打开；没有可用的日历应用时，'
+                    '再回退到分享面板（可发给 QQ / 微信 / 文件管理）。'
+                    '重复导入同一份课表会覆盖旧日程，不会叠出重复课表。',
               ),
-              const SizedBox(height: 16),
-              _buildCard(
-                context,
-                title: '导出',
-                subtitle: '生成 .ics 文件，优先用日历应用打开',
-                children: [
-                  _buildNote(
-                    context,
-                    text:
-                        '会先尝试唤起系统日历打开；没有可用的日历应用时，'
-                        '再回退到分享面板（可发给 QQ / 微信 / 文件管理）。'
-                        '重复导入同一份课表会覆盖旧日程，不会叠出重复课表。',
-                  ),
-                  const SizedBox(height: 14),
-                  Builder(
-                    builder: (buttonContext) {
-                      return SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: canExport && !exporting
-                              ? () => _export(
-                                  buttonContext,
-                                  courses: courses,
-                                  startDate: startDate,
-                                  eventCount: eventCount,
-                                )
-                              : null,
-                          icon: Icon(
+              const SizedBox(height: 14),
+              Builder(
+                builder: (buttonContext) {
+                  return SizedBox(
+                    width: double.infinity,
+                    child: MiuixButton(
+                      onPressed: canExport && !exporting
+                          ? () => _export(
+                              buttonContext,
+                              courses: courses,
+                              startDate: startDate,
+                              eventCount: eventCount,
+                            )
+                          : null,
+                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
                             exporting
                                 ? Icons.hourglass_top_rounded
                                 : Icons.event_available_rounded,
                             size: 18,
                           ),
-                          label: Text(exporting ? '正在导出…' : '导出并打开'),
-                        ),
-                      );
-                    },
-                  ),
-                  if (resultHint != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      resultHint!,
-                      style: TextStyle(
-                        color: AppColors.textSecondary(context),
-                        fontSize: 13,
+                          const SizedBox(width: 8),
+                          Text(exporting ? '正在导出…' : '导出并打开'),
+                        ],
                       ),
                     ),
-                  ],
-                ],
+                  );
+                },
               ),
+              if (resultHint != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  resultHint!,
+                  style: TextStyle(
+                    color: AppColors.textSecondary(context),
+                    fontSize: 13,
+                  ),
+                ),
+              ],
             ],
+          ),
+        ];
+
+        return AppPage(
+          title: '导出到日历',
+          scrollable: true,
+          content: (contentPadding) => ListView(
+            // 底部是主操作按钮，必须给三键导航的系统栏留位置。
+            padding: contentPadding + EdgeInsets.fromLTRB(16, 12, 16, 16),
+            children: pageChildren,
           ),
         );
       },
@@ -345,44 +351,35 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
     String? subtitle,
     required List<Widget> children,
   }) {
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: AppColors.textPrimary(context),
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          if (subtitle != null) ...[
-            const SizedBox(height: 6),
+      child: MiuixCard(
+        insideMargin: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Text(
-              subtitle,
+              title,
               style: TextStyle(
-                color: AppColors.textSecondary(context),
-                fontSize: 13,
+                color: AppColors.textPrimary(context),
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
               ),
             ),
+            if (subtitle != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  color: AppColors.textSecondary(context),
+                  fontSize: 13,
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            ...children,
           ],
-          const SizedBox(height: 20),
-          ...children,
-        ],
+        ),
       ),
     );
   }

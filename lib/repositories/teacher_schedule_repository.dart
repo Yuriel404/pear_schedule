@@ -103,8 +103,8 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   LocalTeacherScheduleRepository(
     this._service,
     this._store, {
-    TeacherDirectoryFetcher? fetchDirectory,
-  }) : _fetchDirectory = fetchDirectory;
+    this._fetchDirectory,
+  });
 
   final NjustJwcService _service;
   final TeacherDirectoryStore _store;

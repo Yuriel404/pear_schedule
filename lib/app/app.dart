@@ -3,8 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_miuix/miuix.dart';
 
-import 'app_colors.dart';
+import 'app_theme.dart';
 import '../views/root_page.dart';
 import 'app_scope.dart';
 import 'page_view_observer.dart';
@@ -78,10 +79,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       child: ListenableBuilder(
         // 除了全局状态，还要监听设置：数据收集授权变化时要重建 TelemetryGate，
         // 决定这一刻是否启用遥测（原生端包 Clarity、Web 端注入统计脚本）。
-        listenable: Listenable.merge([
-          dependencies.root,
-          dependencies.settings,
-        ]),
+        listenable: dependencies.settings,
         builder: (context, child) {
           // 主题模式由「设置 → 主题」控制（root 监听 settings，切换后从
           // 这里重建 MaterialApp，全局即时生效）。`system` 交给
@@ -91,13 +89,6 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             'system' => ThemeMode.system,
             _ => ThemeMode.light,
           };
-          // 提示条弹出形态：floating = Toast，悬浮于内容上方；
-          // fixed = SnackBar，贴底并撑满宽度。
-          final snackBarTheme = SnackBarThemeData(
-            behavior: dependencies.settings.floatingSnackBar
-                ? SnackBarBehavior.floating
-                : SnackBarBehavior.fixed,
-          );
           return MaterialApp(
             debugShowCheckedModeBanner: false,
             title: '梨课程',
@@ -111,50 +102,27 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             ],
             supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
             themeMode: materialThemeMode,
-            theme: ThemeData(
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: AppColors.primary,
-                brightness: Brightness.light,
-              ),
-              scaffoldBackgroundColor: const Color(0xFFF8F4FF),
-              snackBarTheme: snackBarTheme,
-              appBarTheme: const AppBarTheme(
-                backgroundColor: Colors.transparent,
-                surfaceTintColor: Colors.transparent,
-                systemOverlayStyle: SystemUiOverlayStyle(
-                  statusBarColor: Colors.transparent,
-                  statusBarIconBrightness: Brightness.dark,
-                  statusBarBrightness: Brightness.light,
-                ),
-              ),
-              useMaterial3: true,
+            theme: AppTheme.material(
+              Brightness.light,
+              floatingSnackBar: dependencies.settings.floatingSnackBar,
             ),
-            darkTheme: ThemeData(
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: AppColors.primary,
-                brightness: Brightness.dark,
-              ),
-              scaffoldBackgroundColor: const Color(0xFF2A263D),
-              snackBarTheme: snackBarTheme,
-              appBarTheme: const AppBarTheme(
-                backgroundColor: Colors.transparent,
-                surfaceTintColor: Colors.transparent,
-                systemOverlayStyle: SystemUiOverlayStyle(
-                  statusBarColor: Colors.transparent,
-                  statusBarIconBrightness: Brightness.light,
-                  statusBarBrightness: Brightness.dark,
-                ),
-              ),
-              useMaterial3: true,
+            darkTheme: AppTheme.material(
+              Brightness.dark,
+              floatingSnackBar: dependencies.settings.floatingSnackBar,
             ),
             // 数据收集授权（默认关闭）：未授权时什么遥测都不启用（原生端不包
             // Clarity、Web 端不注入统计脚本）——连初始化都不会发生，也就没有
             // 采集与上报；用户随时开关都即时生效。放在 builder 里而不是整棵
             // MaterialApp 之外，是为了让会话类统计覆盖所有路由与弹窗，同时
             // 不影响本地化、主题这些 Ability 的初始化顺序。
-            builder: (context, child) => TelemetryGate(
-              enabled: dependencies.settings.dataCollectionEnabled,
-              child: child ?? const SizedBox.shrink(),
+            builder: (context, child) => MiuixTheme(
+              data: AppTheme.miuix(Theme.of(context).brightness).copyWith(
+                fontWeightAdjustment: MediaQuery.boldTextOf(context) ? 100 : 0,
+              ),
+              child: TelemetryGate(
+                enabled: dependencies.settings.dataCollectionEnabled,
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
             home: const _SystemUiOverlay(child: RootPage()),
           );

@@ -12,7 +12,7 @@ import 'diagnostic_log.dart';
 import 'update_apk_file.dart';
 
 class AppUpdateService {
-  AppUpdateService({DiagnosticLog? diagnostics}) : _diagnostics = diagnostics;
+  AppUpdateService({this._diagnostics});
 
   static const _updateInstallerChannel = MethodChannel(
     'njust_schedule/update_installer',

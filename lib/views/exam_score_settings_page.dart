@@ -1,10 +1,11 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../background/background_sync_copy.dart';
 import '../background/background_sync_run_log.dart';
-import '../widgets/bottom_safe_area.dart';
 import 'background_sync_log_page.dart';
 
 /// 「考试与成绩提醒」二级页：新内容提醒 + 后台定期检查都收在这里。
@@ -53,119 +54,119 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
       listenable: dependencies.settings,
       builder: (context, child) {
         final settings = dependencies.settings;
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('考试与成绩提醒'),
-            backgroundColor: Colors.transparent,
-          ),
-          body: ListView(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              16 + bottomSafePadding(context),
-            ),
+        final pageChildren = <Widget>[
+          _SectionCard(
+            title: '新内容提醒',
+            description: '发现新的考试安排或成绩时，选择提醒方式。',
             children: [
-              _SectionCard(
-                title: '新内容提醒',
-                description: '发现新的考试安排或成绩时，选择提醒方式。',
-                children: [
-                  _GroupLabel('考试安排'),
-                  _SwitchRow(
-                    title: '弹窗提醒',
-                    subtitle: '打开应用时提醒',
-                    value: settings.examAlertPopupEnabled,
-                    onChanged: settings.setExamAlertPopupEnabled,
-                  ),
-                  _SwitchRow(
-                    title: '系统通知',
-                    subtitle: '通过系统通知栏提醒',
-                    value: settings.examAlertNotificationEnabled,
-                    onChanged: settings.setExamAlertNotificationEnabled,
-                  ),
-                  _GroupLabel('成绩更新'),
-                  _SwitchRow(
-                    title: '弹窗提醒',
-                    subtitle: '打开应用时提醒',
-                    value: settings.scoreAlertPopupEnabled,
-                    onChanged: settings.setScoreAlertPopupEnabled,
-                  ),
-                  _SwitchRow(
-                    title: '系统通知',
-                    subtitle: '通过系统通知栏提醒',
-                    value: settings.scoreAlertNotificationEnabled,
-                    onChanged: settings.setScoreAlertNotificationEnabled,
-                  ),
-                  _Footnote('系统通知需要获得设备通知权限。'),
-                ],
+              _GroupLabel('考试安排'),
+              _SwitchRow(
+                title: '弹窗提醒',
+                subtitle: '打开应用时提醒',
+                value: settings.examAlertPopupEnabled,
+                onChanged: settings.setExamAlertPopupEnabled,
               ),
-              const SizedBox(height: 16),
-              _SectionCard(
-                title: '后台自动检查',
-                description:
-                    '应用关闭后，系统将根据设备状态定期检查考试安排和成绩。'
-                    '实际检查时间由系统调度。不保证一定可用。',
-                children: [
-                  _SwitchRow(
-                    title: '检查考试安排',
-                    subtitle: '自动检查考试安排变更',
-                    value: settings.backgroundExamCheckEnabled,
-                    onChanged: (value) =>
-                        _setBackgroundCheck(context, exam: value),
-                  ),
-                  _SwitchRow(
-                    title: '检查成绩',
-                    subtitle: '自动检查成绩更新',
-                    value: settings.backgroundScoreCheckEnabled,
-                    onChanged: (value) =>
-                        _setBackgroundCheck(context, score: value),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _latestLabel(_latest),
-                    style: TextStyle(
-                      color: AppColors.textSecondary(context),
-                      fontSize: 13,
+              _SwitchRow(
+                title: '系统通知',
+                subtitle: '通过系统通知栏提醒',
+                value: settings.examAlertNotificationEnabled,
+                onChanged: settings.setExamAlertNotificationEnabled,
+              ),
+              _GroupLabel('成绩更新'),
+              _SwitchRow(
+                title: '弹窗提醒',
+                subtitle: '打开应用时提醒',
+                value: settings.scoreAlertPopupEnabled,
+                onChanged: settings.setScoreAlertPopupEnabled,
+              ),
+              _SwitchRow(
+                title: '系统通知',
+                subtitle: '通过系统通知栏提醒',
+                value: settings.scoreAlertNotificationEnabled,
+                onChanged: settings.setScoreAlertNotificationEnabled,
+              ),
+              _Footnote('系统通知需要获得设备通知权限。'),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _SectionCard(
+            title: '后台自动检查',
+            description:
+                '应用关闭后，系统将根据设备状态定期检查考试安排和成绩。'
+                '实际检查时间由系统调度。不保证一定可用。',
+            children: [
+              _SwitchRow(
+                title: '检查考试安排',
+                subtitle: '自动检查考试安排变更',
+                value: settings.backgroundExamCheckEnabled,
+                onChanged: (value) => _setBackgroundCheck(context, exam: value),
+              ),
+              _SwitchRow(
+                title: '检查成绩',
+                subtitle: '自动检查成绩更新',
+                value: settings.backgroundScoreCheckEnabled,
+                onChanged: (value) =>
+                    _setBackgroundCheck(context, score: value),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _latestLabel(_latest),
+                style: TextStyle(
+                  color: AppColors.textSecondary(context),
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _NavRow(
+                title: '检查记录',
+                description: '查看历史检查时间与结果',
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const BackgroundSyncLogPage(),
+                      settings: const RouteSettings(
+                        name: '/settings/exam-score/log',
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  _NavRow(
-                    title: '检查记录',
-                    description: '查看历史检查时间与结果',
-                    onTap: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const BackgroundSyncLogPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/exam-score/log',
-                          ),
-                        ),
-                      );
-                      await _loadLatest();
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _checking ? null : () => _runNow(context),
-                      icon: _checking
+                  );
+                  await _loadLatest();
+                },
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: MiuixButton(
+                  onPressed: _checking ? null : () => _runNow(context),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _checking
                           ? const SizedBox(
                               width: 16,
                               height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.refresh_rounded, size: 18),
-                      label: Text(_checking ? '检查中…' : '立即检查'),
-                    ),
+                      const SizedBox(width: 8),
+                      Text(_checking ? '检查中…' : '立即检查'),
+                    ],
                   ),
-                  _Footnote(
-                    '后台检查仅用于发现考试安排和成绩更新。'
-                    '检查结果保存在本机，不会因启用此功能而上传为使用统计数据。',
-                  ),
-                ],
+                ),
+              ),
+              _Footnote(
+                '后台检查仅用于发现考试安排和成绩更新。'
+                '检查结果保存在本机，不会因启用此功能而上传为使用统计数据。',
               ),
             ],
+          ),
+        ];
+
+        return AppPage(
+          title: '考试与成绩提醒',
+          scrollable: true,
+          content: (contentPadding) => ListView(
+            padding: contentPadding + EdgeInsets.fromLTRB(16, 12, 16, 16),
+            children: pageChildren,
           ),
         );
       },
@@ -250,43 +251,34 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: AppColors.textPrimary(context),
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
+      child: MiuixCard(
+        insideMargin: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                color: AppColors.textPrimary(context),
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            description,
-            style: TextStyle(
-              color: AppColors.textSecondary(context),
-              fontSize: 13,
-              height: 1.4,
+            const SizedBox(height: 6),
+            Text(
+              description,
+              style: TextStyle(
+                color: AppColors.textSecondary(context),
+                fontSize: 13,
+                height: 1.4,
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          ...children,
-        ],
+            const SizedBox(height: 16),
+            ...children,
+          ],
+        ),
       ),
     );
   }

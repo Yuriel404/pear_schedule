@@ -9,9 +9,8 @@ import 'web_proxy_config.dart';
 import 'web_network_options.dart';
 
 class NjustSession {
-  NjustSession({BrowserClient? client, DiagnosticLog? diagnostics})
-    : _client = client ?? BrowserClient(),
-      _diagnostics = diagnostics {
+  NjustSession({BrowserClient? client, this._diagnostics})
+    : _client = client ?? BrowserClient() {
     _client.withCredentials = true;
   }
 

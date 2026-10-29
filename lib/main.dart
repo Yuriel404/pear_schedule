@@ -8,7 +8,6 @@ import 'services/diagnostic_log.dart';
 export 'app/app.dart' show MyApp;
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
   // 启动阶段不再初始化任何遥测：Firebase 已彻底移除（依赖与原生配置均已删除，
   // 原因见 app/telemetry_gate_io.dart 顶部注释），Clarity 的初始化放在
   // [TelemetryGate] 里——未授权时连初始化都不会发生，授权变化时由它动态生效。
@@ -20,7 +19,10 @@ Future<void> main() async {
   // 处理**，未捕获异常仍走 Flutter 默认路径，行为与不包这一层时一致。
   runZoned(
     // Web 代理由网络层在首次请求时初始化，不阻塞本地页面。
-    () => runApp(const MyApp()),
+    () {
+      WidgetsFlutterBinding.ensureInitialized();
+      runApp(const MyApp());
+    },
     zoneSpecification: ZoneSpecification(
       print: (self, parent, zone, line) {
         // 不是 Clarity 的行，或诊断日志尚未打开时，addClarityLine 内部直接丢弃。

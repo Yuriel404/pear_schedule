@@ -1,10 +1,11 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../models/exam_entry.dart';
-import '../widgets/bottom_safe_area.dart';
 
 class ExamsPage extends StatefulWidget {
   const ExamsPage({super.key});
@@ -23,19 +24,14 @@ class _ExamsPageState extends State<ExamsPage> {
         final exams = viewModel.sortedExams;
         final hasCachedExams = !viewModel.isLoggedIn && viewModel.hasExamsCache;
 
-        return Scaffold(
-          appBar: AppBar(
-            title: Text(hasCachedExams ? '考试安排（缓存）' : '考试安排'),
-            backgroundColor: Colors.transparent,
-          ),
-          body: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              16 + bottomSafePadding(context),
+        return AppPage(
+          title: hasCachedExams ? '考试安排（缓存）' : '考试安排',
+          content: (contentPadding) => Padding(
+            padding: contentPadding,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: _buildBody(context, exams: exams),
             ),
-            child: _buildBody(context, exams: exams),
           ),
         );
       },
@@ -80,19 +76,8 @@ class _ExamsPageState extends State<ExamsPage> {
               ),
             ),
           ),
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.shadow(context),
-                blurRadius: 18,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
+        MiuixCard(
+          insideMargin: const EdgeInsets.all(18),
           child: Row(
             children: [
               Container(
@@ -152,19 +137,8 @@ class _ExamCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
+    return MiuixCard(
+      insideMargin: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -280,48 +254,39 @@ class _ExamPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Container(
+      child: SizedBox(
         width: double.infinity,
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: AppColors.card(context),
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadow(context),
-              blurRadius: 18,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.fact_check_outlined,
-              size: 40,
-              color: AppColors.primaryDeep,
-            ),
-            const SizedBox(height: 14),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
+        child: MiuixCard(
+          insideMargin: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.fact_check_outlined,
+                size: 40,
+                color: AppColors.primaryDeep,
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                color: AppColors.textSecondary(context),
-                height: 1.5,
+              const SizedBox(height: 14),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(context),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: AppColors.textSecondary(context),
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

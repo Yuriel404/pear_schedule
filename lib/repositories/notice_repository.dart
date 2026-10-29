@@ -19,8 +19,8 @@ class NoticeRepository {
     this._remote,
     this._metadata,
     this._storage, {
-    ServerClock? clock,
-  }) : _clock = clock;
+    this._clock,
+  });
 
   /// 已经提示过的版本号（已规范化，不含前导 `v`）。
   static const _promptedVersionKey = 'prompted_update_version';

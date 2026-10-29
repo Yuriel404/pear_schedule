@@ -18,9 +18,8 @@ import 'diagnostic_log.dart';
 /// - **不持久化**：偏差只活在内存里。用户改完系统时间后，留着上次算出的偏差
 ///   反而更错，而下一个响应立刻就能把偏差校正回来。
 class ServerClock extends ChangeNotifier {
-  ServerClock({DiagnosticLog? diagnostics, DateTime Function()? localNow})
-    : _diagnostics = diagnostics,
-      _localNow = localNow ?? DateTime.now;
+  ServerClock({this._diagnostics, DateTime Function()? localNow})
+    : _localNow = localNow ?? DateTime.now;
 
   /// 偏差超过这个值就算"设备时间异常"。
   ///

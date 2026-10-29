@@ -9,6 +9,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
+import android.view.Surface
+import android.view.SurfaceHolder
+import io.flutter.embedding.android.FlutterSurfaceView
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -20,6 +23,19 @@ class MainActivity : FlutterActivity() {
     private var screenCaptureChannel: MethodChannel? = null
     private var screenCaptureCallback: Activity.ScreenCaptureCallback? = null
     private var screenCaptureWanted = false
+    private var flutterSurfaceView: FlutterSurfaceView? = null
+
+    override fun onFlutterSurfaceViewCreated(view: FlutterSurfaceView) {
+        super.onFlutterSurfaceViewCreated(view)
+        flutterSurfaceView = view
+        view.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                requestDisplayRefreshRate()
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+            override fun surfaceDestroyed(holder: SurfaceHolder) {}
+        })
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -137,6 +153,32 @@ class MainActivity : FlutterActivity() {
         // resume 之后才注册：Activity 尚未 resume 时注册可能直接抛异常，而异常会被
         // 静默吞掉，表现就是「功能装上了但从来不提示」。
         if (screenCaptureWanted) registerScreenCapture()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) requestDisplayRefreshRate()
+    }
+
+    private fun requestDisplayRefreshRate() {
+        val display = window.decorView.display ?: return
+        val currentMode = display.mode
+        val refreshRate = display.supportedModes
+            .filter { it.physicalWidth == currentMode.physicalWidth &&
+                it.physicalHeight == currentMode.physicalHeight }
+            .maxOf { it.refreshRate }
+        window.attributes = window.attributes.apply {
+            preferredRefreshRate = refreshRate
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            flutterSurfaceView?.setRequestedFrameRate(refreshRate)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            flutterSurfaceView?.holder?.surface?.takeIf { it.isValid }?.setFrameRate(
+                refreshRate,
+                Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+            )
+        }
     }
 
     /**

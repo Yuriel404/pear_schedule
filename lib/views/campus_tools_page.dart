@@ -1,3 +1,4 @@
+import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,7 +6,6 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/cached_image_store.dart';
 import '../services/image_save_service.dart';
-import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
 
 /// 校园日历与地图的 CDN 图片；换图只需改这三处地址。
@@ -193,41 +193,36 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('校园工具'),
-        backgroundColor: Colors.transparent,
-      ),
-      body: RefreshIndicator(
-        onRefresh: _handleRefresh,
-        child: ListView(
-          // 内容不足一屏时也要能下拉。
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            16,
-            12,
-            16,
-            16 + bottomSafePadding(context),
-          ),
-          children: [
-            for (final image in _images) ...[
-              _CampusToolImageCard(
-                entry: image,
-                reloadToken: _reloadToken,
-                onSave: () => _handleSave(image),
+    return AppPage(
+      title: '校园工具',
+      content: (contentPadding) => Padding(
+        padding: contentPadding,
+        child: RefreshIndicator(
+          onRefresh: _handleRefresh,
+          child: ListView(
+            // 内容不足一屏时也要能下拉。
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+            children: [
+              for (final image in _images) ...[
+                _CampusToolImageCard(
+                  entry: image,
+                  reloadToken: _reloadToken,
+                  onSave: () => _handleSave(image),
+                ),
+                const SizedBox(height: 16),
+              ],
+              Text(
+                '下拉可刷新图片，长按图片可保存到相册；点开后可双指缩放',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: AppColors.textSecondary(context),
+                ),
               ),
-              const SizedBox(height: 16),
             ],
-            Text(
-              '下拉可刷新图片，长按图片可保存到相册；点开后可双指缩放',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -376,42 +371,42 @@ class _CampusImagePreviewPageState extends State<_CampusImagePreviewPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title),
-        backgroundColor: Colors.transparent,
-        actions: [
-          IconButton(
-            onPressed: _save,
-            icon: const Icon(Icons.save_alt),
-            tooltip: '保存到相册',
-          ),
-        ],
-      ),
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        color: AppColors.cardSoft(context),
-        child: GestureDetector(
-          // 预览页是看大图的地方，长按同样保存到相册。
-          // opaque 让留白区域也能响应；长按与缩放/拖动靠手势竞技区分：
-          // 按住不动由长按胜出，一有位移则交给 InteractiveViewer。
-          behavior: HitTestBehavior.opaque,
-          onLongPress: _save,
-          child: InteractiveViewer(
-            minScale: 1,
-            maxScale: _campusImageMaxScale,
-            // 放大后可以单指拖动查看局部。
-            child: Center(
-              child: CachedNetworkImage(
-                url: widget.imageUrl,
-                fit: BoxFit.contain,
-                alignment: Alignment.center,
-                decodedScale: _campusImageDecodedScale,
-                placeholder: const Center(child: CircularProgressIndicator()),
-                errorBuilder: (context, error) {
-                  return const _ImageMessage(message: '图片加载失败');
-                },
+    return AppPage(
+      title: widget.title,
+      actions: [
+        IconButton(
+          onPressed: _save,
+          icon: const Icon(Icons.save_alt),
+          tooltip: '保存到相册',
+        ),
+      ],
+      content: (contentPadding) => Padding(
+        padding: contentPadding,
+        child: Container(
+          width: double.infinity,
+          height: double.infinity,
+          color: AppColors.cardSoft(context),
+          child: GestureDetector(
+            // 预览页是看大图的地方，长按同样保存到相册。
+            // opaque 让留白区域也能响应；长按与缩放/拖动靠手势竞技区分：
+            // 按住不动由长按胜出，一有位移则交给 InteractiveViewer。
+            behavior: HitTestBehavior.opaque,
+            onLongPress: _save,
+            child: InteractiveViewer(
+              minScale: 1,
+              maxScale: _campusImageMaxScale,
+              // 放大后可以单指拖动查看局部。
+              child: Center(
+                child: CachedNetworkImage(
+                  url: widget.imageUrl,
+                  fit: BoxFit.contain,
+                  alignment: Alignment.center,
+                  decodedScale: _campusImageDecodedScale,
+                  placeholder: const Center(child: CircularProgressIndicator()),
+                  errorBuilder: (context, error) {
+                    return const _ImageMessage(message: '图片加载失败');
+                  },
+                ),
               ),
             ),
           ),

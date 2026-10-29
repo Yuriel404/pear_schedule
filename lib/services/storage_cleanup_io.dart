@@ -38,18 +38,13 @@ StorageCleanupService createStorageCleanupService({
 
 class _IoStorageCleanupService extends StorageCleanupService {
   _IoStorageCleanupService({
-    required PreferencesService preferences,
-    required DiagnosticLog diagnostics,
-    required AppUpdateService updates,
-    required Future<void> Function() clearRemoteDataCache,
-    required List<StorageCleanupExtraItem> extraItems,
-    required Future<Directory> Function() tempDirectoryProvider,
-  }) : _preferences = preferences,
-       _diagnostics = diagnostics,
-       _updates = updates,
-       _clearRemoteDataCache = clearRemoteDataCache,
-       _extraItems = extraItems,
-       _tempDirectoryProvider = tempDirectoryProvider;
+    required this._preferences,
+    required this._diagnostics,
+    required this._updates,
+    required this._clearRemoteDataCache,
+    required this._extraItems,
+    required this._tempDirectoryProvider,
+  });
 
   final PreferencesService _preferences;
   final DiagnosticLog _diagnostics;

@@ -1,3 +1,5 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -52,29 +54,27 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
     );
     final scope = AppScope.of(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('成绩单'),
-        backgroundColor: Colors.transparent,
-        actions: [
-          IconButton(
-            tooltip: _showIdentity ? '隐藏姓名与学号' : '显示姓名与学号',
-            icon: Icon(
-              _showIdentity
-                  ? Icons.visibility_rounded
-                  : Icons.visibility_off_rounded,
-            ),
-            onPressed: () => setState(() => _showIdentity = !_showIdentity),
+    return AppPage(
+      title: '成绩单',
+      actions: [
+        IconButton(
+          tooltip: _showIdentity ? '隐藏姓名与学号' : '显示姓名与学号',
+          icon: Icon(
+            _showIdentity
+                ? Icons.visibility_rounded
+                : Icons.visibility_off_rounded,
           ),
-          IconButton(
-            tooltip: '分享成绩单图片',
-            icon: const Icon(Icons.ios_share_rounded),
-            onPressed: _sharing ? null : _share,
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          onPressed: () => setState(() => _showIdentity = !_showIdentity),
+        ),
+        IconButton(
+          tooltip: '分享成绩单图片',
+          icon: const Icon(Icons.ios_share_rounded),
+          onPressed: _sharing ? null : _share,
+        ),
+      ],
+      scrollable: true,
+      content: (contentPadding) => SingleChildScrollView(
+        padding: contentPadding + const EdgeInsets.fromLTRB(16, 12, 16, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -117,9 +117,7 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
   }
 
   Future<void> _share() async {
-    final identityNote = _showIdentity
-        ? '图片中会包含姓名与学号。'
-        : '图片中已隐藏姓名与学号。';
+    final identityNote = _showIdentity ? '图片中会包含姓名与学号。' : '图片中已隐藏姓名与学号。';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -134,8 +132,9 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          MiuixButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
+            colors: MiuixButtonDefaults.buttonColorsPrimary(context),
             child: const Text('导出并分享'),
           ),
         ],
@@ -323,11 +322,11 @@ class _ReportContent extends StatelessWidget {
         const SizedBox(height: 22),
         Row(
           children: [
-            _Stat(label: '加权均分', value: stats.averageScore?.toStringAsFixed(2) ?? '--'),
             _Stat(
-              label: '总学分',
-              value: _trimNumber(stats.totalCredits),
+              label: '加权均分',
+              value: stats.averageScore?.toStringAsFixed(2) ?? '--',
             ),
+            _Stat(label: '总学分', value: _trimNumber(stats.totalCredits)),
             _Stat(label: '总学时', value: _trimNumber(_totalHoursOf(entries))),
             _Stat(
               label: showAllRecords ? '记录数' : '课程数',
@@ -367,7 +366,9 @@ class _ReportContent extends StatelessWidget {
   static double _totalHoursOf(Iterable<ScoreEntry> entries) {
     final byCourse = <String, double>{};
     for (final entry in entries) {
-      final hours = double.tryParse(entry.totalHours.trim().replaceAll(',', '.'));
+      final hours = double.tryParse(
+        entry.totalHours.trim().replaceAll(',', '.'),
+      );
       if (hours == null || hours <= 0) continue;
       final current = byCourse[entry.groupKey] ?? 0;
       if (hours > current) {
@@ -397,7 +398,8 @@ class _SemesterBlock extends StatelessWidget {
       if (stats.gpa != null) 'GPA ${stats.gpa!.toStringAsFixed(2)}',
       if (stats.averageScore != null)
         '均分 ${stats.averageScore!.toStringAsFixed(2)}',
-      if (stats.totalCredits > 0) '学分 ${_ReportContent._trimNumber(stats.totalCredits)}',
+      if (stats.totalCredits > 0)
+        '学分 ${_ReportContent._trimNumber(stats.totalCredits)}',
       '${entries.length} ${showAllRecords ? '条' : '门'}',
     ];
     return Column(

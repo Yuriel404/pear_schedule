@@ -41,11 +41,10 @@ class NjustJwcService {
   NjustJwcService({
     NjustSession Function()? sessionFactory,
     DiagnosticLog? diagnostics,
-    SessionPersistence? sessionPersistence,
+    this._sessionPersistence,
   }) : _sessionFactory =
            sessionFactory ?? (() => NjustSession(diagnostics: diagnostics)),
-       _diagnostics = diagnostics,
-       _sessionPersistence = sessionPersistence;
+       _diagnostics = diagnostics;
   final NjustSession Function() _sessionFactory;
   final DiagnosticLog? _diagnostics;
 

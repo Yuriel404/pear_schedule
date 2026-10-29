@@ -18,11 +18,9 @@ import 'diagnostic_log.dart';
 class AppNotificationService {
   AppNotificationService({
     FlutterLocalNotificationsPlugin? plugin,
-    DiagnosticLog? diagnostics,
-    bool requestPermissionWhenNeeded = true,
-  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
-       _diagnostics = diagnostics,
-       _requestPermissionWhenNeeded = requestPermissionWhenNeeded;
+    this._diagnostics,
+    this._requestPermissionWhenNeeded = true,
+  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
   final FlutterLocalNotificationsPlugin _plugin;
   final DiagnosticLog? _diagnostics;

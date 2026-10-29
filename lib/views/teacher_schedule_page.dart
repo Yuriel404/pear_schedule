@@ -1,3 +1,4 @@
+import '../widgets/app_page.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -42,12 +43,10 @@ class _TeacherSchedulePageState extends State<TeacherSchedulePage> {
       listenable: viewModel,
       builder: (context, child) {
         final hint = viewModel.blockedHint;
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('教师课表查询'),
-            backgroundColor: Colors.transparent,
-          ),
-          body: SafeArea(
+        return AppPage(
+          title: '教师课表查询',
+          content: (contentPadding) => Padding(
+            padding: contentPadding,
             child: Column(
               children: [
                 if (hint != null) QueryHintBanner(message: hint),
@@ -280,16 +279,10 @@ class _TeacherScheduleResultPageState
   @override
   Widget build(BuildContext context) {
     final teacher = widget.teacher;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('教师课表'),
-        backgroundColor: Colors.transparent,
-      ),
-      body: SafeArea(
-        // 结果面板**刻意不带左右内缩**：它原本是搜索页里的一块区域，缩进由
-        // 搜索页的 Padding(16) 提供。这里它自己就是一整页，缩进必须在这里补上，
-        // 否则标题、周次筛选、冲突筛选、列表与课表会一路贴到屏幕左右边缘。
-        // 数值与搜索页保持一致，两个页面看起来才是同一套边距。
+    return AppPage(
+      title: '教师课表',
+      content: (contentPadding) => Padding(
+        padding: contentPadding,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: ListenableBuilder(

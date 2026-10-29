@@ -53,7 +53,7 @@ flutter pub get
 flutter run
 ```
 
-使用 `flutter devices` 查看可运行的平台，或通过 `flutter run -d <设备ID>` 指定设备。已在 Flutter 3.47.4 / Dart 3.13.3 环境执行验证；`pubspec.yaml` 保留原项目 SDK 约束和业务依赖。
+使用 `flutter devices` 查看可运行的平台，或通过 `flutter run -d <设备ID>` 指定设备。已在 Flutter 3.47.4 / Dart 3.13.3 环境执行验证；主工程 Dart SDK 约束为 `^3.12.2`。
 
 Web 构建和本地服务：
 

@@ -1,3 +1,5 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,7 +9,6 @@ import '../app/app_scope.dart';
 import '../services/diagnostic_export_service.dart';
 import '../services/diagnostic_log.dart';
 import '../widgets/app_confirm_dialog.dart';
-import '../widgets/bottom_safe_area.dart';
 
 /// 把响应正文的说明性信息渲染成详情页可读文本。
 ///
@@ -152,33 +153,25 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       listenable: _log,
       builder: (context, child) {
         final entries = _log.recentFirst;
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('诊断日志'),
-            backgroundColor: Colors.transparent,
-            actions: [
-              IconButton(
-                tooltip: kIsWeb ? '导出全部并下载' : '导出全部并分享',
-                onPressed: entries.isEmpty ? null : _shareAll,
-                icon: Icon(
-                  kIsWeb ? Icons.download_rounded : Icons.ios_share_rounded,
-                ),
+        return AppPage(
+          title: '诊断日志',
+          actions: [
+            IconButton(
+              tooltip: kIsWeb ? '导出全部并下载' : '导出全部并分享',
+              onPressed: entries.isEmpty ? null : _shareAll,
+              icon: Icon(
+                kIsWeb ? Icons.download_rounded : Icons.ios_share_rounded,
               ),
-              IconButton(
-                tooltip: '清空',
-                onPressed: entries.isEmpty ? null : _confirmClear,
-                icon: const Icon(Icons.delete_outline_rounded),
-              ),
-            ],
-          ),
-          // 用 builder 惰性构建：内存窗口较大时也不会一次性建出所有卡片。
-          body: ListView.builder(
-            padding: EdgeInsets.fromLTRB(
-              12,
-              12,
-              12,
-              24 + bottomSafePadding(context),
             ),
+            IconButton(
+              tooltip: '清空',
+              onPressed: entries.isEmpty ? null : _confirmClear,
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
+          ],
+          scrollable: true,
+          content: (contentPadding) => ListView.builder(
+            padding: contentPadding + EdgeInsets.fromLTRB(12, 12, 12, 24),
             itemCount:
                 (entries.isEmpty ? 2 : entries.length + 1) +
                 (_log.hasAlerts ? 1 : 0),
@@ -353,13 +346,16 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         const SizedBox(height: 10),
         SizedBox(
           width: double.infinity,
-          child: FilledButton.icon(
+          child: MiuixButton(
             onPressed: _shareAll,
-            icon: const Icon(Icons.ios_share_rounded, size: 18),
-            label: const Text('导出并分享全部日志'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
-              padding: const EdgeInsets.symmetric(vertical: 12),
+            colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.ios_share_rounded, size: 18),
+                const SizedBox(width: 8),
+                const Text('导出并分享全部日志'),
+              ],
             ),
           ),
         ),
@@ -497,14 +493,22 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: MiuixButton(
                     onPressed: _sharing ? null : _handleShare,
-                    icon: Icon(
-                      kIsWeb ? Icons.download_rounded : Icons.ios_share_rounded,
-                      size: 16,
-                    ),
-                    label: Text(
-                      _sharing ? '导出中…' : (kIsWeb ? '导出并下载' : '导出这条并分享'),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          kIsWeb
+                              ? Icons.download_rounded
+                              : Icons.ios_share_rounded,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _sharing ? '导出中…' : (kIsWeb ? '导出并下载' : '导出这条并分享'),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -610,31 +614,24 @@ class _DiagnosticTextPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('$title · ${text.length} 字'),
-        backgroundColor: Colors.transparent,
-        actions: [
-          IconButton(
-            tooltip: '复制全文',
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: text));
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(const SnackBar(content: Text('已复制全文')));
-            },
-            icon: const Icon(Icons.copy_all_rounded),
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          14,
-          8,
-          14,
-          24 + bottomSafePadding(context),
+    return AppPage(
+      title: '$title · ${text.length} 字',
+      actions: [
+        IconButton(
+          tooltip: '复制全文',
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: text));
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(const SnackBar(content: Text('已复制全文')));
+          },
+          icon: const Icon(Icons.copy_all_rounded),
         ),
+      ],
+      scrollable: true,
+      content: (contentPadding) => SingleChildScrollView(
+        padding: contentPadding + EdgeInsets.fromLTRB(14, 8, 14, 24),
         child: SelectableText(
           text,
           style: TextStyle(

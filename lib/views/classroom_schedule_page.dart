@@ -1,3 +1,5 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -43,64 +45,61 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
-        return Scaffold(
-          appBar: AppBar(title: const Text('教室课表')),
-          body: SafeArea(
-            // 条件区固定、结果区独立滚动：结果多时只构建可见项，避免整页
-            // 一次性铺开上百间教室导致的卡顿。
+        return AppPage(
+          title: '教室课表',
+          content: (contentPadding) => Padding(
+            padding: contentPadding,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
               child: Column(
                 children: [
-                  Container(
+                  SizedBox(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppColors.card(context),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildSelectors(context),
-                        const SizedBox(height: 12),
-                        _buildTimeRow(context),
-                        if (viewModel.isNowMode) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            viewModel.dateDetail,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textSecondary(context),
+                    child: MiuixCard(
+                      insideMargin: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildSelectors(context),
+                          const SizedBox(height: 12),
+                          _buildTimeRow(context),
+                          if (viewModel.isNowMode) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              viewModel.dateDetail,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textSecondary(context),
+                              ),
                             ),
-                          ),
-                        ],
-                        if (viewModel.semesterStartDate == null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            '未设置学期开始日期，无法换算具体日期（可在设置中同步）',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.35,
-                              color: AppColors.textSecondary(context),
+                          ],
+                          if (viewModel.semesterStartDate == null) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              '未设置学期开始日期，无法换算具体日期（可在设置中同步）',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.35,
+                                color: AppColors.textSecondary(context),
+                              ),
                             ),
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        _buildSectionRangeRow(context),
-                        if (viewModel.isNowMode) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            '「现在」只显示当前大节；节次范围决定向教务请求哪几节',
-                            style: TextStyle(
-                              fontSize: 11,
-                              height: 1.35,
-                              color: AppColors.textSecondary(context),
+                          ],
+                          const SizedBox(height: 8),
+                          _buildSectionRangeRow(context),
+                          if (viewModel.isNowMode) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              '「现在」只显示当前大节；节次范围决定向教务请求哪几节',
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.35,
+                                color: AppColors.textSecondary(context),
+                              ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -125,14 +124,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             value: viewModel.selectedCampus,
             items: [
               for (final campus in ClassroomScheduleViewModel.campusCodes.keys)
-                DropdownMenuItem<String>(
-                  value: campus,
-                  child: Text(
-                    campus,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                (campus, campus),
             ],
             onChanged: viewModel.selectCampus,
           ),
@@ -143,7 +135,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             label: '教学楼',
             // 记忆里的楼栋可能还没出现在本次列表里（列表加载中），
             // DropdownButton 要求 value 必须命中 items，否则断言失败。
-            value: buildings.any(
+            value:
+                buildings.any(
                   (building) => building.id == viewModel.selectedBuildingId,
                 )
                 ? viewModel.selectedBuildingId
@@ -154,21 +147,11 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                 ? '暂无教学楼'
                 : '请选择',
             items: [
-              for (final building in buildings)
-                DropdownMenuItem<String>(
-                  value: building.id,
-                  child: Text(
-                    building.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+              for (final building in buildings) (building.id, building.name),
             ],
             onChanged: (value) {
               if (value == null) return;
-              final building = buildings.firstWhere(
-                (item) => item.id == value,
-              );
+              final building = buildings.firstWhere((item) => item.id == value);
               viewModel.selectBuilding(building);
             },
           ),
@@ -231,10 +214,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             value: viewModel.sectionStartFilter,
             hint: '请选择',
             items: _sectionRangeItems(),
-            onChanged: (value) => viewModel.setSectionRange(
-              value,
-              viewModel.sectionEndFilter,
-            ),
+            onChanged: (value) =>
+                viewModel.setSectionRange(value, viewModel.sectionEndFilter),
           ),
         ),
         Padding(
@@ -254,10 +235,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             value: viewModel.sectionEndFilter,
             hint: '请选择',
             items: _sectionRangeItems(),
-            onChanged: (value) => viewModel.setSectionRange(
-              viewModel.sectionStartFilter,
-              value,
-            ),
+            onChanged: (value) =>
+                viewModel.setSectionRange(viewModel.sectionStartFilter, value),
           ),
         ),
       ],
@@ -269,18 +248,11 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
   /// 按「大节」列而不是 1~13 小节：教务的节次本来就是按大节组织的，用户
   /// 说的也是「第二大节到第四大节」；小节号在请求时才由
   /// [ClassroomScheduleViewModel.sectionQueryStart] 换算。
-  List<DropdownMenuItem<int?>> _sectionRangeItems() {
+  List<(int?, String)> _sectionRangeItems() {
     return [
-      const DropdownMenuItem<int?>(value: null, child: Text('请选择')),
+      const (null, '请选择'),
       for (var index = 0; index < classroomSectionTitles.length; index++)
-        DropdownMenuItem<int?>(
-          value: index,
-          child: Text(
-            classroomSectionTitles[index],
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
+        (index, classroomSectionTitles[index]),
     ];
   }
 
@@ -536,10 +508,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                               value <= ClassroomScheduleViewModel.maxWeek;
                               value++
                             )
-                              DropdownMenuItem<int>(
-                                value: value,
-                                child: Text('第 $value 周'),
-                              ),
+                              (value, '第 $value 周'),
                           ],
                           onChanged: (value) {
                             if (value == null) return;
@@ -559,10 +528,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                               value <= DateTime.sunday;
                               value++
                             )
-                              DropdownMenuItem<int>(
-                                value: value,
-                                child: Text(scheduleDays[value - 1]),
-                              ),
+                              (value, scheduleDays[value - 1]),
                           ],
                           onChanged: (value) {
                             if (value == null) return;
@@ -575,15 +541,9 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
-                    child: FilledButton(
+                    child: MiuixButton(
                       onPressed: () => Navigator.of(context).pop(true),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primaryDeep,
-                        minimumSize: const Size.fromHeight(42),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
+                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                       child: const Text('确定'),
                     ),
                   ),
@@ -675,19 +635,17 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     Row(
                       children: [
                         Expanded(
-                          child: OutlinedButton(
-                            onPressed: () =>
-                                Navigator.of(context).pop('clear'),
+                          child: MiuixButton(
+                            onPressed: () => Navigator.of(context).pop('clear'),
                             child: const Text('清除'),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: FilledButton(
-                            onPressed: () =>
-                                Navigator.of(context).pop('apply'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.primaryDeep,
+                          child: MiuixButton(
+                            onPressed: () => Navigator.of(context).pop('apply'),
+                            colors: MiuixButtonDefaults.buttonColorsPrimary(
+                              context,
                             ),
                             child: const Text('确定'),
                           ),
@@ -1223,10 +1181,7 @@ class _ErrorPanel extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            FilledButton.tonal(
-              onPressed: onRetry,
-              child: const Text('重试'),
-            ),
+            FilledButton.tonal(onPressed: onRetry, child: const Text('重试')),
           ],
         ),
       ),
@@ -1272,9 +1227,10 @@ class ClassroomWeekPage extends StatelessWidget {
         ),
     ];
 
-    return Scaffold(
-      appBar: AppBar(title: Text('$roomName 教室课表')),
-      body: SafeArea(
+    return AppPage(
+      title: '$roomName 教室课表',
+      content: (contentPadding) => Padding(
+        padding: contentPadding,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Column(
@@ -1329,7 +1285,9 @@ class ClassroomWeekPage extends StatelessWidget {
   /// 拿不到周次或开学日期时返回 null，表头只显示「一/二/三」。
   List<String>? _headerDates(BuildContext context) {
     final targetWeek = week;
-    final startDate = AppScope.of(context).classroomSchedule.firstSelectableDate;
+    final startDate = AppScope.of(
+      context,
+    ).classroomSchedule.firstSelectableDate;
     if (targetWeek == null || startDate == null) return null;
     return [
       for (var index = 0; index < scheduleDays.length; index++)
@@ -1401,5 +1359,3 @@ class ClassroomWeekPage extends StatelessWidget {
     return '第 ${parts.join('、')} 周';
   }
 }
-
-

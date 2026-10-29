@@ -1,10 +1,11 @@
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../background/background_sync_copy.dart';
 import '../background/background_sync_run_log.dart';
-import '../widgets/bottom_safe_area.dart';
 
 /// 后台同步的运行记录。
 ///
@@ -38,27 +39,22 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('检查记录'),
-        backgroundColor: Colors.transparent,
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _records.isEmpty
-          ? _buildEmpty(context)
-          : ListView.separated(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                12,
-                16,
-                16 + bottomSafePadding(context),
+    return AppPage(
+      title: '检查记录',
+      content: (contentPadding) => Padding(
+        padding: contentPadding,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _records.isEmpty
+            ? _buildEmpty(context)
+            : ListView.separated(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+                itemCount: _records.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) =>
+                    _buildRecord(context, _records[index]),
               ),
-              itemCount: _records.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) =>
-                  _buildRecord(context, _records[index]),
-            ),
+      ),
     );
   }
 
@@ -79,66 +75,64 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
   }
 
   Widget _buildRecord(BuildContext context, BackgroundSyncRunRecord record) {
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                record.succeeded
-                    ? Icons.check_circle_outline_rounded
-                    : Icons.info_outline_rounded,
-                size: 18,
-                color: record.succeeded
-                    ? AppColors.primaryDeep
-                    : AppColors.textSecondary(context),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  _title(record),
-                  style: TextStyle(
-                    color: AppColors.textPrimary(context),
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+      child: MiuixCard(
+        insideMargin: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  record.succeeded
+                      ? Icons.check_circle_outline_rounded
+                      : Icons.info_outline_rounded,
+                  size: 18,
+                  color: record.succeeded
+                      ? AppColors.primaryDeep
+                      : AppColors.textSecondary(context),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _title(record),
+                    style: TextStyle(
+                      color: AppColors.textPrimary(context),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
+                Text(
+                  '${(record.durationMs / 1000).toStringAsFixed(1)}s',
+                  style: TextStyle(
+                    color: AppColors.textSecondary(context),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _at(record.at),
+              style: TextStyle(
+                color: AppColors.textSecondary(context),
+                fontSize: 12,
               ),
+            ),
+            if (record.message.isNotEmpty) ...[
+              const SizedBox(height: 4),
               Text(
-                '${(record.durationMs / 1000).toStringAsFixed(1)}s',
+                record.message,
                 style: TextStyle(
                   color: AppColors.textSecondary(context),
                   fontSize: 12,
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _at(record.at),
-            style: TextStyle(
-              color: AppColors.textSecondary(context),
-              fontSize: 12,
-            ),
-          ),
-          if (record.message.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              record.message,
-              style: TextStyle(
-                color: AppColors.textSecondary(context),
-                fontSize: 12,
-              ),
-            ),
           ],
-        ],
+        ),
       ),
     );
   }

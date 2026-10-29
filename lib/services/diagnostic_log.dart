@@ -304,8 +304,8 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
     this._storage,
     this._store, {
     this.policy = const DiagnosticPolicy(),
-    DiagnosticAlertCenter? alerts,
-  }) : _alerts = alerts {
+    this._alerts,
+  }) {
     // 告警变化要驱动界面刷新；让界面只订阅日志本身，订阅点越少越不容易漏刷。
     _alerts?.addListener(notifyListeners);
     current = this;

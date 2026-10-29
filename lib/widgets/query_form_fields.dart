@@ -1,11 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
-import '../app/app_colors.dart';
-
-/// 查询表单里的下拉框：`cardSoft` 填充、圆角 14、label 浮在框内。
-///
-/// 由「空闲教室」页先用的样式抽出来，教室课表等查询页共用，避免各写一份
-/// 长得差不多的 `InputDecorator + DropdownButton`。
 class QueryDropdownField<T> extends StatelessWidget {
   const QueryDropdownField({
     super.key,
@@ -18,54 +13,21 @@ class QueryDropdownField<T> extends StatelessWidget {
 
   final String label;
   final T? value;
-  final List<DropdownMenuItem<T>> items;
+  final List<(T, String)> items;
   final ValueChanged<T?> onChanged;
-
-  /// 未选中任何项时的占位文案。
   final String? hint;
 
   @override
   Widget build(BuildContext context) {
-    return InputDecorator(
-      decoration: InputDecoration(
-        labelText: label,
-        isDense: true,
-        contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-        filled: true,
-        fillColor: AppColors.cardSoft(context),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          value: value,
-          isExpanded: true,
-          // DropdownButton 要求 itemHeight ≥ kMinInteractiveDimension(48)，
-          // 小于它会在运行时断言失败（红屏）。
-          itemHeight: 48,
-          hint: hint == null
-              ? null
-              : Text(
-                  hint!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
-          dropdownColor: AppColors.dropdownSurface(context),
-          style: TextStyle(
-            fontSize: 14,
-            color: AppColors.textPrimary(context),
-            fontWeight: FontWeight.w600,
-          ),
-          items: items,
-          onChanged: onChanged,
-        ),
-      ),
+    final selected = items.indexWhere((item) => item.$1 == value);
+    return MiuixOverlaySpinnerPreference(
+      title: label,
+      summary: selected < 0 ? hint : items[selected].$2,
+      items: [for (final item in items) MiuixDropdownItem(text: item.$2)],
+      selectedIndex: selected < 0 ? 0 : selected,
+      showValue: false,
+      enabled: items.isNotEmpty,
+      onSelectedIndexChange: (index) => onChanged(items[index].$1),
     );
   }
 }

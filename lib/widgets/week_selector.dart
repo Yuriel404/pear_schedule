@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../app/app_colors.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 class WeekSelector extends StatelessWidget {
   const WeekSelector({
@@ -20,42 +20,21 @@ class WeekSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dropdownColor = AppColors.isDark(context)
-        ? const Color(0xFF4A4170)
-        : AppColors.primaryDeep;
-
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(compact ? 14 : 18),
+    return MiuixOverlaySpinnerPreference(
+      title: '第 $value 周',
+      showValue: false,
+      items: [
+        for (var week = minWeek; week <= maxWeek; week++)
+          MiuixDropdownItem(text: '第 $week 周'),
+      ],
+      selectedIndex: value - minWeek,
+      enabled: onChanged != null,
+      insideMargin: EdgeInsets.symmetric(
+        horizontal: compact ? 8 : 12,
+        vertical: 10,
       ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<int>(
-          value: value,
-          dropdownColor: dropdownColor,
-          iconEnabledColor: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: compact ? 13 : 15,
-            fontWeight: FontWeight.w700,
-          ),
-          onChanged: onChanged == null
-              ? null
-              : (week) {
-                  if (week != null) {
-                    onChanged!(week);
-                  }
-                },
-          items: [
-            for (var week = minWeek; week <= maxWeek; week++)
-              DropdownMenuItem<int>(
-                value: week,
-                child: Text('\u7b2c $week \u5468'),
-              ),
-          ],
-        ),
-      ),
+      maxHeight: 360,
+      onSelectedIndexChange: (index) => onChanged?.call(minWeek + index),
     );
   }
 }

@@ -76,31 +76,24 @@ class BackgroundSyncOutcome {
 class BackgroundSyncService {
   BackgroundSyncService({
     required PreferencesService storage,
-    required NjustJwcService api,
-    required AccountRepository account,
-    required ExamScoreAlertService alerts,
-    required AppNotificationService notifications,
+    required this._api,
+    required this._account,
+    required this._alerts,
+    required this._notifications,
     BackgroundSyncStateStore? state,
     BackgroundSyncRunLog? runLog,
-    DiagnosticLog? diagnostics,
+    this._diagnostics,
     DateTime Function()? now,
     // 「是不是开发包」可注入：默认读版本名，测试里直接给定值，
     // 免得单元测试去调平台插件。
     Future<bool> Function()? devBuildProbe,
-    Duration timeout = const Duration(minutes: 3),
-    Duration requestSpacing = const Duration(seconds: 1),
+    this._timeout = const Duration(minutes: 3),
+    this._requestSpacing = const Duration(seconds: 1),
   }) : _storage = storage,
-       _api = api,
-       _account = account,
-       _alerts = alerts,
-       _notifications = notifications,
        _state = state ?? BackgroundSyncStateStore(storage),
        _runLog = runLog ?? BackgroundSyncRunLog(storage),
-       _diagnostics = diagnostics,
        _now = now ?? DateTime.now,
-       _devBuildProbe = devBuildProbe ?? _isDevBuildDefault,
-       _timeout = timeout,
-       _requestSpacing = requestSpacing;
+       _devBuildProbe = devBuildProbe ?? _isDevBuildDefault;
 
   final PreferencesService _storage;
   final NjustJwcService _api;

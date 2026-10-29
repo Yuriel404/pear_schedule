@@ -11,6 +11,7 @@ import '../models/score_entry.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
 import '../widgets/clock_skew_notice.dart';
+import '../widgets/app_navigation_bar.dart';
 import '../widgets/data_collection_consent.dart';
 import '../widgets/exam_score_alert_dialog.dart';
 import '../widgets/notice_dialog.dart';
@@ -52,6 +53,8 @@ class _RootPageState extends State<RootPage> {
 
   /// 记录上次点击底部「课表」的时间，用于检测双击。
   DateTime? _lastScheduleTap;
+
+  final _visitedTabs = <int>{};
 
   /// 考试 / 成绩提醒弹窗是否正在展示（与公告弹窗互斥，避免叠窗口）。
   bool _alertPromptVisible = false;
@@ -502,17 +505,25 @@ class _RootPageState extends State<RootPage> {
     );
   }
 
-  Widget _currentPage() {
-    switch (viewModel.currentIndex) {
-      case 0:
-        return const AppsPage();
-      case 1:
-        return const SchedulePage();
-      case 2:
-        return const LoginPage();
-      default:
-        return const SchedulePage();
+  void _selectTab(int index) {
+    // 双击「课表」回到当前周。
+    if (index == 1) {
+      final now = DateTime.now();
+      final isDoubleTap =
+          _lastScheduleTap != null &&
+          viewModel.currentIndex == 1 &&
+          now.difference(_lastScheduleTap!).inMilliseconds < 300;
+      _lastScheduleTap = now;
+      if (isDoubleTap) {
+        AppScope.of(context).schedule.jumpToCurrentWeek();
+        AppScope.of(context).diagnostics.addAction('双击「课表」', detail: '回到当前周');
+        _lastScheduleTap = null;
+        return;
+      }
+    } else {
+      _lastScheduleTap = null;
     }
+    viewModel.selectTab(index);
   }
 
   @override
@@ -528,12 +539,12 @@ class _RootPageState extends State<RootPage> {
         if (!viewModel.hasAcceptedUserAgreement || _agreementDeclined) {
           return _buildAgreementBlockedPage(context);
         }
-        return Scaffold(
-          body: SafeArea(
-            bottom: false,
-            child: Column(
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final rail = constraints.maxWidth >= 760;
+            _visitedTabs.add(viewModel.currentIndex);
+            final content = Column(
               children: [
-                // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
                 SizedBox(
                   height: 2,
                   child: viewModel.isAutoSyncing
@@ -541,69 +552,49 @@ class _RootPageState extends State<RootPage> {
                       : null,
                 ),
                 Expanded(
-                  child: KeyedSubtree(
-                    key: ValueKey(viewModel.currentIndex),
-                    child: _currentPage(),
+                  child: IndexedStack(
+                    sizing: StackFit.expand,
+                    index: viewModel.currentIndex,
+                    children: [
+                      for (var index = 0; index < 3; index++)
+                        TickerMode(
+                          enabled: index == viewModel.currentIndex,
+                          child: _visitedTabs.contains(index)
+                              ? switch (index) {
+                                  0 => const AppsPage(),
+                                  1 => const SchedulePage(),
+                                  _ => const LoginPage(),
+                                }
+                              : const SizedBox.shrink(),
+                        ),
+                    ],
                   ),
                 ),
               ],
-            ),
-          ),
-          bottomNavigationBar: SafeArea(
-            top: false,
-            minimum: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(32),
-              child: BottomNavigationBar(
-                currentIndex: viewModel.currentIndex,
-                type: BottomNavigationBarType.fixed,
-                backgroundColor: AppColors.navBackground(context),
-                selectedItemColor: AppColors.primaryDeep,
-                unselectedItemColor: AppColors.textSecondary(context),
-                selectedFontSize: 12,
-                unselectedFontSize: 12,
-                onTap: (index) {
-                  // 双击底部「课表」标签：快速回到开学日期推算的当前周。
-                  if (index == 1) {
-                    final now = DateTime.now();
-                    final isDoubleTap =
-                        _lastScheduleTap != null &&
-                        viewModel.currentIndex == 1 &&
-                        now.difference(_lastScheduleTap!).inMilliseconds < 300;
-                    _lastScheduleTap = now;
-                    if (isDoubleTap) {
-                      AppScope.of(context).schedule.jumpToCurrentWeek();
-                      AppScope.of(
-                        context,
-                      ).diagnostics.addAction('双击「课表」', detail: '回到当前周');
-                      _lastScheduleTap = null;
-                      return;
-                    }
-                  } else {
-                    _lastScheduleTap = null;
-                  }
-                  viewModel.selectTab(index);
-                },
-                items: const [
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.apps_outlined),
-                    activeIcon: Icon(Icons.apps_rounded),
-                    label: '应用',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.calendar_view_week_outlined),
-                    activeIcon: Icon(Icons.calendar_view_week_rounded),
-                    label: '课表',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.person_outline_rounded),
-                    activeIcon: Icon(Icons.person_rounded),
-                    label: '个人',
-                  ),
-                ],
-              ),
-            ),
-          ),
+            );
+            return Scaffold(
+              body: rail
+                  ? Row(
+                      children: [
+                        SafeArea(
+                          child: AppNavigationBar(
+                            currentIndex: viewModel.currentIndex,
+                            onSelected: _selectTab,
+                            rail: true,
+                          ),
+                        ),
+                        Expanded(child: content),
+                      ],
+                    )
+                  : content,
+              bottomNavigationBar: rail
+                  ? null
+                  : AppNavigationBar(
+                      currentIndex: viewModel.currentIndex,
+                      onSelected: _selectTab,
+                    ),
+            );
+          },
         );
       },
     );

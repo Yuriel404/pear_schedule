@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
+import '../widgets/app_page.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
 import '../services/screenshot_watch.dart';
@@ -179,282 +181,128 @@ class _SchedulePageState extends State<SchedulePage> {
         final highlightedDayIndex = viewModel.showWholeSemester
             ? null
             : viewModel.highlightedDayIndex();
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final compact = constraints.maxWidth < 420;
-            final pagePadding = compact ? 4.0 : 6.0;
-            final sectionGap = compact ? 10.0 : 12.0;
-            final heroPadding = compact ? 12.0 : 16.0;
-            final heroRadius = compact ? 22.0 : 28.0;
-            final cardRadius = compact ? 22.0 : 28.0;
-            final semesterLabel = viewModel.semesterName ?? '未知学期';
-            final cardColor = AppColors.card(context);
-
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                pagePadding,
-                pagePadding,
-                pagePadding,
-                10,
-              ),
+        final semesterLabel = viewModel.semesterName ?? '本地自定义课表';
+        return AppPage(
+          title: '课表',
+          showBack: false,
+          maxContentWidth: 1200,
+          content: (contentPadding) => Padding(
+            padding: contentPadding,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: EdgeInsets.all(heroPadding),
-                    decoration: BoxDecoration(
-                      color: AppColors.heroSurface(context),
-                      borderRadius: BorderRadius.circular(heroRadius),
-                    ),
+                  MiuixCard(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    viewModel.isLoggedIn
-                                        ? semesterLabel
-                                        : hasCachedOnlineSchedule
-                                        ? '$semesterLabel（缓存）'
-                                        : '本地自定义课表',
-                                    style: TextStyle(
-                                      // 与「第 X 周」同为主标题，统一用纯白，
-                                      // 避免一个纯白一个浅紫的色差。
-                                      color: Colors.white,
-                                      fontSize: compact ? 14 : 16,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                        MiuixBasicComponent(
+                          title: hasCachedOnlineSchedule
+                              ? '$semesterLabel（缓存）'
+                              : semesterLabel,
+                          summary: viewModel.studentName == null
+                              ? null
+                              : viewModel.hideStudentName
+                              ? _maskValue(viewModel.studentName!)
+                              : viewModel.studentName,
+                          endActions: [
+                            if (viewModel.studentName != null)
+                              Tooltip(
+                                message: viewModel.hideStudentName
+                                    ? '显示姓名'
+                                    : '隐藏姓名',
+                                child: MiuixIconButton(
+                                  onPressed: () {
+                                    viewModel.hideStudentName =
+                                        !viewModel.hideStudentName;
+                                    AppScope.of(context).diagnostics.addAction(
+                                      viewModel.hideStudentName
+                                          ? '隐藏学号姓名'
+                                          : '显示学号姓名',
+                                    );
+                                  },
+                                  child: Icon(
+                                    viewModel.hideStudentName
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.visibility_outlined,
                                   ),
-                                  if (viewModel.studentName != null) ...[
-                                    const SizedBox(height: 2),
-                                    Row(
-                                      children: [
-                                        Tooltip(
-                                          message: viewModel.hideStudentName
-                                              ? '显示姓名'
-                                              : '隐藏姓名',
-                                          child: InkResponse(
-                                            onTap: () {
-                                              setState(() {
-                                                viewModel.hideStudentName =
-                                                    !viewModel.hideStudentName;
-                                              });
-                                              AppScope.of(
-                                                context,
-                                              ).diagnostics.addAction(
-                                                viewModel.hideStudentName
-                                                    ? '隐藏学号姓名'
-                                                    : '显示学号姓名',
-                                              );
-                                            },
-                                            radius: compact ? 14 : 16,
-                                            containedInkWell: false,
-                                            highlightShape: BoxShape.circle,
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(1),
-                                              child: Icon(
-                                                viewModel.hideStudentName
-                                                    ? Icons
-                                                          .visibility_off_outlined
-                                                    : Icons.visibility_outlined,
-                                                color:
-                                                    AppColors.placeholderTint(
-                                                      context,
-                                                    ),
-                                                size: compact ? 15 : 16,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 2),
-                                        Expanded(
-                                          child: Text(
-                                            viewModel.hideStudentName
-                                                ? _maskValue(
-                                                    viewModel.studentName!,
-                                                  )
-                                                : viewModel.studentName!,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: AppColors.placeholderTint(
-                                                context,
-                                              ),
-                                              fontSize: compact ? 12 : 14,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ],
+                                ),
                               ),
-                            ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  margin: const EdgeInsets.only(right: 8),
-                                  height: compact ? 40 : 48,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(
-                                      compact ? 14 : 18,
-                                    ),
-                                  ),
-                                  child: IconButton(
-                                    onPressed: showLoginHint
-                                        ? null
-                                        : () {
-                                            setState(() {
-                                              viewModel.showWholeSemester =
-                                                  !viewModel.showWholeSemester;
-                                            });
-                                            AppScope.of(
-                                              context,
-                                            ).diagnostics.addAction(
-                                              viewModel.showWholeSemester
-                                                  ? '切换为整学期课表'
-                                                  : '切换为单周课表',
-                                            );
-                                            // 切换后给一句即时确认：两种视图
-                                            // 的差别不一定一眼能看出来（整学
-                                            // 期视图要滚动才能察觉），提示文
-                                            // 案与诊断日志保持同口径。
-                                            ScaffoldMessenger.maybeOf(context)
-                                              ?..hideCurrentSnackBar()
-                                              ..showSnackBar(
-                                                SnackBar(
-                                                  content: Text(
-                                                    viewModel.showWholeSemester
-                                                        ? '已切换为整学期课表'
-                                                        : '已切换为单周课表',
-                                                  ),
-                                                  duration: const Duration(
-                                                    seconds: 2,
-                                                  ),
-                                                ),
-                                              );
-                                          },
-                                    tooltip: viewModel.showWholeSemester
-                                        ? '切换到单周课表'
-                                        : '切换到整学期课表',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(
-                                      viewModel.showWholeSemester
-                                          ? Icons.view_week_outlined
-                                          : Icons.calendar_view_month_rounded,
-                                      color: Colors.white,
-                                      size: compact ? 18 : 20,
-                                    ),
-                                  ),
-                                ),
-                                Opacity(
-                                  opacity: viewModel.showWholeSemester
-                                      ? 0.55
-                                      : 1,
-                                  child: IgnorePointer(
-                                    ignoring: viewModel.showWholeSemester,
-                                    child: WeekSelector(
-                                      compact: compact,
-                                      value: viewModel.selectedWeek,
-                                      minWeek: ScheduleViewModel.minWeek,
-                                      maxWeek: ScheduleViewModel.maxWeek,
-                                      onChanged: showLoginHint
-                                          ? null
-                                          : (week) => _changeWeek(
-                                              week - viewModel.selectedWeek,
-                                            ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                            if (hasCachedOnlineSchedule && viewModel.isSyncing)
+                              const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: MiuixCircularProgressIndicator(),
+                              ),
                           ],
                         ),
-                        if (showLoginHint) ...[
-                          const SizedBox(height: 10),
-                          Text(
-                            '当前未登录，可在应用中添加自定义课程。',
-                            style: TextStyle(
-                              color: AppColors.placeholderTint(context),
-                            ),
-                          ),
-                        ] else if (hasCachedOnlineSchedule) ...[
-                          const SizedBox(height: 10),
-                          if (viewModel.isSyncing)
-                            Row(
-                              children: [
-                                SizedBox(
-                                  width: 12,
-                                  height: 12,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 1.8,
-                                    color: AppColors.placeholderTint(context),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 260,
+                                  ),
+                                  child: MiuixTabRowWithContour(
+                                    tabs: const ['单周', '整学期'],
+                                    minWidth: 64,
+                                    selectedTabIndex:
+                                        viewModel.showWholeSemester ? 1 : 0,
+                                    onTabSelected: (index) {
+                                      if (showLoginHint) return;
+                                      viewModel.showWholeSemester = index == 1;
+                                      AppScope.of(
+                                        context,
+                                      ).diagnostics.addAction(
+                                        viewModel.showWholeSemester
+                                            ? '切换为整学期课表'
+                                            : '切换为单周课表',
+                                      );
+                                    },
                                   ),
                                 ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    '正在尝试从远程获取最新课表…',
-                                    style: TextStyle(
-                                      color: AppColors.placeholderTint(context),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            )
-                          else
-                            Text(
-                              '账号未登录，显示缓存内容',
-                              style: TextStyle(
-                                color: AppColors.placeholderTint(context),
                               ),
-                            ),
-                        ],
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                width: 140,
+                                child: WeekSelector(
+                                  compact: true,
+                                  value: viewModel.selectedWeek,
+                                  minWeek: ScheduleViewModel.minWeek,
+                                  maxWeek: ScheduleViewModel.maxWeek,
+                                  onChanged:
+                                      showLoginHint ||
+                                          viewModel.showWholeSemester
+                                      ? null
+                                      : (week) => _changeWeek(
+                                          week - viewModel.selectedWeek,
+                                        ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  if (!viewModel.hasSemesterStartDate)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: _openSemesterStartDateSettings,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.primaryDeep,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                          icon: const Icon(
-                            Icons.event_available_rounded,
-                            size: 18,
-                          ),
-                          label: const Text('设置开学日期'),
-                        ),
+                  if (!viewModel.hasSemesterStartDate) ...[
+                    const SizedBox(height: 8),
+                    MiuixCard(
+                      child: MiuixArrowPreference(
+                        title: '设置开学日期',
+                        startAction: const Icon(Icons.event_available_rounded),
+                        onClick: _openSemesterStartDateSettings,
                       ),
                     ),
-                  SizedBox(height: sectionGap),
+                  ],
+                  const SizedBox(height: 12),
                   Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: cardColor,
-                        borderRadius: BorderRadius.circular(cardRadius),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.shadow(context),
-                            blurRadius: 20,
-                            offset: Offset(0, 12),
-                          ),
-                        ],
+                    child: ClipPath(
+                      clipper: const ShapeBorderClipper(
+                        shape: MiuixSquircleBorder(cornerRadius: 16),
                       ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(cardRadius),
+                      child: MiuixCard(
                         child: showLoginHint
                             ? _SchedulePlaceholder(
                                 icon: Icons.lock_outline_rounded,
@@ -512,8 +360,8 @@ class _SchedulePageState extends State<SchedulePage> {
                   ),
                 ],
               ),
-            );
-          },
+            ),
+          ),
         );
       },
     );

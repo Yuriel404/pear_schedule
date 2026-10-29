@@ -27,10 +27,9 @@ class CourseCategoryEntry {
 class CourseCategoryCatalog {
   CourseCategoryCatalog._({
     required this.entries,
-    required Map<String, String> byCode,
-    required Map<String, String> byName,
-  }) : _byCode = byCode,
-       _byName = byName;
+    required this._byCode,
+    required this._byName,
+  });
 
   /// 参与匹配的有效记录（已剔除表头与备注行）。
   final List<CourseCategoryEntry> entries;
