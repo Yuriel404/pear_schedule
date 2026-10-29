@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
 
 const courseColorPalette = <Color>[
   Color(0xFF8FD3C7),

@@ -1,6 +1,6 @@
 import 'app_dialog.dart';
-
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
@@ -127,7 +127,7 @@ class _AlertDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final textSecondary = AppColors.textSecondary(context);
     return AppDialog(
-      icon: Icon(icon, color: Theme.of(context).colorScheme.primary),
+      icon: Icon(icon, color: MiuixTheme.of(context).colors.primary),
       title: title,
       content: SingleChildScrollView(
         child: Column(
@@ -140,7 +140,11 @@ class _AlertDialog extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             for (var index = 0; index < children.length; index++) ...[
-              if (index > 0) const Divider(height: 24),
+              if (index > 0)
+                SizedBox(
+                  height: 24,
+                  child: Center(child: MiuixHorizontalDivider()),
+                ),
               children[index],
             ],
           ],
@@ -224,7 +228,7 @@ class _AlertItem extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
-                    color: Theme.of(context).colorScheme.primary,
+                    color: MiuixTheme.of(context).colors.primary,
                   ),
                 ),
               ),

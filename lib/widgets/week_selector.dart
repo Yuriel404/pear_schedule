@@ -1,5 +1,4 @@
 import 'app_menu.dart';
-
 import 'package:flutter/widgets.dart';
 
 import 'package:flutter_miuix/miuix.dart';

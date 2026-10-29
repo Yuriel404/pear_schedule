@@ -1,7 +1,8 @@
+import '../widgets/app_messages.dart';
 import '../widgets/app_page.dart';
-
 import 'package:flutter_miuix/miuix.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -30,8 +31,7 @@ class FeedbackGroupPage extends StatelessWidget {
       detail: feedbackUrl,
       isError: true,
     );
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('链接打开失败，请稍后重试')));
+    AppMessages.of(context).show('链接打开失败，请稍后重试');
   }
 
   @override
@@ -39,87 +39,89 @@ class FeedbackGroupPage extends StatelessWidget {
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
 
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: const Text('反馈群'),
-      ),
-      body: SafeArea(
-        top: false,
-        bottom: false,
-        child: Padding(
-          padding: AppPage.contentMargin,
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(
-              0,
-              8,
-              0,
-              24 + bottomSafePadding(context),
-            ),
-            children: [
-              SizedBox(
-                width: double.infinity,
-                child: MiuixCard(
-                  insideMargin: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.forum_outlined,
-                            size: 20,
-                            color: AppColors.primaryDeep,
+    return AppPage(
+      title: '反馈群',
+      content: (padding) => Padding(
+        padding: padding,
+        child: SafeArea(
+          top: false,
+          bottom: false,
+          child: Padding(
+            padding: AppPage.contentMargin,
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                0,
+                8,
+                0,
+                24 + bottomSafePadding(context),
+              ),
+              children: [
+                SizedBox(
+                  width: double.infinity,
+                  child: MiuixCard(
+                    insideMargin: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.forum_outlined,
+                              size: 20,
+                              color: AppColors.primaryDeep,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '反馈群',
+                              style: AppTypography.headline.copyWith(
+                                color: textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          '遇到登录或同步问题、有功能建议，或者只是想聊聊课表，'
+                          '都可以到反馈群里反馈。开发者也在群里，反馈会被看到。',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.5,
+                            color: textSecondary,
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '反馈群',
-                            style: AppTypography.headline.copyWith(
-                              color: textPrimary,
+                        ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          child: MiuixButton(
+                            onPressed: () => _open(context),
+                            colors: MiuixButtonDefaults.buttonColorsPrimary(
+                              context,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.open_in_new_rounded, size: 18),
+                                const SizedBox(width: 8),
+                                const Text('反馈群'),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        '遇到登录或同步问题、有功能建议，或者只是想聊聊课表，'
-                        '都可以到反馈群里反馈。开发者也在群里，反馈会被看到。',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          height: 1.5,
-                          color: textSecondary,
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        child: MiuixButton(
-                          onPressed: () => _open(context),
-                          colors: MiuixButtonDefaults.buttonColorsPrimary(
-                            context,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.open_in_new_rounded, size: 18),
-                              const SizedBox(width: 8),
-                              const Text('反馈群'),
-                            ],
+                        const SizedBox(height: 10),
+                        Text(
+                          '将在系统浏览器中打开反馈页（m.njust.store），'
+                          '里面是最新的反馈群信息。',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: textSecondary,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        '将在系统浏览器中打开反馈页（m.njust.store），'
-                        '里面是最新的反馈群信息。',
-                        style: TextStyle(fontSize: 11.5, color: textSecondary),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

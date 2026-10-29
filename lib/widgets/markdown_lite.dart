@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter/widgets.dart';
 
 import '../app/app_colors.dart';
 
@@ -41,7 +42,10 @@ class MarkdownLite extends StatelessWidget {
     if (block is MarkdownLiteRule) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 8),
-        child: Divider(height: 1),
+        child: SizedBox(
+          height: 1,
+          child: Center(child: MiuixHorizontalDivider()),
+        ),
       );
     }
     if (block is MarkdownLiteHeading) {
@@ -136,7 +140,11 @@ class MarkdownLite extends StatelessWidget {
       child: Column(
         children: [
           for (var r = 0; r < table.rows.length; r++) ...[
-            if (r > 0) Divider(height: 1, color: divider),
+            if (r > 0)
+              SizedBox(
+                height: 1,
+                child: Center(child: MiuixHorizontalDivider(color: divider)),
+              ),
             Container(
               color: r == 0 ? AppColors.card(context) : null,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),

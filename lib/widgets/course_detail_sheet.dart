@@ -1,6 +1,5 @@
 import '../app/app_typography.dart';
 import 'app_dialog.dart';
-
 import 'package:flutter/widgets.dart';
 
 import 'package:flutter_miuix/miuix.dart';

@@ -2,7 +2,8 @@ import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Colors;
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -203,13 +204,12 @@ class _BackgroundContent extends StatelessWidget {
                   ),
                 ],
               ),
-              Slider(
+              MiuixSlider(
                 value: imageOpacity,
                 min: 0.0,
                 max: 1.0,
-                divisions: 25,
-                activeColor: AppColors.primaryDeep,
-                onChanged: onOpacityChanged,
+                steps: 25,
+                onValueChanged: onOpacityChanged,
               ),
             ],
           ],

@@ -1,7 +1,10 @@
+import '../widgets/app_date_picker.dart';
+import '../widgets/app_messages.dart';
 import '../widgets/app_tab_row.dart';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
@@ -46,7 +49,7 @@ class SettingsPage extends StatelessWidget {
                       ? '未设置'
                       : _formatDate(dependencies.settings.semesterStartDate!),
                   onClick: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
+                    CupertinoPageRoute<void>(
                       builder: (_) => const SemesterSettingsPage(),
                     ),
                   ),
@@ -54,7 +57,7 @@ class SettingsPage extends StatelessWidget {
                 MiuixArrowPreference(
                   title: '课表同步',
                   onClick: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
+                    CupertinoPageRoute<void>(
                       builder: (_) => const ScheduleSyncSettingsPage(),
                       settings: const RouteSettings(
                         name: '/settings/schedule-sync',
@@ -65,7 +68,7 @@ class SettingsPage extends StatelessWidget {
                 MiuixArrowPreference(
                   title: '时间轴与网格',
                   onClick: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
+                    CupertinoPageRoute<void>(
                       builder: (_) => const TimelineGridSettingsPage(),
                       settings: const RouteSettings(
                         name: '/settings/timeline-grid',
@@ -76,7 +79,7 @@ class SettingsPage extends StatelessWidget {
                 MiuixArrowPreference(
                   title: '课程卡片',
                   onClick: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
+                    CupertinoPageRoute<void>(
                       builder: (_) => const CourseCardSettingsPage(),
                       settings: const RouteSettings(
                         name: '/settings/course-card',
@@ -87,7 +90,7 @@ class SettingsPage extends StatelessWidget {
                 MiuixArrowPreference(
                   title: '当前时刻指示',
                   onClick: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
+                    CupertinoPageRoute<void>(
                       builder: (_) => const TodayIndicatorSettingsPage(),
                       settings: const RouteSettings(
                         name: '/settings/today-indicator',
@@ -98,7 +101,7 @@ class SettingsPage extends StatelessWidget {
                 MiuixArrowPreference(
                   title: '地点显示',
                   onClick: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
+                    CupertinoPageRoute<void>(
                       builder: (_) => const LocationDisplaySettingsPage(),
                       settings: const RouteSettings(
                         name: '/settings/location-display',
@@ -111,7 +114,7 @@ class SettingsPage extends StatelessWidget {
                   onClick: () {
                     AppScope.of(context).diagnostics.addAction('打开导出到日历');
                     Navigator.of(context).push(
-                      MaterialPageRoute<void>(
+                      CupertinoPageRoute<void>(
                         builder: (_) => const CalendarExportPage(),
                         settings: const RouteSettings(name: '/calendar-export'),
                       ),
@@ -132,7 +135,7 @@ class SettingsPage extends StatelessWidget {
                 MiuixArrowPreference(
                   title: '主题',
                   onClick: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
+                    CupertinoPageRoute<void>(
                       builder: (_) => const ThemeSettingsPage(),
                       settings: const RouteSettings(name: '/settings/theme'),
                     ),
@@ -143,7 +146,7 @@ class SettingsPage extends StatelessWidget {
                   onClick: () {
                     AppScope.of(context).diagnostics.addAction('打开考试与成绩提醒');
                     Navigator.of(context).push(
-                      MaterialPageRoute<void>(
+                      CupertinoPageRoute<void>(
                         builder: (_) => const ExamScoreSettingsPage(),
                         settings: const RouteSettings(
                           name: '/settings/exam-score',
@@ -157,7 +160,7 @@ class SettingsPage extends StatelessWidget {
                   onClick: () {
                     AppScope.of(context).diagnostics.addAction('打开缓存清理');
                     Navigator.of(context).push(
-                      MaterialPageRoute<void>(
+                      CupertinoPageRoute<void>(
                         builder: (_) => const StorageCleanupPage(),
                         settings: const RouteSettings(name: '/storage-cleanup'),
                       ),
@@ -167,7 +170,7 @@ class SettingsPage extends StatelessWidget {
                 MiuixArrowPreference(
                   title: '数据收集与隐私政策',
                   onClick: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
+                    CupertinoPageRoute<void>(
                       builder: (_) => const DataPrivacySettingsPage(),
                       settings: const RouteSettings(
                         name: '/settings/data-privacy',
@@ -220,7 +223,7 @@ class SemesterSettingsPage extends StatelessWidget {
                 MiuixArrowPreference(
                   title: '查看校历',
                   onClick: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
+                    CupertinoPageRoute<void>(
                       builder: (_) => const CampusCalendarPage(),
                       settings: const RouteSettings(name: '/calendar'),
                     ),
@@ -329,9 +332,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
       detail: privacyPolicyUrl,
       isError: true,
     );
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('无法打开隐私政策，请检查网络后重试')));
+    AppMessages.of(context).show('无法打开隐私政策，请检查网络后重试');
   }
 }
 
@@ -645,14 +646,12 @@ Future<void> _pickStartDate(
   var safeInitial = initialDate ?? now;
   if (safeInitial.isBefore(firstDate)) safeInitial = firstDate;
   if (safeInitial.isAfter(lastDate)) safeInitial = lastDate;
-  final picked = await showDatePicker(
+  final picked = await showAppDatePicker(
     context: context,
     initialDate: safeInitial,
     firstDate: firstDate,
     lastDate: lastDate,
-    helpText: '选择学期开始日期',
-    cancelText: '取消',
-    confirmText: '确定',
+    title: '选择学期开始日期',
   );
   if (picked == null) {
     return;

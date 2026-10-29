@@ -1,10 +1,9 @@
+import '../widgets/app_messages.dart';
 import 'package:flutter_miuix/miuix.dart';
-
 import '../widgets/app_page.dart';
-
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -26,8 +25,9 @@ class StorageCleanupPage extends StatefulWidget {
 }
 
 class _StorageCleanupPageState extends State<StorageCleanupPage> {
-  late final StorageCleanupService _service = AppScope.of(context)
-      .storageCleanup;
+  late final StorageCleanupService _service = AppScope.of(
+    context,
+  ).storageCleanup;
 
   List<StorageCleanupItem> _items = const [];
   final Set<StorageCleanupTarget> _selected = <StorageCleanupTarget>{};
@@ -101,14 +101,9 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
       .fold(0, (sum, item) => sum + item.bytes);
 
   void _notify(String text) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    final messenger = AppMessages.maybeOf(context);
     if (messenger == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        // behavior 留空跟随主题（设置 → 主题 → 提示条样式）。
-        SnackBar(content: Text(text), duration: const Duration(seconds: 3)),
-      );
+    messenger..show(text, duration: const Duration(seconds: 3));
   }
 
   @override
@@ -120,7 +115,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
       content: (contentPadding) => Padding(
         padding: contentPadding,
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(child: MiuixCircularProgressIndicator())
             : ListView(
                 padding: EdgeInsets.fromLTRB(0, 12, 0, 16),
                 children: [
@@ -214,7 +209,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                   ),
                   if (_busy) ...[
                     const SizedBox(height: 16),
-                    const Center(child: CircularProgressIndicator()),
+                    const Center(child: MiuixCircularProgressIndicator()),
                   ],
                 ],
               ),
@@ -231,55 +226,61 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
     final enabled = item.clearable && item.bytes > 0;
-    return CheckboxListTile(
-      contentPadding: EdgeInsets.zero,
-      value: _selected.contains(item.target),
-      onChanged: enabled
-          ? (value) {
-              setState(() {
-                if (value ?? false) {
-                  _selected.add(item.target);
-                } else {
-                  _selected.remove(item.target);
-                }
-              });
-            }
-          : null,
-      activeColor: AppColors.primaryDeep,
-      title: Row(
-        children: [
-          Expanded(
-            child: Text(
-              item.title,
+    void toggle(bool? value) {
+      setState(() {
+        if (value ?? false) {
+          _selected.add(item.target);
+        } else {
+          _selected.remove(item.target);
+        }
+      });
+    }
+
+    return MiuixBasicComponent(
+      enabled: enabled,
+      onClick: enabled ? () => toggle(!_selected.contains(item.target)) : null,
+      insideMargin: EdgeInsets.zero,
+      startAction: MiuixCheckbox(
+        value: _selected.contains(item.target),
+        enabled: enabled,
+        onChanged: enabled ? toggle : null,
+      ),
+      content: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                item.title,
+                style: TextStyle(
+                  color: enabled ? textPrimary : textSecondary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              formatStorageBytes(item.bytes),
               style: TextStyle(
-                color: enabled ? textPrimary : textSecondary,
-                fontSize: 15,
+                color: enabled ? AppColors.primaryDeep : textSecondary,
+                fontSize: 14,
                 fontWeight: FontWeight.w500,
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            formatStorageBytes(item.bytes),
-            style: TextStyle(
-              color: enabled ? AppColors.primaryDeep : textSecondary,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Text(
-          item.clearable
-              ? (item.bytes > 0
-                    ? '${item.description}${item.note == null ? '' : '；${item.note}'}'
-                    : item.description)
-              : item.description,
-          style: TextStyle(color: textSecondary, fontSize: 12.5, height: 1.4),
+          ],
         ),
-      ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            item.clearable
+                ? (item.bytes > 0
+                      ? '${item.description}${item.note == null ? '' : '；${item.note}'}'
+                      : item.description)
+                : item.description,
+            style: TextStyle(color: textSecondary, fontSize: 12.5, height: 1.4),
+          ),
+        ),
+      ],
     );
   }
 }

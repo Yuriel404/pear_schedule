@@ -1,6 +1,7 @@
+import 'app_messages.dart';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '../app/app_scope.dart';
 import '../models/semester_date_catalog.dart';
@@ -44,7 +45,7 @@ String? syncReadyNoticeText({
 ///
 /// **提示不依赖调用方页面存活**：等待网络期间发起页面可能被销毁——典型如
 /// 切换学期成功后 RootPage 自动跳到课表页、整个登录面板被销毁重建。因此
-/// 这里在第一时间取好全局 [ScaffoldMessenger] 与依赖注入对象，后续的提示
+/// 这里在第一时间取好全局 [AppMessages] 与依赖注入对象，后续的提示
 /// 不再使用 context；[context] 只在弹确认对话框（必须挂在活页面上）时用。
 Future<void> syncSemesterStartDate(
   BuildContext context, {
@@ -55,9 +56,8 @@ Future<void> syncSemesterStartDate(
   final deps = dependencies ?? AppScope.maybeOf(context);
   if (deps == null) return;
   final viewModel = deps.semesterSync;
-  // ScaffoldMessenger 挂在 MaterialApp 上，与单个页面是否销毁无关；
-  // 先取好，后面哪怕 context 已失效也照样能弹。
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  // 消息容器位于应用根部，提示可跨页面显示。
+  final messenger = AppMessages.maybeOf(context);
   final term = semester.trim();
 
   /// [offerDisable] 为 true 时在提示条右侧挂「不再提醒」：点一下即持久化
@@ -67,32 +67,25 @@ Future<void> syncSemesterStartDate(
   /// 切换学期）是用户明确发起的操作，结果必须回显，不提供关掉提示的入口。
   void notify(String text, {bool offerDisable = false}) {
     if (messenger == null) return;
-    // 不显式指定 behavior：弹出形态跟随主题里的 snackBarTheme
-    // （设置 → 主题 → 提示条样式），这里写死会让该设置失效。
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(text),
-          // 带按钮时给更长的停留时间：3 秒来不及看清并点中按钮。
-          duration: Duration(seconds: offerDisable ? 5 : 3),
-          action: offerDisable
-              ? SnackBarAction(
-                  label: '不再提醒',
-                  onPressed: () {
-                    unawaited(deps.settings.setShowSyncReadyNotice(false));
-                    deps.diagnostics.addAction(
-                      '关闭同步完成提示',
-                      detail: '用户在提示条上点「不再提醒」',
-                    );
-                    // 光消失用户不知道发生了什么、也不知道去哪恢复：
-                    // 给一条可见回执，把重新开启的入口写清楚。
-                    notify('已关闭该提示，可在「设置 → 同步完成提示」中重新开启。');
-                  },
-                )
-              : null,
-        ),
-      );
+    messenger..show(
+      text,
+      duration: Duration(seconds: offerDisable ? 5 : 3),
+      action: offerDisable
+          ? (
+              label: '不再提醒',
+              onPressed: () {
+                unawaited(deps.settings.setShowSyncReadyNotice(false));
+                deps.diagnostics.addAction(
+                  '关闭同步完成提示',
+                  detail: '用户在提示条上点「不再提醒」',
+                );
+                // 光消失用户不知道发生了什么、也不知道去哪恢复：
+                // 给一条可见回执，把重新开启的入口写清楚。
+                notify('已关闭该提示，可在「设置 → 同步完成提示」中重新开启。');
+              },
+            )
+          : null,
+    );
     // 提示是否真的发出过，日志是唯一凭证（SnackBar 本身不写日志）：
     // 排查「同步了但没提示」时，看这里就知道断在哪一环。
     deps.diagnostics.addAction('开学日期提示', detail: text);

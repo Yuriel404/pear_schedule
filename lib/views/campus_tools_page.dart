@@ -1,6 +1,9 @@
+import '../widgets/app_refresh.dart';
+import 'package:flutter_miuix/miuix.dart';
+import '../widgets/app_messages.dart';
 import '../widgets/app_page.dart';
-
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
@@ -56,17 +59,11 @@ Future<void> _saveCampusImageToGallery(
   required String title,
   required String url,
 }) async {
-  final messenger = ScaffoldMessenger.of(context);
+  final messenger = AppMessages.of(context);
   // 诊断是旁路信息：即使宿主没有提供 AppScope，也不该影响保存本身。
   final diagnostics = AppScope.maybeOf(context)?.diagnostics;
   diagnostics?.addAction('保存图片到相册', detail: title);
-  messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text('正在保存「$title」…'),
-      duration: const Duration(seconds: 2),
-    ),
-  );
+  messenger.show('正在保存「$title」…', duration: const Duration(seconds: 2));
 
   try {
     // 优先复用磁盘缓存，因此离线也能保存已看过的图片。
@@ -80,18 +77,12 @@ Future<void> _saveCampusImageToGallery(
       return;
     }
     diagnostics?.addAction('保存图片到相册 · 完成', detail: '$title：${result.message}');
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(result.message),
-        duration: const Duration(seconds: 5),
-        action: result.canOpen
-            ? SnackBarAction(
-                label: '打开',
-                onPressed: () => openSavedImage(result),
-              )
-            : null,
-      ),
+    messenger.show(
+      result.message,
+      duration: const Duration(seconds: 5),
+      action: result.canOpen
+          ? (label: '打开', onPressed: () => openSavedImage(result))
+          : null,
     );
   } catch (error) {
     if (!context.mounted) {
@@ -102,8 +93,7 @@ Future<void> _saveCampusImageToGallery(
       detail: '$title：${error.toString().replaceFirst('Exception: ', '')}',
       isError: true,
     );
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(content: Text('保存失败：$error')));
+    messenger.show('保存失败：$error');
   }
 }
 
@@ -136,7 +126,7 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
   ///
   /// 重新读取走的是刚写入的缓存，因此不会重复下载。
   Future<void> _handleRefresh() async {
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = AppMessages.of(context);
     // 诊断是旁路信息：即使宿主没有提供 AppScope，也不该影响保存/刷新本身。
     final diagnostics = AppScope.maybeOf(context)?.diagnostics;
     final urls = _images
@@ -161,9 +151,7 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
       isError: failedUrls.isNotEmpty,
     );
     if (failedUrls.isNotEmpty) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('有 ${failedUrls.length} 张图片未刷新成功，请检查网络后重试')),
-      );
+      messenger.show('有 ${failedUrls.length} 张图片未刷新成功，请检查网络后重试');
     }
   }
 
@@ -199,7 +187,7 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
       title: '校园工具',
       content: (contentPadding) => Padding(
         padding: contentPadding,
-        child: RefreshIndicator(
+        child: AppRefresh(
           onRefresh: _handleRefresh,
           child: ListView(
             // 内容不足一屏时也要能下拉。
@@ -269,7 +257,9 @@ class _CampusToolImageCard extends StatelessWidget {
                   reloadToken: reloadToken,
                   fit: BoxFit.contain,
                   alignment: Alignment.center,
-                  placeholder: const Center(child: CircularProgressIndicator()),
+                  placeholder: const Center(
+                    child: MiuixCircularProgressIndicator(),
+                  ),
                   errorBuilder: (context, error) {
                     return const _ImageMessage(message: '图片加载失败');
                   },
@@ -293,47 +283,49 @@ class _CampusToolImageCard extends StatelessWidget {
       ),
       // 整张卡片都可交互：点开预览，长按保存到相册。
       // 不再只把图片区域做成热区，避免长按标题或留白时没有反应。
-      child: Material(
-        color: AppColors.card(context),
+      child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: hasUrl
-              ? () {
-                  AppScope.maybeOf(context)?.diagnostics
-                      .addAction('打开图片预览', detail: entry.title);
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => _CampusImagePreviewPage(
-                        title: entry.title,
-                        imageUrl: entry.url,
+        child: MiuixSurface(
+          child: MiuixPressable(
+            onPressed: hasUrl
+                ? () {
+                    AppScope.maybeOf(
+                      context,
+                    )?.diagnostics.addAction('打开图片预览', detail: entry.title);
+                    Navigator.of(context).push(
+                      CupertinoPageRoute<void>(
+                        builder: (_) => _CampusImagePreviewPage(
+                          title: entry.title,
+                          imageUrl: entry.url,
+                        ),
                       ),
+                    );
+                  }
+                : null,
+            onLongPress: hasUrl
+                ? () {
+                    HapticFeedback.mediumImpact();
+                    onSave();
+                  }
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.title,
+                    style: AppTypography.headline.copyWith(
+                      color: AppColors.textPrimary(context),
                     ),
-                  );
-                }
-              : null,
-          onLongPress: hasUrl
-              ? () {
-                  HapticFeedback.mediumImpact();
-                  onSave();
-                }
-              : null,
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  entry.title,
-                  style: AppTypography.headline.copyWith(
-                    color: AppColors.textPrimary(context),
                   ),
-                ),
-                const SizedBox(height: 12),
-                preview,
-              ],
+                  const SizedBox(height: 12),
+                  preview,
+                ],
+              ),
             ),
           ),
+          color: AppColors.card(context),
         ),
       ),
     );
@@ -373,10 +365,12 @@ class _CampusImagePreviewPageState extends State<_CampusImagePreviewPage> {
     return AppPage(
       title: widget.title,
       actions: [
-        IconButton(
-          onPressed: _save,
-          icon: const Icon(Icons.save_alt),
-          tooltip: '保存到相册',
+        Semantics(
+          label: '保存到相册',
+          child: MiuixIconButton(
+            onPressed: _save,
+            child: const Icon(Icons.save_alt),
+          ),
         ),
       ],
       content: (contentPadding) => Padding(
@@ -401,7 +395,9 @@ class _CampusImagePreviewPageState extends State<_CampusImagePreviewPage> {
                   fit: BoxFit.contain,
                   alignment: Alignment.center,
                   decodedScale: _campusImageDecodedScale,
-                  placeholder: const Center(child: CircularProgressIndicator()),
+                  placeholder: const Center(
+                    child: MiuixCircularProgressIndicator(),
+                  ),
                   errorBuilder: (context, error) {
                     return const _ImageMessage(message: '图片加载失败');
                   },

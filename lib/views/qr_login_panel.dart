@@ -1,6 +1,9 @@
+import '../widgets/app_selectable_text.dart';
+import '../widgets/app_messages.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons, Colors;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -240,9 +243,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
           if (ok) {
             // 登录成功后 isLoggedIn 变真，整张卡片会切到账号面板，
             // 这里只补一句结果提示。
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(const SnackBar(content: Text('登录成功，已同步课表与成绩')));
+            AppMessages.of(context)..show('登录成功，已同步课表与成绩');
           } else {
             setState(() => _status = widget.viewModel.lastError ?? '登录失败，请重试');
           }
@@ -375,7 +376,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                       ],
                       if (_link != null) ...[
                         const SizedBox(height: 8),
-                        SelectableText(
+                        AppSelectableText(
                           _link!,
                           style: TextStyle(
                             fontSize: 11,
@@ -415,10 +416,14 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
               Row(
                 children: [
                   Expanded(
-                    child: Divider(
+                    child: SizedBox(
                       height: 1,
-                      thickness: 1,
-                      color: AppColors.divider(context),
+                      child: Center(
+                        child: MiuixHorizontalDivider(
+                          thickness: 1,
+                          color: AppColors.divider(context),
+                        ),
+                      ),
                     ),
                   ),
                   Padding(
@@ -429,21 +434,34 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                     ),
                   ),
                   Expanded(
-                    child: Divider(
+                    child: SizedBox(
                       height: 1,
-                      thickness: 1,
-                      color: AppColors.divider(context),
+                      child: Center(
+                        child: MiuixHorizontalDivider(
+                          thickness: 1,
+                          color: AppColors.divider(context),
+                        ),
+                      ),
                     ),
                   ),
                 ],
               ),
               Center(
-                child: TextButton.icon(
+                child: MiuixButton(
                   onPressed: widget.viewModel.isLoading
                       ? null
                       : widget.onSwitchToPassword,
-                  icon: const Icon(Icons.password_rounded, size: 18),
-                  label: const Text('密码登录'),
+                  minWidth: 0,
+                  minHeight: 36,
+                  insideMargin: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.password_rounded, size: 18),
+                      const SizedBox(width: 6),
+                      const Text('密码登录'),
+                    ],
+                  ),
                 ),
               ),
             ],

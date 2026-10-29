@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 
 /// ehall2「新个人数据」卡片的条目：校园一卡通、网络计费（校园网）、图书馆、邮箱。
 ///

@@ -4,7 +4,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:encrypt/encrypt.dart' as encrypt;
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;

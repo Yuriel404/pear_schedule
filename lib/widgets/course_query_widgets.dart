@@ -1,9 +1,9 @@
 import 'app_dialog.dart';
 import 'app_menu.dart';
-
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons, Colors;
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
@@ -89,31 +89,6 @@ class QueryPlaceholderPanel extends StatelessWidget {
   }
 }
 
-/// 查询框的通用外观。
-InputDecoration querySearchDecoration(
-  BuildContext context, {
-  required String hintText,
-  required bool hasValue,
-  VoidCallback? onClear,
-}) {
-  return InputDecoration(
-    prefixIcon: const Icon(Icons.search_rounded),
-    hintText: hintText,
-    hintStyle: TextStyle(fontSize: 14, color: AppColors.textSecondary(context)),
-    suffixIcon: hasValue && onClear != null
-        ? IconButton(icon: const Icon(Icons.close_rounded), onPressed: onClear)
-        : null,
-    isDense: true,
-    filled: true,
-    fillColor: AppColors.cardSoft(context),
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide.none,
-    ),
-  );
-}
-
 /// 把当前关键词塞进输入框时保留光标位置，避免每次重建跳到行首。
 TextEditingController queryTextController(String text) {
   return TextEditingController(text: text)
@@ -167,10 +142,12 @@ class CourseQueryResultPanel extends StatelessWidget {
             child: Row(
               children: [
                 if (onBack != null)
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                    tooltip: '返回搜索',
-                    onPressed: onBack,
+                  Semantics(
+                    label: '返回搜索',
+                    child: MiuixIconButton(
+                      onPressed: onBack,
+                      child: const Icon(Icons.arrow_back_rounded, size: 20),
+                    ),
                   ),
                 Expanded(
                   child: Column(
@@ -201,7 +178,12 @@ class CourseQueryResultPanel extends StatelessWidget {
               ],
             ),
           ),
-          Divider(height: 1, color: AppColors.divider(context)),
+          SizedBox(
+            height: 1,
+            child: Center(
+              child: MiuixHorizontalDivider(color: AppColors.divider(context)),
+            ),
+          ),
           // 按「可蹭 / 冲突」筛结果。放在头部下面而不是塞进头部图标区：
           // 这样一眼能看出当前筛的是哪一档，头部也不会挤成三个图标。
           Padding(
@@ -211,13 +193,19 @@ class CourseQueryResultPanel extends StatelessWidget {
               runSpacing: 8,
               children: [
                 for (final option in CourseConflictFilter.values)
-                  ChoiceChip(
-                    label: Text(option.label),
-                    selected: viewModel.conflictFilter == option,
-                    onSelected: (_) => viewModel.setConflictFilter(option),
-                    selectedColor: AppColors.primaryDeep.withValues(
-                      alpha: 0.18,
+                  MiuixButton(
+                    minHeight: 32,
+                    minWidth: 0,
+                    insideMargin: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
                     ),
+                    colors: viewModel.conflictFilter == option
+                        ? MiuixButtonDefaults.buttonColorsPrimary(context)
+                        : MiuixButtonDefaults.buttonColors(context),
+                    onPressed: () =>
+                        ((_) => viewModel.setConflictFilter(option))(true),
+                    child: Text(option.label),
                   ),
               ],
             ),
@@ -230,9 +218,7 @@ class CourseQueryResultPanel extends StatelessWidget {
 
   Widget _buildBody(BuildContext context) {
     if (isLoading) {
-      return Center(
-        child: CircularProgressIndicator(color: AppColors.primaryDeep),
-      );
+      return Center(child: MiuixCircularProgressIndicator());
     }
     final error = errorMessage;
     if (error != null && error.isNotEmpty) {
@@ -269,7 +255,7 @@ class CourseQueryResultPanel extends StatelessWidget {
 /// 「列表 / 课表」切换按钮。
 ///
 /// 首次进入结果时（[CourseQueryViewModel.viewSwitchHintVisible]）外面套一圈高亮
-/// ——与 ChoiceChip 选中态同一套观感——提示这里可以切换；同时 ViewModel 会让
+/// 选中态提示视图可切换；ViewModel 控制
 /// 按钮自己变化一次，光有高亮用户未必知道点下去会发生什么。
 class _ViewSwitchButton extends StatelessWidget {
   const _ViewSwitchButton({required this.viewModel});
@@ -287,16 +273,18 @@ class _ViewSwitchButton extends StatelessWidget {
             : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
       ),
-      child: IconButton(
-        icon: Icon(
-          viewModel.showScheduleGrid
-              ? Icons.view_list_rounded
-              : Icons.grid_on_rounded,
-          size: 20,
-          color: highlighted ? AppColors.primaryDeep : null,
+      child: Semantics(
+        label: viewModel.showScheduleGrid ? '列表视图' : '课表视图',
+        child: MiuixIconButton(
+          onPressed: viewModel.toggleResultView,
+          child: Icon(
+            viewModel.showScheduleGrid
+                ? Icons.view_list_rounded
+                : Icons.grid_on_rounded,
+            size: 20,
+            color: highlighted ? AppColors.primaryDeep : null,
+          ),
         ),
-        tooltip: viewModel.showScheduleGrid ? '列表视图' : '课表视图',
-        onPressed: viewModel.toggleResultView,
       ),
     );
   }
@@ -309,8 +297,10 @@ class CourseQueryWeekFilter extends StatelessWidget {
   final CourseQueryViewModel viewModel;
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-    message: '周次筛选',
+  Widget build(BuildContext context) => MiuixTooltipBox(
+    semanticLabel: '周次筛选',
+    tooltip: (context, scope) =>
+        MiuixPlainTooltip(scope: scope, child: Text('周次筛选')),
     child: AppMenu.icon(
       icon: const Icon(Icons.filter_alt_outlined, size: 20),
       items: [
@@ -331,11 +321,8 @@ class CourseQueryWeekFilter extends StatelessWidget {
 }
 
 /// 判定某个格子是否与学生本人课表冲突的函数签名。
-typedef ConflictLookup = CourseBlockData? Function(
-  int dayIndex,
-  int startSection,
-  int sectionCount,
-);
+typedef ConflictLookup =
+    CourseBlockData? Function(int dayIndex, int startSection, int sectionCount);
 
 /// 一门课（一个格子）的列表条目，带「可蹭 / 冲突」标记。
 class CourseQueryLessonTile extends StatelessWidget {
@@ -825,8 +812,9 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                       child: Center(
                         child: Text(
                           '${index + 1}',
-                          style: sectionLabelStyleOf(context)
-                              .copyWith(color: AppColors.textPrimary(context)),
+                          style: sectionLabelStyleOf(
+                            context,
+                          ).copyWith(color: AppColors.textPrimary(context)),
                         ),
                       ),
                     ),
@@ -876,13 +864,11 @@ class _ReadOnlyCourseCard extends StatelessWidget {
     // 与主课表的「教室行」同一套三级让步：字号永不缩小 → 有富余高度就折行 →
     // 折行仍放不下才省略（见 `ScheduleGrid._buildMetaLine`）。
     final locationStyle = ReadOnlyScheduleGrid.locationStyleOf(context);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
+    return MiuixSurface(
+      child: MiuixPressable(
         borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        // 与主课表卡片同一套观感：底色 + 细描边 + 轻阴影。
-        child: Ink(
+        onPressed: onTap,
+        child: DecoratedBox(
           decoration: BoxDecoration(
             color: AppColors.courseCardColor(context, block.color),
             borderRadius: BorderRadius.circular(8),
@@ -1023,6 +1009,7 @@ class _ReadOnlyCourseCard extends StatelessWidget {
           ),
         ),
       ),
+      color: Colors.transparent,
     );
   }
 }

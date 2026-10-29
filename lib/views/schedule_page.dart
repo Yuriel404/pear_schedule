@@ -1,8 +1,10 @@
+import '../widgets/app_refresh.dart';
+import '../widgets/app_messages.dart';
 import '../widgets/app_tab_row.dart';
-
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
@@ -70,24 +72,19 @@ class _SchedulePageState extends State<SchedulePage> {
         .clamp(ScheduleViewModel.minWeek, ScheduleViewModel.maxWeek)
         .toInt();
     if (nextWeek == viewModel.selectedWeek) {
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      messenger
-        ?..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              viewModel.selectedWeek == ScheduleViewModel.minWeek
-                  ? '已经是第 1 周'
-                  : '已经是第 25 周',
-            ),
-            duration: const Duration(milliseconds: 900),
-          ),
-        );
+      final messenger = AppMessages.maybeOf(context);
+      messenger?.show(
+        viewModel.selectedWeek == ScheduleViewModel.minWeek
+            ? '已经是第 1 周'
+            : '已经是第 25 周',
+        duration: const Duration(milliseconds: 900),
+      );
       return;
     }
     viewModel.changeWeek(delta);
-    AppScope.of(context).diagnostics
-        .addAction('切换周次', detail: '第 ${viewModel.selectedWeek} 周');
+    AppScope.of(
+      context,
+    ).diagnostics.addAction('切换周次', detail: '第 ${viewModel.selectedWeek} 周');
   }
 
   Future<void> _openCustomCourseEditorAtSlot(
@@ -121,14 +118,9 @@ class _SchedulePageState extends State<SchedulePage> {
     final dependencies = AppScope.of(context);
     dependencies.diagnostics.addAction('下拉刷新课表');
     void show(String message) {
-      ScaffoldMessenger.maybeOf(context)
-        ?..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(message),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      AppMessages.maybeOf(
+        context,
+      )?.show(message, duration: const Duration(seconds: 2));
     }
 
     // 已经有一轮同步在跑（冷启动自动同步、上一次下拉）时 resync 会直接返回，
@@ -209,10 +201,16 @@ class _SchedulePageState extends State<SchedulePage> {
                               : viewModel.studentName,
                           endActions: [
                             if (viewModel.studentName != null)
-                              Tooltip(
-                                message: viewModel.hideStudentName
+                              MiuixTooltipBox(
+                                semanticLabel: viewModel.hideStudentName
                                     ? '显示姓名'
                                     : '隐藏姓名',
+                                tooltip: (context, scope) => MiuixPlainTooltip(
+                                  scope: scope,
+                                  child: Text(
+                                    viewModel.hideStudentName ? '显示姓名' : '隐藏姓名',
+                                  ),
+                                ),
                                 child: MiuixIconButton(
                                   onPressed: () {
                                     viewModel.hideStudentName =
@@ -255,12 +253,13 @@ class _SchedulePageState extends State<SchedulePage> {
                                     onTabSelected: (index) {
                                       if (showLoginHint) return;
                                       viewModel.showWholeSemester = index == 1;
-                                      AppScope.of(context).diagnostics
-                                          .addAction(
-                                            viewModel.showWholeSemester
-                                                ? '切换为整学期课表'
-                                                : '切换为单周课表',
-                                          );
+                                      AppScope.of(
+                                        context,
+                                      ).diagnostics.addAction(
+                                        viewModel.showWholeSemester
+                                            ? '切换为整学期课表'
+                                            : '切换为单周课表',
+                                      );
                                     },
                                   ),
                                 ),
@@ -398,7 +397,7 @@ class _SchedulePlaceholder extends StatelessWidget {
       color: backgroundOverlay ? AppColors.scheduleOverlay(context) : null,
       // 占位内容本身不可滚动，这里补一层「只能下拉」的滚动视图：高度撑满卡片
       // 以便内容继续垂直居中，下拉产生的 overscroll 交给 RefreshIndicator。
-      child: RefreshIndicator(
+      child: AppRefresh(
         onRefresh: onRefresh,
         child: LayoutBuilder(
           builder: (context, constraints) {

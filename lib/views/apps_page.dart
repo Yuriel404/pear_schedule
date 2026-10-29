@@ -1,6 +1,8 @@
+import '../widgets/app_messages.dart';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_miuix/miuix.dart';
 
 import '../widgets/app_page.dart';
@@ -103,8 +105,10 @@ class _AppsPageState extends State<AppsPage> {
           showBack: false,
           maxContentWidth: 720,
           actions: [
-            Tooltip(
-              message: '设置',
+            MiuixTooltipBox(
+              semanticLabel: '设置',
+              tooltip: (context, scope) =>
+                  MiuixPlainTooltip(scope: scope, child: Text('设置')),
               child: GestureDetector(
                 onLongPress: () => _showBuildInfo(context),
                 child: MiuixIconButton(
@@ -152,9 +156,7 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '成绩查询') {
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
         blocked('未登录且无缓存，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        AppMessages.of(context).show('请先登录教务系统');
         return;
       }
       opened();
@@ -173,9 +175,7 @@ class _AppsPageState extends State<AppsPage> {
       // 与成绩查询同一套拦截：需要教务成绩，未登录时只允许看缓存。
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
         blocked('未登录且无缓存，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        AppMessages.of(context).show('请先登录教务系统');
         return;
       }
       opened();
@@ -219,7 +219,7 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '校园工具') {
       opened();
       Navigator.of(context).push(
-        MaterialPageRoute<void>(
+        CupertinoPageRoute<void>(
           builder: (_) => const CampusToolsPage(),
           settings: const RouteSettings(name: '/campus-tools'),
         ),
@@ -243,16 +243,12 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '考试安排') {
       if (viewModel.isGraduateAccount) {
         blocked('研究生账号暂未接入');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入考试安排')));
+        AppMessages.of(context).show('研究生系统暂未接入考试安排');
         return;
       }
       if (!viewModel.isLoggedIn && !viewModel.hasExamsCache) {
         blocked('未登录且无缓存，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        AppMessages.of(context).show('请先登录教务系统');
         return;
       }
       opened();
@@ -285,16 +281,12 @@ class _AppsPageState extends State<AppsPage> {
       // 并给出提示——这里只是省掉一次必然失败的请求。
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        AppMessages.of(context).show('请先登录教务系统');
         return;
       }
       if (viewModel.isGraduateAccount) {
         blocked('研究生账号暂未接入');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入教师课表')));
+        AppMessages.of(context).show('研究生系统暂未接入教师课表');
         return;
       }
       opened();
@@ -313,16 +305,12 @@ class _AppsPageState extends State<AppsPage> {
       // 与「教师课表」同一套拦截：两个接口都要已登录的本科教务会话。
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        AppMessages.of(context).show('请先登录教务系统');
         return;
       }
       if (viewModel.isGraduateAccount) {
         blocked('研究生账号暂未接入');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入上课地点查询')));
+        AppMessages.of(context).show('研究生系统暂未接入上课地点查询');
         return;
       }
       opened();
@@ -340,16 +328,12 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '教室课表') {
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        AppMessages.of(context).show('请先登录教务系统');
         return;
       }
       if (!viewModel.hasSemesterStartDate) {
         blocked('未设置开学日期，已提示先设置');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先设置开学日期')));
+        AppMessages.of(context).show('请先设置开学日期');
         return;
       }
       opened();
@@ -367,16 +351,12 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '空闲教室') {
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        AppMessages.of(context).show('请先登录教务系统');
         return;
       }
       if (!viewModel.hasSemesterStartDate) {
         blocked('未设置开学日期，已提示先设置');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先设置开学日期')));
+        AppMessages.of(context).show('请先设置开学日期');
         return;
       }
       opened();
@@ -392,8 +372,6 @@ class _AppsPageState extends State<AppsPage> {
     }
 
     blocked('入口未接入');
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('$label 入口已预留')));
+    AppMessages.of(context).show('$label 入口已预留');
   }
 }

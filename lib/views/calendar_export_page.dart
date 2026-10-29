@@ -1,8 +1,7 @@
 import 'package:flutter_miuix/miuix.dart';
-
 import '../widgets/app_page.dart';
-
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -142,14 +141,20 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                 runSpacing: 8,
                 children: [
                   for (final minutes in remindOptions)
-                    ChoiceChip(
-                      label: Text(minutes == 0 ? '不提醒' : '提前 $minutes 分钟'),
-                      selected: remindMinutes == minutes,
-                      onSelected: (_) =>
-                          setState(() => remindMinutes = minutes),
-                      selectedColor: AppColors.primaryDeep.withValues(
-                        alpha: 0.18,
+                    MiuixButton(
+                      minHeight: 32,
+                      minWidth: 0,
+                      insideMargin: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
                       ),
+                      colors: remindMinutes == minutes
+                          ? MiuixButtonDefaults.buttonColorsPrimary(context)
+                          : MiuixButtonDefaults.buttonColors(context),
+                      onPressed: () =>
+                          ((_) =>
+                              setState(() => remindMinutes = minutes))(true),
+                      child: Text(minutes == 0 ? '不提醒' : '提前 $minutes 分钟'),
                     ),
                 ],
               ),
@@ -165,27 +170,35 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  ChoiceChip(
-                    label: const Text('每条一行'),
-                    selected:
-                        descriptionStyle == CalendarDescriptionStyle.newline,
-                    onSelected: (_) => setState(
+                  MiuixButton(
+                    minHeight: 32,
+                    minWidth: 0,
+                    insideMargin: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    colors: descriptionStyle == CalendarDescriptionStyle.newline
+                        ? MiuixButtonDefaults.buttonColorsPrimary(context)
+                        : MiuixButtonDefaults.buttonColors(context),
+                    onPressed: () => ((_) => setState(
                       () => descriptionStyle = CalendarDescriptionStyle.newline,
-                    ),
-                    selectedColor: AppColors.primaryDeep.withValues(
-                      alpha: 0.18,
-                    ),
+                    ))(true),
+                    child: const Text('每条一行'),
                   ),
-                  ChoiceChip(
-                    label: const Text('单行 · 分隔'),
-                    selected:
-                        descriptionStyle == CalendarDescriptionStyle.inline,
-                    onSelected: (_) => setState(
+                  MiuixButton(
+                    minHeight: 32,
+                    minWidth: 0,
+                    insideMargin: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    colors: descriptionStyle == CalendarDescriptionStyle.inline
+                        ? MiuixButtonDefaults.buttonColorsPrimary(context)
+                        : MiuixButtonDefaults.buttonColors(context),
+                    onPressed: () => ((_) => setState(
                       () => descriptionStyle = CalendarDescriptionStyle.inline,
-                    ),
-                    selectedColor: AppColors.primaryDeep.withValues(
-                      alpha: 0.18,
-                    ),
+                    ))(true),
+                    child: const Text('单行 · 分隔'),
                   ),
                 ],
               ),
@@ -343,8 +356,9 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
 
   void _notify(String action, {String? detail}) {
     if (!mounted) return;
-    AppScope.maybeOf(context)?.diagnostics
-        .addAction(action, detail: detail ?? '');
+    AppScope.maybeOf(
+      context,
+    )?.diagnostics.addAction(action, detail: detail ?? '');
   }
 
   Widget _buildCard(
@@ -422,11 +436,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
             ),
           ),
           const SizedBox(width: 12),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeThumbColor: AppColors.primaryDeep,
-          ),
+          MiuixSwitch(value: value, onChanged: onChanged),
         ],
       ),
     );

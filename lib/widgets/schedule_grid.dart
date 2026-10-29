@@ -1,10 +1,12 @@
+import 'app_refresh.dart';
+import '../app/app_typography.dart';
 import 'app_dialog.dart';
-
 import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons, Colors;
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_scope.dart';
@@ -13,7 +15,6 @@ import '../viewmodels/schedule_view_model.dart';
 // 主 chunk（课表网格本身在首屏）。调用前先 loadLibrary，见 _editCourse。
 import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
-import '../app/app_typography.dart';
 import '../models/course_block_data.dart';
 import '../models/course_overlap_order.dart';
 import '../models/schedule_row_height_mode.dart';
@@ -311,28 +312,20 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     required void Function(CourseBlockData target, CourseBlockData updated)
     onCourseUpdated,
   }) {
-    return ReorderableListView.builder(
+    return ReorderableList(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      buildDefaultDragHandles: false,
       itemCount: courses.length,
-      // 用 onReorderItem 而不是已废弃的 onReorder：前者的 newIndex 会自动为
-      // "被移走的旧项"做偏移（就是最终插入位置），调用方不用再手动减一。
       onReorderItem: onReorder,
-      // 拖动中的卡片"提起来"：默认代理会套一层方角阴影，与卡片本身的圆角
-      // 对不上，这里换成圆角阴影 + 轻微放大。
       proxyDecorator: (child, index, animation) => AnimatedBuilder(
         animation: animation,
         builder: (context, child) {
           final progress = Curves.easeInOut.transform(animation.value);
           return Transform.scale(
             scale: 1 + 0.02 * progress,
-            child: Material(
-              color: Colors.transparent,
-              elevation: 8 * progress,
-              shadowColor: AppColors.shadow(context),
+            child: ClipRRect(
               borderRadius: BorderRadius.circular(22),
-              child: child,
+              child: MiuixSurface(child: child!, color: Colors.transparent),
             ),
           );
         },
@@ -459,36 +452,37 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               children: [
                 if (viewModel.adjustmentsFor(item).isNotEmpty ||
                     viewModel.courseOverrideOf(item) != null)
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: const Size(0, 36),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      foregroundColor: AppColors.textSecondary(context),
-                    ),
+                  MiuixButton(
                     onPressed: () => _resetCourse(item, onCourseUpdated),
-                    icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                    label: const Text('还原'),
+                    minWidth: 0,
+                    minHeight: 36,
+                    insideMargin: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.restart_alt_rounded, size: 18),
+                        const SizedBox(width: 6),
+                        const Text('还原'),
+                      ],
+                    ),
                   ),
                 if (item.source == CourseDataSource.custom)
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: const Size(0, 36),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      foregroundColor: AppColors.primaryDeep,
-                    ),
+                  MiuixButton(
                     onPressed: () => _deleteCustomCourse(item),
-                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                    label: const Text('删除'),
+                    minWidth: 0,
+                    minHeight: 36,
+                    insideMargin: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.delete_outline_rounded, size: 18),
+                        const SizedBox(width: 6),
+                        const Text('删除'),
+                      ],
+                    ),
                   ),
                 const Spacer(),
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 36),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
+                MiuixButton(
                   onPressed: () async {
                     final updatedCourse = await _editCourse(item);
                     if (!mounted || updatedCourse == null) {
@@ -496,11 +490,20 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     }
                     onCourseUpdated(updatedCourse);
                   },
-                  icon: const Icon(
-                    Icons.edit_rounded,
-                    color: AppColors.primaryDeep,
+                  minWidth: 0,
+                  minHeight: 36,
+                  insideMargin: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.edit_rounded,
+                        color: AppColors.primaryDeep,
+                      ),
+                      const SizedBox(width: 6),
+                      const Text('编辑'),
+                    ],
                   ),
-                  label: const Text('编辑'),
                 ),
               ],
             ),
@@ -888,9 +891,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           minimumRowHeight,
           (viewportHeight - headerHeight) / totalSectionUnits,
         );
-        final rowHeight = switch (AppScope.of(context)
-            .settings
-            .scheduleRowHeightMode) {
+        final rowHeight = switch (AppScope.of(
+          context,
+        ).settings.scheduleRowHeightMode) {
           // 用户自己定倍率：想看多大就多大，与内容无关。
           ScheduleRowHeightMode.custom => math.max(
             minimumRowHeight,
@@ -953,10 +956,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final primaryTextColor = AppColors.textPrimary(context);
         final secondaryTextColor = AppColors.textSecondary(context);
         final dividerColor = AppColors.divider(context);
-        final highlightColor = AppColors.accent(context)
-            .withValues(alpha: 0.14);
-        final highlightEdgeColor = AppColors.accent(context)
-            .withValues(alpha: 0.55);
+        final highlightColor = AppColors.accent(
+          context,
+        ).withValues(alpha: 0.14);
+        final highlightEdgeColor = AppColors.accent(
+          context,
+        ).withValues(alpha: 0.55);
         // 重叠课程逐层错开几像素，保证下层卡片始终露出一角可点可见。
         // 设置里关掉后回到原始的完全重叠排布。
         final overlapLayers = _overlapLayers();
@@ -966,12 +971,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         // 课程卡片底部是否显示节次行（如「1-2节」）；关闭后这一行的高度让给课程名。
         final showCardSectionRange = viewModel.showCardSectionRange;
         // 网格分隔线：竖线/横线可在设置里分别关闭（设置 → 课表显示）。
-        final showGridVertical = AppScope.of(context)
-            .settings
-            .showGridVerticalLines;
-        final showGridHorizontal = AppScope.of(context)
-            .settings
-            .showGridHorizontalLines;
+        final showGridVertical = AppScope.of(
+          context,
+        ).settings.showGridVerticalLines;
+        final showGridHorizontal = AppScope.of(
+          context,
+        ).settings.showGridHorizontalLines;
         // 当前时间指示线：只在开启设置、且正在查看「今天」所在列（当前周）时出现。
         final nowIndicatorTop =
             (viewModel.showNowIndicator && widget.highlightedDayIndex != null)
@@ -996,10 +1001,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             (todayEdge != 'follow' || nowIndicatorTop != null);
         final edgeHeight = edgeFollowHeight ?? totalHeight;
 
-        return Scrollbar(
+        return RawScrollbar(
           controller: _verticalController,
           thumbVisibility: true,
-          child: RefreshIndicator(
+          child: AppRefresh(
             onRefresh: widget.onRefresh,
             child: SingleChildScrollView(
               controller: _verticalController,
@@ -1450,15 +1455,14 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                               halfWidthBrackets:
                                                   halfWidthBrackets,
                                             );
-                                        return Material(
-                                          color: Colors.transparent,
-                                          child: InkWell(
+                                        return MiuixSurface(
+                                          child: MiuixPressable(
                                             borderRadius: BorderRadius.circular(
                                               courseRadius,
                                             ),
-                                            onTap: () =>
+                                            onPressed: () =>
                                                 _showCourseDetails(course),
-                                            child: Ink(
+                                            child: DecoratedBox(
                                               decoration: BoxDecoration(
                                                 color:
                                                     AppColors.courseCardColor(
@@ -1612,34 +1616,39 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                           minScheduleCardPadding,
                                                         ),
                                                         child: LayoutBuilder(
-                                                          builder: (context, textConstraints) {
-                                                            // 标题样式、缩放信息、
-                                                            // metaStyle 都在 Padding
-                                                            // 外层定义好了（那里要先按
-                                                            // 「课程名差多少」决定左右
-                                                            // 内边距，见 textFit）：
-                                                            // 这里直接复用，量行高与画
-                                                            // 文字共用同一份，不会两处
-                                                            // 不一致。
-                                                            // Account for the actual font and accessibility scale.
-                                                            final painter = TextPainter(
-                                                              text: TextSpan(
-                                                                text: '课',
-                                                                style:
-                                                                    titleStyle,
-                                                              ),
-                                                              textDirection:
-                                                                  textDirection,
-                                                              textScaler:
-                                                                  scaler,
-                                                            )..layout();
-                                                            final lineHeight =
-                                                                painter.height;
-                                                            painter.dispose();
-                                                            // —— 先量后画：底部必显示区（节次行 / 教室行 / 备注行）
-                                                            // 先预留，剩下的高度全部按「实际能装几行」分给标题。
-                                                            final metaLineHeight =
-                                                                measureLineHeight(
+                                                          builder:
+                                                              (
+                                                                context,
+                                                                textConstraints,
+                                                              ) {
+                                                                // 标题样式、缩放信息、
+                                                                // metaStyle 都在 Padding
+                                                                // 外层定义好了（那里要先按
+                                                                // 「课程名差多少」决定左右
+                                                                // 内边距，见 textFit）：
+                                                                // 这里直接复用，量行高与画
+                                                                // 文字共用同一份，不会两处
+                                                                // 不一致。
+                                                                // Account for the actual font and accessibility scale.
+                                                                final painter = TextPainter(
+                                                                  text: TextSpan(
+                                                                    text: '课',
+                                                                    style:
+                                                                        titleStyle,
+                                                                  ),
+                                                                  textDirection:
+                                                                      textDirection,
+                                                                  textScaler:
+                                                                      scaler,
+                                                                )..layout();
+                                                                final lineHeight =
+                                                                    painter
+                                                                        .height;
+                                                                painter
+                                                                    .dispose();
+                                                                // —— 先量后画：底部必显示区（节次行 / 教室行 / 备注行）
+                                                                // 先预留，剩下的高度全部按「实际能装几行」分给标题。
+                                                                final metaLineHeight = measureLineHeight(
                                                                   style:
                                                                       metaStyle,
                                                                   textScaler:
@@ -1647,40 +1656,39 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                   textDirection:
                                                                       textDirection,
                                                                 );
-                                                            final sectionGap =
-                                                                courseInset *
-                                                                (compactMode
-                                                                    ? 0.2
-                                                                    : 0.4);
-                                                            final locationGap =
-                                                                courseInset *
-                                                                (compactMode
-                                                                    ? 0.2
-                                                                    : 0.35);
-                                                            final hasLocation =
-                                                                course
-                                                                    .location
-                                                                    .isNotEmpty;
-                                                            final showNoteLine =
-                                                                !compactMode &&
-                                                                course.hasNoteForWeek(
-                                                                  widget
-                                                                      .currentWeek,
-                                                                );
-                                                            // 备注行固定一行，优先于标题预留（与渲染顺序一致）。
-                                                            final noteReserve =
-                                                                showNoteLine
-                                                                ? bodyFontSize *
-                                                                          1.25 +
-                                                                      courseInset *
-                                                                          0.28
-                                                                : 0.0;
-                                                            // —— 空间分配：节次行固定，标题与教室「按需求比例」共享剩余高度。
-                                                            // 关键：不再给任何一方设人为上限（过去的 3 行 / 1 行上限
-                                                            // 就是「空间够也省略」的根源），只在真的不够时按比例压缩，
-                                                            // 并各自保证至少一行、整行省略。
-                                                            final neededTitleLines =
-                                                                measureNeededLines(
+                                                                final sectionGap =
+                                                                    courseInset *
+                                                                    (compactMode
+                                                                        ? 0.2
+                                                                        : 0.4);
+                                                                final locationGap =
+                                                                    courseInset *
+                                                                    (compactMode
+                                                                        ? 0.2
+                                                                        : 0.35);
+                                                                final hasLocation =
+                                                                    course
+                                                                        .location
+                                                                        .isNotEmpty;
+                                                                final showNoteLine =
+                                                                    !compactMode &&
+                                                                    course.hasNoteForWeek(
+                                                                      widget
+                                                                          .currentWeek,
+                                                                    );
+                                                                // 备注行固定一行，优先于标题预留（与渲染顺序一致）。
+                                                                final noteReserve =
+                                                                    showNoteLine
+                                                                    ? bodyFontSize *
+                                                                              1.25 +
+                                                                          courseInset *
+                                                                              0.28
+                                                                    : 0.0;
+                                                                // —— 空间分配：节次行固定，标题与教室「按需求比例」共享剩余高度。
+                                                                // 关键：不再给任何一方设人为上限（过去的 3 行 / 1 行上限
+                                                                // 就是「空间够也省略」的根源），只在真的不够时按比例压缩，
+                                                                // 并各自保证至少一行、整行省略。
+                                                                final neededTitleLines = measureNeededLines(
                                                                   text:
                                                                       displayTitle,
                                                                   style:
@@ -1693,212 +1701,209 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                   textDirection:
                                                                       textDirection,
                                                                 );
-                                                            final neededLocationLines =
-                                                                hasLocation
-                                                                ? measureNeededLines(
-                                                                    text:
-                                                                        displayLocation,
-                                                                    style:
-                                                                        metaStyle,
-                                                                    maxWidth:
-                                                                        textConstraints
-                                                                            .maxWidth,
-                                                                    textScaler:
-                                                                        scaler,
-                                                                    textDirection:
-                                                                        textDirection,
-                                                                  )
-                                                                : 0;
-                                                            // 节次行（固定）+ 备注行（固定）之外的可用高度。
-                                                            // 节次行关掉后不再预留，这段高度留给课程名与教室。
-                                                            // 节次行允许换行，所以按它实际需要的行数（1~2）
-                                                            // 预留，避免换行时把标题挤到溢出的同时，
-                                                            // 也不需要所有卡片都多留一行。
-                                                            final neededSectionLines =
-                                                                showCardSectionRange
-                                                                ? measureNeededLines(
-                                                                    text:
-                                                                        cardSectionText,
-                                                                    style:
-                                                                        cardSectionStyle,
-                                                                    maxWidth:
-                                                                        textConstraints
-                                                                            .maxWidth,
-                                                                    textScaler:
-                                                                        scaler,
-                                                                    textDirection:
-                                                                        textDirection,
-                                                                  ).clamp(1, 2)
-                                                                : 0;
-                                                            final sectionReserve =
-                                                                neededSectionLines >
-                                                                    0
-                                                                ? metaLineHeight *
-                                                                          neededSectionLines +
-                                                                      sectionGap
-                                                                : 0.0;
-                                                            final roomForMeta =
-                                                                textConstraints
-                                                                    .maxHeight >=
-                                                                sectionReserve +
-                                                                    lineHeight;
-                                                            final sharedHeight =
-                                                                textConstraints
-                                                                    .maxHeight -
-                                                                (roomForMeta
-                                                                    ? sectionReserve
-                                                                    : 0.0) -
-                                                                (roomForMeta
-                                                                    ? noteReserve
-                                                                    : 0.0);
-                                                            // 教室优先：先扣掉课程名保底 1 行，剩余高度优先给教室，最后才回填课程名；
-                                                            // 连两行都放不下时教室整行隐藏（subLines = 0）。
-                                                            // 详见 allocateLines 的说明表。
-                                                            final allocation = allocateLines(
-                                                              availableHeight:
-                                                                  sharedHeight,
-                                                              titleLineHeight:
-                                                                  lineHeight,
-                                                              subLineHeight:
-                                                                  metaLineHeight,
-                                                              neededTitleLines:
-                                                                  neededTitleLines,
-                                                              neededSubLines:
-                                                                  neededLocationLines,
-                                                              gap: locationGap,
-                                                              hasSub:
-                                                                  hasLocation,
-                                                              // 课程名优先：放不下时先把课程名要的行数给足，
-                                                              // 教室行退到剩余空间，而不是把课程名压成一行截断。
-                                                              titleFirst: true,
-                                                            );
-                                                            final titleLines =
-                                                                allocation
-                                                                    .titleLines;
-                                                            final locationMaxLines =
-                                                                allocation
-                                                                    .subLines;
-                                                            if (!roomForMeta) {
-                                                              // ClipRect 只是极端兜底（可用高度不足一行时），
-                                                              // 正常情况 titleLines × lineHeight 恰好放得下。
-                                                              return ClipRect(
-                                                                child: Text(
-                                                                  displayTitle,
-                                                                  maxLines:
-                                                                      titleLines,
-                                                                  overflow:
-                                                                      TextOverflow
-                                                                          .clip,
-                                                                  style:
-                                                                      titleStyle,
-                                                                ),
-                                                              );
-                                                            }
-                                                            return Column(
-                                                              crossAxisAlignment:
-                                                                  CrossAxisAlignment
-                                                                      .start,
-                                                              children: [
-                                                                Expanded(
-                                                                  child: Column(
-                                                                    crossAxisAlignment:
-                                                                        CrossAxisAlignment
-                                                                            .start,
-                                                                    children: [
-                                                                      Flexible(
-                                                                        child: Text(
-                                                                          displayTitle,
-                                                                          // 行数由可用空间与文本实际需要共同决定
-                                                                          // （见 resolveTextLines）：空间够时不再被
-                                                                          // 3 行截断。
-                                                                          // 超出最后一行的部分硬截断（clip）而不是打省略号：
-                                                                          // 「…」自己会占掉一个多字的宽度，截断能把这点宽度
-                                                                          // 还给真正要显示的字。
-                                                                          maxLines:
-                                                                              titleLines,
-                                                                          overflow:
-                                                                              TextOverflow.clip,
-                                                                          style:
-                                                                              titleStyle,
-                                                                        ),
-                                                                      ),
-                                                                      if (!compactMode &&
-                                                                          course.hasNoteForWeek(
-                                                                            widget.currentWeek,
-                                                                          )) ...[
-                                                                        SizedBox(
-                                                                          height:
-                                                                              courseInset *
-                                                                              0.28,
-                                                                        ),
-                                                                        Flexible(
-                                                                          child: Text(
-                                                                            displayNote,
-                                                                            maxLines:
-                                                                                1,
-                                                                            overflow:
-                                                                                TextOverflow.ellipsis,
-                                                                            style: TextStyle(
-                                                                              fontSize: bodyFontSize,
-                                                                              color: secondaryTextColor,
+                                                                final neededLocationLines =
+                                                                    hasLocation
+                                                                    ? measureNeededLines(
+                                                                        text:
+                                                                            displayLocation,
+                                                                        style:
+                                                                            metaStyle,
+                                                                        maxWidth:
+                                                                            textConstraints.maxWidth,
+                                                                        textScaler:
+                                                                            scaler,
+                                                                        textDirection:
+                                                                            textDirection,
+                                                                      )
+                                                                    : 0;
+                                                                // 节次行（固定）+ 备注行（固定）之外的可用高度。
+                                                                // 节次行关掉后不再预留，这段高度留给课程名与教室。
+                                                                // 节次行允许换行，所以按它实际需要的行数（1~2）
+                                                                // 预留，避免换行时把标题挤到溢出的同时，
+                                                                // 也不需要所有卡片都多留一行。
+                                                                final neededSectionLines =
+                                                                    showCardSectionRange
+                                                                    ? measureNeededLines(
+                                                                        text:
+                                                                            cardSectionText,
+                                                                        style:
+                                                                            cardSectionStyle,
+                                                                        maxWidth:
+                                                                            textConstraints.maxWidth,
+                                                                        textScaler:
+                                                                            scaler,
+                                                                        textDirection:
+                                                                            textDirection,
+                                                                      ).clamp(
+                                                                        1,
+                                                                        2,
+                                                                      )
+                                                                    : 0;
+                                                                final sectionReserve =
+                                                                    neededSectionLines >
+                                                                        0
+                                                                    ? metaLineHeight *
+                                                                              neededSectionLines +
+                                                                          sectionGap
+                                                                    : 0.0;
+                                                                final roomForMeta =
+                                                                    textConstraints
+                                                                        .maxHeight >=
+                                                                    sectionReserve +
+                                                                        lineHeight;
+                                                                final sharedHeight =
+                                                                    textConstraints
+                                                                        .maxHeight -
+                                                                    (roomForMeta
+                                                                        ? sectionReserve
+                                                                        : 0.0) -
+                                                                    (roomForMeta
+                                                                        ? noteReserve
+                                                                        : 0.0);
+                                                                // 教室优先：先扣掉课程名保底 1 行，剩余高度优先给教室，最后才回填课程名；
+                                                                // 连两行都放不下时教室整行隐藏（subLines = 0）。
+                                                                // 详见 allocateLines 的说明表。
+                                                                final allocation = allocateLines(
+                                                                  availableHeight:
+                                                                      sharedHeight,
+                                                                  titleLineHeight:
+                                                                      lineHeight,
+                                                                  subLineHeight:
+                                                                      metaLineHeight,
+                                                                  neededTitleLines:
+                                                                      neededTitleLines,
+                                                                  neededSubLines:
+                                                                      neededLocationLines,
+                                                                  gap:
+                                                                      locationGap,
+                                                                  hasSub:
+                                                                      hasLocation,
+                                                                  // 课程名优先：放不下时先把课程名要的行数给足，
+                                                                  // 教室行退到剩余空间，而不是把课程名压成一行截断。
+                                                                  titleFirst:
+                                                                      true,
+                                                                );
+                                                                final titleLines =
+                                                                    allocation
+                                                                        .titleLines;
+                                                                final locationMaxLines =
+                                                                    allocation
+                                                                        .subLines;
+                                                                if (!roomForMeta) {
+                                                                  // ClipRect 只是极端兜底（可用高度不足一行时），
+                                                                  // 正常情况 titleLines × lineHeight 恰好放得下。
+                                                                  return ClipRect(
+                                                                    child: Text(
+                                                                      displayTitle,
+                                                                      maxLines:
+                                                                          titleLines,
+                                                                      overflow:
+                                                                          TextOverflow
+                                                                              .clip,
+                                                                      style:
+                                                                          titleStyle,
+                                                                    ),
+                                                                  );
+                                                                }
+                                                                return Column(
+                                                                  crossAxisAlignment:
+                                                                      CrossAxisAlignment
+                                                                          .start,
+                                                                  children: [
+                                                                    Expanded(
+                                                                      child: Column(
+                                                                        crossAxisAlignment:
+                                                                            CrossAxisAlignment.start,
+                                                                        children: [
+                                                                          Flexible(
+                                                                            child: Text(
+                                                                              displayTitle,
+                                                                              // 行数由可用空间与文本实际需要共同决定
+                                                                              // （见 resolveTextLines）：空间够时不再被
+                                                                              // 3 行截断。
+                                                                              // 超出最后一行的部分硬截断（clip）而不是打省略号：
+                                                                              // 「…」自己会占掉一个多字的宽度，截断能把这点宽度
+                                                                              // 还给真正要显示的字。
+                                                                              maxLines: titleLines,
+                                                                              overflow: TextOverflow.clip,
+                                                                              style: titleStyle,
                                                                             ),
                                                                           ),
-                                                                        ),
-                                                                      ],
+                                                                          if (!compactMode &&
+                                                                              course.hasNoteForWeek(
+                                                                                widget.currentWeek,
+                                                                              )) ...[
+                                                                            SizedBox(
+                                                                              height:
+                                                                                  courseInset *
+                                                                                  0.28,
+                                                                            ),
+                                                                            Flexible(
+                                                                              child: Text(
+                                                                                displayNote,
+                                                                                maxLines: 1,
+                                                                                overflow: TextOverflow.ellipsis,
+                                                                                style: TextStyle(
+                                                                                  fontSize: bodyFontSize,
+                                                                                  color: secondaryTextColor,
+                                                                                ),
+                                                                              ),
+                                                                            ),
+                                                                          ],
+                                                                        ],
+                                                                      ),
+                                                                    ),
+                                                                    // 教室固定单行，紧贴「1-2节」上方，
+                                                                    // 中间腾出的高度全部留给课程名。
+                                                                    if (course
+                                                                            .location
+                                                                            .isNotEmpty &&
+                                                                        locationMaxLines >
+                                                                            0) ...[
+                                                                      SizedBox(
+                                                                        height:
+                                                                            courseInset *
+                                                                            (compactMode
+                                                                                ? 0.2
+                                                                                : 0.35),
+                                                                      ),
+                                                                      _buildMetaLine(
+                                                                        text:
+                                                                            displayLocation,
+                                                                        fontSize:
+                                                                            metaFontSize,
+                                                                        color:
+                                                                            secondaryTextColor,
+                                                                        maxLines:
+                                                                            locationMaxLines,
+                                                                      ),
                                                                     ],
-                                                                  ),
-                                                                ),
-                                                                // 教室固定单行，紧贴「1-2节」上方，
-                                                                // 中间腾出的高度全部留给课程名。
-                                                                if (course
-                                                                        .location
-                                                                        .isNotEmpty &&
-                                                                    locationMaxLines >
-                                                                        0) ...[
-                                                                  SizedBox(
-                                                                    height:
-                                                                        courseInset *
-                                                                        (compactMode
-                                                                            ? 0.2
-                                                                            : 0.35),
-                                                                  ),
-                                                                  _buildMetaLine(
-                                                                    text:
-                                                                        displayLocation,
-                                                                    fontSize:
-                                                                        metaFontSize,
-                                                                    color:
-                                                                        secondaryTextColor,
-                                                                    maxLines:
-                                                                        locationMaxLines,
-                                                                  ),
-                                                                ],
-                                                                if (showCardSectionRange) ...[
-                                                                  SizedBox(
-                                                                    height:
-                                                                        courseInset *
-                                                                        (compactMode
-                                                                            ? 0.2
-                                                                            : 0.4),
-                                                                  ),
-                                                                  // 节次行固定贴在卡片最底部（前面的 Expanded
-                                                                  // 占满剩余高度），与地点行同字号、允许换行，
-                                                                  // 不缩小也不裁剪。
-                                                                  Text(
-                                                                    cardSectionText,
-                                                                    maxLines: 2,
-                                                                    softWrap:
-                                                                        true,
-                                                                    overflow:
-                                                                        TextOverflow
-                                                                            .clip,
-                                                                    style:
-                                                                        cardSectionStyle,
-                                                                  ),
-                                                                ],
-                                                              ],
-                                                            );
-                                                          },
+                                                                    if (showCardSectionRange) ...[
+                                                                      SizedBox(
+                                                                        height:
+                                                                            courseInset *
+                                                                            (compactMode
+                                                                                ? 0.2
+                                                                                : 0.4),
+                                                                      ),
+                                                                      // 节次行固定贴在卡片最底部（前面的 Expanded
+                                                                      // 占满剩余高度），与地点行同字号、允许换行，
+                                                                      // 不缩小也不裁剪。
+                                                                      Text(
+                                                                        cardSectionText,
+                                                                        maxLines:
+                                                                            2,
+                                                                        softWrap:
+                                                                            true,
+                                                                        overflow:
+                                                                            TextOverflow.clip,
+                                                                        style:
+                                                                            cardSectionStyle,
+                                                                      ),
+                                                                    ],
+                                                                  ],
+                                                                );
+                                                              },
                                                         ),
                                                       ),
                                                       if (hasOverlap)
@@ -1969,6 +1974,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                               ),
                                             ),
                                           ),
+                                          color: Colors.transparent,
                                         );
                                       },
                                     ),
@@ -2045,6 +2051,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               ),
             ),
           ),
+          thumbColor: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
+          radius: const Radius.circular(3),
         );
       },
     );
@@ -2084,8 +2092,9 @@ String? _buildingForRomanNumeral(String location) {
   if (location.contains('Ⅲ')) return '第三教学楼';
   if (location.contains('Ⅱ')) return '第二教学楼';
   if (location.contains('Ⅰ')) return '第一教学楼';
-  final match = RegExp(r'(?:^|[^A-Za-z])(IV|III|II|I)(?![A-Za-z])')
-      .firstMatch(location);
+  final match = RegExp(
+    r'(?:^|[^A-Za-z])(IV|III|II|I)(?![A-Za-z])',
+  ).firstMatch(location);
   switch (match?.group(1)) {
     case 'IV':
       return '第四教学楼';

@@ -1,5 +1,4 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 
 import 'package:flutter_miuix/miuix.dart';
 
@@ -10,7 +9,7 @@ class AppColors {
   static const errorDark = Color(0xFFFF4245);
 
   static bool isDark(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark;
+      MiuixTheme.of(context).brightness == Brightness.dark;
 
   static Color accent(BuildContext context) =>
       MiuixTheme.of(context).colors.primary;

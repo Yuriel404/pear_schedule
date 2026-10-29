@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
 
 import '../data/course_color_palette.dart';
 import '../models/course_block_data.dart';

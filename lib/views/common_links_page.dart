@@ -1,9 +1,8 @@
+import '../widgets/app_messages.dart';
 import 'package:flutter_miuix/miuix.dart';
-
 import '../widgets/app_page.dart';
-
-import 'package:flutter/material.dart';
-
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons, Colors;
 import '../app/app_scope.dart';
 
 import '../app/app_colors.dart';
@@ -183,11 +182,10 @@ class _LinkCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
+    return MiuixSurface(
+      child: MiuixPressable(
         borderRadius: BorderRadius.circular(24),
-        onTap: () => _openLink(context),
+        onPressed: () => _openLink(context),
         child: SizedBox(
           width: double.infinity,
           child: MiuixCard(
@@ -231,6 +229,7 @@ class _LinkCard extends StatelessWidget {
           ),
         ),
       ),
+      color: Colors.transparent,
     );
   }
 
@@ -243,7 +242,6 @@ class _LinkCard extends StatelessWidget {
       return;
     }
     diagnostics.addAction('打开链接 · 失败', detail: url, isError: true);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('链接打开失败')));
+    AppMessages.of(context).show('链接打开失败');
   }
 }

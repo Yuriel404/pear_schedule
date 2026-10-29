@@ -1,5 +1,7 @@
+import 'app_selectable_text.dart';
 import 'app_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
@@ -42,7 +44,10 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
                 '用于排查问题时核对安装的到底是哪一次构建。',
                 style: TextStyle(fontSize: 12, color: textSecondary),
               ),
-              const Divider(height: 26),
+              SizedBox(
+                height: 26,
+                child: Center(child: MiuixHorizontalDivider()),
+              ),
               Row(
                 children: [
                   Expanded(
@@ -66,10 +71,9 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Switch(
+                  MiuixSwitch(
                     value: settings.receiveBetaUpdates,
                     onChanged: settings.setReceiveBetaUpdates,
-                    activeThumbColor: Theme.of(context).colorScheme.primary,
                   ),
                 ],
               ),
@@ -108,7 +112,7 @@ class _BuildInfoRow extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 2),
-        SelectableText(
+        AppSelectableText(
           value,
           style: TextStyle(
             fontSize: 15,

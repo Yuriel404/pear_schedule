@@ -1,11 +1,14 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import 'app_theme.dart';
+import 'app_typography.dart';
+import '../widgets/app_messages.dart';
 import '../views/root_page.dart';
 import 'app_scope.dart';
 import 'page_view_observer.dart';
@@ -50,6 +53,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   /// 是否真正刷新由 [SessionActions.refreshIfStale] 判断：未保存账号密码或
   /// 距上次同步未超过 TTL 都会跳过；会话失效由请求层静默重登兜底。
   @override
+  void didChangePlatformBrightness() => setState(() {});
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
     // 回到前台时顺带对齐一次后台任务的注册状态：设置可能是在别处改的
@@ -81,17 +87,26 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         // 决定这一刻是否启用遥测（原生端包 Clarity、Web 端注入统计脚本）。
         listenable: dependencies.settings,
         builder: (context, child) {
-          // 主题模式由「设置 → 主题」控制（root 监听 settings，切换后从
-          // 这里重建 MaterialApp，全局即时生效）。`system` 交给
-          // MaterialApp 的 themeMode 原生处理：系统切换深浅色时全局跟随。
-          final materialThemeMode = switch (dependencies.settings.themeMode) {
-            'dark' => ThemeMode.dark,
-            'system' => ThemeMode.system,
-            _ => ThemeMode.light,
+          final brightness = switch (dependencies.settings.themeMode) {
+            'dark' => Brightness.dark,
+            'light' => Brightness.light,
+            _ => WidgetsBinding.instance.platformDispatcher.platformBrightness,
           };
-          return MaterialApp(
+          final theme = AppTheme.miuix(brightness);
+          final fontFamily = defaultTargetPlatform == TargetPlatform.iOS
+              ? 'CupertinoSystemText'
+              : null;
+          return WidgetsApp(
             debugShowCheckedModeBanner: false,
             title: '梨课程',
+            color: theme.colors.primary,
+            textStyle: AppTypography.callout.copyWith(
+              fontFamily: fontFamily,
+              color: theme.colors.onSurface,
+              decoration: TextDecoration.none,
+            ),
+            pageRouteBuilder: <T>(settings, builder) =>
+                CupertinoPageRoute<T>(settings: settings, builder: builder),
             // 路由变化 → 网页端 PV（见 page_view_observer.dart）。原生端是空实现。
             navigatorObservers: [_pageViewObserver],
             locale: const Locale('zh', 'CN'),
@@ -101,27 +116,29 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               GlobalCupertinoLocalizations.delegate,
             ],
             supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-            themeMode: materialThemeMode,
-            theme: AppTheme.material(
-              Brightness.light,
-              floatingSnackBar: dependencies.settings.floatingSnackBar,
-            ),
-            darkTheme: AppTheme.material(
-              Brightness.dark,
-              floatingSnackBar: dependencies.settings.floatingSnackBar,
-            ),
-            // 数据收集授权（默认关闭）：未授权时什么遥测都不启用（原生端不包
-            // Clarity、Web 端不注入统计脚本）——连初始化都不会发生，也就没有
-            // 采集与上报；用户随时开关都即时生效。放在 builder 里而不是整棵
-            // MaterialApp 之外，是为了让会话类统计覆盖所有路由与弹窗，同时
-            // 不影响本地化、主题这些 Ability 的初始化顺序。
             builder: (context, child) => MiuixTheme(
-              data: AppTheme.miuix(Theme.of(context).brightness).copyWith(
+              data: theme.copyWith(
                 fontWeightAdjustment: MediaQuery.boldTextOf(context) ? 100 : 0,
               ),
-              child: TelemetryGate(
-                enabled: dependencies.settings.dataCollectionEnabled,
-                child: child ?? const SizedBox.shrink(),
+              child: CupertinoTheme(
+                data: CupertinoThemeData(
+                  brightness: brightness,
+                  primaryColor: theme.colors.primary,
+                  scaffoldBackgroundColor: theme.colors.surface,
+                  textTheme: CupertinoTextThemeData(
+                    textStyle: AppTypography.body.copyWith(
+                      fontFamily: fontFamily,
+                      color: theme.colors.onSurface,
+                    ),
+                  ),
+                ),
+                child: AppMessages(
+                  floating: dependencies.settings.floatingSnackBar,
+                  child: TelemetryGate(
+                    enabled: dependencies.settings.dataCollectionEnabled,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ),
               ),
             ),
             home: const _SystemUiOverlay(child: RootPage()),
@@ -132,15 +149,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 }
 
-/// 状态栏图标亮度跟随当前生效的主题。
-///
-/// 之前这段写在 MaterialApp 外层，靠设置里的 `isDarkTheme` 算亮度——
-/// 主题改为「跟随系统」后，系统切换深浅色时外层不会重建，状态栏会卡在
-/// 旧样式。放进 MaterialApp 内部后改用 `Theme.of(context).brightness`：
-/// themeMode 变化与系统深浅色切换都会触发重建，状态栏始终同步。
-///
-/// 单独包一层是因为 AppBar 是透明的，不显式设置时 Flutter 会按背景亮度
-/// 推断状态栏图标颜色，浅色主题下会看不清。
+/// 状态栏图标亮度跟随 Miuix 主题。
 class _SystemUiOverlay extends StatelessWidget {
   const _SystemUiOverlay({required this.child});
 
@@ -149,12 +158,12 @@ class _SystemUiOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // 浅色主题下用深色图标（时间、电量等），深色主题下用浅色图标。
-    final overlayStyle = Theme.of(context).brightness == Brightness.dark
+    final overlayStyle = MiuixTheme.of(context).brightness == Brightness.dark
         ? SystemUiOverlayStyle.light.copyWith(
-            statusBarColor: Colors.transparent,
+            statusBarColor: const Color(0x00000000),
           )
         : SystemUiOverlayStyle.dark.copyWith(
-            statusBarColor: Colors.transparent,
+            statusBarColor: const Color(0x00000000),
           );
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,

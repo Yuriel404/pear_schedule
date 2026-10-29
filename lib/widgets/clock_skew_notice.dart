@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'app_messages.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -28,28 +30,21 @@ void showClockSkewNotice(
   AppDependencies? dependencies,
 }) {
   final deps = dependencies ?? AppScope.maybeOf(context);
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  final messenger = AppMessages.maybeOf(context);
   final text = clockSkewNoticeText(offset);
   // 提示是否真的发出过，日志是唯一凭证（SnackBar 自己不写日志）。
   deps?.diagnostics.addAction('设备时间异常提示', detail: text);
   if (messenger == null) return;
-  // 不显式指定 behavior：弹出形态跟随主题里的 snackBarTheme（设置 → 主题 →
-  // 提示条样式），这里写死会让该设置失效。
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(text),
-        // 文案比一般提示长，给足阅读时间。
-        duration: const Duration(seconds: 6),
-        action: SnackBarAction(
-          label: '知道了',
-          onPressed: () {
-            deps?.diagnostics.addAction('确认设备时间异常提示', detail: '用户在提示条上点「知道了」');
-          },
-        ),
-      ),
-    );
+  messenger..show(
+    text,
+    duration: const Duration(seconds: 6),
+    action: (
+      label: '知道了',
+      onPressed: () {
+        deps?.diagnostics.addAction('确认设备时间异常提示', detail: '用户在提示条上点「知道了」');
+      },
+    ),
+  );
 }
 
 /// 设置页的常驻警告卡：设备时间异常时显示，把时间改对后自动消失。

@@ -6,7 +6,8 @@
 /// 系统开启「减少动画」时不再循环，直接显示完整的三个点。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Colors;
 
 /// [text] 只给省略号前面的部分（传「同步中」，不要自带「...」），点由组件渲染。
 class AnimatedEllipsis extends StatefulWidget {

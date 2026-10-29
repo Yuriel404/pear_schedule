@@ -1,10 +1,9 @@
+import '../widgets/app_messages.dart';
 import '../widgets/app_dialog.dart';
-
 import 'package:flutter_miuix/miuix.dart';
-
 import '../widgets/app_page.dart';
-
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -28,55 +27,69 @@ class CustomCoursesPage extends StatelessWidget {
       builder: (context, child) {
         final courses = AppScope.of(context).customCourses.sortedCourses;
 
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('自定义课程'),
-            backgroundColor: Colors.transparent,
-          ),
-          // 悬浮按钮贴着屏幕底部，同样要给三键导航的系统栏让位。
-          floatingActionButton: Padding(
-            padding: EdgeInsets.only(bottom: bottomSafePadding(context)),
-            child: FloatingActionButton.extended(
-              onPressed: () => openCustomCourseEditor(context),
-              backgroundColor: AppColors.primaryDeep,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('添加课程'),
-            ),
-          ),
-          body: SafeArea(
-            top: false,
-            bottom: false,
-            child: Padding(
-              padding: AppPage.contentMargin,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  0,
-                  12,
-                  0,
-                  16 + bottomSafePadding(context),
-                ),
-                child: courses.isEmpty
-                    ? const _EmptyCustomCourseView()
-                    : ListView(
-                        children: [
-                          for (final course in courses)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 14),
-                              child: _CustomCourseCard(
-                                course: course,
-                                onEdit: () => openCustomCourseEditor(
-                                  context,
-                                  initialCourse: course,
-                                ),
-                                onDelete: () =>
-                                    AppScope.of(context).customCourses
-                                        .deleteCustomCourse(course.id),
-                              ),
+        return AppPage(
+          title: '自定义课程',
+          content: (padding) => Padding(
+            padding: padding,
+            child: Stack(
+              children: [
+                SafeArea(
+                  top: false,
+                  bottom: false,
+                  child: Padding(
+                    padding: AppPage.contentMargin,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        0,
+                        12,
+                        0,
+                        16 + bottomSafePadding(context),
+                      ),
+                      child: courses.isEmpty
+                          ? const _EmptyCustomCourseView()
+                          : ListView(
+                              children: [
+                                for (final course in courses)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 14),
+                                    child: _CustomCourseCard(
+                                      course: course,
+                                      onEdit: () => openCustomCourseEditor(
+                                        context,
+                                        initialCourse: course,
+                                      ),
+                                      onDelete: () => AppScope.of(context)
+                                          .customCourses
+                                          .deleteCustomCourse(course.id),
+                                    ),
+                                  ),
+                              ],
                             ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 16,
+                  bottom: 16,
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      bottom: bottomSafePadding(context),
+                    ),
+                    child: MiuixButton(
+                      onPressed: () => openCustomCourseEditor(context),
+                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.add_rounded),
+                          const SizedBox(width: 8),
+                          const Text('添加课程'),
                         ],
                       ),
-              ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -109,7 +122,7 @@ Future<CourseBlockData?> openCustomCourseEditor(
           ),
         )
       : await Navigator.of(context).push<CourseBlockData>(
-          MaterialPageRoute<CourseBlockData>(
+          CupertinoPageRoute<CourseBlockData>(
             settings: const RouteSettings(name: '/custom-courses/editor'),
             builder: (_) => CustomCourseEditorPage(
               initialCourse: initialCourse,
@@ -176,18 +189,22 @@ class _CustomCourseCard extends StatelessWidget {
                   ],
                 ),
               ),
-              IconButton(
-                onPressed: onEdit,
-                icon: const Icon(Icons.edit_outlined),
-                tooltip: '编辑',
-              ),
-              IconButton(
-                onPressed: () => _confirmDelete(context),
-                icon: Icon(
-                  Icons.delete_outline_rounded,
-                  color: AppColors.primaryDeep,
+              Semantics(
+                label: '编辑',
+                child: MiuixIconButton(
+                  onPressed: onEdit,
+                  child: const Icon(Icons.edit_outlined),
                 ),
-                tooltip: '删除',
+              ),
+              Semantics(
+                label: '删除',
+                child: MiuixIconButton(
+                  onPressed: () => _confirmDelete(context),
+                  child: Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.primaryDeep,
+                  ),
+                ),
               ),
             ],
           ),
@@ -501,8 +518,9 @@ class _CustomCourseEditorForm extends StatefulWidget {
 }
 
 class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
-  late final CustomCoursesViewModel viewModel = AppScope.of(context)
-      .customCourses;
+  late final CustomCoursesViewModel viewModel = AppScope.of(
+    context,
+  ).customCourses;
 
   late final TextEditingController _titleController;
   late final TextEditingController _noteController;
@@ -729,9 +747,19 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
             runSpacing: 8,
             children: [
               for (var index = 0; index < _noteEntries.length; index++)
-                InputChip(
-                  label: Text(_noteEntryLabel(_noteEntries[index])),
-                  onDeleted: () => setState(() => _noteEntries.removeAt(index)),
+                MiuixCard(
+                  insideMargin: const EdgeInsets.only(left: 12),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_noteEntryLabel(_noteEntries[index])),
+                      MiuixIconButton(
+                        onPressed: () =>
+                            setState(() => _noteEntries.removeAt(index)),
+                        child: const Icon(Icons.close_rounded, size: 18),
+                      ),
+                    ],
+                  ),
                 ),
             ],
           ),
@@ -752,10 +780,19 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
         ),
         Align(
           alignment: Alignment.centerRight,
-          child: TextButton.icon(
+          child: MiuixButton(
             onPressed: _addNoteEntry,
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('添加备注'),
+            minWidth: 0,
+            minHeight: 36,
+            insideMargin: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.add_rounded, size: 18),
+                const SizedBox(width: 6),
+                const Text('添加备注'),
+              ],
+            ),
           ),
         ),
       ],
@@ -891,8 +928,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    AppMessages.of(context).show(message);
   }
 }
 
@@ -926,18 +962,10 @@ class _Field extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
+    return MiuixTextField(
+      singleLine: true,
       controller: controller,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hintText,
-        filled: true,
-        fillColor: AppColors.cardSoft(context),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: BorderSide.none,
-        ),
-      ),
+      label: label,
     );
   }
 }

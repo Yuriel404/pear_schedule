@@ -1,10 +1,12 @@
+import '../widgets/app_selectable_text.dart';
+import '../widgets/app_messages.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_menu.dart';
-
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons, Colors;
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter/services.dart';
 
@@ -146,11 +148,12 @@ class _LoginPageState extends State<LoginPage> {
                             onPressed: about.isCheckingUpdate
                                 ? null
                                 : () async {
-                                    AppScope.of(dialogContext).diagnostics
-                                        .addAction(
-                                          '检查更新',
-                                          detail: localVersion,
-                                        );
+                                    AppScope.of(
+                                      dialogContext,
+                                    ).diagnostics.addAction(
+                                      '检查更新',
+                                      detail: localVersion,
+                                    );
                                     final update = await about.checkForUpdate();
                                     if (!dialogContext.mounted) return;
                                     // 没有更新：结论留在「关于」里即可，不动弹窗。
@@ -172,9 +175,8 @@ class _LoginPageState extends State<LoginPage> {
                                     ? const SizedBox(
                                         width: 16,
                                         height: 16,
-                                        child: CircularProgressIndicator(
+                                        child: MiuixCircularProgressIndicator(
                                           strokeWidth: 2,
-                                          color: Colors.white,
                                         ),
                                       )
                                     : const Icon(
@@ -190,8 +192,9 @@ class _LoginPageState extends State<LoginPage> {
                         // 诊断日志不常显，入口放在「关于」里，需要时再查看/导出。
                         MiuixButton(
                           onPressed: () {
-                            AppScope.of(dialogContext).diagnostics
-                                .addAction('打开诊断日志');
+                            AppScope.of(
+                              dialogContext,
+                            ).diagnostics.addAction('打开诊断日志');
                             unawaited(
                               pushDeferredPage(
                                 dialogContext,
@@ -213,8 +216,9 @@ class _LoginPageState extends State<LoginPage> {
                         // 网络诊断也是排障工具，与「诊断日志」并列。
                         MiuixButton(
                           onPressed: () {
-                            AppScope.of(dialogContext).diagnostics
-                                .addAction('打开网络诊断');
+                            AppScope.of(
+                              dialogContext,
+                            ).diagnostics.addAction('打开网络诊断');
                             unawaited(
                               pushDeferredPage(
                                 dialogContext,
@@ -240,8 +244,9 @@ class _LoginPageState extends State<LoginPage> {
                         // 反馈群：跳到网页版反馈页，遇到问题能直接找到作者。
                         MiuixButton(
                           onPressed: () {
-                            AppScope.of(dialogContext).diagnostics
-                                .addAction('打开反馈群');
+                            AppScope.of(
+                              dialogContext,
+                            ).diagnostics.addAction('打开反馈群');
                             unawaited(
                               pushDeferredPage(
                                 dialogContext,
@@ -398,7 +403,7 @@ class _LoginPageState extends State<LoginPage> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
-        final headerColor = Theme.of(context).colorScheme.onSurface;
+        final headerColor = MiuixTheme.of(context).colors.onSurface;
         // 内容高度随账号状态动态变化：已登录时除基本信息外还有一卡通/校园网/
         // 图书馆/邮箱条目（异步加载完成后才出现），未登录时还有验证码与排查
         // 提示。不可滚动的话，矮屏或小字体设置下底部按钮会被挤出可视区，
@@ -420,15 +425,25 @@ class _LoginPageState extends State<LoginPage> {
                 );
               },
             ),
-            Tooltip(
-              message: '关于',
+            MiuixTooltipBox(
+              semanticLabel: '关于',
+              tooltip: (context, scope) =>
+                  MiuixPlainTooltip(scope: scope, child: Text('关于')),
               child: MiuixIconButton(
                 onPressed: () => _showAboutDialog(context),
                 child: Icon(Icons.info_outline_rounded, color: headerColor),
               ),
             ),
-            Tooltip(
-              message: viewModel.themeMode == 'dark' ? '切换到浅色主题' : '切换到暗色主题',
+            MiuixTooltipBox(
+              semanticLabel: viewModel.themeMode == 'dark'
+                  ? '切换到浅色主题'
+                  : '切换到暗色主题',
+              tooltip: (context, scope) => MiuixPlainTooltip(
+                scope: scope,
+                child: Text(
+                  viewModel.themeMode == 'dark' ? '切换到浅色主题' : '切换到暗色主题',
+                ),
+              ),
               child: MiuixIconButton(
                 onPressed: viewModel.toggleTheme,
                 child: Icon(
@@ -462,34 +477,36 @@ class _UpdateCapsule extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.primaryDeep.withValues(alpha: 0.12),
+    return ClipRRect(
       borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.system_update_alt_rounded,
-                size: 15,
-                color: AppColors.primaryDeep,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                '发现新版本',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
+      child: MiuixSurface(
+        child: MiuixPressable(
+          borderRadius: BorderRadius.circular(999),
+          onPressed: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.system_update_alt_rounded,
+                  size: 15,
                   color: AppColors.primaryDeep,
                 ),
-              ),
-            ],
+                const SizedBox(width: 5),
+                Text(
+                  '发现新版本',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.primaryDeep,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
+        color: AppColors.primaryDeep.withValues(alpha: 0.12),
       ),
     );
   }
@@ -558,8 +575,7 @@ class _AboutFeedbackLink extends StatelessWidget {
       detail: url,
       isError: true,
     );
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('链接打开失败：$url')));
+    AppMessages.of(context).show('链接打开失败：$url');
   }
 
   @override
@@ -567,11 +583,10 @@ class _AboutFeedbackLink extends StatelessWidget {
     final linkColor = AppColors.isDark(context)
         ? AppColors.primary
         : AppColors.primaryDeep;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
+    return MiuixSurface(
+      child: MiuixPressable(
         borderRadius: BorderRadius.circular(14),
-        onTap: () => _open(context),
+        onPressed: () => _open(context),
         child: Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -612,6 +627,7 @@ class _AboutFeedbackLink extends StatelessWidget {
           ),
         ),
       ),
+      color: Colors.transparent,
     );
   }
 }
@@ -808,7 +824,7 @@ class _LoginCardState extends State<LoginCard> {
     super.dispose();
   }
 
-  /// 登录状态变化时，若出现「单处登录提示」，只弹一次 Material 标准弹窗。
+  /// 登录状态变化时，若出现「单处登录提示」，只弹一次 Miuix 弹窗。
   ///
   /// 不能直接在 build 里 showDialog：ViewModel 通知可能发生在构建期间；
   /// 这里用 post-frame + 两个布尔量做去重，避免重复点击/重复通知叠出多层弹窗。
@@ -886,8 +902,7 @@ class _LoginCardState extends State<LoginCard> {
     await showAppDialog<void>(
       context: context,
       builder: (dialogContext) {
-        final bodyStyle = Theme.of(dialogContext).textTheme.bodyMedium
-            ?.copyWith(height: 1.5);
+        final bodyStyle = AppTypography.callout.copyWith(height: 1.5);
         return AppDialog(
           title: '强制登录',
           content: SingleChildScrollView(
@@ -967,9 +982,7 @@ class _LoginCardState extends State<LoginCard> {
       detail: url,
       isError: true,
     );
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
+    AppMessages.of(context)..show('链接打开失败，请检查是否可用浏览器');
   }
 
   void _restoreInputsFromStore() {
@@ -1018,17 +1031,11 @@ class _LoginCardState extends State<LoginCard> {
     // 不再用 SnackBar 说「登录失败」。
     if (!ok && viewModel.needsSingleSessionDecision) return;
 
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            ok
-                ? (_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩')
-                : (viewModel.lastError ?? '登录失败'),
-          ),
-        ),
-      );
+    AppMessages.of(context)..show(
+      ok
+          ? (_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩')
+          : (viewModel.lastError ?? '登录失败'),
+    );
   }
 
   /// 用户确认「继续登录（踢出其他设备）」：用保留的 continue 表单完成登录。
@@ -1043,21 +1050,14 @@ class _LoginCardState extends State<LoginCard> {
     if (!mounted) return;
     _captchaController.clear();
     if (ok) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩'),
-          ),
-        );
+      AppMessages.of(context)
+        ..show(_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩');
       return;
     }
     // 失败时卡片会收起、lastError 给出具体原因；没有文案就不重复打扰。
     final message = viewModel.lastError;
     if (message == null || message.isEmpty) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    AppMessages.of(context)..show(message);
   }
 
   /// 切换学期：开学日期清零，然后以「用户主动」级别与云端对一遍。
@@ -1070,7 +1070,7 @@ class _LoginCardState extends State<LoginCard> {
   ///
   /// 注意：等待拉取新课表期间，登录面板可能被 RootPage 整体销毁（拿到
   /// 课表后自动跳到课表页）。因此依赖注入对象在 await 前先取好，后续
-  /// 清零、同步与提示都不再依赖本页面存活；提示由全局 ScaffoldMessenger
+  /// 清零、同步与提示都不再依赖本页面存活；提示由全局 AppMessages
   /// 承载（见 syncSemesterStartDate）。
   Future<void> _selectSemester(String value) async {
     final dependencies = AppScope.of(context);
@@ -1085,7 +1085,7 @@ class _LoginCardState extends State<LoginCard> {
     // manual: true = 用户主动操作（L1）：强制重拉 + 强制重审，必有反馈。
     // 这里有意跨 async 传 context：等待期间本页面可能被 RootPage 销毁
     // （自动跳到课表页），syncSemesterStartDate 只把它当「可选的弹窗
-    // 挂载点」，提示走预取的全局 ScaffoldMessenger，页面销毁不影响。
+    // 挂载点」，提示走预取的全局 AppMessages，页面销毁不影响。
     await syncSemesterStartDate(
       // ignore: use_build_context_synchronously
       context,
@@ -1200,8 +1200,10 @@ class _LoginCardState extends State<LoginCard> {
                   unawaited(viewModel.setForceSingleSessionLogin(value)),
               insideMargin: const EdgeInsets.symmetric(vertical: 12),
               endActions: [
-                Tooltip(
-                  message: '了解这项设置',
+                MiuixTooltipBox(
+                  semanticLabel: '了解这项设置',
+                  tooltip: (context, scope) =>
+                      MiuixPlainTooltip(scope: scope, child: Text('了解这项设置')),
                   child: MiuixIconButton(
                     onPressed: () =>
                         unawaited(_showForceSingleSessionExplain()),
@@ -1252,7 +1254,7 @@ class _LoginCardState extends State<LoginCard> {
           ],
           if (viewModel.lastError?.isNotEmpty ?? false) ...[
             const SizedBox(height: 12),
-            SelectableText(
+            AppSelectableText(
               viewModel.lastError!,
               style: const TextStyle(
                 fontSize: 12,
@@ -1356,19 +1358,20 @@ class _LoggedInPanel extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: SelectableText(
+                child: AppSelectableText(
                   errorText!,
                   style: TextStyle(color: MiuixTheme.of(context).colors.error),
                 ),
               ),
-              Tooltip(
-                message: '复制',
+              MiuixTooltipBox(
+                semanticLabel: '复制',
+                tooltip: (context, scope) =>
+                    MiuixPlainTooltip(scope: scope, child: Text('复制')),
                 child: MiuixIconButton(
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: errorText!));
                     if (!context.mounted) return;
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(const SnackBar(content: Text('错误信息已复制')));
+                    AppMessages.of(context).show('错误信息已复制');
                   },
                   child: const Icon(Icons.copy_rounded),
                 ),
@@ -1574,7 +1577,7 @@ class _PersonalDataTile extends StatelessWidget {
 
 /// 打开外部链接；先把当前弹窗关掉，失败时提示并写诊断日志。
 ///
-/// 「邮箱」「校园网」两个条目的弹窗共用。[Navigator] 与 [ScaffoldMessenger]
+/// 「邮箱」「校园网」两个条目的弹窗共用。[Navigator] 与 [AppMessages]
 /// 在 await 之前捕获，避免跨异步间隙使用 BuildContext。
 Future<void> _openExternalLink(
   BuildContext context,
@@ -1583,7 +1586,7 @@ Future<void> _openExternalLink(
 ) async {
   final dependencies = AppScope.of(context);
   final navigator = Navigator.of(context);
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  final messenger = AppMessages.maybeOf(context);
   dependencies.diagnostics.addAction(action, detail: url);
   navigator.pop();
   final ok = await dependencies.links.open(url);
@@ -1593,9 +1596,7 @@ Future<void> _openExternalLink(
     detail: url,
     isError: true,
   );
-  messenger
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
+  messenger?.show('链接打开失败，请检查是否可用浏览器');
 }
 
 /// 校园网条目点击弹窗：认证、充值、账单三个指引。
@@ -1737,53 +1738,55 @@ class _EmailDialogOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.cardSoft(context),
+    return ClipRRect(
       borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              Icon(icon, size: 18, color: AppColors.primaryDeep),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textPrimary(context),
+      child: MiuixSurface(
+        child: MiuixPressable(
+          onPressed: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: AppColors.primaryDeep),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary(context),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      description,
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.35,
-                        color: AppColors.textSecondary(context),
+                      const SizedBox(height: 2),
+                      Text(
+                        description,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.35,
+                          color: AppColors.textSecondary(context),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              // 纯说明、点不动的条目（如「校园网充值」只有操作路径、没有链接）
-              // 不显示箭头，免得看起来像可点却没反应。
-              if (onTap != null)
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: AppColors.textSecondary(context),
-                ),
-            ],
+                // 纯说明、点不动的条目（如「校园网充值」只有操作路径、没有链接）
+                // 不显示箭头，免得看起来像可点却没反应。
+                if (onTap != null)
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: AppColors.textSecondary(context),
+                  ),
+              ],
+            ),
           ),
         ),
+        color: AppColors.cardSoft(context),
       ),
     );
   }
@@ -1865,15 +1868,20 @@ class _InputFieldState extends State<_InputField> {
       textInputAction: widget.textInputAction,
       onSubmitted: widget.onSubmitted,
       trailingIcon: widget.obscure
-          ? Tooltip(
-              message: _obscured ? '显示密码' : '隐藏密码',
+          ? MiuixTooltipBox(
+              semanticLabel: _obscured ? '显示密码' : '隐藏密码',
+              tooltip: (context, scope) => MiuixPlainTooltip(
+                scope: scope,
+                child: Text(_obscured ? '显示密码' : '隐藏密码'),
+              ),
               child: MiuixIconButton(
                 onPressed: () {
                   setState(() {
                     _obscured = !_obscured;
                   });
-                  AppScope.of(context).diagnostics
-                      .addAction(_obscured ? '隐藏密码' : '显示密码');
+                  AppScope.of(
+                    context,
+                  ).diagnostics.addAction(_obscured ? '隐藏密码' : '显示密码');
                 },
                 child: IconTheme.merge(
                   data: IconThemeData(color: AppColors.textSecondary(context)),
@@ -2010,7 +2018,7 @@ class _IdsFailureReminders extends StatelessWidget {
   }
 }
 
-/// 「单处登录提示」的 Material 标准弹窗。
+/// 「单处登录提示」的 Miuix 弹窗。
 ///
 /// 不自动踢人：用户可以先关掉 IDS 的「只能在一个浏览器上登录」设置，或者
 /// 明确点击「继续登录」再提交 continue。
@@ -2040,21 +2048,21 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final theme = MiuixTheme.of(context);
+    final colors = theme.colors;
     final sessions = widget.form?.sessions ?? const <IdsSingleSessionEntry>[];
     // 正文按「一段一件事」拆开，段落间距 10dp；整段挤在一起时阅读时容易
     // 分不清哪句是限制、哪句是副作用。
-    final bodyStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.5);
-    final noteStyle = theme.textTheme.bodySmall?.copyWith(
-      color: colorScheme.onSurfaceVariant,
+    final bodyStyle = AppTypography.callout.copyWith(height: 1.5);
+    final noteStyle = AppTypography.footnote.copyWith(
+      color: colors.onSurfaceVariantSummary,
       height: 1.5,
     );
 
     return AppDialog(
       icon: const Icon(Icons.login_outlined, color: AppColors.primaryDeep),
       title: IdsSingleSessionHint.title,
-      content: Scrollbar(
+      content: RawScrollbar(
         controller: _scrollController,
         thumbVisibility: true,
         child: SingleChildScrollView(
@@ -2065,8 +2073,6 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
             children: [
               Text(IdsSingleSessionHint.introLead, style: bodyStyle),
               const SizedBox(height: 8),
-              // 这段是两句话的完整说明，不再整段加粗：M3 的正文强调靠文案
-              // 顺序，整段 bold 反而更难读。
               Text(IdsSingleSessionHint.introEmphasis, style: bodyStyle),
               const SizedBox(height: 8),
               Text.rich(
@@ -2084,7 +2090,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
               const SizedBox(height: 12),
               Text(
                 IdsSingleSessionHint.activeSessionsTitle,
-                style: theme.textTheme.titleSmall,
+                style: AppTypography.subheadline,
               ),
               const SizedBox(height: 6),
               if (sessions.isNotEmpty) ...[
@@ -2100,9 +2106,9 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
                 ),
               ],
               const SizedBox(height: 8),
-              InkWell(
+              MiuixPressable(
                 borderRadius: BorderRadius.circular(10),
-                onTap: () => setState(() => _remember = !_remember),
+                onPressed: () => setState(() => _remember = !_remember),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Row(
@@ -2117,7 +2123,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
                       Expanded(
                         child: Text(
                           IdsSingleSessionHint.rememberLabel,
-                          style: bodyStyle?.copyWith(
+                          style: bodyStyle.copyWith(
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -2129,6 +2135,8 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
             ],
           ),
         ),
+        thumbColor: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
+        radius: const Radius.circular(3),
       ),
       actions: [
         MiuixButton(
@@ -2179,10 +2187,10 @@ class _SingleSessionEntryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final secondary = theme.textTheme.labelSmall?.copyWith(
-      color: colorScheme.onSurfaceVariant,
+    final theme = MiuixTheme.of(context);
+    final colors = theme.colors;
+    final secondary = AppTypography.caption2.copyWith(
+      color: colors.onSurfaceVariantSummary,
       height: 1.3,
     );
     // 一条会话压成两行：IP + 认证类型一行，浏览器与时间一行。
@@ -2197,7 +2205,7 @@ class _SingleSessionEntryCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        color: colors.surfaceContainerHigh.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
@@ -2208,7 +2216,7 @@ class _SingleSessionEntryCard extends StatelessWidget {
               Icon(
                 Icons.devices_rounded,
                 size: 14,
-                color: colorScheme.onSurfaceVariant,
+                color: colors.onSurfaceVariantSummary,
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -2216,8 +2224,8 @@ class _SingleSessionEntryCard extends StatelessWidget {
                   entry.ip.isEmpty ? '未知 IP' : entry.ip,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurface,
+                  style: AppTypography.footnote.copyWith(
+                    color: colors.onSurface,
                     fontWeight: FontWeight.w500,
                     height: 1.3,
                   ),

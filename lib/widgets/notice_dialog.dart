@@ -1,5 +1,6 @@
 import 'app_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
@@ -39,7 +40,11 @@ class _NoticeDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             for (var index = 0; index < notices.length; index++) ...[
-              if (index > 0) const Divider(height: 28),
+              if (index > 0)
+                SizedBox(
+                  height: 28,
+                  child: Center(child: MiuixHorizontalDivider()),
+                ),
               _NoticeItem(
                 notice: notices[index],
                 onOpenLink: onOpenLink,
@@ -85,7 +90,7 @@ class _NoticeItem extends StatelessWidget {
               Icon(
                 Icons.error_outline_rounded,
                 size: 18,
-                color: Theme.of(context).colorScheme.primary,
+                color: MiuixTheme.of(context).colors.primary,
               ),
               const SizedBox(width: 6),
             ],
@@ -113,13 +118,11 @@ class _NoticeItem extends StatelessWidget {
           const SizedBox(height: 4),
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton(
+            child: MiuixButton(
               onPressed: () => openLink(url),
-              style: TextButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.primary,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                visualDensity: VisualDensity.compact,
-              ),
+              minWidth: 0,
+              minHeight: 36,
+              insideMargin: const EdgeInsets.symmetric(horizontal: 8),
               child: const Text('查看详情'),
             ),
           ),

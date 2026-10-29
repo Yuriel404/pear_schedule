@@ -1,7 +1,9 @@
+import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -73,15 +75,19 @@ class _TeacherSearchPane extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
+          MiuixTextField(
+            singleLine: true,
             controller: queryTextController(viewModel.teacherQuery),
-            decoration: querySearchDecoration(
-              context,
-              hintText: '搜索教师姓名',
-              hasValue: viewModel.teacherQuery.isNotEmpty,
-              onClear: viewModel.clearTeacherQuery,
-            ),
             onChanged: viewModel.updateTeacherQuery,
+            label: '搜索教师姓名',
+            useLabelAsPlaceholder: true,
+            leadingIcon: const Icon(Icons.search_rounded),
+            trailingIcon: viewModel.teacherQuery.isNotEmpty
+                ? MiuixIconButton(
+                    onPressed: viewModel.clearTeacherQuery,
+                    child: const Icon(Icons.close_rounded),
+                  )
+                : null,
           ),
           const SizedBox(height: 10),
           _DirectorySyncRow(viewModel: viewModel),
@@ -121,29 +127,29 @@ class _DirectorySyncRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        TextButton.icon(
+        MiuixButton(
           onPressed: viewModel.isSyncingDirectory
               ? null
               : () {
                   AppScope.of(context).diagnostics.addAction('同步教师名单');
                   unawaited(viewModel.syncDirectory());
                 },
-          icon: viewModel.isSyncingDirectory
-              ? SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.primaryDeep,
-                  ),
-                )
-              : const Icon(Icons.sync_rounded, size: 18),
-          label: Text(viewModel.isSyncingDirectory ? '同步中' : '同步名单'),
-          style: TextButton.styleFrom(
-            foregroundColor: AppColors.primaryDeep,
-            minimumSize: const Size(0, 34),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          minWidth: 0,
+          minHeight: 36,
+          insideMargin: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              viewModel.isSyncingDirectory
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: MiuixCircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync_rounded, size: 18),
+              const SizedBox(width: 6),
+              Text(viewModel.isSyncingDirectory ? '同步中' : '同步名单'),
+            ],
           ),
         ),
       ],
@@ -186,16 +192,39 @@ class _TeacherSearchResults extends StatelessWidget {
     }
     return ListView.separated(
       itemCount: results.length,
-      separatorBuilder: (context, index) =>
-          Divider(height: 1, color: AppColors.divider(context)),
+      separatorBuilder: (context, index) => SizedBox(
+        height: 1,
+        child: Center(
+          child: MiuixHorizontalDivider(color: AppColors.divider(context)),
+        ),
+      ),
       itemBuilder: (context, index) {
         final teacher = results[index];
-        return ListTile(
-          dense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-          leading: CircleAvatar(
-            radius: 16,
-            backgroundColor: AppColors.placeholderTint(context),
+        return MiuixBasicComponent(
+          onClick: () {
+            AppScope.of(context).diagnostics.addAction(
+              '查询教师课表',
+              detail: '${teacher.name}（${teacher.id}）',
+            );
+            // 结果是**独立子页面**：搜索页永远只做搜索，换一个老师靠系统返回键。
+            // 早先是"结果盖在同一页的搜索框下面"，那时再输入姓名也不会回到
+            // 搜索列表（界面只看有没有选中教师），看起来就像查完一个就卡住了。
+            Navigator.of(context).push(
+              CupertinoPageRoute<void>(
+                builder: (_) => _TeacherScheduleResultPage(teacher: teacher),
+                settings: const RouteSettings(name: '/teacher-schedule/result'),
+              ),
+            );
+          },
+          insideMargin: const EdgeInsets.symmetric(horizontal: 8),
+          startAction: Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.placeholderTint(context),
+            ),
             child: Text(
               teacher.name.substring(0, 1),
               style: TextStyle(
@@ -205,37 +234,24 @@ class _TeacherSearchResults extends StatelessWidget {
               ),
             ),
           ),
-          title: Text(
-            teacher.name,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textPrimary(context),
-            ),
-          ),
-          subtitle: Text(
-            _teacherSubtitle(viewModel, teacher),
-            style: TextStyle(
-              fontSize: 12,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-          trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-          onTap: () {
-            AppScope.of(context).diagnostics.addAction(
-              '查询教师课表',
-              detail: '${teacher.name}（${teacher.id}）',
-            );
-            // 结果是**独立子页面**：搜索页永远只做搜索，换一个老师靠系统返回键。
-            // 早先是"结果盖在同一页的搜索框下面"，那时再输入姓名也不会回到
-            // 搜索列表（界面只看有没有选中教师），看起来就像查完一个就卡住了。
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => _TeacherScheduleResultPage(teacher: teacher),
-                settings: const RouteSettings(name: '/teacher-schedule/result'),
+          content: [
+            Text(
+              teacher.name,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textPrimary(context),
               ),
-            );
-          },
+            ),
+            Text(
+              _teacherSubtitle(viewModel, teacher),
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+          ],
+          endActions: [const Icon(Icons.chevron_right_rounded, size: 18)],
         );
       },
     );

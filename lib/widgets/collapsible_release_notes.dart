@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -28,9 +30,9 @@ class _CollapsibleReleaseNotesState extends State<CollapsibleReleaseNotes> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
+        MiuixPressable(
           borderRadius: BorderRadius.circular(8),
-          onTap: () => setState(() => _expanded = !_expanded),
+          onPressed: () => setState(() => _expanded = !_expanded),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(
@@ -66,10 +68,12 @@ class _CollapsibleReleaseNotesState extends State<CollapsibleReleaseNotes> {
               color: AppColors.cardSoft(context),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Scrollbar(
+            child: RawScrollbar(
               child: SingleChildScrollView(
                 child: MarkdownLite(releaseNotesMarkdown, baseSize: 12),
               ),
+              thumbColor: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
+              radius: const Radius.circular(3),
             ),
           ),
         ],

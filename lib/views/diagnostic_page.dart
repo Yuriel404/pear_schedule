@@ -1,9 +1,11 @@
+import '../widgets/app_selectable_text.dart';
+import '../widgets/app_disclosure.dart';
+import '../widgets/app_messages.dart';
 import 'package:flutter_miuix/miuix.dart';
-
 import '../widgets/app_page.dart';
-
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
@@ -71,20 +73,16 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   }
 
   void _showMessage(String message, {String? copyFallback}) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          action: copyFallback == null
-              ? null
-              : SnackBarAction(
-                  label: '改为复制',
-                  onPressed: () =>
-                      Clipboard.setData(ClipboardData(text: copyFallback)),
-                ),
-        ),
-      );
+    AppMessages.of(context)..show(
+      message,
+      action: copyFallback == null
+          ? null
+          : (
+              label: '改为复制',
+              onPressed: () =>
+                  Clipboard.setData(ClipboardData(text: copyFallback)),
+            ),
+    );
   }
 
   /// 导出为 txt 文件：Web 端直接下载，其他平台调用系统分享。
@@ -158,17 +156,21 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         return AppPage(
           title: '诊断日志',
           actions: [
-            IconButton(
-              tooltip: kIsWeb ? '导出全部并下载' : '导出全部并分享',
-              onPressed: entries.isEmpty ? null : _shareAll,
-              icon: Icon(
-                kIsWeb ? Icons.download_rounded : Icons.ios_share_rounded,
+            Semantics(
+              label: kIsWeb ? '导出全部并下载' : '导出全部并分享',
+              child: MiuixIconButton(
+                onPressed: entries.isEmpty ? null : _shareAll,
+                child: Icon(
+                  kIsWeb ? Icons.download_rounded : Icons.ios_share_rounded,
+                ),
               ),
             ),
-            IconButton(
-              tooltip: '清空',
-              onPressed: entries.isEmpty ? null : _confirmClear,
-              icon: const Icon(Icons.delete_outline_rounded),
+            Semantics(
+              label: '清空',
+              child: MiuixIconButton(
+                onPressed: entries.isEmpty ? null : _confirmClear,
+                child: const Icon(Icons.delete_outline_rounded),
+              ),
             ),
           ],
           scrollable: true,
@@ -216,8 +218,9 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       margin: const EdgeInsets.only(bottom: 4),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.accentContainer(context)
-            .withValues(alpha: AppColors.isDark(context) ? 0.16 : 0.6),
+        color: AppColors.accentContainer(
+          context,
+        ).withValues(alpha: AppColors.isDark(context) ? 0.16 : 0.6),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.divider(context)),
       ),
@@ -312,7 +315,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 ),
               ),
             ),
-            Switch(
+            MiuixSwitch(
               value: _log.isEnabled,
               onChanged: (value) => _log.setEnabled(value),
             ),
@@ -370,7 +373,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: AppColors.divider(context)),
             ),
-            child: SelectableText(
+            child: AppSelectableText(
               _exportHint!,
               style: TextStyle(
                 fontSize: 12,
@@ -435,100 +438,89 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.divider(context)),
       ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-          iconColor: textSecondary,
-          collapsedIconColor: textSecondary,
-          title: Text(
-            '${formatDiagnosticTime(entry.at)}  '
-            '${entry.tag}${entry.step.isEmpty ? (record == null ? '记录' : '请求') : entry.step}',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: accent,
-            ),
+      child: AppDisclosure(
+        headerPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        contentPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        title: Text(
+          '${formatDiagnosticTime(entry.at)}  '
+          '${entry.tag}${entry.step.isEmpty ? (record == null ? '记录' : '请求') : entry.step}',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: accent,
           ),
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              record == null
-                  ? entry.detail.replaceAll('\n', '  ')
-                  : '${record.method} ${record.url.split('?').first}\n'
-                        '→ ${record.statusLine}${record.sizeLabel}',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.45,
-                color: textSecondary,
-              ),
-            ),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            record == null
+                ? entry.detail.replaceAll('\n', '  ')
+                : '${record.method} ${record.url.split('?').first}\n'
+                      '→ ${record.statusLine}${record.sizeLabel}',
+            style: TextStyle(fontSize: 12, height: 1.45, color: textSecondary),
           ),
-          children: [
-            if (record != null) ...[
-              _block(context, '请求地址', record.url),
-              _block(context, '请求头', _headers(record.requestHeaders)),
-              _block(context, '请求体', record.requestBody),
-              _block(context, '响应头', _headers(record.responseHeaders)),
-              _block(
-                context,
-                (record.response?.title.isNotEmpty ?? false)
-                    ? '响应体 · ${record.response!.title}'
-                    : '响应体',
-                _responseMeta(record),
-                onOpen: (record.response?.body.isNotEmpty ?? false)
-                    ? () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => _DiagnosticTextPage(
-                            title: '响应体',
-                            text: record.response!.body,
-                          ),
+        ),
+        children: [
+          if (record != null) ...[
+            _block(context, '请求地址', record.url),
+            _block(context, '请求头', _headers(record.requestHeaders)),
+            _block(context, '请求体', record.requestBody),
+            _block(context, '响应头', _headers(record.responseHeaders)),
+            _block(
+              context,
+              (record.response?.title.isNotEmpty ?? false)
+                  ? '响应体 · ${record.response!.title}'
+                  : '响应体',
+              _responseMeta(record),
+              onOpen: (record.response?.body.isNotEmpty ?? false)
+                  ? () => Navigator.of(context).push(
+                      CupertinoPageRoute<void>(
+                        builder: (_) => _DiagnosticTextPage(
+                          title: '响应体',
+                          text: record.response!.body,
                         ),
-                      )
-                    : null,
-              ),
-            ] else
-              _block(context, '详情', entry.detail),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: MiuixButton(
-                    onPressed: _sharing ? null : _handleShare,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          kIsWeb
-                              ? Icons.download_rounded
-                              : Icons.ios_share_rounded,
-                          size: 16,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _sharing ? '导出中…' : (kIsWeb ? '导出并下载' : '导出这条并分享'),
-                        ),
-                      ],
-                    ),
+                      ),
+                    )
+                  : null,
+            ),
+          ] else
+            _block(context, '详情', entry.detail),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: MiuixButton(
+                  onPressed: _sharing ? null : _handleShare,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        kIsWeb
+                            ? Icons.download_rounded
+                            : Icons.ios_share_rounded,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(_sharing ? '导出中…' : (kIsWeb ? '导出并下载' : '导出这条并分享')),
+                    ],
                   ),
-                ),
-              ],
-            ),
-            if (_hint != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _hint!,
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.45,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textPrimary(context),
                 ),
               ),
             ],
+          ),
+          if (_hint != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _hint!,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.45,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textPrimary(context),
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -566,14 +558,18 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
               ),
               // 长文本（如完整响应体）用独立页面查看，避免被卡片高度限制。
               if (onOpen != null)
-                TextButton.icon(
+                MiuixButton(
                   onPressed: onOpen,
-                  icon: const Icon(Icons.open_in_full_rounded, size: 14),
-                  label: const Text('查看完整内容'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.primaryDeep,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    visualDensity: VisualDensity.compact,
+                  minWidth: 0,
+                  minHeight: 36,
+                  insideMargin: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.open_in_full_rounded, size: 14),
+                      const SizedBox(width: 6),
+                      const Text('查看完整内容'),
+                    ],
                   ),
                 ),
             ],
@@ -589,7 +585,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
               border: Border.all(color: AppColors.divider(context)),
             ),
             child: SingleChildScrollView(
-              child: SelectableText(
+              child: AppSelectableText(
                 content,
                 style: TextStyle(
                   fontSize: 12,
@@ -618,22 +614,22 @@ class _DiagnosticTextPage extends StatelessWidget {
     return AppPage(
       title: '$title · ${text.length} 字',
       actions: [
-        IconButton(
-          tooltip: '复制全文',
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: text));
-            if (!context.mounted) return;
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(const SnackBar(content: Text('已复制全文')));
-          },
-          icon: const Icon(Icons.copy_all_rounded),
+        Semantics(
+          label: '复制全文',
+          child: MiuixIconButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: text));
+              if (!context.mounted) return;
+              AppMessages.of(context)..show('已复制全文');
+            },
+            child: const Icon(Icons.copy_all_rounded),
+          ),
         ),
       ],
       scrollable: true,
       content: (contentPadding) => SingleChildScrollView(
         padding: contentPadding + EdgeInsets.fromLTRB(0, 8, 0, 24),
-        child: SelectableText(
+        child: AppSelectableText(
           text,
           style: TextStyle(
             fontSize: 12,

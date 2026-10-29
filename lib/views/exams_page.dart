@@ -1,8 +1,7 @@
 import 'package:flutter_miuix/miuix.dart';
-
 import '../widgets/app_page.dart';
-
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -50,7 +49,7 @@ class _ExamsPageState extends State<ExamsPage> {
     }
 
     if (viewModel.isLoading && exams.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: MiuixCircularProgressIndicator());
     }
 
     if (exams.isEmpty) {

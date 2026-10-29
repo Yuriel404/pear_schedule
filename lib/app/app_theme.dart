@@ -1,6 +1,5 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/material.dart' show Colors;
 import 'package:flutter_miuix/miuix.dart';
 
 import 'app_colors.dart';
@@ -93,55 +92,4 @@ class AppTheme {
 
   static MiuixThemeData miuix(Brightness brightness) =>
       brightness == Brightness.dark ? dark : light;
-
-  // Material 页面与 Miuix 控件共享配色，路由和业务组件沿用现有接口。
-  static ThemeData material(
-    Brightness brightness, {
-    required bool floatingSnackBar,
-  }) {
-    final miuixTheme = miuix(brightness);
-    final colors = miuixTheme.colors;
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme:
-          ColorScheme.fromSeed(
-            seedColor: AppColors.primary,
-            brightness: brightness,
-          ).copyWith(
-            primary: colors.primary,
-            onPrimary: colors.onPrimary,
-            primaryContainer: colors.primaryContainer,
-            onPrimaryContainer: colors.onPrimaryContainer,
-            secondary: colors.secondary,
-            onSecondary: colors.onSecondary,
-            secondaryContainer: colors.secondaryContainer,
-            onSecondaryContainer: colors.onSecondaryContainer,
-            surface: colors.surface,
-            onSurface: colors.onSurface,
-            surfaceContainer: colors.surfaceContainer,
-            surfaceContainerHigh: colors.surfaceContainerHigh,
-            surfaceContainerHighest: colors.surfaceContainerHighest,
-            onSurfaceVariant: colors.onSurfaceVariantSummary,
-            outline: colors.outline,
-            outlineVariant: colors.dividerLine,
-            error: colors.error,
-            onError: colors.onError,
-            errorContainer: colors.errorContainer,
-            onErrorContainer: colors.onErrorContainer,
-          ),
-      scaffoldBackgroundColor: colors.surface,
-      snackBarTheme: SnackBarThemeData(
-        behavior: floatingSnackBar
-            ? SnackBarBehavior.floating
-            : SnackBarBehavior.fixed,
-      ),
-      appBarTheme: AppBarTheme(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        systemOverlayStyle: brightness == Brightness.dark
-            ? SystemUiOverlayStyle.light
-            : SystemUiOverlayStyle.dark,
-      ),
-    );
-  }
 }

@@ -1,6 +1,8 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
@@ -470,8 +472,8 @@ class _RootPageState extends State<RootPage> {
   }
 
   Widget _buildAgreementBlockedPage(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
+    return MiuixScaffold(
+      content: (_) => SafeArea(
         child: Center(
           child: Padding(
             padding: AppPage.contentMargin,
@@ -494,8 +496,11 @@ class _RootPageState extends State<RootPage> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                FilledButton(
+                MiuixButton(
                   onPressed: SystemNavigator.pop,
+                  minWidth: 0,
+                  minHeight: 36,
+                  insideMargin: const EdgeInsets.symmetric(horizontal: 8),
                   child: const Text('退出应用'),
                 ),
               ],
@@ -536,8 +541,10 @@ class _RootPageState extends State<RootPage> {
       listenable: viewModel,
       builder: (context, child) {
         if (!viewModel.hasCheckedStartup) {
-          return const Scaffold(
-            body: SafeArea(child: Center(child: CircularProgressIndicator())),
+          return MiuixScaffold(
+            content: (_) => SafeArea(
+              child: Center(child: MiuixCircularProgressIndicator()),
+            ),
           );
         }
         if (!viewModel.hasAcceptedUserAgreement || _agreementDeclined) {
@@ -552,7 +559,7 @@ class _RootPageState extends State<RootPage> {
                 SizedBox(
                   height: 2,
                   child: viewModel.isAutoSyncing
-                      ? const LinearProgressIndicator(minHeight: 2)
+                      ? MiuixLinearProgressIndicator(height: 2)
                       : null,
                 ),
                 Expanded(
@@ -576,28 +583,35 @@ class _RootPageState extends State<RootPage> {
                 ),
               ],
             );
-            return Scaffold(
-              extendBody: !rail,
-              resizeToAvoidBottomInset: false,
-              body: rail
-                  ? SafeArea(
-                      top: false,
-                      bottom: false,
-                      child: Row(
-                        children: [
-                          SafeArea(
-                            child: AppNavigationBar(
-                              currentIndex: viewModel.currentIndex,
-                              onSelected: _selectTab,
-                              rail: true,
+            return MiuixScaffold(
+              content: (_) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  padding: MediaQuery.paddingOf(context).copyWith(
+                    bottom:
+                        MediaQuery.paddingOf(context).bottom +
+                        (rail ? 0 : MiuixNavigationBarDefaults.itemHeight),
+                  ),
+                ),
+                child: rail
+                    ? SafeArea(
+                        top: false,
+                        bottom: false,
+                        child: Row(
+                          children: [
+                            SafeArea(
+                              child: AppNavigationBar(
+                                currentIndex: viewModel.currentIndex,
+                                onSelected: _selectTab,
+                                rail: true,
+                              ),
                             ),
-                          ),
-                          Expanded(child: content),
-                        ],
-                      ),
-                    )
-                  : content,
-              bottomNavigationBar: rail
+                            Expanded(child: content),
+                          ],
+                        ),
+                      )
+                    : content,
+              ),
+              bottomBar: rail
                   ? null
                   : AppNavigationBar(
                       currentIndex: viewModel.currentIndex,

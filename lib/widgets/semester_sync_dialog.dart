@@ -1,5 +1,6 @@
 import 'app_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
@@ -152,7 +153,7 @@ class _PlanRow extends StatelessWidget {
             fontSize: 14,
             fontWeight: FontWeight.w500,
             color: isHighlight
-                ? Theme.of(context).colorScheme.primary
+                ? MiuixTheme.of(context).colors.primary
                 : AppColors.textPrimary(context),
           ),
         ),

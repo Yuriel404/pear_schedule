@@ -1,12 +1,12 @@
+import '../widgets/app_date_picker.dart';
+import '../widgets/app_messages.dart';
 import '../widgets/app_dialog.dart';
-
 import 'package:flutter_miuix/miuix.dart';
-
 import '../widgets/app_page.dart';
-
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Icons, Colors;
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -35,8 +35,9 @@ class ClassroomSchedulePage extends StatefulWidget {
 }
 
 class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
-  late final ClassroomScheduleViewModel viewModel = AppScope.of(context)
-      .classroomSchedule;
+  late final ClassroomScheduleViewModel viewModel = AppScope.of(
+    context,
+  ).classroomSchedule;
 
   @override
   void initState() {
@@ -342,8 +343,11 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     ),
                     if (viewModel.hasAnyFilter) ...[
                       const SizedBox(height: 6),
-                      TextButton(
+                      MiuixButton(
                         onPressed: viewModel.clearFilters,
+                        minWidth: 0,
+                        minHeight: 36,
+                        insideMargin: const EdgeInsets.symmetric(horizontal: 8),
                         child: const Text('清除筛选'),
                       ),
                     ],
@@ -400,12 +404,14 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             child: ListView.separated(
               padding: EdgeInsets.zero,
               itemCount: rooms.length + (viewModel.isNowMode ? 1 : 0),
-              separatorBuilder: (context, index) => Divider(
+              separatorBuilder: (context, index) => SizedBox(
                 height: 0.6,
-                thickness: 0.6,
-                indent: 12,
-                endIndent: 12,
-                color: AppColors.divider(context),
+                child: Center(
+                  child: MiuixHorizontalDivider(
+                    thickness: 0.6,
+                    color: AppColors.divider(context),
+                  ),
+                ),
               ),
               itemBuilder: (context, index) {
                 if (index == rooms.length) {
@@ -444,34 +450,36 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
       return const SizedBox.shrink();
     }
     final busy = viewModel.isLoadingSchedule;
-    return Material(
-      color: busy ? AppColors.divider(context) : AppColors.primaryDeep,
+    return ClipRRect(
       borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: busy ? null : () => unawaited(viewModel.query()),
-        child: SizedBox(
-          height: 42,
-          child: Center(
-            child: busy
-                ? const AnimatedEllipsis(
-                    text: '查询中',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white,
+      child: MiuixSurface(
+        child: MiuixPressable(
+          borderRadius: BorderRadius.circular(14),
+          onPressed: busy ? null : () => unawaited(viewModel.query()),
+          child: SizedBox(
+            height: 42,
+            child: Center(
+              child: busy
+                  ? const AnimatedEllipsis(
+                      text: '查询中',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      '查询',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white,
+                      ),
                     ),
-                  )
-                : const Text(
-                    '查询',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white,
-                    ),
-                  ),
+            ),
           ),
         ),
+        color: busy ? AppColors.divider(context) : AppColors.primaryDeep,
       ),
     );
   }
@@ -617,30 +625,15 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  TextField(
+                  MiuixTextField(
+                    singleLine: true,
                     controller: controller,
-                    style: TextStyle(
+                    textStyle: TextStyle(
                       fontSize: 14,
                       color: AppColors.textPrimary(context),
                     ),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: '例如 201 或 I-',
-                      hintStyle: TextStyle(
-                        fontSize: 13.5,
-                        color: AppColors.textSecondary(context),
-                      ),
-                      filled: true,
-                      fillColor: AppColors.cardSoft(context),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
+                    label: '例如 201 或 I-',
+                    useLabelAsPlaceholder: true,
                   ),
                   const SizedBox(height: 16),
                   Row(
@@ -714,7 +707,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
 
   void _openRoom(BuildContext context, String roomName) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      CupertinoPageRoute<void>(
         builder: (_) => ClassroomWeekPage(
           roomName: roomName,
           entries: viewModel.entriesForRoom(roomName),
@@ -729,22 +722,19 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     final firstDate = viewModel.firstSelectableDate;
     final lastDate = viewModel.lastSelectableDate;
     if (firstDate == null || lastDate == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('请先在设置中同步学期开始日期')));
+      AppMessages.of(context).show('请先在设置中同步学期开始日期');
       return;
     }
     final current = viewModel.effectiveDate;
     final initialDate = current.isBefore(firstDate)
         ? firstDate
         : (current.isAfter(lastDate) ? lastDate : current);
-    final picked = await showDatePicker(
+    final picked = await showAppDatePicker(
       context: context,
       initialDate: initialDate,
       firstDate: firstDate,
       lastDate: lastDate,
-      helpText: '选择查询日期',
-      cancelText: '取消',
-      confirmText: '确定',
+      title: '选择查询日期',
     );
     if (picked != null) {
       viewModel.pickDate(picked);
@@ -793,39 +783,43 @@ class _SmallFieldButton extends StatelessWidget {
     final foreground = enabled
         ? AppColors.primaryDeep
         : AppColors.textSecondary(context).withValues(alpha: 0.5);
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: enabled
-            ? AppColors.placeholderTint(context)
-            : AppColors.cardSoft(context),
+    return MiuixTooltipBox(
+      semanticLabel: tooltip,
+      tooltip: (context, scope) =>
+          MiuixPlainTooltip(scope: scope, child: Text(tooltip)),
+      child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Container(
-            width: 44,
-            height: 36,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: enabled
-                    ? AppColors.primaryDeep
-                    : AppColors.divider(context),
+        child: MiuixSurface(
+          child: MiuixPressable(
+            borderRadius: BorderRadius.circular(12),
+            onPressed: onTap,
+            child: Container(
+              width: 44,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: enabled
+                      ? AppColors.primaryDeep
+                      : AppColors.divider(context),
+                ),
               ),
-            ),
-            child: icon != null
-                ? Icon(icon, size: 18, color: foreground)
-                : Text(
-                    label ?? '',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: foreground,
+              child: icon != null
+                  ? Icon(icon, size: 18, color: foreground)
+                  : Text(
+                      label ?? '',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: foreground,
+                      ),
                     ),
-                  ),
+            ),
           ),
+          color: enabled
+              ? AppColors.placeholderTint(context)
+              : AppColors.cardSoft(context),
         ),
       ),
     );
@@ -846,36 +840,38 @@ class _QuickModeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected
-          ? AppColors.placeholderTint(context)
-          : AppColors.cardSoft(context),
+    return ClipRRect(
       borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Container(
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected
-                  ? AppColors.primaryDeep
-                  : AppColors.divider(context),
+      child: MiuixSurface(
+        child: MiuixPressable(
+          borderRadius: BorderRadius.circular(12),
+          onPressed: onTap,
+          child: Container(
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: selected
+                    ? AppColors.primaryDeep
+                    : AppColors.divider(context),
+              ),
             ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-              color: selected
-                  ? AppColors.primaryDeep
-                  : AppColors.textPrimary(context),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: selected
+                    ? AppColors.primaryDeep
+                    : AppColors.textPrimary(context),
+              ),
             ),
           ),
         ),
+        color: selected
+            ? AppColors.placeholderTint(context)
+            : AppColors.cardSoft(context),
       ),
     );
   }
@@ -893,38 +889,40 @@ class _FilterButton extends StatelessWidget {
     final color = active
         ? AppColors.primaryDeep
         : AppColors.textSecondary(context);
-    return Material(
-      color: active ? AppColors.placeholderTint(context) : Colors.transparent,
+    return ClipRRect(
       borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: active
-                  ? AppColors.primaryDeep
-                  : AppColors.divider(context),
+      child: MiuixSurface(
+        child: MiuixPressable(
+          borderRadius: BorderRadius.circular(999),
+          onPressed: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: active
+                    ? AppColors.primaryDeep
+                    : AppColors.divider(context),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.tune_rounded, size: 14, color: color),
+                const SizedBox(width: 4),
+                Text(
+                  '筛选',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: color,
+                  ),
+                ),
+              ],
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.tune_rounded, size: 14, color: color),
-              const SizedBox(width: 4),
-              Text(
-                '筛选',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  color: color,
-                ),
-              ),
-            ],
-          ),
         ),
+        color: active ? AppColors.placeholderTint(context) : Colors.transparent,
       ),
     );
   }
@@ -959,43 +957,45 @@ class _RoomTile extends StatelessWidget {
           // 教室名长短差得很远（`201` vs `江阴格物A310`）：以前用 FittedBox 缩到
           // 一行，长名字会被压成很小的一团。改成固定字号 + 最多两行折行，字号
           // 始终一致，读起来才是「一行一竖排的教室编号」。
-          Material(
-            color: AppColors.placeholderTint(context),
+          ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: onRoomTap,
-              child: SizedBox(
-                width: 84,
-                height: 46,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: Text(
-                          room.roomName,
-                          maxLines: 2,
-                          textAlign: TextAlign.center,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            height: 1.15,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.primaryDeep,
+            child: MiuixSurface(
+              child: MiuixPressable(
+                borderRadius: BorderRadius.circular(10),
+                onPressed: onRoomTap,
+                child: SizedBox(
+                  width: 84,
+                  height: 46,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Text(
+                            room.roomName,
+                            maxLines: 2,
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              height: 1.15,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.primaryDeep,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      size: 14,
-                      color: AppColors.primaryDeep,
-                    ),
-                  ],
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 14,
+                        color: AppColors.primaryDeep,
+                      ),
+                    ],
+                  ),
                 ),
               ),
+              color: AppColors.placeholderTint(context),
             ),
           ),
           const SizedBox(width: 8),
@@ -1034,50 +1034,52 @@ class _RoomCourseBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
+    return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      course.courseName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textPrimary(context),
+      child: MiuixSurface(
+        child: MiuixPressable(
+          borderRadius: BorderRadius.circular(8),
+          onPressed: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        course.courseName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary(context),
+                        ),
                       ),
                     ),
-                  ),
-                  if (showNowBadge) ...[
-                    const SizedBox(width: 8),
-                    const _NowBadge(),
+                    if (showNowBadge) ...[
+                      const SizedBox(width: 8),
+                      const _NowBadge(),
+                    ],
                   ],
-                ],
-              ),
-              const SizedBox(height: 2),
-              Text(
-                course.listSubtitle,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.35,
-                  fontWeight: FontWeight.normal,
-                  color: AppColors.textSecondary(context),
                 ),
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  course.listSubtitle,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    fontWeight: FontWeight.normal,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
+        color: Colors.transparent,
       ),
     );
   }
@@ -1115,11 +1117,10 @@ class _WholeDayEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
+    return MiuixSurface(
+      child: MiuixPressable(
         borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
+        onPressed: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           child: Column(
@@ -1159,6 +1160,7 @@ class _WholeDayEntry extends StatelessWidget {
           ),
         ),
       ),
+      color: Colors.transparent,
     );
   }
 }
@@ -1190,7 +1192,13 @@ class _ErrorPanel extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            FilledButton.tonal(onPressed: onRetry, child: const Text('重试')),
+            MiuixButton(
+              onPressed: onRetry,
+              minWidth: 0,
+              minHeight: 36,
+              insideMargin: const EdgeInsets.symmetric(horizontal: 8),
+              child: const Text('重试'),
+            ),
           ],
         ),
       ),
@@ -1294,9 +1302,9 @@ class ClassroomWeekPage extends StatelessWidget {
   /// 拿不到周次或开学日期时返回 null，表头只显示「一/二/三」。
   List<String>? _headerDates(BuildContext context) {
     final targetWeek = week;
-    final startDate = AppScope.of(context)
-        .classroomSchedule
-        .firstSelectableDate;
+    final startDate = AppScope.of(
+      context,
+    ).classroomSchedule.firstSelectableDate;
     if (targetWeek == null || startDate == null) return null;
     return [
       for (var index = 0; index < scheduleDays.length; index++)

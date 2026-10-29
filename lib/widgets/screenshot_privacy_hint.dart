@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons, Colors;
 
 import 'package:flutter_miuix/miuix.dart';
 
@@ -51,8 +52,7 @@ class _ScreenshotHintBanner extends StatelessWidget {
             alignment: Alignment.topCenter,
             child: Padding(
               padding: MiuixSnackbarDefaults.outerPadding,
-              child: Material(
-                type: MaterialType.transparency,
+              child: MiuixSurface(
                 child: MiuixCard(
                   insideMargin: MiuixSnackbarDefaults.insideMargin,
                   child: Row(
@@ -71,6 +71,7 @@ class _ScreenshotHintBanner extends StatelessWidget {
                     ],
                   ),
                 ),
+                color: Colors.transparent,
               ),
             ),
           ),

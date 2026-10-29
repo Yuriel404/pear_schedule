@@ -1,6 +1,7 @@
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -44,7 +45,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
       content: (contentPadding) => Padding(
         padding: contentPadding,
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(child: MiuixCircularProgressIndicator())
             : _records.isEmpty
             ? _buildEmpty(context)
             : ListView.separated(

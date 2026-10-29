@@ -11,9 +11,12 @@
 ///   而实际上这一步是 opt-in、拒绝也完全不影响使用。
 library;
 
+import '../app/app_typography.dart';
+
 import 'app_dialog.dart';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
@@ -142,44 +145,38 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             // 滚动条**常显**：这段文字一定超出可视区，给一个"下面还有、可以继续
             // 读"的视觉提示，比让用户自己猜能不能滑要好。
             //
-            // 样式用 ScrollbarTheme 显式覆盖：主题默认的滚动条是一条很淡的灰线，
-            // 在浅色卡片上几乎看不见（Scrollbar 本身没有 thumbColor 参数）。
             Flexible(
-              child: ScrollbarTheme(
-                data: ScrollbarThemeData(
-                  thickness: const WidgetStatePropertyAll(5.0),
-                  radius: const Radius.circular(3),
-                  thumbColor: WidgetStatePropertyAll(
-                    MiuixTheme.of(
-                      context,
-                    ).colors.primary.withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Scrollbar(
+              child: RawScrollbar(
+                controller: _scrollController,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
                   controller: _scrollController,
-                  thumbVisibility: true,
-                  child: SingleChildScrollView(
-                    controller: _scrollController,
-                    // 右侧留出滚动条的位置，免得它压住正文最后几个字。
-                    padding: const EdgeInsets.only(right: 12),
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          const TextSpan(text: policyBodyHead),
-                          WidgetSpan(
-                            alignment: PlaceholderAlignment.baseline,
-                            baseline: TextBaseline.alphabetic,
-                            child: _buildPolicyLink(context),
-                          ),
-                          const TextSpan(text: '。'),
-                        ],
-                      ),
+                  // 右侧留出滚动条的位置，免得它压住正文最后几个字。
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        const TextSpan(text: policyBodyHead),
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.baseline,
+                          baseline: TextBaseline.alphabetic,
+                          child: _buildPolicyLink(context),
+                        ),
+                        const TextSpan(text: '。'),
+                      ],
                     ),
                   ),
                 ),
+                thumbColor: MiuixTheme.of(
+                  context,
+                ).colors.onSurfaceVariantSummary,
+                radius: const Radius.circular(3),
               ),
             ),
-            const Divider(height: 18, thickness: 0.5),
+            SizedBox(
+              height: 18,
+              child: Center(child: MiuixHorizontalDivider(thickness: 0.5)),
+            ),
             _buildPolicyCheckbox(
               title: '我已阅读并接受《使用协议与隐私政策》',
               value: _acceptedAgreement,
@@ -220,35 +217,26 @@ class _PolicyDialogState extends State<_PolicyDialog> {
 
   /// 弹窗里的一个复选框（方框 + 标题 + 可选说明）。
   ///
-  /// 不用 [CheckboxListTile]：它带固定的最小高度与内边距，两个选项之间会空出
-  /// 一大块，看起来像没排完。这里自己排——**整行可点**（手机上好按），行高跟着
-  /// 文字走，选项之间的间距由各自的 [Padding] 控制，紧凑但不挤。
   Widget _buildPolicyCheckbox({
     required String title,
     required bool value,
     required ValueChanged<bool> onChanged,
     String? subtitle,
   }) {
-    return InkWell(
-      onTap: () => onChanged(!value),
+    return MiuixPressable(
+      onPressed: () => onChanged(!value),
       borderRadius: BorderRadius.circular(10),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Checkbox 内部自带 Center，放进固定尺寸里就能和首行文字对齐；
-            // shrinkWrap + compact 收掉 Material 默认的 48dp 触摸热区，避免
-            // 方框看起来"浮"在文字左边。
             SizedBox(
               width: 28,
               height: 28,
-              child: Checkbox(
+              child: MiuixCheckbox(
                 value: value,
                 onChanged: (checked) => onChanged(checked ?? false),
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity: VisualDensity.compact,
-                activeColor: Theme.of(context).colorScheme.primary,
               ),
             ),
             const SizedBox(width: 8),
@@ -297,16 +285,16 @@ class _PolicyDialogState extends State<_PolicyDialog> {
 /// WidgetSpan 的 child 是独立 widget，拿不到外层 TextSpan 的样式，因此这里显式
 /// 按正文样式取字号再叠加颜色与下划线，保证和周围文字看起来是一句话。
 Widget _buildPolicyLink(BuildContext context) {
-  final baseStyle = Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
+  final baseStyle = AppTypography.callout;
   return GestureDetector(
     onTap: () => AppScope.of(context).links.open(privacyPolicyUrl),
     child: Text(
       '《隐私政策》',
       style: baseStyle.copyWith(
-        color: Theme.of(context).colorScheme.primary,
+        color: MiuixTheme.of(context).colors.primary,
         fontWeight: FontWeight.w500,
         decoration: TextDecoration.underline,
-        decorationColor: Theme.of(context).colorScheme.primary,
+        decorationColor: MiuixTheme.of(context).colors.primary,
       ),
     ),
   );

@@ -1,6 +1,8 @@
+import '../widgets/app_selectable_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -85,7 +87,7 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
                   const SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: MiuixCircularProgressIndicator(strokeWidth: 2),
                   )
                 else
                   Icon(_overallIcon(overall), size: 18, color: accent),
@@ -224,9 +226,9 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
+          MiuixPressable(
             borderRadius: BorderRadius.circular(18),
-            onTap: () => setState(() => _expanded = !_expanded),
+            onPressed: () => setState(() => _expanded = !_expanded),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
               child: Row(
@@ -287,7 +289,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
           const SizedBox(
             width: 13,
             height: 13,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: MiuixCircularProgressIndicator(strokeWidth: 2),
           ),
           const SizedBox(width: 6),
           Text(
@@ -435,7 +437,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
                 for (var index = 0; index < content.length; index++)
                   Padding(
                     padding: EdgeInsets.only(top: index == 0 ? 0 : 4),
-                    child: SelectableText(
+                    child: AppSelectableText(
                       content[index],
                       style: TextStyle(
                         fontSize: 12,

@@ -1,9 +1,11 @@
+import '../widgets/app_messages.dart';
 import '../widgets/app_dialog.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/rendering.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -58,19 +60,23 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
     return AppPage(
       title: '成绩单',
       actions: [
-        IconButton(
-          tooltip: _showIdentity ? '隐藏姓名与学号' : '显示姓名与学号',
-          icon: Icon(
-            _showIdentity
-                ? Icons.visibility_rounded
-                : Icons.visibility_off_rounded,
+        Semantics(
+          label: _showIdentity ? '隐藏姓名与学号' : '显示姓名与学号',
+          child: MiuixIconButton(
+            onPressed: () => setState(() => _showIdentity = !_showIdentity),
+            child: Icon(
+              _showIdentity
+                  ? Icons.visibility_rounded
+                  : Icons.visibility_off_rounded,
+            ),
           ),
-          onPressed: () => setState(() => _showIdentity = !_showIdentity),
         ),
-        IconButton(
-          tooltip: '分享成绩单图片',
-          icon: const Icon(Icons.ios_share_rounded),
-          onPressed: _sharing ? null : _share,
+        Semantics(
+          label: '分享成绩单图片',
+          child: MiuixIconButton(
+            onPressed: _sharing ? null : _share,
+            child: const Icon(Icons.ios_share_rounded),
+          ),
         ),
       ],
       scrollable: true,
@@ -84,7 +90,7 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
               style: TextStyle(
                 fontSize: 11.5,
                 height: 1.4,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
               ),
             ),
             const SizedBox(height: 12),
@@ -183,15 +189,8 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              '生成成绩单失败：${error.toString().replaceFirst('Exception: ', '')}',
-            ),
-          ),
-        );
+      AppMessages.of(context)
+        ..show('生成成绩单失败：${error.toString().replaceFirst('Exception: ', '')}');
     } finally {
       if (mounted) setState(() => _sharing = false);
     }
@@ -337,7 +336,12 @@ class _ReportContent extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        const Divider(height: 26, thickness: 1, color: _lineColor),
+        SizedBox(
+          height: 26,
+          child: Center(
+            child: MiuixHorizontalDivider(thickness: 1, color: _lineColor),
+          ),
+        ),
         for (var index = 0; index < semesters.length; index++) ...[
           if (index > 0) const SizedBox(height: 16),
           _SemesterBlock(
@@ -347,7 +351,12 @@ class _ReportContent extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 26),
-        const Divider(height: 1, thickness: 1, color: _lineColor),
+        SizedBox(
+          height: 1,
+          child: Center(
+            child: MiuixHorizontalDivider(thickness: 1, color: _lineColor),
+          ),
+        ),
         const SizedBox(height: 12),
         const Text(
           '本成绩单由梨课程客户端根据本机缓存生成，未经教务系统校验，'

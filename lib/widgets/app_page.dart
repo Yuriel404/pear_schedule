@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_typography.dart';
@@ -72,8 +73,9 @@ class _AppPageState extends State<AppPage> {
       final painter = TextPainter(
         text: TextSpan(
           text: text,
-          style: DefaultTextStyle.of(context).style
-              .merge(style.withMiuixWeight(theme.fontWeightAdjustment)),
+          style: DefaultTextStyle.of(
+            context,
+          ).style.merge(style.withMiuixWeight(theme.fontWeightAdjustment)),
         ),
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
@@ -101,10 +103,15 @@ class _AppPageState extends State<AppPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    resizeToAvoidBottomInset:
-        widget.resizeToAvoidBottomInset && TickerMode.valuesOf(context).enabled,
-    body: SafeArea(
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(
+      bottom:
+          widget.resizeToAvoidBottomInset &&
+              TickerMode.valuesOf(context).enabled
+          ? MediaQuery.viewInsetsOf(context).bottom
+          : 0,
+    ),
+    child: SafeArea(
       top: false,
       bottom: false,
       child: LayoutBuilder(

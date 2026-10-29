@@ -1,14 +1,12 @@
 import '../widgets/app_dialog.dart';
 import '../widgets/app_menu.dart';
-
 import 'package:flutter_miuix/miuix.dart';
-
 import '../widgets/app_page.dart';
 import '../widgets/query_form_fields.dart';
-
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons, Colors;
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -34,8 +32,9 @@ class CourseLocationPage extends StatefulWidget {
 }
 
 class _CourseLocationPageState extends State<CourseLocationPage> {
-  late final CourseLocationViewModel viewModel = AppScope.of(context)
-      .courseLocation;
+  late final CourseLocationViewModel viewModel = AppScope.of(
+    context,
+  ).courseLocation;
 
   @override
   void initState() {
@@ -88,16 +87,20 @@ class _CourseSearchPane extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: TextField(
+                child: MiuixTextField(
+                  singleLine: true,
                   controller: queryTextController(viewModel.courseNameQuery),
-                  decoration: querySearchDecoration(
-                    context,
-                    hintText: '课程名关键词（可留空）',
-                    hasValue: viewModel.courseNameQuery.isNotEmpty,
-                    onClear: () => viewModel.updateCourseNameQuery(''),
-                  ),
                   onChanged: viewModel.updateCourseNameQuery,
                   onSubmitted: (_) => _search(context),
+                  label: '课程名关键词（可留空）',
+                  useLabelAsPlaceholder: true,
+                  leadingIcon: const Icon(Icons.search_rounded),
+                  trailingIcon: viewModel.courseNameQuery.isNotEmpty
+                      ? MiuixIconButton(
+                          onPressed: () => viewModel.updateCourseNameQuery(''),
+                          child: const Icon(Icons.close_rounded),
+                        )
+                      : null,
                 ),
               ),
               const SizedBox(width: 8),
@@ -174,26 +177,20 @@ class _AdvancedSearchButton extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        IconButton(
-          icon: Icon(
-            Icons.tune_rounded,
-            size: 20,
-            color: AppColors.textPrimary(context),
-          ),
-          tooltip: '高级搜索',
-          style: IconButton.styleFrom(
-            backgroundColor: AppColors.cardSoft(context),
-            minimumSize: const Size(44, 44),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: AppColors.divider(context)),
-            ),
-          ),
-          onPressed: () => showAppBottomSheet<void>(
-            context: context,
+        Semantics(
+          label: '高级搜索',
+          child: MiuixIconButton(
+            onPressed: () => showAppBottomSheet<void>(
+              context: context,
 
-            builder: (sheetContext) =>
-                _AdvancedFilterSheet(viewModel: viewModel),
+              builder: (sheetContext) =>
+                  _AdvancedFilterSheet(viewModel: viewModel),
+            ),
+            child: Icon(
+              Icons.tune_rounded,
+              size: 20,
+              color: AppColors.textPrimary(context),
+            ),
           ),
         ),
         if (count > 0)
@@ -244,14 +241,11 @@ class _FilterSummaryRow extends StatelessWidget {
             label: summary.label,
             onDeleted: () => viewModel.removeCourseFilter(summary.kind),
           ),
-        TextButton(
+        MiuixButton(
           onPressed: viewModel.clearCourseFilters,
-          style: TextButton.styleFrom(
-            foregroundColor: AppColors.primaryDeep,
-            minimumSize: const Size(0, 28),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
+          minWidth: 0,
+          minHeight: 36,
+          insideMargin: const EdgeInsets.symmetric(horizontal: 8),
           child: const Text('清空筛选', style: TextStyle(fontSize: 12)),
         ),
       ],
@@ -289,11 +283,8 @@ class _FilterChip extends StatelessWidget {
               ),
             ),
           ),
-          InkResponse(
-            onTap: onDeleted,
-            radius: 16,
-            containedInkWell: true,
-            customBorder: const CircleBorder(),
+          MiuixPressable(
+            onPressed: onDeleted,
             child: const Padding(
               padding: EdgeInsets.all(4),
               child: Icon(
@@ -360,16 +351,13 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                         ),
                       ),
                       const Spacer(),
-                      TextButton(
+                      MiuixButton(
                         onPressed: () => setState(
                           () => _draft = CourseLocationFilters.empty,
                         ),
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.primaryDeep,
-                          minimumSize: const Size(0, 30),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
+                        minWidth: 0,
+                        minHeight: 36,
+                        insideMargin: const EdgeInsets.symmetric(horizontal: 8),
                         child: const Text('重置'),
                       ),
                     ],
@@ -519,10 +507,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
           SizedBox(
             width: 14,
             height: 14,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: AppColors.primaryDeep,
-            ),
+            child: MiuixCircularProgressIndicator(strokeWidth: 2),
           ),
           const SizedBox(width: 8),
           Text(
@@ -550,17 +535,20 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
               ),
             ),
           ),
-          TextButton.icon(
+          MiuixButton(
             onPressed: () => unawaited(
               viewModel.loadCourseFilterOptions(forceRefresh: true),
             ),
-            icon: const Icon(Icons.refresh_rounded, size: 16),
-            label: const Text('重试'),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.primaryDeep,
-              minimumSize: const Size(0, 30),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            minWidth: 0,
+            minHeight: 36,
+            insideMargin: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.refresh_rounded, size: 16),
+                const SizedBox(width: 6),
+                const Text('重试'),
+              ],
             ),
           ),
         ],

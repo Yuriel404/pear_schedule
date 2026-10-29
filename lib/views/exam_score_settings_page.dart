@@ -1,8 +1,8 @@
+import '../widgets/app_messages.dart';
 import 'package:flutter_miuix/miuix.dart';
-
 import '../widgets/app_page.dart';
-
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -125,7 +125,7 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                 description: '查看历史检查时间与结果',
                 onTap: () async {
                   await Navigator.of(context).push(
-                    MaterialPageRoute<void>(
+                    CupertinoPageRoute<void>(
                       builder: (_) => const BackgroundSyncLogPage(),
                       settings: const RouteSettings(
                         name: '/settings/exam-score/log',
@@ -147,7 +147,9 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                           ? const SizedBox(
                               width: 16,
                               height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: MiuixCircularProgressIndicator(
+                                strokeWidth: 2,
+                              ),
                             )
                           : const Icon(Icons.refresh_rounded, size: 18),
                       const SizedBox(width: 8),
@@ -205,15 +207,11 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
       await dependencies.restoreRemoteCachesIfUpdatedByBackground();
       await _loadLatest();
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            backgroundSyncOutcomeText(
-              outcome.failure,
-              outcome.newExams,
-              outcome.newScores,
-            ),
-          ),
+      AppMessages.of(context).show(
+        backgroundSyncOutcomeText(
+          outcome.failure,
+          outcome.newExams,
+          outcome.newScores,
         ),
       );
     } finally {
@@ -356,11 +354,7 @@ class _SwitchRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeThumbColor: AppColors.primaryDeep,
-          ),
+          MiuixSwitch(value: value, onChanged: onChanged),
         ],
       ),
     );
@@ -381,44 +375,46 @@ class _NavRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.cardSoft(context),
+    return ClipRRect(
       borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: AppTypography.headline.copyWith(
-                        color: AppColors.textPrimary(context),
+      child: MiuixSurface(
+        child: MiuixPressable(
+          borderRadius: BorderRadius.circular(18),
+          onPressed: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: AppTypography.headline.copyWith(
+                          color: AppColors.textPrimary(context),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      description,
-                      style: TextStyle(
-                        color: AppColors.textSecondary(context),
-                        fontSize: 12,
+                      const SizedBox(height: 2),
+                      Text(
+                        description,
+                        style: TextStyle(
+                          color: AppColors.textSecondary(context),
+                          fontSize: 12,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.textSecondary(context),
-              ),
-            ],
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textSecondary(context),
+                ),
+              ],
+            ),
           ),
         ),
+        color: AppColors.cardSoft(context),
       ),
     );
   }

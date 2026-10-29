@@ -1,8 +1,9 @@
+import '../widgets/app_refresh.dart';
+import '../widgets/app_disclosure.dart';
 import 'package:flutter_miuix/miuix.dart';
-
 import '../widgets/app_page.dart';
-
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -23,8 +24,9 @@ class CourseSelectionPage extends StatefulWidget {
 }
 
 class _CourseSelectionPageState extends State<CourseSelectionPage> {
-  late final CourseSelectionViewModel viewModel = AppScope.of(context)
-      .courseSelection;
+  late final CourseSelectionViewModel viewModel = AppScope.of(
+    context,
+  ).courseSelection;
 
   @override
   void initState() {
@@ -51,16 +53,18 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
         return AppPage(
           title: '选课情况汇总',
           actions: [
-            IconButton(
-              tooltip: '刷新',
-              onPressed: viewModel.isRefreshing ? null : _refresh,
-              icon: viewModel.isRefreshing
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.refresh_rounded),
+            Semantics(
+              label: '刷新',
+              child: MiuixIconButton(
+                onPressed: viewModel.isRefreshing ? null : _refresh,
+                child: viewModel.isRefreshing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: MiuixCircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh_rounded),
+              ),
             ),
           ],
           content: (contentPadding) => Padding(
@@ -82,7 +86,7 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
     }
 
     if (viewModel.isLoading && viewModel.scores.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: MiuixCircularProgressIndicator());
     }
 
     if (viewModel.scores.isEmpty) {
@@ -93,7 +97,7 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
       );
     }
 
-    return RefreshIndicator(
+    return AppRefresh(
       onRefresh: _refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -161,7 +165,7 @@ class _OverviewCard extends StatelessWidget {
                 const SizedBox(
                   width: 14,
                   height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: MiuixCircularProgressIndicator(strokeWidth: 2),
                 ),
             ],
           ),
@@ -239,13 +243,11 @@ class _OverviewCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  TextButton(
+                  MiuixButton(
                     onPressed: catalogLoading ? null : onRetry,
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.primaryDeep,
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
+                    minWidth: 0,
+                    minHeight: 36,
+                    insideMargin: const EdgeInsets.symmetric(horizontal: 8),
                     child: const Text('重试'),
                   ),
                 ],
@@ -275,71 +277,65 @@ class _NatureCard extends StatelessWidget {
 
     return _Card(
       padding: EdgeInsets.zero,
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          // 通识选修是本页重点，默认展开；其它性质默认收起。
-          initiallyExpanded: isElective,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
-          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          minTileHeight: 52,
-          shape: const RoundedRectangleBorder(),
-          collapsedShape: const RoundedRectangleBorder(),
-          leading: Icon(
-            isElective ? Icons.checklist_rounded : Icons.menu_book_outlined,
-            size: 18,
-            color: isElective ? AppColors.primaryDeep : textSecondary,
-          ),
-          title: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  group.nature,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                    color: textPrimary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '${group.courseCount} 门',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.normal,
-                  color: textSecondary,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '${formatCredits(group.earnedCredits)} 学分',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: isElective ? AppColors.primaryDeep : textSecondary,
-                ),
-              ),
-            ],
-          ),
-          subtitle: Text(
-            passedText,
-            style: TextStyle(fontSize: 12, color: textSecondary),
-          ),
+      child: AppDisclosure(
+        initiallyExpanded: isElective,
+        headerPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+        contentPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        minHeight: 52,
+        leading: Icon(
+          isElective ? Icons.checklist_rounded : Icons.menu_book_outlined,
+          size: 18,
+          color: isElective ? AppColors.primaryDeep : textSecondary,
+        ),
+        title: Row(
           children: [
-            if (group.categories.isNotEmpty)
-              for (var index = 0; index < group.categories.length; index++) ...[
-                if (index > 0) const SizedBox(height: 8),
-                _CategoryBlock(category: group.categories[index]),
-              ]
-            else
-              // 没有二级分类的性质也套一层同样的浅色块：否则同一页里通识选修
-              // 的课程被包住、其它性质的课程裸露，看着像两套样式。
-              _SectionShell(child: _CourseList(courses: group.courses)),
+            Expanded(
+              child: Text(
+                group.nature,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: textPrimary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${group.courseCount} 门',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.normal,
+                color: textSecondary,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${formatCredits(group.earnedCredits)} 学分',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: isElective ? AppColors.primaryDeep : textSecondary,
+              ),
+            ),
           ],
         ),
+        subtitle: Text(
+          passedText,
+          style: TextStyle(fontSize: 12, color: textSecondary),
+        ),
+        children: [
+          if (group.categories.isNotEmpty)
+            for (var index = 0; index < group.categories.length; index++) ...[
+              if (index > 0) const SizedBox(height: 8),
+              _CategoryBlock(category: group.categories[index]),
+            ]
+          else
+            // 没有二级分类的性质也套一层同样的浅色块：否则同一页里通识选修
+            // 的课程被包住、其它性质的课程裸露，看着像两套样式。
+            _SectionShell(child: _CourseList(courses: group.courses)),
+        ],
       ),
     );
   }
@@ -458,10 +454,14 @@ class _CourseList extends StatelessWidget {
           if (index > 0)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Divider(
+              child: SizedBox(
                 height: 1,
-                thickness: 0.6,
-                color: AppColors.divider(context),
+                child: Center(
+                  child: MiuixHorizontalDivider(
+                    thickness: 0.6,
+                    color: AppColors.divider(context),
+                  ),
+                ),
               ),
             ),
           _CourseRow(course: courses[index]),
@@ -482,13 +482,13 @@ class _CourseRow extends StatelessWidget {
     final passed = course.isPassed;
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
-    final errorColor = Theme.of(context).colorScheme.error;
+    final errorColor = MiuixTheme.of(context).colors.error;
     final scoreBackground = passed
         ? AppColors.accentContainer(context)
-        : Theme.of(context).colorScheme.errorContainer;
+        : MiuixTheme.of(context).colors.errorContainer;
     final scoreForeground = passed
         ? AppColors.primaryDeep
-        : Theme.of(context).colorScheme.onErrorContainer;
+        : MiuixTheme.of(context).colors.onErrorContainer;
     final meta = <String>[
       if (entry.semester.isNotEmpty) entry.semester,
       if (entry.courseCode.isNotEmpty) entry.courseCode,
@@ -754,7 +754,7 @@ class _ErrorBanner extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.errorContainer,
+        color: MiuixTheme.of(context).colors.errorContainer,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
@@ -763,7 +763,7 @@ class _ErrorBanner extends StatelessWidget {
           Icon(
             Icons.error_outline_rounded,
             size: 16,
-            color: Theme.of(context).colorScheme.onErrorContainer,
+            color: MiuixTheme.of(context).colors.onErrorContainer,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -773,7 +773,7 @@ class _ErrorBanner extends StatelessWidget {
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
                 height: 1.4,
-                color: Theme.of(context).colorScheme.onErrorContainer,
+                color: MiuixTheme.of(context).colors.onErrorContainer,
               ),
             ),
           ),

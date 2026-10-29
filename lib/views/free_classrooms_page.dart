@@ -1,11 +1,10 @@
+import '../widgets/app_date_picker.dart';
 import '../widgets/app_tab_row.dart';
 import '../widgets/app_menu.dart';
-
 import 'package:flutter_miuix/miuix.dart';
-
 import '../widgets/app_page.dart';
-
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -22,8 +21,9 @@ class FreeClassroomsPage extends StatefulWidget {
 }
 
 class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
-  late final FreeClassroomsViewModel viewModel = AppScope.of(context)
-      .freeClassrooms;
+  late final FreeClassroomsViewModel viewModel = AppScope.of(
+    context,
+  ).freeClassrooms;
 
   @override
   void initState() {
@@ -47,14 +47,12 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
     final initialDate = current.isBefore(firstDate)
         ? firstDate
         : (current.isAfter(lastDate) ? lastDate : current);
-    final picked = await showDatePicker(
+    final picked = await showAppDatePicker(
       context: context,
       initialDate: initialDate,
       firstDate: firstDate,
       lastDate: lastDate,
-      helpText: '选择查询日期',
-      cancelText: '取消',
-      confirmText: '确定',
+      title: '选择查询日期',
     );
     if (picked != null) {
       viewModel.selectDate(picked);
@@ -380,7 +378,7 @@ class _ResultsPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (isRefreshing) const LinearProgressIndicator(minHeight: 2),
+        if (isRefreshing) MiuixLinearProgressIndicator(height: 2),
         if (hintMessage?.isNotEmpty ?? false)
           MiuixBasicComponent(title: hintMessage!),
         if (entries.isEmpty && hasQueried && !isRefreshing)

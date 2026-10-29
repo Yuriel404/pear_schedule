@@ -1,5 +1,6 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '../app/app_colors.dart';
 import '../models/update_progress.dart';
@@ -18,7 +19,7 @@ class UpdateProgressView extends StatelessWidget {
   Widget build(BuildContext context) {
     final listenable = progress;
     if (listenable == null) {
-      return const LinearProgressIndicator(minHeight: 3);
+      return MiuixLinearProgressIndicator(height: 3);
     }
     return ValueListenableBuilder<UpdateProgress?>(
       valueListenable: listenable,
@@ -29,9 +30,9 @@ class UpdateProgressView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (fraction == null)
-              const LinearProgressIndicator(minHeight: 3)
+              MiuixLinearProgressIndicator(height: 3)
             else
-              LinearProgressIndicator(value: fraction, minHeight: 3),
+              MiuixLinearProgressIndicator(progress: fraction, height: 3),
             if (value != null) ...[
               const SizedBox(height: 6),
               Row(

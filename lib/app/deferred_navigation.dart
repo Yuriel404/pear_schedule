@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 
 /// 先把延迟加载的页面库拉下来，再压栈。
 ///
@@ -35,7 +35,7 @@ Future<void> pushDeferredPage(
   await load();
   if (!navigator.mounted) return;
   await navigator.push(
-    MaterialPageRoute<void>(
+    CupertinoPageRoute<void>(
       builder: (_) => builder(),
       // 页面路径：网页端拿它当 PV 的路径上报（见 page_view_observer.dart），
       // 原生端用不到。统一写成 `/功能[/子页]`，便于在统计后台按层级聚合。

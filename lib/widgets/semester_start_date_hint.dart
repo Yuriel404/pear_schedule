@@ -1,5 +1,6 @@
 import 'app_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
@@ -114,7 +115,7 @@ class SemesterStartRuleDialog extends StatelessWidget {
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w500,
-            color: Theme.of(context).colorScheme.primary,
+            color: MiuixTheme.of(context).colors.primary,
           ),
         ),
         const SizedBox(width: 8),
