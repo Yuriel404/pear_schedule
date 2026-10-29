@@ -1,4 +1,5 @@
 import 'app_dialog.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -215,7 +216,7 @@ class _AlertItem extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryTint,
+                  color: AppColors.accentContainer(context),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(

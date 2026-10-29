@@ -1,5 +1,7 @@
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -84,7 +86,7 @@ class _ExamsPageState extends State<ExamsPage> {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: AppColors.primaryTint,
+                  color: AppColors.accentContainer(context),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Icon(
@@ -178,7 +180,7 @@ class _ExamCard extends StatelessWidget {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.primaryTint,
+                    color: AppColors.accentContainer(context),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Text(

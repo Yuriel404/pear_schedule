@@ -1,5 +1,7 @@
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -214,9 +216,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       margin: const EdgeInsets.only(bottom: 4),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.primaryTint.withValues(
-          alpha: AppColors.isDark(context) ? 0.16 : 0.6,
-        ),
+        color: AppColors.accentContainer(context)
+            .withValues(alpha: AppColors.isDark(context) ? 0.16 : 0.6),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.divider(context)),
       ),

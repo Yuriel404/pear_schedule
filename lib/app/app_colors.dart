@@ -1,13 +1,22 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+
 import 'package:flutter_miuix/miuix.dart';
 
 class AppColors {
-  static const primary = Color(0xFF9A8AE6);
-  static const primaryDeep = Color(0xFF7F6DCE);
-  static const primaryTint = Color(0xFFE9E3FF);
+  static const primary = Color(0xFF0091FF);
+  static const primaryDeep = Color(0xFF0088FF);
+  static const errorLight = Color(0xFFFF383C);
+  static const errorDark = Color(0xFFFF4245);
 
   static bool isDark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
+
+  static Color accent(BuildContext context) =>
+      MiuixTheme.of(context).colors.primary;
+
+  static Color accentContainer(BuildContext context) =>
+      MiuixTheme.of(context).colors.primaryContainer;
 
   static Color card(BuildContext context) =>
       MiuixTheme.of(context).colors.surfaceContainer;
@@ -28,36 +37,20 @@ class AppColors {
       isDark(context) ? const Color(0x22000000) : const Color(0x120F172A);
 
   static Color placeholderTint(BuildContext context) =>
-      isDark(context) ? const Color(0xFFE5DDF8) : const Color(0xFFEDE7FF);
+      MiuixTheme.of(context).colors.secondaryVariant;
 
-  /// 应用中心入口图标块的统一底色。
-  ///
-  /// 以前每个入口自带一个相近但不同的淡紫，浅色模式下直接当底色用，十张卡片
-  /// 摆在一起深浅肉眼可辨，像是色值没对齐。这里收敛成品牌浅紫一个色值，
-  /// 入口之间只靠图标形状和文字区分。
-  static Color appIconBackground(BuildContext context) {
-    if (!isDark(context)) {
-      return primaryTint;
-    }
-    return Color.alphaBlend(
-      primaryTint.withValues(alpha: 0.16),
-      const Color(0xFF433D61),
-    );
-  }
+  static Color appIconBackground(BuildContext context) =>
+      MiuixTheme.of(context).colors.primaryContainer;
 
-  /// 应用中心入口图标的前景色，与统一底色配套，全部入口共用一个色值。
-  static Color appIconForeground(BuildContext context) {
-    if (!isDark(context)) {
-      return const Color(0xFF4B3B82);
-    }
-    return Color.lerp(primaryTint, const Color(0xFFD8CDF8), 0.55)!;
-  }
+  static Color appIconForeground(BuildContext context) =>
+      MiuixTheme.of(context).colors.primary;
 
   static Color scheduleOverlay(BuildContext context) =>
-      isDark(context) ? const Color(0x84322E48) : const Color(0x8CFBF8FF);
+      scheduleGridBackground(context).withValues(alpha: 0.55);
 
-  static Color scheduleGridBackground(BuildContext context) =>
-      isDark(context) ? const Color(0xFF322E48) : const Color(0xFFFBF8FF);
+  static Color scheduleGridBackground(BuildContext context) => isDark(context)
+      ? CupertinoColors.secondarySystemGroupedBackground.darkColor
+      : CupertinoColors.secondarySystemGroupedBackground.color;
 
   static Color courseCardColor(BuildContext context, Color lightColor) {
     if (!isDark(context)) {
@@ -114,7 +107,7 @@ class AppColors {
 
     return Color.alphaBlend(
       lightColor.withValues(alpha: 0.28),
-      const Color(0xFF3B3655),
+      CupertinoColors.secondarySystemGroupedBackground.darkColor,
     );
   }
 }

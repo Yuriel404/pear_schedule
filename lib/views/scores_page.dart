@@ -531,7 +531,7 @@ class _ScoreRow extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: AppColors.primaryTint,
+              color: AppColors.accentContainer(context),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(

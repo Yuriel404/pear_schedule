@@ -1,6 +1,9 @@
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
+
 import 'package:flutter/material.dart';
+
 import '../app/app_scope.dart';
 
 import '../app/app_colors.dart';
@@ -149,7 +152,7 @@ class _LinkFavicon extends StatelessWidget {
       height: 48,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppColors.primaryTint,
+        color: AppColors.accentContainer(context),
         borderRadius: BorderRadius.circular(16),
       ),
       child: CachedNetworkImage(
@@ -241,8 +244,7 @@ class _LinkCard extends StatelessWidget {
       return;
     }
     diagnostics.addAction('打开链接 · 失败', detail: url, isError: true);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('链接打开失败')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('链接打开失败')));
   }
 }

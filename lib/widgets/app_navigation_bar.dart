@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_miuix/miuix.dart';
 
 class AppNavigationBar extends StatelessWidget {
@@ -17,6 +18,9 @@ class AppNavigationBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    Color itemColor(int index) =>
+        currentIndex == index ? colors.primary : colors.onSurfaceVariantSummary;
     const destinations = [
       (0, '应用', Icons.apps_outlined, Icons.apps_rounded),
       (
@@ -36,7 +40,10 @@ class AppNavigationBar extends StatelessWidget {
             MiuixNavigationRailItem(
               selected: currentIndex == index,
               onPressed: () => onSelected(index),
-              icon: Icon(currentIndex == index ? activeIcon : icon),
+              icon: Icon(
+                currentIndex == index ? activeIcon : icon,
+                color: itemColor(index),
+              ),
               label: label,
             ),
         ],
@@ -53,7 +60,10 @@ class AppNavigationBar extends StatelessWidget {
               MiuixNavigationBarItem(
                 selected: currentIndex == index,
                 onPressed: () => onSelected(index),
-                icon: Icon(currentIndex == index ? activeIcon : icon),
+                icon: Icon(
+                  currentIndex == index ? activeIcon : icon,
+                  color: itemColor(index),
+                ),
                 label: label,
                 labelWidget: ConstrainedBox(
                   constraints: const BoxConstraints(
@@ -70,6 +80,7 @@ class AppNavigationBar extends StatelessWidget {
                       maxLines: 1,
                       style:
                           TextStyle(
+                            color: itemColor(index),
                             fontWeight: currentIndex == index
                                 ? FontWeight.w500
                                 : FontWeight.normal,

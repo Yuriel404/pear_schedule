@@ -1,5 +1,7 @@
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -20,9 +22,8 @@ class CourseSelectionPage extends StatefulWidget {
 }
 
 class _CourseSelectionPageState extends State<CourseSelectionPage> {
-  late final CourseSelectionViewModel viewModel = AppScope.of(
-    context,
-  ).courseSelection;
+  late final CourseSelectionViewModel viewModel = AppScope.of(context)
+      .courseSelection;
 
   @override
   void initState() {
@@ -486,7 +487,7 @@ class _CourseRow extends StatelessWidget {
     final textSecondary = AppColors.textSecondary(context);
     final errorColor = Theme.of(context).colorScheme.error;
     final scoreBackground = passed
-        ? AppColors.primaryTint
+        ? AppColors.accentContainer(context)
         : Theme.of(context).colorScheme.errorContainer;
     final scoreForeground = passed
         ? AppColors.primaryDeep
