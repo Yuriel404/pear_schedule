@@ -24,9 +24,11 @@ class QueryDropdownField<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final selected = items.indexWhere((item) => item.$1 == value);
     return AppMenu(
-      builder: (onExpandedChange) => MiuixWindowSpinnerPreference(
+      builder: (onExpandedChange, maxHeight) => MiuixWindowSpinnerPreference(
+        maxHeight: maxHeight,
         onExpandedChange: onExpandedChange,
         title: label,
+        insideMargin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         summary: selected < 0 ? hint : items[selected].$2,
         items: [for (final item in items) MiuixDropdownItem(text: item.$2)],
         selectedIndex: selected,

@@ -22,7 +22,8 @@ class WeekSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppMenu(
-      builder: (onExpandedChange) => MiuixWindowSpinnerPreference(
+      builder: (onExpandedChange, maxHeight) => MiuixWindowSpinnerPreference(
+        maxHeight: maxHeight,
         onExpandedChange: onExpandedChange,
         title: '第 $value 周',
         showValue: false,

@@ -310,7 +310,8 @@ class CourseQueryWeekFilter extends StatelessWidget {
   Widget build(BuildContext context) => Tooltip(
     message: '周次筛选',
     child: AppMenu(
-      builder: (onExpandedChange) => MiuixWindowIconDropdownMenu(
+      builder: (onExpandedChange, maxHeight) => MiuixWindowIconDropdownMenu(
+        maxHeight: maxHeight,
         onExpandedChange: onExpandedChange,
         entry: MiuixDropdownEntry(
           items: [

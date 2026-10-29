@@ -1822,7 +1822,8 @@ class _SelectInfoTile extends StatelessWidget {
     }
     final index = options.indexOf(selected ?? '');
     return AppMenu(
-      builder: (onExpandedChange) => MiuixWindowSpinnerPreference(
+      builder: (onExpandedChange, maxHeight) => MiuixWindowSpinnerPreference(
+        maxHeight: maxHeight,
         onExpandedChange: onExpandedChange,
         title: label,
         items: [for (final option in options) MiuixDropdownItem(text: option)],

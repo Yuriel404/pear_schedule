@@ -709,7 +709,8 @@ class _ChoiceDropdown<T extends Object> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AppMenu(
-    builder: (onExpandedChange) => MiuixWindowDropdownMenu(
+    builder: (onExpandedChange, maxHeight) => MiuixWindowDropdownMenu(
+      maxHeight: maxHeight,
       onExpandedChange: onExpandedChange,
       title: value == null ? emptyLabel : labelOf(value as T),
       entry: MiuixDropdownEntry(

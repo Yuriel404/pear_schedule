@@ -111,13 +111,13 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                       _DateModeSwitch(
                         mode: viewModel.dateMode,
                         dateEnabled: viewModel.semesterStartDate != null,
                         onChanged: viewModel.selectDateMode,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                       if (viewModel.dateMode == FreeClassroomDateMode.week)
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,42 +216,40 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                       AppMenu(
-                        builder: (onExpandedChange) => MiuixWindowDropdownMenu(
-                          onExpandedChange: onExpandedChange,
-                          title: '时间',
-                          summary: viewModel.selectedSections.join('、'),
-                          collapseOnSelection: false,
-                          insideMargin: const EdgeInsets.symmetric(
-                            vertical: 16,
-                          ),
-                          entry: MiuixDropdownEntry(
-                            items: [
-                              for (final section in timeSections)
-                                MiuixDropdownItem(
-                                  text: section,
-                                  selected: viewModel.selectedSections.contains(
-                                    section,
-                                  ),
-                                  onClick: () => viewModel.selectSection(
-                                    section,
-                                    !viewModel.selectedSections.contains(
-                                      section,
+                        builder: (onExpandedChange, maxHeight) =>
+                            MiuixWindowDropdownMenu(
+                              maxHeight: maxHeight,
+                              onExpandedChange: onExpandedChange,
+                              title: '时间',
+                              summary: viewModel.selectedSections.isEmpty
+                                  ? '选择节次'
+                                  : viewModel.selectedSections.length == 1
+                                  ? viewModel.selectedSections.single
+                                  : '已选 ${viewModel.selectedSections.length} 项',
+                              collapseOnSelection: false,
+                              insideMargin: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              entry: MiuixDropdownEntry(
+                                items: [
+                                  for (final section in timeSections)
+                                    MiuixDropdownItem(
+                                      text: section,
+                                      selected: viewModel.selectedSections
+                                          .contains(section),
+                                      onClick: () => viewModel.selectSection(
+                                        section,
+                                        !viewModel.selectedSections.contains(
+                                          section,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _ResultsPanel(
-                        entries: viewModel.results,
-                        hasQueried: viewModel.hasQueried,
-                        isRefreshing: viewModel.isRefreshing,
-                        hintMessage: viewModel.refreshError,
-                        lastRefreshedAt: viewModel.lastRefreshedAt,
+                                ],
+                              ),
+                            ),
                       ),
                       const SizedBox(height: 12),
                       SizedBox(
@@ -275,6 +273,18 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                               : const Text('查询'),
                         ),
                       ),
+                      if (viewModel.hasQueried ||
+                          viewModel.isRefreshing ||
+                          viewModel.refreshError != null) ...[
+                        const SizedBox(height: 16),
+                        _ResultsPanel(
+                          entries: viewModel.results,
+                          hasQueried: viewModel.hasQueried,
+                          isRefreshing: viewModel.isRefreshing,
+                          hintMessage: viewModel.refreshError,
+                          lastRefreshedAt: viewModel.lastRefreshedAt,
+                        ),
+                      ],
                     ],
                   ],
                 ),
@@ -320,6 +330,7 @@ class _DateField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MiuixArrowPreference(
     title: '日期',
+    insideMargin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     summary: date == null ? '未设置' : '${date!.month} 月 ${date!.day} 日',
     onClick: onTap,
   );

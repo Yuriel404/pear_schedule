@@ -94,25 +94,27 @@ class _ScoresPageState extends State<ScoresPage> {
             Tooltip(
               message: '成绩显示方式',
               child: AppMenu(
-                builder: (onExpandedChange) => MiuixWindowIconDropdownMenu(
-                  onExpandedChange: onExpandedChange,
-                  entry: MiuixDropdownEntry(
-                    items: [
-                      for (final (value, label) in [
-                        (false, '显示最高分'),
-                        (true, '显示全部记录'),
-                      ])
-                        MiuixDropdownItem(
-                          text: label,
-                          selected: viewModel.showAllScoreRecords == value,
-                          onClick: () => AppScope.of(
-                            context,
-                          ).settings.setShowAllScoreRecords(value),
-                        ),
-                    ],
-                  ),
-                  child: const Icon(Icons.tune_rounded),
-                ),
+                builder: (onExpandedChange, maxHeight) =>
+                    MiuixWindowIconDropdownMenu(
+                      maxHeight: maxHeight,
+                      onExpandedChange: onExpandedChange,
+                      entry: MiuixDropdownEntry(
+                        items: [
+                          for (final (value, label) in [
+                            (false, '显示最高分'),
+                            (true, '显示全部记录'),
+                          ])
+                            MiuixDropdownItem(
+                              text: label,
+                              selected: viewModel.showAllScoreRecords == value,
+                              onClick: () => AppScope.of(
+                                context,
+                              ).settings.setShowAllScoreRecords(value),
+                            ),
+                        ],
+                      ),
+                      child: const Icon(Icons.tune_rounded),
+                    ),
               ),
             ),
             // 教师对照表平时用本地缓存；这里给一个手动重抓的入口，
