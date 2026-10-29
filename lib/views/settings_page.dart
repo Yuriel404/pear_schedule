@@ -182,7 +182,7 @@ class SettingsPage extends StatelessWidget {
           title: '设置',
           scrollable: true,
           content: (contentPadding) => ListView(
-            padding: contentPadding + const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            padding: contentPadding + const EdgeInsets.fromLTRB(0, 8, 0, 24),
             children: pageChildren,
           ),
         );
@@ -269,7 +269,7 @@ class SemesterSettingsPage extends StatelessWidget {
           title: '学期开始日期',
           scrollable: true,
           content: (contentPadding) => ListView(
-            padding: contentPadding + const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            padding: contentPadding + const EdgeInsets.fromLTRB(0, 8, 0, 24),
             children: pageChildren,
           ),
         );
@@ -306,7 +306,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
         title: '数据收集与隐私政策',
         scrollable: true,
         content: (contentPadding) => ListView(
-          padding: contentPadding + const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: contentPadding + const EdgeInsets.fromLTRB(0, 8, 0, 24),
           children: pageChildren,
         ),
       );
@@ -374,7 +374,7 @@ class TodayIndicatorSettingsPage extends StatelessWidget {
         title: '当前时刻指示',
         scrollable: true,
         content: (contentPadding) => ListView(
-          padding: contentPadding + const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: contentPadding + const EdgeInsets.fromLTRB(0, 8, 0, 24),
           children: pageChildren,
         ),
       );
@@ -414,7 +414,7 @@ class LocationDisplaySettingsPage extends StatelessWidget {
         title: '地点显示',
         scrollable: true,
         content: (contentPadding) => ListView(
-          padding: contentPadding + const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: contentPadding + const EdgeInsets.fromLTRB(0, 8, 0, 24),
           children: pageChildren,
         ),
       );
@@ -449,7 +449,7 @@ class ThemeSettingsPage extends StatelessWidget {
         title: '主题',
         scrollable: true,
         content: (contentPadding) => ListView(
-          padding: contentPadding + const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: contentPadding + const EdgeInsets.fromLTRB(0, 8, 0, 24),
           children: pageChildren,
         ),
       );
@@ -502,7 +502,7 @@ class TimelineGridSettingsPage extends StatelessWidget {
         title: '时间轴与网格',
         scrollable: true,
         content: (contentPadding) => ListView(
-          padding: contentPadding + const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: contentPadding + const EdgeInsets.fromLTRB(0, 8, 0, 24),
           children: pageChildren,
         ),
       );
@@ -554,7 +554,7 @@ class CourseCardSettingsPage extends StatelessWidget {
         title: '课程卡片',
         scrollable: true,
         content: (contentPadding) => ListView(
-          padding: contentPadding + const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: contentPadding + const EdgeInsets.fromLTRB(0, 8, 0, 24),
           children: pageChildren,
         ),
       );
@@ -614,7 +614,7 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
         title: '课表同步',
         scrollable: true,
         content: (contentPadding) => ListView(
-          padding: contentPadding + const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: contentPadding + const EdgeInsets.fromLTRB(0, 8, 0, 24),
           children: pageChildren,
         ),
       );

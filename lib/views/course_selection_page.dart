@@ -95,12 +95,7 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
       onRefresh: _refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          16 + bottomSafePadding(context),
-        ),
+        padding: EdgeInsets.fromLTRB(0, 12, 0, 16 + bottomSafePadding(context)),
         children: [
           if (!viewModel.isLoggedIn) const _CachedBanner(),
           if (viewModel.lastError != null)

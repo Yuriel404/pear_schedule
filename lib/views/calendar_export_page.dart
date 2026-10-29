@@ -261,7 +261,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
           scrollable: true,
           content: (contentPadding) => ListView(
             // 底部是主操作按钮，必须给三键导航的系统栏留位置。
-            padding: contentPadding + EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: contentPadding + EdgeInsets.fromLTRB(0, 12, 0, 16),
             children: pageChildren,
           ),
         );

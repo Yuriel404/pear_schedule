@@ -171,7 +171,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           ],
           scrollable: true,
           content: (contentPadding) => ListView.builder(
-            padding: contentPadding + EdgeInsets.fromLTRB(12, 12, 12, 24),
+            padding: contentPadding + EdgeInsets.fromLTRB(0, 12, 0, 24),
             itemCount:
                 (entries.isEmpty ? 2 : entries.length + 1) +
                 (_log.hasAlerts ? 1 : 0),
@@ -631,7 +631,7 @@ class _DiagnosticTextPage extends StatelessWidget {
       ],
       scrollable: true,
       content: (contentPadding) => SingleChildScrollView(
-        padding: contentPadding + EdgeInsets.fromLTRB(14, 8, 14, 24),
+        padding: contentPadding + EdgeInsets.fromLTRB(0, 8, 0, 24),
         child: SelectableText(
           text,
           style: TextStyle(

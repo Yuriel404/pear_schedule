@@ -202,7 +202,7 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
           child: ListView(
             // 内容不足一屏时也要能下拉。
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(0, 12, 0, 16),
             children: [
               for (final image in _images) ...[
                 _CampusToolImageCard(

@@ -48,7 +48,7 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
           listenable: viewModel,
           builder: (context, child) {
             return ListView(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, 24),
+              padding: EdgeInsets.fromLTRB(0, 12, 0, 24),
               children: [
                 _buildSummaryCard(context, viewModel),
                 const SizedBox(height: 16),

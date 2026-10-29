@@ -120,7 +120,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : ListView(
-                padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+                padding: EdgeInsets.fromLTRB(0, 12, 0, 16),
                 children: [
                   SizedBox(
                     width: double.infinity,

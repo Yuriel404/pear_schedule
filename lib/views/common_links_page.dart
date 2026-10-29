@@ -36,7 +36,7 @@ class CommonLinksPage extends StatelessWidget {
       title: '常用链接',
       scrollable: true,
       content: (contentPadding) => ListView(
-        padding: contentPadding + EdgeInsets.fromLTRB(16, 12, 16, 24),
+        padding: contentPadding + EdgeInsets.fromLTRB(0, 12, 0, 24),
         children: pageChildren,
       ),
     );

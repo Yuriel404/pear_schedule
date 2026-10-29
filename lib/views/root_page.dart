@@ -12,6 +12,7 @@ import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
 import '../widgets/clock_skew_notice.dart';
 import '../widgets/app_navigation_bar.dart';
+import '../widgets/app_page.dart';
 import '../widgets/data_collection_consent.dart';
 import '../widgets/exam_score_alert_dialog.dart';
 import '../widgets/notice_dialog.dart';
@@ -473,7 +474,7 @@ class _RootPageState extends State<RootPage> {
       body: SafeArea(
         child: Center(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28),
+            padding: AppPage.contentMargin,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -574,17 +575,21 @@ class _RootPageState extends State<RootPage> {
             );
             return Scaffold(
               body: rail
-                  ? Row(
-                      children: [
-                        SafeArea(
-                          child: AppNavigationBar(
-                            currentIndex: viewModel.currentIndex,
-                            onSelected: _selectTab,
-                            rail: true,
+                  ? SafeArea(
+                      top: false,
+                      bottom: false,
+                      child: Row(
+                        children: [
+                          SafeArea(
+                            child: AppNavigationBar(
+                              currentIndex: viewModel.currentIndex,
+                              onSelected: _selectTab,
+                              rail: true,
+                            ),
                           ),
-                        ),
-                        Expanded(child: content),
-                      ],
+                          Expanded(child: content),
+                        ],
+                      ),
                     )
                   : content,
               bottomNavigationBar: rail

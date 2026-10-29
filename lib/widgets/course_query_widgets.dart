@@ -28,7 +28,7 @@ class QueryHintBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.cardSoft(context),
@@ -611,7 +611,9 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
     return cardPaddingV * 2 +
         titleLines * titleLineHeight +
         (hasLocation ? locationGap + locationLines * locationLineHeight : 0.0) +
-        (sectionTimeTextOf(block).isEmpty ? 0.0 : locationGap + sectionLineHeight);
+        (sectionTimeTextOf(block).isEmpty
+            ? 0.0
+            : locationGap + sectionLineHeight);
   }
 
   @override
@@ -825,9 +827,9 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                       child: Center(
                         child: Text(
                           '${index + 1}',
-                          style: sectionLabelStyleOf(context).copyWith(
-                            color: AppColors.textPrimary(context),
-                          ),
+                          style: sectionLabelStyleOf(
+                            context,
+                          ).copyWith(color: AppColors.textPrimary(context)),
                         ),
                       ),
                     ),

@@ -189,7 +189,7 @@ class _SchedulePageState extends State<SchedulePage> {
           content: (contentPadding) => Padding(
             padding: contentPadding,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
               child: Column(
                 children: [
                   MiuixCard(

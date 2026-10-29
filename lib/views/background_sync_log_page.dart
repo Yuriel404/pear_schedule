@@ -48,7 +48,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
             : _records.isEmpty
             ? _buildEmpty(context)
             : ListView.separated(
-                padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+                padding: EdgeInsets.fromLTRB(0, 12, 0, 16),
                 itemCount: _records.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, index) =>

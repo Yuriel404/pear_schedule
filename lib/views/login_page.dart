@@ -475,7 +475,7 @@ class _LoginPageState extends State<LoginPage> {
           ],
           scrollable: true,
           content: (contentPadding) => SingleChildScrollView(
-            padding: contentPadding + EdgeInsets.fromLTRB(20, 8, 20, 24),
+            padding: contentPadding + EdgeInsets.fromLTRB(0, 8, 0, 24),
             child: LoginCard(),
           ),
         );

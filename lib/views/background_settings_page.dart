@@ -22,7 +22,7 @@ class BackgroundSettingsPage extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 return ListView(
-                  padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  padding: EdgeInsets.fromLTRB(0, 12, 0, 16),
                   children: [
                     _BackgroundContent(
                       availableHeight: constraints.maxHeight,

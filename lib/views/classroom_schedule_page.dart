@@ -45,67 +45,90 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
+        final controls = SizedBox(
+          width: double.infinity,
+          child: MiuixCard(
+            insideMargin: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildSelectors(context),
+                const SizedBox(height: 12),
+                _buildTimeRow(context),
+                if (viewModel.isNowMode) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    viewModel.dateDetail,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ],
+                if (viewModel.semesterStartDate == null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    '未设置学期开始日期，无法换算具体日期（可在设置中同步）',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.35,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                _buildSectionRangeRow(context),
+                if (viewModel.isNowMode) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '「现在」只显示当前大节；节次范围决定向教务请求哪几节',
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.35,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
         return AppPage(
           title: '教室课表',
           content: (contentPadding) => Padding(
             padding: contentPadding,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-              child: Column(
-                children: [
-                  SizedBox(
-                    width: double.infinity,
-                    child: MiuixCard(
-                      insideMargin: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildSelectors(context),
-                          const SizedBox(height: 12),
-                          _buildTimeRow(context),
-                          if (viewModel.isNowMode) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              viewModel.dateDetail,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary(context),
-                              ),
+              padding: const EdgeInsets.fromLTRB(0, 14, 0, 12),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  if (constraints.maxWidth > constraints.maxHeight * 2) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: Column(
+                              children: [controls, _buildQueryButton(context)],
                             ),
-                          ],
-                          if (viewModel.semesterStartDate == null) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              '未设置学期开始日期，无法换算具体日期（可在设置中同步）',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                height: 1.35,
-                                color: AppColors.textSecondary(context),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 8),
-                          _buildSectionRangeRow(context),
-                          if (viewModel.isNowMode) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              '「现在」只显示当前大节；节次范围决定向教务请求哪几节',
-                              style: TextStyle(
-                                fontSize: 11,
-                                height: 1.35,
-                                color: AppColors.textSecondary(context),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Expanded(child: _buildResults(context)),
-                  _buildQueryButton(context),
-                ],
+                          ),
+                        ),
+                        SizedBox(
+                          width: MiuixBasicComponentDefaults.insideMargin.left,
+                        ),
+                        Expanded(child: _buildResults(context)),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [
+                      controls,
+                      const SizedBox(height: 10),
+                      Expanded(child: _buildResults(context)),
+                      _buildQueryButton(context),
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -1232,7 +1255,7 @@ class ClassroomWeekPage extends StatelessWidget {
       content: (contentPadding) => Padding(
         padding: contentPadding,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

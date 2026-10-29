@@ -116,7 +116,7 @@ class _AppsPageState extends State<AppsPage> {
           ],
           scrollable: true,
           content: (contentPadding) => ListView(
-            padding: contentPadding + const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            padding: contentPadding + const EdgeInsets.fromLTRB(0, 8, 0, 24),
             children: pageChildren,
           ),
         );

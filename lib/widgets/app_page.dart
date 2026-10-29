@@ -13,6 +13,9 @@ class AppPage extends StatefulWidget {
     this.maxContentWidth = 840,
   });
 
+  // 示例 GroupCard 的页面外侧边距；组件内部使用各自的默认边距。
+  static const contentMargin = EdgeInsets.symmetric(horizontal: 12);
+
   final String title;
   final String subtitle;
   final Widget Function(EdgeInsets padding) content;
@@ -36,37 +39,41 @@ class _AppPageState extends State<AppPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: LayoutBuilder(
-      builder: (context, constraints) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(size: constraints.biggest),
-        child: MiuixScaffold(
-          topBar: MiuixTopAppBar(
-            title: widget.title,
-            subtitle: widget.subtitle,
-            scrollBehavior: widget.scrollable ? _scrollBehavior : null,
-            navigationIcon: widget.showBack
-                ? MiuixIconButton(
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    child: const Icon(Icons.arrow_back_rounded),
-                  )
-                : null,
-            actions: widget.actions,
+    body: SafeArea(
+      top: false,
+      bottom: false,
+      child: LayoutBuilder(
+        builder: (context, constraints) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(size: constraints.biggest),
+          child: MiuixScaffold(
+            topBar: MiuixTopAppBar(
+              title: widget.title,
+              subtitle: widget.subtitle,
+              scrollBehavior: widget.scrollable ? _scrollBehavior : null,
+              navigationIcon: widget.showBack
+                  ? MiuixIconButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      child: const Icon(Icons.arrow_back_rounded),
+                    )
+                  : null,
+              actions: widget.actions,
+            ),
+            content: (padding) {
+              final body = Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: widget.maxContentWidth),
+                  child: widget.content(padding + AppPage.contentMargin),
+                ),
+              );
+              return widget.scrollable
+                  ? MiuixScrollBehaviorListener(
+                      behavior: _scrollBehavior,
+                      child: body,
+                    )
+                  : body;
+            },
           ),
-          content: (padding) {
-            final body = Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: widget.maxContentWidth),
-                child: widget.content(padding),
-              ),
-            );
-            return widget.scrollable
-                ? MiuixScrollBehaviorListener(
-                    behavior: _scrollBehavior,
-                    child: body,
-                  )
-                : body;
-          },
         ),
       ),
     ),

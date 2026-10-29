@@ -69,7 +69,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
           title: '空闲教室',
           scrollable: true,
           content: (contentPadding) => SingleChildScrollView(
-            padding: contentPadding + const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            padding: contentPadding + const EdgeInsets.fromLTRB(0, 14, 0, 12),
             child: SizedBox(
               width: double.infinity,
               child: MiuixCard(

@@ -127,7 +127,7 @@ class _ScoresPageState extends State<ScoresPage> {
           content: (contentPadding) => Padding(
             padding: contentPadding,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+              padding: EdgeInsets.fromLTRB(0, 12, 0, 16),
               child: _buildBody(
                 context: context,
                 semesters: semesters,

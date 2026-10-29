@@ -75,7 +75,7 @@ class _CourseSearchPane extends StatelessWidget {
         viewModel.appliedCourseNameQuery.isNotEmpty ||
         !viewModel.appliedCourseFilters.isEmpty;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

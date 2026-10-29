@@ -38,33 +38,40 @@ class CustomCoursesPage extends StatelessWidget {
               label: const Text('添加课程'),
             ),
           ),
-          body: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              16 + bottomSafePadding(context),
-            ),
-            child: courses.isEmpty
-                ? const _EmptyCustomCourseView()
-                : ListView(
-                    children: [
-                      for (final course in courses)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
-                          child: _CustomCourseCard(
-                            course: course,
-                            onEdit: () => openCustomCourseEditor(
-                              context,
-                              initialCourse: course,
+          body: SafeArea(
+            top: false,
+            bottom: false,
+            child: Padding(
+              padding: AppPage.contentMargin,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  0,
+                  12,
+                  0,
+                  16 + bottomSafePadding(context),
+                ),
+                child: courses.isEmpty
+                    ? const _EmptyCustomCourseView()
+                    : ListView(
+                        children: [
+                          for (final course in courses)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: _CustomCourseCard(
+                                course: course,
+                                onEdit: () => openCustomCourseEditor(
+                                  context,
+                                  initialCourse: course,
+                                ),
+                                onDelete: () => AppScope.of(
+                                  context,
+                                ).customCourses.deleteCustomCourse(course.id),
+                              ),
                             ),
-                            onDelete: () => AppScope.of(
-                              context,
-                            ).customCourses.deleteCustomCourse(course.id),
-                          ),
-                        ),
-                    ],
-                  ),
+                        ],
+                      ),
+              ),
+            ),
           ),
         );
       },
@@ -373,7 +380,7 @@ class _CustomCourseEditorPageState extends State<CustomCourseEditorPage> {
         title: widget.initialCourse == null ? '添加课程' : '编辑课程',
         scrollable: true,
         content: (contentPadding) => ListView(
-          padding: contentPadding + EdgeInsets.fromLTRB(16, 12, 16, 20),
+          padding: contentPadding + EdgeInsets.fromLTRB(0, 12, 0, 20),
           children: [
             _CustomCourseEditorForm(
               initialCourse: widget.initialCourse,

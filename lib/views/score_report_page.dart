@@ -74,7 +74,7 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
       ],
       scrollable: true,
       content: (contentPadding) => SingleChildScrollView(
-        padding: contentPadding + const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        padding: contentPadding + const EdgeInsets.fromLTRB(0, 12, 0, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

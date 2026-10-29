@@ -69,7 +69,7 @@ class _TeacherSearchPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -284,7 +284,7 @@ class _TeacherScheduleResultPageState
       content: (contentPadding) => Padding(
         padding: contentPadding,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
           child: ListenableBuilder(
             listenable: viewModel,
             builder: (context, child) {

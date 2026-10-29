@@ -165,7 +165,7 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
           title: '考试与成绩提醒',
           scrollable: true,
           content: (contentPadding) => ListView(
-            padding: contentPadding + EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: contentPadding + EdgeInsets.fromLTRB(0, 12, 0, 16),
             children: pageChildren,
           ),
         );
