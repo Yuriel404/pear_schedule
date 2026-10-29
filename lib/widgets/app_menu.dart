@@ -1,38 +1,80 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
-/// 将窗口级菜单纳入当前路由的返回顺序。
+/// 共用菜单触发区、弹层边界与路由返回行为。
 class AppMenu extends StatefulWidget {
-  const AppMenu({super.key, required this.builder});
+  const AppMenu({
+    super.key,
+    required this.title,
+    required this.items,
+    this.summary,
+    this.value,
+    this.enabled = true,
+    this.collapseOnSelection = true,
+    this.insideMargin = const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+  }) : icon = null;
 
-  final Widget Function(ValueChanged<bool> onExpandedChange, double maxHeight)
-  builder;
+  const AppMenu.icon({
+    super.key,
+    required this.icon,
+    required this.items,
+    this.enabled = true,
+    this.collapseOnSelection = true,
+  }) : title = null,
+       summary = null,
+       value = null,
+       insideMargin = EdgeInsets.zero;
+
+  final String? title;
+  final String? summary;
+  final String? value;
+  final Widget? icon;
+  final List<MiuixDropdownItem> items;
+  final bool enabled;
+  final bool collapseOnSelection;
+  final EdgeInsetsGeometry insideMargin;
 
   @override
   State<AppMenu> createState() => _AppMenuState();
 }
 
 class _AppMenuState extends State<AppMenu> {
+  final _anchorKey = GlobalKey();
   LocalHistoryEntry? _history;
-  (Size, bool)? _anchorState;
-  int _generation = 0;
+  (Size, EdgeInsets, bool)? _layout;
+  Rect _anchorBounds = Rect.zero;
+  bool _expanded = false;
+
+  bool get _enabled => widget.enabled && widget.items.isNotEmpty;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final anchorState = (
+    final layout = (
       MediaQuery.sizeOf(context),
+      MediaQuery.viewInsetsOf(context),
       TickerMode.valuesOf(context).enabled,
     );
-    if (_anchorState != null && _anchorState != anchorState) {
-      final history = _history;
+    if (_layout != null && _layout != layout && _expanded) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && identical(_history, history)) _removeHistory();
+        if (mounted) _close();
       });
     }
-    _anchorState = anchorState;
+    _layout = layout;
+  }
+
+  @override
+  void didUpdateWidget(AppMenu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_expanded && !_enabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _close();
+      });
+    }
   }
 
   void _removeHistory() {
@@ -41,47 +83,155 @@ class _AppMenuState extends State<AppMenu> {
     history?.remove();
   }
 
-  void _expandedChanged(bool expanded) {
-    if (!expanded) {
-      _removeHistory();
-      return;
-    }
+  void _close() {
+    if (!_expanded) return;
+    setState(() => _expanded = false);
+    _removeHistory();
+  }
+
+  void _open() {
+    final box = _anchorKey.currentContext!.findRenderObject() as RenderBox;
+    setState(() {
+      _anchorBounds = box.localToGlobal(Offset.zero) & box.size;
+      _expanded = true;
+    });
     final route = ModalRoute.of(context);
-    if (route == null || _history != null) return;
-    late final LocalHistoryEntry history;
-    history = LocalHistoryEntry(
-      onRemove: () {
-        if (!identical(_history, history)) return;
-        _history = null;
-        if (mounted) setState(() => _generation++);
-      },
-    );
-    _history = history;
-    route.addLocalHistoryEntry(history);
+    if (route != null) {
+      final history = LocalHistoryEntry(onRemove: _close);
+      _history = history;
+      route.addLocalHistoryEntry(history);
+    }
+    HapticFeedback.selectionClick();
   }
 
   @override
   void dispose() {
+    _expanded = false;
     _removeHistory();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
+    final theme = MiuixTheme.of(context);
+    final colors = theme.colors;
+    final onPressed = _enabled ? (_expanded ? _close : _open) : null;
+    final actionColor = _enabled
+        ? colors.onSurfaceVariantActions
+        : colors.disabledOnSecondaryVariant;
+    final trigger = widget.icon != null
+        ? MiuixIconButton(
+            onPressed: onPressed,
+            backgroundColor: _expanded ? colors.secondaryVariant : null,
+            child: widget.icon!,
+          )
+        : ClipPath(
+            clipper: const ShapeBorderClipper(
+              shape: MiuixSquircleBorder(cornerRadius: 16),
+            ),
+            child: MiuixBasicComponent(
+              title: widget.title,
+              summary: widget.summary,
+              insideMargin: widget.insideMargin,
+              enabled: _enabled,
+              holdDownState: _expanded,
+              onClick: onPressed,
+              role: MiuixBasicComponentRole.dropdownList,
+              endActions: [
+                if (widget.value != null)
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: MiuixText(
+                        widget.value!,
+                        style: theme.textStyles.body2,
+                        color: colors.onSurfaceVariantSummary,
+                        textAlign: TextAlign.end,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                MiuixDropdownArrowEndAction(actionColor: actionColor),
+              ],
+            ),
+          );
+    // 窗口弹层使用根 Overlay 的尺寸，支持侧栏和嵌套路由。
+    final media = MediaQuery.of(Overlay.of(context, rootOverlay: true).context);
     final availableHeight = math.max(
       0.0,
       media.size.height - media.padding.vertical - media.viewInsets.bottom,
     );
-    final maxHeight = math.min(256.0, availableHeight / 2);
-    return ClipPath(
-      clipper: const ShapeBorderClipper(
-        shape: MiuixSquircleBorder(cornerRadius: 16),
-      ),
-      child: KeyedSubtree(
-        key: ValueKey((_anchorState, _generation)),
-        child: widget.builder(_expandedChanged, maxHeight),
-      ),
+    final availableWidth = math.max(
+      0.0,
+      media.size.width - media.viewPadding.horizontal - 24,
+    );
+    return Stack(
+      children: [
+        KeyedSubtree(key: _anchorKey, child: trigger),
+        MiuixWindowListPopup(
+          show: _expanded,
+          anchorBounds: _anchorBounds,
+          popupPositionProvider: _MenuPositionProvider(
+            bottomInset: media.viewInsets.bottom,
+          ),
+          onDismissRequest: _close,
+          maxHeight: math.min(256.0, availableHeight / 2),
+          minWidth: math.min(MiuixListPopupDefaults.minWidth, availableWidth),
+          content: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: availableWidth),
+            child: MiuixListPopupColumn(
+              children: [
+                MiuixDropdownEntriesPopupContent(
+                  entries: [MiuixDropdownEntry(items: widget.items)],
+                  dropdownColors: MiuixDropdownDefaults.dropdownColors(context),
+                  onItemClick: (_, index) {
+                    if (widget.collapseOnSelection) _close();
+                    HapticFeedback.selectionClick();
+                    widget.items[index].onClick?.call();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MenuPositionProvider implements MiuixPopupPositionProvider {
+  const _MenuPositionProvider({required this.bottomInset});
+
+  final double bottomInset;
+
+  @override
+  EdgeInsetsGeometry get margins => const EdgeInsets.symmetric(vertical: 8);
+
+  @override
+  Offset calculatePosition({
+    required Rect anchorBounds,
+    required Rect windowBounds,
+    required TextDirection textDirection,
+    required Size popupContentSize,
+    required EdgeInsets popupMargin,
+    required MiuixPopupAlign alignment,
+  }) {
+    final alignLeft = anchorBounds.center.dx < windowBounds.center.dx;
+    return MiuixListPopupDefaults.dropdownPosition.calculatePosition(
+      anchorBounds: anchorBounds,
+      windowBounds: Rect.fromLTRB(
+        windowBounds.left,
+        windowBounds.top,
+        windowBounds.right,
+        windowBounds.bottom - bottomInset,
+      ).deflate(12),
+      textDirection: textDirection,
+      popupContentSize: popupContentSize,
+      popupMargin: popupMargin,
+      alignment: alignLeft == (textDirection == TextDirection.ltr)
+          ? MiuixPopupAlign.start
+          : MiuixPopupAlign.end,
     );
   }
 }

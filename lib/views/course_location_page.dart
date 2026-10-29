@@ -1,8 +1,11 @@
 import '../widgets/app_dialog.dart';
 import '../widgets/app_menu.dart';
+
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
 import '../widgets/query_form_fields.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -30,9 +33,8 @@ class CourseLocationPage extends StatefulWidget {
 }
 
 class _CourseLocationPageState extends State<CourseLocationPage> {
-  late final CourseLocationViewModel viewModel = AppScope.of(
-    context,
-  ).courseLocation;
+  late final CourseLocationViewModel viewModel = AppScope.of(context)
+      .courseLocation;
 
   @override
   void initState() {
@@ -709,26 +711,20 @@ class _ChoiceDropdown<T extends Object> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AppMenu(
-    builder: (onExpandedChange, maxHeight) => MiuixWindowDropdownMenu(
-      maxHeight: maxHeight,
-      onExpandedChange: onExpandedChange,
-      title: value == null ? emptyLabel : labelOf(value as T),
-      entry: MiuixDropdownEntry(
-        items: [
-          MiuixDropdownItem(
-            text: emptyLabel,
-            selected: value == null,
-            onClick: () => onChanged(null),
-          ),
-          for (final option in options)
-            MiuixDropdownItem(
-              text: labelOf(option),
-              selected: value == option,
-              onClick: () => onChanged(option),
-            ),
-        ],
+    title: value == null ? emptyLabel : labelOf(value as T),
+    items: [
+      MiuixDropdownItem(
+        text: emptyLabel,
+        selected: value == null,
+        onClick: () => onChanged(null),
       ),
-    ),
+      for (final option in options)
+        MiuixDropdownItem(
+          text: labelOf(option),
+          selected: value == option,
+          onClick: () => onChanged(option),
+        ),
+    ],
   );
 }
 

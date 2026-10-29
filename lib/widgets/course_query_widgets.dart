@@ -1,5 +1,6 @@
 import 'app_dialog.dart';
 import 'app_menu.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -309,34 +310,31 @@ class CourseQueryWeekFilter extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tooltip(
     message: '周次筛选',
-    child: AppMenu(
-      builder: (onExpandedChange, maxHeight) => MiuixWindowIconDropdownMenu(
-        maxHeight: maxHeight,
-        onExpandedChange: onExpandedChange,
-        entry: MiuixDropdownEntry(
-          items: [
-            MiuixDropdownItem(
-              text: '全部周次',
-              selected: viewModel.selectedWeek == null,
-              onClick: () => viewModel.selectWeek(null),
-            ),
-            for (var week = 1; week <= CourseQueryViewModel.maxWeek; week++)
-              MiuixDropdownItem(
-                text: '第 $week 周',
-                selected: viewModel.selectedWeek == week,
-                onClick: () => viewModel.selectWeek(week),
-              ),
-          ],
+    child: AppMenu.icon(
+      icon: const Icon(Icons.filter_alt_outlined, size: 20),
+      items: [
+        MiuixDropdownItem(
+          text: '全部周次',
+          selected: viewModel.selectedWeek == null,
+          onClick: () => viewModel.selectWeek(null),
         ),
-        child: const Icon(Icons.filter_alt_outlined, size: 20),
-      ),
+        for (var week = 1; week <= CourseQueryViewModel.maxWeek; week++)
+          MiuixDropdownItem(
+            text: '第 $week 周',
+            selected: viewModel.selectedWeek == week,
+            onClick: () => viewModel.selectWeek(week),
+          ),
+      ],
     ),
   );
 }
 
 /// 判定某个格子是否与学生本人课表冲突的函数签名。
-typedef ConflictLookup =
-    CourseBlockData? Function(int dayIndex, int startSection, int sectionCount);
+typedef ConflictLookup = CourseBlockData? Function(
+  int dayIndex,
+  int startSection,
+  int sectionCount,
+);
 
 /// 一门课（一个格子）的列表条目，带「可蹭 / 冲突」标记。
 class CourseQueryLessonTile extends StatelessWidget {
@@ -826,9 +824,8 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                       child: Center(
                         child: Text(
                           '${index + 1}',
-                          style: sectionLabelStyleOf(
-                            context,
-                          ).copyWith(color: AppColors.textPrimary(context)),
+                          style: sectionLabelStyleOf(context)
+                              .copyWith(color: AppColors.textPrimary(context)),
                         ),
                       ),
                     ),

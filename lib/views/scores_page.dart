@@ -1,6 +1,9 @@
 import '../widgets/app_menu.dart';
+
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -93,28 +96,21 @@ class _ScoresPageState extends State<ScoresPage> {
             // 默认合并（只显示最高分），避免成绩页被多次记录撑散。
             Tooltip(
               message: '成绩显示方式',
-              child: AppMenu(
-                builder: (onExpandedChange, maxHeight) =>
-                    MiuixWindowIconDropdownMenu(
-                      maxHeight: maxHeight,
-                      onExpandedChange: onExpandedChange,
-                      entry: MiuixDropdownEntry(
-                        items: [
-                          for (final (value, label) in [
-                            (false, '显示最高分'),
-                            (true, '显示全部记录'),
-                          ])
-                            MiuixDropdownItem(
-                              text: label,
-                              selected: viewModel.showAllScoreRecords == value,
-                              onClick: () => AppScope.of(
-                                context,
-                              ).settings.setShowAllScoreRecords(value),
-                            ),
-                        ],
-                      ),
-                      child: const Icon(Icons.tune_rounded),
+              child: AppMenu.icon(
+                icon: const Icon(Icons.tune_rounded),
+                items: [
+                  for (final (value, label) in [
+                    (false, '显示最高分'),
+                    (true, '显示全部记录'),
+                  ])
+                    MiuixDropdownItem(
+                      text: label,
+                      selected: viewModel.showAllScoreRecords == value,
+                      onClick: () =>
+                          AppScope.of(context).settings
+                              .setShowAllScoreRecords(value),
                     ),
+                ],
               ),
             ),
             // 教师对照表平时用本地缓存；这里给一个手动重抓的入口，

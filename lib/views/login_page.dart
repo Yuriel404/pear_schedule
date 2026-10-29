@@ -1,5 +1,6 @@
 import '../widgets/app_dialog.dart';
 import '../widgets/app_menu.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -144,12 +145,11 @@ class _LoginPageState extends State<LoginPage> {
                             onPressed: about.isCheckingUpdate
                                 ? null
                                 : () async {
-                                    AppScope.of(
-                                      dialogContext,
-                                    ).diagnostics.addAction(
-                                      '检查更新',
-                                      detail: localVersion,
-                                    );
+                                    AppScope.of(dialogContext).diagnostics
+                                        .addAction(
+                                          '检查更新',
+                                          detail: localVersion,
+                                        );
                                     final update = await about.checkForUpdate();
                                     if (!dialogContext.mounted) return;
                                     // 没有更新：结论留在「关于」里即可，不动弹窗。
@@ -189,9 +189,8 @@ class _LoginPageState extends State<LoginPage> {
                         // 诊断日志不常显，入口放在「关于」里，需要时再查看/导出。
                         MiuixButton(
                           onPressed: () {
-                            AppScope.of(
-                              dialogContext,
-                            ).diagnostics.addAction('打开诊断日志');
+                            AppScope.of(dialogContext).diagnostics
+                                .addAction('打开诊断日志');
                             unawaited(
                               pushDeferredPage(
                                 dialogContext,
@@ -213,9 +212,8 @@ class _LoginPageState extends State<LoginPage> {
                         // 网络诊断也是排障工具，与「诊断日志」并列。
                         MiuixButton(
                           onPressed: () {
-                            AppScope.of(
-                              dialogContext,
-                            ).diagnostics.addAction('打开网络诊断');
+                            AppScope.of(dialogContext).diagnostics
+                                .addAction('打开网络诊断');
                             unawaited(
                               pushDeferredPage(
                                 dialogContext,
@@ -241,9 +239,8 @@ class _LoginPageState extends State<LoginPage> {
                         // 反馈群：跳到网页版反馈页，遇到问题能直接找到作者。
                         MiuixButton(
                           onPressed: () {
-                            AppScope.of(
-                              dialogContext,
-                            ).diagnostics.addAction('打开反馈群');
+                            AppScope.of(dialogContext).diagnostics
+                                .addAction('打开反馈群');
                             unawaited(
                               pushDeferredPage(
                                 dialogContext,
@@ -562,9 +559,8 @@ class _AboutFeedbackLink extends StatelessWidget {
       detail: url,
       isError: true,
     );
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('链接打开失败：$url')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('链接打开失败：$url')));
   }
 
   @override
@@ -891,9 +887,8 @@ class _LoginCardState extends State<LoginCard> {
     await showAppDialog<void>(
       context: context,
       builder: (dialogContext) {
-        final bodyStyle = Theme.of(
-          dialogContext,
-        ).textTheme.bodyMedium?.copyWith(height: 1.5);
+        final bodyStyle = Theme.of(dialogContext).textTheme.bodyMedium
+            ?.copyWith(height: 1.5);
         return AppDialog(
           title: '强制登录',
           content: SingleChildScrollView(
@@ -1373,9 +1368,8 @@ class _LoggedInPanel extends StatelessWidget {
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: errorText!));
                     if (!context.mounted) return;
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(const SnackBar(content: Text('错误信息已复制')));
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(const SnackBar(content: Text('错误信息已复制')));
                   },
                   child: const Icon(Icons.copy_rounded),
                 ),
@@ -1822,15 +1816,17 @@ class _SelectInfoTile extends StatelessWidget {
     }
     final index = options.indexOf(selected ?? '');
     return AppMenu(
-      builder: (onExpandedChange, maxHeight) => MiuixWindowSpinnerPreference(
-        maxHeight: maxHeight,
-        onExpandedChange: onExpandedChange,
-        title: label,
-        items: [for (final option in options) MiuixDropdownItem(text: option)],
-        selectedIndex: index < 0 ? 0 : index,
-        enabled: enabled,
-        onSelectedIndexChange: (index) => onChanged(options[index]),
-      ),
+      title: label,
+      value: options[index < 0 ? 0 : index],
+      enabled: enabled,
+      items: [
+        for (var optionIndex = 0; optionIndex < options.length; optionIndex++)
+          MiuixDropdownItem(
+            text: options[optionIndex],
+            selected: optionIndex == (index < 0 ? 0 : index),
+            onClick: () => onChanged(options[optionIndex]),
+          ),
+      ],
     );
   }
 }
@@ -1877,9 +1873,8 @@ class _InputFieldState extends State<_InputField> {
                   setState(() {
                     _obscured = !_obscured;
                   });
-                  AppScope.of(
-                    context,
-                  ).diagnostics.addAction(_obscured ? '隐藏密码' : '显示密码');
+                  AppScope.of(context).diagnostics
+                      .addAction(_obscured ? '隐藏密码' : '显示密码');
                 },
                 child: IconTheme.merge(
                   data: IconThemeData(color: AppColors.textSecondary(context)),

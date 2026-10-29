@@ -1,5 +1,7 @@
 import 'app_menu.dart';
-import 'package:flutter/material.dart';
+
+import 'package:flutter/widgets.dart';
+
 import 'package:flutter_miuix/miuix.dart';
 
 class QueryDropdownField<T> extends StatelessWidget {
@@ -24,18 +26,17 @@ class QueryDropdownField<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final selected = items.indexWhere((item) => item.$1 == value);
     return AppMenu(
-      builder: (onExpandedChange, maxHeight) => MiuixWindowSpinnerPreference(
-        maxHeight: maxHeight,
-        onExpandedChange: onExpandedChange,
-        title: label,
-        insideMargin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        summary: selected < 0 ? hint : items[selected].$2,
-        items: [for (final item in items) MiuixDropdownItem(text: item.$2)],
-        selectedIndex: selected,
-        showValue: false,
-        enabled: enabled && items.isNotEmpty,
-        onSelectedIndexChange: (index) => onChanged(items[index].$1),
-      ),
+      title: label,
+      summary: selected < 0 ? hint : items[selected].$2,
+      enabled: enabled && items.isNotEmpty,
+      items: [
+        for (var index = 0; index < items.length; index++)
+          MiuixDropdownItem(
+            text: items[index].$2,
+            selected: index == selected,
+            onClick: () => onChanged(items[index].$1),
+          ),
+      ],
     );
   }
 }

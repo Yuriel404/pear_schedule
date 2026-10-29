@@ -1,7 +1,10 @@
 import '../widgets/app_tab_row.dart';
 import '../widgets/app_menu.dart';
+
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -19,9 +22,8 @@ class FreeClassroomsPage extends StatefulWidget {
 }
 
 class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
-  late final FreeClassroomsViewModel viewModel = AppScope.of(
-    context,
-  ).freeClassrooms;
+  late final FreeClassroomsViewModel viewModel = AppScope.of(context)
+      .freeClassrooms;
 
   @override
   void initState() {
@@ -218,38 +220,26 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                       ],
                       const SizedBox(height: 8),
                       AppMenu(
-                        builder: (onExpandedChange, maxHeight) =>
-                            MiuixWindowDropdownMenu(
-                              maxHeight: maxHeight,
-                              onExpandedChange: onExpandedChange,
-                              title: '时间',
-                              summary: viewModel.selectedSections.isEmpty
-                                  ? '选择节次'
-                                  : viewModel.selectedSections.length == 1
-                                  ? viewModel.selectedSections.single
-                                  : '已选 ${viewModel.selectedSections.length} 项',
-                              collapseOnSelection: false,
-                              insideMargin: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
+                        title: '时间',
+                        summary: viewModel.selectedSections.isEmpty
+                            ? '选择节次'
+                            : viewModel.selectedSections.length == 1
+                            ? viewModel.selectedSections.single
+                            : '已选 ${viewModel.selectedSections.length} 项',
+                        collapseOnSelection: false,
+                        items: [
+                          for (final section in timeSections)
+                            MiuixDropdownItem(
+                              text: section,
+                              selected: viewModel.selectedSections.contains(
+                                section,
                               ),
-                              entry: MiuixDropdownEntry(
-                                items: [
-                                  for (final section in timeSections)
-                                    MiuixDropdownItem(
-                                      text: section,
-                                      selected: viewModel.selectedSections
-                                          .contains(section),
-                                      onClick: () => viewModel.selectSection(
-                                        section,
-                                        !viewModel.selectedSections.contains(
-                                          section,
-                                        ),
-                                      ),
-                                    ),
-                                ],
+                              onClick: () => viewModel.selectSection(
+                                section,
+                                !viewModel.selectedSections.contains(section),
                               ),
                             ),
+                        ],
                       ),
                       const SizedBox(height: 12),
                       SizedBox(
