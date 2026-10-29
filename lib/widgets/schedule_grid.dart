@@ -874,18 +874,30 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             .toDouble();
         // 教室与下方「x-x节」共用同一字号，保持卡片内的信息层级一致。
         final metaFontSize = bodyFontSize + (compactMode ? 0.6 : 1.0);
-        // —— 行高：基准是「课表刚好铺满一屏」，再按设置决定要不要拉长。
-        //    拉长后 totalHeight 超过视口，由外层的 SingleChildScrollView 接管滚动。
-        final baseRowHeight =
-            (viewportHeight - headerHeight) / totalSectionUnits;
+        final showStartTime = viewModel.showSectionStartTime;
+        final showEndTime = viewModel.showSectionEndTime;
+        final timeLines = (showStartTime ? 1 : 0) + (showEndTime ? 1 : 0);
+        final textScaler = MediaQuery.textScalerOf(context);
+        final minimumRowHeight =
+            (2 +
+                textScaler.scale(compactMode ? 11 : 13) +
+                timeLines * textScaler.scale(compactMode ? 8 : 10)) /
+            (1 - timeLines * 0.03);
+        // 行高容纳时间标签；视口压缩时由网格滚动承载内容。
+        final baseRowHeight = math.max(
+          minimumRowHeight,
+          (viewportHeight - headerHeight) / totalSectionUnits,
+        );
         final rowHeight = switch (AppScope.of(
           context,
         ).settings.scheduleRowHeightMode) {
           // 用户自己定倍率：想看多大就多大，与内容无关。
-          ScheduleRowHeightMode.custom =>
+          ScheduleRowHeightMode.custom => math.max(
+            minimumRowHeight,
             baseRowHeight *
                 AppScope.of(context).settings.scheduleRowHeightScale,
-          // 均分：一律不拉长，课表刚好铺满一屏（行高可配置之前的原始行为）。
+          ),
+          // 均分可用高度，并保留时间标签所需的高度。
           ScheduleRowHeightMode.even => baseRowHeight,
           // 自适应：内容放得下就完全不动，放不下才等比拉长。
           ScheduleRowHeightMode.adaptive => requiredRowHeightForFullContent(
@@ -953,8 +965,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final overlapStep = viewModel.overlapOffsetEnabled
             ? (compactMode ? 4.0 : 6.0)
             : 0.0;
-        final showStartTime = viewModel.showSectionStartTime;
-        final showEndTime = viewModel.showSectionEndTime;
         // 课程卡片底部是否显示节次行（如「1-2节」）；关闭后这一行的高度让给课程名。
         final showCardSectionRange = viewModel.showCardSectionRange;
         // 网格分隔线：竖线/横线可在设置里分别关闭（设置 → 课表显示）。

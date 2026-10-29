@@ -184,6 +184,7 @@ class _SchedulePageState extends State<SchedulePage> {
         final semesterLabel = viewModel.semesterName ?? '本地自定义课表';
         return AppPage(
           title: '课表',
+          resizeToAvoidBottomInset: false,
           showBack: false,
           maxContentWidth: 1200,
           content: (contentPadding) => Padding(

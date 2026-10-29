@@ -408,6 +408,7 @@ class _LoginPageState extends State<LoginPage> {
         // 提示。不可滚动的话，矮屏或小字体设置下底部按钮会被挤出可视区，
         // 表现为「按钮被遮挡、点不到」，因此这里必须用滚动容器。
         return AppPage(
+          key: ValueKey(viewModel.isLoggedIn),
           title: viewModel.isLoggedIn ? '账号' : '登录',
           showBack: false,
           maxContentWidth: 560,
@@ -777,7 +778,6 @@ class _LoginCardState extends State<LoginCard> {
   bool _didRestoreInputs = false;
   String? _restoredIdentity;
   bool _isRestoringInputs = false;
-  bool _restoreInputsScheduled = false;
   bool _singleSessionDialogScheduled = false;
   bool _singleSessionDialogVisible = false;
   bool get _isGraduateInput =>
@@ -791,6 +791,7 @@ class _LoginCardState extends State<LoginCard> {
   @override
   void initState() {
     super.initState();
+    _restoreInputsFromStore();
     _usernameController.addListener(_handleUsernameChanged);
     _usernameFocusNode.addListener(_handleUsernameFocusChanged);
     viewModel.addListener(_handleLoginStateChanged);
@@ -817,6 +818,7 @@ class _LoginCardState extends State<LoginCard> {
   /// 不能直接在 build 里 showDialog：ViewModel 通知可能发生在构建期间；
   /// 这里用 post-frame + 两个布尔量做去重，避免重复点击/重复通知叠出多层弹窗。
   void _handleLoginStateChanged() {
+    _restoreInputsFromStore();
     if (!viewModel.needsSingleSessionDecision) return;
     if (_singleSessionDialogScheduled || _singleSessionDialogVisible) return;
     _singleSessionDialogScheduled = true;
@@ -976,27 +978,6 @@ class _LoginCardState extends State<LoginCard> {
       ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
   }
 
-  void _scheduleRestoreInputsFromStore() {
-    final savedUsername = viewModel.savedUsername ?? '';
-    final savedPassword = viewModel.savedPassword ?? '';
-    final identity =
-        '$savedUsername|$savedPassword|${viewModel.savedIsGraduateAccount}';
-    final needsRestore = viewModel.hasSavedCredentials
-        ? !_didRestoreInputs || _restoredIdentity != identity
-        : _didRestoreInputs && !viewModel.isLoggedIn;
-    if (_restoreInputsScheduled || !needsRestore) {
-      return;
-    }
-    _restoreInputsScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _restoreInputsScheduled = false;
-      if (!mounted) {
-        return;
-      }
-      _restoreInputsFromStore();
-    });
-  }
-
   void _restoreInputsFromStore() {
     if (!viewModel.hasSavedCredentials) {
       if (_didRestoreInputs && !viewModel.isLoggedIn) {
@@ -1007,7 +988,6 @@ class _LoginCardState extends State<LoginCard> {
         _isRestoringInputs = false;
         _didRestoreInputs = false;
         _restoredIdentity = null;
-        setState(() {});
       }
       return;
     }
@@ -1024,7 +1004,6 @@ class _LoginCardState extends State<LoginCard> {
     _isRestoringInputs = false;
     _didRestoreInputs = true;
     _restoredIdentity = identity;
-    setState(() {});
   }
 
   Future<void> _submit() async {
@@ -1136,7 +1115,6 @@ class _LoginCardState extends State<LoginCard> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: viewModel,
     builder: (context, child) {
-      _scheduleRestoreInputsFromStore();
       final canSubmit =
           !viewModel.isLoading && !viewModel.needsSingleSessionDecision;
       return Column(

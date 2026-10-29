@@ -507,6 +507,9 @@ class _RootPageState extends State<RootPage> {
   }
 
   void _selectTab(int index) {
+    if (index != viewModel.currentIndex) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
     // 双击「课表」回到当前周。
     if (index == 1) {
       final now = DateTime.now();
@@ -575,6 +578,7 @@ class _RootPageState extends State<RootPage> {
             );
             return Scaffold(
               extendBody: !rail,
+              resizeToAvoidBottomInset: false,
               body: rail
                   ? SafeArea(
                       top: false,

@@ -55,6 +55,19 @@ class AppNavigationBar extends StatelessWidget {
                 onPressed: () => onSelected(index),
                 icon: Icon(currentIndex == index ? activeIcon : icon),
                 label: label,
+                labelWidget: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxHeight:
+                        MiuixNavigationBarDefaults.itemHeight -
+                        MiuixNavigationBarDefaults.iconTopPadding -
+                        MiuixNavigationBarDefaults.iconSize -
+                        MiuixNavigationBarDefaults.bottomPadding,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(label, maxLines: 1),
+                  ),
+                ),
               ),
           ],
         ),
