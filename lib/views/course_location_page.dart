@@ -1,5 +1,8 @@
+import '../widgets/app_dialog.dart';
+import '../widgets/app_menu.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
+import '../widgets/query_form_fields.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -183,10 +186,9 @@ class _AdvancedSearchButton extends StatelessWidget {
               side: BorderSide(color: AppColors.divider(context)),
             ),
           ),
-          onPressed: () => showModalBottomSheet<void>(
+          onPressed: () => showAppBottomSheet<void>(
             context: context,
-            isScrollControlled: true,
-            backgroundColor: Colors.transparent,
+
             builder: (sheetContext) =>
                 _AdvancedFilterSheet(viewModel: viewModel),
           ),
@@ -336,181 +338,167 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
       listenable: viewModel,
       builder: (context, _) {
         return Padding(
-          padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-          child: MiuixCard(
-            insideMargin: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-            child: SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 44,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: AppColors.divider(context),
-                          borderRadius: BorderRadius.circular(999),
+          padding: EdgeInsets.symmetric(
+            horizontal: MiuixBottomSheetDefaults.insideMargin.width,
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        '高级搜索',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary(context),
                         ),
                       ),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: () => setState(
+                          () => _draft = CourseLocationFilters.empty,
+                        ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.primaryDeep,
+                          minimumSize: const Size(0, 30),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('重置'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  _buildOptionsState(context, viewModel),
+                  const SizedBox(height: 6),
+                  _FilterDropdown(
+                    label: '上课院系',
+                    value: _draft.teachingDepartment,
+                    items: viewModel.teachingDepartments,
+                    enabled: viewModel.hasCourseFilterOptions,
+                    onChanged: (value) => setState(
+                      () => _draft = _draft.withTeachingDepartment(value),
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Text(
-                          '高级搜索',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary(context),
+                  ),
+                  const SizedBox(height: 10),
+                  _FilterDropdown(
+                    label: '开课院系',
+                    value: _draft.offeringDepartment,
+                    items: viewModel.offeringDepartments,
+                    enabled: viewModel.hasCourseFilterOptions,
+                    onChanged: (value) => setState(
+                      () => _draft = _draft.withOfferingDepartment(value),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _FilterDropdown(
+                    label: '课程属性',
+                    value: _draft.courseProperty,
+                    items: viewModel.courseProperties,
+                    enabled: viewModel.hasCourseFilterOptions,
+                    onChanged: (value) => setState(
+                      () => _draft = _draft.withCourseProperty(value),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _RangeRow(
+                    label: '周次范围',
+                    start: _draft.weekStart,
+                    end: _draft.weekEnd,
+                    options: [
+                      for (
+                        var week = CourseLocationFilters.minWeek;
+                        week <= CourseLocationFilters.maxWeek;
+                        week++
+                      )
+                        _RangeChoice(value: week, label: '第 $week 周'),
+                    ],
+                    onStartChanged: (value) => setState(
+                      () => _draft = _draft.withWeekRange(
+                        start: value,
+                        end: _maxAllowed(_draft.weekEnd, value),
+                      ),
+                    ),
+                    onEndChanged: (value) => setState(
+                      () => _draft = _draft.withWeekRange(
+                        start: _minAllowed(_draft.weekStart, value),
+                        end: value,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _RangeRow(
+                    label: '节次范围',
+                    start: _draft.sectionStart,
+                    end: _draft.sectionEnd,
+                    options: [
+                      for (
+                        var group = CourseLocationFilters.minSectionGroup;
+                        group <= CourseLocationFilters.maxSectionGroup;
+                        group++
+                      )
+                        _RangeChoice(
+                          value: group,
+                          label: CourseLocationFilters.sectionGroupLabel(group),
+                        ),
+                    ],
+                    onStartChanged: (value) => setState(
+                      () => _draft = _draft.withSectionRange(
+                        start: value,
+                        end: _maxAllowed(_draft.sectionEnd, value),
+                      ),
+                    ),
+                    onEndChanged: (value) => setState(
+                      () => _draft = _draft.withSectionRange(
+                        start: _minAllowed(_draft.sectionStart, value),
+                        end: value,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '第 13、14 节与「网课」不属于这五个大节，'
+                    '只筛节次时它们不会出现在结果里。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: MiuixButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: const Text('取消'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: MiuixButton(
+                          onPressed: () {
+                            viewModel.updateCourseFilters(_draft);
+                            Navigator.of(context).pop();
+                          },
+                          colors: MiuixButtonDefaults.buttonColorsPrimary(
+                            context,
+                          ),
+                          child: Text(
+                            _draft.isEmpty
+                                ? '确定'
+                                : '应用 ${_draft.activeCount} 项条件',
                           ),
                         ),
-                        const Spacer(),
-                        TextButton(
-                          onPressed: () => setState(
-                            () => _draft = CourseLocationFilters.empty,
-                          ),
-                          style: TextButton.styleFrom(
-                            foregroundColor: AppColors.primaryDeep,
-                            minimumSize: const Size(0, 30),
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: const Text('重置'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    _buildOptionsState(context, viewModel),
-                    const SizedBox(height: 6),
-                    _FilterDropdown(
-                      label: '上课院系',
-                      value: _draft.teachingDepartment,
-                      items: viewModel.teachingDepartments,
-                      enabled: viewModel.hasCourseFilterOptions,
-                      onChanged: (value) => setState(
-                        () => _draft = _draft.withTeachingDepartment(value),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    _FilterDropdown(
-                      label: '开课院系',
-                      value: _draft.offeringDepartment,
-                      items: viewModel.offeringDepartments,
-                      enabled: viewModel.hasCourseFilterOptions,
-                      onChanged: (value) => setState(
-                        () => _draft = _draft.withOfferingDepartment(value),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    _FilterDropdown(
-                      label: '课程属性',
-                      value: _draft.courseProperty,
-                      items: viewModel.courseProperties,
-                      enabled: viewModel.hasCourseFilterOptions,
-                      onChanged: (value) => setState(
-                        () => _draft = _draft.withCourseProperty(value),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    _RangeRow(
-                      label: '周次范围',
-                      start: _draft.weekStart,
-                      end: _draft.weekEnd,
-                      options: [
-                        for (
-                          var week = CourseLocationFilters.minWeek;
-                          week <= CourseLocationFilters.maxWeek;
-                          week++
-                        )
-                          _RangeChoice(value: week, label: '第 $week 周'),
-                      ],
-                      onStartChanged: (value) => setState(
-                        () => _draft = _draft.withWeekRange(
-                          start: value,
-                          end: _maxAllowed(_draft.weekEnd, value),
-                        ),
-                      ),
-                      onEndChanged: (value) => setState(
-                        () => _draft = _draft.withWeekRange(
-                          start: _minAllowed(_draft.weekStart, value),
-                          end: value,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    _RangeRow(
-                      label: '节次范围',
-                      start: _draft.sectionStart,
-                      end: _draft.sectionEnd,
-                      options: [
-                        for (
-                          var group = CourseLocationFilters.minSectionGroup;
-                          group <= CourseLocationFilters.maxSectionGroup;
-                          group++
-                        )
-                          _RangeChoice(
-                            value: group,
-                            label: CourseLocationFilters.sectionGroupLabel(
-                              group,
-                            ),
-                          ),
-                      ],
-                      onStartChanged: (value) => setState(
-                        () => _draft = _draft.withSectionRange(
-                          start: value,
-                          end: _maxAllowed(_draft.sectionEnd, value),
-                        ),
-                      ),
-                      onEndChanged: (value) => setState(
-                        () => _draft = _draft.withSectionRange(
-                          start: _minAllowed(_draft.sectionStart, value),
-                          end: value,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '第 13、14 节与「网课」不属于这五个大节，'
-                      '只筛节次时它们不会出现在结果里。',
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: AppColors.textSecondary(context),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: MiuixButton(
-                            onPressed: () => Navigator.of(context).pop(),
-                            child: const Text('取消'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: MiuixButton(
-                            onPressed: () {
-                              viewModel.updateCourseFilters(_draft);
-                              Navigator.of(context).pop();
-                            },
-                            colors: MiuixButtonDefaults.buttonColorsPrimary(
-                              context,
-                            ),
-                            child: Text(
-                              _draft.isEmpty
-                                  ? '确定'
-                                  : '应用 ${_draft.activeCount} 项条件',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
@@ -687,7 +675,6 @@ class _FilterDropdown extends StatelessWidget {
     required this.onChanged,
     this.enabled = true,
   });
-
   final String label;
   final List<CourseFilterOption> items;
   final String? value;
@@ -695,72 +682,13 @@ class _FilterDropdown extends StatelessWidget {
   final bool enabled;
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          enabled ? label : '$label（列表暂不可用）',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textSecondary(context),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: AppColors.cardSoft(context),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.divider(context)),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String?>(
-              value: value,
-              isExpanded: true,
-              isDense: true,
-              dropdownColor: AppColors.dropdownSurface(context),
-              borderRadius: BorderRadius.circular(14),
-              hint: Text(
-                '不限',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
-              items: [
-                DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text(
-                    '不限',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                ),
-                for (final item in items)
-                  DropdownMenuItem<String?>(
-                    value: item.value,
-                    child: Text(
-                      item.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: AppColors.textPrimary(context),
-                      ),
-                    ),
-                  ),
-              ],
-              onChanged: enabled ? onChanged : null,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => QueryDropdownField<String?>(
+    label: label,
+    value: value,
+    items: [(null, '不限'), for (final item in items) (item.value, item.label)],
+    enabled: enabled,
+    onChanged: onChanged,
+  );
 }
 
 /// 数值型下拉（周次 / 节次），首项是「不限」。
@@ -780,50 +708,27 @@ class _ChoiceDropdown<T extends Object> extends StatelessWidget {
   final String emptyLabel;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.divider(context)),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T?>(
-          value: value,
-          isExpanded: true,
-          isDense: true,
-          dropdownColor: AppColors.dropdownSurface(context),
-          borderRadius: BorderRadius.circular(14),
-          hint: Text(emptyLabel),
-          items: [
-            DropdownMenuItem<T?>(
-              value: null,
-              child: Text(
-                emptyLabel,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
+  Widget build(BuildContext context) => AppMenu(
+    builder: (onExpandedChange) => MiuixWindowDropdownMenu(
+      onExpandedChange: onExpandedChange,
+      title: value == null ? emptyLabel : labelOf(value as T),
+      entry: MiuixDropdownEntry(
+        items: [
+          MiuixDropdownItem(
+            text: emptyLabel,
+            selected: value == null,
+            onClick: () => onChanged(null),
+          ),
+          for (final option in options)
+            MiuixDropdownItem(
+              text: labelOf(option),
+              selected: value == option,
+              onClick: () => onChanged(option),
             ),
-            for (final option in options)
-              DropdownMenuItem<T?>(
-                value: option,
-                child: Text(
-                  labelOf(option),
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textPrimary(context),
-                  ),
-                ),
-              ),
-          ],
-          onChanged: onChanged,
-        ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// 课程名结果的列表视图。

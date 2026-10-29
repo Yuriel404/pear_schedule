@@ -1,3 +1,4 @@
+import 'app_menu.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_miuix/miuix.dart';
@@ -20,21 +21,23 @@ class WeekSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MiuixOverlaySpinnerPreference(
-      title: '第 $value 周',
-      showValue: false,
-      items: [
-        for (var week = minWeek; week <= maxWeek; week++)
-          MiuixDropdownItem(text: '第 $week 周'),
-      ],
-      selectedIndex: value - minWeek,
-      enabled: onChanged != null,
-      insideMargin: EdgeInsets.symmetric(
-        horizontal: compact ? 8 : 12,
-        vertical: 10,
+    return AppMenu(
+      builder: (onExpandedChange) => MiuixWindowSpinnerPreference(
+        onExpandedChange: onExpandedChange,
+        title: '第 $value 周',
+        showValue: false,
+        items: [
+          for (var week = minWeek; week <= maxWeek; week++)
+            MiuixDropdownItem(text: '第 $week 周'),
+        ],
+        selectedIndex: value - minWeek,
+        enabled: onChanged != null,
+        insideMargin: EdgeInsets.symmetric(
+          horizontal: compact ? 8 : 12,
+          vertical: 10,
+        ),
+        onSelectedIndexChange: (index) => onChanged?.call(minWeek + index),
       ),
-      maxHeight: 360,
-      onSelectedIndexChange: (index) => onChanged?.call(minWeek + index),
     );
   }
 }

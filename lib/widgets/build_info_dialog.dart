@@ -1,4 +1,6 @@
+import 'app_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -11,21 +13,14 @@ import '../models/build_info.dart';
 /// 指针里标注为测试版（`test: true`）的版本才会对本机提示更新。
 Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
   final textSecondary = AppColors.textSecondary(context);
-  return showDialog<void>(
+  return showAppDialog<void>(
     context: context,
     builder: (dialogContext) {
       final settings = AppScope.of(dialogContext).settings;
       return ListenableBuilder(
         listenable: settings,
-        builder: (context, child) => AlertDialog(
-          backgroundColor: AppColors.card(dialogContext),
-          title: Text(
-            '构建信息',
-            style: TextStyle(
-              color: AppColors.textPrimary(context),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+        builder: (context, child) => AppDialog(
+          title: '构建信息',
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -74,14 +69,15 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
                   Switch(
                     value: settings.receiveBetaUpdates,
                     onChanged: settings.setReceiveBetaUpdates,
-                    activeThumbColor: AppColors.primaryDeep,
+                    activeThumbColor: Theme.of(context).colorScheme.primary,
                   ),
                 ],
               ),
             ],
           ),
           actions: [
-            FilledButton(
+            MiuixButton(
+              colors: MiuixButtonDefaults.buttonColorsPrimary(context),
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('知道了'),
             ),

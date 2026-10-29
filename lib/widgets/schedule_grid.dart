@@ -1,8 +1,10 @@
+import 'app_dialog.dart';
 import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_scope.dart';
 import '../viewmodels/schedule_view_model.dart';
@@ -200,10 +202,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
 
   void _showCourseDetails(CourseBlockData course) {
     final settings = AppScope.of(context).settings;
-    showModalBottomSheet<void>(
+    showAppBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+
       builder: (context) {
         // 默认顺序来自 _relatedCourses（时长 → 起始节 → 课程名），再套上用户
         // 拖过的顺序。存档按「组合指纹」记录，同一个重叠组合排过一次就一直
@@ -218,99 +219,79 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           builder: (context, setSheetState) {
             // 高度随内容自适应，最多占屏 88%，内容不多时不再留大片空白，
             // 只有真正放不下时才允许滚动。
-            final maxSheetHeight = MediaQuery.of(context).size.height * 0.88;
-            return ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxSheetHeight),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+            return SafeArea(
+              top: false,
+              child: ListView(
+                shrinkWrap: true,
+                padding: EdgeInsets.fromLTRB(
+                  MiuixBottomSheetDefaults.insideMargin.width,
+                  12,
+                  MiuixBottomSheetDefaults.insideMargin.width,
+                  20,
                 ),
-                child: SafeArea(
-                  top: false,
-                  child: ListView(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 44,
-                          height: 5,
-                          decoration: BoxDecoration(
-                            color: AppColors.divider(context),
-                            borderRadius: BorderRadius.circular(999),
+                children: [
+                  if (courses.length == 1) ...[
+                    Text(
+                      '课程详情',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: AppColors.textPrimary(context),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ] else ...[
+                    // 多门重叠课程时才提示可拖动：这个交互没有别的入口，
+                    // 不告诉用户就只能靠长按碰运气。
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.drag_indicator_rounded,
+                          size: 16,
+                          color: AppColors.textSecondary(context),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '长按卡片可调整上下顺序',
+                          style: TextStyle(
+                            color: AppColors.textSecondary(context),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (courses.length == 1) ...[
-                        Text(
-                          '课程详情',
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                color: AppColors.textPrimary(context),
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                        const SizedBox(height: 10),
-                      ] else ...[
-                        // 多门重叠课程时才提示可拖动：这个交互没有别的入口，
-                        // 不告诉用户就只能靠长按碰运气。
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.drag_indicator_rounded,
-                              size: 16,
-                              color: AppColors.textSecondary(context),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '长按卡片可调整上下顺序',
-                              style: TextStyle(
-                                color: AppColors.textSecondary(context),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
                       ],
-                      _buildRelatedCourseList(
-                        courses: courses,
-                        onReorder: (oldIndex, newIndex) {
-                          // 回调接的是 onReorderItem：newIndex 已经是"取出旧项
-                          // 之后"的最终插入位置，直接用，不用手动 ±1。
-                          final reordered = [...courses];
-                          reordered.insert(
-                            newIndex,
-                            reordered.removeAt(oldIndex),
-                          );
-                          setSheetState(() => courses = reordered);
-                          // 拖完立刻落盘：不依赖关闭面板的时机，中途去编辑某门课
-                          // 也不会把刚排好的顺序弄丢。
-                          settings.saveCourseOverlapOrder(
-                            groupKey,
-                            courseOverlapOrderOf(reordered),
-                          );
-                        },
-                        onCourseUpdated: (target, updatedCourse) {
-                          setSheetState(() {
-                            courses = [
-                              for (final current in courses)
-                                _sameCourseIdentity(current, target)
-                                    ? viewModel.effectiveCourse(
-                                        updatedCourse,
-                                        week: widget.currentWeek,
-                                      )
-                                    : current,
-                            ];
-                          });
-                        },
-                      ),
-                    ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  _buildRelatedCourseList(
+                    courses: courses,
+                    onReorder: (oldIndex, newIndex) {
+                      // 回调接的是 onReorderItem：newIndex 已经是"取出旧项
+                      // 之后"的最终插入位置，直接用，不用手动 ±1。
+                      final reordered = [...courses];
+                      reordered.insert(newIndex, reordered.removeAt(oldIndex));
+                      setSheetState(() => courses = reordered);
+                      // 拖完立刻落盘：不依赖关闭面板的时机，中途去编辑某门课
+                      // 也不会把刚排好的顺序弄丢。
+                      settings.saveCourseOverlapOrder(
+                        groupKey,
+                        courseOverlapOrderOf(reordered),
+                      );
+                    },
+                    onCourseUpdated: (target, updatedCourse) {
+                      setSheetState(() {
+                        courses = [
+                          for (final current in courses)
+                            _sameCourseIdentity(current, target)
+                                ? viewModel.effectiveCourse(
+                                    updatedCourse,
+                                    week: widget.currentWeek,
+                                  )
+                                : current,
+                        ];
+                      });
+                    },
                   ),
-                ),
+                ],
               ),
             );
           },

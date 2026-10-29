@@ -1,4 +1,6 @@
+import 'app_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
 import '../models/remote_notice.dart';
@@ -13,7 +15,7 @@ Future<void> showNoticeDialog(
   Future<bool> Function(String url)? onOpenLink,
 }) async {
   if (notices.isEmpty) return;
-  await showDialog<void>(
+  await showAppDialog<void>(
     context: context,
     builder: (dialogContext) =>
         _NoticeDialog(notices: notices, onOpenLink: onOpenLink),
@@ -29,9 +31,8 @@ class _NoticeDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textSecondary = AppColors.textSecondary(context);
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      title: Text(notices.length > 1 ? '公告（${notices.length}）' : '公告'),
+    return AppDialog(
+      title: notices.length > 1 ? '公告（${notices.length}）' : '公告',
       content: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -49,7 +50,8 @@ class _NoticeDialog extends StatelessWidget {
         ),
       ),
       actions: [
-        FilledButton(
+        MiuixButton(
+          colors: MiuixButtonDefaults.buttonColorsPrimary(context),
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('知道了'),
         ),
@@ -80,10 +82,10 @@ class _NoticeItem extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (notice.warning) ...[
-              const Icon(
+              Icon(
                 Icons.error_outline_rounded,
                 size: 18,
-                color: AppColors.primaryDeep,
+                color: Theme.of(context).colorScheme.primary,
               ),
               const SizedBox(width: 6),
             ],
@@ -114,7 +116,7 @@ class _NoticeItem extends StatelessWidget {
             child: TextButton(
               onPressed: () => openLink(url),
               style: TextButton.styleFrom(
-                foregroundColor: AppColors.primaryDeep,
+                foregroundColor: Theme.of(context).colorScheme.primary,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 visualDensity: VisualDensity.compact,
               ),

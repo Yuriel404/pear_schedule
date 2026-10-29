@@ -1,3 +1,5 @@
+import '../widgets/app_dialog.dart';
+import '../widgets/app_menu.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -99,318 +101,286 @@ class _LoginPageState extends State<LoginPage> {
     final localVersion = await about.localVersion();
     if (!context.mounted) return;
 
-    await showDialog<void>(
+    await showAppDialog<void>(
       context: context,
       builder: (dialogContext) {
         return ListenableBuilder(
           listenable: about,
           builder: (dialogContext, child) {
-            return AlertDialog(
-              backgroundColor: AppColors.card(dialogContext),
-              titlePadding: const EdgeInsets.fromLTRB(24, 22, 12, 0),
-              contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-              actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '关于',
+            return AppDialog(
+              title: '关于',
+              endAction: MiuixIconButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Icon(Icons.close_rounded),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _AboutSponsorCard(
+                      title: _sponsorCardTitle,
+                      description: _sponsorCardDescription,
+                      imageUrl: _sponsorCardImageUrl,
+                    ),
+                    const SizedBox(height: 12),
+                    _AboutSection(title: '当前版本', items: [localVersion]),
+                    // 点过「检查更新」才出现：与本机版本并列，一眼看出远端指针
+                    // 实际是多少（排查「为什么没提示更新」时最有用）。
+                    if (about.remoteVersionLabel != null) ...[
+                      const SizedBox(height: 12),
+                      _AboutSection(
+                        title: '远端版本',
+                        items: [about.remoteVersionLabel!],
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (about.shouldShowApkUpdate)
+                          MiuixButton(
+                            onPressed: about.isCheckingUpdate
+                                ? null
+                                : () async {
+                                    AppScope.of(
+                                      dialogContext,
+                                    ).diagnostics.addAction(
+                                      '检查更新',
+                                      detail: localVersion,
+                                    );
+                                    final update = await about.checkForUpdate();
+                                    if (!dialogContext.mounted) return;
+                                    // 没有更新：结论留在「关于」里即可，不动弹窗。
+                                    if (update == null) return;
+                                    // 有更新：交回统一的更新弹窗（它会先关掉
+                                    // 「关于」，避免两层弹窗叠着）。
+                                    await _openUpdateDialog(
+                                      update,
+                                      dismissBefore: dialogContext,
+                                    );
+                                  },
+                            colors: MiuixButtonDefaults.buttonColorsPrimary(
+                              context,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                about.isCheckingUpdate
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.system_update_alt_rounded,
+                                      ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  about.isCheckingUpdate ? '检测中...' : '检查更新',
+                                ),
+                              ],
+                            ),
+                          ),
+                        // 诊断日志不常显，入口放在「关于」里，需要时再查看/导出。
+                        MiuixButton(
+                          onPressed: () {
+                            AppScope.of(
+                              dialogContext,
+                            ).diagnostics.addAction('打开诊断日志');
+                            unawaited(
+                              pushDeferredPage(
+                                dialogContext,
+                                load: diagnostic_page.loadLibrary,
+                                path: '/diagnostic',
+                                builder: () => diagnostic_page.DiagnosticPage(),
+                              ),
+                            );
+                          },
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.bug_report_outlined, size: 18),
+                              const SizedBox(width: 8),
+                              const Text('诊断日志'),
+                            ],
+                          ),
+                        ),
+                        // 网络诊断也是排障工具，与「诊断日志」并列。
+                        MiuixButton(
+                          onPressed: () {
+                            AppScope.of(
+                              dialogContext,
+                            ).diagnostics.addAction('打开网络诊断');
+                            unawaited(
+                              pushDeferredPage(
+                                dialogContext,
+                                load: network_diagnostic_page.loadLibrary,
+                                path: '/network-diagnostic',
+                                builder: () =>
+                                    network_diagnostic_page.NetworkDiagnosticPage(),
+                              ),
+                            );
+                          },
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.wifi_tethering_rounded,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text('网络诊断'),
+                            ],
+                          ),
+                        ),
+                        // 反馈群：跳到网页版反馈页，遇到问题能直接找到作者。
+                        MiuixButton(
+                          onPressed: () {
+                            AppScope.of(
+                              dialogContext,
+                            ).diagnostics.addAction('打开反馈群');
+                            unawaited(
+                              pushDeferredPage(
+                                dialogContext,
+                                load: feedback_group_page.loadLibrary,
+                                path: '/feedback-group',
+                                builder: () =>
+                                    feedback_group_page.FeedbackGroupPage(),
+                              ),
+                            );
+                          },
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.forum_outlined, size: 18),
+                              const SizedBox(width: 8),
+                              const Text('反馈群'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (about.updateMessage?.isNotEmpty ?? false) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        about.updateMessage!,
+                        style: TextStyle(color: textSecondary, height: 1.45),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    const _AboutFeedbackLink(
+                      text: _feedbackText,
+                      url: _feedbackUrl,
+                    ),
+                    const SizedBox(height: 20),
+                    const CollapsibleReleaseNotes(),
+                    const SizedBox(height: 16),
+                    Text(
+                      '感谢列表 (排名不分先后)',
                       style: TextStyle(
                         color: textPrimary,
+                        fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ),
-                  Tooltip(
-                    message: '关闭',
-                    child: MiuixIconButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(),
-                      child: Icon(Icons.close_rounded, color: textSecondary),
+                    const SizedBox(height: 16),
+                    _AboutSection(
+                      title: '技术支持',
+                      items: const ['404 Not Found', '时雨', 'GINKA', 'Light'],
                     ),
-                  ),
-                ],
-              ),
-              content: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: 420,
-                  maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.58,
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _AboutSponsorCard(
-                        title: _sponsorCardTitle,
-                        description: _sponsorCardDescription,
-                        imageUrl: _sponsorCardImageUrl,
-                      ),
-                      const SizedBox(height: 12),
-                      _AboutSection(title: '当前版本', items: [localVersion]),
-                      // 点过「检查更新」才出现：与本机版本并列，一眼看出远端指针
-                      // 实际是多少（排查「为什么没提示更新」时最有用）。
-                      if (about.remoteVersionLabel != null) ...[
-                        const SizedBox(height: 12),
-                        _AboutSection(
-                          title: '远端版本',
-                          items: [about.remoteVersionLabel!],
-                        ),
+                    const SizedBox(height: 14),
+                    _AboutSection(
+                      title: '开发赞助',
+                      items: const [
+                        'Zealous',
+                        '长河落日',
+                        '秋日私语',
+                        '猫猫虫喵',
+                        '金枪鱼船',
+                        'MoLeiii',
+                        'doma',
+                        'kafuyuno',
+                        'Thanatos',
+                        '杜言她',
+                        '汤圆圆儿',
+                        '仿生硝基会梦到电子苯环吗',
+                        'lyee',
+                        '超级喜欢玉米粥',
+                        'K-Vainglory',
+                        'Giraaaffe',
+                        '鼎',
+                        '成枝',
+                        '草东街上的万能青年',
+                        '垚落',
+                        '叮叮当',
+                        '朔',
+                        '绘屿浮',
+                        '나는 당신을 영원히 사랑합니다',
                       ],
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (about.shouldShowApkUpdate)
-                            MiuixButton(
-                              onPressed: about.isCheckingUpdate
-                                  ? null
-                                  : () async {
-                                      AppScope.of(
-                                        dialogContext,
-                                      ).diagnostics.addAction(
-                                        '检查更新',
-                                        detail: localVersion,
-                                      );
-                                      final update = await about
-                                          .checkForUpdate();
-                                      if (!dialogContext.mounted) return;
-                                      // 没有更新：结论留在「关于」里即可，不动弹窗。
-                                      if (update == null) return;
-                                      // 有更新：交回统一的更新弹窗（它会先关掉
-                                      // 「关于」，避免两层弹窗叠着）。
-                                      await _openUpdateDialog(
-                                        update,
-                                        dismissBefore: dialogContext,
-                                      );
-                                    },
-                              colors: MiuixButtonDefaults.buttonColorsPrimary(
-                                context,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  about.isCheckingUpdate
-                                      ? const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.system_update_alt_rounded,
-                                        ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    about.isCheckingUpdate ? '检测中...' : '检查更新',
-                                  ),
-                                ],
-                              ),
-                            ),
-                          // 诊断日志不常显，入口放在「关于」里，需要时再查看/导出。
-                          MiuixButton(
-                            onPressed: () {
-                              AppScope.of(
-                                dialogContext,
-                              ).diagnostics.addAction('打开诊断日志');
-                              unawaited(
-                                pushDeferredPage(
-                                  dialogContext,
-                                  load: diagnostic_page.loadLibrary,
-                                  path: '/diagnostic',
-                                  builder: () =>
-                                      diagnostic_page.DiagnosticPage(),
-                                ),
-                              );
-                            },
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.bug_report_outlined, size: 18),
-                                const SizedBox(width: 8),
-                                const Text('诊断日志'),
-                              ],
-                            ),
-                          ),
-                          // 网络诊断也是排障工具，与「诊断日志」并列。
-                          MiuixButton(
-                            onPressed: () {
-                              AppScope.of(
-                                dialogContext,
-                              ).diagnostics.addAction('打开网络诊断');
-                              unawaited(
-                                pushDeferredPage(
-                                  dialogContext,
-                                  load: network_diagnostic_page.loadLibrary,
-                                  path: '/network-diagnostic',
-                                  builder: () =>
-                                      network_diagnostic_page.NetworkDiagnosticPage(),
-                                ),
-                              );
-                            },
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.wifi_tethering_rounded,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 8),
-                                const Text('网络诊断'),
-                              ],
-                            ),
-                          ),
-                          // 反馈群：跳到网页版反馈页，遇到问题能直接找到作者。
-                          MiuixButton(
-                            onPressed: () {
-                              AppScope.of(
-                                dialogContext,
-                              ).diagnostics.addAction('打开反馈群');
-                              unawaited(
-                                pushDeferredPage(
-                                  dialogContext,
-                                  load: feedback_group_page.loadLibrary,
-                                  path: '/feedback-group',
-                                  builder: () =>
-                                      feedback_group_page.FeedbackGroupPage(),
-                                ),
-                              );
-                            },
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.forum_outlined, size: 18),
-                                const SizedBox(width: 8),
-                                const Text('反馈群'),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (about.updateMessage?.isNotEmpty ?? false) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          about.updateMessage!,
-                          style: TextStyle(color: textSecondary, height: 1.45),
-                        ),
+                    ),
+                    const SizedBox(height: 14),
+                    _AboutSection(
+                      title: '软件测试',
+                      items: const ['404 Not Found', 'GINKA', 'Light', 'Null'],
+                    ),
+                    const SizedBox(height: 14),
+                    _AboutSection(
+                      title: '测试数据提供',
+                      items: const [
+                        '404 Not Found',
+                        'KAM1',
+                        '11',
+                        '鼎',
+                        'wlt',
+                        '虫讴',
+                        '冉星',
+                        'LaurenceLiry',
                       ],
-                      const SizedBox(height: 12),
-                      const _AboutFeedbackLink(
-                        text: _feedbackText,
-                        url: _feedbackUrl,
-                      ),
-                      const SizedBox(height: 20),
-                      const CollapsibleReleaseNotes(),
-                      const SizedBox(height: 16),
-                      Text(
-                        '感谢列表 (排名不分先后)',
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _AboutSection(
-                        title: '技术支持',
-                        items: const ['404 Not Found', '时雨', 'GINKA', 'Light'],
-                      ),
-                      const SizedBox(height: 14),
-                      _AboutSection(
-                        title: '开发赞助',
-                        items: const [
-                          'Zealous',
-                          '长河落日',
-                          '秋日私语',
-                          '猫猫虫喵',
-                          '金枪鱼船',
-                          'MoLeiii',
-                          'doma',
-                          'kafuyuno',
-                          'Thanatos',
-                          '杜言她',
-                          '汤圆圆儿',
-                          '仿生硝基会梦到电子苯环吗',
-                          'lyee',
-                          '超级喜欢玉米粥',
-                          'K-Vainglory',
-                          'Giraaaffe',
-                          '鼎',
-                          '成枝',
-                          '草东街上的万能青年',
-                          '垚落',
-                          '叮叮当',
-                          '朔',
-                          '绘屿浮',
-                          '나는 당신을 영원히 사랑합니다',
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      _AboutSection(
-                        title: '软件测试',
-                        items: const [
-                          '404 Not Found',
-                          'GINKA',
-                          'Light',
-                          'Null',
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      _AboutSection(
-                        title: '测试数据提供',
-                        items: const [
-                          '404 Not Found',
-                          'KAM1',
-                          '11',
-                          '鼎',
-                          'wlt',
-                          '虫讴',
-                          '冉星',
-                          'LaurenceLiry',
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      _AboutSection(title: '软件图标', items: const ['吱吱']),
-                      const SizedBox(height: 14),
-                      _AboutSection(
-                        title: '宣传推广',
-                        items: const [
-                          '404 Not Found',
-                          '长河落日',
-                          'Light',
-                          'Hiryuu Concordea Tei',
-                          'Giraaaffe',
-                          '我是冷少你记住',
-                          '简单就好',
-                          '渝',
-                          '微热冷水茶',
-                          '安瑜瑾',
-                          '皇帝',
-                          'No1sette',
-                          '星星说',
-                          '商成钰',
-                          '秋日私语',
-                          '薄情',
-                          'ommo',
-                          '春夏秋冬',
-                          '残月的余响',
-                          '梦千，等一回',
-                          '尼古丁·真·刘二',
-                          'っ',
-                          '《銀槍》～Cries, beyondTheWRECK',
-                          '杜言她',
-                          '梁译儒',
-                          '汤圆圆儿',
-                          '山野都有雾灯',
-                          '秦小雨',
-                          'Z',
-                          '...',
-                        ],
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 14),
+                    _AboutSection(title: '软件图标', items: const ['吱吱']),
+                    const SizedBox(height: 14),
+                    _AboutSection(
+                      title: '宣传推广',
+                      items: const [
+                        '404 Not Found',
+                        '长河落日',
+                        'Light',
+                        'Hiryuu Concordea Tei',
+                        'Giraaaffe',
+                        '我是冷少你记住',
+                        '简单就好',
+                        '渝',
+                        '微热冷水茶',
+                        '安瑜瑾',
+                        '皇帝',
+                        'No1sette',
+                        '星星说',
+                        '商成钰',
+                        '秋日私语',
+                        '薄情',
+                        'ommo',
+                        '春夏秋冬',
+                        '残月的余响',
+                        '梦千，等一回',
+                        '尼古丁·真·刘二',
+                        'っ',
+                        '《銀槍》～Cries, beyondTheWRECK',
+                        '杜言她',
+                        '梁译儒',
+                        '汤圆圆儿',
+                        '山野都有雾灯',
+                        '秦小雨',
+                        'Z',
+                        '...',
+                      ],
+                    ),
+                  ],
                 ),
               ),
               actions: [
@@ -861,7 +831,7 @@ class _LoginCardState extends State<LoginCard> {
   Future<void> _showSingleSessionDialog() async {
     if (_singleSessionDialogVisible) return;
     _singleSessionDialogVisible = true;
-    final result = await showDialog<_SingleSessionResult>(
+    final result = await showAppDialog<_SingleSessionResult>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => _SingleSessionDialog(
@@ -916,19 +886,14 @@ class _LoginCardState extends State<LoginCard> {
 
   /// 「强制登录」勾选框的完整说明：为什么会出现那条提示、勾选后会发生什么。
   Future<void> _showForceSingleSessionExplain() async {
-    await showDialog<void>(
+    await showAppDialog<void>(
       context: context,
       builder: (dialogContext) {
         final bodyStyle = Theme.of(
           dialogContext,
         ).textTheme.bodyMedium?.copyWith(height: 1.5);
-        return AlertDialog(
-          backgroundColor: AppColors.card(dialogContext),
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
-          title: const Text('强制登录'),
+        return AppDialog(
+          title: '强制登录',
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1567,7 +1532,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     BuildContext context,
     Ehall2PersonalDataItem item,
   ) async {
-    await showDialog<void>(
+    await showAppDialog<void>(
       context: context,
       builder: (dialogContext) => _CampusNetworkDialog(
         item: item,
@@ -1594,7 +1559,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     BuildContext context,
     Ehall2PersonalDataItem item,
   ) async {
-    await showDialog<void>(
+    await showAppDialog<void>(
       context: context,
       builder: (dialogContext) => _EmailDialog(
         item: item,
@@ -1678,29 +1643,8 @@ class _CampusNetworkDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textPrimary = AppColors.textPrimary(context);
-    final textSecondary = AppColors.textSecondary(context);
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
-      contentPadding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-      actionsPadding: const EdgeInsets.fromLTRB(16, 12, 24, 16),
-      title: Row(
-        children: [
-          Icon(Icons.wifi_rounded, size: 20, color: AppColors.primaryDeep),
-          const SizedBox(width: 8),
-          Text(
-            '校园网',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: textPrimary,
-            ),
-          ),
-        ],
-      ),
+    return AppDialog(
+      title: '校园网',
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1730,8 +1674,7 @@ class _CampusNetworkDialog extends StatelessWidget {
         ],
       ),
       actions: [
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: textSecondary),
+        MiuixButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('关闭'),
         ),
@@ -1756,33 +1699,9 @@ class _EmailDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
-      contentPadding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-      actionsPadding: const EdgeInsets.fromLTRB(16, 12, 24, 16),
-      title: Row(
-        children: [
-          Icon(
-            Icons.mail_outline_rounded,
-            size: 20,
-            color: AppColors.primaryDeep,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '邮箱',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: textPrimary,
-            ),
-          ),
-        ],
-      ),
+    return AppDialog(
+      title: '邮箱',
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1822,8 +1741,7 @@ class _EmailDialog extends StatelessWidget {
         ],
       ),
       actions: [
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: textSecondary),
+        MiuixButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('关闭'),
         ),
@@ -1925,12 +1843,15 @@ class _SelectInfoTile extends StatelessWidget {
       return MiuixBasicComponent(title: label, summary: '暂无学期列表');
     }
     final index = options.indexOf(selected ?? '');
-    return MiuixOverlaySpinnerPreference(
-      title: label,
-      items: [for (final option in options) MiuixDropdownItem(text: option)],
-      selectedIndex: index < 0 ? 0 : index,
-      enabled: enabled,
-      onSelectedIndexChange: (index) => onChanged(options[index]),
+    return AppMenu(
+      builder: (onExpandedChange) => MiuixWindowSpinnerPreference(
+        onExpandedChange: onExpandedChange,
+        title: label,
+        items: [for (final option in options) MiuixDropdownItem(text: option)],
+        selectedIndex: index < 0 ? 0 : index,
+        enabled: enabled,
+        onSelectedIndexChange: (index) => onChanged(options[index]),
+      ),
     );
   }
 }
@@ -2157,12 +2078,9 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
       height: 1.5,
     );
 
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    return AppDialog(
       icon: const Icon(Icons.login_outlined, color: AppColors.primaryDeep),
-      title: const Text(IdsSingleSessionHint.title),
+      title: IdsSingleSessionHint.title,
       content: Scrollbar(
         controller: _scrollController,
         thumbVisibility: true,
@@ -2240,7 +2158,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        MiuixButton(
           onPressed: () => _close(_SingleSessionAction.cancel),
           child: const Text('取消'),
         ),

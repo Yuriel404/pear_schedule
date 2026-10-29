@@ -30,9 +30,6 @@ class AppColors {
   static Color placeholderTint(BuildContext context) =>
       isDark(context) ? const Color(0xFFE5DDF8) : const Color(0xFFEDE7FF);
 
-  static Color dropdownSurface(BuildContext context) =>
-      MiuixTheme.of(context).colors.surfaceContainerHigh;
-
   /// 应用中心入口图标块的统一底色。
   ///
   /// 以前每个入口自带一个相近但不同的淡紫，浅色模式下直接当底色用，十张卡片

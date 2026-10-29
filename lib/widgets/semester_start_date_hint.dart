@@ -1,4 +1,6 @@
+import 'app_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -25,7 +27,7 @@ bool _remindedWithoutSemesterThisSession = false;
 
 /// 弹出「如何确定开学日期」的完整规则。
 Future<void> showSemesterStartRuleDialog(BuildContext context) async {
-  await showDialog<void>(
+  await showAppDialog<void>(
     context: context,
     builder: (dialogContext) => const SemesterStartRuleDialog(),
   );
@@ -67,33 +69,9 @@ class SemesterStartRuleDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
-      contentPadding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-      actionsPadding: const EdgeInsets.fromLTRB(16, 12, 24, 16),
-      title: Row(
-        children: [
-          Icon(
-            Icons.calendar_month_outlined,
-            size: 18,
-            color: AppColors.primaryDeep,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '如何确定开学日期',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: textPrimary,
-            ),
-          ),
-        ],
-      ),
+    return AppDialog(
+      title: '如何确定开学日期',
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,11 +92,8 @@ class SemesterStartRuleDialog extends StatelessWidget {
         ],
       ),
       actions: [
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primaryDeep,
-            foregroundColor: Colors.white,
-          ),
+        MiuixButton(
+          colors: MiuixButtonDefaults.buttonColorsPrimary(context),
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('我知道了'),
         ),
@@ -139,7 +114,7 @@ class SemesterStartRuleDialog extends StatelessWidget {
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
-            color: AppColors.primaryDeep,
+            color: Theme.of(context).colorScheme.primary,
           ),
         ),
         const SizedBox(width: 8),

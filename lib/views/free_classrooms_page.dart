@@ -1,3 +1,4 @@
+import '../widgets/app_menu.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
@@ -215,25 +216,32 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                         ),
                       ],
                       const SizedBox(height: 12),
-                      MiuixOverlayDropdownMenu(
-                        title: '时间',
-                        summary: viewModel.selectedSections.join('、'),
-                        collapseOnSelection: false,
-                        insideMargin: const EdgeInsets.symmetric(vertical: 16),
-                        entry: MiuixDropdownEntry(
-                          items: [
-                            for (final section in timeSections)
-                              MiuixDropdownItem(
-                                text: section,
-                                selected: viewModel.selectedSections.contains(
-                                  section,
+                      AppMenu(
+                        builder: (onExpandedChange) => MiuixWindowDropdownMenu(
+                          onExpandedChange: onExpandedChange,
+                          title: '时间',
+                          summary: viewModel.selectedSections.join('、'),
+                          collapseOnSelection: false,
+                          insideMargin: const EdgeInsets.symmetric(
+                            vertical: 16,
+                          ),
+                          entry: MiuixDropdownEntry(
+                            items: [
+                              for (final section in timeSections)
+                                MiuixDropdownItem(
+                                  text: section,
+                                  selected: viewModel.selectedSections.contains(
+                                    section,
+                                  ),
+                                  onClick: () => viewModel.selectSection(
+                                    section,
+                                    !viewModel.selectedSections.contains(
+                                      section,
+                                    ),
+                                  ),
                                 ),
-                                onClick: () => viewModel.selectSection(
-                                  section,
-                                  !viewModel.selectedSections.contains(section),
-                                ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 12),

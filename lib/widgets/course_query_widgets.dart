@@ -1,6 +1,9 @@
+import 'app_dialog.dart';
+import 'app_menu.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
 import '../data/schedule_data.dart';
@@ -297,42 +300,37 @@ class _ViewSwitchButton extends StatelessWidget {
   }
 }
 
-/// 周次筛选菜单里代表「全部周次」的哨兵值。
-///
-/// 不能拿 `null` 当这个菜单值：[PopupMenuButton] 把「选中值为 null」与
-/// 「点空白把菜单关掉」看成同一件事，只会回调 `onCanceled`，不会回调
-/// `onSelected`（见 Flutter `material/popup_menu.dart` 里的
-/// `if (newValue == null)` 分支）。于是「全部周次」会点了毫无反应。
-/// 真实周次从 1 开始，用 0 当哨兵不会和任何一周撞车。
-const int weekFilterAllValue = 0;
-
-/// 周次筛选的菜单值 → 筛选值：哨兵值 [weekFilterAllValue] 映射回 null
-/// （null 表示不过滤，看整个学期）。
-int? weekFilterSelection(int menuValue) =>
-    menuValue == weekFilterAllValue ? null : menuValue;
-
-/// 周次筛选：默认定位到当前周，也可以看整个学期。
+/// 周次筛选；空值表示整个学期。
 class CourseQueryWeekFilter extends StatelessWidget {
   const CourseQueryWeekFilter({super.key, required this.viewModel});
 
   final CourseQueryViewModel viewModel;
 
   @override
-  Widget build(BuildContext context) {
-    return PopupMenuButton<int>(
-      tooltip: '周次筛选',
-      icon: const Icon(Icons.filter_alt_outlined, size: 20),
-      onSelected: (value) => viewModel.selectWeek(weekFilterSelection(value)),
-      itemBuilder: (context) => [
-        const PopupMenuItem<int>(
-          value: weekFilterAllValue,
-          child: Text('全部周次'),
+  Widget build(BuildContext context) => Tooltip(
+    message: '周次筛选',
+    child: AppMenu(
+      builder: (onExpandedChange) => MiuixWindowIconDropdownMenu(
+        onExpandedChange: onExpandedChange,
+        entry: MiuixDropdownEntry(
+          items: [
+            MiuixDropdownItem(
+              text: '全部周次',
+              selected: viewModel.selectedWeek == null,
+              onClick: () => viewModel.selectWeek(null),
+            ),
+            for (var week = 1; week <= CourseQueryViewModel.maxWeek; week++)
+              MiuixDropdownItem(
+                text: '第 $week 周',
+                selected: viewModel.selectedWeek == week,
+                onClick: () => viewModel.selectWeek(week),
+              ),
+          ],
         ),
-        for (var week = 1; week <= CourseQueryViewModel.maxWeek; week++)
-          PopupMenuItem<int>(value: week, child: Text('第 $week 周')),
-      ],
-    );
-  }
+        child: const Icon(Icons.filter_alt_outlined, size: 20),
+      ),
+    ),
+  );
 }
 
 /// 判定某个格子是否与学生本人课表冲突的函数签名。
@@ -1042,17 +1040,18 @@ void showCourseQueryDetails(
     sectionCount: block.sectionCount,
     weeks: block.activeWeeks,
   );
-  showModalBottomSheet<void>(
+  showAppBottomSheet<void>(
     context: context,
-    backgroundColor: Colors.transparent,
+
     builder: (sheetContext) {
       return Container(
-        margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        decoration: BoxDecoration(
-          color: AppColors.card(sheetContext),
-          borderRadius: BorderRadius.circular(26),
+        padding: EdgeInsets.fromLTRB(
+          MiuixBottomSheetDefaults.insideMargin.width,
+          12,
+          MiuixBottomSheetDefaults.insideMargin.width,
+          20,
         ),
+
         child: SafeArea(
           top: false,
           child: SingleChildScrollView(
@@ -1060,17 +1059,6 @@ void showCourseQueryDetails(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: AppColors.divider(sheetContext),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
                 Text(
                   block.title,
                   style: TextStyle(

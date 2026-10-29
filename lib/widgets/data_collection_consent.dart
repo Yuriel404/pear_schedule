@@ -11,7 +11,10 @@
 ///   而实际上这一步是 opt-in、拒绝也完全不影响使用。
 library;
 
+import 'app_dialog.dart';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -89,7 +92,7 @@ enum PolicyDecision {
 ///
 /// 不可点击遮罩关闭：这是一次必须做出的选择。
 Future<PolicyDecision> showPolicyDialog(BuildContext context) async {
-  final decision = await showDialog<PolicyDecision>(
+  final decision = await showAppDialog<PolicyDecision>(
     context: context,
     barrierDismissible: false,
     builder: (context) => const _PolicyDialog(),
@@ -123,11 +126,10 @@ class _PolicyDialogState extends State<_PolicyDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      title: const Text('使用协议与隐私政策'),
+    return AppDialog(
+      title: '使用协议与隐私政策',
       // 正文自带右侧留白（滚动条位置），这里只控制整体内边距。
-      contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+
       content: SizedBox(
         width: double.maxFinite,
         child: Column(
@@ -148,7 +150,9 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                   thickness: const WidgetStatePropertyAll(5.0),
                   radius: const Radius.circular(3),
                   thumbColor: WidgetStatePropertyAll(
-                    AppColors.primaryDeep.withValues(alpha: 0.45),
+                    MiuixTheme.of(
+                      context,
+                    ).colors.primary.withValues(alpha: 0.45),
                   ),
                 ),
                 child: Scrollbar(
@@ -193,11 +197,12 @@ class _PolicyDialogState extends State<_PolicyDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        MiuixButton(
           onPressed: () => Navigator.of(context).pop(PolicyDecision.declined),
           child: const Text('不同意并退出'),
         ),
-        FilledButton(
+        MiuixButton(
+          colors: MiuixButtonDefaults.buttonColorsPrimary(context),
           // 未勾选「接受使用协议」时按钮禁用：禁用本身就是「还差一步」的
           // 提示，比让用户点一次再弹提示更省事。
           onPressed: _acceptedAgreement
@@ -243,7 +248,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                 onChanged: (checked) => onChanged(checked ?? false),
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
-                activeColor: AppColors.primaryDeep,
+                activeColor: Theme.of(context).colorScheme.primary,
               ),
             ),
             const SizedBox(width: 8),
@@ -298,10 +303,10 @@ Widget _buildPolicyLink(BuildContext context) {
     child: Text(
       '《隐私政策》',
       style: baseStyle.copyWith(
-        color: AppColors.primaryDeep,
+        color: Theme.of(context).colorScheme.primary,
         fontWeight: FontWeight.w600,
         decoration: TextDecoration.underline,
-        decorationColor: AppColors.primaryDeep,
+        decorationColor: Theme.of(context).colorScheme.primary,
       ),
     ),
   );

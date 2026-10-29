@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../app/app_colors.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 /// 截屏时的隐私提醒。
 ///
@@ -43,49 +43,35 @@ class _ScreenshotHintBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.paddingOf(context).top + 10;
-    return Positioned(
-      top: top,
-      left: 16,
-      right: 16,
-      // 提示只是告知，不该截走点击。
+    final theme = MiuixTheme.of(context);
+    return Positioned.fill(
       child: IgnorePointer(
-        child: Material(
-          color: Colors.transparent,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-            decoration: BoxDecoration(
-              color: AppColors.card(context),
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.14),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.shield_outlined,
-                  size: 18,
-                  color: AppColors.primaryDeep,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    screenshotPrivacyHintText,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.4,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary(context),
-                    ),
+        child: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: MiuixSnackbarDefaults.outerPadding,
+              child: Material(
+                type: MaterialType.transparency,
+                child: MiuixCard(
+                  insideMargin: MiuixSnackbarDefaults.insideMargin,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.shield_outlined, color: theme.colors.primary),
+                      SizedBox(width: MiuixSnackbarDefaults.insideMargin.left),
+                      Expanded(
+                        child: Text(
+                          screenshotPrivacyHintText,
+                          style: theme.textStyles.body2.copyWith(
+                            color: theme.colors.onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),

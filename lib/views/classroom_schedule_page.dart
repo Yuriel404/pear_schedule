@@ -1,3 +1,4 @@
+import '../widgets/app_dialog.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'dart:async';
@@ -156,8 +157,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         Expanded(
           child: QueryDropdownField<String>(
             label: '教学楼',
-            // 记忆里的楼栋可能还没出现在本次列表里（列表加载中），
-            // DropdownButton 要求 value 必须命中 items，否则断言失败。
+            // 从当前楼栋列表中匹配已选项。
             value:
                 buildings.any(
                   (building) => building.id == viewModel.selectedBuildingId,
@@ -479,12 +479,9 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     if (startDate == null) return;
     var week = viewModel.effectiveWeek;
     var weekday = viewModel.effectiveWeekday;
-    final confirmed = await showModalBottomSheet<bool>(
+    final confirmed = await showAppBottomSheet<bool>(
       context: context,
-      backgroundColor: AppColors.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
@@ -492,9 +489,9 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
               // 底部再叠一层系统导航栏高度：三键导航机型上「确定」原本会被
               // 系统栏压住点不到。
               padding: EdgeInsets.fromLTRB(
-                20,
+                MiuixBottomSheetDefaults.insideMargin.width,
                 16,
-                20,
+                MiuixBottomSheetDefaults.insideMargin.width,
                 24 + bottomSafePadding(context),
               ),
               child: Column(
@@ -587,96 +584,87 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
   /// 节次范围放在主界面上，同一个条件不设第二个入口。
   Future<void> _openFilters(BuildContext context) async {
     final controller = TextEditingController(text: viewModel.roomFilter);
-    final action = await showModalBottomSheet<String>(
+    final action = await showAppBottomSheet<String>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+
       builder: (context) {
         return Builder(
           builder: (context) {
             return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              padding: EdgeInsets.fromLTRB(
+                MiuixBottomSheetDefaults.insideMargin.width,
+                16,
+                MiuixBottomSheetDefaults.insideMargin.width,
+                20 + bottomSafePadding(context),
               ),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  16,
-                  20,
-                  20 + bottomSafePadding(context),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '筛选',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary(context),
-                      ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '筛选',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '输入教室号片段，只在当前结果里过滤',
-                      style: TextStyle(
-                        fontSize: 11.5,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '输入教室号片段，只在当前结果里过滤',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: controller,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: AppColors.textPrimary(context),
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: '例如 201 或 I-',
+                      hintStyle: TextStyle(
+                        fontSize: 13.5,
                         color: AppColors.textSecondary(context),
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: controller,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: AppColors.textPrimary(context),
+                      filled: true,
+                      fillColor: AppColors.cardSoft(context),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 12,
                       ),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: '例如 201 或 I-',
-                        hintStyle: TextStyle(
-                          fontSize: 13.5,
-                          color: AppColors.textSecondary(context),
-                        ),
-                        filled: true,
-                        fillColor: AppColors.cardSoft(context),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: MiuixButton(
-                            onPressed: () => Navigator.of(context).pop('clear'),
-                            child: const Text('清除'),
-                          ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: MiuixButton(
+                          onPressed: () => Navigator.of(context).pop('clear'),
+                          child: const Text('清除'),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: MiuixButton(
-                            onPressed: () => Navigator.of(context).pop('apply'),
-                            colors: MiuixButtonDefaults.buttonColorsPrimary(
-                              context,
-                            ),
-                            child: const Text('确定'),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: MiuixButton(
+                          onPressed: () => Navigator.of(context).pop('apply'),
+                          colors: MiuixButtonDefaults.buttonColorsPrimary(
+                            context,
                           ),
+                          child: const Text('确定'),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             );
           },

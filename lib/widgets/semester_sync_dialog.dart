@@ -1,4 +1,6 @@
+import 'app_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
 import '../models/semester_date_catalog.dart';
@@ -33,7 +35,7 @@ Future<SemesterSyncChoice?> showSemesterSyncDialog(
   BuildContext context,
   SemesterSyncPlan plan,
 ) {
-  return showDialog<SemesterSyncChoice>(
+  return showAppDialog<SemesterSyncChoice>(
     context: context,
     builder: (dialogContext) => SemesterSyncDialog(plan: plan),
   );
@@ -46,24 +48,10 @@ class SemesterSyncDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
 
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
-      contentPadding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-      actionsPadding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      title: Text(
-        plan.title,
-        style: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w700,
-          color: textPrimary,
-        ),
-      ),
+    return AppDialog(
+      title: plan.title,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -95,23 +83,18 @@ class SemesterSyncDialog extends StatelessWidget {
         if (plan.hasConflict) ...[
           // 冲突：三个并列选项，不预设哪个来源更正确；
           // 主按钮给「保留本地设置」，保护用户自己的选择。
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: textSecondary),
+          MiuixButton(
             onPressed: () =>
                 Navigator.of(context).pop(SemesterSyncChoice.useJwc),
             child: const Text('使用教务处日期'),
           ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: textSecondary),
+          MiuixButton(
             onPressed: () =>
                 Navigator.of(context).pop(SemesterSyncChoice.useCloud),
             child: const Text('使用云端校历日期'),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
-              foregroundColor: Colors.white,
-            ),
+          MiuixButton(
+            colors: MiuixButtonDefaults.buttonColorsPrimary(context),
             onPressed: () => Navigator.of(context).pop(
               plan.localDate != null
                   ? SemesterSyncChoice.keepLocal
@@ -120,8 +103,7 @@ class SemesterSyncDialog extends StatelessWidget {
             child: Text(plan.localDate != null ? '保留本地设置' : '稍后自己设置'),
           ),
         ] else ...[
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: textSecondary),
+          MiuixButton(
             onPressed: () => Navigator.of(context).pop(
               plan.localDate != null
                   ? SemesterSyncChoice.keepLocal
@@ -129,11 +111,8 @@ class SemesterSyncDialog extends StatelessWidget {
             ),
             child: Text(plan.cancelLabel),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
-              foregroundColor: Colors.white,
-            ),
+          MiuixButton(
+            colors: MiuixButtonDefaults.buttonColorsPrimary(context),
             onPressed: () =>
                 Navigator.of(context).pop(SemesterSyncChoice.useReference),
             child: Text(plan.confirmLabel),
@@ -173,7 +152,7 @@ class _PlanRow extends StatelessWidget {
             fontSize: 14,
             fontWeight: FontWeight.w700,
             color: isHighlight
-                ? AppColors.primaryDeep
+                ? Theme.of(context).colorScheme.primary
                 : AppColors.textPrimary(context),
           ),
         ),

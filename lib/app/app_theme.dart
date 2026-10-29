@@ -43,7 +43,8 @@ class AppTheme {
     Brightness brightness, {
     required bool floatingSnackBar,
   }) {
-    final colors = miuix(brightness).colors;
+    final miuixTheme = miuix(brightness);
+    final colors = miuixTheme.colors;
     return ThemeData(
       useMaterial3: true,
       colorScheme:

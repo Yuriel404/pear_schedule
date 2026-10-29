@@ -1,4 +1,6 @@
+import 'app_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
 import '../models/exam_entry.dart';
@@ -21,7 +23,7 @@ Future<void> showExamAlertDialog(
   }
   final visible = exams.take(_maxVisibleItems).toList();
   final hidden = exams.length - visible.length;
-  await showDialog<void>(
+  await showAppDialog<void>(
     context: context,
     builder: (dialogContext) => _AlertDialog(
       title: exams.length == 1 ? '梨课程-考试通知' : '梨课程-考试通知（${exams.length} 门）',
@@ -70,7 +72,7 @@ Future<void> showScoreAlertDialog(
       : addedCount > 0
       ? '教务成绩有以下变动：'
       : '以下成绩记录不再返回：';
-  await showDialog<void>(
+  await showAppDialog<void>(
     context: context,
     builder: (dialogContext) => _AlertDialog(
       title: changes.length == 1
@@ -91,9 +93,7 @@ Future<void> showScoreAlertDialog(
               if (change.courseCode.isNotEmpty) '课程号 ${change.courseCode}',
               if (change.semester.isNotEmpty) '学期 ${change.semester}',
             ],
-            highlight: change.added.isEmpty
-                ? null
-                : change.added.last.score,
+            highlight: change.added.isEmpty ? null : change.added.last.score,
           ),
         if (hidden > 0) _MoreHint(text: '其余 $hidden 门变动可在「成绩」页查看'),
       ],
@@ -125,20 +125,9 @@ class _AlertDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textSecondary = AppColors.textSecondary(context);
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      title: Row(
-        children: [
-          Icon(icon, size: 20, color: AppColors.primaryDeep),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
-      ),
+    return AppDialog(
+      icon: Icon(icon, color: Theme.of(context).colorScheme.primary),
+      title: title,
       content: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -157,7 +146,8 @@ class _AlertDialog extends StatelessWidget {
         ),
       ),
       actions: [
-        FilledButton(
+        MiuixButton(
+          colors: MiuixButtonDefaults.buttonColorsPrimary(context),
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('知道了'),
         ),
@@ -230,10 +220,10 @@ class _AlertItem extends StatelessWidget {
                 ),
                 child: Text(
                   highlight!.trim(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.primaryDeep,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                 ),
               ),

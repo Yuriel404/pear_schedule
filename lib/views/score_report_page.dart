@@ -1,3 +1,4 @@
+import '../widgets/app_dialog.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'dart:ui' as ui;
@@ -118,17 +119,18 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
 
   Future<void> _share() async {
     final identityNote = _showIdentity ? '图片中会包含姓名与学号。' : '图片中已隐藏姓名与学号。';
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('分享成绩单'),
+      builder: (dialogContext) => AppDialog(
+        sheet: false,
+        title: '分享成绩单',
         content: Text(
           '将导出一张 PNG 图片并打开系统分享面板。\n\n'
           '$identityNote\n'
           '数据来自本机缓存，未经教务系统核验，可能包含被修改过的内容，仅供娱乐。',
         ),
         actions: [
-          TextButton(
+          MiuixButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),

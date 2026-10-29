@@ -1,5 +1,7 @@
+import 'app_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
 import '../models/remote_notice.dart';
@@ -18,7 +20,7 @@ Future<bool> showUpdateDialog(
   Future<String> Function()? onInstall,
   ValueListenable<UpdateProgress?>? downloadProgress,
 }) async {
-  final installed = await showDialog<bool>(
+  final installed = await showAppDialog<bool>(
     context: context,
     builder: (dialogContext) => _UpdateDialog(
       update: update,
@@ -70,9 +72,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     final update = widget.update;
     final textSecondary = AppColors.textSecondary(context);
     final canInstall = widget.onInstall != null;
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      title: Text('发现新版本 ${update.version}'),
+    return AppDialog(
+      title: '发现新版本 ${update.version}',
       content: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -107,14 +108,15 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        MiuixButton(
           onPressed: _installing
               ? null
               : () => Navigator.of(context).pop(false),
           child: const Text('稍后'),
         ),
         if (canInstall)
-          FilledButton(
+          MiuixButton(
+            colors: MiuixButtonDefaults.buttonColorsPrimary(context),
             onPressed: _installing ? null : _install,
             child: const Text('立即更新'),
           ),

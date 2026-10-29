@@ -1,3 +1,4 @@
+import '../widgets/app_dialog.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import '../models/course_block_data.dart';
 import '../models/week_spec.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/query_form_fields.dart';
 
 class CustomCoursesPage extends StatelessWidget {
   const CustomCoursesPage({super.key});
@@ -93,7 +95,7 @@ Future<CourseBlockData?> openCustomCourseEditor(
 }) async {
   final viewModel = AppScope.of(context).customCourses;
   final result = useDialog
-      ? await showDialog<CourseBlockData>(
+      ? await showAppDialog<CourseBlockData>(
           context: context,
           builder: (context) => _CustomCourseEditorDialog(
             initialCourse: initialCourse,
@@ -352,6 +354,10 @@ class _CustomCourseEditorPageState extends State<CustomCourseEditorPage> {
 
   /// × / 返回键 / 手势返回都走这里：改过没保存时先问一句。
   Future<void> _handleExit() async {
+    if (ModalRoute.of(context)?.willHandlePopInternally ?? false) {
+      Navigator.of(context).pop();
+      return;
+    }
     final navigator = Navigator.of(context);
     if (!_dirty) {
       navigator.pop();
@@ -420,6 +426,10 @@ class _CustomCourseEditorDialogState extends State<_CustomCourseEditorDialog> {
 
   /// 右上角的 × 和系统返回键都走这里：改过没保存时先问一句。
   Future<void> _handleExit() async {
+    if (ModalRoute.of(context)?.willHandlePopInternally ?? false) {
+      Navigator.of(context).pop();
+      return;
+    }
     final navigator = Navigator.of(context);
     if (!_dirty) {
       navigator.pop();
@@ -444,52 +454,21 @@ class _CustomCourseEditorDialogState extends State<_CustomCourseEditorDialog> {
         if (didPop) return;
         _handleExit();
       },
-      child: Dialog(
-        backgroundColor: AppColors.card(context),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 460,
-            maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.initialCourse == null ? '添加课程' : '编辑课程',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary(context),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _handleExit,
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  _CustomCourseEditorForm(
-                    initialCourse: widget.initialCourse,
-                    initialDayIndex: widget.initialDayIndex,
-                    initialStartSection: widget.initialStartSection,
-                    initialWeeks: widget.initialWeeks,
-                    onSubmitted: (course) => Navigator.of(context).pop(course),
-                    onDirtyChanged: (dirty) => _dirty = dirty,
-                  ),
-                ],
-              ),
-            ),
+      child: AppDialog(
+        title: widget.initialCourse == null ? '添加课程' : '编辑课程',
+        dismissible: false,
+        endAction: MiuixIconButton(
+          onPressed: _handleExit,
+          child: const Icon(Icons.close_rounded),
+        ),
+        content: SingleChildScrollView(
+          child: _CustomCourseEditorForm(
+            initialCourse: widget.initialCourse,
+            initialDayIndex: widget.initialDayIndex,
+            initialStartSection: widget.initialStartSection,
+            initialWeeks: widget.initialWeeks,
+            onSubmitted: (course) => Navigator.of(context).pop(course),
+            onDirtyChanged: (dirty) => _dirty = dirty,
           ),
         ),
       ),
@@ -670,28 +649,22 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
         _EditorCard(
           child: Column(
             children: [
-              _DropdownField<int>(
+              QueryDropdownField<int>(
                 label: '星期',
                 value: _dayIndex,
                 items: [
                   for (var index = 0; index < scheduleDays.length; index++)
-                    DropdownMenuItem<int>(
-                      value: index,
-                      child: Text(scheduleDays[index]),
-                    ),
+                    (index, scheduleDays[index]),
                 ],
                 onChanged: (value) => setState(() => _dayIndex = value!),
               ),
               const SizedBox(height: 12),
-              _DropdownField<int>(
+              QueryDropdownField<int>(
                 label: '开始节次',
                 value: _startSection,
                 items: [
                   for (var index = 0; index < scheduleTimes.length; index++)
-                    DropdownMenuItem<int>(
-                      value: index,
-                      child: Text('第 ${index + 1} 节'),
-                    ),
+                    (index, '第 ${index + 1} 节'),
                 ],
                 onChanged: (value) {
                   if (value == null) {
@@ -707,15 +680,12 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
                 },
               ),
               const SizedBox(height: 12),
-              _DropdownField<int>(
+              QueryDropdownField<int>(
                 label: '持续节数',
                 value: _sectionCount,
                 items: [
                   for (var count = 1; count <= maxCount; count++)
-                    DropdownMenuItem<int>(
-                      value: count,
-                      child: Text('$count 节'),
-                    ),
+                    (count, '$count 节'),
                 ],
                 onChanged: (value) => setState(() => _sectionCount = value!),
               ),
@@ -968,44 +938,6 @@ class _Field extends StatelessWidget {
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide.none,
-        ),
-      ),
-    );
-  }
-}
-
-class _DropdownField<T> extends StatelessWidget {
-  const _DropdownField({
-    required this.label,
-    required this.value,
-    required this.items,
-    required this.onChanged,
-  });
-
-  final String label;
-  final T value;
-  final List<DropdownMenuItem<T>> items;
-  final ValueChanged<T?> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return InputDecorator(
-      decoration: InputDecoration(
-        labelText: label,
-        filled: true,
-        fillColor: AppColors.cardSoft(context),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: BorderSide.none,
-        ),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          value: value,
-          isExpanded: true,
-          dropdownColor: AppColors.dropdownSurface(context),
-          items: items,
-          onChanged: onChanged,
         ),
       ),
     );
