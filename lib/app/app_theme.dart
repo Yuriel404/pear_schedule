@@ -4,12 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import 'app_colors.dart';
+import 'app_typography.dart';
 
 class AppTheme {
-  static final _textStyles = defaultTextStyles().copy(
-    subtitle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-  );
-
   static final light = _theme(Brightness.light);
   static final dark = _theme(Brightness.dark);
 
@@ -34,7 +31,7 @@ class AppTheme {
     final defaults = isDark ? darkColorScheme() : lightColorScheme();
     return MiuixThemeData(
       brightness: brightness,
-      textStyles: _textStyles,
+      textStyles: AppTypography.miuix,
       colors: defaults.copy(
         primary: accent,
         onPrimary: Colors.white,

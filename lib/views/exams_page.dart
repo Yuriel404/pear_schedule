@@ -5,6 +5,7 @@ import '../widgets/app_page.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../models/exam_entry.dart';
@@ -101,9 +102,7 @@ class _ExamsPageState extends State<ExamsPage> {
                   children: [
                     Text(
                       viewModel.semesterName ?? '当前学期',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
+                      style: AppTypography.headline.copyWith(
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -153,9 +152,7 @@ class _ExamCard extends StatelessWidget {
                   children: [
                     Text(
                       exam.title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
+                      style: AppTypography.headline.copyWith(
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -271,9 +268,7 @@ class _ExamPlaceholder extends StatelessWidget {
               const SizedBox(height: 14),
               Text(
                 title,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w500,
+                style: AppTypography.headline.copyWith(
                   color: AppColors.textPrimary(context),
                 ),
               ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../services/server_clock.dart';
 
@@ -94,10 +95,8 @@ class ClockSkewWarningCard extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 '设备时间异常',
-                style: TextStyle(
+                style: AppTypography.headline.copyWith(
                   color: AppColors.textPrimary(context),
-                  fontSize: 18,
-                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],

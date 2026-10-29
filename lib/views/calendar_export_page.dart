@@ -1,8 +1,11 @@
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../models/course_block_data.dart';
 import '../services/calendar_export_service.dart';
@@ -340,9 +343,8 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
 
   void _notify(String action, {String? detail}) {
     if (!mounted) return;
-    AppScope.maybeOf(
-      context,
-    )?.diagnostics.addAction(action, detail: detail ?? '');
+    AppScope.maybeOf(context)?.diagnostics
+        .addAction(action, detail: detail ?? '');
   }
 
   Widget _buildCard(
@@ -360,10 +362,8 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
           children: [
             Text(
               title,
-              style: TextStyle(
+              style: AppTypography.headline.copyWith(
                 color: AppColors.textPrimary(context),
-                fontSize: 18,
-                fontWeight: FontWeight.w500,
               ),
             ),
             if (subtitle != null) ...[
@@ -406,10 +406,8 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
               children: [
                 Text(
                   title,
-                  style: TextStyle(
+                  style: AppTypography.headline.copyWith(
                     color: AppColors.textPrimary(context),
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(height: 6),

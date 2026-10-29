@@ -1,10 +1,13 @@
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../services/storage_cleanup.dart';
 import '../widgets/app_confirm_dialog.dart';
@@ -23,9 +26,8 @@ class StorageCleanupPage extends StatefulWidget {
 }
 
 class _StorageCleanupPageState extends State<StorageCleanupPage> {
-  late final StorageCleanupService _service = AppScope.of(
-    context,
-  ).storageCleanup;
+  late final StorageCleanupService _service = AppScope.of(context)
+      .storageCleanup;
 
   List<StorageCleanupItem> _items = const [];
   final Set<StorageCleanupTarget> _selected = <StorageCleanupTarget>{};
@@ -131,10 +133,8 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                         children: [
                           Text(
                             '可清理内容',
-                            style: TextStyle(
+                            style: AppTypography.headline.copyWith(
                               color: textPrimary,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w500,
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -163,10 +163,8 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                         children: [
                           Text(
                             '不会被清理',
-                            style: TextStyle(
+                            style: AppTypography.headline.copyWith(
                               color: textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
                             ),
                           ),
                           const SizedBox(height: 8),

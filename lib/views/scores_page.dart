@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../services/screenshot_watch.dart';
 import '../viewmodels/scores_view_model.dart';
@@ -721,9 +722,7 @@ class _ScoresPlaceholder extends StatelessWidget {
               const SizedBox(height: 14),
               Text(
                 title,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w500,
+                style: AppTypography.headline.copyWith(
                   color: AppColors.textPrimary(context),
                 ),
               ),

@@ -1,9 +1,13 @@
 import '../widgets/app_dialog.dart';
+
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../viewmodels/custom_courses_view_model.dart';
 import '../viewmodels/schedule_view_model.dart' show ScheduleViewModel;
@@ -65,9 +69,9 @@ class CustomCoursesPage extends StatelessWidget {
                                   context,
                                   initialCourse: course,
                                 ),
-                                onDelete: () => AppScope.of(
-                                  context,
-                                ).customCourses.deleteCustomCourse(course.id),
+                                onDelete: () =>
+                                    AppScope.of(context).customCourses
+                                        .deleteCustomCourse(course.id),
                               ),
                             ),
                         ],
@@ -156,9 +160,7 @@ class _CustomCourseCard extends StatelessWidget {
                   children: [
                     Text(
                       course.title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
+                      style: AppTypography.headline.copyWith(
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -307,9 +309,7 @@ class _EmptyCustomCourseView extends StatelessWidget {
               const SizedBox(height: 14),
               Text(
                 '还没有自定义课程',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w500,
+                style: AppTypography.headline.copyWith(
                   color: AppColors.textPrimary(context),
                 ),
               ),
@@ -501,9 +501,8 @@ class _CustomCourseEditorForm extends StatefulWidget {
 }
 
 class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
-  late final CustomCoursesViewModel viewModel = AppScope.of(
-    context,
-  ).customCourses;
+  late final CustomCoursesViewModel viewModel = AppScope.of(context)
+      .customCourses;
 
   late final TextEditingController _titleController;
   late final TextEditingController _noteController;
@@ -892,9 +891,8 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 }
 

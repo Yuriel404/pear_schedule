@@ -1,8 +1,10 @@
 import '../widgets/app_page.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../services/cached_image_store.dart';
 import '../services/image_save_service.dart';
@@ -298,9 +300,8 @@ class _CampusToolImageCard extends StatelessWidget {
         child: InkWell(
           onTap: hasUrl
               ? () {
-                  AppScope.maybeOf(
-                    context,
-                  )?.diagnostics.addAction('打开图片预览', detail: entry.title);
+                  AppScope.maybeOf(context)?.diagnostics
+                      .addAction('打开图片预览', detail: entry.title);
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => _CampusImagePreviewPage(
@@ -324,9 +325,7 @@ class _CampusToolImageCard extends StatelessWidget {
               children: [
                 Text(
                   entry.title,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
+                  style: AppTypography.headline.copyWith(
                     color: AppColors.textPrimary(context),
                   ),
                 ),

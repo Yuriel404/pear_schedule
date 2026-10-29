@@ -1,11 +1,15 @@
 import '../widgets/app_dialog.dart';
+
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../data/course_color_palette.dart';
 import '../data/schedule_data.dart';
@@ -31,9 +35,8 @@ class ClassroomSchedulePage extends StatefulWidget {
 }
 
 class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
-  late final ClassroomScheduleViewModel viewModel = AppScope.of(
-    context,
-  ).classroomSchedule;
+  late final ClassroomScheduleViewModel viewModel = AppScope.of(context)
+      .classroomSchedule;
 
   @override
   void initState() {
@@ -500,9 +503,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                 children: [
                   Text(
                     '按周次选择',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
+                    style: AppTypography.headline.copyWith(
                       color: AppColors.textPrimary(context),
                     ),
                   ),
@@ -603,9 +604,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                 children: [
                   Text(
                     '筛选',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
+                    style: AppTypography.headline.copyWith(
                       color: AppColors.textPrimary(context),
                     ),
                   ),
@@ -730,9 +729,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     final firstDate = viewModel.firstSelectableDate;
     final lastDate = viewModel.lastSelectableDate;
     if (firstDate == null || lastDate == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请先在设置中同步学期开始日期')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请先在设置中同步学期开始日期')));
       return;
     }
     final current = viewModel.effectiveDate;
@@ -1296,9 +1294,9 @@ class ClassroomWeekPage extends StatelessWidget {
   /// 拿不到周次或开学日期时返回 null，表头只显示「一/二/三」。
   List<String>? _headerDates(BuildContext context) {
     final targetWeek = week;
-    final startDate = AppScope.of(
-      context,
-    ).classroomSchedule.firstSelectableDate;
+    final startDate = AppScope.of(context)
+        .classroomSchedule
+        .firstSelectableDate;
     if (targetWeek == null || startDate == null) return null;
     return [
       for (var index = 0; index < scheduleDays.length; index++)

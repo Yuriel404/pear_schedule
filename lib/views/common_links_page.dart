@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../app/app_scope.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../services/favicon_url.dart';
 import '../widgets/cached_network_image.dart';
 
@@ -201,9 +202,7 @@ class _LinkCard extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
+                        style: AppTypography.headline.copyWith(
                           color: AppColors.textPrimary(context),
                         ),
                       ),

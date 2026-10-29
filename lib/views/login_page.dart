@@ -9,6 +9,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../widgets/app_page.dart';
 import 'qr_login_panel.dart';
 import '../app/app_scope.dart';
@@ -279,10 +280,8 @@ class _LoginPageState extends State<LoginPage> {
                     const SizedBox(height: 16),
                     Text(
                       '感谢列表 (排名不分先后)',
-                      style: TextStyle(
+                      style: AppTypography.headline.copyWith(
                         color: textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 16),

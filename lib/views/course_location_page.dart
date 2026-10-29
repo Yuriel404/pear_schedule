@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
 import '../models/course_location_filter.dart';
@@ -354,9 +355,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                     children: [
                       Text(
                         '高级搜索',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w500,
+                        style: AppTypography.headline.copyWith(
                           color: AppColors.textPrimary(context),
                         ),
                       ),

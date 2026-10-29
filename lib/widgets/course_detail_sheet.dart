@@ -1,5 +1,8 @@
+import '../app/app_typography.dart';
 import 'app_dialog.dart';
-import 'package:flutter/material.dart';
+
+import 'package:flutter/widgets.dart';
+
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
@@ -55,9 +58,8 @@ Future<void> showCourseDetailSheet(
           children: [
             Text(
               '课程详情',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              style: AppTypography.title3.copyWith(
                 color: AppColors.textPrimary(context),
-                fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(height: 10),
@@ -84,11 +86,9 @@ Future<void> showCourseDetailSheet(
                       Expanded(
                         child: Text(
                           data.title,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(
-                                color: AppColors.textPrimary(context),
-                                fontWeight: FontWeight.w500,
-                              ),
+                          style: AppTypography.headline.copyWith(
+                            color: AppColors.textPrimary(context),
+                          ),
                         ),
                       ),
                       if (data.badgeLabel != null) ...[

@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import '../app/app_typography.dart';
+
 class AppPage extends StatefulWidget {
   const AppPage({
     super.key,
@@ -70,9 +72,8 @@ class _AppPageState extends State<AppPage> {
       final painter = TextPainter(
         text: TextSpan(
           text: text,
-          style: DefaultTextStyle.of(
-            context,
-          ).style.merge(style.withMiuixWeight(theme.fontWeightAdjustment)),
+          style: DefaultTextStyle.of(context).style
+              .merge(style.withMiuixWeight(theme.fontWeightAdjustment)),
         ),
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
@@ -84,10 +85,7 @@ class _AppPageState extends State<AppPage> {
       return result;
     }
 
-    _titleHeight = height(
-      widget.title,
-      theme.textStyles.title1.copyWith(fontWeight: FontWeight.normal),
-    );
+    _titleHeight = height(widget.title, theme.textStyles.title1);
     if (widget.subtitle.isNotEmpty) {
       _titleHeight += height(widget.subtitle, theme.textStyles.body2);
     }
@@ -260,9 +258,7 @@ class _AppPageTopBar extends StatelessWidget {
                         children: [
                           MiuixText(
                             title,
-                            style: theme.textStyles.title3.copyWith(
-                              fontWeight: FontWeight.w500,
-                            ),
+                            style: AppTypography.headline,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -307,9 +303,7 @@ class _AppPageTopBar extends StatelessWidget {
                             children: [
                               MiuixText(
                                 title,
-                                style: theme.textStyles.title1.copyWith(
-                                  fontWeight: FontWeight.normal,
-                                ),
+                                style: theme.textStyles.title1,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),

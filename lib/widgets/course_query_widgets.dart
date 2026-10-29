@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
 import '../viewmodels/course_query_view_model.dart';
@@ -1059,9 +1060,7 @@ void showCourseQueryDetails(
               children: [
                 Text(
                   block.title,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w500,
+                  style: AppTypography.headline.copyWith(
                     color: AppColors.textPrimary(sheetContext),
                   ),
                 ),

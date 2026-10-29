@@ -1,10 +1,12 @@
 import '../widgets/app_tab_row.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../widgets/app_page.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
@@ -84,9 +86,8 @@ class _SchedulePageState extends State<SchedulePage> {
       return;
     }
     viewModel.changeWeek(delta);
-    AppScope.of(
-      context,
-    ).diagnostics.addAction('切换周次', detail: '第 ${viewModel.selectedWeek} 周');
+    AppScope.of(context).diagnostics
+        .addAction('切换周次', detail: '第 ${viewModel.selectedWeek} 周');
   }
 
   Future<void> _openCustomCourseEditorAtSlot(
@@ -254,13 +255,12 @@ class _SchedulePageState extends State<SchedulePage> {
                                     onTabSelected: (index) {
                                       if (showLoginHint) return;
                                       viewModel.showWholeSemester = index == 1;
-                                      AppScope.of(
-                                        context,
-                                      ).diagnostics.addAction(
-                                        viewModel.showWholeSemester
-                                            ? '切换为整学期课表'
-                                            : '切换为单周课表',
-                                      );
+                                      AppScope.of(context).diagnostics
+                                          .addAction(
+                                            viewModel.showWholeSemester
+                                                ? '切换为整学期课表'
+                                                : '切换为单周课表',
+                                          );
                                     },
                                   ),
                                 ),
@@ -417,9 +417,7 @@ class _SchedulePlaceholder extends StatelessWidget {
                         Text(
                           title,
                           textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w500,
+                          style: AppTypography.headline.copyWith(
                             color: AppColors.textPrimary(context),
                           ),
                         ),

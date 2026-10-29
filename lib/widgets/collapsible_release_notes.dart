@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../data/release_notes.dart';
 import 'markdown_lite.dart';
 
@@ -37,11 +38,7 @@ class _CollapsibleReleaseNotesState extends State<CollapsibleReleaseNotes> {
                 Expanded(
                   child: Text(
                     '软件日志',
-                    style: TextStyle(
-                      color: textPrimary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                    ),
+                    style: AppTypography.headline.copyWith(color: textPrimary),
                   ),
                 ),
                 Text(

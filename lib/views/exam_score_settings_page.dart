@@ -1,8 +1,11 @@
 import 'package:flutter_miuix/miuix.dart';
+
 import '../widgets/app_page.dart';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../background/background_sync_copy.dart';
 import '../background/background_sync_run_log.dart';
@@ -260,10 +263,8 @@ class _SectionCard extends StatelessWidget {
           children: [
             Text(
               title,
-              style: TextStyle(
+              style: AppTypography.headline.copyWith(
                 color: AppColors.textPrimary(context),
-                fontSize: 18,
-                fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(height: 6),
@@ -338,10 +339,8 @@ class _SwitchRow extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: TextStyle(
+                  style: AppTypography.headline.copyWith(
                     color: AppColors.textPrimary(context),
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -398,10 +397,8 @@ class _NavRow extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: TextStyle(
+                      style: AppTypography.headline.copyWith(
                         color: AppColors.textPrimary(context),
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 2),

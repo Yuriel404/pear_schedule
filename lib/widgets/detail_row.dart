@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 
 class DetailRow extends StatelessWidget {
   const DetailRow({super.key, required this.label, required this.value});
@@ -22,20 +23,16 @@ class DetailRow extends StatelessWidget {
               softWrap: false,
               maxLines: 1,
               overflow: TextOverflow.visible,
-              style: TextStyle(
+              style: AppTypography.subheadline.copyWith(
                 color: AppColors.textSecondary(context),
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
               ),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: TextStyle(
+              style: AppTypography.body.copyWith(
                 color: AppColors.textPrimary(context),
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
                 height: 1.4,
               ),
             ),

@@ -13,6 +13,7 @@ import '../viewmodels/schedule_view_model.dart';
 // 主 chunk（课表网格本身在首屏）。调用前先 loadLibrary，见 _editCourse。
 import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../models/course_block_data.dart';
 import '../models/course_overlap_order.dart';
 import '../models/schedule_row_height_mode.dart';
@@ -234,9 +235,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                   if (courses.length == 1) ...[
                     Text(
                       '课程详情',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      style: AppTypography.title3.copyWith(
                         color: AppColors.textPrimary(context),
-                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -397,9 +397,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               Expanded(
                 child: Text(
                   item.title,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  style: AppTypography.headline.copyWith(
                     color: AppColors.textPrimary(context),
-                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
