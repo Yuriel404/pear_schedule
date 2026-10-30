@@ -1,0 +1,55 @@
+diff --git a/engine/src/flutter/impeller/typographer/backends/skia/typographer_context_skia.cc b/engine/src/flutter/impeller/typographer/backends/skia/typographer_context_skia.cc
+index 0b4b53f5..cbb36362 100644
+--- a/engine/src/flutter/impeller/typographer/backends/skia/typographer_context_skia.cc
++++ b/engine/src/flutter/impeller/typographer/backends/skia/typographer_context_skia.cc
+@@ -11,6 +11,7 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "flutter/fml/build_config.h"
+ #include "flutter/fml/logging.h"
+ #include "flutter/fml/trace_event.h"
+ #include "fml/closure.h"
+@@ -42,12 +43,24 @@
+ #include "third_party/skia/include/core/SkPaint.h"
+ #include "third_party/skia/include/core/SkSize.h"
+ #include "third_party/skia/include/core/SkSurface.h"
++#include "third_party/skia/include/core/SkSurfaceProps.h"
+ 
+ namespace impeller {
+ 
+ constexpr auto kPadding = 2;
+ 
+ namespace {
++sk_sp<SkSurface> MakeGlyphAtlasSurface(const SkBitmap& bitmap) {
++#if FML_OS_IOS
++  // Preserve CoreGraphics glyph coverage when writing the atlas.
++  const SkSurfaceProps props(0, kUnknown_SkPixelGeometry,
++                             /*textContrast=*/0.0f, /*textGamma=*/1.0f);
++  return SkSurfaces::WrapPixels(bitmap.pixmap(), &props);
++#else
++  return SkSurfaces::WrapPixels(bitmap.pixmap());
++#endif
++}
++
+ SkPaint::Cap ToSkiaCap(Cap cap) {
+   switch (cap) {
+     case Cap::kButt:
+@@ -326,7 +339,7 @@ static bool BulkUpdateAtlasBitmap(const GlyphAtlas& atlas,
+     return false;
+   }
+ 
+-  auto surface = SkSurfaces::WrapPixels(bitmap.pixmap());
++  auto surface = MakeGlyphAtlasSurface(bitmap);
+   if (!surface) {
+     return false;
+   }
+@@ -413,7 +426,7 @@ static bool UpdateAtlasBitmap(const GlyphAtlas& atlas,
+       return false;
+     }
+ 
+-    auto surface = SkSurfaces::WrapPixels(bitmap.pixmap());
++    auto surface = MakeGlyphAtlasSurface(bitmap);
+     if (!surface) {
+       return false;
+     }

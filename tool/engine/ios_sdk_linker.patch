@@ -1,0 +1,14 @@
+diff --git a/engine/src/build/toolchain/mac/BUILD.gn b/engine/src/build/toolchain/mac/BUILD.gn
+index a3dfd6f2..c397c6c7 100644
+--- a/engine/src/build/toolchain/mac/BUILD.gn
++++ b/engine/src/build/toolchain/mac/BUILD.gn
+@@ -115,6 +115,9 @@ template("mac_toolchain") {
+     cxx = invoker.cxx
+     objc = invoker.objc
+     ld = invoker.ld
++    # Match the linker to the selected Apple SDK.
++    ld += " --ld-path=" +
++          rebase_path("$mac_host_toolchain_path/usr/bin/ld", root_build_dir)
+ 
+     if (use_clang_static_analyzer) {
+       analyzer_wrapper =
