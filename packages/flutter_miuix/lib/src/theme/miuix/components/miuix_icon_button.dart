@@ -12,8 +12,9 @@ import '../theme/miuix_theme.dart';
 class MiuixIconButtonDefaults {
   MiuixIconButtonDefaults._();
 
-  static const double minWidth = 40;
-  static const double minHeight = 40;
+  static const double minWidth = 44;
+  static const double minHeight = 44;
+
   /// 圆形（直径 40）。
   static const double cornerRadius = 40;
 }
@@ -76,10 +77,9 @@ class MiuixIconButton extends StatelessWidget {
           Positioned.fill(
             child: IgnorePointer(
               child: ColoredBox(
-                color: MiuixTheme.of(context)
-                    .colors
-                    .onBackground
-                    .withValues(alpha: 0.10),
+                color: MiuixTheme.of(
+                  context,
+                ).colors.onBackground.withValues(alpha: 0.10),
               ),
             ),
           ),

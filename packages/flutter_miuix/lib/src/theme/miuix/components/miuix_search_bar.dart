@@ -7,12 +7,14 @@ import 'package:text_spacing/text_spacing.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoTextField;
 
 import '../foundation/miuix_content_color.dart';
 import '../icon/miuix_basic_icons.dart';
 import '../theme/miuix_text_styles.dart';
 import '../theme/miuix_theme.dart';
 import 'miuix_icon.dart';
+import 'miuix_icon_button.dart';
 
 /// 对应 Kotlin `SearchBarDefaults` 的默认值。
 class MiuixSearchBarDefaults {
@@ -231,20 +233,16 @@ class _MiuixInputFieldState extends State<MiuixInputField>
         .merge(widget.textStyle)
         .copyWith(color: foreground)
         .withMiuixWeight(theme.fontWeightAdjustment);
-    final labelStyle =
-        const TextStyle(
-              fontSize: MiuixSearchBarDefaults.inputFieldFontSize,
-              fontWeight: FontWeight.w400,
-            )
-            .merge(widget.textStyle)
-            .copyWith(color: theme.colors.onSurfaceContainerHigh)
-            .withMiuixWeight(theme.fontWeightAdjustment);
-    final showLabel = widget.query.isEmpty && !widget.expanded;
+    final labelStyle = theme.textStyles.main
+        .merge(widget.textStyle)
+        .copyWith(color: theme.colors.onSurfaceContainerHigh)
+        .withMiuixWeight(theme.fontWeightAdjustment);
 
     final leading =
         widget.leadingIcon ??
         MiuixIcon(
           vector: MiuixIcons.basic.search,
+          size: 20,
           tint: theme.colors.onSurfaceContainerHigh,
           contentDescription: 'Search',
         );
@@ -258,9 +256,8 @@ class _MiuixInputFieldState extends State<MiuixInputField>
                   key: const ValueKey(true),
                   button: true,
                   label: '清除搜索',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.enabled
+                  child: MiuixIconButton(
+                    onPressed: widget.enabled
                         ? () => widget.onQueryChange('')
                         : null,
                     child: MiuixIcon(
@@ -276,63 +273,59 @@ class _MiuixInputFieldState extends State<MiuixInputField>
       enabled: widget.enabled,
       textField: true,
       onTap: widget.enabled ? _focusNode.requestFocus : null,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: widget.color ?? theme.colors.surfaceContainerHigh,
-          shape: const StadiumBorder(),
-        ),
-        child: Row(
-          children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.only(
-                start: MiuixSearchBarDefaults.leadingIconStartPadding,
-                end: MiuixSearchBarDefaults.leadingIconEndPadding,
-              ),
-              child: leading,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.enabled ? _focusNode.requestFocus : null,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: widget.color ?? theme.colors.surfaceContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
             ),
-            Expanded(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: MiuixSearchBarDefaults.inputFieldMinHeight,
+          ),
+          child: Row(
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  start: MiuixSearchBarDefaults.leadingIconStartPadding,
+                  end: MiuixSearchBarDefaults.leadingIconEndPadding,
                 ),
-                child: Stack(
-                  alignment: AlignmentDirectional.centerStart,
-                  children: [
-                    if (showLabel) AutoSpacingText(widget.label, style: labelStyle),
-                    FadeTransition(
-                      opacity: _textAlpha,
-                      child: TextField(
-                        controller: _controller,
-                        focusNode: _focusNode,
-                        enabled: widget.enabled,
-                        maxLines: 1,
-                        textInputAction: TextInputAction.search,
-                        style: inputStyle,
-                        cursorColor: theme.colors.primary,
-                        onChanged: widget.onQueryChange,
-                        onSubmitted: (_) => widget.onSearch(widget.query),
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          contentPadding: EdgeInsets.zero,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          disabledBorder: InputBorder.none,
-                        ),
-                      ),
+                child: leading,
+              ),
+              Expanded(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: MiuixSearchBarDefaults.inputFieldMinHeight,
+                  ),
+                  child: FadeTransition(
+                    opacity: _textAlpha,
+                    child: CupertinoTextField(
+                      controller: _controller,
+                      focusNode: _focusNode,
+                      enabled: widget.enabled,
+                      maxLines: 1,
+                      textInputAction: TextInputAction.search,
+                      style: inputStyle,
+                      cursorColor: theme.colors.primary,
+                      onChanged: widget.onQueryChange,
+                      onSubmitted: widget.onSearch,
+                      placeholder: widget.label,
+                      placeholderStyle: labelStyle,
+                      decoration: null,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(
-                start: MiuixSearchBarDefaults.trailingIconStartPadding,
-                end: MiuixSearchBarDefaults.trailingIconEndPadding,
+              Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  start: MiuixSearchBarDefaults.trailingIconStartPadding,
+                  end: MiuixSearchBarDefaults.trailingIconEndPadding,
+                ),
+                child: trailing,
               ),
-              child: trailing,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

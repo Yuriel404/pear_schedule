@@ -32,10 +32,12 @@ class MiuixButtonDefaults {
   MiuixButtonDefaults._();
 
   static const double minWidth = 58;
-  static const double minHeight = 40;
+  static const double minHeight = 44;
   static const double cornerRadius = 16;
-  static const EdgeInsets insideMargin =
-      EdgeInsets.symmetric(horizontal: 16, vertical: 13);
+  static const EdgeInsets insideMargin = EdgeInsets.symmetric(
+    horizontal: 16,
+    vertical: 11,
+  );
 
   /// 默认次级按钮颜色。
   static MiuixButtonColors buttonColors(BuildContext context) {
@@ -88,10 +90,8 @@ class MiuixButton extends StatelessWidget {
     final theme = MiuixTheme.of(context);
     final c = colors ?? MiuixButtonDefaults.buttonColors(context);
     final effectiveEnabled = enabled && onPressed != null;
-    final containerColor =
-        effectiveEnabled ? c.color : c.disabledColor;
-    final txtColor =
-        effectiveEnabled ? c.contentColor : c.disabledContentColor;
+    final containerColor = effectiveEnabled ? c.color : c.disabledColor;
+    final txtColor = effectiveEnabled ? c.contentColor : c.disabledContentColor;
     final shape = MiuixSquircleBorder(cornerRadius: cornerRadius);
     final radius = BorderRadius.circular(cornerRadius);
 
@@ -107,7 +107,10 @@ class MiuixButton extends StatelessWidget {
           style: theme.textStyles.button
               .copyWith(color: txtColor)
               .withMiuixWeight(theme.fontWeightAdjustment),
-          child: child,
+          child: IconTheme.merge(
+            data: IconThemeData(color: txtColor, size: 20),
+            child: child,
+          ),
         ),
       ),
     );
@@ -169,8 +172,9 @@ class MiuixTextButton extends StatelessWidget {
       insideMargin: insideMargin,
       child: AutoSpacingText(
         text,
-        style: (textStyle ?? theme.textStyles.button)
-            .withMiuixWeight(theme.fontWeightAdjustment),
+        style: (textStyle ?? theme.textStyles.button).withMiuixWeight(
+          theme.fontWeightAdjustment,
+        ),
       ),
     );
   }

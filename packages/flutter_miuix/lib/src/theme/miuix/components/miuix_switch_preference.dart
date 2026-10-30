@@ -25,7 +25,7 @@ class MiuixSwitchPreference extends StatelessWidget {
     this.endActions,
     this.bottomAction,
     this.switchColors,
-    this.insideMargin = MiuixBasicComponentDefaults.insideMargin,
+    this.insideMargin = const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
     this.holdDownState = false,
     this.enabled = true,
   });

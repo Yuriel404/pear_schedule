@@ -83,16 +83,16 @@ class MiuixCard extends StatelessWidget {
       enabled: cornerRadius > 0,
     );
 
-    Widget content = Padding(
-      padding: insideMargin,
-      child: child,
-    );
+    Widget content = Padding(padding: insideMargin, child: child);
 
     content = MiuixContentColor(
       color: cardColors.contentColor,
       child: DecoratedBox(
         decoration: ShapeDecoration(color: cardColors.color, shape: shape),
-        child: content,
+        child: ClipPath(
+          clipper: ShapeBorderClipper(shape: shape),
+          child: content,
+        ),
       ),
     );
 

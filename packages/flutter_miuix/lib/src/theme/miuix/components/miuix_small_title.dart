@@ -10,16 +10,13 @@ import 'miuix_text.dart';
 /// 小标题。对应 Kotlin `SmallTitle`。
 ///
 /// 使用主题的 `subtitle` 样式，默认颜色 `onBackgroundVariant`，
-/// 内边距 28dp × 8dp。
+/// 内边距 16dp × 8dp，与分组内容的文字起点对齐。
 class MiuixSmallTitle extends StatelessWidget {
   const MiuixSmallTitle(
     this.text, {
     super.key,
     this.textColor,
-    this.insideMargin = const EdgeInsets.symmetric(
-      horizontal: 28,
-      vertical: 8,
-    ),
+    this.insideMargin = const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
   });
 
   final String text;
@@ -27,7 +24,7 @@ class MiuixSmallTitle extends StatelessWidget {
   /// 文字颜色，默认 `MiuixTheme.colors.onBackgroundVariant`。
   final Color? textColor;
 
-  /// 内边距，默认 28dp 水平 + 8dp 垂直。
+  /// 内边距，默认 16dp 水平 + 8dp 垂直。
   final EdgeInsetsGeometry insideMargin;
 
   @override

@@ -36,7 +36,7 @@ class MiuixCheckboxColors {
 class MiuixCheckboxDefaults {
   MiuixCheckboxDefaults._();
 
-  static const double size = 26;
+  static const double size = 22;
 
   static MiuixCheckboxColors checkboxColors(BuildContext context) {
     final c = MiuixTheme.of(context).colors;

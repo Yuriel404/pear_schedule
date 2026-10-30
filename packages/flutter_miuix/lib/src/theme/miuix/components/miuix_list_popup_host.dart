@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 // Miuix Flutter 移植版 - OverlayListPopup / WindowListPopup
 // 源自 compose-miuix-ui/miuix 的 overlay/OverlayListPopup.kt、window/WindowListPopup.kt
 // 与 layout/ListPopupLayout.kt。
@@ -296,7 +297,11 @@ class _MiuixListPopupLayoutState extends State<_MiuixListPopupLayout>
       mediaViewPadding.left,
       mediaPadding.top,
       mediaSize.width - mediaViewPadding.right,
-      mediaSize.height - mediaPadding.bottom,
+      mediaSize.height -
+          math.max(
+            mediaPadding.bottom,
+            MediaQuery.viewInsetsOf(sourceContext).bottom,
+          ),
     );
     final EdgeInsets margin = _positionProvider.margins.resolve(direction);
     final double availableHeight =
@@ -316,14 +321,6 @@ class _MiuixListPopupLayoutState extends State<_MiuixListPopupLayout>
       popupPositionProvider: _positionProvider,
       parentBounds: widget.anchorBounds,
       popupContentSize: _contentSize,
-    );
-    final Offset position = _positionProvider.calculatePosition(
-      anchorBounds: widget.anchorBounds,
-      windowBounds: windowBounds,
-      textDirection: direction,
-      popupContentSize: _contentSize,
-      popupMargin: margin,
-      alignment: widget.alignment,
     );
 
     return Material(
@@ -356,9 +353,14 @@ class _MiuixListPopupLayoutState extends State<_MiuixListPopupLayout>
                 ),
               ),
             ),
-            Positioned(
-              left: position.dx,
-              top: position.dy,
+            CustomSingleChildLayout(
+              delegate: _ListPopupPositionDelegate(
+                anchorBounds: widget.anchorBounds,
+                windowBounds: windowBounds,
+                textDirection: direction,
+                positionProvider: _positionProvider,
+                alignment: widget.alignment,
+              ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   minWidth: widget.minWidth,
@@ -398,4 +400,43 @@ class _MiuixListPopupLayoutState extends State<_MiuixListPopupLayout>
       ),
     );
   }
+}
+
+class _ListPopupPositionDelegate extends SingleChildLayoutDelegate {
+  const _ListPopupPositionDelegate({
+    required this.anchorBounds,
+    required this.windowBounds,
+    required this.textDirection,
+    required this.positionProvider,
+    required this.alignment,
+  });
+
+  final Rect anchorBounds;
+  final Rect windowBounds;
+  final TextDirection textDirection;
+  final MiuixPopupPositionProvider positionProvider;
+  final MiuixPopupAlign alignment;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.loose(windowBounds.size);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) =>
+      positionProvider.calculatePosition(
+        anchorBounds: anchorBounds,
+        windowBounds: windowBounds,
+        textDirection: textDirection,
+        popupContentSize: childSize,
+        popupMargin: positionProvider.margins.resolve(textDirection),
+        alignment: alignment,
+      );
+
+  @override
+  bool shouldRelayout(_ListPopupPositionDelegate oldDelegate) =>
+      anchorBounds != oldDelegate.anchorBounds ||
+      windowBounds != oldDelegate.windowBounds ||
+      textDirection != oldDelegate.textDirection ||
+      positionProvider != oldDelegate.positionProvider ||
+      alignment != oldDelegate.alignment;
 }

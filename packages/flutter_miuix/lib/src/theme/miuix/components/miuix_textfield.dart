@@ -7,6 +7,7 @@ import 'package:text_spacing/text_spacing.dart';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoTextField;
 
 import '../foundation/miuix_squircle.dart';
 import '../theme/miuix_text_styles.dart';
@@ -38,7 +39,10 @@ class MiuixTextFieldDefaults {
   static const double cornerRadius = 16;
 
   /// 默认内边距（水平/垂直）。
-  static const EdgeInsets insideMargin = EdgeInsets.all(16);
+  static const EdgeInsets insideMargin = EdgeInsets.symmetric(
+    horizontal: 16,
+    vertical: 11,
+  );
 
   /// 聚焦时边框宽度。
   static const double borderWidth = 2;
@@ -52,7 +56,7 @@ class MiuixTextFieldDefaults {
   static MiuixTextFieldColors textFieldColors(BuildContext context) {
     final c = MiuixTheme.of(context).colors;
     return MiuixTextFieldColors(
-      backgroundColor: c.secondaryContainer,
+      backgroundColor: c.surfaceContainer,
       labelColor: c.onSecondaryContainer,
       borderColor: c.primary,
     );
@@ -247,7 +251,10 @@ class _MiuixTextFieldState extends State<MiuixTextField>
         final borderProgress = _borderController.value;
         final borderWidth = borderProgress * MiuixTextFieldDefaults.borderWidth;
         final borderColor = Color.lerp(
-                colors.backgroundColor, colors.borderColor, borderProgress)!;
+          colors.backgroundColor,
+          colors.borderColor,
+          borderProgress,
+        )!;
 
         return GestureDetector(
           // 整块区域可点击聚焦（对应 Compose 版整个输入框可点）：背景、内边距、
@@ -260,51 +267,48 @@ class _MiuixTextFieldState extends State<MiuixTextField>
                 }
               : null,
           child: DecoratedBox(
-          decoration: ShapeDecoration(
-            color: colors.backgroundColor,
-            shape: MiuixSquircleBorder(
-              cornerRadius: widget.cornerRadius,
-              side: borderWidth > 0
-                  ? BorderSide(color: borderColor, width: borderWidth)
-                  : BorderSide.none,
+            decoration: ShapeDecoration(
+              color: colors.backgroundColor,
+              shape: MiuixSquircleBorder(
+                cornerRadius: widget.cornerRadius,
+                side: borderWidth > 0
+                    ? BorderSide(color: borderColor, width: borderWidth)
+                    : BorderSide.none,
+              ),
             ),
-          ),
-          child: Padding(
-            // insideMargin 语义为“每侧”边距（对应 Kotlin DpSize.height/width，
-            // 均为单侧值 16）。故取 .top/.bottom 单侧值，不能用 .vertical
-            // （=top+bottom=32），否则上下各 padding 32 → 高度翻倍。
-            padding: EdgeInsets.only(
-              top: widget.insideMargin.top,
-              bottom: widget.insideMargin.bottom,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (widget.leadingIcon != null) widget.leadingIcon!,
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      // 单侧值：用 .left/.right，不能用 .horizontal（=left+right）。
-                      left: widget.leadingIcon != null
-                          ? 0
-                          : widget.insideMargin.left,
-                      right: widget.trailingIcon != null
-                          ? 0
-                          : widget.insideMargin.right,
-                    ),
-                    child: _buildTextArea(
-                      textStyle: textStyle,
-                      cursorColor: cursorColor,
-                      labelColor: colors.labelColor,
-                      labelProgress: labelProgress,
-                      fontWeightAdjustment: theme.fontWeightAdjustment,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (widget.leadingIcon != null) widget.leadingIcon!,
+                  Expanded(
+                    child: Padding(
+                      padding: widget.insideMargin.copyWith(
+                        left: widget.leadingIcon != null
+                            ? 0
+                            : widget.insideMargin.left,
+                        right: widget.trailingIcon != null
+                            ? 0
+                            : widget.insideMargin.right,
+                      ),
+                      child: _buildTextArea(
+                        textStyle: textStyle,
+                        cursorColor: cursorColor,
+                        labelColor: colors.labelColor,
+                        labelProgress: labelProgress,
+                        fontWeightAdjustment: theme.fontWeightAdjustment,
+                      ),
                     ),
                   ),
-                ),
-                if (widget.trailingIcon != null) widget.trailingIcon!,
-              ],
+                  if (widget.trailingIcon != null)
+                    IconTheme.merge(
+                      data: const IconThemeData(size: 20),
+                      child: widget.trailingIcon!,
+                    ),
+                ],
+              ),
             ),
-          ),
           ),
         );
       },
@@ -332,7 +336,7 @@ class _MiuixTextFieldState extends State<MiuixTextField>
         // 输入框：Floating 时下移，腾出标签空间
         Padding(
           padding: EdgeInsets.only(top: floatOffset),
-          child: TextField(
+          child: CupertinoTextField(
             controller: _controller,
             focusNode: _focusNode,
             enabled: widget.enabled,
@@ -351,14 +355,8 @@ class _MiuixTextFieldState extends State<MiuixTextField>
             minLines: widget.minLines,
             onChanged: widget.onChanged,
             onSubmitted: widget.onSubmitted,
-            decoration: const InputDecoration(
-              isDense: true,
-              contentPadding: EdgeInsets.zero,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              disabledBorder: InputBorder.none,
-            ),
+            decoration: null,
+            padding: EdgeInsets.zero,
           ),
         ),
         // 标签：Floating 时上移。必须 IgnorePointer——RenderParagraph 参与命中
