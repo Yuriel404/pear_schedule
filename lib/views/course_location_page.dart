@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_menu.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -113,7 +114,7 @@ class _CourseSearchPane extends StatelessWidget {
                     ? null
                     : () => _search(context),
                 colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                child: const Text('查询'),
+                child: const AppText('查询'),
               ),
             ],
           ),
@@ -122,7 +123,7 @@ class _CourseSearchPane extends StatelessWidget {
             _FilterSummaryRow(viewModel: viewModel),
           ],
           const SizedBox(height: 8),
-          Text(
+          AppText(
             CourseLocationSearchGuard.conditionHint,
             style: TextStyle(
               fontSize: 12,
@@ -206,7 +207,7 @@ class _AdvancedSearchButton extends StatelessWidget {
                   color: AppColors.primaryDeep,
                   borderRadius: BorderRadius.circular(999),
                 ),
-                child: Text(
+                child: AppText(
                   '$count',
                   style: const TextStyle(
                     fontSize: 10,
@@ -246,7 +247,7 @@ class _FilterSummaryRow extends StatelessWidget {
           minWidth: 0,
           minHeight: 36,
           insideMargin: const EdgeInsets.symmetric(horizontal: 8),
-          child: const Text('清空筛选', style: TextStyle(fontSize: 12)),
+          child: const AppText('清空筛选', style: TextStyle(fontSize: 12)),
         ),
       ],
     );
@@ -272,7 +273,7 @@ class _FilterChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(
-            child: Text(
+            child: AppText(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -344,7 +345,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                 children: [
                   Row(
                     children: [
-                      Text(
+                      AppText(
                         '高级搜索',
                         style: AppTypography.headline.copyWith(
                           color: AppColors.textPrimary(context),
@@ -358,7 +359,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                         minWidth: 0,
                         minHeight: 36,
                         insideMargin: const EdgeInsets.symmetric(horizontal: 8),
-                        child: const Text('重置'),
+                        child: const AppText('重置'),
                       ),
                     ],
                   ),
@@ -450,7 +451,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Text(
+                  AppText(
                     '第 13、14 节与「网课」不属于这五个大节，'
                     '只筛节次时它们不会出现在结果里。',
                     style: TextStyle(
@@ -465,7 +466,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                       Expanded(
                         child: MiuixButton(
                           onPressed: () => Navigator.of(context).pop(),
-                          child: const Text('取消'),
+                          child: const AppText('取消'),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -478,7 +479,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                           colors: MiuixButtonDefaults.buttonColorsPrimary(
                             context,
                           ),
-                          child: Text(
+                          child: AppText(
                             _draft.isEmpty
                                 ? '确定'
                                 : '应用 ${_draft.activeCount} 项条件',
@@ -510,7 +511,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
             child: MiuixCircularProgressIndicator(strokeWidth: 2),
           ),
           const SizedBox(width: 8),
-          Text(
+          AppText(
             '正在获取院系列表…',
             style: TextStyle(
               fontSize: 12,
@@ -526,7 +527,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
       return Row(
         children: [
           Expanded(
-            child: Text(
+            child: AppText(
               '院系列表获取失败，可先用课程名与周次 / 节次筛选',
               style: TextStyle(
                 fontSize: 12,
@@ -547,7 +548,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
               children: [
                 const Icon(Icons.refresh_rounded, size: 16),
                 const SizedBox(width: 6),
-                const Text('重试'),
+                const AppText('重试'),
               ],
             ),
           ),
@@ -599,7 +600,7 @@ class _RangeRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        AppText(
           label,
           style: TextStyle(
             fontSize: 12,
@@ -626,7 +627,7 @@ class _RangeRow extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Text(
+              child: AppText(
                 '至',
                 style: TextStyle(
                   fontSize: 12,

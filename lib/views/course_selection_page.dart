@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_refresh.dart';
 import '../widgets/app_disclosure.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -156,7 +157,7 @@ class _OverviewCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
+                child: AppText(
                   '通识选修汇总',
                   style: AppTypography.headline.copyWith(color: textPrimary),
                 ),
@@ -197,19 +198,19 @@ class _OverviewCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Text(
+          AppText(
             '课程学分合计 ${formatCredits(summary.generalElectiveTotalCredits)}（含未通过课程）',
             style: TextStyle(fontSize: 12, color: textSecondary, height: 1.4),
           ),
           const SizedBox(height: 4),
-          Text(
+          AppText(
             '共 ${summary.electiveCategoryCount} 个类别 · '
             '已分类 ${summary.classifiedElectiveCount} 门 · '
             '未分类 ${summary.unclassifiedElectiveCount} 门',
             style: TextStyle(fontSize: 12, color: textSecondary, height: 1.4),
           ),
           const SizedBox(height: 4),
-          Text(
+          AppText(
             '选修学分只统计通识教育选修课，专业选修课在下方单独成组、不并入。',
             style: TextStyle(fontSize: 12, color: textSecondary, height: 1.4),
           ),
@@ -232,7 +233,7 @@ class _OverviewCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
+                    child: AppText(
                       summary.catalogLoaded
                           ? '分类表本次刷新失败，仍在用上次加载的结果。'
                           : '分类表未加载成功，通识选修课暂时全部归入「未分类」。',
@@ -248,7 +249,7 @@ class _OverviewCard extends StatelessWidget {
                     minWidth: 0,
                     minHeight: 36,
                     insideMargin: const EdgeInsets.symmetric(horizontal: 8),
-                    child: const Text('重试'),
+                    child: const AppText('重试'),
                   ),
                 ],
               ),
@@ -290,7 +291,7 @@ class _NatureCard extends StatelessWidget {
         title: Row(
           children: [
             Expanded(
-              child: Text(
+              child: AppText(
                 group.nature,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -302,7 +303,7 @@ class _NatureCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
+            AppText(
               '${group.courseCount} 门',
               style: TextStyle(
                 fontSize: 12,
@@ -311,7 +312,7 @@ class _NatureCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
+            AppText(
               '${formatCredits(group.earnedCredits)} 学分',
               style: TextStyle(
                 fontSize: 12,
@@ -321,7 +322,7 @@ class _NatureCard extends StatelessWidget {
             ),
           ],
         ),
-        subtitle: Text(
+        subtitle: AppText(
           passedText,
           style: TextStyle(fontSize: 12, color: textSecondary),
         ),
@@ -396,7 +397,7 @@ class _CategoryBlock extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
+                child: AppText(
                   category.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -410,7 +411,7 @@ class _CategoryBlock extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
+              AppText(
                 '${category.courseCount} 门 · '
                 '${formatCredits(category.earnedCredits)} 学分',
                 style: TextStyle(
@@ -424,7 +425,7 @@ class _CategoryBlock extends StatelessWidget {
           if (category.isUnclassified)
             Padding(
               padding: const EdgeInsets.only(top: 2, left: 11),
-              child: Text(
+              child: AppText(
                 '分类表里没有匹配到这些课程的课程号或名称。',
                 style: TextStyle(
                   fontSize: 12,
@@ -500,7 +501,7 @@ class _CourseRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              AppText(
                 entry.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -512,7 +513,7 @@ class _CourseRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 3),
-              Text(
+              AppText(
                 [
                   if (meta.isNotEmpty) meta.join(' | '),
                   '学分 ${formatCredits(course.credit)}',
@@ -537,7 +538,7 @@ class _CourseRow extends StatelessWidget {
               color: scoreBackground,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Text(
+            child: AppText(
               entry.score,
               style: TextStyle(
                 fontSize: 13,
@@ -576,7 +577,7 @@ class _DataNotesCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          AppText(
             '数据说明',
             style: TextStyle(
               fontSize: 14,
@@ -604,7 +605,7 @@ class _DataNotesCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
+                    child: AppText(
                       note,
                       style: TextStyle(
                         fontSize: 12,
@@ -638,7 +639,7 @@ class _Metric extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        AppText(
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -652,7 +653,7 @@ class _Metric extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 3),
-        Text(
+        AppText(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -726,7 +727,7 @@ class _Banner extends StatelessWidget {
           Icon(icon, size: 16, color: AppColors.textSecondary(context)),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
+            child: AppText(
               message,
               style: TextStyle(
                 color: AppColors.textSecondary(context),
@@ -767,7 +768,7 @@ class _ErrorBanner extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
+            child: AppText(
               '成绩刷新失败：$message',
               style: TextStyle(
                 fontSize: 12,
@@ -805,14 +806,14 @@ class _EmptyState extends StatelessWidget {
             children: [
               Icon(icon, size: 40, color: AppColors.primaryDeep),
               const SizedBox(height: 14),
-              Text(
+              AppText(
                 title,
                 style: AppTypography.headline.copyWith(
                   color: AppColors.textPrimary(context),
                 ),
               ),
               const SizedBox(height: 8),
-              Text(
+              AppText(
                 message,
                 textAlign: TextAlign.center,
                 style: TextStyle(

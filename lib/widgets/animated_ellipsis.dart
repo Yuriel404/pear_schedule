@@ -6,6 +6,7 @@
 /// 系统开启「减少动画」时不再循环，直接显示完整的三个点。
 library;
 
+import 'app_text.dart';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart' show Colors;
@@ -79,7 +80,7 @@ class _AnimatedEllipsisState extends State<AnimatedEllipsis>
             : _litDots.value.clamp(0, widget.dotCount).toInt();
         final base = widget.style;
         final color = base?.color ?? DefaultTextStyle.of(context).style.color;
-        return Text.rich(
+        return AppText.rich(
           TextSpan(
             style: base,
             children: [

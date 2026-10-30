@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'package:flutter/widgets.dart';
@@ -69,7 +70,7 @@ class _ExamsPageState extends State<ExamsPage> {
               color: AppColors.cardSoft(context),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Text(
+            child: AppText(
               '当前展示的为本地缓存考试安排',
               style: TextStyle(
                 color: AppColors.textSecondary(context),
@@ -99,14 +100,14 @@ class _ExamsPageState extends State<ExamsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    AppText(
                       viewModel.semesterName ?? '当前学期',
                       style: AppTypography.body.copyWith(
                         color: AppColors.textPrimary(context),
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    AppText(
                       '共 ${exams.length} 场考试',
                       style: TextStyle(
                         fontSize: 13,
@@ -149,7 +150,7 @@ class _ExamCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    AppText(
                       exam.title,
                       style: AppTypography.body.copyWith(
                         color: AppColors.textPrimary(context),
@@ -157,7 +158,7 @@ class _ExamCard extends StatelessWidget {
                     ),
                     if (exam.courseCode.isNotEmpty) ...[
                       const SizedBox(height: 6),
-                      Text(
+                      AppText(
                         exam.courseCode,
                         style: TextStyle(
                           fontSize: 12,
@@ -179,7 +180,7 @@ class _ExamCard extends StatelessWidget {
                     color: AppColors.accentContainer(context),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Text(
+                  child: AppText(
                     '座位 ${exam.seatNumber}',
                     style: const TextStyle(
                       fontSize: 13,
@@ -229,7 +230,7 @@ class _ExamChip extends StatelessWidget {
         children: [
           Icon(icon, size: 16, color: AppColors.primaryDeep),
           const SizedBox(width: 6),
-          Text(
+          AppText(
             label,
             style: TextStyle(
               fontSize: 12,
@@ -265,14 +266,14 @@ class _ExamPlaceholder extends StatelessWidget {
                 color: AppColors.primaryDeep,
               ),
               const SizedBox(height: 14),
-              Text(
+              AppText(
                 title,
                 style: AppTypography.headline.copyWith(
                   color: AppColors.textPrimary(context),
                 ),
               ),
               const SizedBox(height: 8),
-              Text(
+              AppText(
                 message,
                 textAlign: TextAlign.center,
                 style: TextStyle(

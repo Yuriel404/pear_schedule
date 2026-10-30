@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'package:flutter/widgets.dart';
@@ -63,7 +64,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 28),
-        child: Text(
+        child: AppText(
           '尚无检查记录',
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -96,7 +97,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
+                  child: AppText(
                     _title(record),
                     style: TextStyle(
                       color: AppColors.textPrimary(context),
@@ -105,7 +106,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
                     ),
                   ),
                 ),
-                Text(
+                AppText(
                   '${(record.durationMs / 1000).toStringAsFixed(1)}s',
                   style: TextStyle(
                     color: AppColors.textSecondary(context),
@@ -115,7 +116,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
               ],
             ),
             const SizedBox(height: 6),
-            Text(
+            AppText(
               _at(record.at),
               style: TextStyle(
                 color: AppColors.textSecondary(context),
@@ -124,7 +125,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
             ),
             if (record.message.isNotEmpty) ...[
               const SizedBox(height: 4),
-              Text(
+              AppText(
                 record.message,
                 style: TextStyle(
                   color: AppColors.textSecondary(context),

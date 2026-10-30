@@ -857,6 +857,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.7.12"
+  text_spacing:
+    dependency: "direct main"
+    description:
+      path: "packages/text_spacing"
+      relative: true
+    source: path
+    version: "1.0.0"
   timezone:
     dependency: transitive
     description:

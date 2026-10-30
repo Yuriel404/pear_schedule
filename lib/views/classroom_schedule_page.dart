@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_date_picker.dart';
 import '../widgets/app_messages.dart';
 import '../widgets/app_dialog.dart';
@@ -62,7 +63,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                 _buildTimeRow(context),
                 if (viewModel.isNowMode) ...[
                   const SizedBox(height: 6),
-                  Text(
+                  AppText(
                     viewModel.dateDetail,
                     style: TextStyle(
                       fontSize: 11.5,
@@ -73,7 +74,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                 ],
                 if (viewModel.semesterStartDate == null) ...[
                   const SizedBox(height: 2),
-                  Text(
+                  AppText(
                     '未设置学期开始日期，无法换算具体日期（可在设置中同步）',
                     style: TextStyle(
                       fontSize: 11.5,
@@ -86,7 +87,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                 _buildSectionRangeRow(context),
                 if (viewModel.isNowMode) ...[
                   const SizedBox(height: 4),
-                  Text(
+                  AppText(
                     '「现在」只显示当前大节；节次范围决定向教务请求哪几节',
                     style: TextStyle(
                       fontSize: 11,
@@ -247,7 +248,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Text(
+          child: AppText(
             '至',
             style: TextStyle(
               fontSize: 12,
@@ -332,7 +333,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
+                    AppText(
                       viewModel.emptyMessage ?? '该日期暂无排课数据',
                       textAlign: TextAlign.center,
                       style: TextStyle(
@@ -348,7 +349,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                         minWidth: 0,
                         minHeight: 36,
                         insideMargin: const EdgeInsets.symmetric(horizontal: 8),
-                        child: const Text('清除筛选'),
+                        child: const AppText('清除筛选'),
                       ),
                     ],
                   ],
@@ -372,7 +373,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
       children: [
         Row(
           children: [
-            Text(
+            AppText(
               viewModel.resultTitle,
               style: TextStyle(
                 fontSize: 13,
@@ -381,7 +382,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
               ),
             ),
             const Spacer(),
-            Text(
+            AppText(
               '${rooms.length} 间教室',
               style: TextStyle(
                 fontSize: 12,
@@ -435,7 +436,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
   }
 
   Widget _buildFootnote(BuildContext context) {
-    return Text(
+    return AppText(
       '教务只提供「按教学楼」的教室课表；未列出的教室表示该周次没有排课，不等于空闲。',
       style: TextStyle(
         fontSize: 11,
@@ -468,7 +469,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                         color: Colors.white,
                       ),
                     )
-                  : const Text(
+                  : const AppText(
                       '查询',
                       style: TextStyle(
                         fontSize: 14,
@@ -509,14 +510,14 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  AppText(
                     '按周次选择',
                     style: AppTypography.headline.copyWith(
                       color: AppColors.textPrimary(context),
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
+                  AppText(
                     '选择第几周、周几，效果与在日历里点那一天相同',
                     style: TextStyle(
                       fontSize: 11.5,
@@ -573,7 +574,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     child: MiuixButton(
                       onPressed: () => Navigator.of(context).pop(true),
                       colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                      child: const Text('确定'),
+                      child: const AppText('确定'),
                     ),
                   ),
                 ],
@@ -592,7 +593,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
   ///
   /// 节次范围放在主界面上，同一个条件不设第二个入口。
   Future<void> _openFilters(BuildContext context) async {
-    final controller = TextEditingController(text: viewModel.roomFilter);
+    final controller = AppTextEditingController(text: viewModel.roomFilter);
     final action = await showAppBottomSheet<String>(
       context: context,
 
@@ -610,14 +611,14 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  AppText(
                     '筛选',
                     style: AppTypography.headline.copyWith(
                       color: AppColors.textPrimary(context),
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
+                  AppText(
                     '输入教室号片段，只在当前结果里过滤',
                     style: TextStyle(
                       fontSize: 11.5,
@@ -641,7 +642,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                       Expanded(
                         child: MiuixButton(
                           onPressed: () => Navigator.of(context).pop('clear'),
-                          child: const Text('清除'),
+                          child: const AppText('清除'),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -651,7 +652,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                           colors: MiuixButtonDefaults.buttonColorsPrimary(
                             context,
                           ),
-                          child: const Text('确定'),
+                          child: const AppText('确定'),
                         ),
                       ),
                     ],
@@ -786,7 +787,7 @@ class _SmallFieldButton extends StatelessWidget {
     return MiuixTooltipBox(
       semanticLabel: tooltip,
       tooltip: (context, scope) =>
-          MiuixPlainTooltip(scope: scope, child: Text(tooltip)),
+          MiuixPlainTooltip(scope: scope, child: AppText(tooltip)),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: MiuixSurface(
@@ -807,7 +808,7 @@ class _SmallFieldButton extends StatelessWidget {
               ),
               child: icon != null
                   ? Icon(icon, size: 18, color: foreground)
-                  : Text(
+                  : AppText(
                       label ?? '',
                       style: TextStyle(
                         fontSize: 13,
@@ -857,7 +858,7 @@ class _QuickModeButton extends StatelessWidget {
                     : AppColors.divider(context),
               ),
             ),
-            child: Text(
+            child: AppText(
               label,
               style: TextStyle(
                 fontSize: 12.5,
@@ -910,7 +911,7 @@ class _FilterButton extends StatelessWidget {
               children: [
                 Icon(Icons.tune_rounded, size: 14, color: color),
                 const SizedBox(width: 4),
-                Text(
+                AppText(
                   '筛选',
                   style: TextStyle(
                     fontSize: 11.5,
@@ -972,7 +973,7 @@ class _RoomTile extends StatelessWidget {
                       Flexible(
                         child: Padding(
                           padding: const EdgeInsets.only(left: 6),
-                          child: Text(
+                          child: AppText(
                             room.roomName,
                             maxLines: 2,
                             textAlign: TextAlign.center,
@@ -1048,7 +1049,7 @@ class _RoomCourseBlock extends StatelessWidget {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(
+                      child: AppText(
                         course.courseName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -1066,7 +1067,7 @@ class _RoomCourseBlock extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 2),
-                Text(
+                AppText(
                   course.listSubtitle,
                   style: TextStyle(
                     fontSize: 11.5,
@@ -1097,7 +1098,7 @@ class _NowBadge extends StatelessWidget {
         color: isDark ? const Color(0xFF2C4A38) : const Color(0xFFE6F6EC),
         borderRadius: BorderRadius.circular(7),
       ),
-      child: Text(
+      child: AppText(
         '上课中',
         style: TextStyle(
           fontSize: 11,
@@ -1125,7 +1126,7 @@ class _WholeDayEntry extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           child: Column(
             children: [
-              Text(
+              AppText(
                 '查看全天排课',
                 style: TextStyle(
                   fontSize: 13.5,
@@ -1134,7 +1135,7 @@ class _WholeDayEntry extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 3),
-              Text(
+              AppText(
                 '查看该教学楼当天其他时段的课程',
                 style: TextStyle(
                   fontSize: 11.5,
@@ -1181,7 +1182,7 @@ class _ErrorPanel extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Text(
+              child: AppText(
                 message,
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -1197,7 +1198,7 @@ class _ErrorPanel extends StatelessWidget {
               minWidth: 0,
               minHeight: 36,
               insideMargin: const EdgeInsets.symmetric(horizontal: 8),
-              child: const Text('重试'),
+              child: const AppText('重试'),
             ),
           ],
         ),
@@ -1253,7 +1254,7 @@ class ClassroomWeekPage extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              AppText(
                 week == null ? '本周排课' : '第 $week 周',
                 style: TextStyle(
                   fontSize: 13,
@@ -1262,7 +1263,7 @@ class ClassroomWeekPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
+              AppText(
                 entries.isEmpty
                     ? '该教室本周没有排课'
                     : '共 ${entries.length} 个课程格 · 点击格子查看详情',
@@ -1275,7 +1276,7 @@ class ClassroomWeekPage extends StatelessWidget {
               Expanded(
                 child: blocks.isEmpty
                     ? Center(
-                        child: Text(
+                        child: AppText(
                           '该教室本周没有排课',
                           style: TextStyle(
                             fontSize: 14,

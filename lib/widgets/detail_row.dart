@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'package:flutter/widgets.dart';
 
 import '../app/app_colors.dart';
@@ -18,7 +19,7 @@ class DetailRow extends StatelessWidget {
         children: [
           SizedBox(
             width: 88,
-            child: Text(
+            child: AppText(
               label,
               softWrap: false,
               maxLines: 1,
@@ -29,7 +30,7 @@ class DetailRow extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Text(
+            child: AppText(
               value,
               style: AppTypography.body.copyWith(
                 color: AppColors.textPrimary(context),

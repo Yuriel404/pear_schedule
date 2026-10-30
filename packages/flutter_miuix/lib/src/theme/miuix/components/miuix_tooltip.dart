@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - Tooltip
 // 源自 compose-miuix-ui/miuix 的 Tooltip.kt。
 // SPDX-License-Identifier: Apache-2.0
@@ -591,7 +592,7 @@ class _MiuixRichTooltipBoxState extends State<MiuixRichTooltipBox> {
         scope: scope,
         colors: palette,
         showCaret: widget.showCaret,
-        title: widget.title == null ? null : Text(widget.title!),
+        title: widget.title == null ? null : AutoSpacingText(widget.title!),
         action: widget.actionText == null
             ? null
             : TextButton(
@@ -608,9 +609,9 @@ class _MiuixRichTooltipBoxState extends State<MiuixRichTooltipBox> {
                   widget.onActionPressed?.call();
                   _state.dismiss();
                 },
-                child: Text(widget.actionText!),
+                child: AutoSpacingText(widget.actionText!),
               ),
-        text: Text(widget.text),
+        text: AutoSpacingText(widget.text),
       ),
       child: widget.child,
     );

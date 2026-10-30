@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - Button
 // 源自 compose-miuix-ui/miuix 的 Button.kt。
 // SPDX-License-Identifier: Apache-2.0
@@ -166,7 +167,7 @@ class MiuixTextButton extends StatelessWidget {
       minHeight: minHeight,
       colors: colors,
       insideMargin: insideMargin,
-      child: Text(
+      child: AutoSpacingText(
         text,
         style: (textStyle ?? theme.textStyles.button)
             .withMiuixWeight(theme.fontWeightAdjustment),

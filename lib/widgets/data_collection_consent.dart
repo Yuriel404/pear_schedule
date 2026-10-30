@@ -11,6 +11,7 @@
 ///   而实际上这一步是 opt-in、拒绝也完全不影响使用。
 library;
 
+import 'app_text.dart';
 
 import '../app/app_typography.dart';
 
@@ -154,7 +155,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                   controller: _scrollController,
                   // 右侧留出滚动条的位置，免得它压住正文最后几个字。
                   padding: const EdgeInsets.only(right: 12),
-                  child: Text.rich(
+                  child: AppText.rich(
                     TextSpan(
                       children: [
                         const TextSpan(text: policyBodyHead),
@@ -197,7 +198,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
       actions: [
         MiuixButton(
           onPressed: () => Navigator.of(context).pop(PolicyDecision.declined),
-          child: const Text('不同意并退出'),
+          child: const AppText('不同意并退出'),
         ),
         MiuixButton(
           colors: MiuixButtonDefaults.buttonColorsPrimary(context),
@@ -210,7 +211,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                       : PolicyDecision.agreedWithoutData,
                 )
               : null,
-          child: const Text('同意并继续'),
+          child: const AppText('同意并继续'),
         ),
       ],
     );
@@ -248,7 +249,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    AppText(
                       title,
                       style: TextStyle(
                         color: AppColors.textPrimary(context),
@@ -258,7 +259,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                     ),
                     if (subtitle != null) ...[
                       const SizedBox(height: 2),
-                      Text(
+                      AppText(
                         subtitle,
                         style: TextStyle(
                           color: AppColors.textSecondary(context),
@@ -289,7 +290,7 @@ Widget _buildPolicyLink(BuildContext context) {
   final baseStyle = AppTypography.callout;
   return GestureDetector(
     onTap: () => AppScope.of(context).links.open(privacyPolicyUrl),
-    child: Text(
+    child: AppText(
       '《隐私政策》',
       style: baseStyle.copyWith(
         color: MiuixTheme.of(context).colors.primary,

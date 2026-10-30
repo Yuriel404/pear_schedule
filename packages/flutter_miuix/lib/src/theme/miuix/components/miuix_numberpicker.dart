@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - NumberPicker
 // 源自 compose-miuix-ui/miuix 的 NumberPicker.kt。
 // 垂直滚动数字选择器，中心选中，远离中心的项渐隐缩小，支持循环与惯性 snap。
@@ -301,7 +302,7 @@ class _MiuixNumberPickerState extends State<MiuixNumberPicker>
         scale: scale,
         child: Opacity(
           opacity: alpha,
-          child: Text(
+          child: AutoSpacingText(
             _labelFor(widget.min + itemIndex),
             style: textStyle.copyWith(color: textColor),
             textAlign: TextAlign.center,

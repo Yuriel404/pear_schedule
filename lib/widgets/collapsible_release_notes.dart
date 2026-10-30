@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart' show Icons;
@@ -38,12 +39,12 @@ class _CollapsibleReleaseNotesState extends State<CollapsibleReleaseNotes> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
+                  child: AppText(
                     '软件日志',
                     style: AppTypography.headline.copyWith(color: textPrimary),
                   ),
                 ),
-                Text(
+                AppText(
                   _expanded ? '收起' : '展开',
                   style: TextStyle(color: textSecondary, fontSize: 12),
                 ),

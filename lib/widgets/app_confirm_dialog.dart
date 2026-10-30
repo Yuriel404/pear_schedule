@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'app_dialog.dart';
 import 'package:flutter/widgets.dart';
 
@@ -43,7 +44,7 @@ class AppConfirmDialog extends StatelessWidget {
     return AppDialog(
       sheet: false,
       title: title,
-      content: Text(
+      content: AppText(
         message,
         style: theme.textStyles.body1.copyWith(
           color: theme.colors.onSurfaceSecondary,
@@ -52,12 +53,12 @@ class AppConfirmDialog extends StatelessWidget {
       actions: [
         MiuixButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(cancelLabel),
+          child: AppText(cancelLabel),
         ),
         MiuixButton(
           colors: MiuixButtonDefaults.buttonColorsPrimary(context),
           onPressed: () => Navigator.of(context).pop(true),
-          child: Text(confirmLabel),
+          child: AppText(confirmLabel),
         ),
       ],
     );

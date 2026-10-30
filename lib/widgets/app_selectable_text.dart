@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -15,7 +16,7 @@ class AppSelectableText extends StatelessWidget {
           anchors: region.contextMenuAnchors,
           buttonItems: region.contextMenuButtonItems,
         ),
-    child: Text(
+    child: AppText(
       data,
       style: style,
       selectionColor: MiuixTheme.of(

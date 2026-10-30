@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - GlassNavigationBar
 // 源自 compose-miuix-ui/miuix 的 GlassNavigationBar.kt、NavigationDragTarget.kt。
 // SPDX-License-Identifier: Apache-2.0
@@ -450,7 +451,7 @@ class _MiuixGlassNavigationBarState extends State<MiuixGlassNavigationBar>
                                                     ),
                                                     if (widget.items[i].label !=
                                                         null)
-                                                      Text(
+                                                      AutoSpacingText(
                                                         widget.items[i].label!,
                                                         maxLines: 2,
                                                         textAlign:

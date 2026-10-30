@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_preference.dart';
 import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_refresh.dart';
@@ -209,7 +210,7 @@ class _SchedulePageState extends State<SchedulePage> {
                                     : '隐藏姓名',
                                 tooltip: (context, scope) => MiuixPlainTooltip(
                                   scope: scope,
-                                  child: Text(
+                                  child: AppText(
                                     viewModel.hideStudentName ? '显示姓名' : '隐藏姓名',
                                   ),
                                 ),
@@ -415,7 +416,7 @@ class _SchedulePlaceholder extends StatelessWidget {
                       children: [
                         Icon(icon, size: 42, color: AppColors.primaryDeep),
                         const SizedBox(height: 14),
-                        Text(
+                        AppText(
                           title,
                           textAlign: TextAlign.center,
                           style: AppTypography.headline.copyWith(
@@ -423,7 +424,7 @@ class _SchedulePlaceholder extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        Text(
+                        AppText(
                           message,
                           textAlign: TextAlign.center,
                           style: TextStyle(

@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_messages.dart';
 import '../widgets/app_dialog.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -83,7 +84,7 @@ class CustomCoursesPage extends StatelessWidget {
                         children: [
                           const Icon(Icons.add_rounded),
                           const SizedBox(width: 8),
-                          const Text('添加课程'),
+                          const AppText('添加课程'),
                         ],
                       ),
                     ),
@@ -171,14 +172,14 @@ class _CustomCourseCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    AppText(
                       course.title,
                       style: AppTypography.body.copyWith(
                         color: AppColors.textPrimary(context),
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Text(
+                    AppText(
                       _formatTimeLine(course),
                       style: TextStyle(
                         fontSize: 13,
@@ -291,7 +292,7 @@ class _InfoChip extends StatelessWidget {
         children: [
           Icon(icon, size: 16, color: AppColors.primaryDeep),
           const SizedBox(width: 6),
-          Text(
+          AppText(
             label,
             style: TextStyle(
               fontSize: 12,
@@ -324,14 +325,14 @@ class _EmptyCustomCourseView extends StatelessWidget {
                 color: AppColors.primaryDeep,
               ),
               const SizedBox(height: 14),
-              Text(
+              AppText(
                 '还没有自定义课程',
                 style: AppTypography.headline.copyWith(
                   color: AppColors.textPrimary(context),
                 ),
               ),
               const SizedBox(height: 8),
-              Text(
+              AppText(
                 '手动添加、编辑或删除本地课程',
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -575,11 +576,11 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
   void initState() {
     super.initState();
     final course = widget.initialCourse;
-    _titleController = TextEditingController(text: course?.title ?? '');
-    _noteController = TextEditingController();
-    _noteWeekController = TextEditingController();
-    _locationController = TextEditingController(text: course?.location ?? '');
-    _teacherController = TextEditingController(text: course?.teacher ?? '');
+    _titleController = AppTextEditingController(text: course?.title ?? '');
+    _noteController = AppTextEditingController();
+    _noteWeekController = AppTextEditingController();
+    _locationController = AppTextEditingController(text: course?.location ?? '');
+    _teacherController = AppTextEditingController(text: course?.teacher ?? '');
     // 已有备注还原成标签：全学期备注一条；按周备注按内容分组，避免逐周重复。
     if (course != null) {
       if (course.note.trim().isNotEmpty) {
@@ -597,7 +598,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
         _noteEntries.add(_NoteEntry(text: entry.key, weeks: entry.value));
       }
     }
-    _weeksController = TextEditingController(
+    _weeksController = AppTextEditingController(
       text: course != null
           ? viewModel.weeksToInput(course.activeWeeks)
           : viewModel.weeksToInput(widget.initialWeeks ?? const [1]),
@@ -715,7 +716,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
           child: MiuixButton(
             onPressed: _submit,
             colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-            child: const Text('保存课程'),
+            child: const AppText('保存课程'),
           ),
         ),
       ],
@@ -732,7 +733,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
       children: [
         // 说明只用一行小字，不再在输入框上方放长句：
         // 那句会和输入框自己的标签 / hint 挤在一起。
-        Text(
+        AppText(
           '备注（可选）：留空周次表示全学期，可添加多条。',
           style: TextStyle(
             fontSize: 12,
@@ -752,7 +753,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(_noteEntryLabel(_noteEntries[index])),
+                      AppText(_noteEntryLabel(_noteEntries[index])),
                       MiuixIconButton(
                         onPressed: () =>
                             setState(() => _noteEntries.removeAt(index)),
@@ -790,7 +791,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
               children: [
                 const Icon(Icons.add_rounded, size: 18),
                 const SizedBox(width: 6),
-                const Text('添加备注'),
+                const AppText('添加备注'),
               ],
             ),
           ),

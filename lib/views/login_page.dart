@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_preference.dart';
 import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_selectable_text.dart';
@@ -185,7 +186,7 @@ class _LoginPageState extends State<LoginPage> {
                                         Icons.system_update_alt_rounded,
                                       ),
                                 const SizedBox(width: 8),
-                                Text(
+                                AppText(
                                   about.isCheckingUpdate ? '检测中...' : '检查更新',
                                 ),
                               ],
@@ -211,7 +212,7 @@ class _LoginPageState extends State<LoginPage> {
                             children: [
                               const Icon(Icons.bug_report_outlined, size: 18),
                               const SizedBox(width: 8),
-                              const Text('诊断日志'),
+                              const AppText('诊断日志'),
                             ],
                           ),
                         ),
@@ -239,7 +240,7 @@ class _LoginPageState extends State<LoginPage> {
                                 size: 18,
                               ),
                               const SizedBox(width: 8),
-                              const Text('网络诊断'),
+                              const AppText('网络诊断'),
                             ],
                           ),
                         ),
@@ -264,7 +265,7 @@ class _LoginPageState extends State<LoginPage> {
                             children: [
                               const Icon(Icons.forum_outlined, size: 18),
                               const SizedBox(width: 8),
-                              const Text('反馈群'),
+                              const AppText('反馈群'),
                             ],
                           ),
                         ),
@@ -272,7 +273,7 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     if (about.updateMessage?.isNotEmpty ?? false) ...[
                       const SizedBox(height: 10),
-                      Text(
+                      AppText(
                         about.updateMessage!,
                         style: TextStyle(color: textSecondary, height: 1.45),
                       ),
@@ -285,7 +286,7 @@ class _LoginPageState extends State<LoginPage> {
                     const SizedBox(height: 20),
                     const CollapsibleReleaseNotes(),
                     const SizedBox(height: 16),
-                    Text(
+                    AppText(
                       '感谢列表 (排名不分先后)',
                       style: AppTypography.headline.copyWith(
                         color: textPrimary,
@@ -390,7 +391,7 @@ class _LoginPageState extends State<LoginPage> {
                 MiuixButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
                   colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                  child: const Text('知道了'),
+                  child: const AppText('知道了'),
                 ),
               ],
             );
@@ -430,7 +431,7 @@ class _LoginPageState extends State<LoginPage> {
             MiuixTooltipBox(
               semanticLabel: '关于',
               tooltip: (context, scope) =>
-                  MiuixPlainTooltip(scope: scope, child: Text('关于')),
+                  MiuixPlainTooltip(scope: scope, child: AppText('关于')),
               child: MiuixIconButton(
                 onPressed: () => _showAboutDialog(context),
                 child: Icon(Icons.info_outline_rounded, color: headerColor),
@@ -442,7 +443,7 @@ class _LoginPageState extends State<LoginPage> {
                   : '切换到暗色主题',
               tooltip: (context, scope) => MiuixPlainTooltip(
                 scope: scope,
-                child: Text(
+                child: AppText(
                   viewModel.themeMode == 'dark' ? '切换到浅色主题' : '切换到暗色主题',
                 ),
               ),
@@ -496,7 +497,7 @@ class _UpdateCapsule extends StatelessWidget {
                   color: AppColors.primaryDeep,
                 ),
                 const SizedBox(width: 5),
-                Text(
+                AppText(
                   '发现新版本',
                   style: TextStyle(
                     fontSize: 12.5,
@@ -534,7 +535,7 @@ class _AboutSection extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            AppText(
               title,
               style: TextStyle(
                 color: AppColors.textPrimary(context),
@@ -543,7 +544,7 @@ class _AboutSection extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             for (final item in items) ...[
-              Text(
+              AppText(
                 item,
                 style: TextStyle(
                   color: AppColors.textSecondary(context),
@@ -603,7 +604,7 @@ class _AboutFeedbackLink extends StatelessWidget {
               Icon(Icons.open_in_new_rounded, size: 16, color: linkColor),
               const SizedBox(width: 8),
               Expanded(
-                child: Text.rich(
+                child: AppText.rich(
                   TextSpan(
                     style: TextStyle(
                       fontSize: 13,
@@ -660,7 +661,7 @@ class _AboutSponsorCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            AppText(
               title,
               style: TextStyle(
                 color: AppColors.textPrimary(context),
@@ -668,7 +669,7 @@ class _AboutSponsorCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            Text(
+            AppText(
               description,
               style: TextStyle(
                 color: AppColors.textSecondary(context),
@@ -681,7 +682,7 @@ class _AboutSponsorCard extends StatelessWidget {
               _AboutSponsorImageFrame(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(
+                  child: AppText(
                     '在代码中填写赞助图片路径后会显示在这里。',
                     textAlign: TextAlign.center,
                     style: TextStyle(
@@ -757,7 +758,7 @@ class _AboutSponsorImageError extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Text(
+      child: AppText(
         message,
         textAlign: TextAlign.center,
         style: TextStyle(
@@ -780,10 +781,10 @@ class LoginCard extends StatefulWidget {
 class _LoginCardState extends State<LoginCard> {
   late final LoginViewModel viewModel = AppScope.of(context).login;
 
-  final _usernameController = TextEditingController();
+  final _usernameController = AppTextEditingController();
   final _usernameFocusNode = FocusNode();
-  final _passwordController = TextEditingController();
-  final _captchaController = TextEditingController();
+  final _passwordController = AppTextEditingController();
+  final _captchaController = AppTextEditingController();
 
   /// 登录卡片当前展示哪一种方式：账密表单，或免密登录面板。
   _LoginMode _loginMode = _LoginMode.account;
@@ -912,27 +913,27 @@ class _LoginCardState extends State<LoginCard> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                AppText(
                   '开启单处登录后，同一账号在同一时间只能有一个登录会话。'
                   '（如您账号没有开启单处登录功能，请您忽略该选项。）',
                   style: bodyStyle,
                 ),
                 const SizedBox(height: 8),
-                Text(
+                AppText(
                   '当您勾选强制登录选项后，若统一身份认证系统提示账号已在其他设备'
                   '登录，梨课程会自动选择「踢出会话并继续」完成登录。',
                   style: bodyStyle,
                 ),
                 const SizedBox(height: 8),
-                Text('这将导致您其他设备的统一身份认证登录失效。', style: bodyStyle),
+                AppText('这将导致您其他设备的统一身份认证登录失效。', style: bodyStyle),
                 const SizedBox(height: 8),
-                Text(
+                AppText(
                   '如您不选择该选项，若统一身份认证系统提示账号已在其他设备登录，'
                   '梨课程会展示弹窗询问是否踢出会话并继续登录。',
                   style: bodyStyle,
                 ),
                 const SizedBox(height: 8),
-                Text.rich(
+                AppText.rich(
                   TextSpan(
                     style: bodyStyle,
                     children: [
@@ -957,7 +958,7 @@ class _LoginCardState extends State<LoginCard> {
             MiuixButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-              child: const Text('知道了'),
+              child: const AppText('知道了'),
             ),
           ],
         );
@@ -1146,7 +1147,7 @@ class _LoginCardState extends State<LoginCard> {
             if (viewModel.isStudentIdIncomplete)
               const Padding(
                 padding: EdgeInsets.only(top: 8),
-                child: Text('学号可能不完整'),
+                child: AppText('学号可能不完整'),
               ),
             const SizedBox(height: 16),
             _InputField(
@@ -1205,7 +1206,7 @@ class _LoginCardState extends State<LoginCard> {
                 MiuixTooltipBox(
                   semanticLabel: '了解这项设置',
                   tooltip: (context, scope) =>
-                      MiuixPlainTooltip(scope: scope, child: Text('了解这项设置')),
+                      MiuixPlainTooltip(scope: scope, child: AppText('了解这项设置')),
                   child: MiuixIconButton(
                     onPressed: () =>
                         unawaited(_showForceSingleSessionExplain()),
@@ -1222,7 +1223,7 @@ class _LoginCardState extends State<LoginCard> {
                   ? AnimatedEllipsis(
                       text: viewModel.hasSavedCredentials ? '恢复中' : '同步中',
                     )
-                  : Text(
+                  : AppText(
                       viewModel.needsSingleSessionDecision ? '请先处理单处登录' : '登录',
                     ),
             ),
@@ -1231,7 +1232,7 @@ class _LoginCardState extends State<LoginCard> {
               onPressed: viewModel.isLoading
                   ? null
                   : () => setState(() => _loginMode = _LoginMode.qr),
-              child: const Text('使用免密登录'),
+              child: const AppText('使用免密登录'),
             ),
             const SizedBox(height: 20),
             MiuixCard(
@@ -1367,7 +1368,7 @@ class _LoggedInPanel extends StatelessWidget {
               MiuixTooltipBox(
                 semanticLabel: '复制',
                 tooltip: (context, scope) =>
-                    MiuixPlainTooltip(scope: scope, child: Text('复制')),
+                    MiuixPlainTooltip(scope: scope, child: AppText('复制')),
                 child: MiuixIconButton(
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: errorText!));
@@ -1387,7 +1388,7 @@ class _LoggedInPanel extends StatelessWidget {
         colors: MiuixButtonDefaults.buttonColorsPrimary(context),
         child: isLoading
             ? const AnimatedEllipsis(text: '同步中')
-            : Text(isGraduateAccount ? '重新同步课表' : '重新同步课表与成绩'),
+            : AppText(isGraduateAccount ? '重新同步课表' : '重新同步课表与成绩'),
       ),
       const SizedBox(height: 12),
       MiuixButton(
@@ -1397,7 +1398,7 @@ class _LoggedInPanel extends StatelessWidget {
                 AppScope.of(context).diagnostics.addAction('退出登录');
                 onLogout();
               },
-        child: const Text('退出登录'),
+        child: const AppText('退出登录'),
       ),
     ],
   );
@@ -1650,7 +1651,7 @@ class _CampusNetworkDialog extends StatelessWidget {
       actions: [
         MiuixButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
+          child: const AppText('关闭'),
         ),
       ],
     );
@@ -1680,7 +1681,7 @@ class _EmailDialog extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          AppText(
             item.isMailBound
                 ? '已绑定 ${item.extraInfo}${item.mainInfo.isEmpty ? '' : '，${item.mainInfo}'}。'
                 : '尚未绑定学校邮箱。绑定后，个人页这里会显示未读邮件提醒。',
@@ -1717,7 +1718,7 @@ class _EmailDialog extends StatelessWidget {
       actions: [
         MiuixButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
+          child: const AppText('关闭'),
         ),
       ],
     );
@@ -1756,7 +1757,7 @@ class _EmailDialogOption extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      AppText(
                         title,
                         style: TextStyle(
                           fontSize: 13,
@@ -1765,7 +1766,7 @@ class _EmailDialogOption extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Text(
+                      AppText(
                         description,
                         style: TextStyle(
                           fontSize: 11,
@@ -1876,7 +1877,7 @@ class _InputFieldState extends State<_InputField> {
               semanticLabel: _obscured ? '显示密码' : '隐藏密码',
               tooltip: (context, scope) => MiuixPlainTooltip(
                 scope: scope,
-                child: Text(_obscured ? '显示密码' : '隐藏密码'),
+                child: AppText(_obscured ? '显示密码' : '隐藏密码'),
               ),
               child: MiuixIconButton(
                 onPressed: () {
@@ -1948,7 +1949,7 @@ class _IdsFailureReminders extends StatelessWidget {
             children: [
               Icon(Icons.tips_and_updates_outlined, size: 16, color: accent),
               const SizedBox(width: 6),
-              Text(
+              AppText(
                 '排查建议',
                 style: TextStyle(
                   fontSize: 12,
@@ -1959,7 +1960,7 @@ class _IdsFailureReminders extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Text.rich(
+          AppText.rich(
             TextSpan(
               style: baseStyle,
               children: [
@@ -1970,7 +1971,7 @@ class _IdsFailureReminders extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text.rich(
+          AppText.rich(
             TextSpan(
               style: baseStyle,
               children: [
@@ -1986,7 +1987,7 @@ class _IdsFailureReminders extends StatelessWidget {
           const SizedBox(height: 2),
           GestureDetector(
             onTap: onOpenPreferences,
-            child: Text(
+            child: AppText(
               IdsLoginFailureHint.preferencesUrl,
               style: TextStyle(
                 fontSize: 12,
@@ -2008,7 +2009,7 @@ class _IdsFailureReminders extends StatelessWidget {
       baseline: TextBaseline.alphabetic,
       child: GestureDetector(
         onTap: onTap,
-        child: Text(
+        child: AppText(
           text,
           style: TextStyle(
             fontSize: 12,
@@ -2075,11 +2076,11 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(IdsSingleSessionHint.introLead, style: bodyStyle),
+              AppText(IdsSingleSessionHint.introLead, style: bodyStyle),
               const SizedBox(height: 8),
-              Text(IdsSingleSessionHint.introEmphasis, style: bodyStyle),
+              AppText(IdsSingleSessionHint.introEmphasis, style: bodyStyle),
               const SizedBox(height: 8),
-              Text.rich(
+              AppText.rich(
                 TextSpan(
                   style: bodyStyle,
                   children: [
@@ -2092,7 +2093,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              Text(
+              AppText(
                 IdsSingleSessionHint.activeSessionsTitle,
                 style: AppTypography.subheadline,
               ),
@@ -2101,10 +2102,10 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
                 for (final session in sessions)
                   _SingleSessionEntryCard(entry: session),
               ] else
-                Text(IdsSingleSessionHint.noSessionDetail, style: noteStyle),
+                AppText(IdsSingleSessionHint.noSessionDetail, style: noteStyle),
               if (!widget.canContinue) ...[
                 const SizedBox(height: 8),
-                Text(
+                AppText(
                   IdsSingleSessionHint.continueUnavailable,
                   style: noteStyle,
                 ),
@@ -2125,7 +2126,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
                       ),
                       const SizedBox(width: 4),
                       Expanded(
-                        child: Text(
+                        child: AppText(
                           IdsSingleSessionHint.rememberLabel,
                           style: bodyStyle.copyWith(
                             fontWeight: FontWeight.w400,
@@ -2145,14 +2146,14 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
       actions: [
         MiuixButton(
           onPressed: () => _close(_SingleSessionAction.cancel),
-          child: const Text('取消'),
+          child: const AppText('取消'),
         ),
         MiuixButton(
           onPressed: widget.canContinue
               ? () => _close(_SingleSessionAction.continueLogin)
               : null,
           colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-          child: const Text(IdsSingleSessionHint.continueAction),
+          child: const AppText(IdsSingleSessionHint.continueAction),
         ),
       ],
     );
@@ -2169,7 +2170,7 @@ InlineSpan _closeSingleSessionSpan(BuildContext context, VoidCallback onTap) {
     baseline: TextBaseline.alphabetic,
     child: GestureDetector(
       onTap: onTap,
-      child: Text(
+      child: AppText(
         IdsSingleSessionHint.closeAction,
         style: TextStyle(
           fontSize: 14,
@@ -2224,7 +2225,7 @@ class _SingleSessionEntryCard extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
+                child: AppText(
                   entry.ip.isEmpty ? '未知 IP' : entry.ip,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -2237,13 +2238,13 @@ class _SingleSessionEntryCard extends StatelessWidget {
               ),
               if (entry.authType.isNotEmpty) ...[
                 const SizedBox(width: 8),
-                Text(entry.authType, style: secondary),
+                AppText(entry.authType, style: secondary),
               ],
             ],
           ),
           if (detail.isNotEmpty) ...[
             const SizedBox(height: 2),
-            Text(
+            AppText(
               detail,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -2305,7 +2306,7 @@ class _WebProxyFailureReminders extends StatelessWidget {
             children: [
               Icon(Icons.cloud_off_outlined, size: 16, color: accent),
               const SizedBox(width: 6),
-              Text(
+              AppText(
                 '网页代理异常',
                 style: TextStyle(
                   fontSize: 12,
@@ -2316,9 +2317,9 @@ class _WebProxyFailureReminders extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Text(WebProxyFailureHint.message(kind), style: baseStyle),
+          AppText(WebProxyFailureHint.message(kind), style: baseStyle),
           const SizedBox(height: 6),
-          Text.rich(
+          AppText.rich(
             TextSpan(
               style: baseStyle,
               children: [
@@ -2328,7 +2329,7 @@ class _WebProxyFailureReminders extends StatelessWidget {
                   baseline: TextBaseline.alphabetic,
                   child: GestureDetector(
                     onTap: onOpenGroup,
-                    child: Text(
+                    child: AppText(
                       '反馈群',
                       style: TextStyle(
                         fontSize: 12,

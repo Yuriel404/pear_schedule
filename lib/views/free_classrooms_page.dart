@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_preference.dart';
 import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_date_picker.dart';
@@ -197,7 +198,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                         ),
                       ],
                       const SizedBox(height: 8),
-                      Text(
+                      AppText(
                         viewModel.isSelectedDayToday
                             ? '${viewModel.selectedDateLabel} · 今天'
                             : viewModel.selectedDateLabel,
@@ -209,7 +210,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                       ),
                       if (viewModel.semesterStartDate == null) ...[
                         const SizedBox(height: 2),
-                        Text(
+                        AppText(
                           '未设置学期开始日期，无法换算具体日期（可在设置中同步）',
                           style: TextStyle(
                             fontSize: 11.5,
@@ -260,7 +261,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                           ),
                           child: viewModel.isRefreshing
                               ? const AnimatedEllipsis(text: '查询中')
-                              : const Text('查询'),
+                              : const AppText('查询'),
                         ),
                       ),
                       if (viewModel.hasQueried ||
@@ -342,7 +343,7 @@ class _QuickDateButton extends StatelessWidget {
   Widget build(BuildContext context) => MiuixButton(
     onPressed: onTap,
     colors: selected ? MiuixButtonDefaults.buttonColorsPrimary(context) : null,
-    child: Text(label),
+    child: AppText(label),
   );
 }
 
@@ -417,7 +418,7 @@ class _RealtimeNote extends StatelessWidget {
         ),
         const SizedBox(width: 6),
         Expanded(
-          child: Text(
+          child: AppText(
             '教室状态会实时变化：结果按教务课表推算，可能被临时调课、借用等占用，请以现场为准$refreshed。',
             style: TextStyle(
               fontSize: 11.5,

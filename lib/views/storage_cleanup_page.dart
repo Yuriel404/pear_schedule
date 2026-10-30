@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_preference.dart';
 import '../widgets/app_messages.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -127,14 +128,14 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          AppText(
                             '可清理内容',
                             style: AppTypography.headline.copyWith(
                               color: textPrimary,
                             ),
                           ),
                           const SizedBox(height: 6),
-                          Text(
+                          AppText(
                             _hasClearable
                                 ? '当前约有 ${formatStorageBytes(_totalClearableBytes)} 缓存与临时文件'
                                 : '当前没有需要清理的缓存',
@@ -157,14 +158,14 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          AppText(
                             '不会被清理',
                             style: AppTypography.headline.copyWith(
                               color: textPrimary,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Text(
+                          AppText(
                             '自定义课程、课程备注与按周备注、本地调课、教务课程的编辑覆盖、'
                             '课表背景图、学期开始日期、显示偏好，以及账号与登录会话。'
                             '这些是你自己的内容，只能由你在对应页面里显式删除。',
@@ -187,7 +188,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                           : () =>
                                 _clear(Set<StorageCleanupTarget>.of(_selected)),
                       colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                      child: Text(
+                      child: AppText(
                         _selected.isEmpty
                             ? '清理选中项'
                             : '清理选中项（约 ${formatStorageBytes(_selectedBytes)}）',
@@ -205,7 +206,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                                 if (item.clearable && item.bytes > 0)
                                   item.target,
                             }),
-                      child: const Text('一键清理全部'),
+                      child: const AppText('一键清理全部'),
                     ),
                   ),
                   if (_busy) ...[
@@ -250,7 +251,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
         Row(
           children: [
             Expanded(
-              child: Text(
+              child: AppText(
                 item.title,
                 style: TextStyle(
                   color: enabled ? textPrimary : textSecondary,
@@ -260,7 +261,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
+            AppText(
               formatStorageBytes(item.bytes),
               style: TextStyle(
                 color: enabled ? AppColors.primaryDeep : textSecondary,
@@ -272,7 +273,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
         ),
         Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: Text(
+          child: AppText(
             item.clearable
                 ? (item.bytes > 0
                       ? '${item.description}${item.note == null ? '' : '；${item.note}'}'

@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - TextField
 // 源自 compose-miuix-ui/miuix 的 TextField.kt。
 // 浮动标签、聚焦时 squircle 边框动画、leading/trailing icon。
@@ -144,7 +145,7 @@ class _MiuixTextFieldState extends State<MiuixTextField>
     super.initState();
     // 必须先创建内部 controller / focusNode，因为下方 _isFloating 会访问 _controller.text。
     if (widget.controller == null) {
-      _internalController = TextEditingController();
+      _internalController = AutoSpacingTextEditingController();
     }
     if (widget.focusNode == null) {
       _internalFocusNode = FocusNode();
@@ -169,7 +170,7 @@ class _MiuixTextFieldState extends State<MiuixTextField>
     if (widget.controller != oldWidget.controller) {
       oldWidget.controller?.removeListener(_onTextChanged);
       if (widget.controller == null && _internalController == null) {
-        _internalController = TextEditingController();
+        _internalController = AutoSpacingTextEditingController();
       }
       _controller.addListener(_onTextChanged);
       _onTextChanged();
@@ -367,7 +368,7 @@ class _MiuixTextFieldState extends State<MiuixTextField>
           IgnorePointer(
             child: Transform.translate(
               offset: Offset(0, -floatOffset),
-              child: Text(
+              child: AutoSpacingText(
                 widget.label,
                 style: TextStyle(
                   fontSize: labelFontSize,

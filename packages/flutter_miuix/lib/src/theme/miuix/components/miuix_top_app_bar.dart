@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - TopAppBar
 // 源自 compose-miuix-ui/miuix 的 TopAppBar.kt。
 // SPDX-License-Identifier: Apache-2.0
@@ -725,14 +726,14 @@ class _MiuixTopAppBarState extends State<MiuixTopAppBar>
       _measuredTitle = widget.title;
       _measuredLargeTitle = largeTitleText;
       final largeTp = TextPainter(
-        text: TextSpan(text: largeTitleText, style: largeTitleStyle),
+        text: TextSpacing.span(text: largeTitleText, style: largeTitleStyle),
         textDirection: TextDirection.ltr,
         maxLines: 1,
       )..layout(maxWidth: double.infinity);
       _largeTitleTextHeight = largeTp.height;
       largeTp.dispose();
       final smallTp = TextPainter(
-        text: TextSpan(text: widget.title, style: smallTitleStyle),
+        text: TextSpacing.span(text: widget.title, style: smallTitleStyle),
         textDirection: TextDirection.ltr,
         maxLines: 1,
       )..layout(maxWidth: double.infinity);
@@ -891,7 +892,7 @@ class _MiuixTopAppBarState extends State<MiuixTopAppBar>
                             constraints: BoxConstraints(
                               maxWidth: largeTitleMaxWidth,
                             ),
-                            child: Text(
+                            child: AutoSpacingText(
                               largeTitleText,
                               style: largeTitleStyle,
                               maxLines: 1,
@@ -912,7 +913,7 @@ class _MiuixTopAppBarState extends State<MiuixTopAppBar>
                               constraints: BoxConstraints(
                                 maxWidth: largeTitleMaxWidth,
                               ),
-                              child: Text(
+                              child: AutoSpacingText(
                                 widget.subtitle,
                                 style: theme.textStyles.body2
                                     .copyWith(color: subtitleColor)
@@ -939,7 +940,7 @@ class _MiuixTopAppBarState extends State<MiuixTopAppBar>
                     opacity: smallOpacity,
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: smallTitleMaxWidth),
-                      child: Text(
+                      child: AutoSpacingText(
                         widget.title,
                         style: smallTitleStyle,
                         maxLines: 1,
@@ -958,7 +959,7 @@ class _MiuixTopAppBarState extends State<MiuixTopAppBar>
                     opacity: smallOpacity,
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: smallAvailWidth),
-                      child: Text(
+                      child: AutoSpacingText(
                         widget.subtitle,
                         style: theme.textStyles.body2
                             .copyWith(color: subtitleColor)

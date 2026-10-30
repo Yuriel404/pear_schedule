@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - GlassPopupItem
 // 源自 compose-miuix-ui/miuix 的 GlassPopup.kt。
 // SPDX-License-Identifier: Apache-2.0
@@ -87,7 +88,7 @@ class MiuixGlassPopupItem extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
+                              AutoSpacingText(
                                 text,
                                 style: theme.textStyles.body1
                                     .copyWith(color: color)
@@ -96,7 +97,7 @@ class MiuixGlassPopupItem extends StatelessWidget {
                                     ),
                               ),
                               if (summary != null)
-                                Text(
+                                AutoSpacingText(
                                   summary!,
                                   style: theme.textStyles.footnote1
                                       .copyWith(

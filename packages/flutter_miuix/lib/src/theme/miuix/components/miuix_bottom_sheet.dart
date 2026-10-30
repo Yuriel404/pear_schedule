@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - OverlayBottomSheet / WindowBottomSheet
 // 源自 compose-miuix-ui/miuix 的 overlay/WindowBottomSheet.kt 与
 // layout/BottomSheetContentLayout.kt。
@@ -514,7 +515,7 @@ class _MiuixBottomSheetLayoutState extends State<_MiuixBottomSheetLayout>
         alignment: Alignment.center,
         children: <Widget>[
           if (widget.title != null)
-            Text(
+            AutoSpacingText(
               widget.title!,
               textAlign: TextAlign.center,
               style: MiuixTheme.of(context).textStyles.title4.copyWith(

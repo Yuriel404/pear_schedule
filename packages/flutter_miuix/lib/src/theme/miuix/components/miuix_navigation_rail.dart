@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - NavigationRail
 // 源自 compose-miuix-ui/miuix 的 NavigationRail.kt。
 // SPDX-License-Identifier: Apache-2.0
@@ -436,7 +437,7 @@ class MiuixNavigationRailItem extends StatelessWidget {
           children: [
             iconWithBadge,
             const SizedBox(height: MiuixNavigationRailDefaults.iconTextSpacing),
-            Text(
+            AutoSpacingText(
               label,
               textAlign: TextAlign.center,
               style: TextStyle(
@@ -572,7 +573,7 @@ class _ExpandableRailItem extends StatelessWidget {
           LayoutId(id: _RailSlot.icon, child: icon),
           LayoutId(
             id: _RailSlot.label,
-            child: Text(
+            child: AutoSpacingText(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

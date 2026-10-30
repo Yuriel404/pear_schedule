@@ -1,0 +1,9 @@
+name: text_spacing
+description: 中西文混排间距
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: ^3.12.2
+dependencies:
+  flutter:
+    sdk: flutter

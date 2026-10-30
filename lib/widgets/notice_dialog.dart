@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'app_dialog.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart' show Icons;
@@ -58,7 +59,7 @@ class _NoticeDialog extends StatelessWidget {
         MiuixButton(
           colors: MiuixButtonDefaults.buttonColorsPrimary(context),
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('知道了'),
+          child: const AppText('知道了'),
         ),
       ],
     );
@@ -95,7 +96,7 @@ class _NoticeItem extends StatelessWidget {
               const SizedBox(width: 6),
             ],
             Expanded(
-              child: Text(
+              child: AppText(
                 notice.title,
                 style: TextStyle(
                   fontSize: 15,
@@ -109,7 +110,7 @@ class _NoticeItem extends StatelessWidget {
         ),
         if (notice.body.isNotEmpty) ...[
           const SizedBox(height: 8),
-          Text(
+          AppText(
             notice.body,
             style: TextStyle(fontSize: 14, height: 1.55, color: textSecondary),
           ),
@@ -123,7 +124,7 @@ class _NoticeItem extends StatelessWidget {
               minWidth: 0,
               minHeight: 36,
               insideMargin: const EdgeInsets.symmetric(horizontal: 8),
-              child: const Text('查看详情'),
+              child: const AppText('查看详情'),
             ),
           ),
         ],

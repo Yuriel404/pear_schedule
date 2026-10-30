@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'dart:async';
 
@@ -486,7 +487,7 @@ class _RootPageState extends State<RootPage> {
                   color: AppColors.textSecondary(context),
                 ),
                 const SizedBox(height: 16),
-                Text(
+                AppText(
                   '未同意使用协议，当前无法使用应用。',
                   textAlign: TextAlign.center,
                   style: TextStyle(
@@ -501,7 +502,7 @@ class _RootPageState extends State<RootPage> {
                   minWidth: 0,
                   minHeight: 36,
                   insideMargin: const EdgeInsets.symmetric(horizontal: 8),
-                  child: const Text('退出应用'),
+                  child: const AppText('退出应用'),
                 ),
               ],
             ),

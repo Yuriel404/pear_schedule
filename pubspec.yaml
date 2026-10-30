@@ -69,6 +69,8 @@ dependencies:
   qr_flutter: ^4.1.0
   flutter_miuix:
     path: packages/flutter_miuix
+  text_spacing:
+    path: packages/text_spacing
 
 dev_dependencies:
   flutter_test:

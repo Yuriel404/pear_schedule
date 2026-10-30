@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_disclosure.dart';
 import '../widgets/app_messages.dart';
 import '../widgets/app_menu.dart';
@@ -96,7 +97,7 @@ class _ScoresPageState extends State<ScoresPage> {
             MiuixTooltipBox(
               semanticLabel: '成绩显示方式',
               tooltip: (context, scope) =>
-                  MiuixPlainTooltip(scope: scope, child: Text('成绩显示方式')),
+                  MiuixPlainTooltip(scope: scope, child: AppText('成绩显示方式')),
               child: AppMenu.icon(
                 icon: const Icon(Icons.tune_rounded),
                 items: [
@@ -191,7 +192,7 @@ class _ScoresPageState extends State<ScoresPage> {
               color: AppColors.cardSoft(context),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Text(
+            child: AppText(
               '当前展示的为本地缓存成绩数据',
               style: TextStyle(
                 color: AppColors.textSecondary(context),
@@ -295,7 +296,7 @@ class _SemesterSectionState extends State<_SemesterSection> {
         title: Row(
           children: [
             Expanded(
-              child: Text(
+              child: AppText(
                 widget.semester,
                 style: TextStyle(
                   fontSize: 15,
@@ -305,7 +306,7 @@ class _SemesterSectionState extends State<_SemesterSection> {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
+            AppText(
               // 「显示全部记录」时这里是记录条数，按门称呼会误导。
               viewModel.showAllScoreRecords
                   ? '${widget.entries.length} 条'
@@ -341,7 +342,7 @@ class _SemesterSectionState extends State<_SemesterSection> {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
+                      child: AppText(
                         '成绩统计',
                         style: TextStyle(
                           fontSize: 13,
@@ -350,7 +351,7 @@ class _SemesterSectionState extends State<_SemesterSection> {
                         ),
                       ),
                     ),
-                    Text(
+                    AppText(
                       stats.averageScore == null
                           ? '--'
                           : '均分 ${stats.averageScore!.toStringAsFixed(2)}',
@@ -485,7 +486,7 @@ class _ScoreRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              AppText(
                 entry.title,
                 // 课程名可能很长，允许折行而不是截断成省略号。
                 maxLines: 2,
@@ -501,7 +502,7 @@ class _ScoreRow extends StatelessWidget {
               // 分隔符或括号；名字本身不允许中途换行。
               if (teacher != null && teacher.isNotEmpty) ...[
                 const SizedBox(height: 2),
-                Text(
+                AppText(
                   teacher,
                   maxLines: 1,
                   softWrap: false,
@@ -516,7 +517,7 @@ class _ScoreRow extends StatelessWidget {
               if (metaItems.isNotEmpty) ...[
                 // 教师行（或课程名）与这组小字之间只留 1px，靠行高自然分隔。
                 const SizedBox(height: 1),
-                Text(
+                AppText(
                   metaItems.join(' | '),
                   // 绩点、学分、性质、类别在中文字体下很容易挤满一行，
                   // 允许折到第三行，避免只显示半截。
@@ -540,7 +541,7 @@ class _ScoreRow extends StatelessWidget {
               color: AppColors.accentContainer(context),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Text(
+            child: AppText(
               entry.score,
               style: const TextStyle(
                 fontSize: 13,
@@ -569,7 +570,7 @@ class _StatChip extends StatelessWidget {
         color: AppColors.cardSoft(context),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
+      child: AppText(
         '$label $value',
         style: TextStyle(
           fontSize: 12,
@@ -603,7 +604,7 @@ class _GlobalStatsPanel extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            AppText(
               '已勾选课程统计',
               style: TextStyle(
                 fontSize: 14,
@@ -658,7 +659,7 @@ class _GlobalStatsPanel extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          AppText(
                             '四六级成绩',
                             style: TextStyle(
                               fontSize: 13,
@@ -667,7 +668,7 @@ class _GlobalStatsPanel extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 2),
-                          Text(
+                          AppText(
                             '${cetScore!.examLevel} ${cetScore!.totalScore} | 折算 ${cetScore!.normalizedScore.toStringAsFixed(2)} | 学分 8',
                             style: TextStyle(
                               fontSize: 12,
@@ -679,7 +680,7 @@ class _GlobalStatsPanel extends StatelessWidget {
                       ),
                     ),
                     if (cetScore!.examDate.isNotEmpty)
-                      Text(
+                      AppText(
                         cetScore!.examDate,
                         style: TextStyle(
                           fontSize: 12,
@@ -720,14 +721,14 @@ class _ScoresPlaceholder extends StatelessWidget {
                 color: AppColors.primaryDeep,
               ),
               const SizedBox(height: 14),
-              Text(
+              AppText(
                 title,
                 style: AppTypography.headline.copyWith(
                   color: AppColors.textPrimary(context),
                 ),
               ),
               const SizedBox(height: 8),
-              Text(
+              AppText(
                 message,
                 textAlign: TextAlign.center,
                 style: TextStyle(

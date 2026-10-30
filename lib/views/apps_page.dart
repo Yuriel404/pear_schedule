@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_messages.dart';
 import 'dart:async';
@@ -109,7 +110,7 @@ class _AppsPageState extends State<AppsPage> {
             MiuixTooltipBox(
               semanticLabel: '设置',
               tooltip: (context, scope) =>
-                  MiuixPlainTooltip(scope: scope, child: Text('设置')),
+                  MiuixPlainTooltip(scope: scope, child: AppText('设置')),
               child: GestureDetector(
                 onLongPress: () => _showBuildInfo(context),
                 child: MiuixIconButton(

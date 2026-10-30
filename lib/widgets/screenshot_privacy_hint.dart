@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -61,7 +62,7 @@ class _ScreenshotHintBanner extends StatelessWidget {
                       Icon(Icons.shield_outlined, color: theme.colors.primary),
                       SizedBox(width: MiuixSnackbarDefaults.insideMargin.left),
                       Expanded(
-                        child: Text(
+                        child: AppText(
                           screenshotPrivacyHintText,
                           style: theme.textStyles.body2.copyWith(
                             color: theme.colors.onSurface,

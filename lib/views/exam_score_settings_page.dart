@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_messages.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
@@ -112,7 +113,7 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                     _setBackgroundCheck(context, score: value),
               ),
               const SizedBox(height: 4),
-              Text(
+              AppText(
                 _latestLabel(_latest),
                 style: TextStyle(
                   color: AppColors.textSecondary(context),
@@ -153,7 +154,7 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                             )
                           : const Icon(Icons.refresh_rounded, size: 18),
                       const SizedBox(width: 8),
-                      Text(_checking ? '检查中…' : '立即检查'),
+                      AppText(_checking ? '检查中…' : '立即检查'),
                     ],
                   ),
                 ),
@@ -259,14 +260,14 @@ class _SectionCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            AppText(
               title,
               style: AppTypography.headline.copyWith(
                 color: AppColors.textPrimary(context),
               ),
             ),
             const SizedBox(height: 6),
-            Text(
+            AppText(
               description,
               style: TextStyle(
                 color: AppColors.textSecondary(context),
@@ -293,7 +294,7 @@ class _GroupLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
+      child: AppText(
         text,
         style: TextStyle(
           color: AppColors.primaryDeep,
@@ -335,14 +336,14 @@ class _SwitchRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                AppText(
                   title,
                   style: AppTypography.body.copyWith(
                     color: AppColors.textPrimary(context),
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
+                AppText(
                   subtitle,
                   style: TextStyle(
                     color: AppColors.textSecondary(context),
@@ -389,14 +390,14 @@ class _NavRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      AppText(
                         title,
                         style: AppTypography.body.copyWith(
                           color: AppColors.textPrimary(context),
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Text(
+                      AppText(
                         description,
                         style: TextStyle(
                           color: AppColors.textSecondary(context),
@@ -430,7 +431,7 @@ class _Footnote extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Text(
+      child: AppText(
         text,
         style: TextStyle(
           color: AppColors.textSecondary(context),

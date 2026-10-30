@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -37,13 +38,13 @@ class UpdateProgressView extends StatelessWidget {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  Text(
+                  AppText(
                     value.percentLabel ?? '正在下载…',
                     style: TextStyle(fontSize: 12, color: secondary),
                   ),
                   const Spacer(),
                   if (_rateLabel(value).isNotEmpty)
-                    Text(
+                    AppText(
                       _rateLabel(value),
                       style: TextStyle(fontSize: 12, color: secondary),
                     ),
@@ -51,7 +52,7 @@ class UpdateProgressView extends StatelessWidget {
               ),
               if (value.total != null) ...[
                 const SizedBox(height: 2),
-                Text(
+                AppText(
                   value.sizeLabel,
                   style: TextStyle(fontSize: 12, color: secondary),
                 ),

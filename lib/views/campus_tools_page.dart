@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_refresh.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_messages.dart';
@@ -202,7 +203,7 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
                 ),
                 const SizedBox(height: 16),
               ],
-              Text(
+              AppText(
                 '下拉可刷新图片，长按图片可保存到相册；点开后可双指缩放',
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -313,7 +314,7 @@ class _CampusToolImageCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  AppText(
                     entry.title,
                     style: AppTypography.body.copyWith(
                       color: AppColors.textPrimary(context),
@@ -421,7 +422,7 @@ class _ImageMessage extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(20),
-        child: Text(
+        child: AppText(
           message,
           textAlign: TextAlign.center,
           style: TextStyle(

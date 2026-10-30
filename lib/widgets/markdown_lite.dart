@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter/widgets.dart';
 
@@ -51,7 +52,7 @@ class MarkdownLite extends StatelessWidget {
     if (block is MarkdownLiteHeading) {
       return Padding(
         padding: EdgeInsets.only(top: block.level <= 2 ? 14 : 10, bottom: 4),
-        child: Text.rich(
+        child: AppText.rich(
           TextSpan(
             style: TextStyle(
               color: titleColor,
@@ -95,7 +96,7 @@ class MarkdownLite extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            AppText(
               block.indent == 0 ? '•' : '◦',
               style: TextStyle(color: textColor, fontSize: baseSize),
             ),
@@ -118,7 +119,7 @@ class MarkdownLite extends StatelessWidget {
   }
 
   Widget _rich(String text, Color textColor, Color codeBackground) {
-    return Text.rich(
+    return AppText.rich(
       TextSpan(
         style: TextStyle(color: textColor, fontSize: baseSize, height: 1.5),
         children: _inline(text, codeBackground),
@@ -154,7 +155,7 @@ class MarkdownLite extends StatelessWidget {
                   for (var c = 0; c < table.rows[r].length; c++) ...[
                     if (c > 0) const SizedBox(width: 10),
                     Expanded(
-                      child: Text.rich(
+                      child: AppText.rich(
                         TextSpan(
                           style: TextStyle(
                             color: r == 0 ? titleColor : textColor,

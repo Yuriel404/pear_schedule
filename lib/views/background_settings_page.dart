@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'dart:typed_data';
@@ -89,7 +90,7 @@ class _BackgroundContent extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            AppText(
               '自定义课表背景',
               style: TextStyle(
                 color: AppColors.textPrimary(context),
@@ -128,7 +129,7 @@ class _BackgroundContent extends StatelessWidget {
                               ],
                             ),
                           ),
-                          child: const Text(
+                          child: const AppText(
                             '当前背景预览',
                             style: TextStyle(
                               color: Colors.white,
@@ -137,7 +138,7 @@ class _BackgroundContent extends StatelessWidget {
                           ),
                         )
                       : Center(
-                          child: Text(
+                          child: AppText(
                             '还没有设置课表背景',
                             style: TextStyle(
                               color: AppColors.textSecondary(context),
@@ -155,7 +156,7 @@ class _BackgroundContent extends StatelessWidget {
                   child: MiuixButton(
                     onPressed: onPick,
                     colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                    child: Text(hasImage ? '重新选择图片' : '从相册选择'),
+                    child: AppText(hasImage ? '重新选择图片' : '从相册选择'),
                   ),
                 ),
                 if (hasImage) ...[
@@ -163,7 +164,7 @@ class _BackgroundContent extends StatelessWidget {
                   Expanded(
                     child: MiuixButton(
                       onPressed: onClear,
-                      child: const Text('清除背景'),
+                      child: const AppText('清除背景'),
                     ),
                   ),
                 ],
@@ -176,7 +177,7 @@ class _BackgroundContent extends StatelessWidget {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  Text(
+                  AppText(
                     '透明',
                     style: TextStyle(
                       color: AppColors.textSecondary(context),
@@ -185,7 +186,7 @@ class _BackgroundContent extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  Text(
+                  AppText(
                     '${(imageOpacity * 100).round()}%',
                     style: TextStyle(
                       color: AppColors.textPrimary(context),
@@ -194,7 +195,7 @@ class _BackgroundContent extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  Text(
+                  AppText(
                     '不透明',
                     style: TextStyle(
                       color: AppColors.textSecondary(context),

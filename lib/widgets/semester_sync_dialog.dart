@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'app_dialog.dart';
 import 'package:flutter/widgets.dart';
 
@@ -74,7 +75,7 @@ class SemesterSyncDialog extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 14),
-          Text(
+          AppText(
             plan.message,
             style: TextStyle(fontSize: 14, height: 1.45, color: textSecondary),
           ),
@@ -87,12 +88,12 @@ class SemesterSyncDialog extends StatelessWidget {
           MiuixButton(
             onPressed: () =>
                 Navigator.of(context).pop(SemesterSyncChoice.useJwc),
-            child: const Text('使用教务处日期'),
+            child: const AppText('使用教务处日期'),
           ),
           MiuixButton(
             onPressed: () =>
                 Navigator.of(context).pop(SemesterSyncChoice.useCloud),
-            child: const Text('使用云端校历日期'),
+            child: const AppText('使用云端校历日期'),
           ),
           MiuixButton(
             colors: MiuixButtonDefaults.buttonColorsPrimary(context),
@@ -101,7 +102,7 @@ class SemesterSyncDialog extends StatelessWidget {
                   ? SemesterSyncChoice.keepLocal
                   : SemesterSyncChoice.postpone,
             ),
-            child: Text(plan.localDate != null ? '保留本地设置' : '稍后自己设置'),
+            child: AppText(plan.localDate != null ? '保留本地设置' : '稍后自己设置'),
           ),
         ] else ...[
           MiuixButton(
@@ -110,13 +111,13 @@ class SemesterSyncDialog extends StatelessWidget {
                   ? SemesterSyncChoice.keepLocal
                   : SemesterSyncChoice.postpone,
             ),
-            child: Text(plan.cancelLabel),
+            child: AppText(plan.cancelLabel),
           ),
           MiuixButton(
             colors: MiuixButtonDefaults.buttonColorsPrimary(context),
             onPressed: () =>
                 Navigator.of(context).pop(SemesterSyncChoice.useReference),
-            child: Text(plan.confirmLabel),
+            child: AppText(plan.confirmLabel),
           ),
         ],
       ],
@@ -139,7 +140,7 @@ class _PlanRow extends StatelessWidget {
     final isHighlight = highlight ?? false;
     return Row(
       children: [
-        Text(
+        AppText(
           label,
           style: TextStyle(
             fontSize: 13,
@@ -147,7 +148,7 @@ class _PlanRow extends StatelessWidget {
           ),
         ),
         const Spacer(),
-        Text(
+        AppText(
           value,
           style: TextStyle(
             fontSize: 14,

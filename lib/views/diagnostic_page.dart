@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_selectable_text.dart';
 import '../widgets/app_disclosure.dart';
 import '../widgets/app_messages.dart';
@@ -235,7 +236,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 color: AppColors.primaryDeep,
               ),
               const SizedBox(width: 6),
-              Text(
+              AppText(
                 '需要留意（${alerts.length}）',
                 style: TextStyle(
                   fontSize: 13,
@@ -249,7 +250,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           for (final alert in alerts)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text(
+              child: AppText(
                 '· ${alert.displayTitle}'
                 '${alert.message.isEmpty ? '' : '：${alert.message}'}',
                 style: TextStyle(
@@ -270,7 +271,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         : '日志记录默认关闭。\n遇到问题时，先打开上方开关，再复现一次问题。';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 28),
-      child: Text(
+      child: AppText(
         message,
         textAlign: TextAlign.center,
         style: TextStyle(
@@ -292,7 +293,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         Row(
           children: [
             Expanded(
-              child: Text.rich(
+              child: AppText.rich(
                 TextSpan(
                   children: [
                     TextSpan(
@@ -324,7 +325,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         if (!_log.isEnabled)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: Text(
+            child: AppText(
               '日志记录已关闭，当前不会写入新内容。',
               style: TextStyle(
                 fontSize: 12,
@@ -334,14 +335,14 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               ),
             ),
           ),
-        Text(
+        AppText(
           '界面显示最近 $count 条 · 磁盘 ${info?.segmentCount ?? 0} 段 / '
           '${formatDiagnosticBytes(info?.bytes ?? 0)}'
           '${info?.oldestAt == null ? '' : ' · 最早 ${formatDiagnosticTime(info!.oldestAt!)}'}',
           style: TextStyle(fontSize: 12, height: 1.45, color: textSecondary),
         ),
         const SizedBox(height: 2),
-        Text(
+        AppText(
           '自动清理：每段上限 ${formatDiagnosticBytes(policy.segmentMaxBytes)}，'
           '最多 ${policy.maxSegments} 段（约 ${formatDiagnosticBytes(policy.maxTotalBytes)}），'
           '保留 ${policy.maxAge.inDays} 天',
@@ -358,7 +359,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               children: [
                 const Icon(Icons.ios_share_rounded, size: 18),
                 const SizedBox(width: 8),
-                const Text('导出并分享全部日志'),
+                const AppText('导出并分享全部日志'),
               ],
             ),
           ),
@@ -441,7 +442,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
       child: AppDisclosure(
         headerPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         contentPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-        title: Text(
+        title: AppText(
           '${formatDiagnosticTime(entry.at)}  '
           '${entry.tag}${entry.step.isEmpty ? (record == null ? '记录' : '请求') : entry.step}',
           style: TextStyle(
@@ -452,7 +453,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
         ),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: Text(
+          child: AppText(
             record == null
                 ? entry.detail.replaceAll('\n', '  ')
                 : '${record.method} ${record.url.split('?').first}\n'
@@ -501,7 +502,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
                         size: 16,
                       ),
                       const SizedBox(width: 8),
-                      Text(_sharing ? '导出中…' : (kIsWeb ? '导出并下载' : '导出这条并分享')),
+                      AppText(_sharing ? '导出中…' : (kIsWeb ? '导出并下载' : '导出这条并分享')),
                     ],
                   ),
                 ),
@@ -510,7 +511,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
           ),
           if (_hint != null) ...[
             const SizedBox(height: 8),
-            Text(
+            AppText(
               _hint!,
               style: TextStyle(
                 fontSize: 12,
@@ -547,7 +548,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
           Row(
             children: [
               Expanded(
-                child: Text(
+                child: AppText(
                   title,
                   style: TextStyle(
                     fontSize: 12,
@@ -568,7 +569,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
                     children: [
                       const Icon(Icons.open_in_full_rounded, size: 14),
                       const SizedBox(width: 6),
-                      const Text('查看完整内容'),
+                      const AppText('查看完整内容'),
                     ],
                   ),
                 ),

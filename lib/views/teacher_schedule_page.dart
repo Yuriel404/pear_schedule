@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_preference.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
@@ -116,7 +117,7 @@ class _DirectorySyncRow extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: Text(
+          child: AppText(
             status,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -149,7 +150,7 @@ class _DirectorySyncRow extends StatelessWidget {
                     )
                   : const Icon(Icons.sync_rounded, size: 18),
               const SizedBox(width: 6),
-              Text(viewModel.isSyncingDirectory ? '同步中' : '同步名单'),
+              AppText(viewModel.isSyncingDirectory ? '同步中' : '同步名单'),
             ],
           ),
         ),
@@ -226,7 +227,7 @@ class _TeacherSearchResults extends StatelessWidget {
               shape: BoxShape.circle,
               color: AppColors.placeholderTint(context),
             ),
-            child: Text(
+            child: AppText(
               teacher.name.substring(0, 1),
               style: TextStyle(
                 fontSize: 13,
@@ -236,7 +237,7 @@ class _TeacherSearchResults extends StatelessWidget {
             ),
           ),
           content: [
-            Text(
+            AppText(
               teacher.name,
               style: TextStyle(
                 fontSize: 14,
@@ -244,7 +245,7 @@ class _TeacherSearchResults extends StatelessWidget {
                 color: AppColors.textPrimary(context),
               ),
             ),
-            Text(
+            AppText(
               _teacherSubtitle(viewModel, teacher),
               style: TextStyle(
                 fontSize: 12,

@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_messages.dart';
 import '../widgets/app_page.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -71,7 +72,7 @@ class FeedbackGroupPage extends StatelessWidget {
                               color: AppColors.primaryDeep,
                             ),
                             const SizedBox(width: 8),
-                            Text(
+                            AppText(
                               '反馈群',
                               style: AppTypography.headline.copyWith(
                                 color: textPrimary,
@@ -80,7 +81,7 @@ class FeedbackGroupPage extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 10),
-                        Text(
+                        AppText(
                           '遇到登录或同步问题、有功能建议，或者只是想聊聊课表，'
                           '都可以到反馈群里反馈。开发者也在群里，反馈会被看到。',
                           style: TextStyle(
@@ -102,13 +103,13 @@ class FeedbackGroupPage extends StatelessWidget {
                               children: [
                                 const Icon(Icons.open_in_new_rounded, size: 18),
                                 const SizedBox(width: 8),
-                                const Text('反馈群'),
+                                const AppText('反馈群'),
                               ],
                             ),
                           ),
                         ),
                         const SizedBox(height: 10),
-                        Text(
+                        AppText(
                           '将在系统浏览器中打开反馈页（m.njust.store），'
                           '里面是最新的反馈群信息。',
                           style: TextStyle(

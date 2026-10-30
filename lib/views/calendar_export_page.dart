@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'package:flutter/widgets.dart';
@@ -82,7 +83,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                     children: [
                       const Icon(Icons.arrow_back_rounded, size: 18),
                       const SizedBox(width: 8),
-                      const Text('返回设置'),
+                      const AppText('返回设置'),
                     ],
                   ),
                 ),
@@ -119,7 +120,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                 onChanged: (value) => setState(() => includeExams = value),
               ),
               const SizedBox(height: 14),
-              Text(
+              AppText(
                 courses.isEmpty
                     ? '暂无可导出的课程'
                     : '已选 ${courses.length} 门课程，将生成 $eventCount 个日程',
@@ -154,7 +155,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                       onPressed: () =>
                           ((_) =>
                               setState(() => remindMinutes = minutes))(true),
-                      child: Text(minutes == 0 ? '不提醒' : '提前 $minutes 分钟'),
+                      child: AppText(minutes == 0 ? '不提醒' : '提前 $minutes 分钟'),
                     ),
                 ],
               ),
@@ -183,7 +184,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                     onPressed: () => ((_) => setState(
                       () => descriptionStyle = CalendarDescriptionStyle.newline,
                     ))(true),
-                    child: const Text('每条一行'),
+                    child: const AppText('每条一行'),
                   ),
                   MiuixButton(
                     minHeight: 32,
@@ -198,7 +199,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                     onPressed: () => ((_) => setState(
                       () => descriptionStyle = CalendarDescriptionStyle.inline,
                     ))(true),
-                    child: const Text('单行 · 分隔'),
+                    child: const AppText('单行 · 分隔'),
                   ),
                 ],
               ),
@@ -251,7 +252,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                             size: 18,
                           ),
                           const SizedBox(width: 8),
-                          Text(exporting ? '正在导出…' : '导出并打开'),
+                          AppText(exporting ? '正在导出…' : '导出并打开'),
                         ],
                       ),
                     ),
@@ -260,7 +261,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
               ),
               if (resultHint != null) ...[
                 const SizedBox(height: 12),
-                Text(
+                AppText(
                   resultHint!,
                   style: TextStyle(
                     color: AppColors.textSecondary(context),
@@ -374,7 +375,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            AppText(
               title,
               style: AppTypography.headline.copyWith(
                 color: AppColors.textPrimary(context),
@@ -382,7 +383,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
             ),
             if (subtitle != null) ...[
               const SizedBox(height: 6),
-              Text(
+              AppText(
                 subtitle,
                 style: TextStyle(
                   color: AppColors.textSecondary(context),
@@ -418,14 +419,14 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                AppText(
                   title,
                   style: AppTypography.headline.copyWith(
                     color: AppColors.textPrimary(context),
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text(
+                AppText(
                   description,
                   style: TextStyle(
                     color: AppColors.textSecondary(context),
@@ -443,7 +444,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
   }
 
   Widget _buildNote(BuildContext context, {required String text}) {
-    return Text(
+    return AppText(
       text,
       style: TextStyle(
         color: AppColors.textSecondary(context),

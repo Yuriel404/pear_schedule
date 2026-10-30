@@ -1,3 +1,5 @@
+import 'package:text_spacing/text_spacing.dart';
+import 'app_text.dart';
 import 'app_refresh.dart';
 import '../app/app_typography.dart';
 import 'app_dialog.dart';
@@ -234,7 +236,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 ),
                 children: [
                   if (courses.length == 1) ...[
-                    Text(
+                    AppText(
                       '课程详情',
                       style: AppTypography.title3.copyWith(
                         color: AppColors.textPrimary(context),
@@ -252,7 +254,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                           color: AppColors.textSecondary(context),
                         ),
                         const SizedBox(width: 6),
-                        Text(
+                        AppText(
                           '长按卡片可调整上下顺序',
                           style: TextStyle(
                             color: AppColors.textSecondary(context),
@@ -388,7 +390,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
+                child: AppText(
                   item.title,
                   style: AppTypography.headline.copyWith(
                     color: AppColors.textPrimary(context),
@@ -405,7 +407,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     color: AppColors.card(context),
                     borderRadius: BorderRadius.circular(999),
                   ),
-                  child: Text(
+                  child: AppText(
                     item.sourceLabel,
                     style: TextStyle(
                       fontSize: 11,
@@ -462,7 +464,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                       children: [
                         const Icon(Icons.restart_alt_rounded, size: 18),
                         const SizedBox(width: 6),
-                        const Text('还原'),
+                        const AppText('还原'),
                       ],
                     ),
                   ),
@@ -477,7 +479,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                       children: [
                         const Icon(Icons.delete_outline_rounded, size: 18),
                         const SizedBox(width: 6),
-                        const Text('删除'),
+                        const AppText('删除'),
                       ],
                     ),
                   ),
@@ -501,7 +503,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                         color: AppColors.primaryDeep,
                       ),
                       const SizedBox(width: 6),
-                      const Text('编辑'),
+                      const AppText('编辑'),
                     ],
                   ),
                 ),
@@ -637,7 +639,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     FontWeight fontWeight = FontWeight.w400,
     int maxLines = 1,
   }) {
-    return Text(
+    return AppText(
       text,
       maxLines: maxLines,
       overflow: TextOverflow.ellipsis,
@@ -1235,7 +1237,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                         mainAxisAlignment:
                                             MainAxisAlignment.center,
                                         children: [
-                                          Text(
+                                          AppText(
                                             compactMode
                                                 ? widget.days[index]
                                                       .replaceFirst('周', '')
@@ -1267,7 +1269,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                             SizedBox(
                                               height: compactMode ? 2 : 4,
                                             ),
-                                            Text(
+                                            AppText(
                                               widget.headerDates![index],
                                               style: TextStyle(
                                                 color:
@@ -1548,7 +1550,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                 // 不一致。
                                                                 // Account for the actual font and accessibility scale.
                                                                 final painter = TextPainter(
-                                                                  text: TextSpan(
+                                                                  text: TextSpacing.span(
+                                                                    textScaler:
+                                                                        scaler,
                                                                     text: '课',
                                                                     style: AppTypography.measurementStyle(
                                                                       titleStyle,
@@ -1715,7 +1719,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                   // ClipRect 只是极端兜底（可用高度不足一行时），
                                                                   // 正常情况 titleLines × lineHeight 恰好放得下。
                                                                   return ClipRect(
-                                                                    child: Text(
+                                                                    child: AppText(
                                                                       displayTitle,
                                                                       maxLines:
                                                                           titleLines,
@@ -1738,7 +1742,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                             CrossAxisAlignment.start,
                                                                         children: [
                                                                           Flexible(
-                                                                            child: Text(
+                                                                            child: AppText(
                                                                               displayTitle,
                                                                               // 行数由可用空间与文本实际需要共同决定
                                                                               // （见 resolveTextLines）：空间够时不再被
@@ -1761,7 +1765,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                                   0.28,
                                                                             ),
                                                                             Flexible(
-                                                                              child: Text(
+                                                                              child: AppText(
                                                                                 displayNote,
                                                                                 maxLines: 1,
                                                                                 overflow: TextOverflow.ellipsis,
@@ -1811,7 +1815,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                       // 节次行固定贴在卡片最底部（前面的 Expanded
                                                                       // 占满剩余高度），与地点行同字号、允许换行，
                                                                       // 不缩小也不裁剪。
-                                                                      Text(
+                                                                      AppText(
                                                                         cardSectionText,
                                                                         maxLines:
                                                                             2,
@@ -2097,7 +2101,7 @@ class _ScheduleTimeLabel extends StatelessWidget {
             maxLines: 1,
           );
           for (final (text, style) in labels) {
-            painter.text = TextSpan(text: text, style: style);
+            painter.text = TextSpacing.span(text: text, style: style);
             painter.layout();
             width = math.max(width, painter.width);
             height += painter.height;
@@ -2117,7 +2121,7 @@ class _ScheduleTimeLabel extends StatelessWidget {
               children: [
                 for (var i = 0; i < labels.length; i++) ...[
                   if (i > 0) SizedBox(height: gap * scale),
-                  Text(
+                  AppText(
                     labels[i].$1,
                     maxLines: 1,
                     softWrap: false,

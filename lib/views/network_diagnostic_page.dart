@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_selectable_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
@@ -93,7 +94,7 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
                   Icon(_overallIcon(overall), size: 18, color: accent),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
+                  child: AppText(
                     overall.label,
                     style: TextStyle(
                       fontSize: 16,
@@ -105,7 +106,7 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
               ],
             ),
             const SizedBox(height: 8),
-            Text(
+            AppText(
               '用于检测梨课程相关服务的网络可达性。',
               style: TextStyle(
                 fontSize: 12.5,
@@ -115,7 +116,7 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
             ),
             if (running && viewModel.activeHost.isNotEmpty) ...[
               const SizedBox(height: 4),
-              Text(
+              AppText(
                 '正在检测 ${viewModel.activeHost}…',
                 style: TextStyle(
                   fontSize: 12,
@@ -135,7 +136,7 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
                   children: [
                     const Icon(Icons.refresh_rounded, size: 18),
                     const SizedBox(width: 8),
-                    Text(running ? '正在检测…' : '重新检测'),
+                    AppText(running ? '正在检测…' : '重新检测'),
                   ],
                 ),
               ),
@@ -178,12 +179,12 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (finishedAt != null)
-          Text(
+          AppText(
             '最后检测：${_formatSince(finishedAt)}',
             style: TextStyle(fontSize: 12, color: textSecondary),
           ),
         const SizedBox(height: 8),
-        Text(
+        AppText(
           '诊断结果仅反映当前网络环境，不代表对应服务的业务状态。',
           style: TextStyle(fontSize: 12, height: 1.5, color: textSecondary),
         ),
@@ -237,7 +238,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        AppText(
                           target.name,
                           style: TextStyle(
                             fontSize: 15,
@@ -246,7 +247,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(
+                        AppText(
                           target.host,
                           style: TextStyle(fontSize: 12, color: textSecondary),
                         ),
@@ -278,7 +279,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
     final result = widget.result;
     if (result == null) {
       if (!widget.running) {
-        return Text(
+        return AppText(
           '等待检测',
           style: TextStyle(fontSize: 13, color: textSecondary),
         );
@@ -292,7 +293,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
             child: MiuixCircularProgressIndicator(strokeWidth: 2),
           ),
           const SizedBox(width: 6),
-          Text(
+          AppText(
             '正在检测…',
             style: TextStyle(
               fontSize: 13,
@@ -311,7 +312,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
       children: [
         Icon(_statusIcon(result.status), size: 15, color: color),
         const SizedBox(width: 5),
-        Text(
+        AppText(
           total == null
               ? result.status.label
               : '${result.status.label} · $total ms',
@@ -331,7 +332,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
     if (result == null) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-        child: Text(
+        child: AppText(
           '尚无检测结果。',
           style: TextStyle(fontSize: 12, color: textSecondary),
         ),
@@ -414,7 +415,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          AppText(
             title,
             style: TextStyle(
               fontSize: 12,

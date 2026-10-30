@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - GlassTabRow
 // 源自 compose-miuix-ui/miuix 的 GlassTabRow.kt（分离式 FilterSortView2）。
 // SPDX-License-Identifier: Apache-2.0
@@ -200,7 +201,7 @@ class MiuixGlassTabRow extends StatelessWidget {
                                         theme.fontWeightAdjustment,
                                       ),
                                 ),
-                                child: Text(
+                                child: AutoSpacingText(
                                   tabs[i],
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

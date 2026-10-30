@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -75,7 +76,7 @@ class AppNavigationBar extends StatelessWidget {
                         MiuixNavigationBarDefaults.iconSize -
                         MiuixNavigationBarDefaults.bottomPadding,
                   ),
-                  child: Text(
+                  child: AppText(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

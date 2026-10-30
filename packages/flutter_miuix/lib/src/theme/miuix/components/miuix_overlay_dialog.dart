@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - OverlayDialog
 // 源自 compose-miuix-ui/miuix 的 overlay/OverlayDialog.kt 与 layout/DialogContentLayout.kt。
 // 通过已移植的 MiuixDialogLayout 注册至 Scaffold 弹层，并在内容层复刻大小屏布局、
@@ -196,7 +197,7 @@ class _MiuixDialogContent extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 12),
             child: SizedBox(
               width: double.infinity,
-              child: Text(
+              child: AutoSpacingText(
                 title!,
                 textAlign: TextAlign.center,
                 style: theme.textStyles.title4.copyWith(
@@ -211,7 +212,7 @@ class _MiuixDialogContent extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 12),
             child: SizedBox(
               width: double.infinity,
-              child: Text(
+              child: AutoSpacingText(
                 summary!,
                 textAlign: TextAlign.center,
                 style: theme.textStyles.body1.copyWith(

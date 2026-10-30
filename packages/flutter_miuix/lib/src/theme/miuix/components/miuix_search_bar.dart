@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - SearchBar
 // 源自 compose-miuix-ui/miuix 的 SearchBar.kt。
 // 胶囊使用 StadiumBorder（非 squircle）；PopScope 处理返回，省略 Android 26-27 原生焦点补丁。
@@ -152,7 +153,7 @@ class _MiuixInputFieldState extends State<MiuixInputField>
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.query);
+    _controller = AutoSpacingTextEditingController(text: widget.query);
     _focusNode = widget.focusNode ?? FocusNode();
     _focusNode.addListener(_onFocusChanged);
     _textAlpha = AnimationController(
@@ -297,7 +298,7 @@ class _MiuixInputFieldState extends State<MiuixInputField>
                 child: Stack(
                   alignment: AlignmentDirectional.centerStart,
                   children: [
-                    if (showLabel) Text(widget.label, style: labelStyle),
+                    if (showLabel) AutoSpacingText(widget.label, style: labelStyle),
                     FadeTransition(
                       opacity: _textAlpha,
                       child: TextField(

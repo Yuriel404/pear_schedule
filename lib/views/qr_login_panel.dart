@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_preference.dart';
 import '../widgets/app_selectable_text.dart';
 import '../widgets/app_messages.dart';
@@ -333,7 +334,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      AppText(
                         '免密登录',
                         style: TextStyle(
                           fontSize: 16,
@@ -342,7 +343,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text(
+                      AppText(
                         '在手机上打开链接并点击确认，无需输入密码。',
                         style: TextStyle(
                           fontSize: 12,
@@ -355,7 +356,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                         _buildStepRow(index, textSecondary),
                       if (_status.isNotEmpty) ...[
                         const SizedBox(height: 10),
-                        Text(
+                        AppText(
                           _status,
                           style: TextStyle(
                             fontSize: 12,
@@ -366,7 +367,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                       ],
                       if (_shareCancelled) ...[
                         const SizedBox(height: 4),
-                        Text(
+                        AppText(
                           '分享失败？请手动粘贴到文件传输助手并点击链接',
                           style: TextStyle(
                             fontSize: 11.5,
@@ -388,7 +389,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                       ],
                       if (_ipLocation != null || _clientIp != null) ...[
                         const SizedBox(height: 6),
-                        Text(
+                        AppText(
                           '本次授权申请自：${_ipLocation ?? '未知地区'}'
                           '${_clientIp == null ? '' : '（IP $_clientIp）'}',
                           style: TextStyle(
@@ -408,7 +409,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                 child: MiuixButton(
                   onPressed: _busy ? null : () => unawaited(_requestLink()),
                   colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                  child: Text(
+                  child: AppText(
                     _link == null ? '获取链接' : (_expired ? '重新获取' : '再次分享'),
                   ),
                 ),
@@ -429,7 +430,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text(
+                    child: AppText(
                       '或',
                       style: TextStyle(fontSize: 12, color: textSecondary),
                     ),
@@ -460,7 +461,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                     children: [
                       const Icon(Icons.password_rounded, size: 18),
                       const SizedBox(width: 6),
-                      const Text('密码登录'),
+                      const AppText('密码登录'),
                     ],
                   ),
                 ),
@@ -547,7 +548,7 @@ class _QrShareCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                const AppText(
                   '梨课程 · 扫码登录',
                   style: TextStyle(
                     fontSize: 16,
@@ -556,7 +557,7 @@ class _QrShareCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
+                AppText(
                   '用微信扫一扫，在手机上确认登录',
                   style: TextStyle(
                     fontSize: 11.5,
@@ -591,27 +592,27 @@ class _QrShareCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Center(
-                  child: Text(
+                  child: AppText(
                     '扫不出来时，可在微信里打开下方链接',
                     textAlign: TextAlign.center,
                     style: secondary,
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text(link, style: secondary),
+                AppText(link, style: secondary),
                 const SizedBox(height: 10),
                 Container(height: 0.6, color: const Color(0xFFE6E3F2)),
                 const SizedBox(height: 10),
-                Text('生成时间：$stamp', style: secondary),
-                Text('链接约 2 分钟内有效，请尽快访问。', style: secondary),
+                AppText('生成时间：$stamp', style: secondary),
+                AppText('链接约 2 分钟内有效，请尽快访问。', style: secondary),
                 if (location != null || clientIp != null)
-                  Text(
+                  AppText(
                     '本次授权申请自：${location ?? '未知地区'}'
                     '${clientIp == null ? '' : '（IP $clientIp）'}',
                     style: secondary,
                   ),
                 const SizedBox(height: 10),
-                const Text(
+                const AppText(
                   '安全提醒',
                   style: TextStyle(
                     fontSize: 11,
@@ -620,7 +621,7 @@ class _QrShareCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
+                AppText(
                   '打开链接将授权您的 南京理工大学统一身份认证账号 登录到'
                   '「$deviceModel」设备上的梨课程 APP 中。请确认确属您本人操作。'
                   '若链接由他人发送给您，或设备名称与你的实际设备不符，'

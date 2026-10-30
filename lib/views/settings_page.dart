@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_preference.dart';
 import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_date_picker.dart';
@@ -597,7 +598,7 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
               ),
               AppPreference(
                 title: '上次同步',
-                bottomAction: Text(
+                bottomAction: AppText(
                   _formatLastSyncTime(settings.lastScheduleSyncAt),
                   style: TextStyle(
                     color: AppColors.textPrimary(context),
@@ -682,7 +683,7 @@ Widget _rowHeightSetting(BuildContext context) {
     bottomAction: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        AppText(
           mode.description,
           style: TextStyle(
             color: AppColors.textSecondary(context),
@@ -709,7 +710,7 @@ Widget _rowHeightSetting(BuildContext context) {
               ),
               SizedBox(
                 width: 52,
-                child: Text(
+                child: AppText(
                   '${scale.toStringAsFixed(1)}×',
                   textAlign: TextAlign.right,
                   style: TextStyle(

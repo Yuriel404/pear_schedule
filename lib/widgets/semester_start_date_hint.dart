@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'app_dialog.dart';
 import 'package:flutter/widgets.dart';
 
@@ -77,7 +78,7 @@ class SemesterStartRuleDialog extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          AppText(
             '请去校历查看开学日期。具体规则如下：',
             style: TextStyle(fontSize: 14, height: 1.45, color: textSecondary),
           ),
@@ -86,7 +87,7 @@ class SemesterStartRuleDialog extends StatelessWidget {
           const SizedBox(height: 8),
           _buildRuleRow(context, term: '第2学期', rule: '开始日期为寒假后的第一个星期一'),
           const SizedBox(height: 14),
-          Text(
+          AppText(
             '如有小学期，日期可能有所变动，请用户自行测试确认。',
             style: TextStyle(fontSize: 13, height: 1.45, color: textSecondary),
           ),
@@ -96,7 +97,7 @@ class SemesterStartRuleDialog extends StatelessWidget {
         MiuixButton(
           colors: MiuixButtonDefaults.buttonColorsPrimary(context),
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('我知道了'),
+          child: const AppText('我知道了'),
         ),
       ],
     );
@@ -110,7 +111,7 @@ class SemesterStartRuleDialog extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        AppText(
           term,
           style: TextStyle(
             fontSize: 13,
@@ -120,7 +121,7 @@ class SemesterStartRuleDialog extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(
+          child: AppText(
             rule,
             style: TextStyle(
               fontSize: 13,

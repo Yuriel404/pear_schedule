@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'app_messages.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart' show Icons;
@@ -88,7 +89,7 @@ class ClockSkewWarningCard extends StatelessWidget {
                 color: AppColors.primaryDeep,
               ),
               const SizedBox(width: 8),
-              Text(
+              AppText(
                 '设备时间异常',
                 style: AppTypography.headline.copyWith(
                   color: AppColors.textPrimary(context),
@@ -97,12 +98,12 @@ class ClockSkewWarningCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Text(
+          AppText(
             clockSkewNoticeText(offset),
             style: TextStyle(fontSize: 13, height: 1.45, color: textSecondary),
           ),
           const SizedBox(height: 8),
-          Text(
+          AppText(
             '偏差由最近一次 CDN 响应的时间戳测得，只影响公告这类依赖时间的提示；'
             '系统时间改对后这张卡片会自动消失。',
             style: TextStyle(fontSize: 12, height: 1.45, color: textSecondary),

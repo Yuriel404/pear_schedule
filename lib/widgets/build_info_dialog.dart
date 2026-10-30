@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'app_selectable_text.dart';
 import 'app_dialog.dart';
 import 'package:flutter/widgets.dart';
@@ -40,7 +41,7 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
               const SizedBox(height: 12),
               _BuildInfoRow(label: '运行平台', value: info.platform),
               const SizedBox(height: 6),
-              Text(
+              AppText(
                 '用于排查问题时核对安装的到底是哪一次构建。',
                 style: TextStyle(fontSize: 12, color: textSecondary),
               ),
@@ -54,7 +55,7 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        AppText(
                           '同时接收测试版更新',
                           style: TextStyle(
                             fontSize: 14,
@@ -63,7 +64,7 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
+                        AppText(
                           '开启后，标注为测试版的版本也会提示更新',
                           style: TextStyle(fontSize: 12, color: textSecondary),
                         ),
@@ -83,7 +84,7 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
             MiuixButton(
               colors: MiuixButtonDefaults.buttonColorsPrimary(context),
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('知道了'),
+              child: const AppText('知道了'),
             ),
           ],
         ),
@@ -103,7 +104,7 @@ class _BuildInfoRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        AppText(
           label,
           style: TextStyle(
             fontSize: 12,

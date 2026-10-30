@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - Text
 // 源自 compose-miuix-ui/miuix 的 Text.kt。
 // 默认使用 `main` 文本样式，颜色取自 [MiuixContentColor]。
@@ -58,7 +59,7 @@ class MiuixText extends StatelessWidget {
     // 跟随系统字重：把偏移应用到最终字重（未指定按 w400 处理）。
     final resolvedWeight = adjustFontWeight(
         fontWeight ?? base.fontWeight, theme.fontWeightAdjustment);
-    return Text(
+    return AutoSpacingText(
       text,
       style: base.copyWith(
         color: resolvedColor,

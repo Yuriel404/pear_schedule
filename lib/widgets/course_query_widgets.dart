@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'app_dialog.dart';
 import 'app_menu.dart';
 import 'dart:math' as math;
@@ -49,7 +50,7 @@ class QueryHintBanner extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
+            child: AppText(
               message,
               style: TextStyle(
                 fontSize: 13,
@@ -75,7 +76,7 @@ class QueryPlaceholderPanel extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        child: Text(
+        child: AppText(
           message,
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -91,7 +92,7 @@ class QueryPlaceholderPanel extends StatelessWidget {
 
 /// 把当前关键词塞进输入框时保留光标位置，避免每次重建跳到行首。
 TextEditingController queryTextController(String text) {
-  return TextEditingController(text: text)
+  return AppTextEditingController(text: text)
     ..selection = TextSelection.collapsed(offset: text.length);
 }
 
@@ -153,7 +154,7 @@ class CourseQueryResultPanel extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      AppText(
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -163,7 +164,7 @@ class CourseQueryResultPanel extends StatelessWidget {
                           color: AppColors.textPrimary(context),
                         ),
                       ),
-                      Text(
+                      AppText(
                         subtitle,
                         style: TextStyle(
                           fontSize: 12,
@@ -205,7 +206,7 @@ class CourseQueryResultPanel extends StatelessWidget {
                         : MiuixButtonDefaults.buttonColors(context),
                     onPressed: () =>
                         ((_) => viewModel.setConflictFilter(option))(true),
-                    child: Text(option.label),
+                    child: AppText(option.label),
                   ),
               ],
             ),
@@ -300,7 +301,7 @@ class CourseQueryWeekFilter extends StatelessWidget {
   Widget build(BuildContext context) => MiuixTooltipBox(
     semanticLabel: '周次筛选',
     tooltip: (context, scope) =>
-        MiuixPlainTooltip(scope: scope, child: Text('周次筛选')),
+        MiuixPlainTooltip(scope: scope, child: AppText('周次筛选')),
     child: AppMenu.icon(
       icon: const Icon(Icons.filter_alt_outlined, size: 20),
       items: [
@@ -374,7 +375,7 @@ class CourseQueryLessonTile extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
+                child: AppText(
                   title,
                   style: TextStyle(
                     fontSize: 14,
@@ -395,7 +396,7 @@ class CourseQueryLessonTile extends StatelessWidget {
                         : AppColors.divider(context),
                     borderRadius: BorderRadius.circular(999),
                   ),
-                  child: Text(
+                  child: AppText(
                     canAudit ? '可蹭' : '冲突',
                     style: const TextStyle(
                       fontSize: 11,
@@ -407,7 +408,7 @@ class CourseQueryLessonTile extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text(
+          AppText(
             '$timeText · $location',
             style: TextStyle(
               fontSize: 12,
@@ -416,7 +417,7 @@ class CourseQueryLessonTile extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          Text(
+          AppText(
             '教师 ${teacher.isEmpty ? '未知' : teacher} · $weeksText',
             style: TextStyle(
               fontSize: 12,
@@ -425,7 +426,7 @@ class CourseQueryLessonTile extends StatelessWidget {
           ),
           if (extraText != null) ...[
             const SizedBox(height: 2),
-            Text(
+            AppText(
               extraText!,
               style: TextStyle(
                 fontSize: 12,
@@ -435,7 +436,7 @@ class CourseQueryLessonTile extends StatelessWidget {
           ],
           if (conflict != null) ...[
             const SizedBox(height: 4),
-            Text(
+            AppText(
               '与你的「${conflict.title}」时间冲突',
               style: TextStyle(
                 fontSize: 12,
@@ -776,7 +777,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                           children: [
                             // 与主课表一致：手机宽度下列头只留「一/二/三」，
                             // 不加「周」字，省下的宽度给日期。
-                            Text(
+                            AppText(
                               scheduleDays[index].replaceFirst('周', ''),
                               style: TextStyle(
                                 fontSize: 12.5,
@@ -789,7 +790,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                             if (headerDates != null &&
                                 headerDates!.length == dayCount) ...[
                               const SizedBox(height: 1),
-                              Text(
+                              AppText(
                                 headerDates![index],
                                 maxLines: 1,
                                 style: TextStyle(
@@ -810,7 +811,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                       width: timeColumnWidth,
                       height: heightOf(index, 1),
                       child: Center(
-                        child: Text(
+                        child: AppText(
                           '${index + 1}',
                           style: sectionLabelStyleOf(
                             context,
@@ -954,7 +955,7 @@ class _ReadOnlyCourseCard extends StatelessWidget {
                 gap: ReadOnlyScheduleGrid.locationGap,
                 hasSub: hasLocation,
               );
-              final title = Text(
+              final title = AppText(
                 block.title,
                 // 行数由「文本实际需要」与「格子能装下多少」共同决定：空间够时
                 // 不再被 3 行截断。
@@ -985,7 +986,7 @@ class _ReadOnlyCourseCard extends StatelessWidget {
                     Flexible(child: title),
                     if (allocation.subLines > 0) ...[
                       const SizedBox(height: ReadOnlyScheduleGrid.locationGap),
-                      Text(
+                      AppText(
                         block.location,
                         // 教室同样能折行：行数由可用高度分配，不再写死 1 行。
                         maxLines: allocation.subLines,
@@ -995,7 +996,7 @@ class _ReadOnlyCourseCard extends StatelessWidget {
                     ],
                     if (hasSection) ...[
                       const SizedBox(height: ReadOnlyScheduleGrid.locationGap),
-                      Text(
+                      AppText(
                         sectionText,
                         maxLines: 1,
                         overflow: TextOverflow.clip,
@@ -1045,7 +1046,7 @@ void showCourseQueryDetails(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                AppText(
                   block.title,
                   style: AppTypography.headline.copyWith(
                     color: AppColors.textPrimary(sheetContext),
@@ -1077,7 +1078,7 @@ void showCourseQueryDetails(
                     color: AppColors.cardSoft(sheetContext),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Text(
+                  child: AppText(
                     conflict == null
                         ? '与你本人的课表不冲突，可以去蹭'
                         : '与你的「${conflict.title}」时间冲突',

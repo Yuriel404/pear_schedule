@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_messages.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
@@ -119,7 +120,7 @@ class _GroupHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
-      child: Text(
+      child: AppText(
         title,
         style: TextStyle(
           fontSize: 14,
@@ -198,14 +199,14 @@ class _LinkCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      AppText(
                         title,
                         style: AppTypography.body.copyWith(
                           color: AppColors.textPrimary(context),
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Text(
+                      AppText(
                         url,
                         style: TextStyle(
                           fontSize: 13,
@@ -216,7 +217,7 @@ class _LinkCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text(
+                AppText(
                   '打开',
                   style: TextStyle(
                     fontSize: 13,

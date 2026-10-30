@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - PullToRefresh
 // 源自 compose-miuix-ui/miuix 的 PullToRefresh.kt。
 // 使用 ScrollNotification、阻尼拖拽和临界阻尼弹簧复刻状态机与指示器。
@@ -605,7 +606,7 @@ class _MiuixPullToRefreshState extends State<MiuixPullToRefresh>
                                 opacity: _refreshTextAlpha,
                                 child: Padding(
                                   padding: const EdgeInsets.only(top: 6),
-                                  child: Text(
+                                  child: AutoSpacingText(
                                     _refreshText,
                                     style: widget.refreshTextStyle.copyWith(
                                       color: widget.color,

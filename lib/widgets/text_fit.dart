@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -31,9 +32,10 @@ double measureLineHeight({
   TextDirection textDirection = TextDirection.ltr,
 }) {
   final painter = TextPainter(
-    text: TextSpan(
+    text: TextSpacing.span(
       text: '课',
       style: AppTypography.measurementStyle(style),
+      textScaler: textScaler,
     ),
     textDirection: textDirection,
     locale: const Locale('zh', 'CN'),
@@ -65,9 +67,10 @@ int measureNeededLines({
   // 放不下并打省略号。宁可多算一行（多留一点空白），也不要出现省略号。
   final effectiveWidth = math.max(1.0, maxWidth - _widthSafetySlack);
   final painter = TextPainter(
-    text: TextSpan(
+    text: TextSpacing.span(
       text: text,
       style: effectiveStyle,
+      textScaler: textScaler,
     ),
     textDirection: textDirection,
     locale: const Locale('zh', 'CN'),
@@ -93,9 +96,10 @@ double measureTextWidth({
 }) {
   if (text.isEmpty) return 0;
   final painter = TextPainter(
-    text: TextSpan(
+    text: TextSpacing.span(
       text: text,
       style: AppTypography.measurementStyle(style),
+      textScaler: textScaler,
     ),
     textDirection: textDirection,
     locale: const Locale('zh', 'CN'),

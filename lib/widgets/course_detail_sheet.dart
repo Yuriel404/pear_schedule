@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import '../app/app_typography.dart';
 import 'app_dialog.dart';
 import 'package:flutter/widgets.dart';
@@ -55,7 +56,7 @@ Future<void> showCourseDetailSheet(
             20,
           ),
           children: [
-            Text(
+            AppText(
               '课程详情',
               style: AppTypography.title3.copyWith(
                 color: AppColors.textPrimary(context),
@@ -83,7 +84,7 @@ Future<void> showCourseDetailSheet(
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(
+                        child: AppText(
                           data.title,
                           style: AppTypography.headline.copyWith(
                             color: AppColors.textPrimary(context),
@@ -101,7 +102,7 @@ Future<void> showCourseDetailSheet(
                             color: AppColors.card(context),
                             borderRadius: BorderRadius.circular(999),
                           ),
-                          child: Text(
+                          child: AppText(
                             data.badgeLabel!,
                             style: const TextStyle(
                               fontSize: 11,

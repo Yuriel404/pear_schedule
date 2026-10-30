@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -71,8 +72,9 @@ class _AppPageState extends State<AppPage> {
     final theme = MiuixTheme.of(context);
     double height(String text, TextStyle style) {
       final painter = TextPainter(
-        text: TextSpan(
+        text: TextSpacing.span(
           text: text,
+          textScaler: MediaQuery.textScalerOf(context),
           style: DefaultTextStyle.of(
             context,
           ).style.merge(style.withMiuixWeight(theme.fontWeightAdjustment)),

@@ -1,3 +1,4 @@
+import '../widgets/app_text.dart';
 import '../widgets/app_messages.dart';
 import '../widgets/app_dialog.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -85,7 +86,7 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            AppText(
               '图片由本机缓存生成，未经教务系统校验；如被修改过，分享前请自行确认。',
               style: TextStyle(
                 fontSize: 11.5,
@@ -130,7 +131,7 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
       builder: (dialogContext) => AppDialog(
         sheet: false,
         title: '分享成绩单',
-        content: Text(
+        content: AppText(
           '将导出一张 PNG 图片并打开系统分享面板。\n\n'
           '$identityNote\n'
           '数据来自本机缓存，未经教务系统核验，可能包含被修改过的内容，仅供娱乐。',
@@ -138,12 +139,12 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
         actions: [
           MiuixButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
+            child: const AppText('取消'),
           ),
           MiuixButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-            child: const Text('导出并分享'),
+            child: const AppText('导出并分享'),
           ),
         ],
       ),
@@ -245,7 +246,7 @@ class _ReportContent extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  const AppText(
                     '梨课程 · 成绩单',
                     style: TextStyle(
                       fontSize: 30,
@@ -267,7 +268,7 @@ class _ReportContent extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
+                      AppText(
                         showIdentity
                             ? (identity.isEmpty ? '姓名 / 学号未获取' : identity)
                             : '姓名与学号已隐藏',
@@ -280,7 +281,7 @@ class _ReportContent extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text(
+                  AppText(
                     '生成于 ${now.year}-${_two(now.month)}-${_two(now.day)}',
                     style: const TextStyle(fontSize: 12, color: _subColor),
                   ),
@@ -296,7 +297,7 @@ class _ReportContent extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Text(
+                  AppText(
                     stats.gpa?.toStringAsFixed(2) ?? '--',
                     style: const TextStyle(
                       fontSize: 30,
@@ -306,7 +307,7 @@ class _ReportContent extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  const AppText(
                     'GPA',
                     style: TextStyle(
                       fontSize: 11.5,
@@ -358,7 +359,7 @@ class _ReportContent extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        const Text(
+        const AppText(
           '本成绩单由梨课程客户端根据本机缓存生成，未经教务系统校验，'
           '数据可能被修改，仅供娱乐分享。',
           style: TextStyle(fontSize: 11, height: 1.5, color: _subColor),
@@ -419,7 +420,7 @@ class _SemesterBlock extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Text(
+              child: AppText(
                 semester,
                 style: const TextStyle(
                   fontSize: 16.5,
@@ -430,7 +431,7 @@ class _SemesterBlock extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            Text(
+            AppText(
               summary.join(' · '),
               style: const TextStyle(
                 fontSize: 11.5,
@@ -476,7 +477,7 @@ class _CourseLine extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                AppText(
                   entry.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -489,7 +490,7 @@ class _CourseLine extends StatelessWidget {
                 ),
                 if (meta.isNotEmpty) ...[
                   const SizedBox(height: 3),
-                  Text(
+                  AppText(
                     meta.join('  ·  '),
                     style: const TextStyle(
                       fontSize: 11.5,
@@ -508,7 +509,7 @@ class _CourseLine extends StatelessWidget {
               color: _ReportContent._accentSoft,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Text(
+            child: AppText(
               entry.score.isEmpty ? '—' : entry.score,
               style: const TextStyle(
                 fontSize: 15,
@@ -543,7 +544,7 @@ class _Stat extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            AppText(
               value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -555,7 +556,7 @@ class _Stat extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
+            AppText(
               label,
               style: const TextStyle(
                 fontSize: 11,

@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'app_dialog.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart' show Icons;
@@ -134,7 +135,7 @@ class _AlertDialog extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
+            AppText(
               subtitle,
               style: TextStyle(fontSize: 13, height: 1.5, color: textSecondary),
             ),
@@ -154,7 +155,7 @@ class _AlertDialog extends StatelessWidget {
         MiuixButton(
           colors: MiuixButtonDefaults.buttonColorsPrimary(context),
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('知道了'),
+          child: const AppText('知道了'),
         ),
       ],
     );
@@ -171,7 +172,7 @@ class _MoreHint extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Text(
+      child: AppText(
         text,
         style: TextStyle(
           fontSize: 13,
@@ -202,7 +203,7 @@ class _AlertItem extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
-              child: Text(
+              child: AppText(
                 title,
                 style: TextStyle(
                   fontSize: 15,
@@ -223,7 +224,7 @@ class _AlertItem extends StatelessWidget {
                   color: AppColors.accentContainer(context),
                   borderRadius: BorderRadius.circular(999),
                 ),
-                child: Text(
+                child: AppText(
                   highlight!.trim(),
                   style: TextStyle(
                     fontSize: 14,
@@ -240,7 +241,7 @@ class _AlertItem extends StatelessWidget {
           for (final line in lines)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text(
+              child: AppText(
                 line,
                 style: TextStyle(
                   fontSize: 13,

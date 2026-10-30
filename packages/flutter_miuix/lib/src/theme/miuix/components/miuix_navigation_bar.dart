@@ -1,3 +1,4 @@
+import 'package:text_spacing/text_spacing.dart';
 // Miuix Flutter 移植版 - NavigationBar
 // 源自 compose-miuix-ui/miuix 的 NavigationBar.kt。
 // 用隐式 300ms 选择动画、方向感知的 badge 锚点与无涟漪手势复刻 Compose 行为。
@@ -558,7 +559,7 @@ class _NavigationLabel extends StatelessWidget {
           fontWeight: FontWeight.w400,
         ).withMiuixWeight(MiuixTheme.of(context).fontWeightAdjustment),
         textAlign: TextAlign.center,
-        child: labelWidget ?? Text(label, textAlign: TextAlign.center),
+        child: labelWidget ?? AutoSpacingText(label, textAlign: TextAlign.center),
       ),
     );
   }

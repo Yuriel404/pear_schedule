@@ -1,3 +1,4 @@
+import 'app_text.dart';
 import 'app_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -81,16 +82,16 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (update.force) ...[
-              Text(
+              AppText(
                 '这是一次建议尽快完成的更新。',
                 style: TextStyle(fontSize: 13, color: textSecondary),
               ),
               const SizedBox(height: 10),
             ],
             if (update.notes.isEmpty)
-              Text('本次更新未提供说明。', style: TextStyle(color: textSecondary))
+              AppText('本次更新未提供说明。', style: TextStyle(color: textSecondary))
             else
-              Text(
+              AppText(
                 update.notes,
                 style: TextStyle(height: 1.5, color: textSecondary),
               ),
@@ -100,7 +101,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             ],
             if (_result != null) ...[
               const SizedBox(height: 16),
-              Text(
+              AppText(
                 _result!,
                 style: TextStyle(height: 1.45, color: textSecondary),
               ),
@@ -113,13 +114,13 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           onPressed: _installing
               ? null
               : () => Navigator.of(context).pop(false),
-          child: const Text('稍后'),
+          child: const AppText('稍后'),
         ),
         if (canInstall)
           MiuixButton(
             colors: MiuixButtonDefaults.buttonColorsPrimary(context),
             onPressed: _installing ? null : _install,
-            child: const Text('立即更新'),
+            child: const AppText('立即更新'),
           ),
       ],
     );
