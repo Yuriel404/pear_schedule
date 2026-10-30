@@ -1,3 +1,6 @@
+import '../widgets/app_preference.dart';
+import '../widgets/app_statistic.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/app_text.dart';
 import '../widgets/app_refresh.dart';
 import '../widgets/app_disclosure.dart';
@@ -11,7 +14,6 @@ import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../models/course_selection_summary.dart';
 import '../viewmodels/course_selection_view_model.dart';
-import '../widgets/bottom_safe_area.dart';
 
 /// 「选课情况汇总」：一级按教务「课程性质」分组，通识选修课内部再按
 /// 选修分类表细分为人文素养类 / 艺术审美类 / 自然科技类等。
@@ -53,6 +55,7 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
         final summary = viewModel.buildSummary();
         return AppPage(
           title: '选课情况汇总',
+          scrollable: true,
           actions: [
             Semantics(
               label: '刷新',
@@ -68,33 +71,44 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
               ),
             ),
           ],
-          content: (contentPadding) => Padding(
-            padding: contentPadding,
-            child: _buildBody(context, summary),
-          ),
+          content: (contentPadding) =>
+              _buildBody(context, summary, contentPadding),
         );
       },
     );
   }
 
-  Widget _buildBody(BuildContext context, CourseSelectionSummary summary) {
+  Widget _buildBody(
+    BuildContext context,
+    CourseSelectionSummary summary,
+    EdgeInsets padding,
+  ) {
     if (!viewModel.isLoggedIn && viewModel.scores.isEmpty) {
-      return const _EmptyState(
-        icon: Icons.checklist_rounded,
-        title: '尚未登录',
-        message: '先在登录页连接教务系统，再查看选课情况汇总。',
+      return Padding(
+        padding: padding,
+        child: const AppEmptyState(
+          icon: Icons.checklist_rounded,
+          title: '尚未登录',
+          message: '先在登录页连接教务系统，再查看选课情况汇总。',
+        ),
       );
     }
 
     if (viewModel.isLoading && viewModel.scores.isEmpty) {
-      return const Center(child: MiuixCircularProgressIndicator());
+      return Padding(
+        padding: padding,
+        child: const Center(child: MiuixCircularProgressIndicator()),
+      );
     }
 
     if (viewModel.scores.isEmpty) {
-      return const _EmptyState(
-        icon: Icons.checklist_rounded,
-        title: '暂无成绩数据',
-        message: '当前没有可汇总的成绩记录。',
+      return Padding(
+        padding: padding,
+        child: const AppEmptyState(
+          icon: Icons.checklist_rounded,
+          title: '暂无成绩数据',
+          message: '当前没有可汇总的成绩记录。',
+        ),
       );
     }
 
@@ -102,7 +116,7 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
       onRefresh: _refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(0, 12, 0, 16 + bottomSafePadding(context)),
+        padding: padding + const EdgeInsets.only(top: 12, bottom: 16),
         children: [
           if (!viewModel.isLoggedIn) const _CachedBanner(),
           if (viewModel.lastError != null)
@@ -111,9 +125,22 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
           _OverviewCard(
             summary: summary,
             catalogLoading: viewModel.catalogLoading,
-            catalogFailed: viewModel.catalogFailed,
-            onRetry: _retryCatalog,
           ),
+          if (viewModel.catalogFailed)
+            AppPreference(
+              title: '选修分类表',
+              summary: summary.catalogLoaded
+                  ? '分类表本次刷新失败，沿用上次加载的结果。'
+                  : '分类表加载失败，通识选修课归入「未分类」。',
+              endActions: [
+                MiuixTextButton(
+                  '重试',
+                  onPressed: viewModel.catalogLoading ? null : _retryCatalog,
+                  minWidth: 0,
+                  insideMargin: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ],
+            ),
           const SizedBox(height: 16),
           for (final group in summary.groups) ...[
             _NatureCard(group: group),
@@ -128,38 +155,28 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
 
 /// 顶部总览：只讲通识教育选修课这一个口径。
 class _OverviewCard extends StatelessWidget {
-  const _OverviewCard({
-    required this.summary,
-    required this.catalogLoading,
-    required this.catalogFailed,
-    required this.onRetry,
-  });
+  const _OverviewCard({required this.summary, required this.catalogLoading});
 
   final CourseSelectionSummary summary;
   final bool catalogLoading;
-  final bool catalogFailed;
-  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
-    return _Card(
+    return MiuixCard(
+      insideMargin: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.checklist_rounded,
-                size: 20,
-                color: AppColors.primaryDeep,
-              ),
-              const SizedBox(width: 8),
               Expanded(
                 child: AppText(
                   '通识选修汇总',
-                  style: AppTypography.headline.copyWith(color: textPrimary),
+                  style: AppTypography.sectionHeader.copyWith(
+                    color: textPrimary,
+                  ),
                 ),
               ),
               if (catalogLoading)
@@ -171,29 +188,19 @@ class _OverviewCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _Metric(
-                  value: formatCredits(summary.generalElectiveEarnedCredits),
-                  label: '已获学分',
-                  emphasized: true,
-                ),
+          AppStatistics(
+            items: [
+              AppStatistic(
+                label: '已获学分',
+                value: formatCredits(summary.generalElectiveEarnedCredits),
               ),
-              const _MetricDivider(),
-              Expanded(
-                child: _Metric(
-                  value: '${summary.generalElectiveCount}',
-                  label: '已修课程',
-                ),
+              AppStatistic(
+                label: '已修课程',
+                value: '${summary.generalElectiveCount}',
               ),
-              const _MetricDivider(),
-              Expanded(
-                child: _Metric(
-                  value: '${summary.generalElectivePassedCount}',
-                  label: '已通过',
-                ),
+              AppStatistic(
+                label: '已通过',
+                value: '${summary.generalElectivePassedCount}',
               ),
             ],
           ),
@@ -209,52 +216,6 @@ class _OverviewCard extends StatelessWidget {
             '未分类 ${summary.unclassifiedElectiveCount} 门',
             style: TextStyle(fontSize: 12, color: textSecondary, height: 1.4),
           ),
-          const SizedBox(height: 4),
-          AppText(
-            '选修学分只统计通识教育选修课，专业选修课在下方单独成组、不并入。',
-            style: TextStyle(fontSize: 12, color: textSecondary, height: 1.4),
-          ),
-          if (catalogFailed) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-              decoration: BoxDecoration(
-                color: AppColors.cardSoft(context),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.info_outline_rounded,
-                    size: 16,
-                    color: textSecondary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: AppText(
-                      summary.catalogLoaded
-                          ? '分类表本次刷新失败，仍在用上次加载的结果。'
-                          : '分类表未加载成功，通识选修课暂时全部归入「未分类」。',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: textSecondary,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                  MiuixButton(
-                    onPressed: catalogLoading ? null : onRetry,
-                    minWidth: 0,
-                    minHeight: 36,
-                    insideMargin: const EdgeInsets.symmetric(horizontal: 8),
-                    child: const AppText('重试'),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -276,8 +237,7 @@ class _NatureCard extends StatelessWidget {
         ? '${group.passedCount} 门通过 · ${group.failedCount} 门未通过'
         : '${group.passedCount} 门通过';
 
-    return _Card(
-      padding: EdgeInsets.zero,
+    return MiuixCard(
       child: AppDisclosure(
         initiallyExpanded: isElective,
         headerPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
@@ -333,34 +293,9 @@ class _NatureCard extends StatelessWidget {
               _CategoryBlock(category: group.categories[index]),
             ]
           else
-            // 没有二级分类的性质也套一层同样的浅色块：否则同一页里通识选修
-            // 的课程被包住、其它性质的课程裸露，看着像两套样式。
-            _SectionShell(child: _CourseList(courses: group.courses)),
+            _CourseList(courses: group.courses),
         ],
       ),
-    );
-  }
-}
-
-/// 分组内的浅色圆角容器。
-///
-/// 通识选修的二级分类块和「没有二级分类」的课程列表都套这一层，保证两种
-/// 分组在页面上是同一套包裹样式。
-class _SectionShell extends StatelessWidget {
-  const _SectionShell({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: child,
     );
   }
 }
@@ -375,69 +310,47 @@ class _CategoryBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
-    // 二级类别做成内嵌浅色块：只靠一行加粗标题时，几个类别滚在一起几乎
-    // 看不出分组边界；浅紫底 + 左侧色条能让每个类别的起止一眼可辨，
-    // 又不需要引入新的色系。
-    final accent = category.isUnclassified
-        ? textSecondary
-        : AppColors.primaryDeep;
-    return _SectionShell(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 3,
-                height: 14,
-                decoration: BoxDecoration(
-                  color: accent,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: AppText(
-                  category.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w400,
-                    color: category.isUnclassified
-                        ? textSecondary
-                        : textPrimary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              AppText(
-                '${category.courseCount} 门 · '
-                '${formatCredits(category.earnedCredits)} 学分',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.normal,
-                  color: textSecondary,
-                ),
-              ),
-            ],
-          ),
-          if (category.isUnclassified)
-            Padding(
-              padding: const EdgeInsets.only(top: 2, left: 11),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
               child: AppText(
-                '分类表里没有匹配到这些课程的课程号或名称。',
+                category.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 12,
-                  color: textSecondary,
-                  height: 1.4,
+                  fontSize: 15,
+                  height: 20 / 15,
+                  fontWeight: FontWeight.w600,
+                  color: category.isUnclassified ? textSecondary : textPrimary,
                 ),
               ),
             ),
-          const SizedBox(height: 6),
-          _CourseList(courses: category.courses),
-        ],
-      ),
+            const SizedBox(width: 8),
+            AppText(
+              '${category.courseCount} 门 · '
+              '${formatCredits(category.earnedCredits)} 学分',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.normal,
+                color: textSecondary,
+              ),
+            ),
+          ],
+        ),
+        if (category.isUnclassified)
+          Padding(
+            padding: const EdgeInsets.only(top: 2, left: 11),
+            child: AppText(
+              '分类表里没有匹配到这些课程的课程号或名称。',
+              style: TextStyle(fontSize: 12, color: textSecondary, height: 1.4),
+            ),
+          ),
+        const SizedBox(height: 6),
+        _CourseList(courses: category.courses),
+      ],
     );
   }
 }
@@ -484,71 +397,51 @@ class _CourseRow extends StatelessWidget {
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
     final errorColor = MiuixTheme.of(context).colors.error;
-    final scoreBackground = passed
-        ? AppColors.accentContainer(context)
-        : MiuixTheme.of(context).colors.errorContainer;
-    final scoreForeground = passed
-        ? AppColors.primaryDeep
-        : MiuixTheme.of(context).colors.onErrorContainer;
     final meta = <String>[
       if (entry.semester.isNotEmpty) entry.semester,
       if (entry.courseCode.isNotEmpty) entry.courseCode,
+      '学分 ${formatCredits(course.credit)}',
+      if (!passed) '未通过',
     ];
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AppText(
-                entry.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w400,
-                  color: textPrimary,
-                  height: 1.2,
+              Expanded(
+                child: AppText(
+                  entry.title,
+                  style: AppTypography.body.copyWith(color: textPrimary),
                 ),
               ),
-              const SizedBox(height: 3),
-              AppText(
-                [
-                  if (meta.isNotEmpty) meta.join(' | '),
-                  '学分 ${formatCredits(course.credit)}',
-                  if (!passed) '未通过',
-                ].join(' | '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: passed ? textSecondary : errorColor,
-                  height: 1.2,
+              if (entry.score.isNotEmpty) ...[
+                const SizedBox(width: 12),
+                AppText(
+                  entry.score,
+                  style: AppTypography.body.copyWith(
+                    color: passed ? textPrimary : errorColor,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
-        ),
-        const SizedBox(width: 12),
-        if (entry.score.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: scoreBackground,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: AppText(
-              entry.score,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w400,
-                color: scoreForeground,
-                height: 1.0,
-              ),
-            ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              for (final item in meta)
+                AppText(
+                  item,
+                  style: AppTypography.footnote.copyWith(color: textSecondary),
+                ),
+            ],
           ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -573,19 +466,13 @@ class _DataNotesCard extends StatelessWidget {
       '分类表由第三方维护，可能滞后于教务系统的最新开课数据。',
       if (!catalogLoaded) '本次分类表未加载成功，通识选修课暂时全部归入「未分类」。',
     ];
-    return _Card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return MiuixCard(
+      child: AppDisclosure(
+        title: AppText(
+          '数据说明',
+          style: AppTypography.body.copyWith(color: textPrimary),
+        ),
         children: [
-          AppText(
-            '数据说明',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w400,
-              color: textPrimary,
-            ),
-          ),
-          const SizedBox(height: 10),
           for (final note in notes)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
@@ -619,64 +506,6 @@ class _DataNotesCard extends StatelessWidget {
             ),
         ],
       ),
-    );
-  }
-}
-
-class _Metric extends StatelessWidget {
-  const _Metric({
-    required this.value,
-    required this.label,
-    this.emphasized = false,
-  });
-
-  final String value;
-  final String label;
-  final bool emphasized;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AppText(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: emphasized ? 24 : 20,
-            fontWeight: FontWeight.w400,
-            color: emphasized
-                ? AppColors.primaryDeep
-                : AppColors.textPrimary(context),
-            height: 1.1,
-          ),
-        ),
-        const SizedBox(height: 3),
-        AppText(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12,
-            color: AppColors.textSecondary(context),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _MetricDivider extends StatelessWidget {
-  const _MetricDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 1,
-      height: 34,
-      margin: const EdgeInsets.symmetric(horizontal: 10),
-      color: AppColors.divider(context),
     );
   }
 }
@@ -780,68 +609,6 @@ class _ErrorBanner extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({
-    required this.icon,
-    required this.title,
-    required this.message,
-  });
-
-  final IconData icon;
-  final String title;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: _Card(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 40, color: AppColors.primaryDeep),
-              const SizedBox(height: 14),
-              AppText(
-                title,
-                style: AppTypography.headline.copyWith(
-                  color: AppColors.textPrimary(context),
-                ),
-              ),
-              const SizedBox(height: 8),
-              AppText(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppColors.textSecondary(context),
-                  height: 1.5,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 页面内统一的卡片壳：与成绩页保持同一套圆角、底色与阴影。
-class _Card extends StatelessWidget {
-  const _Card({required this.child, this.padding = const EdgeInsets.all(16)});
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: MiuixCard(insideMargin: padding, child: child),
     );
   }
 }

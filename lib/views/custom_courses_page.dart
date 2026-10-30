@@ -1,3 +1,6 @@
+import '../widgets/app_preference.dart';
+import '../widgets/detail_row.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/app_text.dart';
 import '../widgets/app_messages.dart';
 import '../widgets/app_dialog.dart';
@@ -30,69 +33,48 @@ class CustomCoursesPage extends StatelessWidget {
 
         return AppPage(
           title: '自定义课程',
-          content: (padding) => Padding(
-            padding: padding,
-            child: Stack(
-              children: [
-                SafeArea(
-                  top: false,
-                  bottom: false,
-                  child: Padding(
-                    padding: AppPage.contentMargin,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        0,
-                        12,
-                        0,
-                        16 + bottomSafePadding(context),
-                      ),
-                      child: courses.isEmpty
-                          ? const _EmptyCustomCourseView()
-                          : ListView(
-                              children: [
-                                for (final course in courses)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 14),
-                                    child: _CustomCourseCard(
-                                      course: course,
-                                      onEdit: () => openCustomCourseEditor(
-                                        context,
-                                        initialCourse: course,
-                                      ),
-                                      onDelete: () => AppScope.of(context)
-                                          .customCourses
-                                          .deleteCustomCourse(course.id),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: 16,
-                  bottom: 16,
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      bottom: bottomSafePadding(context),
-                    ),
-                    child: MiuixButton(
-                      onPressed: () => openCustomCourseEditor(context),
-                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.add_rounded),
-                          const SizedBox(width: 8),
-                          const AppText('添加课程'),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+          scrollable: courses.isNotEmpty,
+          actions: [
+            Semantics(
+              label: '添加课程',
+              child: MiuixIconButton(
+                onPressed: () => openCustomCourseEditor(context),
+                child: const Icon(Icons.add_rounded),
+              ),
             ),
-          ),
+          ],
+          content: (padding) => courses.isEmpty
+              ? Padding(
+                  padding: padding,
+                  child: AppEmptyState(
+                    icon: Icons.edit_calendar_outlined,
+                    title: '还没有自定义课程',
+                    message: '手动添加本地课程',
+                    action: MiuixTextButton(
+                      '添加课程',
+                      onPressed: () => openCustomCourseEditor(context),
+                    ),
+                  ),
+                )
+              : ListView(
+                  padding: padding + const EdgeInsets.only(top: 12, bottom: 24),
+                  children: [
+                    for (final course in courses)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: _CustomCourseCard(
+                          course: course,
+                          onEdit: () => openCustomCourseEditor(
+                            context,
+                            initialCourse: course,
+                          ),
+                          onDelete: () => AppScope.of(
+                            context,
+                          ).customCourses.deleteCustomCourse(course.id),
+                        ),
+                      ),
+                  ],
+                ),
         );
       },
     );
@@ -161,7 +143,7 @@ class _CustomCourseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MiuixCard(
-      insideMargin: const EdgeInsets.all(18),
+      insideMargin: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -210,28 +192,13 @@ class _CustomCourseCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (course.note.isNotEmpty)
-                _InfoChip(
-                  label: course.note,
-                  icon: Icons.sticky_note_2_outlined,
-                ),
-              if (course.location.isNotEmpty)
-                _InfoChip(label: course.location, icon: Icons.place_outlined),
-              if (course.teacher.isNotEmpty)
-                _InfoChip(
-                  label: course.teacher,
-                  icon: Icons.person_outline_rounded,
-                ),
-              _InfoChip(
-                label: _formatWeeks(course.activeWeeks),
-                icon: Icons.date_range_outlined,
-              ),
-            ],
-          ),
+          if (course.location.isNotEmpty)
+            DetailRow(label: '地点', value: course.location),
+          if (course.teacher.isNotEmpty)
+            DetailRow(label: '教师', value: course.teacher),
+          DetailRow(label: '周次', value: _formatWeeks(course.activeWeeks)),
+          if (course.note.isNotEmpty)
+            DetailRow(label: '备注', value: course.note),
         ],
       ),
     );
@@ -270,82 +237,6 @@ class _CustomCourseCard extends StatelessWidget {
     if (confirmed) {
       await onDelete();
     }
-  }
-}
-
-class _InfoChip extends StatelessWidget {
-  const _InfoChip({required this.label, required this.icon});
-
-  final String label;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: AppColors.primaryDeep),
-          const SizedBox(width: 6),
-          AppText(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.normal,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EmptyCustomCourseView extends StatelessWidget {
-  const _EmptyCustomCourseView();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SizedBox(
-        width: double.infinity,
-        child: MiuixCard(
-          insideMargin: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.edit_calendar_outlined,
-                size: 40,
-                color: AppColors.primaryDeep,
-              ),
-              const SizedBox(height: 14),
-              AppText(
-                '还没有自定义课程',
-                style: AppTypography.headline.copyWith(
-                  color: AppColors.textPrimary(context),
-                ),
-              ),
-              const SizedBox(height: 8),
-              AppText(
-                '手动添加、编辑或删除本地课程',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.5,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -532,6 +423,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
 
   /// 已收集的备注条目：全学期一条 + 若干按周备注。
   final List<_NoteEntry> _noteEntries = [];
+  bool _editingNote = false;
 
   late int _dayIndex;
   late int _startSection;
@@ -579,7 +471,9 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
     _titleController = AppTextEditingController(text: course?.title ?? '');
     _noteController = AppTextEditingController();
     _noteWeekController = AppTextEditingController();
-    _locationController = AppTextEditingController(text: course?.location ?? '');
+    _locationController = AppTextEditingController(
+      text: course?.location ?? '',
+    );
     _teacherController = AppTextEditingController(text: course?.teacher ?? '');
     // 已有备注还原成标签：全学期备注一条；按周备注按内容分组，避免逐周重复。
     if (course != null) {
@@ -643,81 +537,84 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
     }
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _EditorCard(
-          child: Column(
-            children: [
-              _Field(controller: _titleController, label: '课程名称'),
-              const SizedBox(height: 14),
-              _buildNoteArea(),
-              const SizedBox(height: 14),
-              _Field(controller: _locationController, label: '上课地点'),
-              const SizedBox(height: 12),
-              _Field(controller: _teacherController, label: '上课老师'),
-              const SizedBox(height: 12),
-              _Field(
-                controller: _weeksController,
-                label: '上课周次',
-                hintText: '例如 1-8,10,12-16',
-              ),
-            ],
-          ),
+        const MiuixSmallTitle('基本信息'),
+        MiuixTextField(
+          singleLine: true,
+          controller: _titleController,
+          label: '课程名称',
         ),
-        const SizedBox(height: 14),
-        _EditorCard(
-          child: Column(
-            children: [
-              QueryDropdownField<int>(
-                label: '星期',
-                value: _dayIndex,
-                items: [
-                  for (var index = 0; index < scheduleDays.length; index++)
-                    (index, scheduleDays[index]),
-                ],
-                onChanged: (value) => setState(() => _dayIndex = value!),
-              ),
-              const SizedBox(height: 12),
-              QueryDropdownField<int>(
-                label: '开始节次',
-                value: _startSection,
-                items: [
-                  for (var index = 0; index < scheduleTimes.length; index++)
-                    (index, '第 ${index + 1} 节'),
-                ],
-                onChanged: (value) {
-                  if (value == null) {
-                    return;
+        const SizedBox(height: 12),
+        MiuixTextField(
+          singleLine: true,
+          controller: _locationController,
+          label: '上课地点',
+        ),
+        const SizedBox(height: 12),
+        MiuixTextField(
+          singleLine: true,
+          controller: _teacherController,
+          label: '上课老师',
+        ),
+        const SizedBox(height: 20),
+        const MiuixSmallTitle('上课时间'),
+        AppPreferenceGroup(
+          children: [
+            QueryDropdownField<int>(
+              label: '星期',
+              value: _dayIndex,
+              items: [
+                for (var index = 0; index < scheduleDays.length; index++)
+                  (index, scheduleDays[index]),
+              ],
+              onChanged: (value) => setState(() => _dayIndex = value!),
+            ),
+            QueryDropdownField<int>(
+              label: '开始节次',
+              value: _startSection,
+              items: [
+                for (var index = 0; index < scheduleTimes.length; index++)
+                  (index, '第 ${index + 1} 节'),
+              ],
+              onChanged: (value) {
+                if (value == null) {
+                  return;
+                }
+                setState(() {
+                  _startSection = value;
+                  final limit = scheduleTimes.length - _startSection;
+                  if (_sectionCount > limit) {
+                    _sectionCount = limit;
                   }
-                  setState(() {
-                    _startSection = value;
-                    final limit = scheduleTimes.length - _startSection;
-                    if (_sectionCount > limit) {
-                      _sectionCount = limit;
-                    }
-                  });
-                },
-              ),
-              const SizedBox(height: 12),
-              QueryDropdownField<int>(
-                label: '持续节数',
-                value: _sectionCount,
-                items: [
-                  for (var count = 1; count <= maxCount; count++)
-                    (count, '$count 节'),
-                ],
-                onChanged: (value) => setState(() => _sectionCount = value!),
-              ),
-            ],
-          ),
+                });
+              },
+            ),
+            QueryDropdownField<int>(
+              label: '持续节数',
+              value: _sectionCount,
+              items: [
+                for (var count = 1; count <= maxCount; count++)
+                  (count, '$count 节'),
+              ],
+              onChanged: (value) => setState(() => _sectionCount = value!),
+            ),
+          ],
         ),
-        const SizedBox(height: 18),
-        SizedBox(
-          width: double.infinity,
-          child: MiuixButton(
-            onPressed: _submit,
-            colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-            child: const AppText('保存课程'),
-          ),
+        const SizedBox(height: 12),
+        MiuixTextField(
+          singleLine: true,
+          controller: _weeksController,
+          label: '上课周次',
+        ),
+        const SizedBox(height: 20),
+        const MiuixSmallTitle('备注'),
+        _buildNoteArea(),
+        const SizedBox(height: 24),
+        MiuixButton(
+          onPressed: _submit,
+          colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+          child: const AppText('保存课程'),
         ),
       ],
     );
@@ -733,14 +630,15 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
       children: [
         // 说明只用一行小字，不再在输入框上方放长句：
         // 那句会和输入框自己的标签 / hint 挤在一起。
-        AppText(
-          '备注（可选）：留空周次表示全学期，可添加多条。',
-          style: TextStyle(
-            fontSize: 12,
-            height: 1.4,
-            color: AppColors.textSecondary(context),
+        if (_editingNote)
+          AppText(
+            '留空周次表示全学期，可添加多条。',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: AppColors.textSecondary(context),
+            ),
           ),
-        ),
         if (_noteEntries.isNotEmpty) ...[
           const SizedBox(height: 10),
           Wrap(
@@ -765,37 +663,33 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
             ],
           ),
         ],
-        const SizedBox(height: 12),
-        // 两个输入框上下排而不是并排：并排时「适用周次」只有 2/5 宽，
-        // hint 永远被省略号截断。
-        _Field(
-          controller: _noteController,
-          label: '备注内容',
-          hintText: '例如 分组汇报 / 带电脑',
-        ),
-        const SizedBox(height: 12),
-        _Field(
-          controller: _noteWeekController,
-          label: '适用周次',
-          hintText: '留空 = 全学期，例如 1-7,9',
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: MiuixButton(
-            onPressed: _addNoteEntry,
-            minWidth: 0,
-            minHeight: 36,
-            insideMargin: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.add_rounded, size: 18),
-                const SizedBox(width: 6),
-                const AppText('添加备注'),
-              ],
-            ),
+        if (_editingNote) ...[
+          const SizedBox(height: 12),
+          // 两个输入框上下排而不是并排：并排时「适用周次」只有 2/5 宽，
+          // hint 永远被省略号截断。
+          MiuixTextField(
+            singleLine: true,
+            controller: _noteController,
+            label: '备注内容',
           ),
-        ),
+          const SizedBox(height: 12),
+          MiuixTextField(
+            singleLine: true,
+            controller: _noteWeekController,
+            label: '适用周次',
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: MiuixTextButton('保存备注', onPressed: _addNoteEntry),
+          ),
+        ] else ...[
+          if (_noteEntries.isNotEmpty) const SizedBox(height: 12),
+          MiuixTextButton(
+            '添加备注',
+            onPressed: () => setState(() => _editingNote = true),
+          ),
+        ],
       ],
     );
   }
@@ -844,6 +738,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
       _noteEntries.add(_NoteEntry(text: text, weeks: weeks));
       _noteController.clear();
       _noteWeekController.clear();
+      _editingNote = false;
     });
     return true;
   }
@@ -941,32 +836,4 @@ class _NoteEntry {
 
   /// 适用周次；null 表示全学期。
   final Set<int>? weeks;
-}
-
-class _EditorCard extends StatelessWidget {
-  const _EditorCard({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return MiuixCard(insideMargin: const EdgeInsets.all(18), child: child);
-  }
-}
-
-class _Field extends StatelessWidget {
-  const _Field({required this.controller, required this.label, this.hintText});
-
-  final TextEditingController controller;
-  final String label;
-  final String? hintText;
-
-  @override
-  Widget build(BuildContext context) {
-    return MiuixTextField(
-      singleLine: true,
-      controller: controller,
-      label: label,
-    );
-  }
 }

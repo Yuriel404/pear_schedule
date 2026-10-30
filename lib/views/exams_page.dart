@@ -1,3 +1,5 @@
+import '../widgets/detail_row.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/app_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
@@ -29,38 +31,54 @@ class _ExamsPageState extends State<ExamsPage> {
 
         return AppPage(
           title: hasCachedExams ? '考试安排（缓存）' : '考试安排',
-          content: (contentPadding) => Padding(
-            padding: contentPadding,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(0, 12, 0, 16),
-              child: _buildBody(context, exams: exams),
-            ),
+          scrollable: true,
+          content: (contentPadding) => _buildBody(
+            context,
+            exams: exams,
+            padding:
+                contentPadding + const EdgeInsets.only(top: 12, bottom: 16),
           ),
         );
       },
     );
   }
 
-  Widget _buildBody(BuildContext context, {required List<ExamEntry> exams}) {
+  Widget _buildBody(
+    BuildContext context, {
+    required List<ExamEntry> exams,
+    required EdgeInsets padding,
+  }) {
     if (!viewModel.isLoggedIn && exams.isEmpty) {
-      return const _ExamPlaceholder(
-        title: '尚未登录',
-        message: '先在个人页连接教务系统，再进入考试安排。',
+      return Padding(
+        padding: padding,
+        child: const AppEmptyState(
+          icon: Icons.fact_check_outlined,
+          title: '尚未登录',
+          message: '先在个人页连接教务系统，再进入考试安排。',
+        ),
       );
     }
 
     if (viewModel.isLoading && exams.isEmpty) {
-      return const Center(child: MiuixCircularProgressIndicator());
+      return Padding(
+        padding: padding,
+        child: const Center(child: MiuixCircularProgressIndicator()),
+      );
     }
 
     if (exams.isEmpty) {
-      return _ExamPlaceholder(
-        title: '暂无考试安排',
-        message: '${viewModel.semesterName ?? '当前学期'} 暂时没有可展示的考试记录。',
+      return Padding(
+        padding: padding,
+        child: AppEmptyState(
+          icon: Icons.fact_check_outlined,
+          title: '暂无考试安排',
+          message: '${viewModel.semesterName ?? '当前学期'} 暂时没有可展示的考试记录。',
+        ),
       );
     }
 
     return ListView(
+      padding: padding,
       children: [
         if (!viewModel.isLoggedIn)
           Container(
@@ -79,48 +97,9 @@ class _ExamsPageState extends State<ExamsPage> {
               ),
             ),
           ),
-        MiuixCard(
-          insideMargin: const EdgeInsets.all(18),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: AppColors.accentContainer(context),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Icon(
-                  Icons.fact_check_outlined,
-                  color: AppColors.primaryDeep,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AppText(
-                      viewModel.semesterName ?? '当前学期',
-                      style: AppTypography.body.copyWith(
-                        color: AppColors.textPrimary(context),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    AppText(
-                      '共 ${exams.length} 场考试',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textSecondary(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        MiuixSmallTitle(
+          '${viewModel.semesterName ?? '当前学期'}  共 ${exams.length} 场考试',
         ),
-        const SizedBox(height: 18),
         for (final exam in exams)
           Padding(
             padding: const EdgeInsets.only(bottom: 14),
@@ -139,7 +118,7 @@ class _ExamCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MiuixCard(
-      insideMargin: const EdgeInsets.all(18),
+      insideMargin: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -152,7 +131,7 @@ class _ExamCard extends StatelessWidget {
                   children: [
                     AppText(
                       exam.title,
-                      style: AppTypography.body.copyWith(
+                      style: AppTypography.headline.copyWith(
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -170,121 +149,16 @@ class _ExamCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (exam.seatNumber.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.accentContainer(context),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: AppText(
-                    '座位 ${exam.seatNumber}',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w400,
-                      color: AppColors.primaryDeep,
-                    ),
-                  ),
-                ),
             ],
           ),
           const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (exam.examTime.isNotEmpty)
-                _ExamChip(icon: Icons.schedule_rounded, label: exam.examTime),
-              if (exam.examRoom.isNotEmpty)
-                _ExamChip(
-                  icon: Icons.location_on_outlined,
-                  label: exam.examRoom,
-                ),
-            ],
-          ),
+          if (exam.examTime.isNotEmpty)
+            DetailRow(label: '时间', value: exam.examTime),
+          if (exam.examRoom.isNotEmpty)
+            DetailRow(label: '考场', value: exam.examRoom),
+          if (exam.seatNumber.isNotEmpty)
+            DetailRow(label: '座位', value: exam.seatNumber),
         ],
-      ),
-    );
-  }
-}
-
-class _ExamChip extends StatelessWidget {
-  const _ExamChip({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: AppColors.primaryDeep),
-          const SizedBox(width: 6),
-          AppText(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.normal,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ExamPlaceholder extends StatelessWidget {
-  const _ExamPlaceholder({required this.title, required this.message});
-
-  final String title;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SizedBox(
-        width: double.infinity,
-        child: MiuixCard(
-          insideMargin: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.fact_check_outlined,
-                size: 40,
-                color: AppColors.primaryDeep,
-              ),
-              const SizedBox(height: 14),
-              AppText(
-                title,
-                style: AppTypography.headline.copyWith(
-                  color: AppColors.textPrimary(context),
-                ),
-              ),
-              const SizedBox(height: 8),
-              AppText(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppColors.textSecondary(context),
-                  height: 1.5,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

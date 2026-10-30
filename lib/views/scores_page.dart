@@ -1,3 +1,6 @@
+import '../widgets/app_preference.dart';
+import '../widgets/app_statistic.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/app_text.dart';
 import '../widgets/app_disclosure.dart';
 import '../widgets/app_messages.dart';
@@ -91,6 +94,7 @@ class _ScoresPageState extends State<ScoresPage> {
 
         return AppPage(
           title: hasCachedScores ? '成绩查询（缓存）' : '成绩查询',
+          scrollable: true,
           actions: [
             // 同一门课的正考 / 补考 / 重修可以合并成一条，也可以原样列出。
             // 默认合并（只显示最高分），避免成绩页被多次记录撑散。
@@ -134,21 +138,15 @@ class _ScoresPageState extends State<ScoresPage> {
               ),
             ),
           ],
-          content: (contentPadding) => Padding(
-            padding: contentPadding,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(0, 12, 0, 16),
-              child: _buildBody(
-                context: context,
-                semesters: semesters,
-                groupedScores: groupedScores,
-                globalStats: viewModel.buildStats(
-                  viewModel.displayScores,
-                  cetScore: viewModel.isGraduateAccount
-                      ? null
-                      : viewModel.cetScore,
-                ),
-              ),
+          content: (contentPadding) => _buildBody(
+            context: context,
+            padding:
+                contentPadding + const EdgeInsets.only(top: 12, bottom: 16),
+            semesters: semesters,
+            groupedScores: groupedScores,
+            globalStats: viewModel.buildStats(
+              viewModel.displayScores,
+              cetScore: viewModel.isGraduateAccount ? null : viewModel.cetScore,
             ),
           ),
         );
@@ -158,30 +156,42 @@ class _ScoresPageState extends State<ScoresPage> {
 
   Widget _buildBody({
     required BuildContext context,
+    required EdgeInsets padding,
     required List<String> semesters,
     required Map<String, List<ScoreEntry>> groupedScores,
     required SemesterStats globalStats,
   }) {
     if (!viewModel.isLoggedIn && viewModel.scores.isEmpty) {
-      return const _ScoresPlaceholder(
-        title: '尚未登录',
-        message: '先在登录页连接教务系统，再进入成绩查询。',
+      return Padding(
+        padding: padding,
+        child: const AppEmptyState(
+          icon: Icons.query_stats_rounded,
+          title: '尚未登录',
+          message: '先在登录页连接教务系统，再进入成绩查询。',
+        ),
       );
     }
 
     if (viewModel.isLoading && viewModel.scores.isEmpty) {
-      return const Center(child: MiuixCircularProgressIndicator());
-    }
-
-    if (viewModel.scores.isEmpty) {
-      return const _ScoresPlaceholder(
-        title: '暂无成绩数据',
-        message: '当前没有可展示的成绩记录。',
+      return Padding(
+        padding: padding,
+        child: const Center(child: MiuixCircularProgressIndicator()),
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    if (viewModel.scores.isEmpty) {
+      return Padding(
+        padding: padding,
+        child: const AppEmptyState(
+          icon: Icons.query_stats_rounded,
+          title: '暂无成绩数据',
+          message: '当前没有可展示的成绩记录。',
+        ),
+      );
+    }
+
+    return ListView(
+      padding: padding,
       children: [
         if (!viewModel.isLoggedIn) ...[
           Container(
@@ -218,24 +228,18 @@ class _ScoresPageState extends State<ScoresPage> {
           ),
           const SizedBox(height: 14),
         ],
-        Expanded(
-          child: ListView.builder(
-            itemCount: semesters.length,
-            itemBuilder: (context, index) {
-              final semester = semesters[index];
-              final entries = groupedScores[semester] ?? const <ScoreEntry>[];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 20),
-                child: _SemesterSection(
-                  semester: semester,
-                  entries: entries,
-                  isSelected: viewModel.isSelected,
-                  onChanged: viewModel.setEntrySelected,
-                ),
-              );
-            },
+        for (final semester in semesters)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 20),
+            child: _SemesterSection(
+              key: ValueKey(semester),
+              initiallyExpanded: semester == semesters.first,
+              semester: semester,
+              entries: groupedScores[semester] ?? const <ScoreEntry>[],
+              isSelected: viewModel.isSelected,
+              onChanged: viewModel.setEntrySelected,
+            ),
           ),
-        ),
       ],
     );
   }
@@ -243,12 +247,15 @@ class _ScoresPageState extends State<ScoresPage> {
 
 class _SemesterSection extends StatefulWidget {
   const _SemesterSection({
+    super.key,
+    required this.initiallyExpanded,
     required this.semester,
     required this.entries,
     required this.isSelected,
     required this.onChanged,
   });
 
+  final bool initiallyExpanded;
   final String semester;
   final List<ScoreEntry> entries;
   final bool Function(ScoreEntry entry) isSelected;
@@ -266,133 +273,67 @@ class _SemesterSectionState extends State<_SemesterSection> {
   @override
   Widget build(BuildContext context) {
     final isGraduateAccount = viewModel.isGraduateAccount;
-    final cardColor = AppColors.card(context);
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
     final dividerColor = AppColors.divider(context);
     final stats = viewModel.buildStats(widget.entries);
-    return Container(
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: Offset(0, 10),
-          ),
-        ],
-      ),
+    return MiuixCard(
       child: AppDisclosure(
-        headerPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+        headerPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
         contentPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         minHeight: 44,
-        initiallyExpanded: false,
-        leading: const Icon(
-          Icons.school_rounded,
-          size: 17,
-          color: AppColors.primaryDeep,
+        initiallyExpanded: widget.initiallyExpanded,
+        title: AppText(
+          widget.semester,
+          style: AppTypography.sectionHeader.copyWith(color: textPrimary),
         ),
-        title: Row(
-          children: [
-            Expanded(
-              child: AppText(
-                widget.semester,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w400,
-                  color: textPrimary,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            AppText(
-              // 「显示全部记录」时这里是记录条数，按门称呼会误导。
-              viewModel.showAllScoreRecords
-                  ? '${widget.entries.length} 条'
-                  : '${widget.entries.length} 门',
-              style: TextStyle(
-                fontSize: 12,
-                color: textSecondary,
-                fontWeight: FontWeight.normal,
-              ),
-            ),
-          ],
+        subtitle: AppText(
+          viewModel.showAllScoreRecords
+              ? '${widget.entries.length} 条'
+              : '${widget.entries.length} 门',
+          style: AppTypography.footnote.copyWith(color: textSecondary),
         ),
         children: [
           if (!isGraduateAccount) ...[
-            MiuixPressable(
-              borderRadius: BorderRadius.circular(12),
-              onPressed: () {
-                if (!mounted) {
-                  return;
-                }
-                setState(() {
-                  _statsExpanded = !_statsExpanded;
-                });
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.calculate_outlined,
-                      size: 16,
-                      color: textSecondary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: AppText(
-                        '成绩统计',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w400,
-                          color: textPrimary,
-                        ),
-                      ),
-                    ),
-                    AppText(
-                      stats.averageScore == null
-                          ? '--'
-                          : '均分 ${stats.averageScore!.toStringAsFixed(2)}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: textSecondary,
-                        fontWeight: FontWeight.normal,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      _statsExpanded
-                          ? Icons.expand_less_rounded
-                          : Icons.expand_more_rounded,
-                      color: textSecondary,
-                      size: 18,
-                    ),
-                  ],
+            AppPreference(
+              title: '成绩统计',
+              insideMargin: const EdgeInsets.symmetric(vertical: 11),
+              onClick: () => setState(() => _statsExpanded = !_statsExpanded),
+              endActions: [
+                AppText(
+                  stats.averageScore == null
+                      ? '--'
+                      : '均分 ${stats.averageScore!.toStringAsFixed(2)}',
+                  style: AppTypography.footnote.copyWith(color: textSecondary),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Icon(
+                  _statsExpanded
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded,
+                  color: textSecondary,
+                  size: 16,
+                ),
+              ],
             ),
             if (_statsExpanded)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _StatChip(
+                child: AppStatistics(
+                  items: [
+                    AppStatistic(
                       label: '总学分',
                       value: stats.totalCredits.toStringAsFixed(
                         stats.totalCredits % 1 == 0 ? 0 : 1,
                       ),
                     ),
-                    _StatChip(
+                    AppStatistic(
                       label: '平均分',
                       value: stats.averageScore == null
                           ? '--'
                           : stats.averageScore!.toStringAsFixed(2),
                     ),
-                    _StatChip(
+                    AppStatistic(
                       label: 'GPA',
                       value: stats.gpa == null
                           ? '--'
@@ -416,18 +357,7 @@ class _SemesterSectionState extends State<_SemesterSection> {
           ],
           for (var index = 0; index < widget.entries.length; index++) ...[
             if (index > 0)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: SizedBox(
-                  height: 1,
-                  child: Center(
-                    child: MiuixHorizontalDivider(
-                      thickness: 0.6,
-                      color: dividerColor,
-                    ),
-                  ),
-                ),
-              ),
+              MiuixHorizontalDivider(thickness: 0.6, color: dividerColor),
             _ScoreRow(
               entry: widget.entries[index],
               selected: widget.isSelected(widget.entries[index]),
@@ -472,110 +402,77 @@ class _ScoreRow extends StatelessWidget {
       if (!isGraduateAccount && entry.scoreFlag.isNotEmpty) entry.scoreFlag,
     ];
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (!isGraduateAccount) ...[
-          MiuixCheckbox(
-            value: selected,
-            onChanged: (value) => onChanged(value ?? false),
-          ),
-          const SizedBox(width: 4),
-        ],
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AppText(
-                entry.title,
-                // 课程名可能很长，允许折行而不是截断成省略号。
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w400,
-                  color: AppColors.textPrimary(context),
-                  height: 1.2,
-                ),
+    return MiuixPressable(
+      onPressed: isGraduateAccount ? null : () => onChanged(!selected),
+      borderRadius: BorderRadius.circular(12),
+      feedbackType: MiuixPressFeedbackType.none,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!isGraduateAccount) ...[
+              MiuixCheckbox(
+                value: selected,
+                onChanged: (value) => onChanged(value ?? false),
               ),
-              // 教师单独占一行、用与绩点相同的小字，不拼进课程名，也不加
-              // 分隔符或括号；名字本身不允许中途换行。
-              if (teacher != null && teacher.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                AppText(
-                  teacher,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary(context),
-                    height: 1.2,
-                  ),
-                ),
-              ],
-              if (metaItems.isNotEmpty) ...[
-                // 教师行（或课程名）与这组小字之间只留 1px，靠行高自然分隔。
-                const SizedBox(height: 1),
-                AppText(
-                  metaItems.join(' | '),
-                  // 绩点、学分、性质、类别在中文字体下很容易挤满一行，
-                  // 允许折到第三行，避免只显示半截。
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary(context),
-                    height: 1.35,
-                  ),
-                ),
-              ],
+              const SizedBox(width: 10),
             ],
-          ),
-        ),
-        const SizedBox(width: 12),
-        if (entry.score.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: AppColors.accentContainer(context),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: AppText(
-              entry.score,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w400,
-                color: AppColors.primaryDeep,
-                height: 1.0,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: AppText(
+                          entry.title,
+                          style: AppTypography.body.copyWith(
+                            color: AppColors.textPrimary(context),
+                          ),
+                        ),
+                      ),
+                      if (entry.score.isNotEmpty) ...[
+                        const SizedBox(width: 12),
+                        AppText(
+                          entry.score,
+                          style: AppTypography.body.copyWith(
+                            color: AppColors.textPrimary(context),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (teacher != null && teacher.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    AppText(
+                      teacher,
+                      style: AppTypography.footnote.copyWith(
+                        color: AppColors.textSecondary(context),
+                      ),
+                    ),
+                  ],
+                  if (metaItems.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        for (final item in metaItems)
+                          AppText(
+                            item,
+                            style: AppTypography.footnote.copyWith(
+                              color: AppColors.textSecondary(context),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
               ),
             ),
-          ),
-      ],
-    );
-  }
-}
-
-class _StatChip extends StatelessWidget {
-  const _StatChip({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: AppText(
-        '$label $value',
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.normal,
-          color: AppColors.textSecondary(context),
+          ],
         ),
       ),
     );
@@ -596,151 +493,48 @@ class _GlobalStatsPanel extends StatelessWidget {
   final ValueChanged<bool> onCetChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: MiuixCard(
-        insideMargin: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AppText(
-              '已勾选课程统计',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w400,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _StatChip(
-                  label: '总学分',
-                  value: stats.totalCredits.toStringAsFixed(
-                    stats.totalCredits % 1 == 0 ? 0 : 1,
-                  ),
-                ),
-                _StatChip(
-                  label: '平均分',
-                  value: stats.averageScore == null
-                      ? '--'
-                      : stats.averageScore!.toStringAsFixed(2),
-                ),
-                _StatChip(
-                  label: 'GPA',
-                  value: stats.gpa == null
-                      ? '--'
-                      : stats.gpa!.toStringAsFixed(2),
-                ),
-              ],
-            ),
-            if (cetScore != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.cardSoft(context),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  children: [
-                    MiuixCheckbox(
-                      value: includeCetScore,
-                      onChanged: (value) => onCetChanged(value ?? false),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          AppText(
-                            '四六级成绩',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w400,
-                              color: AppColors.textPrimary(context),
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          AppText(
-                            '${cetScore!.examLevel} ${cetScore!.totalScore} | 折算 ${cetScore!.normalizedScore.toStringAsFixed(2)} | 学分 8',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.normal,
-                              color: AppColors.textSecondary(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (cetScore!.examDate.isNotEmpty)
-                      AppText(
-                        cetScore!.examDate,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.normal,
-                          color: AppColors.textSecondary(context),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ScoresPlaceholder extends StatelessWidget {
-  const _ScoresPlaceholder({required this.title, required this.message});
-
-  final String title;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SizedBox(
-        width: double.infinity,
-        child: MiuixCard(
-          insideMargin: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.query_stats_rounded,
-                size: 40,
-                color: AppColors.primaryDeep,
-              ),
-              const SizedBox(height: 14),
-              AppText(
-                title,
-                style: AppTypography.headline.copyWith(
-                  color: AppColors.textPrimary(context),
-                ),
-              ),
-              const SizedBox(height: 8),
-              AppText(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppColors.textSecondary(context),
-                  height: 1.5,
-                ),
-              ),
-            ],
+  Widget build(BuildContext context) => MiuixCard(
+    insideMargin: const EdgeInsets.all(16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AppText(
+          '已勾选课程统计',
+          style: AppTypography.sectionHeader.copyWith(
+            color: AppColors.textPrimary(context),
           ),
         ),
-      ),
-    );
-  }
+        const SizedBox(height: 16),
+        AppStatistics(
+          items: [
+            AppStatistic(
+              label: '总学分',
+              value: stats.totalCredits.toStringAsFixed(
+                stats.totalCredits % 1 == 0 ? 0 : 1,
+              ),
+            ),
+            AppStatistic(
+              label: '平均分',
+              value: stats.averageScore?.toStringAsFixed(2) ?? '--',
+            ),
+            AppStatistic(
+              label: 'GPA',
+              value: stats.gpa?.toStringAsFixed(2) ?? '--',
+            ),
+          ],
+        ),
+        if (cetScore != null) ...[
+          const SizedBox(height: 12),
+          MiuixCheckboxPreference(
+            title: '四六级成绩',
+            summary:
+                '${cetScore!.examLevel} ${cetScore!.totalScore}  折算 ${cetScore!.normalizedScore.toStringAsFixed(2)}  学分 8${cetScore!.examDate.isEmpty ? '' : '\n${cetScore!.examDate}'}',
+            value: includeCetScore,
+            onChanged: onCetChanged,
+            insideMargin: const EdgeInsets.only(top: 8),
+          ),
+        ],
+      ],
+    ),
+  );
 }
