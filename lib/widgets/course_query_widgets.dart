@@ -1,3 +1,4 @@
+import 'app_tab_row.dart';
 import 'app_text.dart';
 import 'app_dialog.dart';
 import 'app_menu.dart';
@@ -90,12 +91,6 @@ class QueryPlaceholderPanel extends StatelessWidget {
   }
 }
 
-/// 把当前关键词塞进输入框时保留光标位置，避免每次重建跳到行首。
-TextEditingController queryTextController(String text) {
-  return AppTextEditingController(text: text)
-    ..selection = TextSelection.collapsed(offset: text.length);
-}
-
 /// 结果区：列表 / 课表两种视图，外加本地周次筛选。
 ///
 /// 刻意**不套外层卡片**：内容本身就是一条条圆角卡片（列表条目 / 课表网格），
@@ -104,7 +99,7 @@ TextEditingController queryTextController(String text) {
 ///
 /// [onBack] 为空表示结果本身就是一个独立页面（返回交给系统返回键 / AppBar），
 /// 头部不再显示返回箭头。
-class CourseQueryResultPanel extends StatelessWidget {
+class CourseQueryResultPanel extends StatefulWidget {
   const CourseQueryResultPanel({
     super.key,
     required this.viewModel,
@@ -127,93 +122,119 @@ class CourseQueryResultPanel extends StatelessWidget {
   final WidgetBuilder listBuilder;
 
   @override
+  State<CourseQueryResultPanel> createState() => _CourseQueryResultPanelState();
+}
+
+class _CourseQueryResultPanelState extends State<CourseQueryResultPanel> {
+  final _horizontalController = ScrollController();
+
+  CourseQueryViewModel get viewModel => widget.viewModel;
+  String get title => widget.title;
+  bool get isLoading => widget.isLoading;
+  String? get errorMessage => widget.errorMessage;
+  List<CourseBlockData> get blocks => widget.blocks;
+  String get emptyMessage => widget.emptyMessage;
+  VoidCallback? get onBack => widget.onBack;
+  WidgetBuilder get listBuilder => widget.listBuilder;
+
+  @override
+  void dispose() {
+    _horizontalController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final week = viewModel.selectedWeek;
     final subtitle =
         '${week == null ? '全部周次' : '第 $week 周'} · '
         '${viewModel.semesterName ?? '学期未知'}';
-    return SizedBox(
-      width: double.infinity,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            // 不再有外层卡片的内缩，头部与页面其余内容（搜索框）对齐。
-            padding: const EdgeInsets.fromLTRB(0, 10, 0, 6),
-            child: Row(
-              children: [
-                if (onBack != null)
-                  Semantics(
-                    label: '返回搜索',
-                    child: MiuixIconButton(
-                      onPressed: onBack,
-                      child: const Icon(Icons.arrow_back_rounded, size: 20),
+    return NestedScrollView(
+      headerSliverBuilder: (context, innerBoxIsScrolled) => [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                // 不再有外层卡片的内缩，头部与页面其余内容（搜索框）对齐。
+                padding: const EdgeInsets.fromLTRB(0, 10, 0, 6),
+                child: Row(
+                  children: [
+                    if (onBack != null)
+                      Semantics(
+                        label: '返回搜索',
+                        child: MiuixIconButton(
+                          onPressed: onBack,
+                          child: const Icon(Icons.arrow_back_rounded, size: 20),
+                        ),
+                      ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AppText(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w400,
+                              color: AppColors.textPrimary(context),
+                            ),
+                          ),
+                          AppText(
+                            subtitle,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary(context),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      AppText(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w400,
-                          color: AppColors.textPrimary(context),
-                        ),
-                      ),
-                      AppText(
-                        subtitle,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary(context),
-                        ),
-                      ),
-                    ],
+                  ],
+                ),
+              ),
+              SizedBox(
+                height: 1,
+                child: Center(
+                  child: MiuixHorizontalDivider(
+                    color: AppColors.divider(context),
                   ),
                 ),
-                CourseQueryWeekFilter(viewModel: viewModel),
-                _ViewSwitchButton(viewModel: viewModel),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: 1,
-            child: Center(
-              child: MiuixHorizontalDivider(color: AppColors.divider(context)),
-            ),
-          ),
-          // 按「可蹭 / 冲突」筛结果。放在头部下面而不是塞进头部图标区：
-          // 这样一眼能看出当前筛的是哪一档，头部也不会挤成三个图标。
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final option in CourseConflictFilter.values)
-                  MiuixButton(
-                    minHeight: 32,
-                    minWidth: 0,
-                    insideMargin: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    colors: viewModel.conflictFilter == option
-                        ? MiuixButtonDefaults.buttonColorsPrimary(context)
-                        : MiuixButtonDefaults.buttonColors(context),
-                    onPressed: () =>
-                        ((_) => viewModel.setConflictFilter(option))(true),
-                    child: AppText(option.label),
+              ),
+              CourseQueryWeekFilter(viewModel: viewModel),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: AppTabRow(
+                  tabs: const ['列表', '课表'],
+                  selectedTabIndex: viewModel.showScheduleGrid ? 1 : 0,
+                  onTabSelected: (index) {
+                    if ((index == 1) != viewModel.showScheduleGrid)
+                      viewModel.toggleResultView();
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: AppTabRow(
+                  tabs: [
+                    for (final option in CourseConflictFilter.values)
+                      option.label,
+                  ],
+                  selectedTabIndex: CourseConflictFilter.values.indexOf(
+                    viewModel.conflictFilter,
                   ),
-              ],
-            ),
+                  onTabSelected: (index) => viewModel.setConflictFilter(
+                    CourseConflictFilter.values[index],
+                  ),
+                ),
+              ),
+            ],
           ),
-          Expanded(child: _buildBody(context)),
-        ],
-      ),
+        ),
+      ],
+      body: _buildBody(context),
     );
   }
 
@@ -234,11 +255,35 @@ class CourseQueryResultPanel extends StatelessWidget {
     return Padding(
       // 课表与列表条目同一左边界：都直接贴页面内边距。
       padding: const EdgeInsets.only(top: 8),
-      child: ReadOnlyScheduleGrid(
-        blocks: blocks,
-        highlightedDayIndex: _todayIndex(viewModel),
-        onTap: (block) =>
-            showCourseQueryDetails(context, viewModel: viewModel, block: block),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+          final width = math.max(constraints.maxWidth, 40 + 7 * 88 * scale);
+          return RawScrollbar(
+            controller: _horizontalController,
+            thumbVisibility: true,
+            thickness: 3,
+            radius: const Radius.circular(3),
+            thumbColor: AppColors.textSecondary(context),
+            child: SingleChildScrollView(
+              controller: _horizontalController,
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: width,
+                height: constraints.maxHeight,
+                child: ReadOnlyScheduleGrid(
+                  blocks: blocks,
+                  highlightedDayIndex: _todayIndex(viewModel),
+                  onTap: (block) => showCourseQueryDetails(
+                    context,
+                    viewModel: viewModel,
+                    block: block,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -253,71 +298,31 @@ class CourseQueryResultPanel extends StatelessWidget {
   }
 }
 
-/// 「列表 / 课表」切换按钮。
-///
-/// 首次进入结果时（[CourseQueryViewModel.viewSwitchHintVisible]）外面套一圈高亮
-/// 选中态提示视图可切换；ViewModel 控制
-/// 按钮自己变化一次，光有高亮用户未必知道点下去会发生什么。
-class _ViewSwitchButton extends StatelessWidget {
-  const _ViewSwitchButton({required this.viewModel});
-
-  final CourseQueryViewModel viewModel;
-
-  @override
-  Widget build(BuildContext context) {
-    final highlighted = viewModel.viewSwitchHintVisible;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      decoration: BoxDecoration(
-        color: highlighted
-            ? AppColors.primaryDeep.withValues(alpha: 0.18)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Semantics(
-        label: viewModel.showScheduleGrid ? '列表视图' : '课表视图',
-        child: MiuixIconButton(
-          onPressed: viewModel.toggleResultView,
-          child: Icon(
-            viewModel.showScheduleGrid
-                ? Icons.view_list_rounded
-                : Icons.grid_on_rounded,
-            size: 20,
-            color: highlighted ? AppColors.primaryDeep : null,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 周次筛选；空值表示整个学期。
+/// 查询结果的周次筛选。
 class CourseQueryWeekFilter extends StatelessWidget {
   const CourseQueryWeekFilter({super.key, required this.viewModel});
 
   final CourseQueryViewModel viewModel;
 
   @override
-  Widget build(BuildContext context) => MiuixTooltipBox(
-    semanticLabel: '周次筛选',
-    tooltip: (context, scope) =>
-        MiuixPlainTooltip(scope: scope, child: AppText('周次筛选')),
-    child: AppMenu.icon(
-      icon: const Icon(Icons.filter_alt_outlined, size: 20),
-      items: [
+  Widget build(BuildContext context) => AppMenu(
+    title: '周次',
+    value: viewModel.selectedWeek == null
+        ? '全部'
+        : '第 ${viewModel.selectedWeek} 周',
+    items: [
+      MiuixDropdownItem(
+        text: '全部周次',
+        selected: viewModel.selectedWeek == null,
+        onClick: () => viewModel.selectWeek(null),
+      ),
+      for (var week = 1; week <= CourseQueryViewModel.maxWeek; week++)
         MiuixDropdownItem(
-          text: '全部周次',
-          selected: viewModel.selectedWeek == null,
-          onClick: () => viewModel.selectWeek(null),
+          text: '第 $week 周',
+          selected: viewModel.selectedWeek == week,
+          onClick: () => viewModel.selectWeek(week),
         ),
-        for (var week = 1; week <= CourseQueryViewModel.maxWeek; week++)
-          MiuixDropdownItem(
-            text: '第 $week 周',
-            selected: viewModel.selectedWeek == week,
-            onClick: () => viewModel.selectWeek(week),
-          ),
-      ],
-    ),
+    ],
   );
 }
 

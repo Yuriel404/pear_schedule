@@ -1247,6 +1247,7 @@ class ClassroomWeekPage extends StatelessWidget {
 
     return AppPage(
       title: '$roomName 教室课表',
+      maxContentWidth: 1024,
       content: (contentPadding) => Padding(
         padding: contentPadding,
         child: Padding(

@@ -105,47 +105,8 @@ abstract class CourseQueryViewModel extends ViewModel {
     notifyListeners();
   }
 
-  /// 是否正在高亮「列表 / 课表」切换按钮（首次使用的引导）。
-  ///
-  /// 由 [maybeStartViewSwitchHint] 打开，用户自己点过按钮或超时后关闭。
-  bool viewSwitchHintVisible = false;
-
-  /// 进入结果时调用：**首次使用才引导一次**，之后永远不再出现。
-  ///
-  /// 引导要做两件事：给切换按钮套一圈高亮，以及**让按钮自己变化一次**——
-  /// 光是一圈高亮，用户未必知道那是「切换列表 / 课表」的意思；界面真的变一下，
-  /// 才看得懂这个按钮是干什么的。
-  Future<void> maybeStartViewSwitchHint() async {
-    if (settings.courseQueryViewHintShown) return;
-    // 立刻记下：引导只该出现一次，哪怕用户马上退出、或这次请求失败也不再打扰。
-    await settings.setCourseQueryViewHintShown(true);
-    if (isDisposed) return;
-    viewSwitchHintVisible = true;
-    notifyListeners();
-
-    // 停一下再变：刚进页面内容还在加载，立刻切换看不出效果。
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    if (isDisposed || !viewSwitchHintVisible) return;
-    // 刻意不走 [toggleResultView]：那是"用户点的"入口，会把引导关掉。
-    showScheduleGrid = !showScheduleGrid;
-    notifyListeners();
-
-    await Future<void>.delayed(const Duration(seconds: 6));
-    if (isDisposed || !viewSwitchHintVisible) return;
-    viewSwitchHintVisible = false;
-    notifyListeners();
-  }
-
-  /// 用户自己点了切换按钮：引导到此为止，不用再高亮了。
-  void dismissViewSwitchHint() {
-    if (!viewSwitchHintVisible) return;
-    viewSwitchHintVisible = false;
-    notifyListeners();
-  }
-
   void toggleResultView() {
     showScheduleGrid = !showScheduleGrid;
-    dismissViewSwitchHint();
     notifyListeners();
   }
 

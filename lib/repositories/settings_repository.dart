@@ -83,8 +83,6 @@ abstract class SettingsRepository extends Repository {
   /// 是否已经引导过「列表 / 课表」切换按钮（蹭课查询结果区）。
   ///
   /// 只引导一次：第一次进入结果时高亮那个按钮并让它自己变化一次，之后不再打扰。
-  bool get courseQueryViewHintShown;
-  Future<void> setCourseQueryViewHintShown(bool value);
 
   bool get hasScheduleBackground;
   bool get hasSemesterStartDate;
@@ -326,9 +324,6 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showSyncReadyNotice => _showSyncReadyNotice;
 
   @override
-  bool get courseQueryViewHintShown => _courseQueryViewHintShown;
-
-  @override
   bool get showSectionStartTime => _showSectionStartTime;
 
   @override
@@ -429,7 +424,6 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _floatingSnackBar = true;
   bool _showSyncReadyNotice = true;
   String? _clockSkewPromptedOn;
-  bool _courseQueryViewHintShown = false;
   bool _hasAcceptedUserAgreement = false;
   Uint8List? _scheduleBackgroundBytes;
   double _scheduleBackgroundOpacity = 0.32;
@@ -503,8 +497,6 @@ class LocalSettingsRepository extends SettingsRepository {
     _lastFreeClassroomBuilding = prefs.getString(_freeClassroomBuildingKey);
     // 课表显示偏好与主题一样，未同意协议时也照常恢复。
     _showSectionStartTime = prefs.getBool(_showSectionStartTimeKey) ?? true;
-    _courseQueryViewHintShown =
-        prefs.getBool(_courseQueryViewHintShownKey) ?? false;
     _showSectionEndTime = prefs.getBool(_showSectionEndTimeKey) ?? true;
     _showCardSectionRange = prefs.getBool(_showCardSectionRangeKey) ?? true;
     _showGridVerticalLines = prefs.getBool(_showGridVerticalLinesKey) ?? true;
@@ -693,7 +685,6 @@ class LocalSettingsRepository extends SettingsRepository {
 
   /// 「设备时间异常」提示条上次弹出的日期（`yyyy-MM-dd`）。键名会被单测钉住。
   static const _clockSkewPromptedOnKey = 'clock_skew_prompted_on';
-  static const _courseQueryViewHintShownKey = 'course_query_view_hint_shown';
 
   /// 合法的主题模式值。
   static const _themeModeValues = {'light', 'dark', 'system'};
@@ -838,16 +829,6 @@ class LocalSettingsRepository extends SettingsRepository {
     final month = day.month.toString().padLeft(2, '0');
     final date = day.day.toString().padLeft(2, '0');
     return '${day.year}-$month-$date';
-  }
-
-  @override
-  Future<void> setCourseQueryViewHintShown(bool value) async {
-    if (_courseQueryViewHintShown == value) return;
-    _courseQueryViewHintShown = value;
-    notifyListeners();
-
-    final prefs = await _storage.open();
-    await prefs.setBool(_courseQueryViewHintShownKey, value);
   }
 
   @override

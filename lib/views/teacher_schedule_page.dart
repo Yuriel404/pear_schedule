@@ -8,6 +8,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
+import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
 import '../models/teacher_ref.dart';
@@ -48,7 +49,7 @@ class _TeacherSchedulePageState extends State<TeacherSchedulePage> {
       builder: (context, child) {
         final hint = viewModel.blockedHint;
         return AppPage(
-          title: '教师课表查询',
+          title: '教师课表',
           content: (contentPadding) => Padding(
             padding: contentPadding,
             child: Column(
@@ -74,28 +75,28 @@ class _TeacherSearchPane extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          MiuixTextField(
-            singleLine: true,
-            controller: queryTextController(viewModel.teacherQuery),
-            onChanged: viewModel.updateTeacherQuery,
-            label: '搜索教师姓名',
-            useLabelAsPlaceholder: true,
-            leadingIcon: const Icon(Icons.search_rounded),
-            trailingIcon: viewModel.teacherQuery.isNotEmpty
-                ? MiuixIconButton(
-                    onPressed: viewModel.clearTeacherQuery,
-                    child: const Icon(Icons.close_rounded),
-                  )
-                : null,
+      child: NestedScrollView(
+        headerSliverBuilder: (context, innerBoxIsScrolled) => [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                MiuixInputField(
+                  query: viewModel.teacherQuery,
+                  onQueryChange: viewModel.updateTeacherQuery,
+                  onSearch: viewModel.updateTeacherQuery,
+                  label: '搜索教师姓名',
+                  expanded: false,
+                  onExpandedChange: (_) {},
+                ),
+                const SizedBox(height: 10),
+                _DirectorySyncRow(viewModel: viewModel),
+                const SizedBox(height: 10),
+              ],
+            ),
           ),
-          const SizedBox(height: 10),
-          _DirectorySyncRow(viewModel: viewModel),
-          const SizedBox(height: 10),
-          Expanded(child: _TeacherSearchResults(viewModel: viewModel)),
         ],
+        body: _TeacherSearchResults(viewModel: viewModel),
       ),
     );
   }
@@ -182,7 +183,7 @@ class _TeacherSearchResults extends StatelessWidget {
   Widget build(BuildContext context) {
     final results = viewModel.teacherResults;
     if (viewModel.teacherQuery.trim().isEmpty) {
-      return const QueryPlaceholderPanel(message: '输入教师姓名开始搜索');
+      return const SizedBox.shrink();
     }
     if (!viewModel.hasDirectoryCache) {
       return QueryPlaceholderPanel(
@@ -218,42 +219,15 @@ class _TeacherSearchResults extends StatelessWidget {
               ),
             );
           },
-          insideMargin: const EdgeInsets.symmetric(horizontal: 8),
-          startAction: Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: AppColors.placeholderTint(context),
-            ),
-            child: AppText(
-              teacher.name.substring(0, 1),
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w400,
-                color: AppColors.primaryDeep,
-              ),
-            ),
-          ),
-          content: [
-            AppText(
-              teacher.name,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w400,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            AppText(
-              _teacherSubtitle(viewModel, teacher),
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary(context),
-              ),
+          title: teacher.name,
+          summary: _teacherSubtitle(viewModel, teacher),
+          endActions: [
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 16,
+              color: AppColors.textSecondary(context),
             ),
           ],
-          endActions: [const Icon(Icons.chevron_right_rounded, size: 18)],
         );
       },
     );
@@ -289,9 +263,6 @@ class _TeacherScheduleResultPageState
     // 每次进入都拉一次：换教师、或改了周次 / 学期后回来都是当前这份结果。
     // 请求带版本号，中途返回再进别人不会串台。
     unawaited(viewModel.loadTeacherCourses(widget.teacher));
-    // 第一次看蹭课结果时引导一次「列表 / 课表」切换（高亮 + 按钮自己变一次），
-    // 之后不再出现。
-    unawaited(viewModel.maybeStartViewSwitchHint());
   }
 
   @override
@@ -299,6 +270,7 @@ class _TeacherScheduleResultPageState
     final teacher = widget.teacher;
     return AppPage(
       title: '教师课表',
+      maxContentWidth: 1024,
       content: (contentPadding) => Padding(
         padding: contentPadding,
         child: Padding(

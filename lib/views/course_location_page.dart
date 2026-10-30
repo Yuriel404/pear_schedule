@@ -7,7 +7,7 @@ import '../widgets/query_form_fields.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
-import 'package:flutter/material.dart' show Icons, Colors;
+import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
@@ -51,6 +51,11 @@ class _CourseLocationPageState extends State<CourseLocationPage> {
         final hint = viewModel.blockedHint;
         return AppPage(
           title: '课程查询',
+          maxContentWidth:
+              viewModel.appliedCourseNameQuery.isNotEmpty ||
+                  !viewModel.appliedCourseFilters.isEmpty
+              ? 1024
+              : 600,
           content: (contentPadding) => Padding(
             padding: contentPadding,
             child: Column(
@@ -82,78 +87,87 @@ class _CourseSearchPane extends StatelessWidget {
         !viewModel.appliedCourseFilters.isEmpty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: MiuixTextField(
-                  singleLine: true,
-                  controller: queryTextController(viewModel.courseNameQuery),
-                  onChanged: viewModel.updateCourseNameQuery,
-                  onSubmitted: (_) => _search(context),
-                  label: '课程名关键词（可留空）',
-                  useLabelAsPlaceholder: true,
-                  leadingIcon: const Icon(Icons.search_rounded),
-                  trailingIcon: viewModel.courseNameQuery.isNotEmpty
-                      ? MiuixIconButton(
-                          onPressed: () => viewModel.updateCourseNameQuery(''),
-                          child: const Icon(Icons.close_rounded),
-                        )
-                      : null,
+      child: NestedScrollView(
+        headerSliverBuilder: (context, innerBoxIsScrolled) => [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                MiuixInputField(
+                  query: viewModel.courseNameQuery,
+                  onQueryChange: viewModel.updateCourseNameQuery,
+                  onSearch: (_) => _search(context),
+                  label: '课程名称',
+                  expanded: false,
+                  onExpandedChange: (_) {},
                 ),
-              ),
-              const SizedBox(width: 8),
-              _AdvancedSearchButton(viewModel: viewModel),
-              const SizedBox(width: 8),
-              MiuixButton(
-                onPressed:
-                    viewModel.isLoadingCourseLocations ||
-                        !viewModel.canSearchCourseLocations
-                    ? null
-                    : () => _search(context),
-                colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                child: const AppText('查询'),
-              ),
-            ],
-          ),
-          if (viewModel.courseFilterSummaries.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            _FilterSummaryRow(viewModel: viewModel),
-          ],
-          const SizedBox(height: 8),
-          AppText(
-            CourseLocationSearchGuard.conditionHint,
-            style: TextStyle(
-              fontSize: 12,
-              color: AppColors.textSecondary(context),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: MiuixButton(
+                        onPressed: () => showAppBottomSheet<void>(
+                          context: context,
+                          builder: (_) =>
+                              _AdvancedFilterSheet(viewModel: viewModel),
+                        ),
+                        child: const AppText('筛选'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: MiuixButton(
+                        onPressed:
+                            viewModel.isLoadingCourseLocations ||
+                                !viewModel.canSearchCourseLocations
+                            ? null
+                            : () => _search(context),
+                        colors: MiuixButtonDefaults.buttonColorsPrimary(
+                          context,
+                        ),
+                        child: const AppText('查询'),
+                      ),
+                    ),
+                  ],
+                ),
+                if (viewModel.courseFilterSummaries.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  _FilterSummaryRow(viewModel: viewModel),
+                ],
+                const SizedBox(height: 8),
+                AppText(
+                  CourseLocationSearchGuard.conditionHint,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
             ),
           ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: hasResult
-                ? CourseQueryResultPanel(
-                    viewModel: viewModel,
-                    title: viewModel.courseResultTitle,
-                    isLoading: viewModel.isLoadingCourseLocations,
-                    errorMessage: viewModel.courseLocationsError,
-                    blocks: viewModel.blocksOfCourseLocations(
-                      viewModel.visibleCourseLocations,
-                    ),
-                    emptyMessage: '没有符合条件的课程，换个关键词或放宽筛选试试',
-                    onBack: viewModel.clearCourseLocations,
-                    listBuilder: (context) =>
-                        _CourseLocationList(viewModel: viewModel),
-                  )
-                : const QueryPlaceholderPanel(message: '输入课程名关键词，例如「高等数学」'),
-          ),
         ],
+        body: hasResult
+            ? CourseQueryResultPanel(
+                viewModel: viewModel,
+                title: viewModel.courseResultTitle,
+                isLoading: viewModel.isLoadingCourseLocations,
+                errorMessage: viewModel.courseLocationsError,
+                blocks: viewModel.blocksOfCourseLocations(
+                  viewModel.visibleCourseLocations,
+                ),
+                emptyMessage: '没有符合条件的课程，换个关键词或放宽筛选试试',
+                onBack: viewModel.clearCourseLocations,
+                listBuilder: (context) =>
+                    _CourseLocationList(viewModel: viewModel),
+              )
+            : const SizedBox.shrink(),
       ),
     );
   }
 
   void _search(BuildContext context) {
+    FocusManager.instance.primaryFocus?.unfocus();
     AppScope.of(context).diagnostics.addAction(
       '查询课程上课位置',
       detail: [
@@ -167,63 +181,6 @@ class _CourseSearchPane extends StatelessWidget {
 }
 
 /// 高级搜索的入口；右上角标出已启用的条件数，避免「筛了却看不见」。
-class _AdvancedSearchButton extends StatelessWidget {
-  const _AdvancedSearchButton({required this.viewModel});
-
-  final CourseLocationViewModel viewModel;
-
-  @override
-  Widget build(BuildContext context) {
-    final count = viewModel.activeCourseFilterCount;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Semantics(
-          label: '高级搜索',
-          child: MiuixIconButton(
-            onPressed: () => showAppBottomSheet<void>(
-              context: context,
-
-              builder: (sheetContext) =>
-                  _AdvancedFilterSheet(viewModel: viewModel),
-            ),
-            child: Icon(
-              Icons.tune_rounded,
-              size: 20,
-              color: AppColors.textPrimary(context),
-            ),
-          ),
-        ),
-        if (count > 0)
-          Positioned(
-            right: 4,
-            top: 4,
-            child: IgnorePointer(
-              child: Container(
-                width: 16,
-                height: 16,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.primaryDeep,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: AppText(
-                  '$count',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w400,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// 已启用条件的摘要：一条一个标签，点 ✕ 单独摘掉。
 class _FilterSummaryRow extends StatelessWidget {
   const _FilterSummaryRow({required this.viewModel});
 
@@ -262,40 +219,22 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 28,
-      padding: const EdgeInsets.only(left: 10),
-      decoration: BoxDecoration(
-        color: AppColors.placeholderTint(context),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: AppText(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w400,
-                color: AppColors.primaryDeep,
-              ),
-            ),
-          ),
-          MiuixPressable(
-            onPressed: onDeleted,
-            child: const Padding(
-              padding: EdgeInsets.all(4),
-              child: Icon(
-                Icons.close_rounded,
-                size: 14,
-                color: AppColors.primaryDeep,
-              ),
-            ),
-          ),
-        ],
+    return Semantics(
+      label: '移除筛选 $label',
+      button: true,
+      child: MiuixButton(
+        minWidth: 0,
+        minHeight: 44,
+        onPressed: onDeleted,
+        insideMargin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: AppText(label)),
+            const SizedBox(width: 8),
+            const Icon(Icons.close_rounded, size: 16),
+          ],
+        ),
       ),
     );
   }
