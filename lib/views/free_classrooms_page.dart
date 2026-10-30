@@ -1,3 +1,5 @@
+import '../widgets/app_preference.dart';
+import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_date_picker.dart';
 import '../widgets/app_tab_row.dart';
 import '../widgets/app_menu.dart';
@@ -316,7 +318,7 @@ class _DateField extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => MiuixArrowPreference(
+  Widget build(BuildContext context) => AppArrowPreference(
     title: '日期',
     insideMargin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     summary: date == null ? '未设置' : '${date!.month} 月 ${date!.day} 日',
@@ -350,7 +352,7 @@ class _PlaceholderPanel extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) => MiuixBasicComponent(title: message);
+  Widget build(BuildContext context) => AppPreference(title: message);
 }
 
 class _ResultsPanel extends StatelessWidget {
@@ -380,10 +382,10 @@ class _ResultsPanel extends StatelessWidget {
       children: [
         if (isRefreshing) MiuixLinearProgressIndicator(height: 2),
         if (hintMessage?.isNotEmpty ?? false)
-          MiuixBasicComponent(title: hintMessage!),
+          AppPreference(title: hintMessage!),
         if (entries.isEmpty && hasQueried && !isRefreshing)
-          const MiuixBasicComponent(title: '所选日期与时间段没有空闲教室'),
-        for (final entry in entries) MiuixBasicComponent(title: entry.roomName),
+          const AppPreference(title: '所选日期与时间段没有空闲教室'),
+        for (final entry in entries) AppPreference(title: entry.roomName),
         if (hasQueried) _RealtimeNote(lastRefreshedAt: lastRefreshedAt),
       ],
     );

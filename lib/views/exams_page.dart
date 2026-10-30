@@ -101,7 +101,7 @@ class _ExamsPageState extends State<ExamsPage> {
                   children: [
                     Text(
                       viewModel.semesterName ?? '当前学期',
-                      style: AppTypography.headline.copyWith(
+                      style: AppTypography.body.copyWith(
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -151,7 +151,7 @@ class _ExamCard extends StatelessWidget {
                   children: [
                     Text(
                       exam.title,
-                      style: AppTypography.headline.copyWith(
+                      style: AppTypography.body.copyWith(
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -183,7 +183,7 @@ class _ExamCard extends StatelessWidget {
                     '座位 ${exam.seatNumber}',
                     style: const TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       color: AppColors.primaryDeep,
                     ),
                   ),

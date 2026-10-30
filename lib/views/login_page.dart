@@ -1,3 +1,5 @@
+import '../widgets/app_preference.dart';
+import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_selectable_text.dart';
 import '../widgets/app_messages.dart';
 import '../widgets/app_dialog.dart';
@@ -498,7 +500,7 @@ class _UpdateCapsule extends StatelessWidget {
                   '发现新版本',
                   style: TextStyle(
                     fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     color: AppColors.primaryDeep,
                   ),
                 ),
@@ -536,7 +538,7 @@ class _AboutSection extends StatelessWidget {
               title,
               style: TextStyle(
                 color: AppColors.textPrimary(context),
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
               ),
             ),
             const SizedBox(height: 8),
@@ -614,7 +616,7 @@ class _AboutFeedbackLink extends StatelessWidget {
                         text: url,
                         style: TextStyle(
                           color: linkColor,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w400,
                           decoration: TextDecoration.underline,
                           decorationColor: linkColor,
                         ),
@@ -662,7 +664,7 @@ class _AboutSponsorCard extends StatelessWidget {
               title,
               style: TextStyle(
                 color: AppColors.textPrimary(context),
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
               ),
             ),
             const SizedBox(height: 8),
@@ -1235,7 +1237,7 @@ class _LoginCardState extends State<LoginCard> {
             MiuixCard(
               child: Column(
                 children: [
-                  MiuixArrowPreference(
+                  AppArrowPreference(
                     title: '找回密码',
                     onClick: () => unawaited(
                       _openExternalUrl(
@@ -1244,10 +1246,7 @@ class _LoginCardState extends State<LoginCard> {
                       ),
                     ),
                   ),
-                  MiuixArrowPreference(
-                    title: '统一身份认证',
-                    onClick: _openIdsPortal,
-                  ),
+                  AppArrowPreference(title: '统一身份认证', onClick: _openIdsPortal),
                 ],
               ),
             ),
@@ -1260,7 +1259,7 @@ class _LoginCardState extends State<LoginCard> {
                 fontSize: 12,
                 height: 1.4,
                 color: Color(0xFFB42318),
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
               ),
             ),
             // 疑似网页代理失败（出口被学校屏蔽 / 代理不可达 / 页面结构变了）：
@@ -1331,8 +1330,9 @@ class _LoggedInPanel extends StatelessWidget {
       MiuixCard(
         child: Column(
           children: [
-            MiuixBasicComponent(
+            AppPreference(
               title: studentName?.isNotEmpty == true ? studentName! : username,
+              alignLeading: true,
               summary: isGraduateAccount ? '研究生' : '本科生',
               startAction: const Icon(Icons.person_outline_rounded),
             ),
@@ -1344,8 +1344,9 @@ class _LoggedInPanel extends StatelessWidget {
                 enabled: !isLoading,
                 onChanged: onSelectSemester,
               ),
-            MiuixArrowPreference(
+            AppArrowPreference(
               title: '成绩查询',
+              alignLeading: true,
               summary: '$scoreCount 条',
               onClick: onOpenScores,
             ),
@@ -1564,8 +1565,9 @@ class _PersonalDataTile extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => MiuixBasicComponent(
+  Widget build(BuildContext context) => AppPreference(
     title: item.displayTitle,
+    alignLeading: true,
     summary: [
       item.displayMainInfo,
       if (item.displaySubInfo.isNotEmpty) item.displaySubInfo,
@@ -1758,7 +1760,7 @@ class _EmailDialogOption extends StatelessWidget {
                         title,
                         style: TextStyle(
                           fontSize: 13,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w400,
                           color: AppColors.textPrimary(context),
                         ),
                       ),
@@ -1814,11 +1816,13 @@ class _SelectInfoTile extends StatelessWidget {
         .toSet()
         .toList();
     if (options.isEmpty) {
-      return MiuixBasicComponent(title: label, summary: '暂无学期列表');
+      return AppPreference(title: label, summary: '暂无学期列表', alignLeading: true);
     }
     final index = options.indexOf(selected ?? '');
     return AppMenu(
       title: label,
+      alignLeading: true,
+      insideMargin: MiuixBasicComponentDefaults.insideMargin,
       value: options[index < 0 ? 0 : index],
       enabled: enabled,
       items: [
@@ -1948,7 +1952,7 @@ class _IdsFailureReminders extends StatelessWidget {
                 '排查建议',
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                   color: accent,
                 ),
               ),
@@ -1988,7 +1992,7 @@ class _IdsFailureReminders extends StatelessWidget {
                 fontSize: 12,
                 height: 1.5,
                 color: linkColor,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 decoration: TextDecoration.underline,
               ),
             ),
@@ -2009,7 +2013,7 @@ class _IdsFailureReminders extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             color: color,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
             decoration: TextDecoration.underline,
           ),
         ),
@@ -2124,7 +2128,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
                         child: Text(
                           IdsSingleSessionHint.rememberLabel,
                           style: bodyStyle.copyWith(
-                            fontWeight: FontWeight.w500,
+                            fontWeight: FontWeight.w400,
                           ),
                         ),
                       ),
@@ -2170,7 +2174,7 @@ InlineSpan _closeSingleSessionSpan(BuildContext context, VoidCallback onTap) {
         style: TextStyle(
           fontSize: 14,
           color: linkColor,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w400,
           decoration: TextDecoration.underline,
           decorationColor: linkColor,
         ),
@@ -2226,7 +2230,7 @@ class _SingleSessionEntryCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.footnote.copyWith(
                     color: colors.onSurface,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     height: 1.3,
                   ),
                 ),
@@ -2305,7 +2309,7 @@ class _WebProxyFailureReminders extends StatelessWidget {
                 '网页代理异常',
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                   color: accent,
                 ),
               ),
@@ -2329,7 +2333,7 @@ class _WebProxyFailureReminders extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         color: linkColor,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w400,
                         decoration: TextDecoration.underline,
                       ),
                     ),

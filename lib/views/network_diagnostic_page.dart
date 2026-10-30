@@ -97,7 +97,7 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
                     overall.label,
                     style: TextStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       color: running ? textSecondary : accent,
                     ),
                   ),
@@ -241,7 +241,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
                           target.name,
                           style: TextStyle(
                             fontSize: 15,
-                            fontWeight: FontWeight.w500,
+                            fontWeight: FontWeight.w400,
                             color: textPrimary,
                           ),
                         ),
@@ -317,7 +317,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
               : '${result.status.label} · $total ms',
           style: TextStyle(
             fontSize: 13,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
             color: color,
           ),
         ),
@@ -418,7 +418,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
             title,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w400,
               color: AppColors.textPrimary(context),
             ),
           ),

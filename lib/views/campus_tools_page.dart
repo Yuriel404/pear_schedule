@@ -315,7 +315,7 @@ class _CampusToolImageCard extends StatelessWidget {
                 children: [
                   Text(
                     entry.title,
-                    style: AppTypography.headline.copyWith(
+                    style: AppTypography.body.copyWith(
                       color: AppColors.textPrimary(context),
                     ),
                   ),

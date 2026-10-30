@@ -1,3 +1,4 @@
+import 'app_preference.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -11,6 +12,7 @@ class AppMenu extends StatefulWidget {
     super.key,
     required this.title,
     required this.items,
+    this.alignLeading = false,
     this.summary,
     this.value,
     this.enabled = true,
@@ -24,11 +26,13 @@ class AppMenu extends StatefulWidget {
     required this.items,
     this.enabled = true,
     this.collapseOnSelection = true,
-  }) : title = null,
+  }) : alignLeading = false,
+       title = null,
        summary = null,
        value = null,
        insideMargin = EdgeInsets.zero;
 
+  final bool alignLeading;
   final String? title;
   final String? summary;
   final String? value;
@@ -129,8 +133,9 @@ class _AppMenuState extends State<AppMenu> {
             clipper: const ShapeBorderClipper(
               shape: MiuixSquircleBorder(cornerRadius: 16),
             ),
-            child: MiuixBasicComponent(
+            child: AppPreference(
               title: widget.title,
+              alignLeading: widget.alignLeading,
               summary: widget.summary,
               insideMargin: widget.insideMargin,
               enabled: _enabled,

@@ -51,12 +51,12 @@ class MarkdownLite extends StatelessWidget {
     if (block is MarkdownLiteHeading) {
       return Padding(
         padding: EdgeInsets.only(top: block.level <= 2 ? 14 : 10, bottom: 4),
-        child: RichText(
-          text: TextSpan(
+        child: Text.rich(
+          TextSpan(
             style: TextStyle(
               color: titleColor,
               fontSize: baseSize + (4 - block.level).clamp(0, 4).toDouble(),
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w600,
               height: 1.4,
             ),
             children: _inline(block.text, codeBackground),
@@ -118,8 +118,8 @@ class MarkdownLite extends StatelessWidget {
   }
 
   Widget _rich(String text, Color textColor, Color codeBackground) {
-    return RichText(
-      text: TextSpan(
+    return Text.rich(
+      TextSpan(
         style: TextStyle(color: textColor, fontSize: baseSize, height: 1.5),
         children: _inline(text, codeBackground),
       ),
@@ -154,14 +154,14 @@ class MarkdownLite extends StatelessWidget {
                   for (var c = 0; c < table.rows[r].length; c++) ...[
                     if (c > 0) const SizedBox(width: 10),
                     Expanded(
-                      child: RichText(
-                        text: TextSpan(
+                      child: Text.rich(
+                        TextSpan(
                           style: TextStyle(
                             color: r == 0 ? titleColor : textColor,
                             fontSize: baseSize,
                             height: 1.4,
                             fontWeight: r == 0
-                                ? FontWeight.w500
+                                ? FontWeight.w600
                                 : FontWeight.w400,
                           ),
                           children: _inline(table.rows[r][c], codeBackground),
@@ -192,7 +192,7 @@ class MarkdownLite extends StatelessWidget {
         spans.add(
           TextSpan(
             text: token.substring(2, token.length - 2),
-            style: const TextStyle(fontWeight: FontWeight.w500),
+            style: const TextStyle(fontWeight: FontWeight.w400),
           ),
         );
       } else if (token.startsWith('`')) {

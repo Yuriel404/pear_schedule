@@ -173,7 +173,7 @@ class _CustomCourseCard extends StatelessWidget {
                   children: [
                     Text(
                       course.title,
-                      style: AppTypography.headline.copyWith(
+                      style: AppTypography.body.copyWith(
                         color: AppColors.textPrimary(context),
                       ),
                     ),

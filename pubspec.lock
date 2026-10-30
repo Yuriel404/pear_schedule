@@ -294,10 +294,9 @@ packages:
   flutter_miuix:
     dependency: "direct main"
     description:
-      name: flutter_miuix
-      sha256: "79557980f191131888dd6b164d460d03a70e9cae1cbce9799046942ef4719513"
-      url: "https://pub.dev"
-    source: hosted
+      path: "packages/flutter_miuix"
+      relative: true
+    source: path
     version: "1.3.0"
   flutter_plugin_android_lifecycle:
     dependency: transitive

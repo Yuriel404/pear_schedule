@@ -298,7 +298,7 @@ class _GroupLabel extends StatelessWidget {
         style: TextStyle(
           color: AppColors.primaryDeep,
           fontSize: 13,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w400,
         ),
       ),
     );
@@ -337,7 +337,7 @@ class _SwitchRow extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: AppTypography.headline.copyWith(
+                  style: AppTypography.body.copyWith(
                     color: AppColors.textPrimary(context),
                   ),
                 ),
@@ -391,7 +391,7 @@ class _NavRow extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: AppTypography.headline.copyWith(
+                        style: AppTypography.body.copyWith(
                           color: AppColors.textPrimary(context),
                         ),
                       ),

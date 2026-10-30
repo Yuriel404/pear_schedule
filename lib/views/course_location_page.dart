@@ -210,7 +210,7 @@ class _AdvancedSearchButton extends StatelessWidget {
                   '$count',
                   style: const TextStyle(
                     fontSize: 10,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     color: Colors.white,
                   ),
                 ),
@@ -278,7 +278,7 @@ class _FilterChip extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 color: AppColors.primaryDeep,
               ),
             ),

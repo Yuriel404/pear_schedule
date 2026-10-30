@@ -491,7 +491,7 @@ class _RootPageState extends State<RootPage> {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     color: AppColors.textPrimary(context),
                   ),
                 ),

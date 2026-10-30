@@ -43,9 +43,7 @@ class AppTabRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     color: CupertinoColors.label.resolveFrom(context),
-                    fontWeight: index == selectedTabIndex
-                        ? FontWeight.w500
-                        : FontWeight.normal,
+                    fontWeight: FontWeight.w400,
                     style: theme.textStyles.body2,
                   ),
               },

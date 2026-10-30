@@ -1,3 +1,4 @@
+import '../widgets/app_preference.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'dart:async';
@@ -200,7 +201,7 @@ class _TeacherSearchResults extends StatelessWidget {
       ),
       itemBuilder: (context, index) {
         final teacher = results[index];
-        return MiuixBasicComponent(
+        return AppPreference(
           onClick: () {
             AppScope.of(context).diagnostics.addAction(
               '查询教师课表',
@@ -229,7 +230,7 @@ class _TeacherSearchResults extends StatelessWidget {
               teacher.name.substring(0, 1),
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 color: AppColors.primaryDeep,
               ),
             ),
@@ -239,7 +240,7 @@ class _TeacherSearchResults extends StatelessWidget {
               teacher.name,
               style: TextStyle(
                 fontSize: 14,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 color: AppColors.textPrimary(context),
               ),
             ),

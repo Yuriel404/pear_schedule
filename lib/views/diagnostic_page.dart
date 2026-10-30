@@ -239,7 +239,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 '需要留意（${alerts.length}）',
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                   color: textPrimary,
                 ),
               ),
@@ -299,7 +299,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                       text: '记录诊断日志',
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w400,
                         color: AppColors.textPrimary(context),
                       ),
                     ),
@@ -329,7 +329,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               style: TextStyle(
                 fontSize: 12,
                 height: 1.4,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 color: const Color(0xFFB26A00),
               ),
             ),
@@ -378,7 +378,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               style: TextStyle(
                 fontSize: 12,
                 height: 1.45,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 color: AppColors.textPrimary(context),
               ),
             ),
@@ -446,7 +446,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
           '${entry.tag}${entry.step.isEmpty ? (record == null ? '记录' : '请求') : entry.step}',
           style: TextStyle(
             fontSize: 13,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
             color: accent,
           ),
         ),
@@ -515,7 +515,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
               style: TextStyle(
                 fontSize: 12,
                 height: 1.45,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 color: AppColors.textPrimary(context),
               ),
             ),
@@ -551,7 +551,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
                   title,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     color: AppColors.textPrimary(context),
                   ),
                 ),

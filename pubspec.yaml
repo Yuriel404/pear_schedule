@@ -67,7 +67,8 @@ dependencies:
   workmanager: ^0.10.10
   clarity_flutter: ^1.10.0
   qr_flutter: ^4.1.0
-  flutter_miuix: ^1.3.0
+  flutter_miuix:
+    path: packages/flutter_miuix
 
 dev_dependencies:
   flutter_test:

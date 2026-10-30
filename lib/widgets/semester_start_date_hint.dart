@@ -114,7 +114,7 @@ class SemesterStartRuleDialog extends StatelessWidget {
           term,
           style: TextStyle(
             fontSize: 13,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
             color: MiuixTheme.of(context).colors.primary,
           ),
         ),

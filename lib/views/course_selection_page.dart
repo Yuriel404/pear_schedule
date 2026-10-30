@@ -296,7 +296,7 @@ class _NatureCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 15,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                   color: textPrimary,
                 ),
               ),
@@ -315,7 +315,7 @@ class _NatureCard extends StatelessWidget {
               '${formatCredits(group.earnedCredits)} 学分',
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 color: isElective ? AppColors.primaryDeep : textSecondary,
               ),
             ),
@@ -402,7 +402,7 @@ class _CategoryBlock extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     color: category.isUnclassified
                         ? textSecondary
                         : textPrimary,
@@ -506,7 +506,7 @@ class _CourseRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                   color: textPrimary,
                   height: 1.2,
                 ),
@@ -541,7 +541,7 @@ class _CourseRow extends StatelessWidget {
               entry.score,
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 color: scoreForeground,
                 height: 1.0,
               ),
@@ -580,7 +580,7 @@ class _DataNotesCard extends StatelessWidget {
             '数据说明',
             style: TextStyle(
               fontSize: 14,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w400,
               color: textPrimary,
             ),
           ),
@@ -644,7 +644,7 @@ class _Metric extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: emphasized ? 24 : 20,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
             color: emphasized
                 ? AppColors.primaryDeep
                 : AppColors.textPrimary(context),
@@ -771,7 +771,7 @@ class _ErrorBanner extends StatelessWidget {
               '成绩刷新失败：$message',
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 height: 1.4,
                 color: MiuixTheme.of(context).colors.onErrorContainer,
               ),

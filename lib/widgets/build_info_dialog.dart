@@ -58,7 +58,7 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
                           '同时接收测试版更新',
                           style: TextStyle(
                             fontSize: 14,
-                            fontWeight: FontWeight.w500,
+                            fontWeight: FontWeight.w400,
                             color: AppColors.textPrimary(context),
                           ),
                         ),
@@ -116,7 +116,7 @@ class _BuildInfoRow extends StatelessWidget {
           value,
           style: TextStyle(
             fontSize: 15,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
             color: AppColors.textPrimary(context),
           ),
         ),

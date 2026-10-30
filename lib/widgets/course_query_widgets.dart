@@ -80,7 +80,7 @@ class QueryPlaceholderPanel extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 14,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
             color: AppColors.textSecondary(context),
           ),
         ),
@@ -159,7 +159,7 @@ class CourseQueryResultPanel extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 15,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w400,
                           color: AppColors.textPrimary(context),
                         ),
                       ),
@@ -378,7 +378,7 @@ class CourseQueryLessonTile extends StatelessWidget {
                   title,
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     color: AppColors.textPrimary(context),
                   ),
                 ),
@@ -399,7 +399,7 @@ class CourseQueryLessonTile extends StatelessWidget {
                     canAudit ? '可蹭' : '冲突',
                     style: const TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       color: AppColors.primaryDeep,
                     ),
                   ),
@@ -510,7 +510,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
   static TextStyle titleStyleOf(BuildContext context) => TextStyle(
     fontSize: 11,
     height: 1.3,
-    fontWeight: FontWeight.w500,
+    fontWeight: FontWeight.w400,
     color: AppColors.textPrimary(context),
   );
 
@@ -780,7 +780,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                               scheduleDays[index].replaceFirst('周', ''),
                               style: TextStyle(
                                 fontSize: 12.5,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w400,
                                 color: highlightedDayIndex == index
                                     ? AppColors.primaryDeep
                                     : AppColors.textPrimary(context),
@@ -1083,7 +1083,7 @@ void showCourseQueryDetails(
                         : '与你的「${conflict.title}」时间冲突',
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       color: AppColors.textPrimary(sheetContext),
                     ),
                   ),

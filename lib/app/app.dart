@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -93,15 +92,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             _ => WidgetsBinding.instance.platformDispatcher.platformBrightness,
           };
           final theme = AppTheme.miuix(brightness);
-          final fontFamily = defaultTargetPlatform == TargetPlatform.iOS
-              ? 'CupertinoSystemText'
-              : null;
           return WidgetsApp(
             debugShowCheckedModeBanner: false,
             title: '梨课程',
             color: theme.colors.primary,
-            textStyle: AppTypography.callout.copyWith(
-              fontFamily: fontFamily,
+            textStyle: AppTypography.inherited.copyWith(
               color: theme.colors.onSurface,
               decoration: TextDecoration.none,
             ),
@@ -117,9 +112,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             ],
             supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
             builder: (context, child) => MiuixTheme(
-              data: theme.copyWith(
-                fontWeightAdjustment: MediaQuery.boldTextOf(context) ? 100 : 0,
-              ),
+              data: theme,
               child: CupertinoTheme(
                 data: CupertinoThemeData(
                   brightness: brightness,
@@ -127,7 +120,6 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                   scaffoldBackgroundColor: theme.colors.surface,
                   textTheme: CupertinoTextThemeData(
                     textStyle: AppTypography.body.copyWith(
-                      fontFamily: fontFamily,
                       color: theme.colors.onSurface,
                     ),
                   ),

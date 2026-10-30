@@ -299,7 +299,7 @@ class _SemesterSectionState extends State<_SemesterSection> {
                 widget.semester,
                 style: TextStyle(
                   fontSize: 15,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                   color: textPrimary,
                 ),
               ),
@@ -345,7 +345,7 @@ class _SemesterSectionState extends State<_SemesterSection> {
                         '成绩统计',
                         style: TextStyle(
                           fontSize: 13,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w400,
                           color: textPrimary,
                         ),
                       ),
@@ -492,7 +492,7 @@ class _ScoreRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                   color: AppColors.textPrimary(context),
                   height: 1.2,
                 ),
@@ -544,7 +544,7 @@ class _ScoreRow extends StatelessWidget {
               entry.score,
               style: const TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 color: AppColors.primaryDeep,
                 height: 1.0,
               ),
@@ -607,7 +607,7 @@ class _GlobalStatsPanel extends StatelessWidget {
               '已勾选课程统计',
               style: TextStyle(
                 fontSize: 14,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 color: AppColors.textPrimary(context),
               ),
             ),
@@ -662,7 +662,7 @@ class _GlobalStatsPanel extends StatelessWidget {
                             '四六级成绩',
                             style: TextStyle(
                               fontSize: 13,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w400,
                               color: AppColors.textPrimary(context),
                             ),
                           ),

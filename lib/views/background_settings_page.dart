@@ -94,7 +94,7 @@ class _BackgroundContent extends StatelessWidget {
               style: TextStyle(
                 color: AppColors.textPrimary(context),
                 fontSize: 18,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
               ),
             ),
             const SizedBox(height: 16),
@@ -132,7 +132,7 @@ class _BackgroundContent extends StatelessWidget {
                             '当前背景预览',
                             style: TextStyle(
                               color: Colors.white,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w400,
                             ),
                           ),
                         )
@@ -141,7 +141,7 @@ class _BackgroundContent extends StatelessWidget {
                             '还没有设置课表背景',
                             style: TextStyle(
                               color: AppColors.textSecondary(context),
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w400,
                             ),
                           ),
                         ),
@@ -190,7 +190,7 @@ class _BackgroundContent extends StatelessWidget {
                     style: TextStyle(
                       color: AppColors.textPrimary(context),
                       fontSize: 16,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
                   const Spacer(),

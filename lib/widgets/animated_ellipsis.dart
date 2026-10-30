@@ -6,6 +6,7 @@
 /// 系统开启「减少动画」时不再循环，直接显示完整的三个点。
 library;
 
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart' show Colors;
 

@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_miuix/miuix.dart';
 
+import '../app/app_typography.dart';
+
 class AppNavigationBar extends StatelessWidget {
   const AppNavigationBar({
     super.key,
@@ -73,21 +75,19 @@ class AppNavigationBar extends StatelessWidget {
                         MiuixNavigationBarDefaults.iconSize -
                         MiuixNavigationBarDefaults.bottomPadding,
                   ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      style:
-                          TextStyle(
-                            color: itemColor(index),
-                            fontWeight: currentIndex == index
-                                ? FontWeight.w500
-                                : FontWeight.normal,
-                          ).withMiuixWeight(
-                            MiuixTheme.of(context).fontWeightAdjustment,
-                          ),
-                    ),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.caption
+                        .copyWith(
+                          color: itemColor(index),
+                          fontWeight: FontWeight.w400,
+                        )
+                        .withMiuixWeight(
+                          MiuixTheme.of(context).fontWeightAdjustment,
+                        ),
                   ),
                 ),
               ),

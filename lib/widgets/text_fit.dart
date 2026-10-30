@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../app/app_typography.dart';
+
 /// 文本排版的「先量后画」工具：按可用空间决定显示行数。
 ///
 /// ## 为什么需要它
@@ -29,8 +31,12 @@ double measureLineHeight({
   TextDirection textDirection = TextDirection.ltr,
 }) {
   final painter = TextPainter(
-    text: TextSpan(text: '课', style: style),
+    text: TextSpan(
+      text: '课',
+      style: AppTypography.measurementStyle(style),
+    ),
     textDirection: textDirection,
+    locale: const Locale('zh', 'CN'),
     textScaler: textScaler,
   )..layout();
   final height = painter.height;
@@ -40,8 +46,7 @@ double measureLineHeight({
 
 /// 文本在 [maxWidth] 宽度下实际需要几行（不设 `maxLines` 上限）。
 ///
-/// 结果按「文本 + 字号 + 行高 + 字重 + 宽度（取整）+ 缩放」缓存：同一门课
-/// 在一周里会出现多次、滚动重建也会重复测量，缓存命中率很高。
+/// 缓存键包含文本、完整样式、可用宽度、缩放与文字方向。
 int measureNeededLines({
   required String text,
   required TextStyle style,
@@ -50,10 +55,8 @@ int measureNeededLines({
   TextDirection textDirection = TextDirection.ltr,
 }) {
   if (text.isEmpty || maxWidth <= 0) return 1;
-  final key =
-      '${text.hashCode}|${style.fontSize}|${style.height}|'
-      '${style.fontWeight?.value}|${maxWidth.round()}|'
-      '${textScaler.scale(1).toStringAsFixed(3)}';
+  final effectiveStyle = AppTypography.measurementStyle(style);
+  final key = (text, effectiveStyle, maxWidth, textScaler, textDirection);
   final cached = _neededLinesCache[key];
   if (cached != null) return cached;
 
@@ -62,8 +65,12 @@ int measureNeededLines({
   // 放不下并打省略号。宁可多算一行（多留一点空白），也不要出现省略号。
   final effectiveWidth = math.max(1.0, maxWidth - _widthSafetySlack);
   final painter = TextPainter(
-    text: TextSpan(text: text, style: style),
+    text: TextSpan(
+      text: text,
+      style: effectiveStyle,
+    ),
     textDirection: textDirection,
+    locale: const Locale('zh', 'CN'),
     textScaler: textScaler,
   )..layout(maxWidth: effectiveWidth);
   final metrics = painter.computeLineMetrics();
@@ -86,8 +93,12 @@ double measureTextWidth({
 }) {
   if (text.isEmpty) return 0;
   final painter = TextPainter(
-    text: TextSpan(text: text, style: style),
+    text: TextSpan(
+      text: text,
+      style: AppTypography.measurementStyle(style),
+    ),
     textDirection: textDirection,
+    locale: const Locale('zh', 'CN'),
     textScaler: textScaler,
   )..layout();
   final width = painter.width;
@@ -293,7 +304,8 @@ const int _maxCacheEntries = 256;
 /// 测量宽度时预留的安全余量（像素），用于消除「刚好放下」的边界误判。
 const double _widthSafetySlack = 1.0;
 
-final Map<String, int> _neededLinesCache = <String, int>{};
+final _neededLinesCache =
+    <(String, TextStyle, double, TextScaler, TextDirection), int>{};
 
 /// 参与「卡片内边距弹性收缩」的一条文本。
 ///

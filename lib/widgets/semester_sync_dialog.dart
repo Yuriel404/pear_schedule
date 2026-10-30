@@ -151,7 +151,7 @@ class _PlanRow extends StatelessWidget {
           value,
           style: TextStyle(
             fontSize: 14,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
             color: isHighlight
                 ? MiuixTheme.of(context).colors.primary
                 : AppColors.textPrimary(context),

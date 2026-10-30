@@ -1,3 +1,5 @@
+import '../widgets/app_preference.dart';
+import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_refresh.dart';
 import '../widgets/app_messages.dart';
 import '../widgets/app_tab_row.dart';
@@ -190,7 +192,7 @@ class _SchedulePageState extends State<SchedulePage> {
                   MiuixCard(
                     child: Column(
                       children: [
-                        MiuixBasicComponent(
+                        AppPreference(
                           title: hasCachedOnlineSchedule
                               ? '$semesterLabel（缓存）'
                               : semesterLabel,
@@ -290,7 +292,7 @@ class _SchedulePageState extends State<SchedulePage> {
                   if (!viewModel.hasSemesterStartDate) ...[
                     const SizedBox(height: 8),
                     MiuixCard(
-                      child: MiuixArrowPreference(
+                      child: AppArrowPreference(
                         title: '设置开学日期',
                         startAction: const Icon(Icons.event_available_rounded),
                         onClick: _openSemesterStartDateSettings,

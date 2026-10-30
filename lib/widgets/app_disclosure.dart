@@ -1,3 +1,4 @@
+import 'app_preference.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -36,7 +37,7 @@ class _AppDisclosureState extends State<AppDisclosure> {
     children: [
       ConstrainedBox(
         constraints: BoxConstraints(minHeight: widget.minHeight),
-        child: MiuixBasicComponent(
+        child: AppPreference(
           onClick: () => setState(() => _expanded = !_expanded),
           insideMargin: widget.headerPadding,
           startAction: widget.leading,

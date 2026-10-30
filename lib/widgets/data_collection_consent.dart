@@ -11,6 +11,7 @@
 ///   而实际上这一步是 opt-in、拒绝也完全不影响使用。
 library;
 
+
 import '../app/app_typography.dart';
 
 import 'app_dialog.dart';
@@ -252,7 +253,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                       style: TextStyle(
                         color: AppColors.textPrimary(context),
                         fontSize: 14,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                     if (subtitle != null) ...[
@@ -292,7 +293,7 @@ Widget _buildPolicyLink(BuildContext context) {
       '《隐私政策》',
       style: baseStyle.copyWith(
         color: MiuixTheme.of(context).colors.primary,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w400,
         decoration: TextDecoration.underline,
         decorationColor: MiuixTheme.of(context).colors.primary,
       ),

@@ -123,7 +123,7 @@ class _GroupHeader extends StatelessWidget {
         title,
         style: TextStyle(
           fontSize: 14,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w400,
           letterSpacing: 0.5,
           color: AppColors.textSecondary(context),
         ),
@@ -200,7 +200,7 @@ class _LinkCard extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: AppTypography.headline.copyWith(
+                        style: AppTypography.body.copyWith(
                           color: AppColors.textPrimary(context),
                         ),
                       ),
@@ -220,7 +220,7 @@ class _LinkCard extends StatelessWidget {
                   '打开',
                   style: TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     color: AppColors.primaryDeep,
                   ),
                 ),

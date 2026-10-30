@@ -1,3 +1,4 @@
+import '../widgets/app_preference.dart';
 import '../widgets/app_messages.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
@@ -236,7 +237,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
       });
     }
 
-    return MiuixBasicComponent(
+    return AppPreference(
       enabled: enabled,
       onClick: enabled ? () => toggle(!_selected.contains(item.target)) : null,
       insideMargin: EdgeInsets.zero,
@@ -254,7 +255,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                 style: TextStyle(
                   color: enabled ? textPrimary : textSecondary,
                   fontSize: 15,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ),
@@ -264,7 +265,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
               style: TextStyle(
                 color: enabled ? AppColors.primaryDeep : textSecondary,
                 fontSize: 14,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ],

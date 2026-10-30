@@ -1,3 +1,5 @@
+import '../widgets/app_preference.dart';
+import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_date_picker.dart';
 import '../widgets/app_messages.dart';
 import '../widgets/app_tab_row.dart';
@@ -43,7 +45,7 @@ class SettingsPage extends StatelessWidget {
           MiuixCard(
             child: Column(
               children: [
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '学期开始日期',
                   summary: dependencies.settings.semesterStartDate == null
                       ? '未设置'
@@ -54,7 +56,7 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '课表同步',
                   onClick: () => Navigator.of(context).push(
                     CupertinoPageRoute<void>(
@@ -65,7 +67,7 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '时间轴与网格',
                   onClick: () => Navigator.of(context).push(
                     CupertinoPageRoute<void>(
@@ -76,7 +78,7 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '课程卡片',
                   onClick: () => Navigator.of(context).push(
                     CupertinoPageRoute<void>(
@@ -87,7 +89,7 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '当前时刻指示',
                   onClick: () => Navigator.of(context).push(
                     CupertinoPageRoute<void>(
@@ -98,7 +100,7 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '地点显示',
                   onClick: () => Navigator.of(context).push(
                     CupertinoPageRoute<void>(
@@ -109,7 +111,7 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '导出到日历',
                   onClick: () {
                     AppScope.of(context).diagnostics.addAction('打开导出到日历');
@@ -132,7 +134,7 @@ class SettingsPage extends StatelessWidget {
           MiuixCard(
             child: Column(
               children: [
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '主题',
                   onClick: () => Navigator.of(context).push(
                     CupertinoPageRoute<void>(
@@ -141,7 +143,7 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '考试与成绩提醒',
                   onClick: () {
                     AppScope.of(context).diagnostics.addAction('打开考试与成绩提醒');
@@ -155,7 +157,7 @@ class SettingsPage extends StatelessWidget {
                     );
                   },
                 ),
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '缓存清理',
                   onClick: () {
                     AppScope.of(context).diagnostics.addAction('打开缓存清理');
@@ -167,7 +169,7 @@ class SettingsPage extends StatelessWidget {
                     );
                   },
                 ),
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '数据收集与隐私政策',
                   onClick: () => Navigator.of(context).push(
                     CupertinoPageRoute<void>(
@@ -214,13 +216,13 @@ class SemesterSettingsPage extends StatelessWidget {
           MiuixCard(
             child: Column(
               children: [
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '开始日期',
                   summary: startDate == null ? '未设置' : _formatDate(startDate),
                   onClick: () =>
                       _pickStartDate(context, initialDate: startDate),
                 ),
-                MiuixArrowPreference(
+                AppArrowPreference(
                   title: '查看校历',
                   onClick: () => Navigator.of(context).push(
                     CupertinoPageRoute<void>(
@@ -230,7 +232,7 @@ class SemesterSettingsPage extends StatelessWidget {
                   ),
                 ),
                 if (startDate != null)
-                  MiuixBasicComponent(
+                  AppPreference(
                     title: '清除设置',
                     onClick: settings.clearSemesterStartDate,
                   ),
@@ -248,7 +250,7 @@ class SemesterSettingsPage extends StatelessWidget {
                   onChanged: dependencies.semesterSync.setEnabled,
                 ),
                 if (dependencies.semesterSync.enabled)
-                  MiuixArrowPreference(
+                  AppArrowPreference(
                     title: '同步开学日期',
                     summary: semester.isEmpty
                         ? null
@@ -298,7 +300,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
                 value: AppScope.of(context).settings.dataCollectionEnabled,
                 onChanged: (value) => _setDataCollection(context, value),
               ),
-              MiuixArrowPreference(
+              AppArrowPreference(
                 title: '隐私政策',
                 onClick: () => _openPrivacyPolicy(context),
               ),
@@ -359,14 +361,11 @@ class TodayIndicatorSettingsPage extends StatelessWidget {
                 onChanged: settings.setTodayColumnTint,
                 summary: '在「今天」整列铺淡紫色高亮',
               ),
-              MiuixBasicComponent(
+              AppPreference(
                 title: '进度底色',
                 bottomAction: _progressFillTabs(context),
               ),
-              MiuixBasicComponent(
-                title: '今天列描边',
-                bottomAction: _edgeTabs(context),
-              ),
+              AppPreference(title: '今天列描边', bottomAction: _edgeTabs(context)),
             ],
           ),
         ),
@@ -434,11 +433,11 @@ class ThemeSettingsPage extends StatelessWidget {
         MiuixCard(
           child: Column(
             children: [
-              MiuixBasicComponent(
+              AppPreference(
                 title: '深浅色模式',
                 bottomAction: _themeModeTabs(context),
               ),
-              MiuixBasicComponent(
+              AppPreference(
                 title: '提示条样式',
                 bottomAction: _snackBarStyleTabs(context),
               ),
@@ -581,7 +580,7 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
                 onChanged: settings.setSyncScheduleOnLaunch,
                 summary: '每次打开应用都联网更新一次课表',
               ),
-              MiuixBasicComponent(
+              AppPreference(
                 title: '自动更新间隔',
                 bottomAction: AppTabRow(
                   tabs: [
@@ -596,14 +595,14 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
                   ),
                 ),
               ),
-              MiuixBasicComponent(
+              AppPreference(
                 title: '上次同步',
                 bottomAction: Text(
                   _formatLastSyncTime(settings.lastScheduleSyncAt),
                   style: TextStyle(
                     color: AppColors.textPrimary(context),
                     fontSize: 16,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ),
@@ -678,7 +677,7 @@ Widget _rowHeightSetting(BuildContext context) {
       ((ScheduleRowHeightScale.max - ScheduleRowHeightScale.min) /
               ScheduleRowHeightScale.step)
           .round();
-  return MiuixBasicComponent(
+  return AppPreference(
     title: '课表行高',
     bottomAction: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -716,7 +715,7 @@ Widget _rowHeightSetting(BuildContext context) {
                   style: TextStyle(
                     color: AppColors.textPrimary(context),
                     fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ),

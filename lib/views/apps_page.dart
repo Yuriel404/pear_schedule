@@ -1,3 +1,4 @@
+import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_messages.dart';
 import 'dart:async';
 
@@ -84,7 +85,7 @@ class _AppsPageState extends State<AppsPage> {
               child: Column(
                 children: [
                   for (final entry in entries)
-                    MiuixArrowPreference(
+                    AppArrowPreference(
                       title: entry.label,
                       summary: _subtitle(entry.label),
                       startAction: Icon(

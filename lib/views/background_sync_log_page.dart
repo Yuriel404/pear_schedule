@@ -101,7 +101,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
                     style: TextStyle(
                       color: AppColors.textPrimary(context),
                       fontSize: 15,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
                 ),

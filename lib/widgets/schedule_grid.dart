@@ -409,7 +409,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     item.sourceLabel,
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       color: AppColors.primaryDeep,
                     ),
                   ),
@@ -634,7 +634,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     required String text,
     required double fontSize,
     required Color color,
-    FontWeight fontWeight = FontWeight.w500,
+    FontWeight fontWeight = FontWeight.w400,
     int maxLines = 1,
   }) {
     return Text(
@@ -833,8 +833,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final viewportHeight = constraints.maxHeight.isFinite
             ? constraints.maxHeight
             : 940.0;
-        // 时间栏按视口比例收窄（28~34），把省下的宽度让给课程列；
-        // 列内文字用 FittedBox 缩放，窄一点也不会被截断。
+        // 时间栏按视口比例分配宽度，文字按可用空间计算最终字号。
         final timeColumnWidth = math.min(
           viewportWidth,
           (viewportWidth * 0.08).clamp(28.0, 34.0),
@@ -1072,24 +1071,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                 : sectionTop(index),
                             child: Container(height: 0.5, color: dividerColor),
                           ),
-                      // Positioned(
-                      //   left: 0,
-                      //   top: 0,
-                      //   width: timeColumnWidth,
-                      //   height: headerHeight,
-                      //   child: Center(
-                      //     child: Text(
-                      //       '三月',
-                      //       style: TextStyle(
-                      //         color: const Color(0xFF48606E),
-                      //         fontWeight: FontWeight.w700,
-                      //         fontSize: (dayColumnWidth * (compactMode ? 0.24 : 0.13))
-                      //             .clamp(compactMode ? 10.0 : 12.0, compactMode ? 13.0 : 16.0)
-                      //             .toDouble(),
-                      //       ),
-                      //     ),
-                      //   ),
-                      // ),
                       for (var index = 0; index < widget.times.length; index++)
                         Positioned(
                           left: 0,
@@ -1097,85 +1078,21 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                           width: timeColumnWidth,
                           height: sectionHeight(index, 1),
                           key: ValueKey('schedule-time-slot-$index'),
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final indexFontSize =
-                                  (rowHeight * (compactMode ? 0.18 : 0.22))
-                                      .clamp(
-                                        compactMode ? 11.0 : 13.0,
-                                        compactMode ? 14.0 : 16.0,
-                                      )
-                                      .toDouble();
-                              final timeFontSize =
-                                  (rowHeight * (compactMode ? 0.11 : 0.14))
-                                      .clamp(
-                                        compactMode ? 8.0 : 10.0,
-                                        compactMode ? 10.0 : 12.0,
-                                      )
-                                      .toDouble();
-
-                              // Scale the complete label to the available slot,
-                              // keeping both the section number and start time.
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2,
-                                  vertical: 1,
-                                ),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      // 开始时间放在小节号上方，结束时间放在下方，
-                                      // 两者都可在设置里单独关掉。
-                                      if (showStartTime) ...[
-                                        Text(
-                                          widget.times[index],
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          style: TextStyle(
-                                            fontSize: timeFontSize,
-                                            color: secondaryTextColor,
-                                            height: 1,
-                                          ),
-                                        ),
-                                        SizedBox(height: rowHeight * 0.03),
-                                      ],
-                                      Text(
-                                        '${index + 1}',
-                                        maxLines: 1,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w500,
-                                          color: primaryTextColor,
-                                          fontSize: indexFontSize,
-                                          height: 1,
-                                        ),
-                                      ),
-                                      // 本节结束时间（开始时间 + 45 分钟）；
-                                      // 「网课」这类无区间的行不显示。
-                                      if (showEndTime &&
-                                          index < widget.endTimes.length &&
-                                          widget.endTimes[index].isNotEmpty &&
-                                          widget.endTimes[index] !=
-                                              widget.times[index]) ...[
-                                        SizedBox(height: rowHeight * 0.03),
-                                        Text(
-                                          widget.endTimes[index],
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          style: TextStyle(
-                                            fontSize: timeFontSize,
-                                            color: secondaryTextColor
-                                                .withValues(alpha: 0.72),
-                                            height: 1,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
+                          child: _ScheduleTimeLabel(
+                            section: index + 1,
+                            start: showStartTime ? widget.times[index] : null,
+                            end:
+                                showEndTime &&
+                                    index < widget.endTimes.length &&
+                                    widget.endTimes[index].isNotEmpty &&
+                                    widget.endTimes[index] !=
+                                        widget.times[index]
+                                ? widget.endTimes[index]
+                                : null,
+                            rowHeight: rowHeight,
+                            compact: compactMode,
+                            primaryColor: primaryTextColor,
+                            secondaryColor: secondaryTextColor,
                           ),
                         ),
                       // 进度底色（纯色 / 渐变）：今天列自顶部到当前时间铺底色，
@@ -1329,7 +1246,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                       index
                                                   ? primaryTextColor
                                                   : secondaryTextColor,
-                                              fontWeight: FontWeight.w500,
+                                              fontWeight: FontWeight.w400,
                                               fontSize:
                                                   (dayColumnWidth *
                                                           (compactMode
@@ -1361,7 +1278,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                         .withValues(
                                                           alpha: 0.88,
                                                         ),
-                                                fontWeight: FontWeight.w500,
+                                                fontWeight: FontWeight.w400,
                                                 fontSize:
                                                     (dayColumnWidth *
                                                             (compactMode
@@ -1536,7 +1453,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                       1.0;
                                                   final titleStyle = TextStyle(
                                                     color: primaryTextColor,
-                                                    fontWeight: FontWeight.w500,
+                                                    fontWeight: FontWeight.w600,
                                                     fontSize: titleSize,
                                                     // 行距比原来宽一半：课程名折成
                                                     // 两三行时，行与行贴在一起很难
@@ -1633,11 +1550,16 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                 final painter = TextPainter(
                                                                   text: TextSpan(
                                                                     text: '课',
-                                                                    style:
-                                                                        titleStyle,
+                                                                    style: AppTypography.measurementStyle(
+                                                                      titleStyle,
+                                                                    ),
                                                                   ),
                                                                   textDirection:
                                                                       textDirection,
+                                                                  locale:
+                                                                      Localizations.maybeLocaleOf(
+                                                                        context,
+                                                                      ),
                                                                   textScaler:
                                                                       scaler,
                                                                 )..layout();
@@ -2106,4 +2028,110 @@ String? _buildingForRomanNumeral(String location) {
       return '第一教学楼';
   }
   return null;
+}
+
+class _ScheduleTimeLabel extends StatelessWidget {
+  const _ScheduleTimeLabel({
+    required this.section,
+    required this.start,
+    required this.end,
+    required this.rowHeight,
+    required this.compact,
+    required this.primaryColor,
+    required this.secondaryColor,
+  });
+
+  final int section;
+  final String? start;
+  final String? end;
+  final double rowHeight;
+  final bool compact;
+  final Color primaryColor;
+  final Color secondaryColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final inherited = DefaultTextStyle.of(context).style;
+    final indexSize = (rowHeight * (compact ? 0.18 : 0.22)).clamp(
+      compact ? 11.0 : 13.0,
+      compact ? 14.0 : 16.0,
+    );
+    final timeSize = (rowHeight * (compact ? 0.11 : 0.14)).clamp(
+      compact ? 8.0 : 10.0,
+      compact ? 10.0 : 12.0,
+    );
+    final timeStyle = inherited.copyWith(
+      fontSize: scaler.scale(timeSize),
+      fontWeight: FontWeight.w400,
+      color: secondaryColor,
+      height: 1,
+    );
+    final labels = <(String, TextStyle)>[
+      if (start != null) (start!, timeStyle),
+      (
+        '$section',
+        inherited.copyWith(
+          fontSize: scaler.scale(indexSize),
+          fontWeight: FontWeight.w400,
+          color: primaryColor,
+          height: 1,
+        ),
+      ),
+      if (end != null)
+        (
+          end!,
+          timeStyle.copyWith(color: secondaryColor.withValues(alpha: 0.72)),
+        ),
+    ];
+    final gap = rowHeight * 0.03;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          var width = 0.0;
+          var height = gap * (labels.length - 1);
+          final painter = TextPainter(
+            textDirection: Directionality.of(context),
+            locale: Localizations.maybeLocaleOf(context),
+            maxLines: 1,
+          );
+          for (final (text, style) in labels) {
+            painter.text = TextSpan(text: text, style: style);
+            painter.layout();
+            width = math.max(width, painter.width);
+            height += painter.height;
+          }
+          painter.dispose();
+          final scale = math.min(
+            1.0,
+            math.min(
+              constraints.maxWidth / width,
+              constraints.maxHeight / height,
+            ),
+          );
+          // 按最终字号栅格化，系统文字缩放参与上方的度量。
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < labels.length; i++) ...[
+                  if (i > 0) SizedBox(height: gap * scale),
+                  Text(
+                    labels[i].$1,
+                    maxLines: 1,
+                    softWrap: false,
+                    textScaler: TextScaler.noScaling,
+                    style: labels[i].$2.copyWith(
+                      fontSize: labels[i].$2.fontSize! * scale,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 }

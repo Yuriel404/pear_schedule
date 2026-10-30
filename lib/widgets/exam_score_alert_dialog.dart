@@ -206,7 +206,7 @@ class _AlertItem extends StatelessWidget {
                 title,
                 style: TextStyle(
                   fontSize: 15,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                   height: 1.4,
                   color: AppColors.textPrimary(context),
                 ),
@@ -227,7 +227,7 @@ class _AlertItem extends StatelessWidget {
                   highlight!.trim(),
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     color: MiuixTheme.of(context).colors.primary,
                   ),
                 ),

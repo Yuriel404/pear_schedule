@@ -1,3 +1,4 @@
+import '../widgets/app_preference.dart';
 import '../widgets/app_selectable_text.dart';
 import '../widgets/app_messages.dart';
 import 'dart:async';
@@ -303,7 +304,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
 
   Widget _buildStepRow(int index, Color textSecondary) {
     final state = _stateOf(index);
-    return MiuixBasicComponent(
+    return AppPreference(
       title: _qrSteps[index],
       insideMargin: const EdgeInsets.symmetric(vertical: 8),
       startAction: Icon(
@@ -336,7 +337,7 @@ class _QrLoginPanelState extends State<QrLoginPanel> {
                         '免密登录',
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w400,
                           color: AppColors.textPrimary(context),
                         ),
                       ),
@@ -550,7 +551,7 @@ class _QrShareCard extends StatelessWidget {
                   '梨课程 · 扫码登录',
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     color: Colors.white,
                   ),
                 ),
@@ -614,7 +615,7 @@ class _QrShareCard extends StatelessWidget {
                   '安全提醒',
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     color: Color(0xFF1F2430),
                   ),
                 ),
