@@ -80,7 +80,11 @@ class Ehall2PersonalDataItem {
   /// 界面展示的主信息：邮箱未绑定（mainInfo 为空）时给出引导文案，
   /// 其余条目为空时显示「暂无数据」。
   String get displayMainInfo {
-    if (mainInfo.isNotEmpty) return mainInfo;
+    final text = mainInfo.replaceAll(RegExp(r'[\s\u00a0\u200b\u3000]+'), '');
+    if (text.isNotEmpty &&
+        !RegExp(r'^(余额[-—–]*元|当前超期[-—–]*册)$').hasMatch(text)) {
+      return text;
+    }
     return wid == '4' ? '未绑定' : '暂无数据';
   }
 
@@ -89,11 +93,15 @@ class Ehall2PersonalDataItem {
   /// 数据为占位符「-」（该账号无对应账户数据）时不展示，避免出现
   /// 「余额数据更新于 -」这种无意义文案。
   String get displaySubInfo {
-    if (subInfo == '-' || (wid == '1' && subInfo.trim() == '-')) {
+    final text = subInfo
+        .replaceAll(RegExp(r'[\s\u00a0\u200b\u3000]+'), ' ')
+        .trim();
+    if (text == '-' || text == '—') {
       return wid == '4' ? '绑定后可显示未读邮件提醒' : '';
     }
-    if (wid == '1' && subInfo.isNotEmpty) return '余额数据更新于 $subInfo';
-    if (subInfo.isNotEmpty) return subInfo;
+    if (wid == '3' && displayMainInfo == '暂无数据') return '';
+    if (wid == '1' && text.isNotEmpty) return '余额数据更新于 $text';
+    if (text.isNotEmpty) return text;
     return wid == '4' ? '绑定后可显示未读邮件提醒' : '';
   }
 
