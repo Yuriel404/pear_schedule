@@ -12,6 +12,7 @@ class QueryDropdownField<T> extends StatelessWidget {
     required this.onChanged,
     this.hint,
     this.enabled = true,
+    this.insideMargin = MiuixBasicComponentDefaults.insideMargin,
   });
 
   final String label;
@@ -20,6 +21,7 @@ class QueryDropdownField<T> extends StatelessWidget {
   final ValueChanged<T?> onChanged;
   final String? hint;
   final bool enabled;
+  final EdgeInsetsGeometry insideMargin;
 
   @override
   Widget build(BuildContext context) {
@@ -28,6 +30,7 @@ class QueryDropdownField<T> extends StatelessWidget {
       title: label,
       value: selected < 0 ? hint : items[selected].$2,
       enabled: enabled && items.isNotEmpty,
+      insideMargin: insideMargin,
       items: [
         for (var index = 0; index < items.length; index++)
           MiuixDropdownItem(

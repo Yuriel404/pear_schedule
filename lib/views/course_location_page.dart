@@ -106,11 +106,14 @@ class _CourseSearchPane extends StatelessWidget {
                   children: [
                     Expanded(
                       child: MiuixButton(
-                        onPressed: () => showAppBottomSheet<void>(
-                          context: context,
-                          builder: (_) =>
-                              _AdvancedFilterSheet(viewModel: viewModel),
-                        ),
+                        onPressed: () {
+                          unawaited(viewModel.loadCourseFilterOptions());
+                          showAppDialog<void>(
+                            context: context,
+                            builder: (_) =>
+                                _AdvancedFilterSheet(viewModel: viewModel),
+                          );
+                        },
                         child: const AppText('筛选'),
                       ),
                     ),
@@ -137,8 +140,7 @@ class _CourseSearchPane extends StatelessWidget {
                 const SizedBox(height: 8),
                 AppText(
                   CourseLocationSearchGuard.conditionHint,
-                  style: TextStyle(
-                    fontSize: 12,
+                  style: AppTypography.footnote.copyWith(
                     color: AppColors.textSecondary(context),
                   ),
                 ),
@@ -261,8 +263,6 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
   void initState() {
     super.initState();
     _draft = widget.viewModel.courseFilters;
-    // 只在首次展开时请求；服务层有缓存，再打开就是直接命中。
-    unawaited(widget.viewModel.loadCourseFilterOptions());
   }
 
   @override
@@ -271,164 +271,141 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, _) {
-        return Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: MiuixBottomSheetDefaults.insideMargin.width,
+        return AppDialog(
+          title: '高级搜索',
+          endAction: MiuixTextButton(
+            '重置',
+            onPressed: () =>
+                setState(() => _draft = CourseLocationFilters.empty),
           ),
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      AppText(
-                        '高级搜索',
-                        style: AppTypography.headline.copyWith(
-                          color: AppColors.textPrimary(context),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 6),
+                _buildOptionsState(context, viewModel),
+                const SizedBox(height: 6),
+                _FilterDropdown(
+                  label: '上课院系',
+                  value: _draft.teachingDepartment,
+                  items: viewModel.teachingDepartments,
+                  enabled: viewModel.hasCourseFilterOptions,
+                  onChanged: (value) => setState(
+                    () => _draft = _draft.withTeachingDepartment(value),
+                  ),
+                ),
+                const MiuixHorizontalDivider(),
+                _FilterDropdown(
+                  label: '开课院系',
+                  value: _draft.offeringDepartment,
+                  items: viewModel.offeringDepartments,
+                  enabled: viewModel.hasCourseFilterOptions,
+                  onChanged: (value) => setState(
+                    () => _draft = _draft.withOfferingDepartment(value),
+                  ),
+                ),
+                const MiuixHorizontalDivider(),
+                _FilterDropdown(
+                  label: '课程属性',
+                  value: _draft.courseProperty,
+                  items: viewModel.courseProperties,
+                  enabled: viewModel.hasCourseFilterOptions,
+                  onChanged: (value) =>
+                      setState(() => _draft = _draft.withCourseProperty(value)),
+                ),
+                const SizedBox(height: 10),
+                _RangeRow(
+                  label: '周次范围',
+                  start: _draft.weekStart,
+                  end: _draft.weekEnd,
+                  options: [
+                    for (
+                      var week = CourseLocationFilters.minWeek;
+                      week <= CourseLocationFilters.maxWeek;
+                      week++
+                    )
+                      _RangeChoice(value: week, label: '第 $week 周'),
+                  ],
+                  onStartChanged: (value) => setState(
+                    () => _draft = _draft.withWeekRange(
+                      start: value,
+                      end: _maxAllowed(_draft.weekEnd, value),
+                    ),
+                  ),
+                  onEndChanged: (value) => setState(
+                    () => _draft = _draft.withWeekRange(
+                      start: _minAllowed(_draft.weekStart, value),
+                      end: value,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _RangeRow(
+                  label: '节次范围',
+                  start: _draft.sectionStart,
+                  end: _draft.sectionEnd,
+                  options: [
+                    for (
+                      var group = CourseLocationFilters.minSectionGroup;
+                      group <= CourseLocationFilters.maxSectionGroup;
+                      group++
+                    )
+                      _RangeChoice(
+                        value: group,
+                        label: CourseLocationFilters.sectionGroupLabel(group),
+                      ),
+                  ],
+                  onStartChanged: (value) => setState(
+                    () => _draft = _draft.withSectionRange(
+                      start: value,
+                      end: _maxAllowed(_draft.sectionEnd, value),
+                    ),
+                  ),
+                  onEndChanged: (value) => setState(
+                    () => _draft = _draft.withSectionRange(
+                      start: _minAllowed(_draft.sectionStart, value),
+                      end: value,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                AppText(
+                  '第 13、14 节与「网课」不属于这五个大节，'
+                  '只筛节次时它们不会出现在结果里。',
+                  style: AppTypography.footnote.copyWith(
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: MiuixButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const AppText('取消'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: MiuixButton(
+                        onPressed: () {
+                          viewModel.updateCourseFilters(_draft);
+                          Navigator.of(context).pop();
+                        },
+                        colors: MiuixButtonDefaults.buttonColorsPrimary(
+                          context,
+                        ),
+                        child: AppText(
+                          _draft.isEmpty
+                              ? '确定'
+                              : '应用 ${_draft.activeCount} 项条件',
                         ),
                       ),
-                      const Spacer(),
-                      MiuixButton(
-                        onPressed: () => setState(
-                          () => _draft = CourseLocationFilters.empty,
-                        ),
-                        minWidth: 0,
-                        minHeight: 36,
-                        insideMargin: const EdgeInsets.symmetric(horizontal: 8),
-                        child: const AppText('重置'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  _buildOptionsState(context, viewModel),
-                  const SizedBox(height: 6),
-                  _FilterDropdown(
-                    label: '上课院系',
-                    value: _draft.teachingDepartment,
-                    items: viewModel.teachingDepartments,
-                    enabled: viewModel.hasCourseFilterOptions,
-                    onChanged: (value) => setState(
-                      () => _draft = _draft.withTeachingDepartment(value),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  _FilterDropdown(
-                    label: '开课院系',
-                    value: _draft.offeringDepartment,
-                    items: viewModel.offeringDepartments,
-                    enabled: viewModel.hasCourseFilterOptions,
-                    onChanged: (value) => setState(
-                      () => _draft = _draft.withOfferingDepartment(value),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _FilterDropdown(
-                    label: '课程属性',
-                    value: _draft.courseProperty,
-                    items: viewModel.courseProperties,
-                    enabled: viewModel.hasCourseFilterOptions,
-                    onChanged: (value) => setState(
-                      () => _draft = _draft.withCourseProperty(value),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _RangeRow(
-                    label: '周次范围',
-                    start: _draft.weekStart,
-                    end: _draft.weekEnd,
-                    options: [
-                      for (
-                        var week = CourseLocationFilters.minWeek;
-                        week <= CourseLocationFilters.maxWeek;
-                        week++
-                      )
-                        _RangeChoice(value: week, label: '第 $week 周'),
-                    ],
-                    onStartChanged: (value) => setState(
-                      () => _draft = _draft.withWeekRange(
-                        start: value,
-                        end: _maxAllowed(_draft.weekEnd, value),
-                      ),
-                    ),
-                    onEndChanged: (value) => setState(
-                      () => _draft = _draft.withWeekRange(
-                        start: _minAllowed(_draft.weekStart, value),
-                        end: value,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _RangeRow(
-                    label: '节次范围',
-                    start: _draft.sectionStart,
-                    end: _draft.sectionEnd,
-                    options: [
-                      for (
-                        var group = CourseLocationFilters.minSectionGroup;
-                        group <= CourseLocationFilters.maxSectionGroup;
-                        group++
-                      )
-                        _RangeChoice(
-                          value: group,
-                          label: CourseLocationFilters.sectionGroupLabel(group),
-                        ),
-                    ],
-                    onStartChanged: (value) => setState(
-                      () => _draft = _draft.withSectionRange(
-                        start: value,
-                        end: _maxAllowed(_draft.sectionEnd, value),
-                      ),
-                    ),
-                    onEndChanged: (value) => setState(
-                      () => _draft = _draft.withSectionRange(
-                        start: _minAllowed(_draft.sectionStart, value),
-                        end: value,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  AppText(
-                    '第 13、14 节与「网课」不属于这五个大节，'
-                    '只筛节次时它们不会出现在结果里。',
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.4,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: MiuixButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: const AppText('取消'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: MiuixButton(
-                          onPressed: () {
-                            viewModel.updateCourseFilters(_draft);
-                            Navigator.of(context).pop();
-                          },
-                          colors: MiuixButtonDefaults.buttonColorsPrimary(
-                            context,
-                          ),
-                          child: AppText(
-                            _draft.isEmpty
-                                ? '确定'
-                                : '应用 ${_draft.activeCount} 项条件',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                  ],
+                ),
+              ],
             ),
           ),
         );
@@ -541,9 +518,7 @@ class _RangeRow extends StatelessWidget {
       children: [
         AppText(
           label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.normal,
+          style: AppTypography.footnote.copyWith(
             color: AppColors.textSecondary(context),
           ),
         ),
@@ -616,6 +591,7 @@ class _FilterDropdown extends StatelessWidget {
     value: value,
     items: [(null, '不限'), for (final item in items) (item.value, item.label)],
     enabled: enabled,
+    insideMargin: const EdgeInsets.symmetric(vertical: 8),
     onChanged: onChanged,
   );
 }
@@ -639,6 +615,7 @@ class _ChoiceDropdown<T extends Object> extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AppMenu(
     title: value == null ? emptyLabel : labelOf(value as T),
+    insideMargin: const EdgeInsets.symmetric(vertical: 8),
     items: [
       MiuixDropdownItem(
         text: emptyLabel,
