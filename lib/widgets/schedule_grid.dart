@@ -31,6 +31,7 @@ class ScheduleGrid extends StatefulWidget {
     super.key,
     required this.days,
     this.headerDates,
+    this.padding = EdgeInsets.zero,
     this.highlightedDayIndex,
     required this.times,
     required this.endTimes,
@@ -45,6 +46,7 @@ class ScheduleGrid extends StatefulWidget {
   });
 
   final List<String> days;
+  final EdgeInsets padding;
   final List<String>? headerDates;
   final int? highlightedDayIndex;
   final List<String> times;
@@ -829,12 +831,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final viewportWidth = constraints.maxWidth.isFinite
-            ? constraints.maxWidth
-            : 848.0;
-        final viewportHeight = constraints.maxHeight.isFinite
-            ? constraints.maxHeight
-            : 940.0;
+        final viewportWidth =
+            (constraints.maxWidth.isFinite ? constraints.maxWidth : 848.0) -
+            widget.padding.horizontal;
+        final viewportHeight =
+            (constraints.maxHeight.isFinite ? constraints.maxHeight : 940.0) -
+            widget.padding.vertical;
         // 时间栏按视口比例分配宽度，文字按可用空间计算最终字号。
         final timeColumnWidth = math.min(
           viewportWidth,
@@ -1009,6 +1011,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             onRefresh: widget.onRefresh,
             child: SingleChildScrollView(
               controller: _verticalController,
+              padding: widget.padding,
               primary: false,
               // 课表内容高度恒等于视口高度（没有可滚动区间），换成
               // AlwaysScrollable 后下拉只产生 overscroll，供 RefreshIndicator 判定。
