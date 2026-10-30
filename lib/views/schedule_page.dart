@@ -1,9 +1,6 @@
 import '../widgets/app_text.dart';
-import '../widgets/app_preference.dart';
-import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_refresh.dart';
 import '../widgets/app_messages.dart';
-import '../widgets/app_tab_row.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -12,7 +9,6 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
-import '../widgets/app_page.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
 import '../services/screenshot_watch.dart';
@@ -167,202 +163,175 @@ class _SchedulePageState extends State<SchedulePage> {
         ];
         final visibleCourses = viewModel.visibleCourses(allCourses);
         final scheduleBackgroundBytes = viewModel.scheduleBackgroundBytes;
-        final scheduleBackgroundOpacity = viewModel.scheduleBackgroundOpacity;
         final hasCachedOnlineSchedule =
             !viewModel.isLoggedIn && viewModel.hasLiveData;
         final showLoginHint = !viewModel.isLoggedIn && allCourses.isEmpty;
         final showEmptyHint = allCourses.isEmpty && !showLoginHint;
-        final headerDates = viewModel.showWholeSemester
-            ? null
-            : viewModel.headerDates();
-        final highlightedDayIndex = viewModel.showWholeSemester
-            ? null
-            : viewModel.highlightedDayIndex();
         final semesterLabel = viewModel.semesterName ?? '本地自定义课表';
-        return AppPage(
-          title: '课表',
-          resizeToAvoidBottomInset: false,
-          showBack: false,
-          maxContentWidth: 1200,
-          content: (contentPadding) => Padding(
-            padding: contentPadding,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
-              child: Column(
-                children: [
-                  MiuixCard(
-                    child: Column(
-                      children: [
-                        AppPreference(
-                          title: hasCachedOnlineSchedule
-                              ? '$semesterLabel（缓存）'
-                              : semesterLabel,
-                          summary: viewModel.studentName == null
-                              ? null
-                              : viewModel.hideStudentName
-                              ? _maskValue(viewModel.studentName!)
-                              : viewModel.studentName,
-                          endActions: [
-                            if (viewModel.studentName != null)
-                              MiuixTooltipBox(
-                                semanticLabel: viewModel.hideStudentName
-                                    ? '显示姓名'
-                                    : '隐藏姓名',
-                                tooltip: (context, scope) => MiuixPlainTooltip(
-                                  scope: scope,
-                                  child: AppText(
-                                    viewModel.hideStudentName ? '显示姓名' : '隐藏姓名',
-                                  ),
+        final studentName = viewModel.studentName;
+        return MiuixSurface(
+          child: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AppText(
+                                  hasCachedOnlineSchedule
+                                      ? '$semesterLabel（缓存）'
+                                      : semesterLabel,
+                                  style: AppTypography.subheadline,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                child: MiuixIconButton(
-                                  onPressed: () {
-                                    viewModel.hideStudentName =
-                                        !viewModel.hideStudentName;
+                                if (studentName != null)
+                                  AppText(
+                                    viewModel.hideStudentName
+                                        ? _maskValue(studentName)
+                                        : studentName,
+                                    style: AppTypography.footnote.copyWith(
+                                      color: AppColors.textSecondary(context),
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (hasCachedOnlineSchedule && viewModel.isSyncing)
+                            const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: MiuixCircularProgressIndicator(),
+                            ),
+                          MiuixTextButton(
+                            viewModel.showWholeSemester ? '单周' : '整学期',
+                            textStyle: AppTypography.subheadline,
+                            onPressed: showLoginHint
+                                ? null
+                                : () {
+                                    viewModel.showWholeSemester =
+                                        !viewModel.showWholeSemester;
                                     AppScope.of(context).diagnostics.addAction(
-                                      viewModel.hideStudentName
-                                          ? '隐藏学号姓名'
-                                          : '显示学号姓名',
+                                      viewModel.showWholeSemester
+                                          ? '切换为整学期课表'
+                                          : '切换为单周课表',
                                     );
                                   },
-                                  child: Icon(
-                                    viewModel.hideStudentName
-                                        ? Icons.visibility_off_outlined
-                                        : Icons.visibility_outlined,
-                                  ),
-                                ),
-                              ),
-                            if (hasCachedOnlineSchedule && viewModel.isSyncing)
-                              const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: MiuixCircularProgressIndicator(),
-                              ),
-                          ],
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 260,
-                                  ),
-                                  child: AppTabRow(
-                                    tabs: const ['单周', '整学期'],
-                                    minWidth: 64,
-                                    selectedTabIndex:
-                                        viewModel.showWholeSemester ? 1 : 0,
-                                    onTabSelected: (index) {
-                                      if (showLoginHint) return;
-                                      viewModel.showWholeSemester = index == 1;
-                                      AppScope.of(
-                                        context,
-                                      ).diagnostics.addAction(
-                                        viewModel.showWholeSemester
-                                            ? '切换为整学期课表'
-                                            : '切换为单周课表',
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              SizedBox(
-                                width: 140,
-                                child: WeekSelector(
-                                  compact: true,
-                                  value: viewModel.selectedWeek,
-                                  minWeek: ScheduleViewModel.minWeek,
-                                  maxWeek: ScheduleViewModel.maxWeek,
-                                  onChanged:
-                                      showLoginHint ||
-                                          viewModel.showWholeSemester
-                                      ? null
-                                      : (week) => _changeWeek(
-                                          week - viewModel.selectedWeek,
-                                        ),
-                                ),
-                              ),
-                            ],
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (!viewModel.hasSemesterStartDate) ...[
-                    const SizedBox(height: 8),
-                    MiuixCard(
-                      child: AppArrowPreference(
-                        title: '设置开学日期',
-                        startAction: const Icon(Icons.event_available_rounded),
-                        onClick: _openSemesterStartDateSettings,
+                          if (studentName != null)
+                            MiuixTooltipBox(
+                              semanticLabel: viewModel.hideStudentName
+                                  ? '显示姓名'
+                                  : '隐藏姓名',
+                              tooltip: (context, scope) => MiuixPlainTooltip(
+                                scope: scope,
+                                child: AppText(
+                                  viewModel.hideStudentName ? '显示姓名' : '隐藏姓名',
+                                ),
+                              ),
+                              child: MiuixIconButton(
+                                onPressed: () {
+                                  viewModel.hideStudentName =
+                                      !viewModel.hideStudentName;
+                                  AppScope.of(context).diagnostics.addAction(
+                                    viewModel.hideStudentName
+                                        ? '隐藏学号姓名'
+                                        : '显示学号姓名',
+                                  );
+                                },
+                                child: Icon(
+                                  viewModel.hideStudentName
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  size: 22,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
+                    ),
+                    if (!showLoginHint && !viewModel.showWholeSemester)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                        child: WeekSelector(
+                          value: viewModel.selectedWeek,
+                          minWeek: ScheduleViewModel.minWeek,
+                          maxWeek: ScheduleViewModel.maxWeek,
+                          onChanged: (week) =>
+                              _changeWeek(week - viewModel.selectedWeek),
+                        ),
+                      ),
+                    if (!viewModel.hasSemesterStartDate)
+                      MiuixTextButton(
+                        '设置开学日期',
+                        onPressed: _openSemesterStartDateSettings,
+                      ),
+                    Expanded(
+                      child: showLoginHint
+                          ? _SchedulePlaceholder(
+                              icon: Icons.lock_outline_rounded,
+                              title: '请先登录教务系统',
+                              message: '登录成功后显示当前周课表。',
+                              backgroundOverlay:
+                                  scheduleBackgroundBytes != null,
+                              onRefresh: _handleRefresh,
+                            )
+                          : showEmptyHint
+                          ? _SchedulePlaceholder(
+                              icon: Icons.calendar_month_outlined,
+                              title: '暂无课表数据',
+                              message: '当前账号还没有同步到课表内容，请稍后重新同步。',
+                              backgroundOverlay:
+                                  scheduleBackgroundBytes != null,
+                              onRefresh: _handleRefresh,
+                            )
+                          : GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onHorizontalDragEnd: (details) {
+                                if (viewModel.showWholeSemester) return;
+                                final velocity = details.primaryVelocity ?? 0;
+                                if (velocity.abs() < 250) return;
+                                _changeWeek(velocity < 0 ? 1 : -1);
+                              },
+                              child: ScheduleGrid(
+                                days: scheduleDays,
+                                headerDates: viewModel.showWholeSemester
+                                    ? null
+                                    : viewModel.headerDates(),
+                                highlightedDayIndex: viewModel.showWholeSemester
+                                    ? null
+                                    : viewModel.highlightedDayIndex(),
+                                times: scheduleTimes,
+                                endTimes: scheduleEndTimes,
+                                courses: visibleCourses,
+                                currentWeek: viewModel.showWholeSemester
+                                    ? null
+                                    : viewModel.selectedWeek,
+                                onEmptySlotLongPress:
+                                    _openCustomCourseEditorAtSlot,
+                                backgroundImageBytes: scheduleBackgroundBytes,
+                                backgroundImageOpacity:
+                                    viewModel.scheduleBackgroundOpacity,
+                                onRefresh: _handleRefresh,
+                                transitionKey: viewModel.selectedWeek,
+                                transitionDirection:
+                                    viewModel.weekTransitionDirection,
+                              ),
+                            ),
                     ),
                   ],
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: ClipPath(
-                      clipper: const ShapeBorderClipper(
-                        shape: MiuixSquircleBorder(cornerRadius: 16),
-                      ),
-                      child: MiuixCard(
-                        child: showLoginHint
-                            ? _SchedulePlaceholder(
-                                icon: Icons.lock_outline_rounded,
-                                title: '请先登录教务系统',
-                                message: '登录成功后显示当前周课表。',
-                                backgroundOverlay:
-                                    scheduleBackgroundBytes != null,
-                                onRefresh: _handleRefresh,
-                              )
-                            : showEmptyHint
-                            ? _SchedulePlaceholder(
-                                icon: Icons.calendar_month_outlined,
-                                title: '暂无课表数据',
-                                message: '当前账号还没有同步到课表内容，请稍后重新同步。',
-                                backgroundOverlay:
-                                    scheduleBackgroundBytes != null,
-                                onRefresh: _handleRefresh,
-                              )
-                            : GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onHorizontalDragEnd: (details) {
-                                  if (viewModel.showWholeSemester) {
-                                    return;
-                                  }
-                                  final velocity = details.primaryVelocity ?? 0;
-                                  if (velocity.abs() < 250) {
-                                    return;
-                                  }
-                                  _changeWeek(velocity < 0 ? 1 : -1);
-                                },
-                                child: ScheduleGrid(
-                                  days: scheduleDays,
-                                  headerDates: headerDates,
-                                  highlightedDayIndex: highlightedDayIndex,
-                                  times: scheduleTimes,
-                                  endTimes: scheduleEndTimes,
-                                  courses: visibleCourses,
-                                  // 整学期视图没有单一周次，此时备注按“全部周次”处理。
-                                  currentWeek: viewModel.showWholeSemester
-                                      ? null
-                                      : viewModel.selectedWeek,
-                                  onEmptySlotLongPress:
-                                      _openCustomCourseEditorAtSlot,
-                                  backgroundImageBytes: scheduleBackgroundBytes,
-                                  backgroundImageOpacity:
-                                      scheduleBackgroundOpacity,
-                                  onRefresh: _handleRefresh,
-                                  transitionKey: viewModel.selectedWeek,
-                                  transitionDirection:
-                                      viewModel.weekTransitionDirection,
-                                ),
-                              ),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
