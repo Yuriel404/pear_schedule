@@ -97,7 +97,7 @@ Future<CourseBlockData?> openCustomCourseEditor(
   final result = useDialog
       ? await showAppDialog<CourseBlockData>(
           context: context,
-          builder: (context) => _CustomCourseEditorDialog(
+          builder: (context) => CustomCourseEditorPage._dialog(
             initialCourse: initialCourse,
             initialDayIndex: initialDayIndex,
             initialStartSection: initialStartSection,
@@ -246,12 +246,20 @@ class CustomCourseEditorPage extends StatefulWidget {
     this.initialDayIndex,
     this.initialStartSection,
     this.initialWeeks,
-  });
+  }) : _dialog = false;
+
+  const CustomCourseEditorPage._dialog({
+    this.initialCourse,
+    this.initialDayIndex,
+    this.initialStartSection,
+    this.initialWeeks,
+  }) : _dialog = true;
 
   final CourseBlockData? initialCourse;
   final int? initialDayIndex;
   final int? initialStartSection;
   final List<int>? initialWeeks;
+  final bool _dialog;
 
   @override
   State<CustomCourseEditorPage> createState() => _CustomCourseEditorPageState();
@@ -260,128 +268,65 @@ class CustomCourseEditorPage extends StatefulWidget {
 class _CustomCourseEditorPageState extends State<CustomCourseEditorPage> {
   bool _dirty = false;
 
-  /// × / 返回键 / 手势返回都走这里：改过没保存时先问一句。
   Future<void> _handleExit() async {
-    if (ModalRoute.of(context)?.willHandlePopInternally ?? false) {
-      Navigator.of(context).pop();
-      return;
-    }
+    FocusManager.instance.primaryFocus?.unfocus();
     final navigator = Navigator.of(context);
-    if (!_dirty) {
+    if (ModalRoute.of(context)?.willHandlePopInternally ?? false) {
       navigator.pop();
       return;
     }
-    final discard = await showAppConfirmDialog(
-      context,
-      title: '放弃未保存的修改？',
-      message: '这门课刚刚的改动还没有保存，直接退出会全部丢失。',
-      confirmLabel: '放弃修改',
-      confirmRole: MiuixActionRole.destructive,
-      cancelLabel: '继续编辑',
-    );
-    if (!discard || !mounted) return;
+    if (_dirty) {
+      final discard = await showAppConfirmDialog(
+        context,
+        title: '放弃未保存的修改？',
+        message: '退出后会丢失尚未保存的课程修改。',
+        confirmLabel: '放弃修改',
+        confirmRole: MiuixActionRole.destructive,
+        cancelLabel: '继续编辑',
+      );
+      if (!discard || !mounted) return;
+    }
     navigator.pop();
+  }
+
+  void _onDirtyChanged(bool dirty) {
+    if (_dirty != dirty) setState(() => _dirty = dirty);
   }
 
   @override
   Widget build(BuildContext context) {
+    final title = widget.initialCourse == null ? '添加课程' : '编辑课程';
+    final form = _CustomCourseEditorForm(
+      initialCourse: widget.initialCourse,
+      initialDayIndex: widget.initialDayIndex,
+      initialStartSection: widget.initialStartSection,
+      initialWeeks: widget.initialWeeks,
+      onSubmitted: (course) => Navigator.of(context).pop(course),
+      onDirtyChanged: _onDirtyChanged,
+    );
     return PopScope<Object?>(
-      canPop: false,
+      canPop: !_dirty,
       onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        _handleExit();
+        if (!didPop) _handleExit();
       },
-      child: AppPage(
-        title: widget.initialCourse == null ? '添加课程' : '编辑课程',
-        scrollable: true,
-        content: (contentPadding) => ListView(
-          padding: contentPadding + EdgeInsets.fromLTRB(0, 12, 0, 20),
-          children: [
-            _CustomCourseEditorForm(
-              initialCourse: widget.initialCourse,
-              initialDayIndex: widget.initialDayIndex,
-              initialStartSection: widget.initialStartSection,
-              initialWeeks: widget.initialWeeks,
-              onSubmitted: (course) => Navigator.of(context).pop(course),
-              onDirtyChanged: (dirty) => _dirty = dirty,
+      child: widget._dialog
+          ? AppDialog(
+              title: title,
+              dismissible: false,
+              endAction: MiuixIconButton(
+                onPressed: _handleExit,
+                child: const Icon(Icons.close_rounded),
+              ),
+              content: SingleChildScrollView(child: form),
+            )
+          : AppPage(
+              title: title,
+              scrollable: true,
+              content: (padding) => ListView(
+                padding: padding + const EdgeInsets.fromLTRB(0, 12, 0, 20),
+                children: [form],
+              ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CustomCourseEditorDialog extends StatefulWidget {
-  const _CustomCourseEditorDialog({
-    required this.initialCourse,
-    required this.initialDayIndex,
-    required this.initialStartSection,
-    required this.initialWeeks,
-  });
-
-  final CourseBlockData? initialCourse;
-  final int? initialDayIndex;
-  final int? initialStartSection;
-  final List<int>? initialWeeks;
-
-  @override
-  State<_CustomCourseEditorDialog> createState() =>
-      _CustomCourseEditorDialogState();
-}
-
-class _CustomCourseEditorDialogState extends State<_CustomCourseEditorDialog> {
-  bool _dirty = false;
-
-  /// 右上角的 × 和系统返回键都走这里：改过没保存时先问一句。
-  Future<void> _handleExit() async {
-    if (ModalRoute.of(context)?.willHandlePopInternally ?? false) {
-      Navigator.of(context).pop();
-      return;
-    }
-    final navigator = Navigator.of(context);
-    if (!_dirty) {
-      navigator.pop();
-      return;
-    }
-    final discard = await showAppConfirmDialog(
-      context,
-      title: '放弃未保存的修改？',
-      message: '这门课刚刚的改动还没有保存，直接关闭会全部丢失。',
-      confirmLabel: '放弃修改',
-      confirmRole: MiuixActionRole.destructive,
-      cancelLabel: '继续编辑',
-    );
-    if (!discard || !mounted) return;
-    navigator.pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope<Object?>(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        _handleExit();
-      },
-      child: AppDialog(
-        title: widget.initialCourse == null ? '添加课程' : '编辑课程',
-        dismissible: false,
-        endAction: MiuixIconButton(
-          onPressed: _handleExit,
-          child: const Icon(Icons.close_rounded),
-        ),
-        content: SingleChildScrollView(
-          child: _CustomCourseEditorForm(
-            initialCourse: widget.initialCourse,
-            initialDayIndex: widget.initialDayIndex,
-            initialStartSection: widget.initialStartSection,
-            initialWeeks: widget.initialWeeks,
-            onSubmitted: (course) => Navigator.of(context).pop(course),
-            onDirtyChanged: (dirty) => _dirty = dirty,
-          ),
-        ),
-      ),
     );
   }
 }
