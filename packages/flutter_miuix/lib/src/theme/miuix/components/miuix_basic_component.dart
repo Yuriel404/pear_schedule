@@ -99,13 +99,13 @@ class MiuixBasicComponentColors {
 class MiuixBasicComponentDefaults {
   MiuixBasicComponentDefaults._();
 
-  /// 组件内边距：水平 16，垂直 8 逻辑像素。
+  /// 组件内边距：水平 16，垂直 12 逻辑像素。
   static const EdgeInsets insideMargin = EdgeInsets.symmetric(
     horizontal: 16,
-    vertical: 8,
+    vertical: 12,
   );
 
-  static const double minHeight = 44;
+  static const double minHeight = 52;
 
   /// 标题默认颜色。
   static MiuixBasicComponentColors titleColor(BuildContext context) {

@@ -38,7 +38,6 @@ class AppArrowPreference extends StatelessWidget {
           flipX: Directionality.of(context) == TextDirection.rtl,
           child: MiuixIcon(
             vector: MiuixIcons.basic.arrowRight,
-            size: 16,
             tint: theme.colors.onSurfaceVariantActions,
           ),
         ),

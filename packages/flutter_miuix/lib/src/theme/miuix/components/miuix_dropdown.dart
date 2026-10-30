@@ -9,6 +9,7 @@ import '../foundation/miuix_pressable.dart';
 import '../foundation/miuix_content_color.dart';
 
 import '../theme/miuix_theme.dart';
+import 'miuix_basic_component.dart';
 import 'miuix_text.dart';
 
 /// 下拉/微调器/下拉菜单中的一项。对应 Kotlin `DropdownItem`（旧名 `SpinnerEntry`）。
@@ -551,7 +552,9 @@ class MiuixDropdownImpl extends StatelessWidget {
     sized = ConstrainedBox(
       constraints: BoxConstraints(
         minWidth: dialogMode ? MiuixDropdownDefaults.minWidth : 0,
-        minHeight: dialogMode ? MiuixDropdownDefaults.minHeight : 44,
+        minHeight: dialogMode
+            ? MiuixDropdownDefaults.minHeight
+            : MiuixBasicComponentDefaults.minHeight,
       ),
       child: sized,
     );
