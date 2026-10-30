@@ -195,6 +195,10 @@ class MiuixBasicComponent extends StatelessWidget {
               style: theme.textStyles.main,
               fontWeight: FontWeight.w400,
               color: resolvedTitleColor.resolve(enabled),
+              maxLines: role == MiuixBasicComponentRole.dropdownList ? 1 : null,
+              overflow: role == MiuixBasicComponentRole.dropdownList
+                  ? TextOverflow.ellipsis
+                  : TextOverflow.clip,
             ),
           if (title != null && summary != null) const SizedBox(height: 2),
           if (summary != null)

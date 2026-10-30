@@ -137,17 +137,21 @@ class MiuixButton extends StatelessWidget {
       constraints: BoxConstraints(minWidth: minWidth, minHeight: minHeight),
       child: Padding(
         padding: insideMargin,
-        child: DefaultTextStyle.merge(
-          textAlign: TextAlign.center,
-          // 显式注入 txtColor，使 Flutter 内置 Text 也能正确取色。
-          // MiuixContentColor 仅对 MiuixText / MiuixIcon 生效，对 Text 无效，
-          // 不在此 merge 会导致 disabled 态文字色不变（与 enabled 难以区分）。
-          style: theme.textStyles.button
-              .copyWith(color: txtColor)
-              .withMiuixWeight(theme.fontWeightAdjustment),
-          child: IconTheme.merge(
-            data: IconThemeData(color: txtColor, size: 20),
-            child: child,
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: DefaultTextStyle.merge(
+            textAlign: TextAlign.center,
+            // 显式注入 txtColor，使 Flutter 内置 Text 也能正确取色。
+            // MiuixContentColor 仅对 MiuixText / MiuixIcon 生效，对 Text 无效，
+            // 不在此 merge 会导致 disabled 态文字色不变（与 enabled 难以区分）。
+            style: theme.textStyles.button
+                .copyWith(color: txtColor)
+                .withMiuixWeight(theme.fontWeightAdjustment),
+            child: IconTheme.merge(
+              data: IconThemeData(color: txtColor, size: 20),
+              child: child,
+            ),
           ),
         ),
       ),
@@ -157,9 +161,7 @@ class MiuixButton extends StatelessWidget {
       color: txtColor,
       child: DecoratedBox(
         decoration: ShapeDecoration(color: containerColor, shape: shape),
-        // factor=1：贴内容尺寸（对应 Compose defaultMinSize 语义；不设 factor
-        // 时 Center 在有界宽松约束下会把按钮撑满可用宽度）。
-        child: Center(widthFactor: 1, heightFactor: 1, child: content),
+        child: content,
       ),
     );
 

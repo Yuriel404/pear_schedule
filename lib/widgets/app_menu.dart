@@ -46,29 +46,33 @@ class AppMenu extends StatefulWidget {
   State<AppMenu> createState() => _AppMenuState();
 }
 
-class _AppMenuState extends State<AppMenu> {
+class _AppMenuState extends State<AppMenu> with WidgetsBindingObserver {
   final _anchorKey = GlobalKey();
   LocalHistoryEntry? _history;
-  (Size, EdgeInsets, bool)? _layout;
   Rect _anchorBounds = Rect.zero;
   bool _expanded = false;
 
   bool get _enabled => widget.enabled && widget.items.isNotEmpty;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeMetrics() {
+    _close();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final layout = (
-      MediaQuery.sizeOf(context),
-      MediaQuery.viewInsetsOf(context),
-      TickerMode.valuesOf(context).enabled,
-    );
-    if (_layout != null && _layout != layout && _expanded) {
+    if (_expanded && !TickerMode.valuesOf(context).enabled) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _close();
       });
     }
-    _layout = layout;
   }
 
   @override
@@ -114,6 +118,7 @@ class _AppMenuState extends State<AppMenu> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _expanded = false;
     _removeHistory();
     super.dispose();
@@ -127,19 +132,6 @@ class _AppMenuState extends State<AppMenu> {
     final actionColor = _enabled
         ? colors.onSurfaceVariantActions
         : colors.disabledOnSecondaryVariant;
-    final titlePainter = TextPainter(
-      text: TextSpan(text: widget.title, style: theme.textStyles.main),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout();
-    final valuePainter = TextPainter(
-      text: TextSpan(text: widget.value, style: theme.textStyles.body2),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout();
-    final textWidth = titlePainter.width + valuePainter.width;
-    titlePainter.dispose();
-    valuePainter.dispose();
     final trigger = widget.icon != null
         ? MiuixIconButton(
             onPressed: onPressed,
@@ -150,43 +142,32 @@ class _AppMenuState extends State<AppMenu> {
             clipper: const ShapeBorderClipper(
               shape: MiuixSquircleBorder(cornerRadius: 16),
             ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final stacked =
-                    widget.value != null &&
-                    textWidth +
-                            widget.insideMargin.horizontal +
-                            (widget.alignLeading ? 32 : 0) +
-                            48 >
-                        constraints.maxWidth;
-                return AppPreference(
-                  title: widget.title,
-                  alignLeading: widget.alignLeading,
-                  summary: stacked ? widget.value : widget.summary,
-                  insideMargin: widget.insideMargin,
-                  enabled: _enabled,
-                  holdDownState: _expanded,
-                  onClick: onPressed,
-                  role: MiuixBasicComponentRole.dropdownList,
-                  endActions: [
-                    if (widget.value != null && !stacked)
-                      Flexible(
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 8),
-                          child: MiuixText(
-                            widget.value!,
-                            style: theme.textStyles.body2,
-                            color: colors.onSurfaceVariantSummary,
-                            textAlign: TextAlign.end,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
+            child: AppPreference(
+              title: widget.title,
+              alignLeading: widget.alignLeading,
+              summary: widget.summary,
+              insideMargin: widget.insideMargin,
+              enabled: _enabled,
+              holdDownState: _expanded,
+              onClick: onPressed,
+              role: MiuixBasicComponentRole.dropdownList,
+              endActions: [
+                if (widget.value != null)
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: MiuixText(
+                        widget.value!,
+                        style: theme.textStyles.body2,
+                        color: colors.onSurfaceVariantSummary,
+                        textAlign: TextAlign.end,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    MiuixDropdownArrowEndAction(actionColor: actionColor),
-                  ],
-                );
-              },
+                    ),
+                  ),
+                MiuixDropdownArrowEndAction(actionColor: actionColor),
+              ],
             ),
           );
     // 窗口弹层使用根 Overlay 的尺寸，支持侧栏和嵌套路由。

@@ -87,9 +87,12 @@ class MiuixIconButton extends StatelessWidget {
         heightFactor: 1,
         child: MiuixContentColor(
           color: foreground,
-          child: IconTheme.merge(
-            data: IconThemeData(color: foreground),
-            child: child,
+          child: DefaultTextStyle.merge(
+            style: TextStyle(color: foreground),
+            child: IconTheme.merge(
+              data: IconThemeData(color: foreground),
+              child: child,
+            ),
           ),
         ),
       ),
