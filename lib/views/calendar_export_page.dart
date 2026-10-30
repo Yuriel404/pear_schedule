@@ -1,11 +1,13 @@
+import '../app/app_typography.dart';
+import '../widgets/app_preference.dart';
+import '../widgets/app_menu.dart';
+import '../widgets/app_tab_row.dart';
 import '../widgets/app_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter/material.dart' show Icons;
 
 import '../app/app_colors.dart';
-import '../app/app_typography.dart';
 import '../app/app_scope.dart';
 import '../models/course_block_data.dart';
 import '../services/calendar_export_service.dart';
@@ -65,211 +67,110 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
 
         final pageChildren = <Widget>[
           if (startDate == null) ...[
-            _buildCard(
-              context,
-              title: '缺少学期开始日期',
-              children: [
-                _buildNote(
-                  context,
-                  text:
-                      '课程日期由「学期开始日期」推算。请先回到设置页设置该学期'
-                      '第 1 周星期一的日期，再来导出。',
-                ),
-                const SizedBox(height: 14),
-                MiuixButton(
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.arrow_back_rounded, size: 18),
-                      const SizedBox(width: 8),
-                      const AppText('返回设置'),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-          ],
-          _buildCard(
-            context,
-            title: '导出范围',
-            subtitle: '教务课程、自定义课程与考试可分别取舍',
-            children: [
-              _buildSwitchRow(
+            const MiuixSmallTitle('缺少学期开始日期'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: _buildNote(
                 context,
+                text: '课程日期由「学期开始日期」推算。请回到设置页设置第 1 周星期一的日期。',
+              ),
+            ),
+            MiuixTextButton(
+              '返回设置',
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            const SizedBox(height: 20),
+          ],
+          const MiuixSmallTitle('导出范围'),
+          AppPreferenceGroup(
+            children: [
+              MiuixSwitchPreference(
                 title: '教务课程',
-                description: '从教务系统拉取的课表（含本地调整）',
                 value: includeRemote,
                 onChanged: (value) => setState(() => includeRemote = value),
               ),
-              const SizedBox(height: 16),
-              _buildSwitchRow(
-                context,
+              MiuixSwitchPreference(
                 title: '自定义课程',
-                description: '自己添加的课程与事务',
                 value: includeCustom,
                 onChanged: (value) => setState(() => includeCustom = value),
               ),
-              const SizedBox(height: 16),
-              _buildSwitchRow(
-                context,
+              MiuixSwitchPreference(
                 title: '考试安排',
-                description: '考试时间与考场',
                 value: includeExams,
                 onChanged: (value) => setState(() => includeExams = value),
               ),
-              const SizedBox(height: 14),
-              AppText(
-                courses.isEmpty
-                    ? '暂无可导出的课程'
-                    : '已选 ${courses.length} 门课程，将生成 $eventCount 个日程',
-                style: TextStyle(
-                  color: AppColors.textSecondary(context),
-                  fontSize: 13,
-                ),
-              ),
             ],
           ),
-          const SizedBox(height: 16),
-          _buildCard(
-            context,
-            title: '上课提醒',
-            subtitle: '日程自带的闹钟，导入后由日历应用触发',
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+            child: _buildNote(
+              context,
+              text: courses.isEmpty
+                  ? '暂无可导出的课程'
+                  : '已选 ${courses.length} 门课程，将生成 $eventCount 个日程',
+            ),
+          ),
+          const MiuixSmallTitle('上课提醒'),
+          AppPreferenceGroup(
             children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
+              AppMenu(
+                title: '提醒时间',
+                value: remindMinutes == 0 ? '不提醒' : '提前 $remindMinutes 分钟',
+                items: [
                   for (final minutes in remindOptions)
-                    MiuixButton(
-                      minHeight: 32,
-                      minWidth: 0,
-                      insideMargin: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      colors: remindMinutes == minutes
-                          ? MiuixButtonDefaults.buttonColorsPrimary(context)
-                          : MiuixButtonDefaults.buttonColors(context),
-                      onPressed: () =>
-                          ((_) =>
-                              setState(() => remindMinutes = minutes))(true),
-                      child: AppText(minutes == 0 ? '不提醒' : '提前 $minutes 分钟'),
+                    MiuixDropdownItem(
+                      text: minutes == 0 ? '不提醒' : '提前 $minutes 分钟',
+                      selected: remindMinutes == minutes,
+                      onClick: () => setState(() => remindMinutes = minutes),
                     ),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          _buildCard(
-            context,
-            title: '描述格式',
-            subtitle: '日程详情里多条信息的排布方式',
-            children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  MiuixButton(
-                    minHeight: 32,
-                    minWidth: 0,
-                    insideMargin: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    colors: descriptionStyle == CalendarDescriptionStyle.newline
-                        ? MiuixButtonDefaults.buttonColorsPrimary(context)
-                        : MiuixButtonDefaults.buttonColors(context),
-                    onPressed: () => ((_) => setState(
-                      () => descriptionStyle = CalendarDescriptionStyle.newline,
-                    ))(true),
-                    child: const AppText('每条一行'),
-                  ),
-                  MiuixButton(
-                    minHeight: 32,
-                    minWidth: 0,
-                    insideMargin: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    colors: descriptionStyle == CalendarDescriptionStyle.inline
-                        ? MiuixButtonDefaults.buttonColorsPrimary(context)
-                        : MiuixButtonDefaults.buttonColors(context),
-                    onPressed: () => ((_) => setState(
-                      () => descriptionStyle = CalendarDescriptionStyle.inline,
-                    ))(true),
-                    child: const AppText('单行 · 分隔'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              _buildNote(
-                context,
-                text: descriptionStyle == CalendarDescriptionStyle.newline
-                    ? '周次、节次、教师、地点、备注各占一行。华为、Google、'
-                          'Apple 日历等大多数应用都能显示换行。'
-                    : '全部并成一行、用「·」分隔。若你的日历把换行显示成字面量'
-                          ' \\n，改用这个。',
-              ),
-            ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+            child: _buildNote(context, text: '日程自带的闹钟，导入后由日历应用触发'),
           ),
-          const SizedBox(height: 16),
-          _buildCard(
-            context,
-            title: '导出',
-            subtitle: '生成 .ics 文件，优先用日历应用打开',
-            children: [
-              _buildNote(
-                context,
-                text:
-                    '会先尝试唤起系统日历打开；没有可用的日历应用时，'
-                    '再回退到分享面板（可发给 QQ / 微信 / 文件管理）。'
-                    '重复导入同一份课表会覆盖旧日程，不会叠出重复课表。',
-              ),
-              const SizedBox(height: 14),
-              Builder(
-                builder: (buttonContext) {
-                  return SizedBox(
-                    width: double.infinity,
-                    child: MiuixButton(
-                      onPressed: canExport && !exporting
-                          ? () => _export(
-                              buttonContext,
-                              courses: courses,
-                              startDate: startDate,
-                              eventCount: eventCount,
-                            )
-                          : null,
-                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            exporting
-                                ? Icons.hourglass_top_rounded
-                                : Icons.event_available_rounded,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          AppText(exporting ? '正在导出…' : '导出并打开'),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              if (resultHint != null) ...[
-                const SizedBox(height: 12),
-                AppText(
-                  resultHint!,
-                  style: TextStyle(
-                    color: AppColors.textSecondary(context),
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ],
+          const MiuixSmallTitle('描述格式'),
+          AppTabRow(
+            tabs: const ['每条一行', '单行分隔'],
+            selectedTabIndex:
+                descriptionStyle == CalendarDescriptionStyle.newline ? 0 : 1,
+            onTabSelected: (index) => setState(
+              () => descriptionStyle = index == 0
+                  ? CalendarDescriptionStyle.newline
+                  : CalendarDescriptionStyle.inline,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            child: _buildNote(
+              context,
+              text: descriptionStyle == CalendarDescriptionStyle.newline
+                  ? '周次、节次、教师、地点、备注各占一行。'
+                  : '周次、节次、教师、地点、备注用「·」分隔。',
+            ),
+          ),
+          Builder(
+            builder: (buttonContext) => MiuixButton(
+              onPressed: canExport && !exporting
+                  ? () => _export(
+                      buttonContext,
+                      courses: courses,
+                      startDate: startDate,
+                      eventCount: eventCount,
+                    )
+                  : null,
+              colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+              child: AppText(exporting ? '正在导出…' : '导出并打开'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: _buildNote(
+              context,
+              text: resultHint ?? '生成 .ics 文件，交给系统日历打开或分享。重复导入同一份课表会覆盖旧日程。',
+            ),
           ),
         ];
 
@@ -362,94 +263,11 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
     )?.diagnostics.addAction(action, detail: detail ?? '');
   }
 
-  Widget _buildCard(
-    BuildContext context, {
-    required String title,
-    String? subtitle,
-    required List<Widget> children,
-  }) {
-    return SizedBox(
-      width: double.infinity,
-      child: MiuixCard(
-        insideMargin: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AppText(
-              title,
-              style: AppTypography.headline.copyWith(
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 6),
-              AppText(
-                subtitle,
-                style: TextStyle(
-                  color: AppColors.textSecondary(context),
-                  fontSize: 13,
-                ),
-              ),
-            ],
-            const SizedBox(height: 20),
-            ...children,
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSwitchRow(
-    BuildContext context, {
-    required String title,
-    required String description,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AppText(
-                  title,
-                  style: AppTypography.headline.copyWith(
-                    color: AppColors.textPrimary(context),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                AppText(
-                  description,
-                  style: TextStyle(
-                    color: AppColors.textSecondary(context),
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          MiuixSwitch(value: value, onChanged: onChanged),
-        ],
-      ),
-    );
-  }
-
   Widget _buildNote(BuildContext context, {required String text}) {
     return AppText(
       text,
-      style: TextStyle(
+      style: AppTypography.footnote.copyWith(
         color: AppColors.textSecondary(context),
-        fontSize: 13,
-        height: 1.5,
       ),
     );
   }

@@ -1,3 +1,4 @@
+import '../widgets/app_preference.dart';
 import '../widgets/app_text.dart';
 import '../widgets/app_messages.dart';
 import '../widgets/app_page.dart';
@@ -8,7 +9,6 @@ import 'package:flutter/material.dart' show Icons;
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
 import '../app/app_scope.dart';
-import '../widgets/bottom_safe_area.dart';
 
 /// 反馈入口页：说明用途，并给出「反馈群」链接。
 ///
@@ -36,96 +36,36 @@ class FeedbackGroupPage extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final textPrimary = AppColors.textPrimary(context);
-    final textSecondary = AppColors.textSecondary(context);
-
-    return AppPage(
-      title: '反馈群',
-      content: (padding) => Padding(
-        padding: padding,
-        child: SafeArea(
-          top: false,
-          bottom: false,
-          child: Padding(
-            padding: AppPage.contentMargin,
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                0,
-                8,
-                0,
-                24 + bottomSafePadding(context),
-              ),
-              children: [
-                SizedBox(
-                  width: double.infinity,
-                  child: MiuixCard(
-                    insideMargin: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.forum_outlined,
-                              size: 20,
-                              color: AppColors.primaryDeep,
-                            ),
-                            const SizedBox(width: 8),
-                            AppText(
-                              '反馈群',
-                              style: AppTypography.headline.copyWith(
-                                color: textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        AppText(
-                          '遇到登录或同步问题、有功能建议，或者只是想聊聊课表，'
-                          '都可以到反馈群里反馈。开发者也在群里，反馈会被看到。',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            height: 1.5,
-                            color: textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        SizedBox(
-                          width: double.infinity,
-                          child: MiuixButton(
-                            onPressed: () => _open(context),
-                            colors: MiuixButtonDefaults.buttonColorsPrimary(
-                              context,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.open_in_new_rounded, size: 18),
-                                const SizedBox(width: 8),
-                                const AppText('反馈群'),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        AppText(
-                          '将在系统浏览器中打开反馈页（m.njust.store），'
-                          '里面是最新的反馈群信息。',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
+  Widget build(BuildContext context) => AppPage(
+    title: '反馈群',
+    scrollable: true,
+    content: (padding) => ListView(
+      padding: padding + const EdgeInsets.only(top: 12, bottom: 24),
+      children: [
+        MiuixCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: AppText(
+                  '遇到登录或同步问题、有功能建议，或者只是想聊聊课表，都可以到反馈群里反馈。开发者也在群里，反馈会被看到。',
+                  style: AppTypography.callout.copyWith(
+                    color: AppColors.textSecondary(context),
+                    height: 1.5,
                   ),
                 ),
-              ],
-            ),
+              ),
+              AppPreference(
+                title: '反馈群',
+                summary: 'm.njust.store',
+                endActions: const [Icon(Icons.open_in_new_rounded, size: 18)],
+                onClick: () => _open(context),
+              ),
+            ],
           ),
         ),
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }

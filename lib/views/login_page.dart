@@ -415,7 +415,6 @@ class _LoginPageState extends State<LoginPage> {
           key: ValueKey(viewModel.isLoggedIn),
           title: viewModel.isLoggedIn ? '账号' : '登录',
           showBack: false,
-          maxContentWidth: 560,
           actions: [
             ListenableBuilder(
               listenable: _notices,
@@ -1201,7 +1200,7 @@ class _LoginCardState extends State<LoginCard> {
               value: viewModel.forceSingleSessionLogin,
               onChanged: (value) =>
                   unawaited(viewModel.setForceSingleSessionLogin(value)),
-              insideMargin: const EdgeInsets.symmetric(vertical: 12),
+              insideMargin: const EdgeInsets.symmetric(horizontal: 16),
               endActions: [
                 MiuixTooltipBox(
                   semanticLabel: '了解这项设置',
@@ -1210,7 +1209,7 @@ class _LoginCardState extends State<LoginCard> {
                   child: MiuixIconButton(
                     onPressed: () =>
                         unawaited(_showForceSingleSessionExplain()),
-                    child: const Icon(Icons.help_outline_rounded),
+                    child: const Icon(Icons.help_outline_rounded, size: 20),
                   ),
                 ),
               ],
@@ -1235,21 +1234,19 @@ class _LoginCardState extends State<LoginCard> {
               child: const AppText('使用免密登录'),
             ),
             const SizedBox(height: 20),
-            MiuixCard(
-              child: Column(
-                children: [
-                  AppArrowPreference(
-                    title: '找回密码',
-                    onClick: () => unawaited(
-                      _openExternalUrl(
-                        IdsLoginFailureHint.retrievePasswordUrl,
-                        '打开统一身份认证找回密码页',
-                      ),
+            AppPreferenceGroup(
+              children: [
+                AppArrowPreference(
+                  title: '找回密码',
+                  onClick: () => unawaited(
+                    _openExternalUrl(
+                      IdsLoginFailureHint.retrievePasswordUrl,
+                      '打开统一身份认证找回密码页',
                     ),
                   ),
-                  AppArrowPreference(title: '统一身份认证', onClick: _openIdsPortal),
-                ],
-              ),
+                ),
+                AppArrowPreference(title: '统一身份认证', onClick: _openIdsPortal),
+              ],
             ),
           ],
           if (viewModel.lastError?.isNotEmpty ?? false) ...[
@@ -1328,31 +1325,30 @@ class _LoggedInPanel extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      MiuixCard(
-        child: Column(
-          children: [
-            AppPreference(
-              title: studentName?.isNotEmpty == true ? studentName! : username,
-              alignLeading: true,
-              summary: isGraduateAccount ? '研究生' : '本科生',
-              startAction: const Icon(Icons.person_outline_rounded),
+      AppPreferenceGroup(
+        hasLeading: true,
+        children: [
+          AppPreference(
+            title: studentName?.isNotEmpty == true ? studentName! : username,
+            alignLeading: true,
+            summary: isGraduateAccount ? '研究生' : '本科生',
+            startAction: const Icon(Icons.person_outline_rounded),
+          ),
+          if (!isGraduateAccount)
+            _SelectInfoTile(
+              label: '当前学期',
+              values: semesterNames,
+              selected: semesterName,
+              enabled: !isLoading,
+              onChanged: onSelectSemester,
             ),
-            if (!isGraduateAccount)
-              _SelectInfoTile(
-                label: '当前学期',
-                values: semesterNames,
-                selected: semesterName,
-                enabled: !isLoading,
-                onChanged: onSelectSemester,
-              ),
-            AppArrowPreference(
-              title: '成绩查询',
-              alignLeading: true,
-              summary: '$scoreCount 条',
-              onClick: onOpenScores,
-            ),
-          ],
-        ),
+          AppArrowPreference(
+            title: '成绩查询',
+            alignLeading: true,
+            value: '$scoreCount 条',
+            onClick: onOpenScores,
+          ),
+        ],
       ),
       if (errorText?.isNotEmpty ?? false)
         Padding(
@@ -1391,14 +1387,20 @@ class _LoggedInPanel extends StatelessWidget {
             : AppText(isGraduateAccount ? '重新同步课表' : '重新同步课表与成绩'),
       ),
       const SizedBox(height: 12),
-      MiuixButton(
+      MiuixTextButton(
+        '退出登录',
+        colors: MiuixButtonColors(
+          color: const Color(0x00000000),
+          disabledColor: const Color(0x00000000),
+          contentColor: MiuixTheme.of(context).colors.primary,
+          disabledContentColor: MiuixTheme.of(context).colors.disabledOnSurface,
+        ),
         onPressed: isLoading
             ? null
             : () {
                 AppScope.of(context).diagnostics.addAction('退出登录');
                 onLogout();
               },
-        child: const AppText('退出登录'),
       ),
     ],
   );
@@ -1471,16 +1473,12 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
         : items;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
-      child: MiuixCard(
-        child: Column(
-          children: [
-            for (final item in displayItems)
-              _PersonalDataTile(
-                item: item,
-                onTap: _tapActionFor(context, item),
-              ),
-          ],
-        ),
+      child: AppPreferenceGroup(
+        hasLeading: true,
+        children: [
+          for (final item in displayItems)
+            _PersonalDataTile(item: item, onTap: _tapActionFor(context, item)),
+        ],
       ),
     );
   }
@@ -1573,7 +1571,7 @@ class _PersonalDataTile extends StatelessWidget {
       item.displayMainInfo,
       if (item.displaySubInfo.isNotEmpty) item.displaySubInfo,
     ].join('\n'),
-    startAction: Icon(Ehall2PersonalDataItem.displayIcon(item.wid), size: 22),
+    startAction: Icon(Ehall2PersonalDataItem.displayIcon(item.wid), size: 20),
     onClick: onTap,
   );
 }

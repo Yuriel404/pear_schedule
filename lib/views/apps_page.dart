@@ -1,3 +1,4 @@
+import '../widgets/app_preference.dart';
 import '../widgets/app_text.dart';
 import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_messages.dart';
@@ -82,21 +83,20 @@ class _AppsPageState extends State<AppsPage> {
               title,
               insideMargin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             ),
-            MiuixCard(
-              child: Column(
-                children: [
-                  for (final entry in entries)
-                    AppArrowPreference(
-                      title: entry.label,
-                      summary: _subtitle(entry.label),
-                      startAction: Icon(
-                        entry.icon,
-                        color: MiuixTheme.of(context).colors.primary,
-                      ),
-                      onClick: () => _handleTap(context, entry.label),
+            AppPreferenceGroup(
+              hasLeading: true,
+              children: [
+                for (final entry in entries)
+                  AppArrowPreference(
+                    title: entry.label,
+                    value: _subtitle(entry.label),
+                    startAction: Icon(
+                      entry.icon,
+                      color: MiuixTheme.of(context).colors.primary,
                     ),
-                ],
-              ),
+                    onClick: () => _handleTap(context, entry.label),
+                  ),
+              ],
             ),
             const SizedBox(height: 12),
           ],
@@ -105,7 +105,6 @@ class _AppsPageState extends State<AppsPage> {
         return AppPage(
           title: '应用',
           showBack: false,
-          maxContentWidth: 720,
           actions: [
             MiuixTooltipBox(
               semanticLabel: '设置',

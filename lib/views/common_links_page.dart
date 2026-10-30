@@ -1,13 +1,13 @@
 import '../widgets/app_text.dart';
+import '../app/app_typography.dart';
+import '../widgets/app_preference.dart';
 import '../widgets/app_messages.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter/material.dart' show Icons, Colors;
+import 'package:flutter/material.dart' show Icons;
 import '../app/app_scope.dart';
 
-import '../app/app_colors.dart';
-import '../app/app_typography.dart';
 import '../services/favicon_url.dart';
 import '../widgets/cached_network_image.dart';
 
@@ -26,13 +26,61 @@ class CommonLinksPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final pageChildren = <Widget>[
       for (final group in _linkGroups) ...[
-        _GroupHeader(title: group.title),
-        for (final link in group.links)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: _LinkCard(title: link.title, url: link.url),
+        MiuixSmallTitle(group.title),
+        MiuixCard(
+          child: Column(
+            children: [
+              for (var index = 0; index < group.links.length; index++) ...[
+                if (index > 0)
+                  const Padding(
+                    padding: EdgeInsetsDirectional.only(start: 48, end: 16),
+                    child: MiuixHorizontalDivider(),
+                  ),
+                AppPreference(
+                  content: [
+                    AppText(
+                      group.links[index].title,
+                      style: AppTypography.body,
+                    ),
+                    const SizedBox(height: 2),
+                    AppText(
+                      Uri.parse(group.links[index].url).host,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.subheadline.copyWith(
+                        color: MiuixTheme.of(
+                          context,
+                        ).colors.onSurfaceVariantSummary,
+                      ),
+                    ),
+                  ],
+                  startAction: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CachedNetworkImage(
+                      url: faviconUrlFor(group.links[index].url),
+                      fit: BoxFit.contain,
+                      placeholder: const Icon(Icons.public_rounded),
+                      errorBuilder: (context, error) =>
+                          const Icon(Icons.public_rounded),
+                    ),
+                  ),
+                  endActions: [
+                    Icon(
+                      Icons.open_in_new_rounded,
+                      size: 16,
+                      color: MiuixTheme.of(
+                        context,
+                      ).colors.onSurfaceVariantActions,
+                    ),
+                  ],
+                  onClick: () => _openLink(context, group.links[index]),
+                ),
+              ],
+            ],
           ),
-        const SizedBox(height: 4),
+        ),
+        const SizedBox(height: 20),
       ],
     ];
 
@@ -111,138 +159,12 @@ const _linkGroups = <_LinkGroup>[
   ),
 ];
 
-class _GroupHeader extends StatelessWidget {
-  const _GroupHeader({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
-      child: AppText(
-        title,
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w400,
-          letterSpacing: 0.5,
-          color: AppColors.textSecondary(context),
-        ),
-      ),
-    );
-  }
-}
-
-/// 站点图标：直接取该站点自己的 favicon。
-///
-/// 图标经 [CachedNetworkImage] 加载，因此原生端会落盘缓存（站点图标很小，
-/// 缓存后不再重复请求），Web 端交给浏览器 HTTP 缓存。
-///
-/// 取不到图标时回退到通用链接图标，与原实现的外观一致。以下情况会回退：
-/// 站点没有 `/favicon.ico`、网络不可达、以及 Web 端 favicon 响应不带 CORS 头
-/// （浏览器拒绝跨域读取字节，因此网页版的图标往往会退化成通用图标）。
-class _LinkFavicon extends StatelessWidget {
-  const _LinkFavicon({required this.pageUrl});
-
-  final String pageUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 48,
-      height: 48,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: AppColors.accentContainer(context),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: CachedNetworkImage(
-        url: faviconUrlFor(pageUrl),
-        fit: BoxFit.contain,
-        placeholder: const _FaviconFallback(),
-        errorBuilder: (context, error) => const _FaviconFallback(),
-      ),
-    );
-  }
-}
-
-class _FaviconFallback extends StatelessWidget {
-  const _FaviconFallback();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Icon(Icons.public_rounded, color: AppColors.primaryDeep);
-  }
-}
-
-class _LinkCard extends StatelessWidget {
-  const _LinkCard({required this.title, required this.url});
-
-  final String title;
-  final String url;
-
-  @override
-  Widget build(BuildContext context) {
-    return MiuixSurface(
-      child: MiuixPressable(
-        borderRadius: BorderRadius.circular(24),
-        onPressed: () => _openLink(context),
-        child: SizedBox(
-          width: double.infinity,
-          child: MiuixCard(
-            insideMargin: const EdgeInsets.all(18),
-            child: Row(
-              children: [
-                _LinkFavicon(pageUrl: url),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      AppText(
-                        title,
-                        style: AppTypography.body.copyWith(
-                          color: AppColors.textPrimary(context),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      AppText(
-                        url,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                AppText(
-                  '打开',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w400,
-                    color: AppColors.primaryDeep,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      color: Colors.transparent,
-    );
-  }
-
-  Future<void> _openLink(BuildContext context) async {
-    final dependencies = AppScope.of(context);
-    final diagnostics = dependencies.diagnostics;
-    diagnostics.addAction('打开链接', detail: '$title · $url');
-    final ok = await dependencies.links.open(url);
-    if (!context.mounted || ok) {
-      return;
-    }
-    diagnostics.addAction('打开链接 · 失败', detail: url, isError: true);
-    AppMessages.of(context).show('链接打开失败');
-  }
+Future<void> _openLink(BuildContext context, _LinkItem link) async {
+  final dependencies = AppScope.of(context);
+  final diagnostics = dependencies.diagnostics;
+  diagnostics.addAction('打开链接', detail: '${link.title} · ${link.url}');
+  final ok = await dependencies.links.open(link.url);
+  if (!context.mounted || ok) return;
+  diagnostics.addAction('打开链接 · 失败', detail: link.url, isError: true);
+  AppMessages.of(context).show('链接打开失败');
 }

@@ -43,146 +43,142 @@ class SettingsPage extends StatelessWidget {
             '课表',
             insideMargin: EdgeInsets.fromLTRB(16, 12, 16, 8),
           ),
-          MiuixCard(
-            child: Column(
-              children: [
-                AppArrowPreference(
-                  title: '学期开始日期',
-                  summary: dependencies.settings.semesterStartDate == null
-                      ? '未设置'
-                      : _formatDate(dependencies.settings.semesterStartDate!),
-                  onClick: () => Navigator.of(context).push(
-                    CupertinoPageRoute<void>(
-                      builder: (_) => const SemesterSettingsPage(),
+          AppPreferenceGroup(
+            children: [
+              AppArrowPreference(
+                title: '学期开始日期',
+                value: dependencies.settings.semesterStartDate == null
+                    ? '未设置'
+                    : _formatDate(dependencies.settings.semesterStartDate!),
+                onClick: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(
+                    builder: (_) => const SemesterSettingsPage(),
+                  ),
+                ),
+              ),
+              AppArrowPreference(
+                title: '课表同步',
+                onClick: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(
+                    builder: (_) => const ScheduleSyncSettingsPage(),
+                    settings: const RouteSettings(
+                      name: '/settings/schedule-sync',
                     ),
                   ),
                 ),
-                AppArrowPreference(
-                  title: '课表同步',
-                  onClick: () => Navigator.of(context).push(
-                    CupertinoPageRoute<void>(
-                      builder: (_) => const ScheduleSyncSettingsPage(),
-                      settings: const RouteSettings(
-                        name: '/settings/schedule-sync',
-                      ),
+              ),
+              AppArrowPreference(
+                title: '时间轴与网格',
+                onClick: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(
+                    builder: (_) => const TimelineGridSettingsPage(),
+                    settings: const RouteSettings(
+                      name: '/settings/timeline-grid',
                     ),
                   ),
                 ),
-                AppArrowPreference(
-                  title: '时间轴与网格',
-                  onClick: () => Navigator.of(context).push(
-                    CupertinoPageRoute<void>(
-                      builder: (_) => const TimelineGridSettingsPage(),
-                      settings: const RouteSettings(
-                        name: '/settings/timeline-grid',
-                      ),
+              ),
+              AppArrowPreference(
+                title: '课程卡片',
+                onClick: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(
+                    builder: (_) => const CourseCardSettingsPage(),
+                    settings: const RouteSettings(
+                      name: '/settings/course-card',
                     ),
                   ),
                 ),
-                AppArrowPreference(
-                  title: '课程卡片',
-                  onClick: () => Navigator.of(context).push(
-                    CupertinoPageRoute<void>(
-                      builder: (_) => const CourseCardSettingsPage(),
-                      settings: const RouteSettings(
-                        name: '/settings/course-card',
-                      ),
+              ),
+              AppArrowPreference(
+                title: '当前时刻指示',
+                onClick: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(
+                    builder: (_) => const TodayIndicatorSettingsPage(),
+                    settings: const RouteSettings(
+                      name: '/settings/today-indicator',
                     ),
                   ),
                 ),
-                AppArrowPreference(
-                  title: '当前时刻指示',
-                  onClick: () => Navigator.of(context).push(
-                    CupertinoPageRoute<void>(
-                      builder: (_) => const TodayIndicatorSettingsPage(),
-                      settings: const RouteSettings(
-                        name: '/settings/today-indicator',
-                      ),
+              ),
+              AppArrowPreference(
+                title: '地点显示',
+                onClick: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(
+                    builder: (_) => const LocationDisplaySettingsPage(),
+                    settings: const RouteSettings(
+                      name: '/settings/location-display',
                     ),
                   ),
                 ),
-                AppArrowPreference(
-                  title: '地点显示',
-                  onClick: () => Navigator.of(context).push(
+              ),
+              AppArrowPreference(
+                title: '导出到日历',
+                onClick: () {
+                  AppScope.of(context).diagnostics.addAction('打开导出到日历');
+                  Navigator.of(context).push(
                     CupertinoPageRoute<void>(
-                      builder: (_) => const LocationDisplaySettingsPage(),
-                      settings: const RouteSettings(
-                        name: '/settings/location-display',
-                      ),
+                      builder: (_) => const CalendarExportPage(),
+                      settings: const RouteSettings(name: '/calendar-export'),
                     ),
-                  ),
-                ),
-                AppArrowPreference(
-                  title: '导出到日历',
-                  onClick: () {
-                    AppScope.of(context).diagnostics.addAction('打开导出到日历');
-                    Navigator.of(context).push(
-                      CupertinoPageRoute<void>(
-                        builder: (_) => const CalendarExportPage(),
-                        settings: const RouteSettings(name: '/calendar-export'),
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
+                  );
+                },
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           const MiuixSmallTitle(
             '应用',
             insideMargin: EdgeInsets.fromLTRB(16, 12, 16, 8),
           ),
-          MiuixCard(
-            child: Column(
-              children: [
-                AppArrowPreference(
-                  title: '主题',
-                  onClick: () => Navigator.of(context).push(
-                    CupertinoPageRoute<void>(
-                      builder: (_) => const ThemeSettingsPage(),
-                      settings: const RouteSettings(name: '/settings/theme'),
-                    ),
+          AppPreferenceGroup(
+            children: [
+              AppArrowPreference(
+                title: '主题',
+                onClick: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(
+                    builder: (_) => const ThemeSettingsPage(),
+                    settings: const RouteSettings(name: '/settings/theme'),
                   ),
                 ),
-                AppArrowPreference(
-                  title: '考试与成绩提醒',
-                  onClick: () {
-                    AppScope.of(context).diagnostics.addAction('打开考试与成绩提醒');
-                    Navigator.of(context).push(
-                      CupertinoPageRoute<void>(
-                        builder: (_) => const ExamScoreSettingsPage(),
-                        settings: const RouteSettings(
-                          name: '/settings/exam-score',
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                AppArrowPreference(
-                  title: '缓存清理',
-                  onClick: () {
-                    AppScope.of(context).diagnostics.addAction('打开缓存清理');
-                    Navigator.of(context).push(
-                      CupertinoPageRoute<void>(
-                        builder: (_) => const StorageCleanupPage(),
-                        settings: const RouteSettings(name: '/storage-cleanup'),
-                      ),
-                    );
-                  },
-                ),
-                AppArrowPreference(
-                  title: '数据收集与隐私政策',
-                  onClick: () => Navigator.of(context).push(
+              ),
+              AppArrowPreference(
+                title: '考试与成绩提醒',
+                onClick: () {
+                  AppScope.of(context).diagnostics.addAction('打开考试与成绩提醒');
+                  Navigator.of(context).push(
                     CupertinoPageRoute<void>(
-                      builder: (_) => const DataPrivacySettingsPage(),
+                      builder: (_) => const ExamScoreSettingsPage(),
                       settings: const RouteSettings(
-                        name: '/settings/data-privacy',
+                        name: '/settings/exam-score',
                       ),
+                    ),
+                  );
+                },
+              ),
+              AppArrowPreference(
+                title: '缓存清理',
+                onClick: () {
+                  AppScope.of(context).diagnostics.addAction('打开缓存清理');
+                  Navigator.of(context).push(
+                    CupertinoPageRoute<void>(
+                      builder: (_) => const StorageCleanupPage(),
+                      settings: const RouteSettings(name: '/storage-cleanup'),
+                    ),
+                  );
+                },
+              ),
+              AppArrowPreference(
+                title: '数据收集与隐私政策',
+                onClick: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(
+                    builder: (_) => const DataPrivacySettingsPage(),
+                    settings: const RouteSettings(
+                      name: '/settings/data-privacy',
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ];
         return AppPage(
@@ -219,7 +215,7 @@ class SemesterSettingsPage extends StatelessWidget {
               children: [
                 AppArrowPreference(
                   title: '开始日期',
-                  summary: startDate == null ? '未设置' : _formatDate(startDate),
+                  value: startDate == null ? '未设置' : _formatDate(startDate),
                   onClick: () =>
                       _pickStartDate(context, initialDate: startDate),
                 ),
