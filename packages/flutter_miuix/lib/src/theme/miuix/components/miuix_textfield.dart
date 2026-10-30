@@ -258,7 +258,7 @@ class _MiuixTextFieldState extends State<MiuixTextField>
             padding: MiuixBasicComponentDefaults.insideMargin,
             child: Row(
               children: [
-                Flexible(child: MiuixText(widget.label, style: textStyle)),
+                Expanded(child: MiuixText(widget.label, style: textStyle)),
                 const SizedBox(width: 12),
                 Expanded(
                   child: _buildInput(
