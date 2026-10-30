@@ -3,7 +3,7 @@ import '../widgets/app_preference.dart';
 import '../widgets/app_arrow_preference.dart';
 import '../widgets/app_date_picker.dart';
 import '../widgets/app_messages.dart';
-import '../widgets/app_tab_row.dart';
+import '../widgets/query_form_fields.dart';
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
@@ -210,61 +210,62 @@ class SemesterSettingsPage extends StatelessWidget {
         final startDate = settings.semesterStartDate;
         final semester = dependencies.schedule.semesterName ?? '';
         final pageChildren = <Widget>[
-          MiuixCard(
-            child: Column(
-              children: [
-                AppArrowPreference(
-                  title: '开始日期',
-                  value: startDate == null ? '未设置' : _formatDate(startDate),
-                  onClick: () =>
-                      _pickStartDate(context, initialDate: startDate),
-                ),
-                AppArrowPreference(
-                  title: '查看校历',
-                  onClick: () => Navigator.of(context).push(
-                    CupertinoPageRoute<void>(
-                      builder: (_) => const CampusCalendarPage(),
-                      settings: const RouteSettings(name: '/calendar'),
-                    ),
+          AppPreferenceGroup(
+            children: [
+              AppArrowPreference(
+                title: '开始日期',
+                value: startDate == null ? '未设置' : _formatDate(startDate),
+                onClick: () => _pickStartDate(context, initialDate: startDate),
+              ),
+              AppArrowPreference(
+                title: '查看校历',
+                onClick: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(
+                    builder: (_) => const CampusCalendarPage(),
+                    settings: const RouteSettings(name: '/calendar'),
                   ),
                 ),
-                if (startDate != null)
-                  AppPreference(
-                    title: '清除设置',
-                    onClick: settings.clearSemesterStartDate,
+              ),
+              if (startDate != null)
+                AppPreference(
+                  title: '清除设置',
+                  titleColor: MiuixBasicComponentColors(
+                    color: AppColors.destructive(context),
+                    disabledColor: MiuixTheme.of(
+                      context,
+                    ).colors.disabledOnSurface,
                   ),
-              ],
-            ),
+                  onClick: settings.clearSemesterStartDate,
+                ),
+            ],
           ),
           const SizedBox(height: 16),
-          MiuixCard(
-            child: Column(
-              children: [
-                MiuixSwitchPreference(
-                  title: '开学日期同步',
-                  summary: '自动比对校历与云端，询问后更新',
-                  value: dependencies.semesterSync.enabled,
-                  onChanged: dependencies.semesterSync.setEnabled,
-                ),
-                if (dependencies.semesterSync.enabled)
-                  AppArrowPreference(
-                    title: '同步开学日期',
-                    summary: semester.isEmpty
-                        ? null
-                        : dependencies.semesterSync.sourceLabel(semester),
-                    onClick: () => syncSemesterStartDate(
-                      context,
-                      semester: semester,
-                      manual: true,
-                    ),
+          AppPreferenceGroup(
+            children: [
+              MiuixSwitchPreference(
+                title: '开学日期同步',
+                summary: '自动比对校历与云端，询问后更新',
+                value: dependencies.semesterSync.enabled,
+                onChanged: dependencies.semesterSync.setEnabled,
+              ),
+              if (dependencies.semesterSync.enabled)
+                AppArrowPreference(
+                  title: '同步开学日期',
+                  summary: semester.isEmpty
+                      ? null
+                      : dependencies.semesterSync.sourceLabel(semester),
+                  onClick: () => syncSemesterStartDate(
+                    context,
+                    semester: semester,
+                    manual: true,
                   ),
-                MiuixSwitchPreference(
-                  title: '同步完成提示',
-                  value: settings.showSyncReadyNotice,
-                  onChanged: settings.setShowSyncReadyNotice,
                 ),
-              ],
-            ),
+              MiuixSwitchPreference(
+                title: '同步完成提示',
+                value: settings.showSyncReadyNotice,
+                onChanged: settings.setShowSyncReadyNotice,
+              ),
+            ],
           ),
         ];
 
@@ -288,21 +289,19 @@ class DataPrivacySettingsPage extends StatelessWidget {
     listenable: AppScope.of(context).settings,
     builder: (context, child) {
       final pageChildren = <Widget>[
-        MiuixCard(
-          child: Column(
-            children: [
-              MiuixSwitchPreference(
-                title: dataCollectionSwitchTitle,
-                summary: dataCollectionSwitchDescription,
-                value: AppScope.of(context).settings.dataCollectionEnabled,
-                onChanged: (value) => _setDataCollection(context, value),
-              ),
-              AppArrowPreference(
-                title: '隐私政策',
-                onClick: () => _openPrivacyPolicy(context),
-              ),
-            ],
-          ),
+        AppPreferenceGroup(
+          children: [
+            MiuixSwitchPreference(
+              title: dataCollectionSwitchTitle,
+              summary: dataCollectionSwitchDescription,
+              value: AppScope.of(context).settings.dataCollectionEnabled,
+              onChanged: (value) => _setDataCollection(context, value),
+            ),
+            AppArrowPreference(
+              title: '隐私政策',
+              onClick: () => _openPrivacyPolicy(context),
+            ),
+          ],
         ),
       ];
       return AppPage(
@@ -343,28 +342,23 @@ class TodayIndicatorSettingsPage extends StatelessWidget {
     builder: (context, child) {
       final settings = AppScope.of(context).settings;
       final pageChildren = <Widget>[
-        MiuixCard(
-          child: Column(
-            children: [
-              MiuixSwitchPreference(
-                title: '进度横线',
-                value: settings.showNowIndicator,
-                onChanged: settings.setShowNowIndicator,
-                summary: '今天列上随时间下移的横线，标示当前时刻',
-              ),
-              MiuixSwitchPreference(
-                title: '今天列全列底色',
-                value: settings.todayColumnTint,
-                onChanged: settings.setTodayColumnTint,
-                summary: '在「今天」整列铺淡紫色高亮',
-              ),
-              AppPreference(
-                title: '进度底色',
-                bottomAction: _progressFillTabs(context),
-              ),
-              AppPreference(title: '今天列描边', bottomAction: _edgeTabs(context)),
-            ],
-          ),
+        AppPreferenceGroup(
+          children: [
+            MiuixSwitchPreference(
+              title: '进度横线',
+              value: settings.showNowIndicator,
+              onChanged: settings.setShowNowIndicator,
+              summary: '今天列上随时间下移的横线，标示当前时刻',
+            ),
+            MiuixSwitchPreference(
+              title: '今天列全列底色',
+              value: settings.todayColumnTint,
+              onChanged: settings.setTodayColumnTint,
+              summary: '在「今天」整列铺淡紫色高亮',
+            ),
+            _progressFillField(context),
+            _edgeField(context),
+          ],
         ),
       ];
 
@@ -388,23 +382,21 @@ class LocationDisplaySettingsPage extends StatelessWidget {
     builder: (context, child) {
       final settings = AppScope.of(context).settings;
       final pageChildren = <Widget>[
-        MiuixCard(
-          child: Column(
-            children: [
-              MiuixSwitchPreference(
-                title: '隐藏地点中的「江阴」',
-                value: settings.hideJiangyinInSchedule,
-                onChanged: settings.setHideJiangyinInSchedule,
-                summary: '课表卡片去掉地点里的「江阴」二字',
-              ),
-              MiuixSwitchPreference(
-                title: '详情页补注教学楼',
-                value: settings.showBuildingHintInDetail,
-                onChanged: settings.setShowBuildingHintInDetail,
-                summary: '罗马数字教室号后补注「南京 第 X 教学楼」',
-              ),
-            ],
-          ),
+        AppPreferenceGroup(
+          children: [
+            MiuixSwitchPreference(
+              title: '隐藏地点中的「江阴」',
+              value: settings.hideJiangyinInSchedule,
+              onChanged: settings.setHideJiangyinInSchedule,
+              summary: '课表卡片去掉地点里的「江阴」二字',
+            ),
+            MiuixSwitchPreference(
+              title: '详情页补注教学楼',
+              value: settings.showBuildingHintInDetail,
+              onChanged: settings.setShowBuildingHintInDetail,
+              summary: '罗马数字教室号后补注「南京 第 X 教学楼」',
+            ),
+          ],
         ),
       ];
 
@@ -427,19 +419,8 @@ class ThemeSettingsPage extends StatelessWidget {
     listenable: AppScope.of(context).settings,
     builder: (context, child) {
       final pageChildren = <Widget>[
-        MiuixCard(
-          child: Column(
-            children: [
-              AppPreference(
-                title: '深浅色模式',
-                bottomAction: _themeModeTabs(context),
-              ),
-              AppPreference(
-                title: '提示条样式',
-                bottomAction: _snackBarStyleTabs(context),
-              ),
-            ],
-          ),
+        AppPreferenceGroup(
+          children: [_themeModeField(context), _snackBarStyleField(context)],
         ),
       ];
 
@@ -463,36 +444,52 @@ class TimelineGridSettingsPage extends StatelessWidget {
     builder: (context, child) {
       final settings = AppScope.of(context).settings;
       final pageChildren = <Widget>[
-        MiuixCard(
-          child: Column(
-            children: [
-              MiuixSwitchPreference(
-                title: '显示小节开始时间',
-                value: settings.showSectionStartTime,
-                onChanged: settings.setShowSectionStartTime,
-                summary: '时间轴每节上方显示上课时间（如 08:00）',
+        AppPreferenceGroup(
+          footer: settings.scheduleRowHeightMode.description,
+          children: [
+            MiuixSwitchPreference(
+              title: '显示小节开始时间',
+              value: settings.showSectionStartTime,
+              onChanged: settings.setShowSectionStartTime,
+              summary: '时间轴每节上方显示上课时间（如 08:00）',
+            ),
+            MiuixSwitchPreference(
+              title: '显示小节末尾时间',
+              value: settings.showSectionEndTime,
+              onChanged: settings.setShowSectionEndTime,
+              summary: '时间轴每节下方显示下课时间（如 08:45）',
+            ),
+            MiuixSwitchPreference(
+              title: '网格竖线',
+              value: settings.showGridVerticalLines,
+              onChanged: settings.setShowGridVerticalLines,
+              summary: '显示课表格子之间的竖向分隔线',
+            ),
+            MiuixSwitchPreference(
+              title: '网格横线',
+              value: settings.showGridHorizontalLines,
+              onChanged: settings.setShowGridHorizontalLines,
+              summary: '显示课表格子之间的横向分隔线',
+            ),
+            _rowHeightSetting(context),
+            if (settings.scheduleRowHeightMode == ScheduleRowHeightMode.custom)
+              AppPreference(
+                title: '行高比例',
+                value: '${settings.scheduleRowHeightScale.toStringAsFixed(1)}×',
+                bottomAction: MiuixSlider(
+                  value: settings.scheduleRowHeightScale,
+                  min: ScheduleRowHeightScale.min,
+                  max: ScheduleRowHeightScale.max,
+                  steps:
+                      ((ScheduleRowHeightScale.max -
+                                  ScheduleRowHeightScale.min) /
+                              ScheduleRowHeightScale.step)
+                          .round() -
+                      1,
+                  onValueChanged: settings.setScheduleRowHeightScale,
+                ),
               ),
-              MiuixSwitchPreference(
-                title: '显示小节末尾时间',
-                value: settings.showSectionEndTime,
-                onChanged: settings.setShowSectionEndTime,
-                summary: '时间轴每节下方显示下课时间（如 08:45）',
-              ),
-              MiuixSwitchPreference(
-                title: '网格竖线',
-                value: settings.showGridVerticalLines,
-                onChanged: settings.setShowGridVerticalLines,
-                summary: '显示课表格子之间的竖向分隔线',
-              ),
-              MiuixSwitchPreference(
-                title: '网格横线',
-                value: settings.showGridHorizontalLines,
-                onChanged: settings.setShowGridHorizontalLines,
-                summary: '显示课表格子之间的横向分隔线',
-              ),
-              _rowHeightSetting(context),
-            ],
-          ),
+          ],
         ),
       ];
 
@@ -516,35 +513,33 @@ class CourseCardSettingsPage extends StatelessWidget {
     builder: (context, child) {
       final settings = AppScope.of(context).settings;
       final pageChildren = <Widget>[
-        MiuixCard(
-          child: Column(
-            children: [
-              MiuixSwitchPreference(
-                title: '重叠课程偏移',
-                value: settings.overlapOffsetEnabled,
-                onChanged: settings.setOverlapOffsetEnabled,
-                summary: '重叠的课程错位显示，避免互相遮挡',
-              ),
-              MiuixSwitchPreference(
-                title: '备注星标',
-                value: settings.showNoteStar,
-                onChanged: settings.setShowNoteStar,
-                summary: '有备注的课程卡片右上角显示星标',
-              ),
-              MiuixSwitchPreference(
-                title: '显示节次',
-                value: settings.showCardSectionRange,
-                onChanged: settings.setShowCardSectionRange,
-                summary: '课程卡片底部显示「1-2节」；关闭后课程名可用空间更大',
-              ),
-              MiuixSwitchPreference(
-                title: '全角括号转半角',
-                value: settings.halfWidthBracketsInSchedule,
-                onChanged: settings.setHalfWidthBracketsInSchedule,
-                summary: '课表卡片把「（）」显示成「()」，同一行能多放几个字',
-              ),
-            ],
-          ),
+        AppPreferenceGroup(
+          children: [
+            MiuixSwitchPreference(
+              title: '重叠课程偏移',
+              value: settings.overlapOffsetEnabled,
+              onChanged: settings.setOverlapOffsetEnabled,
+              summary: '重叠的课程错位显示，避免互相遮挡',
+            ),
+            MiuixSwitchPreference(
+              title: '备注星标',
+              value: settings.showNoteStar,
+              onChanged: settings.setShowNoteStar,
+              summary: '有备注的课程卡片右上角显示星标',
+            ),
+            MiuixSwitchPreference(
+              title: '显示节次',
+              value: settings.showCardSectionRange,
+              onChanged: settings.setShowCardSectionRange,
+              summary: '课程卡片底部显示「1-2节」；关闭后课程名可用空间更大',
+            ),
+            MiuixSwitchPreference(
+              title: '全角括号转半角',
+              value: settings.halfWidthBracketsInSchedule,
+              onChanged: settings.setHalfWidthBracketsInSchedule,
+              summary: '课表卡片把「（）」显示成「()」，同一行能多放几个字',
+            ),
+          ],
         ),
       ];
 
@@ -568,43 +563,28 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
     builder: (context, child) {
       final settings = AppScope.of(context).settings;
       final pageChildren = <Widget>[
-        MiuixCard(
-          child: Column(
-            children: [
-              MiuixSwitchPreference(
-                title: '启动时同步',
-                value: settings.syncScheduleOnLaunch,
-                onChanged: settings.setSyncScheduleOnLaunch,
-                summary: '每次打开应用都联网更新一次课表',
-              ),
-              AppPreference(
-                title: '自动更新间隔',
-                bottomAction: AppTabRow(
-                  tabs: [
-                    for (final option in ScheduleSyncInterval.values)
-                      option.label,
-                  ],
-                  selectedTabIndex: ScheduleSyncInterval.values.indexOf(
-                    settings.scheduleSyncInterval,
-                  ),
-                  onTabSelected: (index) => settings.setScheduleSyncInterval(
-                    ScheduleSyncInterval.values[index],
-                  ),
-                ),
-              ),
-              AppPreference(
-                title: '上次同步',
-                bottomAction: AppText(
-                  _formatLastSyncTime(settings.lastScheduleSyncAt),
-                  style: TextStyle(
-                    color: AppColors.textPrimary(context),
-                    fontSize: 16,
-                    fontWeight: FontWeight.w400,
-                  ),
-                ),
-              ),
-            ],
-          ),
+        AppPreferenceGroup(
+          children: [
+            MiuixSwitchPreference(
+              title: '启动时同步',
+              value: settings.syncScheduleOnLaunch,
+              onChanged: settings.setSyncScheduleOnLaunch,
+              summary: '每次打开应用都联网更新一次课表',
+            ),
+            QueryDropdownField<ScheduleSyncInterval>(
+              label: '自动更新间隔',
+              value: settings.scheduleSyncInterval,
+              items: [
+                for (final option in ScheduleSyncInterval.values)
+                  (option, option.label),
+              ],
+              onChanged: (value) => settings.setScheduleSyncInterval(value!),
+            ),
+            AppPreference(
+              title: '上次同步',
+              value: _formatLastSyncTime(settings.lastScheduleSyncAt),
+            ),
+          ],
         ),
       ];
 
@@ -668,59 +648,13 @@ String _formatDate(DateTime date) {
 
 Widget _rowHeightSetting(BuildContext context) {
   final settings = AppScope.of(context).settings;
-  final mode = settings.scheduleRowHeightMode;
-  final scale = settings.scheduleRowHeightScale;
-  final divisions =
-      ((ScheduleRowHeightScale.max - ScheduleRowHeightScale.min) /
-              ScheduleRowHeightScale.step)
-          .round();
-  return AppPreference(
-    title: '课表行高',
-    bottomAction: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AppText(
-          mode.description,
-          style: TextStyle(
-            color: AppColors.textSecondary(context),
-            fontSize: 13,
-          ),
-        ),
-        const SizedBox(height: 14),
-        _rowHeightTabs(context),
-        if (mode == ScheduleRowHeightMode.custom) ...[
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  label: '课表行高',
-                  child: MiuixSlider(
-                    value: scale,
-                    min: ScheduleRowHeightScale.min,
-                    max: ScheduleRowHeightScale.max,
-                    steps: divisions - 1,
-                    onValueChanged: settings.setScheduleRowHeightScale,
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 52,
-                child: AppText(
-                  '${scale.toStringAsFixed(1)}×',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    color: AppColors.textPrimary(context),
-                    fontSize: 14,
-                    fontWeight: FontWeight.w400,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ],
-    ),
+  return QueryDropdownField<ScheduleRowHeightMode>(
+    label: '课表行高',
+    value: settings.scheduleRowHeightMode,
+    items: [
+      for (final mode in ScheduleRowHeightMode.values) (mode, mode.label),
+    ],
+    onChanged: (value) => settings.setScheduleRowHeightMode(value!),
   );
 }
 
@@ -734,61 +668,42 @@ String _formatLastSyncTime(DateTime? time) {
   return '${local.year}-$month-$day $hour:$minute';
 }
 
-Widget _rowHeightTabs(BuildContext context) {
-  const modes = [
-    ScheduleRowHeightMode.adaptive,
-    ScheduleRowHeightMode.even,
-    ScheduleRowHeightMode.custom,
-  ];
+Widget _snackBarStyleField(BuildContext context) {
   final settings = AppScope.of(context).settings;
-  return AppTabRow(
-    tabs: [for (final mode in modes) mode.label],
-    selectedTabIndex: modes.indexOf(settings.scheduleRowHeightMode),
-    onTabSelected: (index) => settings.setScheduleRowHeightMode(modes[index]),
+  return QueryDropdownField<bool>(
+    label: '提示条样式',
+    value: settings.floatingSnackBar,
+    items: const [(true, 'Toast'), (false, 'SnackBar')],
+    onChanged: (value) => settings.setFloatingSnackBar(value!),
   );
 }
 
-Widget _snackBarStyleTabs(BuildContext context) {
+Widget _progressFillField(BuildContext context) {
   final settings = AppScope.of(context).settings;
-  return AppTabRow(
-    tabs: const ['Toast', 'SnackBar'],
-    selectedTabIndex: settings.floatingSnackBar ? 0 : 1,
-    onTabSelected: (index) => settings.setFloatingSnackBar(index == 0),
+  return QueryDropdownField<String>(
+    label: '进度底色',
+    value: settings.progressFillStyle,
+    items: const [('none', '无'), ('solid', '纯色'), ('gradient', '渐变')],
+    onChanged: (value) => settings.setProgressFillStyle(value!),
   );
 }
 
-Widget _progressFillTabs(BuildContext context) {
-  const options = [('none', '无'), ('solid', '纯色'), ('gradient', '渐变')];
+Widget _edgeField(BuildContext context) {
   final settings = AppScope.of(context).settings;
-  return AppTabRow(
-    tabs: [for (final option in options) option.$2],
-    selectedTabIndex: options.indexWhere(
-      (option) => option.$1 == settings.progressFillStyle,
-    ),
-    onTabSelected: (index) => settings.setProgressFillStyle(options[index].$1),
+  return QueryDropdownField<String>(
+    label: '今天列描边',
+    value: settings.todayColumnEdge,
+    items: const [('on', '显示'), ('off', '隐藏'), ('follow', '跟随进度')],
+    onChanged: (value) => settings.setTodayColumnEdge(value!),
   );
 }
 
-Widget _edgeTabs(BuildContext context) {
-  const options = [('on', '显示'), ('off', '隐藏'), ('follow', '跟随进度')];
+Widget _themeModeField(BuildContext context) {
   final settings = AppScope.of(context).settings;
-  return AppTabRow(
-    tabs: [for (final option in options) option.$2],
-    selectedTabIndex: options.indexWhere(
-      (option) => option.$1 == settings.todayColumnEdge,
-    ),
-    onTabSelected: (index) => settings.setTodayColumnEdge(options[index].$1),
-  );
-}
-
-Widget _themeModeTabs(BuildContext context) {
-  const options = [('light', '浅色'), ('dark', '暗色'), ('system', '跟随系统')];
-  final settings = AppScope.of(context).settings;
-  return AppTabRow(
-    tabs: [for (final option in options) option.$2],
-    selectedTabIndex: options.indexWhere(
-      (option) => option.$1 == settings.themeMode,
-    ),
-    onTabSelected: (index) => settings.setThemeMode(options[index].$1),
+  return QueryDropdownField<String>(
+    label: '深浅色模式',
+    value: settings.themeMode,
+    items: const [('light', '浅色'), ('dark', '暗色'), ('system', '跟随系统')],
+    onChanged: (value) => settings.setThemeMode(value!),
   );
 }

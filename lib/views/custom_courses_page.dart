@@ -183,10 +183,8 @@ class _CustomCourseCard extends StatelessWidget {
                 label: '删除',
                 child: MiuixIconButton(
                   onPressed: () => _confirmDelete(context),
-                  child: Icon(
-                    Icons.delete_outline_rounded,
-                    color: AppColors.primaryDeep,
-                  ),
+                  role: MiuixActionRole.destructive,
+                  child: const Icon(Icons.delete_outline_rounded),
                 ),
               ),
             ],
@@ -233,6 +231,7 @@ class _CustomCourseCard extends StatelessWidget {
       title: '删除课程',
       message: '确定删除“${course.title}”吗？删除后不可恢复。',
       confirmLabel: '删除',
+      confirmRole: MiuixActionRole.destructive,
     );
     if (confirmed) {
       await onDelete();
@@ -277,6 +276,7 @@ class _CustomCourseEditorPageState extends State<CustomCourseEditorPage> {
       title: '放弃未保存的修改？',
       message: '这门课刚刚的改动还没有保存，直接退出会全部丢失。',
       confirmLabel: '放弃修改',
+      confirmRole: MiuixActionRole.destructive,
       cancelLabel: '继续编辑',
     );
     if (!discard || !mounted) return;
@@ -349,6 +349,7 @@ class _CustomCourseEditorDialogState extends State<_CustomCourseEditorDialog> {
       title: '放弃未保存的修改？',
       message: '这门课刚刚的改动还没有保存，直接关闭会全部丢失。',
       confirmLabel: '放弃修改',
+      confirmRole: MiuixActionRole.destructive,
       cancelLabel: '继续编辑',
     );
     if (!discard || !mounted) return;
@@ -539,27 +540,29 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const MiuixSmallTitle('基本信息'),
-        MiuixTextField(
-          singleLine: true,
-          controller: _titleController,
-          label: '课程名称',
-        ),
-        const SizedBox(height: 12),
-        MiuixTextField(
-          singleLine: true,
-          controller: _locationController,
-          label: '上课地点',
-        ),
-        const SizedBox(height: 12),
-        MiuixTextField(
-          singleLine: true,
-          controller: _teacherController,
-          label: '上课老师',
+        AppPreferenceGroup(
+          title: '基本信息',
+          children: [
+            MiuixTextField(
+              singleLine: true,
+              controller: _titleController,
+              label: '课程名称',
+            ),
+            MiuixTextField(
+              singleLine: true,
+              controller: _locationController,
+              label: '上课地点',
+            ),
+            MiuixTextField(
+              singleLine: true,
+              controller: _teacherController,
+              label: '上课老师',
+            ),
+          ],
         ),
         const SizedBox(height: 20),
-        const MiuixSmallTitle('上课时间'),
         AppPreferenceGroup(
+          title: '上课时间',
           children: [
             QueryDropdownField<int>(
               label: '星期',
@@ -599,13 +602,12 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
               ],
               onChanged: (value) => setState(() => _sectionCount = value!),
             ),
+            MiuixTextField(
+              singleLine: true,
+              controller: _weeksController,
+              label: '上课周次',
+            ),
           ],
-        ),
-        const SizedBox(height: 12),
-        MiuixTextField(
-          singleLine: true,
-          controller: _weeksController,
-          label: '上课周次',
         ),
         const SizedBox(height: 20),
         const MiuixSmallTitle('备注'),
@@ -624,75 +626,57 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
   ///
   /// 每条备注是一个可删除的标签（全学期或指定周次）；同一门课可以同时有
   /// 全学期备注与若干按周备注，对应周次上按周备注优先于全学期备注。
-  Widget _buildNoteArea() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // 说明只用一行小字，不再在输入框上方放长句：
-        // 那句会和输入框自己的标签 / hint 挤在一起。
-        if (_editingNote)
-          AppText(
-            '留空周次表示全学期，可添加多条。',
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.4,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-        if (_noteEntries.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (var index = 0; index < _noteEntries.length; index++)
-                MiuixCard(
-                  insideMargin: const EdgeInsets.only(left: 12),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AppText(_noteEntryLabel(_noteEntries[index])),
-                      MiuixIconButton(
-                        onPressed: () =>
-                            setState(() => _noteEntries.removeAt(index)),
-                        child: const Icon(Icons.close_rounded, size: 18),
-                      ),
-                    ],
+  Widget _buildNoteArea() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (_noteEntries.isNotEmpty)
+        AppPreferenceGroup(
+          children: [
+            for (var index = 0; index < _noteEntries.length; index++)
+              AppPreference(
+                title: _noteEntryLabel(_noteEntries[index]),
+                endActions: [
+                  MiuixIconButton(
+                    role: MiuixActionRole.destructive,
+                    onPressed: () =>
+                        setState(() => _noteEntries.removeAt(index)),
+                    child: const Icon(Icons.close_rounded, size: 18),
                   ),
-                ),
-            ],
-          ),
-        ],
-        if (_editingNote) ...[
-          const SizedBox(height: 12),
-          // 两个输入框上下排而不是并排：并排时「适用周次」只有 2/5 宽，
-          // hint 永远被省略号截断。
-          MiuixTextField(
-            singleLine: true,
-            controller: _noteController,
-            label: '备注内容',
-          ),
-          const SizedBox(height: 12),
-          MiuixTextField(
-            singleLine: true,
-            controller: _noteWeekController,
-            label: '适用周次',
-          ),
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: MiuixTextButton('保存备注', onPressed: _addNoteEntry),
-          ),
-        ] else ...[
-          if (_noteEntries.isNotEmpty) const SizedBox(height: 12),
-          MiuixTextButton(
+                ],
+              ),
+          ],
+        ),
+      if (_editingNote) ...[
+        if (_noteEntries.isNotEmpty) const SizedBox(height: 12),
+        AppPreferenceGroup(
+          footer: '留空周次表示全学期，可添加多条。',
+          children: [
+            MiuixTextField(
+              singleLine: true,
+              controller: _noteController,
+              label: '备注内容',
+            ),
+            MiuixTextField(
+              singleLine: true,
+              controller: _noteWeekController,
+              label: '适用周次',
+            ),
+          ],
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: MiuixTextButton('保存备注', onPressed: _addNoteEntry),
+        ),
+      ] else
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: MiuixTextButton(
             '添加备注',
             onPressed: () => setState(() => _editingNote = true),
           ),
-        ],
-      ],
-    );
-  }
+        ),
+    ],
+  );
 
   String _noteEntryLabel(_NoteEntry entry) {
     // 空集合与 null 同算「全学期」：兜住历史数据里的脏值，
@@ -783,6 +767,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
       title: '周次备注重叠',
       message: '${conflicts.join('\n')}\n\n是否继续？',
       confirmLabel: '覆盖',
+      confirmRole: MiuixActionRole.destructive,
       cancelLabel: '取消',
     );
   }

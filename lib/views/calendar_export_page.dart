@@ -1,7 +1,7 @@
 import '../app/app_typography.dart';
 import '../widgets/app_preference.dart';
 import '../widgets/app_menu.dart';
-import '../widgets/app_tab_row.dart';
+import '../widgets/query_form_fields.dart';
 import '../widgets/app_text.dart';
 import 'package:flutter_miuix/miuix.dart';
 import '../widgets/app_page.dart';
@@ -131,16 +131,18 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
             child: _buildNote(context, text: '日程自带的闹钟，导入后由日历应用触发'),
           ),
-          const MiuixSmallTitle('描述格式'),
-          AppTabRow(
-            tabs: const ['每条一行', '单行分隔'],
-            selectedTabIndex:
-                descriptionStyle == CalendarDescriptionStyle.newline ? 0 : 1,
-            onTabSelected: (index) => setState(
-              () => descriptionStyle = index == 0
-                  ? CalendarDescriptionStyle.newline
-                  : CalendarDescriptionStyle.inline,
-            ),
+          AppPreferenceGroup(
+            children: [
+              QueryDropdownField<CalendarDescriptionStyle>(
+                label: '描述格式',
+                value: descriptionStyle,
+                items: const [
+                  (CalendarDescriptionStyle.newline, '每条一行'),
+                  (CalendarDescriptionStyle.inline, '单行分隔'),
+                ],
+                onChanged: (value) => setState(() => descriptionStyle = value!),
+              ),
+            ],
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
