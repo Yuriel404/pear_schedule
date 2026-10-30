@@ -1,8 +1,6 @@
 // Miuix Flutter 移植版 - Scaffold
 // 源自 compose-miuix-ui/miuix 的 Scaffold.kt。
-// 用 CustomMultiChildLayout + MultiChildLayoutDelegate 复刻 SubcomposeLayout 的“先测量栏、
-// 再把内边距喂给内容”流程；内边距通过 ValueNotifier 回传给 body（ValueListenableBuilder），
-// 存在一帧沉降，等价于 Compose 的同帧 subcompose。
+// 栏尺寸通过布局约束传给内容，边距在同一布局帧内生效。
 // SPDX-License-Identifier: Apache-2.0
 
 import 'package:flutter/widgets.dart';
@@ -55,7 +53,7 @@ const double _floatingToolbarSpacing = 4;
 /// 实现 Miuix 的基础视觉布局结构：顶栏、底栏、悬浮按钮、悬浮工具栏、Snackbar 与弹窗层。
 /// 内容槽 [content] 会收到脚手架计算出的内边距（顶/底栏高度或系统栏内边距），
 /// 由内容自行应用——与 Compose 版一致：body 铺满整个脚手架，栏绘制在其之上。
-class MiuixScaffold extends StatefulWidget {
+class MiuixScaffold extends StatelessWidget {
   const MiuixScaffold({
     super.key,
     this.topBar,
@@ -108,65 +106,58 @@ class MiuixScaffold extends StatefulWidget {
   final MiuixScaffoldContentBuilder content;
 
   @override
-  State<MiuixScaffold> createState() => _MiuixScaffoldState();
-}
-
-class _MiuixScaffoldState extends State<MiuixScaffold> {
-  // 对应 Kotlin 那个在测量期更新、却不触发整体重组的可变 paddingHolder。
-  // 这里用 ValueNotifier 承载，body 通过 ValueListenableBuilder 单独重建。
-  final ValueNotifier<EdgeInsets> _contentPadding = ValueNotifier<EdgeInsets>(
-    EdgeInsets.zero,
-  );
-
-  @override
-  void dispose() {
-    _contentPadding.dispose();
-    super.dispose();
-  }
-
-  // 在布局期由 delegate 回调；延到帧后更新以避免布局中触发 setState。
-  void _reportPadding(EdgeInsets padding) {
-    if (_contentPadding.value == padding) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _contentPadding.value = padding;
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     // 默认窗口内边距 = systemBars ∪ displayCutout，映射为已被祖先 SafeArea/
     // MediaQuery.removePadding 扣减后的 MediaQuery.paddingOf——等价于 Kotlin 的
     // onConsumedWindowInsetsChanged + exclude(consumed)。
     final EdgeInsets insets =
-        widget.contentWindowInsets ?? MediaQuery.paddingOf(context);
+        contentWindowInsets ?? MediaQuery.paddingOf(context);
 
-    final Widget body = ValueListenableBuilder<EdgeInsets>(
-      valueListenable: _contentPadding,
-      builder: (context, padding, _) => widget.content(padding),
+    final Widget body = LayoutBuilder(
+      builder: (context, constraints) =>
+          content((constraints as _ScaffoldBodyConstraints).padding),
     );
 
     return MiuixSurface(
-      color: widget.containerColor,
+      color: containerColor,
       // MiuixPopupScope：顶层脚手架自成 root，嵌套脚手架复用祖先 root
       // （对应 rootPopupStates = LocalRootPopupStates.current ?: popupStates）。
       child: MiuixPopupScope(
         child: _MiuixScaffoldLayout(
           insets: insets,
-          fabPosition: widget.floatingActionButtonPosition,
-          toolbarPosition: widget.floatingToolbarPosition,
-          onPadding: _reportPadding,
-          topBar: widget.topBar,
-          bottomBar: widget.bottomBar,
-          fab: widget.floatingActionButton,
-          floatingToolbar: widget.floatingToolbar,
-          snackbar: widget.snackbarHost,
+          fabPosition: floatingActionButtonPosition,
+          toolbarPosition: floatingToolbarPosition,
+          topBar: topBar,
+          bottomBar: bottomBar,
+          fab: floatingActionButton,
+          floatingToolbar: floatingToolbar,
+          snackbar: snackbarHost,
           // 默认承载器渲染本层注册表（对应 Kotlin MiuixPopupHost 读 LocalPopupStates）。
-          popup: widget.popupHost ?? const MiuixPopupHost(),
+          popup: popupHost ?? const MiuixPopupHost(),
           body: body,
         ),
       ),
     );
   }
+}
+
+class _ScaffoldBodyConstraints extends BoxConstraints {
+  const _ScaffoldBodyConstraints({
+    required super.maxWidth,
+    required super.maxHeight,
+    required this.padding,
+  });
+
+  final EdgeInsets padding;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ScaffoldBodyConstraints &&
+      super == other &&
+      padding == other.padding;
+
+  @override
+  int get hashCode => Object.hash(super.hashCode, padding);
 }
 
 // 脚手架七个布局槽的标识。绘制顺序即此列表在 children 中的先后：
@@ -186,7 +177,6 @@ class _MiuixScaffoldLayout extends StatelessWidget {
     required this.insets,
     required this.fabPosition,
     required this.toolbarPosition,
-    required this.onPadding,
     required this.topBar,
     required this.bottomBar,
     required this.fab,
@@ -199,7 +189,6 @@ class _MiuixScaffoldLayout extends StatelessWidget {
   final EdgeInsets insets;
   final MiuixFabPosition fabPosition;
   final MiuixToolbarPosition toolbarPosition;
-  final ValueChanged<EdgeInsets> onPadding;
   final Widget? topBar;
   final Widget? bottomBar;
   final Widget? fab;
@@ -220,7 +209,6 @@ class _MiuixScaffoldLayout extends StatelessWidget {
         fabPosition: fabPosition,
         toolbarPosition: toolbarPosition,
         direction: direction,
-        onPadding: onPadding,
       ),
       children: <Widget>[
         // 顺序即绘制层级（后者在上）。
@@ -242,14 +230,12 @@ class _MiuixScaffoldDelegate extends MultiChildLayoutDelegate {
     required this.fabPosition,
     required this.toolbarPosition,
     required this.direction,
-    required this.onPadding,
   });
 
   final EdgeInsets insets;
   final MiuixFabPosition fabPosition;
   final MiuixToolbarPosition toolbarPosition;
   final TextDirection direction;
-  final ValueChanged<EdgeInsets> onPadding;
 
   @override
   Size getSize(BoxConstraints constraints) => constraints.biggest;
@@ -325,18 +311,19 @@ class _MiuixScaffoldDelegate extends MultiChildLayoutDelegate {
                   (bottomBarEmpty ? bottomInset : bottomBarSize.height))
         : 0;
 
-    // 计算并回传内容内边距（帧后生效，由 body 单独重建）。
-    onPadding(
-      EdgeInsets.fromLTRB(
-        leftInset,
-        topBarEmpty ? topInset : topBarSize.height,
-        rightInset,
-        bottomBarEmpty ? bottomInset : bottomBarSize.height,
+    layoutChild(
+      _ScaffoldSlot.body,
+      _ScaffoldBodyConstraints(
+        maxWidth: layoutWidth,
+        maxHeight: layoutHeight,
+        padding: EdgeInsets.fromLTRB(
+          leftInset,
+          topBarEmpty ? topInset : topBarSize.height,
+          rightInset,
+          bottomBarEmpty ? bottomInset : bottomBarSize.height,
+        ),
       ),
     );
-
-    // body 铺满整个脚手架（loose，实际填满）；内边距由内容自行应用。
-    layoutChild(_ScaffoldSlot.body, full);
 
     // 放置（绘制顺序由 children 顺序决定，这里只定位）。
     positionChild(_ScaffoldSlot.body, Offset.zero);

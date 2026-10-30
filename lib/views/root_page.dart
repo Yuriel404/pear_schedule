@@ -585,14 +585,8 @@ class _RootPageState extends State<RootPage> {
               ],
             );
             return MiuixScaffold(
-              content: (_) => MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  padding: MediaQuery.paddingOf(context).copyWith(
-                    bottom:
-                        MediaQuery.paddingOf(context).bottom +
-                        (rail ? 0 : MiuixNavigationBarDefaults.itemHeight),
-                  ),
-                ),
+              content: (padding) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(padding: padding),
                 child: rail
                     ? SafeArea(
                         top: false,

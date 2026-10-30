@@ -121,9 +121,7 @@ class MiuixNavigationItem {
 /// 普通底部导航栏。对应 Kotlin `NavigationBar`。
 ///
 /// [children] 通常由 2 到 5 个 [MiuixNavigationBarItem] 组成；每项会被
-/// `Expanded` 等分。底部系统区在 iOS 固定为 20，其余平台使用
-/// `MediaQuery.viewPadding.bottom`。Compose 的 caption-bar inset 在移动端恒为
-/// 0，Flutter 没有等价 API，因此不额外增加 caption-bar 高度。
+/// `Expanded` 等分，底部系统区使用当前布局的安全区边距。
 class MiuixNavigationBar extends StatelessWidget {
   const MiuixNavigationBar({
     super.key,
@@ -147,9 +145,7 @@ class MiuixNavigationBar extends StatelessWidget {
     final resolvedColors =
         colors ?? MiuixNavigationBarDefaults.defaultColors(context);
     final bottomInset = defaultWindowInsetsPadding
-        ? (defaultTargetPlatform == TargetPlatform.iOS
-              ? 20.0
-              : MediaQuery.viewPaddingOf(context).bottom)
+        ? MediaQuery.paddingOf(context).bottom
         : 0.0;
 
     return ColoredBox(
@@ -559,7 +555,8 @@ class _NavigationLabel extends StatelessWidget {
           fontWeight: FontWeight.w400,
         ).withMiuixWeight(MiuixTheme.of(context).fontWeightAdjustment),
         textAlign: TextAlign.center,
-        child: labelWidget ?? AutoSpacingText(label, textAlign: TextAlign.center),
+        child:
+            labelWidget ?? AutoSpacingText(label, textAlign: TextAlign.center),
       ),
     );
   }
