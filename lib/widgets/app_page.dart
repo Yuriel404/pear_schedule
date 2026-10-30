@@ -2,6 +2,7 @@ import 'package:text_spacing/text_spacing.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageScaffold;
 import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_miuix/miuix.dart';
 
@@ -105,48 +106,43 @@ class _AppPageState extends State<AppPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(
-      bottom:
+  Widget build(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    return CupertinoPageScaffold(
+      backgroundColor: theme.colors.surface,
+      resizeToAvoidBottomInset:
           widget.resizeToAvoidBottomInset &&
-              TickerMode.valuesOf(context).enabled
-          ? MediaQuery.viewInsetsOf(context).bottom
-          : 0,
-    ),
-    child: MiuixSurface(
+          TickerMode.valuesOf(context).enabled,
       child: SafeArea(
         top: false,
         bottom: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(size: constraints.biggest),
-            child: MiuixPopupScope(child: _buildLayout()),
-          ),
-        ),
+        child: MiuixPopupScope(child: _buildLayout()),
       ),
-    ),
-  );
+    );
+  }
+
+  void _handleBack() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    Navigator.of(context).maybePop();
+  }
 
   Widget _buildLayout() => AnimatedBuilder(
     animation: _headerState,
     builder: (context, _) {
-      final insets = MediaQuery.paddingOf(context);
       final media = MediaQuery.of(context);
+      final insets = media.padding;
       final compact =
-          media.viewInsets.bottom > 0 ||
-          (media.orientation == Orientation.landscape &&
-              media.size.shortestSide < 600);
+          media.orientation == Orientation.landscape &&
+          media.size.shortestSide < 600;
       final expandedHeight = compact ? 0.0 : _titleHeight;
       final collapsed = compact ? 0.0 : -_headerState.heightOffset;
-      final bottomPadding = widget.subtitle.isEmpty
+      final bottomPadding = compact
+          ? 0.0
+          : widget.subtitle.isEmpty
           ? MiuixTopAppBarDefaults.largeTitleBottomPadding
           : MiuixTopAppBarDefaults.subtitleBottomPadding;
-      // 正文保留展开标题高度，滚动位移由列表消耗。
-      final contentTop =
-          insets.top +
-          MiuixTopAppBarDefaults.collapsedHeight +
-          expandedHeight +
-          bottomPadding;
+      final toolbarHeight =
+          insets.top + MiuixTopAppBarDefaults.collapsedHeight + bottomPadding;
       return Stack(
         fit: StackFit.expand,
         children: [
@@ -161,17 +157,25 @@ class _AppPageState extends State<AppPage> {
                 }
                 return false;
               },
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: widget.maxContentWidth),
-                  child: MediaQuery.removePadding(
-                    context: context,
-                    removeTop: true,
-                    removeBottom: true,
-                    child: widget.content(
-                      EdgeInsets.only(top: contentTop, bottom: insets.bottom) +
-                          AppPage.contentMargin,
+              child: Padding(
+                padding: EdgeInsets.only(top: toolbarHeight),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: widget.maxContentWidth,
+                    ),
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeTop: true,
+                      removeBottom: true,
+                      child: widget.content(
+                        EdgeInsets.only(
+                              top: expandedHeight,
+                              bottom: insets.bottom,
+                            ) +
+                            AppPage.contentMargin,
+                      ),
                     ),
                   ),
                 ),
@@ -187,6 +191,7 @@ class _AppPageState extends State<AppPage> {
               subtitle: widget.subtitle,
               actions: widget.actions,
               showBack: widget.showBack,
+              onBack: _handleBack,
               titleHeight: expandedHeight,
               collapsed: collapsed,
               topInset: insets.top,
@@ -207,6 +212,7 @@ class _AppPageTopBar extends StatelessWidget {
     required this.subtitle,
     required this.actions,
     required this.showBack,
+    required this.onBack,
     required this.titleHeight,
     required this.collapsed,
     required this.topInset,
@@ -218,6 +224,7 @@ class _AppPageTopBar extends StatelessWidget {
   final String subtitle;
   final List<Widget>? actions;
   final bool showBack;
+  final VoidCallback onBack;
   final double titleHeight;
   final double collapsed;
   final double topInset;
@@ -261,8 +268,7 @@ class _AppPageTopBar extends StatelessWidget {
                                   child: MiuixIconButton(
                                     minWidth: 44,
                                     minHeight: 44,
-                                    onPressed: () =>
-                                        Navigator.of(context).maybePop(),
+                                    onPressed: onBack,
                                     child: const Icon(
                                       Icons.arrow_back_ios_new_rounded,
                                     ),
@@ -310,19 +316,7 @@ class _AppPageTopBar extends StatelessWidget {
                                   padding: EdgeInsets.only(
                                     right: AppPage.contentMargin.right,
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      for (final action in actions!)
-                                        ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            minWidth: 44,
-                                            minHeight: 44,
-                                          ),
-                                          child: action,
-                                        ),
-                                    ],
-                                  ),
+                                  child: _navigationActions(actions),
                                 ),
                         ),
                       ),
@@ -376,3 +370,17 @@ class _AppPageTopBar extends StatelessWidget {
     );
   }
 }
+
+Widget? _navigationActions(List<Widget>? actions) =>
+    actions == null || actions.isEmpty
+    ? null
+    : Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final action in actions)
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              child: action,
+            ),
+        ],
+      );

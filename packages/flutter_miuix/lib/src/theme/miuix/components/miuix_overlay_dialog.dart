@@ -200,10 +200,13 @@ class _MiuixDialogContent extends StatelessWidget {
               child: AutoSpacingText(
                 title!,
                 textAlign: TextAlign.center,
-                style: theme.textStyles.title4.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: titleColor ?? MiuixDialogDefaults.titleColor(context),
-                ).withMiuixWeight(theme.fontWeightAdjustment),
+                style: theme.textStyles.title4
+                    .copyWith(
+                      fontWeight: FontWeight.w600,
+                      color:
+                          titleColor ?? MiuixDialogDefaults.titleColor(context),
+                    )
+                    .withMiuixWeight(theme.fontWeightAdjustment),
               ),
             ),
           ),
@@ -215,16 +218,21 @@ class _MiuixDialogContent extends StatelessWidget {
               child: AutoSpacingText(
                 summary!,
                 textAlign: TextAlign.center,
-                style: theme.textStyles.body1.copyWith(
-                  color:
-                      summaryColor ?? MiuixDialogDefaults.summaryColor(context),
-                ).withMiuixWeight(theme.fontWeightAdjustment),
+                style: theme.textStyles.body1
+                    .copyWith(
+                      color:
+                          summaryColor ??
+                          MiuixDialogDefaults.summaryColor(context),
+                    )
+                    .withMiuixWeight(theme.fontWeightAdjustment),
               ),
             ),
           ),
-        MiuixDismissScope(
-          onDismissRequest: onDismissRequest ?? () {},
-          child: child,
+        Flexible(
+          child: MiuixDismissScope(
+            onDismissRequest: onDismissRequest ?? () {},
+            child: child,
+          ),
         ),
       ],
     );
@@ -270,19 +278,20 @@ class _MiuixDialogContent extends StatelessWidget {
           button: true,
           label: 'Dismiss',
           onTap: onDismissRequest,
-          // AnimatedPadding：键盘高度变化逐帧上报时平滑跟随，避免跳变。
-          child: AnimatedPadding(
-            duration: const Duration(milliseconds: 150),
-            curve: Curves.easeOut,
+          child: Padding(
             padding: EdgeInsets.fromLTRB(
               outsideMargin.width,
               system.top,
               outsideMargin.width,
               math.max(system.bottom, imeBottom) + outsideMargin.height,
             ),
-            child: Align(
-              alignment: isLarge ? Alignment.center : Alignment.bottomCenter,
-              child: panel,
+            child: MediaQuery.removeViewInsets(
+              context: context,
+              removeBottom: true,
+              child: Align(
+                alignment: isLarge ? Alignment.center : Alignment.bottomCenter,
+                child: panel,
+              ),
             ),
           ),
         ),

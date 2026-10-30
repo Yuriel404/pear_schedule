@@ -43,30 +43,37 @@ class AppMessagesState extends State<AppMessages> {
   @override
   Widget build(BuildContext context) => _MessageScope(
     state: this,
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        widget.child,
-        Positioned.fill(
-          child: SafeArea(
-            minimum: EdgeInsets.only(
-              bottom: MediaQuery.viewInsetsOf(context).bottom,
-            ),
-            child: MiuixSnackbarHost(
-              state: _host,
-              builder: (context, data) => Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: widget.floating ? 12 : 0,
+    child: ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      ),
+      child: MiuixSurface(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            widget.child,
+            Positioned.fill(
+              child: SafeArea(
+                minimum: EdgeInsets.only(
+                  bottom: MediaQuery.viewInsetsOf(context).bottom,
                 ),
-                child: MiuixSnackbar(
-                  data: data,
-                  cornerRadius: widget.floating ? 16 : 0,
+                child: MiuixSnackbarHost(
+                  state: _host,
+                  builder: (context, data) => Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: widget.floating ? 12 : 0,
+                    ),
+                    child: MiuixSnackbar(
+                      data: data,
+                      cornerRadius: widget.floating ? 16 : 0,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
-      ],
+      ),
     ),
   );
 }

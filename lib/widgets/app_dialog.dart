@@ -6,16 +6,22 @@ Future<T?> showAppDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
-}) => Navigator.of(context, rootNavigator: true).push<T>(
-  _AppOverlayRoute<T>(builder: builder, dismissible: barrierDismissible),
-);
+}) {
+  FocusManager.instance.primaryFocus?.unfocus();
+  return Navigator.of(context, rootNavigator: true).push<T>(
+    _AppOverlayRoute<T>(builder: builder, dismissible: barrierDismissible),
+  );
+}
 
 Future<T?> showAppBottomSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
-}) => Navigator.of(context, rootNavigator: true).push<T>(
-  _AppOverlayRoute<T>(builder: builder, dismissible: true, sheet: true),
-);
+}) {
+  FocusManager.instance.primaryFocus?.unfocus();
+  return Navigator.of(context, rootNavigator: true).push<T>(
+    _AppOverlayRoute<T>(builder: builder, dismissible: true, sheet: true),
+  );
+}
 
 class _AppOverlayRoute<T> extends PopupRoute<T> {
   _AppOverlayRoute({
@@ -46,6 +52,7 @@ class _AppOverlayRoute<T> extends PopupRoute<T> {
     if (_finishing || willHandlePopInternally) return super.didPop(result);
     if (_closing) return false;
     _closing = true;
+    FocusManager.instance.primaryFocus?.unfocus();
     _result = result;
     visible.value = false;
     return false;
@@ -72,32 +79,27 @@ class _AppOverlayRoute<T> extends PopupRoute<T> {
     child: SafeArea(
       top: false,
       bottom: false,
-      child: LayoutBuilder(
-        builder: (context, constraints) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(size: constraints.biggest),
-          child: MiuixPopupScope(
-            establishRoot: true,
-            child: MiuixPopupHost(
-              child: sheet
-                  ? ValueListenableBuilder<bool>(
-                      valueListenable: visible,
-                      builder: (context, show, _) => MiuixOverlayBottomSheet(
-                        show: show,
-                        outsideMargin: MiuixDialogDefaults.outsideMargin,
-                        insideMargin: Size.zero,
-                        onDismissRequest: () => Navigator.of(context).pop(),
-                        onDismissFinished: finish,
-                        content: SafeArea(
-                          top: false,
-                          left: false,
-                          right: false,
-                          child: Builder(builder: builder),
-                        ),
-                      ),
-                    )
-                  : Builder(builder: builder),
-            ),
-          ),
+      child: MiuixPopupScope(
+        establishRoot: true,
+        child: MiuixPopupHost(
+          child: sheet
+              ? ValueListenableBuilder<bool>(
+                  valueListenable: visible,
+                  builder: (context, show, _) => MiuixOverlayBottomSheet(
+                    show: show,
+                    outsideMargin: MiuixDialogDefaults.outsideMargin,
+                    insideMargin: Size.zero,
+                    onDismissRequest: () => Navigator.of(context).pop(),
+                    onDismissFinished: finish,
+                    content: SafeArea(
+                      top: false,
+                      left: false,
+                      right: false,
+                      child: Builder(builder: builder),
+                    ),
+                  ),
+                )
+              : Builder(builder: builder),
         ),
       ),
     ),
@@ -192,7 +194,7 @@ class AppDialog extends StatelessWidget {
                   ? () => Navigator.of(context).pop()
                   : null,
               onDismissFinished: route.finish,
-              content: body,
+              content: SingleChildScrollView(child: body),
             ),
     );
   }
