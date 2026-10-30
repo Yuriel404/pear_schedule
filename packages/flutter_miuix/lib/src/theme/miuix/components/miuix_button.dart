@@ -40,26 +40,54 @@ class MiuixButtonDefaults {
   );
 
   /// 默认次级按钮颜色。
-  static MiuixButtonColors buttonColors(BuildContext context) {
+  static MiuixButtonColors buttonColors(
+    BuildContext context, {
+    MiuixActionRole role = MiuixActionRole.normal,
+    bool selected = false,
+  }) {
     final c = MiuixTheme.of(context).colors;
+    if (selected) {
+      return MiuixButtonColors(
+        color: role == MiuixActionRole.destructive
+            ? c.errorContainer
+            : c.primaryContainer,
+        disabledColor: c.disabledSecondaryVariant,
+        contentColor: role == MiuixActionRole.destructive
+            ? c.onErrorContainer
+            : c.onPrimaryContainer,
+        disabledContentColor: c.disabledOnSecondaryVariant,
+      );
+    }
     return MiuixButtonColors(
-      color: c.secondaryVariant,
+      color: switch (role) {
+        MiuixActionRole.normal => c.secondaryVariant,
+        MiuixActionRole.primary => c.primary,
+        MiuixActionRole.destructive => c.error,
+      },
       disabledColor: c.disabledSecondaryVariant,
-      contentColor: c.onSecondaryVariant,
+      contentColor: switch (role) {
+        MiuixActionRole.normal => c.onSecondaryVariant,
+        MiuixActionRole.primary => c.onPrimary,
+        MiuixActionRole.destructive => c.onError,
+      },
       disabledContentColor: c.disabledOnSecondaryVariant,
     );
   }
 
   /// 主色按钮颜色。
   static MiuixButtonColors buttonColorsPrimary(BuildContext context) {
-    final c = MiuixTheme.of(context).colors;
-    return MiuixButtonColors(
-      color: c.primary,
-      disabledColor: c.disabledPrimaryButton,
-      contentColor: c.onPrimary,
-      disabledContentColor: c.disabledOnPrimaryButton,
-    );
+    return buttonColors(context, role: MiuixActionRole.primary);
   }
+
+  static MiuixButtonColors textButtonColors(
+    BuildContext context, {
+    MiuixActionRole role = MiuixActionRole.primary,
+  }) => MiuixButtonColors(
+    color: const Color(0x00000000),
+    disabledColor: const Color(0x00000000),
+    contentColor: miuixActionColor(context, role),
+    disabledContentColor: MiuixTheme.of(context).colors.disabledOnSurface,
+  );
 }
 
 /// Miuix 风格的按钮。对应 Kotlin `Button`。
@@ -73,6 +101,8 @@ class MiuixButton extends StatelessWidget {
     this.minWidth = MiuixButtonDefaults.minWidth,
     this.minHeight = MiuixButtonDefaults.minHeight,
     this.colors,
+    this.role = MiuixActionRole.normal,
+    this.selected = false,
     this.insideMargin = MiuixButtonDefaults.insideMargin,
   });
 
@@ -83,12 +113,20 @@ class MiuixButton extends StatelessWidget {
   final double minWidth;
   final double minHeight;
   final MiuixButtonColors? colors;
+  final MiuixActionRole role;
+  final bool selected;
   final EdgeInsetsGeometry insideMargin;
 
   @override
   Widget build(BuildContext context) {
     final theme = MiuixTheme.of(context);
-    final c = colors ?? MiuixButtonDefaults.buttonColors(context);
+    final c =
+        colors ??
+        MiuixButtonDefaults.buttonColors(
+          context,
+          role: role,
+          selected: selected,
+        );
     final effectiveEnabled = enabled && onPressed != null;
     final containerColor = effectiveEnabled ? c.color : c.disabledColor;
     final txtColor = effectiveEnabled ? c.contentColor : c.disabledContentColor;
@@ -129,7 +167,8 @@ class MiuixButton extends StatelessWidget {
       onPressed: effectiveEnabled ? onPressed : null,
       enabled: effectiveEnabled,
       borderRadius: radius,
-      child: content,
+      overlayColor: txtColor,
+      child: Semantics(selected: selected, child: content),
     );
   }
 }
@@ -147,6 +186,7 @@ class MiuixTextButton extends StatelessWidget {
     this.colors,
     this.insideMargin = MiuixButtonDefaults.insideMargin,
     this.textStyle,
+    this.role = MiuixActionRole.primary,
   });
 
   final String text;
@@ -158,6 +198,7 @@ class MiuixTextButton extends StatelessWidget {
   final MiuixButtonColors? colors;
   final EdgeInsetsGeometry insideMargin;
   final TextStyle? textStyle;
+  final MiuixActionRole role;
 
   @override
   Widget build(BuildContext context) {
@@ -168,7 +209,8 @@ class MiuixTextButton extends StatelessWidget {
       cornerRadius: cornerRadius,
       minWidth: minWidth,
       minHeight: minHeight,
-      colors: colors,
+      colors:
+          colors ?? MiuixButtonDefaults.textButtonColors(context, role: role),
       insideMargin: insideMargin,
       child: AutoSpacingText(
         text,

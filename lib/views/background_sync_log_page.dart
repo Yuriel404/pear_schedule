@@ -92,7 +92,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
                       : Icons.info_outline_rounded,
                   size: 18,
                   color: record.succeeded
-                      ? AppColors.primaryDeep
+                      ? AppColors.accent(context)
                       : AppColors.textSecondary(context),
                 ),
                 const SizedBox(width: 8),

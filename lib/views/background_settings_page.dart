@@ -164,6 +164,7 @@ class _BackgroundContent extends StatelessWidget {
                   Expanded(
                     child: MiuixButton(
                       onPressed: onClear,
+                      role: MiuixActionRole.destructive,
                       child: const AppText('清除背景'),
                     ),
                   ),

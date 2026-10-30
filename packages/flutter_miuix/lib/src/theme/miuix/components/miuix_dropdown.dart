@@ -5,6 +5,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import 'package:flutter/material.dart';
+import '../foundation/miuix_pressable.dart';
+import '../foundation/miuix_content_color.dart';
 
 import '../theme/miuix_theme.dart';
 import 'miuix_text.dart';
@@ -31,15 +33,12 @@ class MiuixDropdownItem {
   /// 兼容旧 `SpinnerEntry` 的构造：以 [title]（可空，空则回退空串）作为文本。
   ///
   /// 对应 Kotlin `DropdownItem(icon, title, summary)` 次级构造函数。
-  const MiuixDropdownItem.spinner({
-    this.icon,
-    String? title,
-    this.summary,
-  }) : text = title ?? '',
-       enabled = true,
-       selected = false,
-       onClick = null,
-       children = null;
+  const MiuixDropdownItem.spinner({this.icon, String? title, this.summary})
+    : text = title ?? '',
+      enabled = true,
+      selected = false,
+      onClick = null,
+      children = null;
 
   /// 项显示的文本。
   final String text;
@@ -126,10 +125,7 @@ bool _listEquals(List<MiuixDropdownItem>? a, List<MiuixDropdownItem>? b) {
 /// [MiuixDropdownItem.enabled]。
 @immutable
 class MiuixDropdownEntry {
-  const MiuixDropdownEntry({
-    required this.items,
-    this.enabled = true,
-  });
+  const MiuixDropdownEntry({required this.items, this.enabled = true});
 
   /// 本组内展示的项。
   final List<MiuixDropdownItem> items;
@@ -231,10 +227,10 @@ class MiuixDropdownDefaults {
   static const double dialogHorizontalPadding = 28;
 
   /// 弹窗模式下首/末行的上/下内边距。
-  static const double firstLastVerticalPadding = 20;
+  static const double firstLastVerticalPadding = 11;
 
   /// 弹窗模式下中间行、以及对话框模式下所有行的上/下内边距。
-  static const double middleVerticalPadding = 12;
+  static const double middleVerticalPadding = 11;
 
   /// 前置图标单元格与标题文本之间的间距。
   static const double iconEndPadding = 12;
@@ -294,10 +290,7 @@ class MiuixDropdownDefaults {
 /// 以 [MiuixDropdownDefaults.arrowSize]（10 x 16）绘制，垂直居中，
 /// 颜色由 [actionColor] 决定。通常放在触发行的尾部，指示可展开下拉。
 class MiuixDropdownArrowEndAction extends StatelessWidget {
-  const MiuixDropdownArrowEndAction({
-    super.key,
-    required this.actionColor,
-  });
+  const MiuixDropdownArrowEndAction({super.key, required this.actionColor});
 
   /// 箭头的填充颜色。对应 Kotlin `ColorFilter.tint(actionColor)`。
   final Color actionColor;
@@ -555,27 +548,36 @@ class MiuixDropdownImpl extends StatelessWidget {
     );
 
     Widget sized = Padding(padding: padding, child: row);
-    if (dialogMode) {
-      sized = ConstrainedBox(
-        constraints: const BoxConstraints(
-          minWidth: MiuixDropdownDefaults.minWidth,
-          minHeight: MiuixDropdownDefaults.minHeight,
-        ),
-        child: sized,
-      );
-    }
+    sized = ConstrainedBox(
+      constraints: BoxConstraints(
+        minWidth: dialogMode ? MiuixDropdownDefaults.minWidth : 0,
+        minHeight: dialogMode ? MiuixDropdownDefaults.minHeight : 44,
+      ),
+      child: sized,
+    );
 
     // 背景为纯矩形填充（对应 Compose drawBehind { drawRect }），无圆角、无按压涟漪。
-    final Widget content = ColoredBox(color: backgroundColor, child: sized);
+    final Widget content = ColoredBox(
+      color: backgroundColor,
+      child: MiuixContentColor(
+        color: titleColor,
+        child: IconTheme.merge(
+          data: IconThemeData(color: titleColor),
+          child: sized,
+        ),
+      ),
+    );
 
     return Semantics(
       selected: isSelected,
       button: hasSubmenu,
       inMutuallyExclusiveGroup: !hasSubmenu,
       enabled: enabled,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: enabled ? () => onSelectedIndexChange(index) : null,
+      child: MiuixPressable(
+        overlayColor: titleColor,
+        enabled: enabled,
+        button: false,
+        onPressed: enabled ? () => onSelectedIndexChange(index) : null,
         child: content,
       ),
     );

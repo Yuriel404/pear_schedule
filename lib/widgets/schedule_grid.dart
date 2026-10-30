@@ -412,7 +412,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w400,
-                      color: AppColors.primaryDeep,
+                      color: AppColors.accent(context),
                     ),
                   ),
                 ),
@@ -471,6 +471,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 if (item.source == CourseDataSource.custom)
                   MiuixButton(
                     onPressed: () => _deleteCustomCourse(item),
+                    role: MiuixActionRole.destructive,
                     minWidth: 0,
                     minHeight: 36,
                     insideMargin: const EdgeInsets.symmetric(horizontal: 8),
@@ -498,10 +499,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
-                        Icons.edit_rounded,
-                        color: AppColors.primaryDeep,
-                      ),
+                      const Icon(Icons.edit_rounded),
                       const SizedBox(width: 6),
                       const AppText('编辑'),
                     ],
@@ -553,6 +551,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
       title: '删除课程',
       message: '确定删除“${course.title}”吗？删除后不可恢复。',
       confirmLabel: '删除',
+      confirmRole: MiuixActionRole.destructive,
     );
     if (!confirmed) {
       return;
@@ -576,6 +575,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           '将清除「${course.title}」的全部本地修改（整体编辑、时间、地点），'
           '恢复为教务系统原值。备注会保留。',
       confirmLabel: '重置',
+      confirmRole: MiuixActionRole.destructive,
     );
     if (!confirmed || !mounted) return;
     AppScope.of(context).diagnostics.addAction('重置本地调整', detail: course.title);

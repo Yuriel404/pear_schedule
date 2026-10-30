@@ -256,13 +256,16 @@ class _AppPageTopBar extends StatelessWidget {
                         child: NavigationToolbar(
                           centerMiddle: true,
                           leading: showBack
-                              ? MiuixIconButton(
-                                  minWidth: 44,
-                                  minHeight: 44,
-                                  onPressed: () =>
-                                      Navigator.of(context).maybePop(),
-                                  child: const Icon(
-                                    Icons.arrow_back_ios_new_rounded,
+                              ? Center(
+                                  widthFactor: 1,
+                                  child: MiuixIconButton(
+                                    minWidth: 44,
+                                    minHeight: 44,
+                                    onPressed: () =>
+                                        Navigator.of(context).maybePop(),
+                                    child: const Icon(
+                                      Icons.arrow_back_ios_new_rounded,
+                                    ),
                                   ),
                                 )
                               : null,
@@ -303,18 +306,23 @@ class _AppPageTopBar extends StatelessWidget {
                           ),
                           trailing: actions == null || actions!.isEmpty
                               ? null
-                              : Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    for (final action in actions!)
-                                      ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          minWidth: 44,
-                                          minHeight: 44,
+                              : Padding(
+                                  padding: EdgeInsets.only(
+                                    right: AppPage.contentMargin.right,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      for (final action in actions!)
+                                        ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            minWidth: 44,
+                                            minHeight: 44,
+                                          ),
+                                          child: action,
                                         ),
-                                        child: action,
-                                      ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                         ),
                       ),

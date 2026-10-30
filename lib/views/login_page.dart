@@ -406,7 +406,6 @@ class _LoginPageState extends State<LoginPage> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
-        final headerColor = MiuixTheme.of(context).colors.onSurface;
         // 内容高度随账号状态动态变化：已登录时除基本信息外还有一卡通/校园网/
         // 图书馆/邮箱条目（异步加载完成后才出现），未登录时还有验证码与排查
         // 提示。不可滚动的话，矮屏或小字体设置下底部按钮会被挤出可视区，
@@ -433,7 +432,7 @@ class _LoginPageState extends State<LoginPage> {
                   MiuixPlainTooltip(scope: scope, child: AppText('关于')),
               child: MiuixIconButton(
                 onPressed: () => _showAboutDialog(context),
-                child: Icon(Icons.info_outline_rounded, color: headerColor),
+                child: const Icon(Icons.info_outline_rounded),
               ),
             ),
             MiuixTooltipBox(
@@ -452,7 +451,6 @@ class _LoginPageState extends State<LoginPage> {
                   viewModel.themeMode == 'dark'
                       ? Icons.light_mode_rounded
                       : Icons.dark_mode_rounded,
-                  color: headerColor,
                 ),
               ),
             ),
@@ -493,7 +491,7 @@ class _UpdateCapsule extends StatelessWidget {
                 Icon(
                   Icons.system_update_alt_rounded,
                   size: 15,
-                  color: AppColors.primaryDeep,
+                  color: AppColors.accent(context),
                 ),
                 const SizedBox(width: 5),
                 AppText(
@@ -501,14 +499,14 @@ class _UpdateCapsule extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w400,
-                    color: AppColors.primaryDeep,
+                    color: AppColors.accent(context),
                   ),
                 ),
               ],
             ),
           ),
         ),
-        color: AppColors.primaryDeep.withValues(alpha: 0.12),
+        color: AppColors.accent(context).withValues(alpha: 0.12),
       ),
     );
   }
@@ -582,9 +580,7 @@ class _AboutFeedbackLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final linkColor = AppColors.isDark(context)
-        ? AppColors.primary
-        : AppColors.primaryDeep;
+    final linkColor = AppColors.accent(context);
     return MiuixSurface(
       child: MiuixPressable(
         borderRadius: BorderRadius.circular(14),
@@ -1253,10 +1249,10 @@ class _LoginCardState extends State<LoginCard> {
             const SizedBox(height: 12),
             AppSelectableText(
               viewModel.lastError!,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 height: 1.4,
-                color: Color(0xFFB42318),
+                color: AppColors.destructive(context),
                 fontWeight: FontWeight.w400,
               ),
             ),
@@ -1389,12 +1385,7 @@ class _LoggedInPanel extends StatelessWidget {
       const SizedBox(height: 12),
       MiuixTextButton(
         '退出登录',
-        colors: MiuixButtonColors(
-          color: const Color(0x00000000),
-          disabledColor: const Color(0x00000000),
-          contentColor: MiuixTheme.of(context).colors.primary,
-          disabledContentColor: MiuixTheme.of(context).colors.disabledOnSurface,
-        ),
+        role: MiuixActionRole.destructive,
         onPressed: isLoading
             ? null
             : () {
@@ -1749,7 +1740,7 @@ class _EmailDialogOption extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               children: [
-                Icon(icon, size: 18, color: AppColors.primaryDeep),
+                Icon(icon, size: 18, color: AppColors.accent(context)),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -1919,8 +1910,8 @@ class _IdsFailureReminders extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark(context);
-    final linkColor = isDark ? AppColors.primary : AppColors.primaryDeep;
-    final accent = const Color(0xFFB45309);
+    final linkColor = AppColors.accent(context);
+    final accent = AppColors.warning(context);
     final baseStyle = TextStyle(
       fontSize: 12,
       height: 1.5,
@@ -2063,7 +2054,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
     );
 
     return AppDialog(
-      icon: const Icon(Icons.login_outlined, color: AppColors.primaryDeep),
+      icon: Icon(Icons.login_outlined, color: AppColors.accent(context)),
       title: IdsSingleSessionHint.title,
       content: RawScrollbar(
         controller: _scrollController,
@@ -2160,9 +2151,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
 
 /// 句内链接「关闭单处登录」：「单处登录提示」与「强制登录」说明共用。
 InlineSpan _closeSingleSessionSpan(BuildContext context, VoidCallback onTap) {
-  final linkColor = AppColors.isDark(context)
-      ? AppColors.primary
-      : AppColors.primaryDeep;
+  final linkColor = AppColors.accent(context);
   return WidgetSpan(
     alignment: PlaceholderAlignment.baseline,
     baseline: TextBaseline.alphabetic,
@@ -2276,8 +2265,8 @@ class _WebProxyFailureReminders extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark(context);
-    final linkColor = isDark ? AppColors.primary : AppColors.primaryDeep;
-    final accent = const Color(0xFFB45309);
+    final linkColor = AppColors.accent(context);
+    final accent = AppColors.warning(context);
     final baseStyle = TextStyle(
       fontSize: 12,
       height: 1.5,

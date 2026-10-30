@@ -22,7 +22,11 @@ Future<DateTime?> showAppDatePicker({
         onDateChanged: (date) => selected = date,
       ),
       actions: [
-        MiuixTextButton('取消', onPressed: () => Navigator.of(context).pop()),
+        MiuixTextButton(
+          '取消',
+          role: MiuixActionRole.normal,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
         MiuixTextButton(
           '确定',
           colors: MiuixButtonDefaults.buttonColorsPrimary(context),

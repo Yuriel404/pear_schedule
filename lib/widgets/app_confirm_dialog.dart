@@ -11,6 +11,7 @@ Future<bool> showAppConfirmDialog(
   required String message,
   required String confirmLabel,
   String cancelLabel = '取消',
+  MiuixActionRole confirmRole = MiuixActionRole.primary,
 }) async {
   final confirmed = await showAppDialog<bool>(
     context: context,
@@ -19,6 +20,7 @@ Future<bool> showAppConfirmDialog(
       message: message,
       confirmLabel: confirmLabel,
       cancelLabel: cancelLabel,
+      confirmRole: confirmRole,
     ),
   );
   return confirmed ?? false;
@@ -31,12 +33,14 @@ class AppConfirmDialog extends StatelessWidget {
     required this.message,
     required this.confirmLabel,
     this.cancelLabel = '取消',
+    this.confirmRole = MiuixActionRole.primary,
   });
 
   final String title;
   final String message;
   final String confirmLabel;
   final String cancelLabel;
+  final MiuixActionRole confirmRole;
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +60,7 @@ class AppConfirmDialog extends StatelessWidget {
           child: AppText(cancelLabel),
         ),
         MiuixButton(
-          colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+          role: confirmRole,
           onPressed: () => Navigator.of(context).pop(true),
           child: AppText(confirmLabel),
         ),

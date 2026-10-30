@@ -95,8 +95,12 @@ class _AppMenuState extends State<AppMenu> {
 
   void _open() {
     final box = _anchorKey.currentContext!.findRenderObject() as RenderBox;
+    final overlay =
+        Overlay.of(context, rootOverlay: true).context.findRenderObject()
+            as RenderBox;
     setState(() {
-      _anchorBounds = box.localToGlobal(Offset.zero) & box.size;
+      _anchorBounds =
+          box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
       _expanded = true;
     });
     final route = ModalRoute.of(context);
@@ -139,7 +143,7 @@ class _AppMenuState extends State<AppMenu> {
     final trigger = widget.icon != null
         ? MiuixIconButton(
             onPressed: onPressed,
-            backgroundColor: _expanded ? colors.secondaryVariant : null,
+            selected: _expanded,
             child: widget.icon!,
           )
         : ClipPath(
@@ -201,12 +205,16 @@ class _AppMenuState extends State<AppMenu> {
         MiuixWindowListPopup(
           show: _expanded,
           anchorBounds: _anchorBounds,
+          alignment: MiuixPopupAlign.end,
           popupPositionProvider:
               MiuixListPopupDefaults.dropdownPositionProvider(
                 horizontalMargin: 12,
               ),
           onDismissRequest: _close,
-          maxHeight: math.min(256.0, availableHeight / 2),
+          maxHeight: math.min(
+            MiuixBasicComponentDefaults.minHeight * 5,
+            availableHeight / 2,
+          ),
           minWidth: math.min(MiuixListPopupDefaults.minWidth, availableWidth),
           content: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: availableWidth),

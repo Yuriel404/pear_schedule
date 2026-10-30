@@ -4,6 +4,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import 'package:flutter/widgets.dart';
+import '../theme/miuix_theme.dart';
+
+enum MiuixActionRole { normal, primary, destructive }
+
+Color miuixActionColor(BuildContext context, MiuixActionRole role) {
+  final colors = MiuixTheme.of(context).colors;
+  return switch (role) {
+    MiuixActionRole.normal => colors.onSurface,
+    MiuixActionRole.primary => colors.primary,
+    MiuixActionRole.destructive => colors.error,
+  };
+}
 
 /// 向子树传递一个默认的"内容色"（文字/图标色）。
 class MiuixContentColor extends InheritedWidget {

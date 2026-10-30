@@ -28,25 +28,12 @@ class AppArrowPreference extends StatelessWidget {
     return AppPreference(
       title: title,
       summary: summary,
+      value: value,
       startAction: startAction,
       onClick: onClick,
       insideMargin: insideMargin,
       alignLeading: alignLeading,
       endActions: [
-        if (value != null)
-          Flexible(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(end: 8),
-              child: MiuixText(
-                value!,
-                style: theme.textStyles.body1,
-                color: theme.colors.onSurfaceVariantSummary,
-                textAlign: TextAlign.end,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
         Transform.flip(
           flipX: Directionality.of(context) == TextDirection.rtl,
           child: MiuixIcon(

@@ -164,8 +164,8 @@ class _DropdownPositionProvider implements MiuixPopupPositionProvider {
   }) {
     final resolved = _resolvePopupAlign(alignment, textDirection);
     final x = resolved == MiuixPopupAlign.end
-        ? anchorBounds.right - popupContentSize.width - popupMargin.right
-        : anchorBounds.left + popupMargin.left;
+        ? anchorBounds.right - popupContentSize.width
+        : anchorBounds.left;
     final y = _fallbackVerticalPosition(
       anchorBounds,
       windowBounds,
@@ -424,7 +424,7 @@ MiuixListPopupLayoutInfo computeListPopupLayoutInfo(
 ///
 /// 宽度限制为 200–288 逻辑像素；高度内在测量只统计前八项，与原实现
 /// 一致。建议由 popup host 在外层提供最大高度约束。
-class MiuixListPopupColumn extends StatelessWidget {
+class MiuixListPopupColumn extends StatefulWidget {
   const MiuixListPopupColumn({
     super.key,
     required this.children,
@@ -437,12 +437,36 @@ class MiuixListPopupColumn extends StatelessWidget {
   final ScrollPhysics? physics;
 
   @override
+  State<MiuixListPopupColumn> createState() => _MiuixListPopupColumnState();
+}
+
+class _MiuixListPopupColumnState extends State<MiuixListPopupColumn> {
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.scrollController ?? _scrollController;
     return FocusTraversalGroup(
-      child: SingleChildScrollView(
-        controller: scrollController,
-        physics: physics ?? const ClampingScrollPhysics(),
-        child: _IntrinsicPopupColumn(children: children),
+      child: RawScrollbar(
+        controller: controller,
+        thumbVisibility: true,
+        radius: const Radius.circular(2),
+        thickness: 3,
+        mainAxisMargin: 16,
+        crossAxisMargin: 4,
+        thumbColor: MiuixTheme.of(context).colors.onSurfaceVariantActions,
+        child: SingleChildScrollView(
+          controller: controller,
+          primary: false,
+          physics: widget.physics ?? const ClampingScrollPhysics(),
+          child: _IntrinsicPopupColumn(children: widget.children),
+        ),
       ),
     );
   }

@@ -11,6 +11,74 @@ import 'package:flutter/rendering.dart';
 import '../foundation/miuix_pressable.dart';
 import '../theme/miuix_theme.dart';
 import 'miuix_text.dart';
+import 'miuix_card.dart';
+import 'miuix_divider.dart';
+import 'miuix_small_title.dart';
+
+class MiuixPreferenceGroup extends StatelessWidget {
+  const MiuixPreferenceGroup({
+    super.key,
+    required this.children,
+    this.title,
+    this.footer,
+    this.hasLeading = false,
+  });
+
+  final List<Widget> children;
+  final String? title;
+  final String? footer;
+  final bool hasLeading;
+
+  static bool contains(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PreferenceGroupScope>() !=
+      null;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (title != null) MiuixSmallTitle(title!),
+      _PreferenceGroupScope(
+        child: MiuixCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var index = 0; index < children.length; index++) ...[
+                if (index > 0)
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      start: hasLeading ? 48 : 16,
+                      end: 16,
+                    ),
+                    child: const MiuixHorizontalDivider(),
+                  ),
+                children[index],
+              ],
+            ],
+          ),
+        ),
+      ),
+      if (footer != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: MiuixText(
+            footer!,
+            style: MiuixTheme.of(context).textStyles.footnote1,
+            color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
+          ),
+        ),
+    ],
+  );
+}
+
+class _PreferenceGroupScope extends InheritedWidget {
+  const _PreferenceGroupScope({required super.child});
+
+  @override
+  bool updateShouldNotify(_PreferenceGroupScope oldWidget) => false;
+}
 
 /// BasicComponent 颜色配置。对应 Kotlin `BasicComponentColors`。
 @immutable
@@ -31,11 +99,13 @@ class MiuixBasicComponentColors {
 class MiuixBasicComponentDefaults {
   MiuixBasicComponentDefaults._();
 
-  /// 组件内边距：水平 16，垂直 11 逻辑像素。
+  /// 组件内边距：水平 16，垂直 8 逻辑像素。
   static const EdgeInsets insideMargin = EdgeInsets.symmetric(
     horizontal: 16,
-    vertical: 11,
+    vertical: 8,
   );
+
+  static const double minHeight = 44;
 
   /// 标题默认颜色。
   static MiuixBasicComponentColors titleColor(BuildContext context) {
@@ -130,16 +200,20 @@ class MiuixBasicComponent extends StatelessWidget {
           if (summary != null)
             MiuixText(
               summary!,
-              style: theme.textStyles.body2,
+              style: theme.textStyles.footnote1,
               color: resolvedSummaryColor.resolve(enabled),
             ),
         ];
 
-    final center = Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: centerChildren,
+    final margin = insideMargin.resolve(Directionality.of(context));
+    final center = Padding(
+      padding: EdgeInsets.only(top: margin.top, bottom: margin.bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: centerChildren,
+      ),
     );
     final hasSideActions = startAction != null || endActions != null;
     Widget mainContent;
@@ -178,12 +252,21 @@ class MiuixBasicComponent extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         mainContent,
-        if (bottomAction != null) ...[const SizedBox(height: 8), bottomAction!],
+        if (bottomAction != null)
+          Padding(
+            padding: EdgeInsets.only(bottom: margin.bottom),
+            child: bottomAction,
+          ),
       ],
     );
-    body = Padding(padding: insideMargin, child: body);
+    body = Padding(
+      padding: EdgeInsets.only(left: margin.left, right: margin.right),
+      child: body,
+    );
     body = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 44),
+      constraints: const BoxConstraints(
+        minHeight: MiuixBasicComponentDefaults.minHeight,
+      ),
       child: body,
     );
 

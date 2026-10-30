@@ -12,6 +12,8 @@ import 'package:flutter/cupertino.dart' show CupertinoTextField;
 import '../foundation/miuix_squircle.dart';
 import '../theme/miuix_text_styles.dart';
 import '../theme/miuix_theme.dart';
+import 'miuix_basic_component.dart';
+import 'miuix_text.dart';
 
 /// TextField 颜色配置。对应 Kotlin `TextFieldColors`。
 @immutable
@@ -244,6 +246,35 @@ class _MiuixTextFieldState extends State<MiuixTextField>
         .withMiuixWeight(theme.fontWeightAdjustment);
     final cursorColor = widget.cursorColor ?? colors.borderColor;
 
+    if (MiuixPreferenceGroup.contains(context)) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.enabled ? _focusNode.requestFocus : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: MiuixBasicComponentDefaults.minHeight,
+          ),
+          child: Padding(
+            padding: MiuixBasicComponentDefaults.insideMargin,
+            child: Row(
+              children: [
+                Flexible(child: MiuixText(widget.label, style: textStyle)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _buildInput(
+                    textStyle: textStyle,
+                    cursorColor: cursorColor,
+                    textAlign: TextAlign.end,
+                  ),
+                ),
+                if (widget.trailingIcon != null) widget.trailingIcon!,
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return AnimatedBuilder(
       animation: Listenable.merge([_labelController, _borderController]),
       builder: (context, _) {
@@ -315,6 +346,31 @@ class _MiuixTextFieldState extends State<MiuixTextField>
     );
   }
 
+  Widget _buildInput({
+    required TextStyle textStyle,
+    required Color cursorColor,
+    TextAlign textAlign = TextAlign.start,
+  }) => CupertinoTextField(
+    controller: _controller,
+    focusNode: _focusNode,
+    enabled: widget.enabled,
+    readOnly: widget.readOnly,
+    autofocus: widget.autofocus,
+    style: textStyle,
+    textAlign: textAlign,
+    cursorColor: cursorColor,
+    keyboardType: widget.keyboardType,
+    textInputAction: widget.textInputAction,
+    textCapitalization: widget.textCapitalization,
+    obscureText: widget.obscureText,
+    maxLines: (widget.singleLine || widget.obscureText) ? 1 : widget.maxLines,
+    minLines: widget.minLines,
+    onChanged: widget.onChanged,
+    onSubmitted: widget.onSubmitted,
+    decoration: null,
+    padding: EdgeInsets.zero,
+  );
+
   Widget _buildTextArea({
     required TextStyle textStyle,
     required Color cursorColor,
@@ -336,28 +392,7 @@ class _MiuixTextFieldState extends State<MiuixTextField>
         // 输入框：Floating 时下移，腾出标签空间
         Padding(
           padding: EdgeInsets.only(top: floatOffset),
-          child: CupertinoTextField(
-            controller: _controller,
-            focusNode: _focusNode,
-            enabled: widget.enabled,
-            readOnly: widget.readOnly,
-            autofocus: widget.autofocus,
-            style: textStyle,
-            cursorColor: cursorColor,
-            keyboardType: widget.keyboardType,
-            textInputAction: widget.textInputAction,
-            textCapitalization: widget.textCapitalization,
-            obscureText: widget.obscureText,
-            // obscureText 时 Flutter 强制要求 maxLines=1；singleLine 也强制单行。
-            maxLines: (widget.singleLine || widget.obscureText)
-                ? 1
-                : widget.maxLines,
-            minLines: widget.minLines,
-            onChanged: widget.onChanged,
-            onSubmitted: widget.onSubmitted,
-            decoration: null,
-            padding: EdgeInsets.zero,
-          ),
+          child: _buildInput(textStyle: textStyle, cursorColor: cursorColor),
         ),
         // 标签：Floating 时上移。必须 IgnorePointer——RenderParagraph 参与命中
         // 测试且 Stack 命中即止，否则占位/标签文字会吞掉点击，点在文字上

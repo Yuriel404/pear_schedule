@@ -17,11 +17,11 @@ import 'miuix_overlay_dialog.dart';
 
 /// 在弹窗容器内渲染 [MiuixDropdownEntry] 分组列表。对应 Kotlin `DropdownEntriesPopupContent`。
 ///
-/// 内部计算弹窗全局的 first/last：仅整个弹窗的第一行与最后一行获得更大的首/末内边距；
+/// 内部计算弹窗全局的 first/last：首行、末行与中间行采用统一的垂直内边距；
 /// 分组边界回退到中间行内边距。分组之间插入 1.5dp 分隔线（水平/垂直各 4dp 边距）。
 ///
 /// 调用方负责将其放入 [MiuixListPopupColumn] 之类的滚动容器中。本组件本身不滚动。
-class MiuixDropdownEntriesPopupContent extends StatelessWidget {
+class MiuixDropdownEntriesPopupContent extends StatefulWidget {
   const MiuixDropdownEntriesPopupContent({
     super.key,
     required this.entries,
@@ -39,9 +39,33 @@ class MiuixDropdownEntriesPopupContent extends StatelessWidget {
   final void Function(int entryIdx, int itemIdx) onItemClick;
 
   @override
+  State<MiuixDropdownEntriesPopupContent> createState() =>
+      _MiuixDropdownEntriesPopupContentState();
+}
+
+class _MiuixDropdownEntriesPopupContentState
+    extends State<MiuixDropdownEntriesPopupContent> {
+  final _selectedKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final selectedContext = _selectedKey.currentContext;
+      if (selectedContext == null) return;
+      Scrollable.of(selectedContext).position.ensureVisible(
+        selectedContext.findRenderObject()!,
+        alignment: 0.5,
+      );
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final entries = widget.entries;
     final int lastEntryIdx = entries.length - 1;
     final List<Widget> children = <Widget>[];
+    var selectedKeyAssigned = false;
     for (int entryIdx = 0; entryIdx < entries.length; entryIdx++) {
       final entry = entries[entryIdx];
       final int lastItemIdx = entry.items.length - 1;
@@ -49,24 +73,32 @@ class MiuixDropdownEntriesPopupContent extends StatelessWidget {
       final bool isLastEntry = entryIdx == lastEntryIdx;
       for (int itemIdx = 0; itemIdx < entry.items.length; itemIdx++) {
         final option = entry.items[itemIdx];
-        children.add(MiuixDropdownImpl(
-          key: ValueKey<String>('dropdown-$entryIdx-$itemIdx'),
-          item: option,
-          optionSize: entry.items.length,
-          isSelected: option.selected,
-          index: itemIdx,
-          dropdownColors: dropdownColors,
-          enabled: entry.enabled && option.enabled,
-          isFirst: isFirstEntry && itemIdx == 0,
-          isLast: isLastEntry && itemIdx == lastItemIdx,
-          onSelectedIndexChange: (idx) => onItemClick(entryIdx, idx),
-        ));
+        final revealSelected = option.selected && !selectedKeyAssigned;
+        if (revealSelected) selectedKeyAssigned = true;
+        children.add(
+          MiuixDropdownImpl(
+            key: revealSelected
+                ? _selectedKey
+                : ValueKey<String>('dropdown-$entryIdx-$itemIdx'),
+            item: option,
+            optionSize: entry.items.length,
+            isSelected: option.selected,
+            index: itemIdx,
+            dropdownColors: widget.dropdownColors,
+            enabled: entry.enabled && option.enabled,
+            isFirst: isFirstEntry && itemIdx == 0,
+            isLast: isLastEntry && itemIdx == lastItemIdx,
+            onSelectedIndexChange: (idx) => widget.onItemClick(entryIdx, idx),
+          ),
+        );
       }
       if (entryIdx != lastEntryIdx) {
-        children.add(const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-          child: MiuixHorizontalDivider(thickness: 1.5),
-        ));
+        children.add(
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+            child: MiuixHorizontalDivider(thickness: 1.5),
+          ),
+        );
       }
     }
     return Column(
@@ -103,26 +135,30 @@ class MiuixDropdownEntriesDialogItems extends StatelessWidget {
       final int lastItemIdx = entry.items.length - 1;
       for (int itemIdx = 0; itemIdx < entry.items.length; itemIdx++) {
         final item = entry.items[itemIdx];
-        children.add(MiuixDropdownImpl(
-          key: ValueKey<String>('dialog-$entryIdx-$itemIdx'),
-          item: item,
-          optionSize: entry.items.length,
-          isSelected: item.selected,
-          index: itemIdx,
-          dropdownColors: dropdownColors,
-          enabled: entry.enabled && item.enabled,
-          dialogMode: true,
-          onSelectedIndexChange: (idx) => onItemClick(entryIdx, idx),
-        ));
+        children.add(
+          MiuixDropdownImpl(
+            key: ValueKey<String>('dialog-$entryIdx-$itemIdx'),
+            item: item,
+            optionSize: entry.items.length,
+            isSelected: item.selected,
+            index: itemIdx,
+            dropdownColors: dropdownColors,
+            enabled: entry.enabled && item.enabled,
+            dialogMode: true,
+            onSelectedIndexChange: (idx) => onItemClick(entryIdx, idx),
+          ),
+        );
         // 在每组最后一项之后插入分隔线，除非是最后一组
         if (itemIdx == lastItemIdx && entryIdx != lastEntryIdx) {
-          children.add(KeyedSubtree(
-            key: ValueKey<String>('divider-$entryIdx'),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              child: MiuixHorizontalDivider(thickness: 1.5),
+          children.add(
+            KeyedSubtree(
+              key: ValueKey<String>('divider-$entryIdx'),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                child: MiuixHorizontalDivider(thickness: 1.5),
+              ),
             ),
-          ));
+          );
         }
       }
     }
@@ -177,8 +213,7 @@ class MiuixOverlayDropdownPopup extends StatelessWidget {
   final bool renderInRootScaffold;
   final bool? collapseOnSelection;
 
-  bool get _collapse =>
-      collapseOnSelection ?? (effectiveEntries.length <= 1);
+  bool get _collapse => collapseOnSelection ?? (effectiveEntries.length <= 1);
 
   List<MiuixDropdownEntry> get effectiveEntries =>
       entry != null ? <MiuixDropdownEntry>[entry!] : entries;
@@ -252,8 +287,7 @@ class MiuixWindowDropdownPopup extends StatelessWidget {
   final MiuixDropdownColors dropdownColors;
   final bool? collapseOnSelection;
 
-  bool get _collapse =>
-      collapseOnSelection ?? (effectiveEntries.length <= 1);
+  bool get _collapse => collapseOnSelection ?? (effectiveEntries.length <= 1);
 
   List<MiuixDropdownEntry> get effectiveEntries =>
       entry != null ? <MiuixDropdownEntry>[entry!] : entries;
@@ -329,8 +363,7 @@ class MiuixOverlayDropdownDialog extends StatelessWidget {
   final bool renderInRootScaffold;
   final bool? collapseOnSelection;
 
-  bool get _collapse =>
-      collapseOnSelection ?? (effectiveEntries.length <= 1);
+  bool get _collapse => collapseOnSelection ?? (effectiveEntries.length <= 1);
 
   List<MiuixDropdownEntry> get effectiveEntries =>
       entry != null ? <MiuixDropdownEntry>[entry!] : entries;
@@ -404,8 +437,7 @@ class MiuixWindowDropdownDialog extends StatelessWidget {
   final MiuixDropdownColors dropdownColors;
   final bool? collapseOnSelection;
 
-  bool get _collapse =>
-      collapseOnSelection ?? (effectiveEntries.length <= 1);
+  bool get _collapse => collapseOnSelection ?? (effectiveEntries.length <= 1);
 
   List<MiuixDropdownEntry> get effectiveEntries =>
       entry != null ? <MiuixDropdownEntry>[entry!] : entries;

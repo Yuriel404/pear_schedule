@@ -104,10 +104,10 @@ Future<void> showCourseDetailSheet(
                           ),
                           child: AppText(
                             data.badgeLabel!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w400,
-                              color: AppColors.primaryDeep,
+                              color: AppColors.accent(context),
                             ),
                           ),
                         ),

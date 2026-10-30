@@ -77,6 +77,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
           '这些都是可以自动恢复的内容：图片会重新下载、课表与成绩需要重新同步。'
           '自定义课程、备注、调课、背景图与开学日期不会被清理。',
       confirmLabel: '清理',
+      confirmRole: MiuixActionRole.destructive,
     );
     if (!confirmed || !mounted) return;
 
@@ -187,7 +188,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                           ? null
                           : () =>
                                 _clear(Set<StorageCleanupTarget>.of(_selected)),
-                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                      role: MiuixActionRole.destructive,
                       child: AppText(
                         _selected.isEmpty
                             ? '清理选中项'
@@ -206,6 +207,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                                 if (item.clearable && item.bytes > 0)
                                   item.target,
                             }),
+                      role: MiuixActionRole.destructive,
                       child: const AppText('一键清理全部'),
                     ),
                   ),
@@ -264,7 +266,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
             AppText(
               formatStorageBytes(item.bytes),
               style: TextStyle(
-                color: enabled ? AppColors.primaryDeep : textSecondary,
+                color: enabled ? AppColors.accent(context) : textSecondary,
                 fontSize: 14,
                 fontWeight: FontWeight.w400,
               ),

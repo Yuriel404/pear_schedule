@@ -403,10 +403,10 @@ class CourseQueryLessonTile extends StatelessWidget {
                   ),
                   child: AppText(
                     canAudit ? '可蹭' : '冲突',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w400,
-                      color: AppColors.primaryDeep,
+                      color: AppColors.accent(context),
                     ),
                   ),
                 ),
@@ -788,7 +788,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w400,
                                 color: highlightedDayIndex == index
-                                    ? AppColors.primaryDeep
+                                    ? AppColors.accent(context)
                                     : AppColors.textPrimary(context),
                               ),
                             ),

@@ -63,6 +63,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       title: '清空诊断日志',
       message: '将删除已保存的全部日志段，操作不可恢复。',
       confirmLabel: '清空',
+      confirmRole: MiuixActionRole.destructive,
     );
     if (!confirmed || !mounted) return;
     await _log.clear();
@@ -170,6 +171,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               label: '清空',
               child: MiuixIconButton(
                 onPressed: entries.isEmpty ? null : _confirmClear,
+                role: MiuixActionRole.destructive,
                 child: const Icon(Icons.delete_outline_rounded),
               ),
             ),
@@ -233,7 +235,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               Icon(
                 Icons.warning_amber_rounded,
                 size: 18,
-                color: AppColors.primaryDeep,
+                color: AppColors.accent(context),
               ),
               const SizedBox(width: 6),
               AppText(
@@ -331,7 +333,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 fontSize: 12,
                 height: 1.4,
                 fontWeight: FontWeight.w400,
-                color: const Color(0xFFB26A00),
+                color: AppColors.warning(context),
               ),
             ),
           ),
@@ -425,12 +427,12 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
     final record = entry.http;
     final textSecondary = AppColors.textSecondary(context);
     final accent = entry.isError
-        ? const Color(0xFFB42318)
+        ? AppColors.destructive(context)
         : entry.isAction
-        ? const Color(0xFF3A6EA5)
+        ? AppColors.accent(context)
         : entry.isResult
-        ? const Color(0xFF2E9E6B)
-        : AppColors.primaryDeep;
+        ? AppColors.success(context)
+        : AppColors.accent(context);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -502,7 +504,9 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
                         size: 16,
                       ),
                       const SizedBox(width: 8),
-                      AppText(_sharing ? '导出中…' : (kIsWeb ? '导出并下载' : '导出这条并分享')),
+                      AppText(
+                        _sharing ? '导出中…' : (kIsWeb ? '导出并下载' : '导出这条并分享'),
+                      ),
                     ],
                   ),
                 ),

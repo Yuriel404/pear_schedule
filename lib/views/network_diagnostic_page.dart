@@ -305,7 +305,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
       );
     }
 
-    final color = _statusColor(result.status);
+    final color = _statusColor(context, result.status);
     final total = result.totalMs;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -466,14 +466,15 @@ List<String> _errorLines(String? errorType, String? errorMessage) {
 
 String _ms(int? value) => value == null ? '' : ' · $value ms';
 
-Color _statusColor(NetworkDiagnosticStatus status) => switch (status) {
-  NetworkDiagnosticStatus.reachable => const Color(0xFF2E9E6B),
-  NetworkDiagnosticStatus.timeout => const Color(0xFFB26A00),
-  NetworkDiagnosticStatus.dnsFailure ||
-  NetworkDiagnosticStatus.connectFailure ||
-  NetworkDiagnosticStatus.tlsFailure ||
-  NetworkDiagnosticStatus.unknownFailure => const Color(0xFFB42318),
-};
+Color _statusColor(BuildContext context, NetworkDiagnosticStatus status) =>
+    switch (status) {
+      NetworkDiagnosticStatus.reachable => AppColors.success(context),
+      NetworkDiagnosticStatus.timeout => AppColors.warning(context),
+      NetworkDiagnosticStatus.dnsFailure ||
+      NetworkDiagnosticStatus.connectFailure ||
+      NetworkDiagnosticStatus.tlsFailure ||
+      NetworkDiagnosticStatus.unknownFailure => AppColors.destructive(context),
+    };
 
 IconData _statusIcon(NetworkDiagnosticStatus status) => switch (status) {
   NetworkDiagnosticStatus.reachable => Icons.check_circle_rounded,
@@ -483,9 +484,9 @@ IconData _statusIcon(NetworkDiagnosticStatus status) => switch (status) {
 
 Color _overallColor(BuildContext context, NetworkDiagnosticOverall overall) =>
     switch (overall) {
-      NetworkDiagnosticOverall.allReachable => const Color(0xFF2E9E6B),
-      NetworkDiagnosticOverall.partial => const Color(0xFFB26A00),
-      NetworkDiagnosticOverall.noneReachable => const Color(0xFFB42318),
+      NetworkDiagnosticOverall.allReachable => AppColors.success(context),
+      NetworkDiagnosticOverall.partial => AppColors.warning(context),
+      NetworkDiagnosticOverall.noneReachable => AppColors.destructive(context),
       _ => AppColors.textSecondary(context),
     };
 

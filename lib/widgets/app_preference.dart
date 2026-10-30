@@ -20,9 +20,11 @@ class AppPreference extends MiuixBasicComponent {
     super.enabled,
     super.content,
     this.alignLeading = false,
+    this.value,
   });
 
   final bool alignLeading;
+  final String? value;
 
   @override
   Widget build(BuildContext context) => MiuixBasicComponent(
@@ -39,7 +41,21 @@ class AppPreference extends MiuixBasicComponent {
             ),
           )
         : startAction,
-    endActions: endActions,
+    endActions: value == null
+        ? endActions
+        : [
+            Flexible(
+              child: MiuixText(
+                value!,
+                style: MiuixTheme.of(context).textStyles.body2,
+                color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (endActions?.isNotEmpty ?? false) const SizedBox(width: 8),
+            ...?endActions,
+          ],
     bottomAction: bottomAction,
     insideMargin: insideMargin,
     onClick: onClick,
@@ -51,33 +67,12 @@ class AppPreference extends MiuixBasicComponent {
   );
 }
 
-class AppPreferenceGroup extends StatelessWidget {
+class AppPreferenceGroup extends MiuixPreferenceGroup {
   const AppPreferenceGroup({
     super.key,
-    required this.children,
-    this.hasLeading = false,
+    required super.children,
+    super.hasLeading,
+    super.title,
+    super.footer,
   });
-
-  final List<Widget> children;
-  final bool hasLeading;
-
-  @override
-  Widget build(BuildContext context) => MiuixCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var index = 0; index < children.length; index++) ...[
-          if (index > 0)
-            Padding(
-              padding: EdgeInsetsDirectional.only(
-                start: hasLeading ? 48 : 16,
-                end: 16,
-              ),
-              child: const MiuixHorizontalDivider(),
-            ),
-          children[index],
-        ],
-      ],
-    ),
-  );
 }

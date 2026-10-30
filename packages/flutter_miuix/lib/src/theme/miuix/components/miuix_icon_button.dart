@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 
 import '../foundation/miuix_pressable.dart';
+import '../foundation/miuix_content_color.dart';
 import '../foundation/miuix_squircle.dart';
 import '../theme/miuix_theme.dart';
 
@@ -15,7 +16,7 @@ class MiuixIconButtonDefaults {
   static const double minWidth = 44;
   static const double minHeight = 44;
 
-  /// 圆形（直径 40）。
+  /// 圆形按钮的圆角半径。
   static const double cornerRadius = 40;
 }
 
@@ -31,6 +32,8 @@ class MiuixIconButton extends StatelessWidget {
     this.minHeight = MiuixIconButtonDefaults.minHeight,
     this.minWidth = MiuixIconButtonDefaults.minWidth,
     this.holdDownState = false,
+    this.role = MiuixActionRole.primary,
+    this.selected = false,
   });
 
   final VoidCallback? onPressed;
@@ -46,25 +49,55 @@ class MiuixIconButton extends StatelessWidget {
 
   /// 强制按住视觉态。对应 Kotlin `holdDownState`，下拉菜单展开期间置 true。
   final bool holdDownState;
+  final MiuixActionRole role;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
     final effectiveEnabled = enabled && onPressed != null;
+    final colors = MiuixTheme.of(context).colors;
+    final foreground = effectiveEnabled
+        ? miuixActionColor(
+            context,
+            selected && role == MiuixActionRole.normal
+                ? MiuixActionRole.primary
+                : role,
+          )
+        : colors.disabledOnSurface;
+    final background =
+        !effectiveEnabled && (selected || backgroundColor != null)
+        ? colors.disabledSecondaryVariant
+        : backgroundColor ??
+              (selected
+                  ? (role == MiuixActionRole.destructive
+                        ? colors.errorContainer
+                        : colors.primaryContainer)
+                  : null);
     final shape = MiuixSquircleBorder(cornerRadius: cornerRadius);
     final radius = BorderRadius.circular(cornerRadius);
 
     // widthFactor/heightFactor=1：Center 贴内容尺寸（再由 ConstrainedBox 保证
-    // 最小 40）。对应 Compose `defaultMinSize + contentAlignment=Center`。
+    // 最小 44）。对应 Compose `defaultMinSize + contentAlignment=Center`。
     // 不设 factor 时 Center 会在有界宽松约束下撑满可用空间——顶栏测量层就
     // 曾把导航图标测成整屏宽，导致折叠标题避让到屏幕外。
     Widget content = ConstrainedBox(
       constraints: BoxConstraints(minWidth: minWidth, minHeight: minHeight),
-      child: Center(widthFactor: 1, heightFactor: 1, child: child),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: MiuixContentColor(
+          color: foreground,
+          child: IconTheme.merge(
+            data: IconThemeData(color: foreground),
+            child: child,
+          ),
+        ),
+      ),
     );
 
-    if (backgroundColor != null) {
+    if (background != null) {
       content = DecoratedBox(
-        decoration: ShapeDecoration(color: backgroundColor!, shape: shape),
+        decoration: ShapeDecoration(color: background, shape: shape),
         child: content,
       );
     }
@@ -91,7 +124,8 @@ class MiuixIconButton extends StatelessWidget {
       onPressed: effectiveEnabled ? onPressed : null,
       enabled: effectiveEnabled,
       borderRadius: radius,
-      child: content,
+      overlayColor: foreground,
+      child: Semantics(selected: selected, child: content),
     );
   }
 }

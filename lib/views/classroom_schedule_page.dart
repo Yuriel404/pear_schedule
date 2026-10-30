@@ -480,7 +480,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             ),
           ),
         ),
-        color: busy ? AppColors.divider(context) : AppColors.primaryDeep,
+        color: busy ? AppColors.divider(context) : AppColors.accent(context),
       ),
     );
   }
@@ -681,7 +681,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         context,
         CourseDetailSheetData(
           title: course.courseName,
-          color: AppColors.primaryDeep,
+          color: AppColors.accent(context),
           rows: [
             CourseDetailRowData('教室', course.roomName),
             CourseDetailRowData(
@@ -779,52 +779,19 @@ class _SmallFieldButton extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    final foreground = enabled
-        ? AppColors.primaryDeep
-        : AppColors.textSecondary(context).withValues(alpha: 0.5);
-    return MiuixTooltipBox(
-      semanticLabel: tooltip,
-      tooltip: (context, scope) =>
-          MiuixPlainTooltip(scope: scope, child: AppText(tooltip)),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: MiuixSurface(
-          child: MiuixPressable(
-            borderRadius: BorderRadius.circular(12),
-            onPressed: onTap,
-            child: Container(
-              width: 44,
-              height: 36,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: enabled
-                      ? AppColors.primaryDeep
-                      : AppColors.divider(context),
-                ),
-              ),
-              child: icon != null
-                  ? Icon(icon, size: 18, color: foreground)
-                  : AppText(
-                      label ?? '',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w400,
-                        color: foreground,
-                      ),
-                    ),
-            ),
-          ),
-          color: enabled
-              ? AppColors.placeholderTint(context)
-              : AppColors.cardSoft(context),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => MiuixTooltipBox(
+    semanticLabel: tooltip,
+    tooltip: (context, scope) =>
+        MiuixPlainTooltip(scope: scope, child: AppText(tooltip)),
+    child: MiuixIconButton(
+      onPressed: onTap,
+      backgroundColor: AppColors.accentContainer(context),
+      cornerRadius: 12,
+      child: icon != null
+          ? Icon(icon, size: 18)
+          : AppText(label ?? '', style: const TextStyle(fontSize: 13)),
+    ),
+  );
 }
 
 /// 日期快捷按钮（现在 / 今天 / 明天 / 后天）。
@@ -840,42 +807,13 @@ class _QuickModeButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: MiuixSurface(
-        child: MiuixPressable(
-          borderRadius: BorderRadius.circular(12),
-          onPressed: onTap,
-          child: Container(
-            height: 36,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: selected
-                    ? AppColors.primaryDeep
-                    : AppColors.divider(context),
-              ),
-            ),
-            child: AppText(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w400,
-                color: selected
-                    ? AppColors.primaryDeep
-                    : AppColors.textPrimary(context),
-              ),
-            ),
-          ),
-        ),
-        color: selected
-            ? AppColors.placeholderTint(context)
-            : AppColors.cardSoft(context),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => MiuixButton(
+    onPressed: onTap,
+    selected: selected,
+    cornerRadius: 12,
+    insideMargin: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+    child: AppText(label, style: const TextStyle(fontSize: 13)),
+  );
 }
 
 /// 结果区标题右侧的「筛选」入口：只有查到结果时才出现。
@@ -888,7 +826,7 @@ class _FilterButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = active
-        ? AppColors.primaryDeep
+        ? AppColors.accent(context)
         : AppColors.textSecondary(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(999),
@@ -902,7 +840,7 @@ class _FilterButton extends StatelessWidget {
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: active
-                    ? AppColors.primaryDeep
+                    ? AppColors.accent(context)
                     : AppColors.divider(context),
               ),
             ),
@@ -978,19 +916,19 @@ class _RoomTile extends StatelessWidget {
                             maxLines: 2,
                             textAlign: TextAlign.center,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12.5,
                               height: 1.15,
                               fontWeight: FontWeight.w400,
-                              color: AppColors.primaryDeep,
+                              color: AppColors.accent(context),
                             ),
                           ),
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.chevron_right_rounded,
                         size: 14,
-                        color: AppColors.primaryDeep,
+                        color: AppColors.accent(context),
                       ),
                     ],
                   ),

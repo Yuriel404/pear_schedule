@@ -414,7 +414,7 @@ class _SchedulePlaceholder extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(icon, size: 42, color: AppColors.primaryDeep),
+                        Icon(icon, size: 42, color: AppColors.accent(context)),
                         const SizedBox(height: 14),
                         AppText(
                           title,

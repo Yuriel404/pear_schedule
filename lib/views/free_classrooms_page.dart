@@ -168,10 +168,6 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                     value: viewModel.selectedSections.isEmpty
                         ? '选择节次'
                         : viewModel.selectedSections.join('、'),
-                    insideMargin: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
                     collapseOnSelection: false,
                     items: [
                       for (final section in timeSections)
@@ -204,6 +200,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                             end: offset == 2 ? 0 : 8,
                           ),
                           child: MiuixButton(
+                            selected: viewModel.isRelativeDateSelected(offset),
                             onPressed: () =>
                                 viewModel.selectRelativeDate(offset),
                             child: AppText(label),

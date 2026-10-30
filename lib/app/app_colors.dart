@@ -14,6 +14,17 @@ class AppColors {
   static Color accent(BuildContext context) =>
       MiuixTheme.of(context).colors.primary;
 
+  static Color destructive(BuildContext context) =>
+      MiuixTheme.of(context).colors.error;
+
+  static Color warning(BuildContext context) => isDark(context)
+      ? CupertinoColors.systemOrange.darkColor
+      : CupertinoColors.systemOrange.color;
+
+  static Color success(BuildContext context) => isDark(context)
+      ? CupertinoColors.systemGreen.darkColor
+      : CupertinoColors.systemGreen.color;
+
   static Color accentContainer(BuildContext context) =>
       MiuixTheme.of(context).colors.primaryContainer;
 

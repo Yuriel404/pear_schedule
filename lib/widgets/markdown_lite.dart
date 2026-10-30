@@ -60,7 +60,7 @@ class MarkdownLite extends StatelessWidget {
               fontWeight: FontWeight.w600,
               height: 1.4,
             ),
-            children: _inline(block.text, codeBackground),
+            children: _inline(context, block.text, codeBackground),
           ),
         ),
       );
@@ -80,7 +80,7 @@ class MarkdownLite extends StatelessWidget {
             for (final line in block.lines)
               Padding(
                 padding: const EdgeInsets.only(bottom: 2),
-                child: _rich(line, textColor, codeBackground),
+                child: _rich(context, line, textColor, codeBackground),
               ),
           ],
         ),
@@ -101,7 +101,9 @@ class MarkdownLite extends StatelessWidget {
               style: TextStyle(color: textColor, fontSize: baseSize),
             ),
             const SizedBox(width: 6),
-            Expanded(child: _rich(block.text, textColor, codeBackground)),
+            Expanded(
+              child: _rich(context, block.text, textColor, codeBackground),
+            ),
           ],
         ),
       );
@@ -112,17 +114,22 @@ class MarkdownLite extends StatelessWidget {
     if (block is MarkdownLiteParagraph) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
-        child: _rich(block.text, textColor, codeBackground),
+        child: _rich(context, block.text, textColor, codeBackground),
       );
     }
     return const SizedBox.shrink();
   }
 
-  Widget _rich(String text, Color textColor, Color codeBackground) {
+  Widget _rich(
+    BuildContext context,
+    String text,
+    Color textColor,
+    Color codeBackground,
+  ) {
     return AppText.rich(
       TextSpan(
         style: TextStyle(color: textColor, fontSize: baseSize, height: 1.5),
-        children: _inline(text, codeBackground),
+        children: _inline(context, text, codeBackground),
       ),
     );
   }
@@ -165,7 +172,11 @@ class MarkdownLite extends StatelessWidget {
                                 ? FontWeight.w600
                                 : FontWeight.w400,
                           ),
-                          children: _inline(table.rows[r][c], codeBackground),
+                          children: _inline(
+                            context,
+                            table.rows[r][c],
+                            codeBackground,
+                          ),
                         ),
                       ),
                     ),
@@ -180,7 +191,11 @@ class MarkdownLite extends StatelessWidget {
   }
 
   /// 行内语法：`**粗体**` / `` `代码` `` / `[文字](链接)`；其余原样。
-  List<TextSpan> _inline(String text, Color codeBackground) {
+  List<TextSpan> _inline(
+    BuildContext context,
+    String text,
+    Color codeBackground,
+  ) {
     final spans = <TextSpan>[];
     final pattern = RegExp(r'(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))');
     var index = 0;
@@ -211,8 +226,8 @@ class MarkdownLite extends StatelessWidget {
         spans.add(
           TextSpan(
             text: label ?? token,
-            style: const TextStyle(
-              color: AppColors.primaryDeep,
+            style: TextStyle(
+              color: AppColors.accent(context),
               decoration: TextDecoration.underline,
             ),
           ),

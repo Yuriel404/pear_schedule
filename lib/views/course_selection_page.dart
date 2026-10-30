@@ -246,7 +246,7 @@ class _NatureCard extends StatelessWidget {
         leading: Icon(
           isElective ? Icons.checklist_rounded : Icons.menu_book_outlined,
           size: 18,
-          color: isElective ? AppColors.primaryDeep : textSecondary,
+          color: isElective ? AppColors.accent(context) : textSecondary,
         ),
         title: Row(
           children: [
@@ -277,7 +277,7 @@ class _NatureCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w400,
-                color: isElective ? AppColors.primaryDeep : textSecondary,
+                color: isElective ? AppColors.accent(context) : textSecondary,
               ),
             ),
           ],
@@ -485,7 +485,7 @@ class _DataNotesCard extends StatelessWidget {
                       width: 4,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: AppColors.primaryDeep,
+                        color: AppColors.accent(context),
                         shape: BoxShape.circle,
                       ),
                     ),
