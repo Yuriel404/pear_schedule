@@ -26,7 +26,7 @@ class QueryDropdownField<T> extends StatelessWidget {
     final selected = items.indexWhere((item) => item.$1 == value);
     return AppMenu(
       title: label,
-      summary: selected < 0 ? hint : items[selected].$2,
+      value: selected < 0 ? hint : items[selected].$2,
       enabled: enabled && items.isNotEmpty,
       items: [
         for (var index = 0; index < items.length; index++)

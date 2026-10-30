@@ -17,7 +17,7 @@ class AppMenu extends StatefulWidget {
     this.value,
     this.enabled = true,
     this.collapseOnSelection = true,
-    this.insideMargin = const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    this.insideMargin = MiuixBasicComponentDefaults.insideMargin,
   }) : icon = null;
 
   const AppMenu.icon({
@@ -123,6 +123,19 @@ class _AppMenuState extends State<AppMenu> {
     final actionColor = _enabled
         ? colors.onSurfaceVariantActions
         : colors.disabledOnSecondaryVariant;
+    final titlePainter = TextPainter(
+      text: TextSpan(text: widget.title, style: theme.textStyles.main),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final valuePainter = TextPainter(
+      text: TextSpan(text: widget.value, style: theme.textStyles.body2),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final textWidth = titlePainter.width + valuePainter.width;
+    titlePainter.dispose();
+    valuePainter.dispose();
     final trigger = widget.icon != null
         ? MiuixIconButton(
             onPressed: onPressed,
@@ -133,32 +146,43 @@ class _AppMenuState extends State<AppMenu> {
             clipper: const ShapeBorderClipper(
               shape: MiuixSquircleBorder(cornerRadius: 16),
             ),
-            child: AppPreference(
-              title: widget.title,
-              alignLeading: widget.alignLeading,
-              summary: widget.summary,
-              insideMargin: widget.insideMargin,
-              enabled: _enabled,
-              holdDownState: _expanded,
-              onClick: onPressed,
-              role: MiuixBasicComponentRole.dropdownList,
-              endActions: [
-                if (widget.value != null)
-                  Flexible(
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 8),
-                      child: MiuixText(
-                        widget.value!,
-                        style: theme.textStyles.body2,
-                        color: colors.onSurfaceVariantSummary,
-                        textAlign: TextAlign.end,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final stacked =
+                    widget.value != null &&
+                    textWidth +
+                            widget.insideMargin.horizontal +
+                            (widget.alignLeading ? 32 : 0) +
+                            48 >
+                        constraints.maxWidth;
+                return AppPreference(
+                  title: widget.title,
+                  alignLeading: widget.alignLeading,
+                  summary: stacked ? widget.value : widget.summary,
+                  insideMargin: widget.insideMargin,
+                  enabled: _enabled,
+                  holdDownState: _expanded,
+                  onClick: onPressed,
+                  role: MiuixBasicComponentRole.dropdownList,
+                  endActions: [
+                    if (widget.value != null && !stacked)
+                      Flexible(
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 8),
+                          child: MiuixText(
+                            widget.value!,
+                            style: theme.textStyles.body2,
+                            color: colors.onSurfaceVariantSummary,
+                            textAlign: TextAlign.end,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                MiuixDropdownArrowEndAction(actionColor: actionColor),
-              ],
+                    MiuixDropdownArrowEndAction(actionColor: actionColor),
+                  ],
+                );
+              },
             ),
           );
     // 窗口弹层使用根 Overlay 的尺寸，支持侧栏和嵌套路由。
@@ -177,9 +201,10 @@ class _AppMenuState extends State<AppMenu> {
         MiuixWindowListPopup(
           show: _expanded,
           anchorBounds: _anchorBounds,
-          popupPositionProvider: _MenuPositionProvider(
-            bottomInset: media.viewInsets.bottom,
-          ),
+          popupPositionProvider:
+              MiuixListPopupDefaults.dropdownPositionProvider(
+                horizontalMargin: 12,
+              ),
           onDismissRequest: _close,
           maxHeight: math.min(256.0, availableHeight / 2),
           minWidth: math.min(MiuixListPopupDefaults.minWidth, availableWidth),
@@ -201,42 +226,6 @@ class _AppMenuState extends State<AppMenu> {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _MenuPositionProvider implements MiuixPopupPositionProvider {
-  const _MenuPositionProvider({required this.bottomInset});
-
-  final double bottomInset;
-
-  @override
-  EdgeInsetsGeometry get margins => const EdgeInsets.symmetric(vertical: 8);
-
-  @override
-  Offset calculatePosition({
-    required Rect anchorBounds,
-    required Rect windowBounds,
-    required TextDirection textDirection,
-    required Size popupContentSize,
-    required EdgeInsets popupMargin,
-    required MiuixPopupAlign alignment,
-  }) {
-    final alignLeft = anchorBounds.center.dx < windowBounds.center.dx;
-    return MiuixListPopupDefaults.dropdownPosition.calculatePosition(
-      anchorBounds: anchorBounds,
-      windowBounds: Rect.fromLTRB(
-        windowBounds.left,
-        windowBounds.top,
-        windowBounds.right,
-        windowBounds.bottom - bottomInset,
-      ).deflate(12),
-      textDirection: textDirection,
-      popupContentSize: popupContentSize,
-      popupMargin: popupMargin,
-      alignment: alignLeft == (textDirection == TextDirection.ltr)
-          ? MiuixPopupAlign.start
-          : MiuixPopupAlign.end,
     );
   }
 }

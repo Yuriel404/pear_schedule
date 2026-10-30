@@ -7,6 +7,7 @@ class AppArrowPreference extends StatelessWidget {
     super.key,
     required this.title,
     this.summary,
+    this.value,
     this.startAction,
     this.onClick,
     this.alignLeading = false,
@@ -16,6 +17,7 @@ class AppArrowPreference extends StatelessWidget {
   final bool alignLeading;
   final String title;
   final String? summary;
+  final String? value;
   final Widget? startAction;
   final VoidCallback? onClick;
   final EdgeInsetsGeometry insideMargin;
@@ -31,10 +33,25 @@ class AppArrowPreference extends StatelessWidget {
       insideMargin: insideMargin,
       alignLeading: alignLeading,
       endActions: [
+        if (value != null)
+          Flexible(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: MiuixText(
+                value!,
+                style: theme.textStyles.body1,
+                color: theme.colors.onSurfaceVariantSummary,
+                textAlign: TextAlign.end,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
         Transform.flip(
           flipX: Directionality.of(context) == TextDirection.rtl,
           child: MiuixIcon(
             vector: MiuixIcons.basic.arrowRight,
+            size: 16,
             tint: theme.colors.onSurfaceVariantActions,
           ),
         ),

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_miuix/miuix.dart';
+import 'package:text_spacing/text_spacing.dart';
 
 class AppTabRow extends StatelessWidget {
   const AppTabRow({
@@ -20,15 +21,26 @@ class AppTabRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = MiuixTheme.of(context);
+    var segmentWidth = minWidth;
+    for (final tab in tabs) {
+      final painter = TextPainter(
+        text: TextSpacing.span(text: tab, style: theme.textStyles.body2),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      segmentWidth = math.max(segmentWidth, painter.width + 24);
+      painter.dispose();
+    }
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: SizedBox(
           width: constraints.hasBoundedWidth
-              ? math.max(constraints.maxWidth, minWidth * tabs.length)
-              : minWidth * tabs.length,
+              ? math.max(constraints.maxWidth, segmentWidth * tabs.length)
+              : segmentWidth * tabs.length,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 32),
+            constraints: const BoxConstraints(minHeight: 44),
             child: CupertinoSlidingSegmentedControl<int>(
               groupValue: selectedTabIndex,
               proportionalWidth: true,

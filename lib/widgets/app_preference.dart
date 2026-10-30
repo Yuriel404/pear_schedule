@@ -27,9 +27,17 @@ class AppPreference extends MiuixBasicComponent {
   @override
   Widget build(BuildContext context) => MiuixBasicComponent(
     title: title,
+    titleColor: titleColor,
     summary: summary,
-    startAction: alignLeading
-        ? SizedBox(width: 24, child: Center(child: startAction))
+    summaryColor: summaryColor,
+    startAction: alignLeading || startAction != null
+        ? SizedBox(
+            width: 24,
+            child: IconTheme.merge(
+              data: const IconThemeData(size: 20),
+              child: Center(child: startAction),
+            ),
+          )
         : startAction,
     endActions: endActions,
     bottomAction: bottomAction,
@@ -40,5 +48,36 @@ class AppPreference extends MiuixBasicComponent {
     holdDownState: holdDownState,
     enabled: enabled,
     content: content,
+  );
+}
+
+class AppPreferenceGroup extends StatelessWidget {
+  const AppPreferenceGroup({
+    super.key,
+    required this.children,
+    this.hasLeading = false,
+  });
+
+  final List<Widget> children;
+  final bool hasLeading;
+
+  @override
+  Widget build(BuildContext context) => MiuixCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < children.length; index++) ...[
+          if (index > 0)
+            Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: hasLeading ? 48 : 16,
+                end: 16,
+              ),
+              child: const MiuixHorizontalDivider(),
+            ),
+          children[index],
+        ],
+      ],
+    ),
   );
 }
