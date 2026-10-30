@@ -54,10 +54,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             AppPreferenceGroup(
-              children: [
-                _buildSelectors(context),
-                _buildSectionRange(context),
-              ],
+              children: [_buildSelectors(context), _buildSectionRange(context)],
             ),
             const SizedBox(height: 8),
             _buildTimeRow(context),
@@ -313,6 +310,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
       );
     }
 
+    final resultCount = rooms.length + (viewModel.isNowMode ? 1 : 0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -349,7 +347,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
           child: MiuixCard(
             child: ListView.separated(
               padding: EdgeInsets.zero,
-              itemCount: rooms.length + (viewModel.isNowMode ? 1 : 0),
+              itemCount: resultCount + 1,
               separatorBuilder: (context, index) => SizedBox(
                 height: 0.6,
                 child: Center(
@@ -360,6 +358,12 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                 ),
               ),
               itemBuilder: (context, index) {
+                if (index == resultCount) {
+                  return Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: _buildFootnote(context),
+                  );
+                }
                 if (index == rooms.length) {
                   return _WholeDayEntry(onTap: viewModel.showWholeDay);
                 }
@@ -374,8 +378,6 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             ),
           ),
         ),
-        const SizedBox(height: 8),
-        _buildFootnote(context),
       ],
     );
   }

@@ -358,6 +358,12 @@ class _MiuixTextFieldState extends State<MiuixTextField>
     autofocus: widget.autofocus,
     style: textStyle,
     textAlign: textAlign,
+    scrollPadding: EdgeInsets.fromLTRB(
+      20,
+      MediaQuery.paddingOf(context).top + 20,
+      20,
+      20,
+    ),
     cursorColor: cursorColor,
     keyboardType: widget.keyboardType,
     textInputAction: widget.textInputAction,

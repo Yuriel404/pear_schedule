@@ -1,5 +1,4 @@
 import 'app_text.dart';
-import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart' show Icons;
@@ -52,48 +51,46 @@ class AppNavigationBar extends StatelessWidget {
         ],
       );
     }
-    final sigma = 24 * MiuixBlurDefaults.blurRadiusToSigma;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-        child: MiuixNavigationBar(
-          color: MiuixTheme.of(context).colors.surface.withValues(alpha: 0.55),
-          children: [
-            for (final (index, label, icon, activeIcon) in destinations)
-              MiuixNavigationBarItem(
-                selected: currentIndex == index,
-                onPressed: () => onSelected(index),
-                icon: Icon(
-                  currentIndex == index ? activeIcon : icon,
-                  color: itemColor(index),
+    return MiuixSurface(
+      blurRadius: 24,
+      color: colors.surface.withValues(alpha: 0.55),
+      child: MiuixNavigationBar(
+        color: const Color(0x00000000),
+        children: [
+          for (final (index, label, icon, activeIcon) in destinations)
+            MiuixNavigationBarItem(
+              selected: currentIndex == index,
+              onPressed: () => onSelected(index),
+              icon: Icon(
+                currentIndex == index ? activeIcon : icon,
+                color: itemColor(index),
+              ),
+              label: label,
+              labelWidget: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxHeight:
+                      MiuixNavigationBarDefaults.itemHeight -
+                      MiuixNavigationBarDefaults.iconTopPadding -
+                      MiuixNavigationBarDefaults.iconSize -
+                      MiuixNavigationBarDefaults.bottomPadding,
                 ),
-                label: label,
-                labelWidget: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxHeight:
-                        MiuixNavigationBarDefaults.itemHeight -
-                        MiuixNavigationBarDefaults.iconTopPadding -
-                        MiuixNavigationBarDefaults.iconSize -
-                        MiuixNavigationBarDefaults.bottomPadding,
-                  ),
-                  child: AppText(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: AppTypography.caption
-                        .copyWith(
-                          color: itemColor(index),
-                          fontWeight: FontWeight.w400,
-                        )
-                        .withMiuixWeight(
-                          MiuixTheme.of(context).fontWeightAdjustment,
-                        ),
-                  ),
+                child: AppText(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: AppTypography.caption
+                      .copyWith(
+                        color: itemColor(index),
+                        fontWeight: FontWeight.w400,
+                      )
+                      .withMiuixWeight(
+                        MiuixTheme.of(context).fontWeightAdjustment,
+                      ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

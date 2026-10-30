@@ -306,6 +306,12 @@ class _MiuixInputFieldState extends State<MiuixInputField>
                       maxLines: 1,
                       textInputAction: TextInputAction.search,
                       style: inputStyle,
+                      scrollPadding: EdgeInsets.fromLTRB(
+                        20,
+                        MediaQuery.paddingOf(context).top + 20,
+                        20,
+                        20,
+                      ),
                       cursorColor: theme.colors.primary,
                       onChanged: widget.onQueryChange,
                       onSubmitted: widget.onSearch,

@@ -1,5 +1,4 @@
 import 'package:text_spacing/text_spacing.dart';
-import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageScaffold;
@@ -112,7 +111,8 @@ class _AppPageState extends State<AppPage> {
       backgroundColor: theme.colors.surface,
       resizeToAvoidBottomInset:
           widget.resizeToAvoidBottomInset &&
-          TickerMode.valuesOf(context).enabled,
+          TickerMode.valuesOf(context).enabled &&
+          (ModalRoute.isCurrentOf(context) ?? true),
       child: SafeArea(
         top: false,
         bottom: false,
@@ -157,25 +157,20 @@ class _AppPageState extends State<AppPage> {
                 }
                 return false;
               },
-              child: Padding(
-                padding: EdgeInsets.only(top: toolbarHeight),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: widget.maxContentWidth,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: widget.maxContentWidth),
+                  child: MediaQuery(
+                    data: media.copyWith(
+                      padding: EdgeInsets.only(top: toolbarHeight),
                     ),
-                    child: MediaQuery.removePadding(
-                      context: context,
-                      removeTop: true,
-                      removeBottom: true,
-                      child: widget.content(
-                        EdgeInsets.only(
-                              top: expandedHeight,
-                              bottom: insets.bottom,
-                            ) +
-                            AppPage.contentMargin,
-                      ),
+                    child: widget.content(
+                      EdgeInsets.only(
+                            top: toolbarHeight + expandedHeight,
+                            bottom: insets.bottom,
+                          ) +
+                          AppPage.contentMargin,
                     ),
                   ),
                 ),
@@ -242,129 +237,124 @@ class _AppPageTopBar extends StatelessWidget {
         );
     final smallVisible =
         fraction >= MiuixTopAppBarDefaults.smallTitleRevealFraction;
-    final sigma = 24 * MiuixBlurDefaults.blurRadiusToSigma;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-        child: ColoredBox(
-          color: theme.colors.surface.withValues(alpha: 0.55),
-          child: Padding(
-            padding: EdgeInsets.only(top: topInset, bottom: bottomPadding),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  height: MiuixTopAppBarDefaults.collapsedHeight,
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: maxContentWidth),
-                      child: IconTheme.merge(
-                        data: const IconThemeData(size: 22),
-                        child: NavigationToolbar(
-                          centerMiddle: true,
-                          leading: showBack
-                              ? Center(
-                                  widthFactor: 1,
-                                  child: MiuixIconButton(
-                                    minWidth: 44,
-                                    minHeight: 44,
-                                    onPressed: onBack,
-                                    child: const Icon(
-                                      Icons.arrow_back_ios_new_rounded,
-                                    ),
-                                  ),
-                                )
-                              : null,
-                          middle: TweenAnimationBuilder<double>(
-                            tween: Tween(end: smallVisible ? 1 : 0),
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeOutCubic,
-                            builder: (context, opacity, child) => Opacity(
-                              opacity: opacity,
-                              child: Transform.translate(
-                                offset: Offset(
-                                  0,
-                                  MiuixTopAppBarDefaults.smallTitleRisePx *
-                                      (1 - opacity),
+    return MiuixSurface(
+      blurRadius: 24,
+      color: theme.colors.surface.withValues(alpha: 0.55),
+      child: Padding(
+        padding: EdgeInsets.only(top: topInset, bottom: bottomPadding),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: MiuixTopAppBarDefaults.collapsedHeight,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: maxContentWidth),
+                  child: IconTheme.merge(
+                    data: const IconThemeData(size: 22),
+                    child: NavigationToolbar(
+                      centerMiddle: true,
+                      leading: showBack
+                          ? Center(
+                              widthFactor: 1,
+                              child: MiuixIconButton(
+                                minWidth: 44,
+                                minHeight: 44,
+                                onPressed: onBack,
+                                child: const Icon(
+                                  Icons.arrow_back_ios_new_rounded,
                                 ),
-                                child: child,
                               ),
+                            )
+                          : null,
+                      middle: TweenAnimationBuilder<double>(
+                        tween: Tween(end: smallVisible ? 1 : 0),
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, opacity, child) => Opacity(
+                          opacity: opacity,
+                          child: Transform.translate(
+                            offset: Offset(
+                              0,
+                              MiuixTopAppBarDefaults.smallTitleRisePx *
+                                  (1 - opacity),
                             ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                MiuixText(
-                                  title,
-                                  style: AppTypography.headline,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                if (subtitle.isNotEmpty)
-                                  MiuixText(
-                                    subtitle,
-                                    style: theme.textStyles.body2,
-                                    color: theme.colors.onSurfaceVariantSummary,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                              ],
-                            ),
+                            child: child,
                           ),
-                          trailing: actions == null || actions!.isEmpty
-                              ? null
-                              : Padding(
-                                  padding: EdgeInsets.only(
-                                    right: AppPage.contentMargin.right,
-                                  ),
-                                  child: _navigationActions(actions),
-                                ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            MiuixText(
+                              title,
+                              style: AppTypography.headline,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (subtitle.isNotEmpty)
+                              MiuixText(
+                                subtitle,
+                                style: theme.textStyles.body2,
+                                color: theme.colors.onSurfaceVariantSummary,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                          ],
+                        ),
+                      ),
+                      trailing: actions == null || actions!.isEmpty
+                          ? null
+                          : Padding(
+                              padding: EdgeInsets.only(
+                                right: AppPage.contentMargin.right,
+                              ),
+                              child: _navigationActions(actions),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxContentWidth),
+              child: SizedBox(
+                height: titleHeight - collapsed,
+                child: Stack(
+                  clipBehavior: Clip.hardEdge,
+                  children: [
+                    Positioned(
+                      top: -collapsed,
+                      left: AppPage.contentMargin.left,
+                      right: AppPage.contentMargin.right,
+                      child: Opacity(
+                        opacity: largeOpacity,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            MiuixText(
+                              title,
+                              style: theme.textStyles.title1,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (subtitle.isNotEmpty)
+                              MiuixText(
+                                subtitle,
+                                style: theme.textStyles.body2,
+                                color: theme.colors.onSurfaceVariantSummary,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                          ],
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: maxContentWidth),
-                  child: SizedBox(
-                    height: titleHeight - collapsed,
-                    child: Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: [
-                        Positioned(
-                          top: -collapsed,
-                          left: AppPage.contentMargin.left,
-                          right: AppPage.contentMargin.right,
-                          child: Opacity(
-                            opacity: largeOpacity,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                MiuixText(
-                                  title,
-                                  style: theme.textStyles.title1,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                if (subtitle.isNotEmpty)
-                                  MiuixText(
-                                    subtitle,
-                                    style: theme.textStyles.body2,
-                                    color: theme.colors.onSurfaceVariantSummary,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

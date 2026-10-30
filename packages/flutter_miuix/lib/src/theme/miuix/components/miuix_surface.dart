@@ -2,11 +2,14 @@
 // 源自 compose-miuix-ui/miuix 的 Surface.kt。
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import '../foundation/miuix_content_color.dart';
 import '../foundation/miuix_squircle.dart';
 import '../theme/miuix_theme.dart';
+import '../blur/miuix_blur_defaults.dart';
 
 /// Miuix 风格的 Surface。对应 Kotlin `Surface`。
 ///
@@ -21,6 +24,7 @@ class MiuixSurface extends StatelessWidget {
     this.squircleEnabled = true,
     this.border,
     this.shadowElevation = 0,
+    this.blurRadius = 0,
     this.onPressed,
     this.enabled = true,
     required this.child,
@@ -43,6 +47,7 @@ class MiuixSurface extends StatelessWidget {
 
   /// 阴影高度（逻辑像素）。
   final double shadowElevation;
+  final double blurRadius;
 
   /// 点击回调，非 null 时 Surface 可点击。
   final VoidCallback? onPressed;
@@ -80,13 +85,20 @@ class MiuixSurface extends StatelessWidget {
       child: child,
     );
 
+    if (blurRadius > 0) {
+      final sigma = blurRadius * MiuixBlurDefaults.blurRadiusToSigma;
+      content = ClipPath(
+        clipper: ShapeBorderClipper(shape: shape),
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: content,
+        ),
+      );
+    }
     content = MiuixContentColor(color: txtColor, child: content);
 
     if (onPressed != null) {
-      return GestureDetector(
-        onTap: enabled ? onPressed : null,
-        child: content,
-      );
+      return GestureDetector(onTap: enabled ? onPressed : null, child: content);
     }
     return content;
   }
