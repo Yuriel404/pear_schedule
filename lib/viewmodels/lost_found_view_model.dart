@@ -12,7 +12,12 @@ class LostFoundViewModel extends ViewModel {
 
   static const int pageSize = 10;
 
-  LostFoundType _type = LostFoundType.found;
+  /// null 表示「全部」：失物与招领合并展示。
+  LostFoundType? _type;
+
+  /// 「全部」模式下记住每条记录的实际类型，详情页要用。
+  final Map<String, LostFoundType> _typeByWid = {};
+
   String _itemType = 'all';
   String _searchText = '';
   bool _mine = false;
@@ -23,7 +28,14 @@ class LostFoundViewModel extends ViewModel {
   bool _loadingMore = false;
   String? _error;
 
-  LostFoundType get type => _type;
+  LostFoundType? get type => _type;
+
+  /// 某条记录实际属于招领还是失物。
+  ///
+  /// 「全部」模式下两类混在同一个列表里，详情与编辑都必须知道具体类型。
+  LostFoundType typeOf(LostFoundItem item) =>
+      _type ?? _typeByWid[item.wid] ?? LostFoundType.found;
+
   String get itemType => _itemType;
   String get searchText => _searchText;
   bool get mine => _mine;
@@ -36,6 +48,52 @@ class LostFoundViewModel extends ViewModel {
   bool get isEmpty => !_loading && _error == null && _items.isEmpty;
   bool get isLoggedIn => _api.isLoggedIn;
 
+  /// 取一页数据；「全部」模式并发请求两类后按发布时间合并。
+  Future<({List<LostFoundItem> items, int total})> _fetchPage(int page) async {
+    final type = _type;
+    if (type != null) {
+      final result = await _fetchByType(type, page);
+      _rememberType(result.items, type);
+      return result;
+    }
+    final results = await Future.wait([
+      _fetchByType(LostFoundType.found, page),
+      _fetchByType(LostFoundType.lost, page),
+    ]);
+    _rememberType(results[0].items, LostFoundType.found);
+    _rememberType(results[1].items, LostFoundType.lost);
+    final merged = <LostFoundItem>[
+      ...results[0].items,
+      ...results[1].items,
+    ]..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+    return (items: merged, total: results[0].total + results[1].total);
+  }
+
+  Future<({List<LostFoundItem> items, int total})> _fetchByType(
+    LostFoundType type,
+    int page,
+  ) {
+    return _mine
+        ? _api.fetchMyLostFoundItems(
+            type: type,
+            pageNumber: page,
+            pageSize: pageSize,
+          )
+        : _api.fetchLostFoundItems(
+            type: type,
+            itemType: _itemType,
+            searchText: _searchText,
+            pageNumber: page,
+            pageSize: pageSize,
+          );
+  }
+
+  void _rememberType(List<LostFoundItem> items, LostFoundType type) {
+    for (final item in items) {
+      _typeByWid[item.wid] = type;
+    }
+  }
+
   /// 首次进入或筛选变化时调用；[reset] 为 true 时清空旧列表。
   Future<void> load({bool reset = true}) async {
     if (_loading) return;
@@ -43,23 +101,12 @@ class LostFoundViewModel extends ViewModel {
     _error = null;
     if (reset) {
       _items.clear();
+      _typeByWid.clear();
       _page = 1;
     }
     notifyListeners();
     try {
-      final result = _mine
-          ? await _api.fetchMyLostFoundItems(
-              type: _type,
-              pageNumber: _page,
-              pageSize: pageSize,
-            )
-          : await _api.fetchLostFoundItems(
-              type: _type,
-              itemType: _itemType,
-              searchText: _searchText,
-              pageNumber: _page,
-              pageSize: pageSize,
-            );
+      final result = await _fetchPage(_page);
       _total = result.total;
       _items
         ..clear()
@@ -79,19 +126,7 @@ class LostFoundViewModel extends ViewModel {
     notifyListeners();
     try {
       final nextPage = _page + 1;
-      final result = _mine
-          ? await _api.fetchMyLostFoundItems(
-              type: _type,
-              pageNumber: nextPage,
-              pageSize: pageSize,
-            )
-          : await _api.fetchLostFoundItems(
-              type: _type,
-              itemType: _itemType,
-              searchText: _searchText,
-              pageNumber: nextPage,
-              pageSize: pageSize,
-            );
+      final result = await _fetchPage(nextPage);
       _page = nextPage;
       _total = result.total;
       final existing = {for (final item in _items) item.wid};
@@ -124,7 +159,7 @@ class LostFoundViewModel extends ViewModel {
     notifyListeners();
   }
 
-  void setType(LostFoundType value) {
+  void setType(LostFoundType? value) {
     if (_type == value) return;
     _type = value;
     _items.clear();

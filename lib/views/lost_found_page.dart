@@ -51,7 +51,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
   Future<void> _editItem(LostFoundItem item) async {
     LostFoundDetail? detail;
     try {
-      detail = await viewModel.fetchDetail(item.wid, viewModel.type);
+      detail = await viewModel.fetchDetail(item.wid, viewModel.typeOf(item));
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -73,7 +73,10 @@ class _LostFoundPageState extends State<LostFoundPage> {
     final updated = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) =>
-            LostFoundPublishPage(editing: detail, editingType: viewModel.type),
+            LostFoundPublishPage(
+              editing: detail,
+              editingType: viewModel.typeOf(item),
+            ),
       ),
     );
     if (updated == true && mounted) {
@@ -173,6 +176,16 @@ class _LostFoundPageState extends State<LostFoundPage> {
     );
   }
 
+  /// 搜索框与其它页面同一套外观：填充底色、无边框、聚焦主色描边。
+  OutlineInputBorder _searchBorder(Color color, double width) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: color == Colors.transparent
+          ? BorderSide.none
+          : BorderSide(color: color, width: width),
+    );
+  }
+
   Widget _buildFilters(BuildContext context) {
     final secondary = AppColors.textSecondary(context);
     return Column(
@@ -182,9 +195,13 @@ class _LostFoundPageState extends State<LostFoundPage> {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
           child: Row(
             children: [
-              for (final type in LostFoundType.values) ...[
+              // 第一项是「全部」：默认把失物和招领一起看，再按需收窄。
+              for (final type in <LostFoundType?>[
+                null,
+                ...LostFoundType.values,
+              ]) ...[
                 ChoiceChip(
-                  label: Text(type.label),
+                  label: Text(type?.label ?? '全部'),
                   selected: viewModel.type == type,
                   onSelected: (_) => viewModel.setType(type),
                 ),
@@ -232,16 +249,20 @@ class _LostFoundPageState extends State<LostFoundPage> {
               onSubmitted: (_) => viewModel.applySearch(),
               decoration: InputDecoration(
                 hintText: '搜索物品名称或描述',
+                hintStyle: TextStyle(fontSize: 13, color: secondary),
                 isDense: true,
+                filled: true,
+                fillColor: AppColors.cardSoft(context),
                 prefixIcon: const Icon(Icons.search_rounded, size: 20),
                 suffixIcon: IconButton(
                   tooltip: '搜索',
                   icon: const Icon(Icons.arrow_forward_rounded, size: 20),
                   onPressed: viewModel.applySearch,
                 ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                border: _searchBorder(Colors.transparent, 0),
+                enabledBorder: _searchBorder(Colors.transparent, 0),
+                focusedBorder: _searchBorder(AppColors.primaryDeep, 1.2),
               ),
             ),
           ),
@@ -312,7 +333,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
             MaterialPageRoute<void>(
               builder: (_) => LostFoundDetailPage(
                 wid: item.wid,
-                type: viewModel.type,
+                type: viewModel.typeOf(item),
                 fallbackTitle: item.displayTitle,
               ),
             ),
@@ -345,99 +366,145 @@ class _LostFoundCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(16),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-            child: Column(
+            padding: const EdgeInsets.all(12),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 没有配图就完全不占位，不留灰色占位块。
+                // 有配图时图在左、文字在右：原来图单独占一行、只有 88 宽，
+                // 右边一大片空白，整个列表看着就散了。
                 if (item.imageToken != null) ...[
                   _LostFoundThumb(future: imageFuture),
-                  const SizedBox(height: 8),
+                  const SizedBox(width: 12),
                 ],
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryDeep.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        item.categoryLabel,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: AppColors.primaryDeep,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      item.displayTime,
-                      style: TextStyle(fontSize: 10.5, color: secondary),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 7),
-                Text(
-                  item.displayTitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: titleColor,
-                    height: 1.3,
-                  ),
-                ),
-                if (item.description.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    item.description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: secondary,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-                if (onEdit != null || onClose != null) ...[
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (onEdit != null)
-                        TextButton.icon(
-                          onPressed: onEdit,
-                          icon: const Icon(Icons.edit_outlined, size: 17),
-                          label: const Text('编辑'),
-                        ),
-                      if (onClose != null)
-                        TextButton.icon(
-                          onPressed: onClose,
-                          icon: const Icon(
-                            Icons.check_circle_outline_rounded,
-                            size: 17,
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryDeep.withValues(
+                                alpha: 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              item.categoryLabel,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppColors.primaryDeep,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
-                          label: const Text('已找到 关闭'),
+                          const Spacer(),
+                          Text(
+                            item.displayTime,
+                            style: TextStyle(fontSize: 10.5, color: secondary),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        item.displayTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: titleColor,
+                          height: 1.35,
                         ),
+                      ),
+                      if (item.description.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          item.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: secondary,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                      if (onEdit != null || onClose != null) ...[
+                        const SizedBox(height: 2),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (onEdit != null)
+                              _CardAction(
+                                icon: Icons.edit_outlined,
+                                label: '编辑',
+                                onTap: onEdit!,
+                              ),
+                            if (onClose != null)
+                              _CardAction(
+                                icon: Icons.check_circle_outline_rounded,
+                                label: '已找到',
+                                onTap: onClose!,
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
-                ],
+                ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 卡片右下角的小操作（编辑 / 已找到），比 TextButton.icon 紧凑一半。
+class _CardAction extends StatelessWidget {
+  const _CardAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: AppColors.primaryDeep),
+            const SizedBox(width: 3),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primaryDeep,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -456,10 +523,24 @@ class _LostFoundThumb extends StatelessWidget {
       future: future,
       builder: (context, snapshot) {
         final bytes = snapshot.data;
-        // 加载中与无图都不占位，图片到了再撑开。
-        if (bytes == null) return const SizedBox.shrink();
+        // 加载中也占住 88×88：横向布局里图突然出现会把文字顶得跳一下。
+        if (bytes == null) {
+          return Container(
+            width: 88,
+            height: 88,
+            decoration: BoxDecoration(
+              color: AppColors.cardSoft(context),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              Icons.image_outlined,
+              size: 22,
+              color: AppColors.textSecondary(context),
+            ),
+          );
+        }
         return ClipRRect(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           child: SizedBox(
             width: 88,
             height: 88,
@@ -560,7 +641,7 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
               message: '可能已经被发布者删除。',
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
                 if (_detail!.imageToken != null) ...[
                   FutureBuilder<Uint8List?>(
@@ -569,9 +650,9 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
                       final bytes = snapshot.data;
                       if (bytes == null) return const SizedBox.shrink();
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
+                        padding: const EdgeInsets.only(bottom: 14),
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(16),
                           child: Image.memory(
                             bytes,
                             width: double.infinity,
@@ -586,47 +667,97 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
                 Text(
                   _detail!.displayTitle,
                   style: TextStyle(
-                    fontSize: 20,
+                    fontSize: 19,
                     fontWeight: FontWeight.w700,
                     color: titleColor,
-                    height: 1.3,
+                    height: 1.35,
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  '${_detail!.categoryLabel} · ${_detail!.displayTime}',
-                  style: TextStyle(fontSize: 12, color: secondary),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryDeep.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        _detail!.categoryLabel,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primaryDeep,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      _detail!.displayTime,
+                      style: TextStyle(fontSize: 11.5, color: secondary),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 18),
-                _InfoRow(label: '联系人', value: _detail!.contactName),
-                _InfoRow(
-                  label: _detail!.contactTypeLabel.isEmpty
-                      ? '联系方式'
-                      : _detail!.contactTypeLabel,
-                  value: _detail!.contactPhone,
-                  onTap: _detail!.contactPhone.isEmpty
-                      ? null
-                      : () => _copy(_detail!.contactPhone),
-                ),
-                _InfoRow(label: '领取地点', value: _detail!.pickupPlace),
-                const SizedBox(height: 10),
-                Text(
-                  '物品描述',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: titleColor,
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(
+                    color: AppColors.card(context),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    children: [
+                      _InfoRow(label: '联系人', value: _detail!.contactName),
+                      _InfoRow(
+                        label: _detail!.contactTypeLabel.isEmpty
+                            ? '联系方式'
+                            : _detail!.contactTypeLabel,
+                        value: _detail!.contactPhone,
+                        onTap: _detail!.contactPhone.isEmpty
+                            ? null
+                            : () => _copy(_detail!.contactPhone),
+                      ),
+                      _InfoRow(
+                        label: '领取地点',
+                        value: _detail!.pickupPlace,
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 6),
-                SelectableText(
-                  _detail!.description.isEmpty
-                      ? '（没有更多描述）'
-                      : _detail!.description,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.6,
-                    color: titleColor,
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                  decoration: BoxDecoration(
+                    color: AppColors.card(context),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '物品描述',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: titleColor,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        _detail!.description.isEmpty
+                            ? '（没有更多描述）'
+                            : _detail!.description,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          height: 1.65,
+                          color: titleColor,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
