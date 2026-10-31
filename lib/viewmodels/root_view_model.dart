@@ -53,8 +53,15 @@ class AppViewModel extends ViewModel {
       _choseStartupTab = true;
     }
     if (_lastLoggedIn != isLoggedIn) {
-      // 后台自动登录或会话失效时，保留用户当前查看的页面。
-      if (!_syncingAtStartup) currentIndex = isLoggedIn ? 1 : 2;
+      if (isLoggedIn) {
+        // 登录成功只在「用户还没自己选过 tab」时落到课表。
+        // 用户已经在看应用页、WebVPN 等页面时不要抢走：后台自动登录完成
+        // 把他的界面顶回课表，是比“没自动跳转”更糟的体验。
+        if (!_syncingAtStartup && !_choseStartupTab) currentIndex = 1;
+      } else if (!_syncingAtStartup) {
+        // 会话失效则回到登录页，避免用户以为还处在登录状态。
+        currentIndex = 2;
+      }
       _lastLoggedIn = isLoggedIn;
     }
     super.onDataChanged();
