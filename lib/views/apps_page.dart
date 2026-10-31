@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import 'schedule_share_page.dart';
 import 'semester_report_page.dart';
 import 'webvpn_page.dart';
 import '../app/deferred_navigation.dart';
@@ -60,6 +61,7 @@ class _AppsPageState extends State<AppsPage> {
           const QuickEntryData('校园工具', Icons.explore_rounded),
           const QuickEntryData('常用链接', Icons.link_rounded),
           const QuickEntryData('WebVPN', Icons.travel_explore_rounded),
+          const QuickEntryData('课表协作', Icons.group_work_outlined),
           const QuickEntryData('课表背景', Icons.wallpaper_rounded),
           if (!viewModel.isGraduateAccount)
             const QuickEntryData('学期报告', Icons.emoji_events_outlined),
@@ -225,6 +227,8 @@ class _AppsPageState extends State<AppsPage> {
         return '常用链接入口';
       case 'WebVPN':
         return '校外访问校内资源';
+      case '课表协作':
+        return '和同学互换课表，找共同空闲';
       case '馆藏检索':
         return '查图书馆藏书与馆藏位置';
       case '失物招领':
@@ -584,6 +588,16 @@ class _AppsPageState extends State<AppsPage> {
           load: classroom_schedule_page.loadLibrary,
           path: '/classroom-schedule',
           builder: () => classroom_schedule_page.ClassroomSchedulePage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '课表协作') {
+      opened();
+      unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const ScheduleSharePage()),
         ),
       );
       return;
