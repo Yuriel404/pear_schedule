@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import 'semester_report_page.dart';
+import 'webvpn_page.dart';
 import '../app/deferred_navigation.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../models/quick_entry_data.dart';
@@ -25,6 +28,8 @@ import 'course_selection_page.dart' deferred as course_selection_page;
 import 'custom_courses_page.dart' deferred as custom_courses_page;
 import 'exams_page.dart' deferred as exams_page;
 import 'free_classrooms_page.dart' deferred as free_classrooms_page;
+import 'library_page.dart' deferred as library_page;
+import 'lost_found_page.dart' deferred as lost_found_page;
 import 'scores_page.dart' deferred as scores_page;
 import 'settings_page.dart' deferred as settings_page;
 import 'teacher_schedule_page.dart' deferred as teacher_schedule_page;
@@ -49,9 +54,15 @@ class _AppsPageState extends State<AppsPage> {
           if (!viewModel.isGraduateAccount)
             const QuickEntryData('选课情况汇总', Icons.checklist_rounded),
           const QuickEntryData('自定义课程', Icons.edit_calendar_outlined),
+          const QuickEntryData('馆藏检索', Icons.local_library_outlined),
+          if (!kIsWeb)
+            const QuickEntryData('失物招领', Icons.volunteer_activism_outlined),
           const QuickEntryData('校园工具', Icons.explore_rounded),
           const QuickEntryData('常用链接', Icons.link_rounded),
+          const QuickEntryData('WebVPN', Icons.travel_explore_rounded),
           const QuickEntryData('课表背景', Icons.wallpaper_rounded),
+          if (!viewModel.isGraduateAccount)
+            const QuickEntryData('学期报告', Icons.emoji_events_outlined),
           if (!viewModel.isGraduateAccount)
             const QuickEntryData('考试安排', Icons.fact_check_outlined),
           if (!viewModel.isGraduateAccount)
@@ -212,6 +223,12 @@ class _AppsPageState extends State<AppsPage> {
         return '校园日历与校园地图';
       case '常用链接':
         return '常用链接入口';
+      case 'WebVPN':
+        return '校外访问校内资源';
+      case '馆藏检索':
+        return '查图书馆藏书与馆藏位置';
+      case '失物招领':
+        return '看看最近丢了什么、捡到什么';
       case '考试安排':
         if (viewModel.isGraduateAccount) {
           return '研究生暂未接入';
@@ -242,6 +259,8 @@ class _AppsPageState extends State<AppsPage> {
           return '登录后可用';
         }
         return '按教师姓名查其课表';
+      case '学期报告':
+        return '看看这学期的难度与数据';
       case '课程查询':
         if (!viewModel.isLoggedIn) {
           return '登录后可用';
@@ -348,6 +367,20 @@ class _AppsPageState extends State<AppsPage> {
       return;
     }
 
+    if (label == '馆藏检索') {
+      // 图书馆 OPAC 不需要登录，任何账号（含研究生）都能查。
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: library_page.loadLibrary,
+          path: '/library',
+          builder: () => library_page.LibraryPage(),
+        ),
+      );
+      return;
+    }
+
     if (label == '选课情况汇总') {
       // 与成绩查询同一套拦截：需要教务成绩，未登录时只允许看缓存。
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
@@ -390,6 +423,19 @@ class _AppsPageState extends State<AppsPage> {
           load: custom_courses_page.loadLibrary,
           path: '/custom-courses',
           builder: () => custom_courses_page.CustomCoursesPage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '失物招领') {
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: lost_found_page.loadLibrary,
+          path: '/lost-found',
+          builder: () => lost_found_page.LostFoundPage(),
         ),
       );
       return;
@@ -538,6 +584,29 @@ class _AppsPageState extends State<AppsPage> {
           load: classroom_schedule_page.loadLibrary,
           path: '/classroom-schedule',
           builder: () => classroom_schedule_page.ClassroomSchedulePage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == 'WebVPN') {
+      opened();
+      unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const WebVpnPage()),
+        ),
+      );
+      return;
+    }
+
+    if (label == '学期报告') {
+      // 纯本地计算，用缓存课表也能生成，不要求登录。
+      opened();
+      unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const SemesterReportPage(),
+          ),
         ),
       );
       return;

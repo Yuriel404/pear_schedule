@@ -1,0 +1,252 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:pointycastle/export.dart';
+
+/// WebVPN 代理链接转换。
+///
+/// 南理工的 WebVPN（`webvpn.njust.edu.cn`）是网瑞达那套实现：把
+/// `host:port` 用 AES-128-CFB 加密后以十六进制拼进路径，
+/// 形如 `https://webvpn.njust.edu.cn/https/<hex>/<path>`。
+/// 密钥与 IV 均为公开默认值 `wrdvpnisthebest!`，与
+/// `lcandy2/webvpn-converter` 里 `data/webvpn.json` 的配置一致。
+class WebVpnService {
+  const WebVpnService._();
+
+  static const String host = 'webvpn.njust.edu.cn';
+  static const String homeUrl = 'https://$host/';
+
+  static const String _cryptoKey = 'wrdvpnisthebest!';
+  static const String _cryptoIv = 'wrdvpnisthebest!';
+
+  /// 路径里的固定前缀：密钥本身的十六进制（`wrdvpnisthebest!`）。
+  ///
+  /// 用真实链接反推确认过：`/https/7772...7421` + 密文，两段拼起来才是完整的
+  /// 加密段；只发密文会被服务端判为非法。
+  static const String _keyHex = '77726476706e69737468656265737421';
+
+  /// 输入既可以是完整 URL，也可以只写域名（如 `jw.njust.edu.cn`）。
+  ///
+  /// 返回 null 表示无法识别成合法地址，由界面提示用户。
+  static Uri? normalize(String raw) {
+    var text = raw.trim();
+    if (text.isEmpty) return null;
+    if (!text.contains('://')) {
+      text = 'https://$text';
+    }
+    final uri = Uri.tryParse(text);
+    if (uri == null || uri.host.isEmpty || !uri.host.contains('.')) {
+      return null;
+    }
+    if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+    return uri;
+  }
+
+  /// 转成 WebVPN 代理链接；输入非法时返回 null。
+  static String? convert(String raw) {
+    final uri = normalize(raw);
+    if (uri == null) return null;
+    final scheme = uri.scheme;
+    // 只用主机名加密，端口不进密文：真实链接里 `bkjw.njust.edu.cn:443`
+    // 的密文与 `bkjw.njust.edu.cn` 完全相同，多带端口反而对不上。
+    final encrypted = _encryptHex(uri.host);
+    if (encrypted.isEmpty) return null;
+    final proxySegment = '$_keyHex$encrypted';
+    final path = uri.path.isEmpty ? '/' : uri.path;
+    final query = uri.hasQuery ? '?${uri.query}' : '';
+    return 'https://$host/$scheme/$proxySegment$path$query';
+  }
+
+  /// AES-128-CFB128，与 Java 的 `AES/CFB/NoPadding` 等价。
+  ///
+  /// 不用 `encrypt` 包（只提供 CFB64，反馈长度不同），也不用
+  /// `CFBBlockCipher`（对最后不足 16 字节的段需要额外适配）：这里只用 AES 的
+  /// ECB 单块能力自己按 CFB 推进，逻辑与服务端一致且好核对。
+  static String _encryptHex(String plain) {
+    try {
+      final aes = AESEngine()
+        ..init(
+          true,
+          KeyParameter(Uint8List.fromList(utf8.encode(_cryptoKey))),
+        );
+      final input = Uint8List.fromList(utf8.encode(plain));
+      final output = Uint8List(input.length);
+      // 只用 AES 的 ECB 单块能力，自己按 CFB128 推进：
+      // 反馈寄存器初值是 IV，每段密文就是下一段要加密的对象。
+      // 这样最后不足 16 字节的段也能正确处理（取密钥流前 n 字节异或）。
+      var feedback = Uint8List.fromList(utf8.encode(_cryptoIv));
+      final keystream = Uint8List(16);
+      var offset = 0;
+      while (offset < input.length) {
+        aes.processBlock(feedback, 0, keystream, 0);
+        final remaining = input.length - offset;
+        final length = remaining >= 16 ? 16 : remaining;
+        final block = Uint8List(16);
+        for (var index = 0; index < length; index += 1) {
+          block[index] = input[offset + index] ^ keystream[index];
+        }
+        output.setRange(offset, offset + length, block);
+        feedback = block;
+        offset += length;
+      }
+      final buffer = StringBuffer();
+      for (final byte in output) {
+        buffer.write(byte.toRadixString(16).padLeft(2, '0'));
+      }
+      return buffer.toString();
+    } catch (_) {
+      return '';
+    }
+  }
+}
+
+/// WebVPN 首页上常见的资源入口。
+///
+/// 完整列表在登录后的 `webvpn.njust.edu.cn` 首页里，且会随学校调整变化；
+/// 这里只放稳定的核心服务，其余交给上方的「输入链接」。
+class WebVpnEntry {
+  const WebVpnEntry({
+    required this.group,
+    required this.title,
+    required this.target,
+  });
+
+  /// 分组名，与 WebVPN 首页的分组一致。
+  final String group;
+
+  final String title;
+
+  /// 目标地址（会被转换成 WebVPN 代理链接）。
+  final String target;
+}
+
+const _groupLibrary = '图书馆访问';
+const _groupSystems = '校内系统访问';
+const _groupSites = '校内网站访问';
+
+/// 服务清单来自 WebVPN 登录后的 `/user/portal_groups` 接口，与首页卡片一致。
+///
+/// 另加了一条「本科教务」：它不在该接口里，但 `bkjw.njust.edu.cn` 经实测可以
+/// 通过 WebVPN 访问（`/njlgdx/indexsso.jsp`），属常用入口，单列于此。
+const webVpnEntries = <WebVpnEntry>[
+  WebVpnEntry(
+    group: _groupLibrary,
+    title: '图书馆主页',
+    target: 'http://lib.njust.edu.cn',
+  ),
+  WebVpnEntry(
+    group: _groupLibrary,
+    title: '图书馆数据库导航',
+    target: 'https://lib.njust.edu.cn/sjk/list.htm',
+  ),
+  WebVpnEntry(group: _groupLibrary, title: '万方', target: 'https://www.wanfangdata.com.cn/index.html'),
+  WebVpnEntry(
+    group: _groupLibrary,
+    title: 'Web of Science',
+    target: 'https://webofscience.clarivate.cn/wos/woscc/basic-search',
+  ),
+  WebVpnEntry(group: _groupLibrary, title: 'Springer', target: 'https://link.springer.com/'),
+  WebVpnEntry(
+    group: _groupLibrary,
+    title: 'Wiley',
+    target: 'https://onlinelibrary.wiley.com/',
+  ),
+  WebVpnEntry(group: _groupLibrary, title: 'nature', target: 'https://www.nature.com/'),
+  WebVpnEntry(
+    group: _groupLibrary,
+    title: '论文管理系统',
+    target: 'http://202.119.83.8/cas-njust/login.jsp',
+  ),
+  WebVpnEntry(
+    group: _groupLibrary,
+    title: '馆藏数字化借阅服务平台',
+    target: 'http://202.119.83.31:8080/',
+  ),
+  WebVpnEntry(group: _groupLibrary, title: '知网', target: 'https://www.cnki.net/'),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: '本科教务',
+    target: 'https://bkjw.njust.edu.cn/njlgdx/',
+  ),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: '智慧理工门户',
+    target: 'portal.njust.edu.cn',
+  ),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: '国防特色通识教育平台',
+    target: 'http://202.119.85.137:8080/RchzKCSZ',
+  ),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: '财务处主页',
+    target: 'http://cwc.njust.edu.cn',
+  ),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: '教务处主页',
+    target: 'https://jwc.njust.edu.cn/',
+  ),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: '数学实验中心',
+    target: 'http://mathlab.njust.edu.cn',
+  ),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: 'Moodle系统-计算机学院',
+    target: 'https://moodle.njust.edu.cn/moodle/login/index.php',
+  ),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: '难降解化工污水处理工艺仿真系统',
+    target: 'http://cwwtp.njust.edu.cn',
+  ),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: '智能化多语种教学与科研平台',
+    target: 'https://zglz.njust.edu.cn/',
+  ),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: '大学生创新创业计划管理系统过渡页',
+    target: 'http://202.119.85.152:82/',
+  ),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: '大学生创新创业计划管理系统',
+    target: 'https://bqw.njust.edu.cn:81/CXCY/NJUST',
+  ),
+  WebVpnEntry(group: _groupSystems, title: 'C++课程设计', target: 'program.njust.edu.cn'),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: 'chatplus访问',
+    target: 'https://chatplus.njust.edu.cn',
+  ),
+  WebVpnEntry(
+    group: _groupSites,
+    title: '学院设置',
+    target: 'https://www.njust.edu.cn/xysz/list.htm',
+  ),
+  WebVpnEntry(
+    group: _groupSites,
+    title: '机构设置',
+    target: 'https://www.njust.edu.cn/lyys/list.htm',
+  ),
+  WebVpnEntry(
+    group: _groupSites,
+    title: '江阴校区管委会',
+    target: 'https://jiangyin.njust.edu.cn/',
+  ),
+  WebVpnEntry(
+    group: _groupSites,
+    title: '派出公示',
+    target: 'https://gjc.njust.edu.cn/7068/list.psp',
+  ),
+  WebVpnEntry(
+    group: _groupSites,
+    title: '回国公示',
+    target: 'https://gjc.njust.edu.cn/7070/list.psp',
+  ),
+];

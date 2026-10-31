@@ -19,6 +19,7 @@ import '../background/background_sync_service.dart';
 import '../background/background_sync_state.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/notification_service.dart';
+import '../services/today_widget_sync.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
@@ -42,6 +43,7 @@ import '../viewmodels/root_view_model.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/schedule_view_model.dart';
 import '../viewmodels/course_location_view_model.dart';
+import '../viewmodels/lost_found_view_model.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../viewmodels/custom_courses_view_model.dart';
@@ -144,6 +146,12 @@ class AppDependencies {
     // 成绩里出现、本地却没有的学期由 SessionActions 在启动后补齐。
     // 要在 session 之前建好。
     courseTeachers = LocalCourseTeacherRepository(_api, preferences);
+    // 桌面小组件的数据源：监听课表与开学日期，变化后防抖写入。
+    todayWidget = TodayWidgetSync(
+      schedule: scheduleRepository,
+      settings: settingsRepository,
+      storage: preferences,
+    );
     session = SessionActions(
       account,
       scheduleRepository,
@@ -300,6 +308,8 @@ class AppDependencies {
     );
     // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
     networkDiagnostic = NetworkDiagnosticViewModel();
+    // 失物招领：ehall 旧门户的微应用，只读；Web 端受跨域限制不提供入口。
+    lostFound = LostFoundViewModel(_api);
   }
 
   /// 手动跑一次后台同步（设置页「立即检查一次」）。
@@ -403,6 +413,9 @@ class AppDependencies {
   late final SessionActions session;
   late final SettingsRepository settingsRepository;
 
+  /// 桌面小组件的数据同步（把课表展开成日期 → 课程写入本地）。
+  late final TodayWidgetSync todayWidget;
+
   /// 考试 / 成绩的新增提醒（判定 + 已读去重）。
   late final ExamScoreAlertService alerts;
 
@@ -456,6 +469,9 @@ class AppDependencies {
 
   /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务）。
   late final NetworkDiagnosticViewModel networkDiagnostic;
+
+  /// 失物招领（ehall 微应用 swzlxt，只读）。
+  late final LostFoundViewModel lostFound;
   void dispose() {
     root.dispose();
     login.dispose();
@@ -473,8 +489,10 @@ class AppDependencies {
     teacherSchedule.dispose();
     courseLocation.dispose();
     networkDiagnostic.dispose();
+    lostFound.dispose();
     about.dispose();
     notices.dispose();
+    todayWidget.dispose();
     session.dispose();
     account.dispose();
     scheduleRepository.dispose();

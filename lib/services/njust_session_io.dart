@@ -33,6 +33,13 @@ class NjustSession {
 
   bool get hasActiveLogin => _cookies.hasSession;
 
+  /// 指定地址作用域下是否已有某个 Cookie。
+  ///
+  /// 用于判断 ehall 的 CAS 会话（MOD_AUTH_CAS）是否已经建立，避免每次请求
+  /// 都多走一次统一身份认证跳转。
+  bool hasCookieFor(Uri uri, String name) =>
+      _cookies.forUri(uri).any((c) => c.name == name && c.value.isNotEmpty);
+
   /// 探测「本地 CookieJar 是否已有登录态」。
   ///
   /// io 端的会话只能来自 [importSessionCookies]（落盘文件），而新建的实例默认是

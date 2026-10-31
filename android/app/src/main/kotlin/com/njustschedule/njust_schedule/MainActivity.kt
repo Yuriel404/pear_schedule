@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import com.njustschedule.njust_schedule.widget.WidgetUpdater
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -90,6 +91,22 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "saveImageToGallery" -> handleSaveImage(call, result)
+                else -> result.notImplemented()
+            }
+        }
+
+        // 桌面小组件：Dart 侧写完「日期 → 课程」后通知这里立即重绘，
+        // 不必等下一次 AlarmManager 触发。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/today_widget",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "refresh" -> {
+                    WidgetUpdater.updateAll(this)
+                    result.success(null)
+                }
+
                 else -> result.notImplemented()
             }
         }
