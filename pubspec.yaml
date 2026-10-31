@@ -67,6 +67,7 @@ dependencies:
   workmanager: ^0.10.10
   clarity_flutter: ^1.10.0
   qr_flutter: ^4.1.0
+  pointycastle: ^3.9.1
 
 dev_dependencies:
   flutter_test:
