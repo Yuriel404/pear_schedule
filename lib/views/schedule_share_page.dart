@@ -36,12 +36,9 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   bool _bleBusy = false;
   String _bleStatus = '';
 
-  /// 验证码已通过、等着用户点「允许发送」。
-  bool _pendingApproval = false;
-
-  /// 本机作为发送端时生成的验证码，显示在屏幕上让对方输入。
+  /// 本机作为接收端时的随机标识，显示在屏幕上供对方在列表里认出来。
   String _myCode = '';
-  StreamSubscription<bool>? _requestSub;
+  StreamSubscription<String>? _receiveSub;
 
   @override
   void didChangeDependencies() {
@@ -52,22 +49,17 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     // 开学日期时会退化成 0，传进算法会让整周被当成没课。
     final week = AppScope.of(context).schedule.selectedWeek;
     _week = week < 1 ? 1 : week;
-    _requestSub = _ble.onRequest.listen((ok) {
-      if (!mounted) return;
-      setState(() {
-        _pendingApproval = ok;
-        _bleStatus = ok
-            ? '验证码正确，确认是对方后再发送'
-            : '验证码不正确，已拒绝（可重新点发送）';
-      });
-      if (!ok) unawaited(_ble.stopServer());
+    _receiveSub = _ble.onReceived.listen((code) {
+      unawaited(_handleReceived(code));
     });
     unawaited(_loadPeers());
   }
 
   @override
   void dispose() {
-    unawaited(_requestSub?.cancel());
+    unawaited(_receiveSub?.cancel());
+    // 离开页面就停止广播，避免在后台一直亮着蓝牙。
+    unawaited(_ble.stopReceiving());
     unawaited(_ble.dispose());
     super.dispose();
   }
@@ -222,8 +214,45 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     });
   }
 
-  /// 作为发送端广播自己的课表，等对方连上。
-  Future<void> _sendByBluetooth() async {
+  /// 收到对方写过来的课表码：存下来并停止广播。
+  Future<void> _handleReceived(String code) async {
+    final snapshot = ScheduleSnapshot.decode(code);
+    if (snapshot == null) return;
+    final peers = await _service.add(snapshot);
+    if (!mounted) return;
+    setState(() {
+      _peers = peers;
+      _bleStatus = '已收到 ${snapshot.displayOwner} 的课表';
+    });
+    await _ble.stopReceiving();
+  }
+
+  /// 作为接收端：广播本机标识，等对方在列表里选中。
+  Future<void> _startReceiving() async {
+    setState(() {
+      _bleBusy = true;
+      _bleStatus = '正在开启接收…';
+    });
+    try {
+      await _ble.startReceiving();
+      if (!mounted) return;
+      setState(() {
+        _bleBusy = false;
+        _myCode = _ble.code;
+        _bleStatus = '本机标识 $_myCode　请让对方在列表里选它';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _bleBusy = false;
+        _bleStatus =
+            '开启接收失败：${error.toString().replaceFirst('Exception: ', '')}';
+      });
+    }
+  }
+
+  /// 作为发送端：扫描附近在等接收的设备，由用户挑一个发过去。
+  Future<void> _scanAndSend() async {
     final schedule = AppScope.of(context).schedule;
     final courses = schedule.scheduleCourses;
     if (courses.isEmpty) {
@@ -236,131 +265,38 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     );
     setState(() {
       _bleBusy = true;
-      _pendingApproval = false;
-      _bleStatus = '正在广播，等待同学连接…（保持页面打开）';
+      _bleStatus = '正在扫描附近的接收端…';
     });
-    try {
-      // 只广播不发送：等对方输对验证码、再由用户点「允许发送」才推数据。
-      await _ble.startAdvertising(snapshot.encode());
-      if (!mounted) return;
-      setState(() {
-        _myCode = _ble.approveCode;
-        _bleStatus = '验证码 $_myCode　请让对方在他的手机上输入';
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _bleBusy = false;
-        _bleStatus = '广播失败：${error.toString().replaceFirst('Exception: ', '')}';
-      });
+    final receivers = await _ble.scanReceivers();
+    if (!mounted) return;
+    setState(() => _bleBusy = false);
+    if (receivers.isEmpty) {
+      setState(() => _bleStatus = '附近没有等待接收的设备，让对方先点「等待接收」');
+      return;
     }
-  }
-
-  /// 用户确认是本人后，才真正把课表推出去。
-  Future<void> _approveSend() async {
-    setState(() {
-      _pendingApproval = false;
-      _bleStatus = '正在发送…';
-    });
-    final sent = await _ble.approveAndSend();
-    if (!mounted) return;
-    setState(() {
-      _bleBusy = false;
-      _bleStatus = sent ? '课表已发送' : '对方已断开，没有发出';
-    });
-    await _ble.stopServer();
-  }
-
-  Future<void> _rejectSend() async {
-    await _ble.reject();
-    if (!mounted) return;
-    setState(() {
-      _bleBusy = false;
-      _pendingApproval = false;
-      _bleStatus = '已拒绝，没有发出任何内容';
-    });
-  }
-
-  /// 连上之后，让用户输入对方屏幕上显示的验证码。
-  Future<String?> _askCode() async {
-    // 扫描与连接都是异步的，弹框前页面可能已经被关掉。
-    if (!mounted) return null;
-    final controller = TextEditingController();
-    final value = await showDialog<String>(
+    final chosen = await showDialog<BleReceiver>(
       context: context,
-      // 点遮罩关闭会让接收流程停在半路，强制用按钮结束。
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('输入对方的验证码'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '请让对方点「蓝牙发送」，把他屏幕上那 4 位数字告诉你。',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: AppColors.textSecondary(dialogContext),
-              ),
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('选择接收方'),
+        children: [
+          for (final receiver in receivers)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(receiver),
+              child: Text(receiver.label, style: const TextStyle(fontSize: 15)),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: controller,
-              keyboardType: TextInputType.number,
-              maxLength: 4,
-              autofocus: true,
-              decoration: const InputDecoration(
-                hintText: '4 位数字',
-                counterText: '',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
-            ),
-            child: const Text('确定'),
-          ),
         ],
       ),
     );
-    // 关闭动画里 TextField 仍会重建，立即释放会让它访问已销毁的 controller。
-    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
-    return value;
-  }
-
-  /// 作为接收端扫描并接收课表。
-  Future<void> _receiveByBluetooth() async {
+    if (chosen == null || !mounted) return;
     setState(() {
       _bleBusy = true;
-      _bleStatus = '正在扫描附近的梨课程…';
+      _bleStatus = '正在发送到 ${chosen.label}…';
     });
-    final code = await _ble.receive(requestCode: _askCode);
-    if (!mounted) return;
-    final snapshot = code == null ? null : ScheduleSnapshot.decode(code);
-    if (snapshot == null) {
-      setState(() {
-        _bleBusy = false;
-        _bleStatus = '没有收到课表，确认对方已点「蓝牙发送」后重试';
-      });
-      return;
-    }
-    final peers = await _service.add(snapshot);
+    final ok = await _ble.sendTo(chosen, snapshot.encode());
     if (!mounted) return;
     setState(() {
       _bleBusy = false;
-      _peers = peers;
-      _bleStatus = '已收到 ${snapshot.displayOwner} 的课表';
+      _bleStatus = ok ? '已发送到 ${chosen.label}' : '发送失败，对方可能已经离开';
     });
   }
 
@@ -478,7 +414,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                   ),
                 )
               else ...[
-                // 发送端自己生成的验证码：只有本机屏幕能看到，对方必须输对。
+                // 标识由系统随机生成（4 位），开始接收后显示，和对方列表里一致。
                 if (_myCode.isNotEmpty) ...[
                   Container(
                     width: double.infinity,
@@ -493,7 +429,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                     child: Row(
                       children: [
                         Text(
-                          '本机验证码',
+                          '本机标识',
                           style: TextStyle(fontSize: 12, color: secondary),
                         ),
                         const SizedBox(width: 10),
@@ -508,7 +444,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                         ),
                         const Spacer(),
                         Text(
-                          '让对方输入',
+                          '让对方选它',
                           style: TextStyle(fontSize: 11, color: secondary),
                         ),
                       ],
@@ -516,59 +452,13 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                   ),
                   const SizedBox(height: 8),
                 ],
-                if (_pendingApproval)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () => unawaited(_approveSend()),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primaryDeep,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                          icon: const Icon(Icons.check_rounded, size: 16),
-                          label: const Text('允许发送'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => unawaited(_rejectSend()),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: secondary,
-                            side: BorderSide.none,
-                            backgroundColor: AppColors.cardSoft(context),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                          child: const Text('拒绝'),
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  Row(
+                Row(
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: _bleBusy
                             ? null
-                            : () => unawaited(_sendByBluetooth()),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primaryDeep,
-                          side: BorderSide.none,
-                          backgroundColor: AppColors.cardSoft(context),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        icon: const Icon(Icons.upload_rounded, size: 16),
-                        label: const Text('蓝牙发送'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _bleBusy
-                            ? null
-                            : () => unawaited(_receiveByBluetooth()),
+                            : () => unawaited(_startReceiving()),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.primaryDeep,
                           side: BorderSide.none,
@@ -576,7 +466,23 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                         icon: const Icon(Icons.download_rounded, size: 16),
-                        label: const Text('蓝牙接收'),
+                        label: const Text('等待接收'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _bleBusy
+                            ? null
+                            : () => unawaited(_scanAndSend()),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.primaryDeep,
+                          side: BorderSide.none,
+                          backgroundColor: AppColors.cardSoft(context),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        icon: const Icon(Icons.upload_rounded, size: 16),
+                        label: const Text('扫描并发送'),
                       ),
                     ),
                   ],
