@@ -74,7 +74,7 @@ dependencies:
   # Gradle 找不到 `android-37` 会直接构建失败；先锁在 11.3.0，
   # 等 SDK 37 正式版装上再升。
   permission_handler: 11.3.0
-
+  file_picker: ^10.2.4
 dev_dependencies:
   flutter_test:
     sdk: flutter
