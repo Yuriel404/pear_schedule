@@ -11,6 +11,8 @@ class LostFoundItem {
     required this.categoryCode,
     this.imageToken,
     this.index = 0,
+    this.status = 'ON',
+    this.ownerId = '',
   });
 
   /// 记录 ID，详情与图片都用它。
@@ -28,6 +30,21 @@ class LostFoundItem {
   /// 列表序号（1 起）。
   final int index;
 
+  /// 记录状态：`ON` 进行中、`OFF` 已关闭。
+  ///
+  /// 关闭是**软删除**：接口只把 `ZT` 从 `ON` 改成 `OFF`，记录本身还在库里。
+  /// 移动端列表只返回 `ON`，要看历史得走 PC 端 `modelpage/*` 接口。
+  final String status;
+
+  /// 是否已结束（已归还 / 已找到，或被作者删除）。
+  bool get isClosed => status.toUpperCase() == 'OFF';
+
+  /// 发布人学号（`DJRGH`）。
+  ///
+  /// 学校的写接口**不校验归属**，拿到 WID 就能改别人的记录；所有写操作
+  /// 都要先拿这个字段和当前登录学号比对。
+  final String ownerId;
+
   factory LostFoundItem.fromJson(Map<dynamic, dynamic> json) {
     return LostFoundItem(
       wid: json['WID']?.toString() ?? '',
@@ -37,7 +54,14 @@ class LostFoundItem {
       categoryCode: json['WPLX']?.toString() ?? '',
       imageToken: _nullIfEmpty(json['WPZP']?.toString()),
       index: (json['RN'] as num?)?.toInt() ?? 0,
+      status: _statusOf(json['ZT']),
+      ownerId: (json['DJRGH']?.toString() ?? '').trim(),
     );
+  }
+
+  static String _statusOf(Object? value) {
+    final text = (value ?? '').toString().trim().toUpperCase();
+    return text.isEmpty ? 'ON' : text;
   }
 
   String get displayTitle => title.isEmpty ? '未命名物品' : title;
@@ -62,7 +86,11 @@ class LostFoundDetail {
     required this.contactPhone,
     required this.contactTypeLabel,
     required this.pickupPlace,
+    required this.categoryCode,
+    required this.contactTypeCode,
     this.imageToken,
+    this.status = 'ON',
+    this.ownerId = '',
   });
 
   final String wid;
@@ -76,7 +104,22 @@ class LostFoundDetail {
 
   /// 领取地点，例如「线下联系自取」。
   final String pickupPlace;
+
+  /// 类别与联系方式类型**代码**（`WP_XSZ` / `LXFS_SJ`）。
+  ///
+  /// 展示用的是中文名，但重新发布时接口要的是代码，两者都得留。
+  final String categoryCode;
+  final String contactTypeCode;
+
   final String? imageToken;
+
+  /// `ON` 进行中 / `OFF` 已关闭。
+  final String status;
+
+  /// 发布人学号（`DJRGH`），写操作前用它校验归属。
+  final String ownerId;
+
+  bool get isClosed => status.toUpperCase() == 'OFF';
 
   factory LostFoundDetail.fromJson(Map<dynamic, dynamic> json) {
     return LostFoundDetail(
@@ -89,7 +132,11 @@ class LostFoundDetail {
       contactPhone: (json['LXFS']?.toString() ?? '').trim(),
       contactTypeLabel: (json['LXFSLX_DISPLAY']?.toString() ?? '').trim(),
       pickupPlace: (json['LQDD']?.toString() ?? '').trim(),
+      categoryCode: (json['WPLX']?.toString() ?? '').trim(),
+      contactTypeCode: (json['LXFSLX']?.toString() ?? '').trim(),
       imageToken: LostFoundItem._nullIfEmpty(json['WPZP']?.toString()),
+      status: LostFoundItem._statusOf(json['ZT']),
+      ownerId: (json['DJRGH']?.toString() ?? '').trim(),
     );
   }
 

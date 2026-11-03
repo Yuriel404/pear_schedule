@@ -392,6 +392,42 @@ class _LostFoundPageState extends State<LostFoundPage> {
         message: '换个类别或关键词试试。',
       );
     }
+    final secondary = AppColors.textSecondary(context);
+    // 「我发布的」：进行中的在上，已结束的归到「历史记录」并压暗。
+    if (viewModel.mine) {
+      final active = viewModel.activeItems;
+      final closed = viewModel.closedItems;
+      return ListView(
+        controller: _scroll,
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        children: [
+          for (final item in active) _buildCard(context, item),
+          if (closed.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+              child: Row(
+                children: [
+                  Text(
+                    '历史记录',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: secondary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${closed.length} 条 · 已结束',
+                    style: TextStyle(fontSize: 11, color: secondary),
+                  ),
+                ],
+              ),
+            ),
+            for (final item in closed) _buildCard(context, item, dimmed: true),
+          ],
+        ],
+      );
+    }
     return ListView.builder(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
@@ -403,24 +439,36 @@ class _LostFoundPageState extends State<LostFoundPage> {
             child: Center(child: CircularProgressIndicator()),
           );
         }
-        final item = viewModel.items[index];
-        return _LostFoundCard(
-          item: item,
-          type: viewModel.typeOf(item),
-          imageFuture: viewModel.thumbnailOf(item),
-          onClose: viewModel.mine ? () => _confirmClose(item) : null,
-          onEdit: viewModel.mine ? () => _editItem(item) : null,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => LostFoundDetailPage(
-                wid: item.wid,
-                type: viewModel.typeOf(item),
-                fallbackTitle: item.displayTitle,
-              ),
-            ),
-          ),
-        );
+        return _buildCard(context, viewModel.items[index]);
       },
+    );
+  }
+
+  Widget _buildCard(
+    BuildContext context,
+    LostFoundItem item, {
+    bool dimmed = false,
+  }) {
+    return _LostFoundCard(
+      item: item,
+      type: viewModel.typeOf(item),
+      imageFuture: viewModel.thumbnailOf(item),
+      dimmed: dimmed,
+      // 已结束的记录仍可点开：详情里能重新发布，也能看清自己发过什么。
+      // 但不能再次「关闭」，它已经是关闭状态了。
+      onClose: viewModel.mine && !dimmed ? () => _confirmClose(item) : null,
+      // 历史记录不给「编辑」：编辑接口会把 ZT 无条件写回 ON，
+      // 等于偷偷复活，跟用户点「重新发布」的预期不一致。
+      onEdit: viewModel.mine && !dimmed ? () => _editItem(item) : null,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => LostFoundDetailPage(
+            wid: item.wid,
+            type: viewModel.typeOf(item),
+            fallbackTitle: item.displayTitle,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -433,6 +481,7 @@ class _LostFoundCard extends StatelessWidget {
     required this.imageFuture,
     this.onClose,
     this.onEdit,
+    this.dimmed = false,
   });
 
   final LostFoundItem item;
@@ -440,16 +489,22 @@ class _LostFoundCard extends StatelessWidget {
   /// 这条是失物还是招领。「全部」模式下两类混排，必须由外部带上。
   final LostFoundType type;
 
-  final VoidCallback onTap;
+  /// 为 null 时不响应点击（历史记录用）。
+  final VoidCallback? onTap;
   final Future<Uint8List?> imageFuture;
   final VoidCallback? onClose;
   final VoidCallback? onEdit;
+
+  /// 历史记录：整体压暗，与进行中的记录区分开。
+  final bool dimmed;
 
   @override
   Widget build(BuildContext context) {
     final titleColor = AppColors.textPrimary(context);
     final secondary = AppColors.textSecondary(context);
-    return Padding(
+    return Opacity(
+      opacity: dimmed ? 0.55 : 1,
+      child: Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
         color: AppColors.card(context),
@@ -549,6 +604,7 @@ class _LostFoundCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -692,6 +748,7 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
   LostFoundDetail? _detail;
   String? _error;
   bool _loading = true;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -729,6 +786,56 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
       ..showSnackBar(const SnackBar(content: Text('已复制')));
   }
 
+  /// 把已关闭的记录重新挂回前台。
+  ///
+  /// 接口是 `saveOrUpdateItemInfo.do` 带 `ZT=ON`，副作用是发布时间会被
+  /// 刷新成当前时间——所以先跟用户确认一次。
+  Future<void> _reactivate() async {
+    final detail = _detail;
+    if (detail == null || _busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('重新发布'),
+        content: Text(
+          '「${detail.displayTitle}」会重新出现在全校列表里，'
+          '发布时间刷新为现在。确定吗？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('重新发布'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await _viewModel.reactivate(detail, widget.type);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('已重新发布')));
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final titleColor = AppColors.textPrimary(context);
@@ -741,6 +848,15 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
           overflow: TextOverflow.ellipsis,
         ),
         backgroundColor: Colors.transparent,
+        actions: [
+          // 只有已关闭的记录（也就是从「我发布的 → 历史」进来的）才有这个入口。
+          if (_detail?.isClosed == true)
+            IconButton(
+              tooltip: '重新发布',
+              icon: const Icon(Icons.publish_rounded),
+              onPressed: _busy ? null : () => unawaited(_reactivate()),
+            ),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())

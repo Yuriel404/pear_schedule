@@ -75,6 +75,7 @@ dependencies:
   # 等 SDK 37 正式版装上再升。
   permission_handler: 11.3.0
   file_picker: ^10.2.4
+  excel2003: ^1.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

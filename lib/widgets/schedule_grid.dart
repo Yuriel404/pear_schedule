@@ -472,6 +472,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             label: isExamItem ? '考试周次' : '上课周次',
             value: _formatWeeks(item.activeWeeks),
           ),
+          // 教务网格里没有这个时段，是从课程明细列表补出来的：周次无从得知，
+          // 现在按「每周都有」显示。这里明确告诉用户以教务为准。
+          if (item.weeksUnconfirmed)
+            const DetailRow(
+              label: '周次待确认',
+              value: '教务课表里没有该时段，周次无法确定，已按每周显示；请以教务系统为准。',
+            ),
           if (!isExamItem) ...[
             const SizedBox(height: 4),
             Row(

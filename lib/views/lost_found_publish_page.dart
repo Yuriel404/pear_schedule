@@ -234,6 +234,8 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
             : _pickup.text.trim(),
         imageToken: token,
         wid: editing?.wid,
+        // 编辑时带上原发布人，服务层会先校验归属再提交。
+        ownerId: editing?.ownerId,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
