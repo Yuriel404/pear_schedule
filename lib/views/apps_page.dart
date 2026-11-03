@@ -34,6 +34,7 @@ import 'lost_found_page.dart' deferred as lost_found_page;
 import 'scores_page.dart' deferred as scores_page;
 import 'settings_page.dart' deferred as settings_page;
 import 'teacher_schedule_page.dart' deferred as teacher_schedule_page;
+import 'zxzx_consult_page.dart' deferred as zxzx_consult_page;
 
 class AppsPage extends StatefulWidget {
   const AppsPage({super.key});
@@ -215,6 +216,8 @@ class _AppsPageState extends State<AppsPage> {
         return '查图书馆藏书与馆藏位置';
       case '失物招领':
         return '看看最近丢了什么、捡到什么';
+      case '师生服务平台':
+        return '向部门提问，查常见问题';
       case '考试安排':
         if (viewModel.isGraduateAccount) {
           return '研究生暂未接入';
@@ -422,6 +425,21 @@ class _AppsPageState extends State<AppsPage> {
           load: lost_found_page.loadLibrary,
           path: '/lost-found',
           builder: () => lost_found_page.LostFoundPage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '师生服务平台') {
+      // 与失物招领同为 ehall 旧门户的微应用，需要已登录的统一身份认证会话；
+      // 未登录时进页面由页面自己给出提示。
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: zxzx_consult_page.loadLibrary,
+          path: '/zxzx-consult',
+          builder: () => zxzx_consult_page.ZxzxConsultPage(),
         ),
       );
       return;
