@@ -46,11 +46,15 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
   /// 江阴校区的同学忘改就发出去。
   final _campus = TextEditingController();
 
+  /// 丢失 / 捡到的具体地点，例如「二食堂」。留空就不进标题。
+  final _place = TextEditingController();
+
   LostFoundType _type = LostFoundType.found;
   String _category = 'WP_QT';
   String _contactType = 'LXFS_SJ';
 
-  static const _campusPresets = ['钟山', '江阴'];
+  /// 快捷填入的完整校区名：点了就直接用这个值，不做任何自动补全。
+  static const _campusPresets = ['钟山校区', '江阴校区'];
   Uint8List? _imageBytes;
   String _imageName = 'image.jpg';
   bool _submitting = false;
@@ -75,15 +79,16 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
     _loadUser();
   }
 
-  /// 标题 = 校区 + 类型 + 物品，例如「钟山 遗失 学生证」。
+  /// 标题 = 校区 + 地点 + 动词 + 物品，例如「钟山校区二食堂丢失校园卡」。
+  ///
+  /// 中文不用空格分词，空缺的段落直接省略：
+  /// 「钟山校区丢失校园卡」（无地点）、「二食堂捡到耳机」（无校区）。
   String get _composedTitle {
-    final type = _type == LostFoundType.found ? '招领' : '遗失';
-    final parts = [
-      _campus.text.trim(),
-      type,
-      _title.text.trim(),
-    ].where((part) => part.isNotEmpty);
-    return parts.join(' ');
+    final verb = _type == LostFoundType.found ? '捡到' : '丢失';
+    return '${_campus.text.trim()}'
+        '${_place.text.trim()}'
+        '$verb'
+        '${_title.text.trim()}';
   }
 
   /// 用户没手动改过标题时，让它跟随校区 / 类型 / 物品自动更新。
@@ -101,7 +106,8 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
     _type = widget.editingType ?? LostFoundType.found;
     final parsed = _splitTitle(detail.title);
     _campus.text = parsed.$1;
-    _title.text = parsed.$2;
+    _place.text = parsed.$2;
+    _title.text = parsed.$3;
     // 编辑时保留原标题，不因为拆不出校区就改写它。
     _finalTitle.text = detail.title;
     _titleEdited = true;
@@ -116,23 +122,28 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
   ///
   /// 认不出校区时整串都当作物品名、校区留空让用户补：宁可空着，
   /// 也不要把物品名误当成校区。
-  (String, String) _splitTitle(String raw) {
+  (String, String, String) _splitTitle(String raw) {
     var rest = raw.trim();
     var campus = '';
     for (final preset in _campusPresets) {
-      if (rest.startsWith('$preset ')) {
+      if (rest.startsWith(preset)) {
         campus = preset;
-        rest = rest.substring(preset.length + 1);
+        rest = rest.substring(preset.length);
         break;
       }
     }
-    for (final type in const ['遗失', '招领']) {
-      if (rest.startsWith('$type ')) {
-        rest = rest.substring(type.length + 1);
-        break;
-      }
+    // 旧格式「校区 遗失 物品」与新格式「校区地点丢失物品」都在动词处切开：
+    // 前面是地点，后面是物品名。
+    for (final verb in const ['丢失', '捡到', '遗失', '招领']) {
+      final index = rest.indexOf(verb);
+      if (index < 0) continue;
+      return (
+        campus,
+        rest.substring(0, index).trim(),
+        rest.substring(index + verb.length).trim(),
+      );
     }
-    return (campus, rest.trim());
+    return (campus, '', rest.trim());
   }
 
   String _categoryCodeOf(String label) {
@@ -150,6 +161,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
     _contactPhone.dispose();
     _pickup.dispose();
     _campus.dispose();
+    _place.dispose();
     _finalTitle.dispose();
     super.dispose();
   }
@@ -415,6 +427,15 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                       }),
                     ),
                 ],
+              ),
+              TextField(
+                controller: _place,
+                onChanged: (_) => setState(_recomposeTitle),
+                textInputAction: TextInputAction.next,
+                decoration: _field(
+                  '地点（可选）',
+                  hint: '例如 二食堂、图书馆三楼',
+                ),
               ),
               TextField(
                 controller: _title,

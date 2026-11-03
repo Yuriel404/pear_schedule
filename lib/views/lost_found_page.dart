@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -86,11 +88,15 @@ class _LostFoundPageState extends State<LostFoundPage> {
 
   /// 关闭自己发布的记录：先确认，再调删除接口并把它从列表移除。
   Future<void> _confirmClose(LostFoundItem item) async {
+    // 招领是「已归还」、失物是「已找到」——学校页面上就是这么写的。
+    final isFound = viewModel.typeOf(item) == LostFoundType.found;
+    final actionLabel = isFound ? '已归还' : '已找到';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('关闭这条记录'),
-        content: Text('「${item.displayTitle}」将不再出现在失物招领列表里，确定吗？'),
+        title: Text('标记为$actionLabel'),
+        // 学校的这两个动作实际是删除记录，说清楚避免误操作。
+        content: Text('「${item.displayTitle}」将从列表中移除，无法恢复。确定吗？'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -98,7 +104,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('关闭'),
+            child: Text(actionLabel),
           ),
         ],
       ),
@@ -109,7 +115,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('已关闭')));
+        ..showSnackBar(SnackBar(content: Text('已标记为$actionLabel')));
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -145,6 +151,11 @@ class _LostFoundPageState extends State<LostFoundPage> {
             backgroundColor: Colors.transparent,
             actions: [
               IconButton(
+                tooltip: '筛选',
+                icon: const Icon(Icons.tune_rounded),
+                onPressed: () => unawaited(_showFilterSheet()),
+              ),
+              IconButton(
                 tooltip: '发布',
                 icon: const Icon(Icons.add_rounded),
                 onPressed: () async {
@@ -171,6 +182,25 @@ class _LostFoundPageState extends State<LostFoundPage> {
               Expanded(child: _buildBody(context)),
             ],
           ),
+          // 底栏只回答「看谁发的」；「看什么类型」交给上面的 chip。
+          // 两个维度分开之后，原来一行挤 4 个 chip 的溢出也消失了。
+          bottomNavigationBar: NavigationBar(
+            height: 64,
+            selectedIndex: viewModel.mine ? 1 : 0,
+            onDestinationSelected: (index) => viewModel.setMine(index == 1),
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.list_alt_outlined),
+                selectedIcon: Icon(Icons.list_alt_rounded),
+                label: '全部内容',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.person_outline_rounded),
+                selectedIcon: Icon(Icons.person_rounded),
+                label: '我发布的',
+              ),
+            ],
+          ),
         );
       },
     );
@@ -191,57 +221,10 @@ class _LostFoundPageState extends State<LostFoundPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-          child: Row(
-            children: [
-              // 第一项是「全部」：默认把失物和招领一起看，再按需收窄。
-              for (final type in <LostFoundType?>[
-                null,
-                ...LostFoundType.values,
-              ]) ...[
-                ChoiceChip(
-                  label: Text(type?.label ?? '全部'),
-                  selected: viewModel.type == type,
-                  onSelected: (_) => viewModel.setType(type),
-                ),
-                const SizedBox(width: 8),
-              ],
-              FilterChip(
-                label: const Text('我发布的'),
-                selected: viewModel.mine,
-                onSelected: viewModel.setMine,
-              ),
-              const Spacer(),
-              Text(
-                '共 ${viewModel.total} 条',
-                style: TextStyle(fontSize: 11, color: secondary),
-              ),
-            ],
-          ),
-        ),
-        // 「我发布的」只按类型分页，类别与关键词没有意义。
-        if (!viewModel.mine) ...[
-          const SizedBox(height: 4),
-          SizedBox(
-            height: 40,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: LostFoundCategory.all.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final category = LostFoundCategory.all[index];
-                return FilterChip(
-                  label: Text(category.label),
-                  selected: viewModel.itemType == category.code,
-                  onSelected: (_) => viewModel.setItemType(category.code),
-                );
-              },
-            ),
-          ),
+        // 「我发布的」接口不支持关键词与类别，所以只在「全部内容」下给搜索框。
+        if (!viewModel.mine)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: TextField(
               controller: _search,
               textInputAction: TextInputAction.search,
@@ -266,8 +249,105 @@ class _LostFoundPageState extends State<LostFoundPage> {
               ),
             ),
           ),
-        ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 2),
+          child: Text(
+            '共 ${viewModel.total} 条',
+            style: TextStyle(fontSize: 11, color: secondary),
+          ),
+        ),
       ],
+    );
+  }
+
+  /// 筛选面板：类型与物品类别都收进来，顶部只留搜索框。
+  ///
+  /// 放在底部弹层而不是常驻一排 chip：选项一共 3 + 6 个，常驻会占掉
+  /// 一大块屏幕，而用户多数时候只想直接看列表。
+  Future<void> _showFilterSheet() async {
+    final secondary = AppColors.textSecondary(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => ListenableBuilder(
+        listenable: viewModel,
+        builder: (context, _) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '类型',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final type in <LostFoundType?>[
+                    null,
+                    ...LostFoundType.values,
+                  ])
+                    ChoiceChip(
+                      label: Text(type?.label ?? '全部'),
+                      selected: viewModel.type == type,
+                      onSelected: (_) => viewModel.setType(type),
+                    ),
+                ],
+              ),
+              // 类别只对「全部内容」有意义。
+              if (!viewModel.mine) ...[
+                const SizedBox(height: 20),
+                Text(
+                  '物品类别',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary(context),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final category in LostFoundCategory.all)
+                      FilterChip(
+                        label: Text(category.label),
+                        selected: viewModel.itemType == category.code,
+                        onSelected: (_) =>
+                            viewModel.setItemType(category.code),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () {
+                    viewModel.setType(null);
+                    if (!viewModel.mine) viewModel.setItemType('all');
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: secondary,
+                    side: BorderSide.none,
+                    backgroundColor: AppColors.cardSoft(context),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  child: const Text('重置筛选'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -326,6 +406,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
         final item = viewModel.items[index];
         return _LostFoundCard(
           item: item,
+          type: viewModel.typeOf(item),
           imageFuture: viewModel.thumbnailOf(item),
           onClose: viewModel.mine ? () => _confirmClose(item) : null,
           onEdit: viewModel.mine ? () => _editItem(item) : null,
@@ -347,6 +428,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
 class _LostFoundCard extends StatelessWidget {
   const _LostFoundCard({
     required this.item,
+    required this.type,
     required this.onTap,
     required this.imageFuture,
     this.onClose,
@@ -354,6 +436,10 @@ class _LostFoundCard extends StatelessWidget {
   });
 
   final LostFoundItem item;
+
+  /// 这条是失物还是招领。「全部」模式下两类混排，必须由外部带上。
+  final LostFoundType type;
+
   final VoidCallback onTap;
   final Future<Uint8List?> imageFuture;
   final VoidCallback? onClose;
@@ -376,50 +462,38 @@ class _LostFoundCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 有配图时图在左、文字在右：原来图单独占一行、只有 88 宽，
-                // 右边一大片空白，整个列表看着就散了。
-                if (item.imageToken != null) ...[
-                  _LostFoundThumb(future: imageFuture),
-                  const SizedBox(width: 12),
-                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // 类型徽标 + 类别 + 时间：三者都不能无限伸展，
+                      // 否则长名称 + 大字体就会把这一行撑破。
                       Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryDeep.withValues(
-                                alpha: 0.12,
-                              ),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
+                          _TypeBadge(type: type),
+                          const SizedBox(width: 6),
+                          Expanded(
                             child: Text(
                               item.categoryLabel,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                color: AppColors.primaryDeep,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, color: secondary),
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 8),
                           Text(
                             item.displayTime,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 10.5, color: secondary),
                           ),
                         ],
                       ),
                       const SizedBox(height: 6),
+                      // 标题不限行数：校区 + 地点 + 物品拼起来较长，
+                      // 截断会把物品名切掉，反而看不出丢的是什么。
                       Text(
                         item.displayTitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w700,
@@ -454,7 +528,10 @@ class _LostFoundCard extends StatelessWidget {
                             if (onClose != null)
                               _CardAction(
                                 icon: Icons.check_circle_outline_rounded,
-                                label: '已找到',
+                                // 学校页面上：失物写「已找到」、招领写「已归还」。
+                                label: type == LostFoundType.found
+                                    ? '已归还'
+                                    : '已找到',
                                 onTap: onClose!,
                               ),
                           ],
@@ -463,9 +540,49 @@ class _LostFoundCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                // 配图放在右侧：左侧留给文字，阅读时视线从左边起、不被图打断。
+                if (item.imageToken != null) ...[
+                  const SizedBox(width: 12),
+                  _LostFoundThumb(future: imageFuture),
+                ],
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 「失物 / 招领」徽标。
+///
+/// 之前卡片上只有物品类别（校园卡、耳机…），看不出这条是「我丢了东西」还是
+/// 「我捡到东西」——而这两者的行动完全不同，必须在扫列表时就能分辨。
+class _TypeBadge extends StatelessWidget {
+  const _TypeBadge({required this.type});
+
+  final LostFoundType type;
+
+  /// 失物用橙、招领用绿：橙代表「着急找回」，绿代表「可以认领」。
+  static const Color _lostColor = Color(0xFFE0742F);
+  static const Color _foundColor = Color(0xFF2E9E6B);
+
+  @override
+  Widget build(BuildContext context) {
+    final isLost = type == LostFoundType.lost;
+    final color = isLost ? _lostColor : _foundColor;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        isLost ? '失物' : '招领',
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: color,
         ),
       ),
     );
@@ -676,27 +793,38 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryDeep.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        _detail!.categoryLabel,
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.primaryDeep,
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryDeep.withValues(
+                              alpha: 0.12,
+                            ),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            _detail!.categoryLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primaryDeep,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Text(
                       _detail!.displayTime,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11.5, color: secondary),
                     ),
                   ],

@@ -153,7 +153,10 @@ class LostFoundViewModel extends ViewModel {
 
   /// 关闭（删除）一条自己发布的记录。
   Future<void> closeItem(LostFoundItem item) async {
-    await _api.removeLostFoundItem(item.wid);
+    await _api.removeLostFoundItem(
+      item.wid,
+      isLost: typeOf(item) == LostFoundType.lost,
+    );
     _items.removeWhere((entry) => entry.wid == item.wid);
     if (_total > 0) _total -= 1;
     notifyListeners();
