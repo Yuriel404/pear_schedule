@@ -1,0 +1,243 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:njust_schedule/models/zxzx_consult.dart';
+
+void main() {
+  group('zxzxExtractRows：多种响应包裹都能提出业务行', () {
+    test('移动端 {items, total} 形态', () {
+      final rows = zxzxExtractRows({
+        'items': [
+          {'WID': '1', 'ZXBT': '问题一'},
+          {'WID': '2', 'ZXBT': '问题二'},
+        ],
+        'total': 21,
+      });
+      expect(rows, hasLength(2));
+      expect(zxzxExtractTotal({'items': [], 'total': 21}, 0), 21);
+    });
+
+    test('emap {datas: {rows, total}} 形态', () {
+      final payload = {
+        'status': 'success',
+        'datas': {
+          'rows': [
+            {'WID': '1', 'ZXBT': '问题一'},
+          ],
+          'total': 100,
+        },
+      };
+      expect(zxzxExtractRows(payload), hasLength(1));
+      expect(zxzxExtractTotal(payload, 0), 100);
+    });
+
+    test('emap {datas: {<模型>: {rows, total}}} 形态', () {
+      final payload = {
+        'datas': {
+          'T_IT_ZXZX_WT_QUERY': {
+            'rows': [
+              {'WID': '1'},
+            ],
+            'total': 5,
+          },
+        },
+      };
+      expect(zxzxExtractRows(payload), hasLength(1));
+      expect(zxzxExtractTotal(payload, 0), 5);
+    });
+
+    test('外层包裹对象本身不算业务行；非结构化输入返回空', () {
+      expect(
+        zxzxExtractRows({'status': 'success', 'datas': {'rows': []}}),
+        isEmpty,
+      );
+      expect(zxzxExtractRows(null), isEmpty);
+      expect(zxzxExtractRows('error page'), isEmpty);
+      expect(zxzxExtractTotal(null, 7), 7);
+    });
+  });
+
+  group('ZxzxConsultItem', () {
+    test('字段解析沿用学校接口的拼音缩写', () {
+      final item = ZxzxConsultItem.fromJson({
+        'WID': '42',
+        'ZXBT': '校园网怎么连',
+        'WT': '宿舍区连不上校园网',
+        'TWRXM': '张三',
+        'TWSJ': '2026-10-31 21:05:00.0',
+        'ZT': '已回复',
+        'ZXQMC': '信息化建设与管理处',
+        'ZXQID': '19',
+        'ZXLXMC': '咨询',
+        'HF': '请查看设置里的校园网指南',
+        'HFRXM': '信息办',
+        'HFSJ': '2026-11-01 09:30:00.0',
+        'TP': 'token123',
+      });
+      expect(item.wid, '42');
+      expect(item.title, '校园网怎么连');
+      expect(item.content, '宿舍区连不上校园网');
+      expect(item.asker, '张三');
+      expect(item.displayTime, '2026-10-31 21:05:00');
+      expect(item.replied, isTrue);
+      expect(item.stateLabel, '已回复');
+      expect(item.zoneName, '信息化建设与管理处');
+      expect(item.zoneId, '19');
+      expect(item.typeName, '咨询');
+      expect(item.replyContent, '请查看设置里的校园网指南');
+      expect(item.replier, '信息办');
+      expect(item.displayReplyTime, '2026-11-01 09:30:00');
+      expect(item.imageToken, 'token123');
+    });
+
+    test('数字状态字段不可信，以回复内容判断是否已回复', () {
+      final item = ZxzxConsultItem.fromJson({
+        'WID': '1',
+        'ZXBT': '标题',
+        'ZT': '1',
+      });
+      expect(item.replied, isFalse);
+      expect(item.stateLabel, '待回复');
+
+      final replied = ZxzxConsultItem.fromJson({
+        'WID': '2',
+        'ZXBT': '标题',
+        'ZT': '1',
+        'HF': '已答复',
+      });
+      expect(replied.replied, isTrue);
+      expect(replied.stateLabel, '已回复');
+    });
+
+    test('待回复文案与空图片令牌', () {
+      expect(
+        ZxzxConsultItem.fromJson({
+          'WID': '1',
+          'ZXBT': 'a',
+          'ZT': '待回复',
+        }).replied,
+        isFalse,
+      );
+      expect(
+        ZxzxConsultItem.fromJson({'WID': '1', 'ZXBT': 'a', 'TP': ''}).imageToken,
+        isNull,
+      );
+    });
+
+    test('listFromResponse 跳过没有标题 / 问题的行', () {
+      final items = ZxzxConsultItem.listFromResponse({
+        'datas': {
+          'rows': [
+            {'WID': '1', 'ZXBT': '问题一'},
+            {'WID': '2', 'HF': '只有回复的行不是咨询'},
+            {'WID': '1', 'ZXBT': '重复行'},
+          ],
+        },
+      });
+      expect(items, hasLength(1));
+      expect(items.first.wid, '1');
+    });
+  });
+
+  group('ZxzxConsultDetail.fromPayload', () {
+    test('本体 + 独立回复行的形态', () {
+      final detail = ZxzxConsultDetail.fromPayload({
+        'datas': {
+          'rows': [
+            {'WID': '42', 'ZXBT': '校园网怎么连', 'WT': '连不上', 'TWRXM': '张三'},
+            {'HF': '请重置密码', 'HFRXM': '信息办', 'HFSJ': '2026-11-01 09:30:00'},
+            {'HF': '仍有问题请来电', 'HFRXM': '信息办', 'HFSJ': '2026-11-02 10:00:00'},
+          ],
+        },
+      });
+      expect(detail, isNotNull);
+      expect(detail!.item.wid, '42');
+      expect(detail.item.title, '校园网怎么连');
+      expect(detail.replies, hasLength(2));
+      expect(detail.replies.first.replier, '信息办');
+    });
+
+    test('本体自带 HF（列表行式最新回复）也补成回复', () {
+      final detail = ZxzxConsultDetail.fromPayload({
+        'WID': '7',
+        'ZXBT': '标题',
+        'WT': '内容',
+        'HF': '答复内容',
+        'HFRXM': '教务处',
+        'HFSJ': '2026-11-01 08:00:00.0',
+      });
+      expect(detail, isNotNull);
+      expect(detail!.replies, hasLength(1));
+      expect(detail.replies.first.content, '答复内容');
+      expect(detail.replies.first.displayTime, '2026-11-01 08:00:00');
+    });
+
+    test('嵌套对象里的回复列表也能识别', () {
+      final detail = ZxzxConsultDetail.fromPayload({
+        'datas': {
+          'consult': {'WID': '9', 'ZXBT': '标题', 'WT': '内容'},
+          'replies': [
+            {'HF': '回复一', 'HFRXM': '部门'},
+          ],
+        },
+      });
+      expect(detail, isNotNull);
+      expect(detail!.item.wid, '9');
+      expect(detail.replies, hasLength(1));
+    });
+
+    test('识别不出记录时返回 null', () {
+      expect(ZxzxConsultDetail.fromPayload(null), isNull);
+      expect(ZxzxConsultDetail.fromPayload({'status': 'success'}), isNull);
+    });
+  });
+
+  group('咨询区与类型字典', () {
+    test('咨询区解析、去重并跳过缺字段行', () {
+      final zones = ZxzxZone.listFromResponse({
+        'datas': {
+          'rows': [
+            {'WID': '19', 'ZXQMC': '信息化建设与管理处'},
+            {'WID': '19', 'ZXQMC': '重复'},
+            {'ZXQMC': '没有 wid'},
+            {'WID': '20', 'ZXQMC': '教务处'},
+          ],
+        },
+      });
+      expect(zones.map((zone) => zone.name).toList(), [
+        '信息化建设与管理处',
+        '教务处',
+      ]);
+    });
+
+    test('类型解析', () {
+      final types = ZxzxConsultType.listFromResponse({
+        'datas': {
+          'rows': [
+            {'WID': 'ac45', 'ZXLXMC': '咨询'},
+            {'WID': 'be67', 'ZXLB': '投诉'},
+            {'WID': 'be67', 'ZXLXMC': '重复'},
+          ],
+        },
+      });
+      expect(types.map((type) => type.name).toList(), ['咨询', '投诉']);
+      expect(types.last.wid, 'be67');
+    });
+  });
+
+  group('常见问题条目', () {
+    test('标题与解答分开取，内容与标题相同时不重复展示', () {
+      final faq = ZxzxFaqItem.fromJson({
+        'WID': '1',
+        'ZXBT': '校园卡丢了怎么办',
+        'DA': '到卡务中心补办',
+        'ZXQMC': '一卡通',
+      });
+      expect(faq.title, '校园卡丢了怎么办');
+      expect(faq.content, '到卡务中心补办');
+      expect(faq.zoneName, '一卡通');
+
+      final same = ZxzxFaqItem.fromJson({'WID': '2', 'WT': '只有一段话'});
+      expect(same.title, '只有一段话');
+      expect(same.content, isEmpty);
+    });
+  });
+}

@@ -42,6 +42,10 @@ const featureEntries = <FeatureEntry>[
     data: QuickEntryData('失物招领', Icons.volunteer_activism_outlined),
     kind: FeatureEntryKind.nativeOnly,
   ),
+  FeatureEntry(
+    data: QuickEntryData('师生服务平台', Icons.support_agent_rounded),
+    kind: FeatureEntryKind.nativeOnly,
+  ),
   FeatureEntry(data: QuickEntryData('校园工具', Icons.explore_rounded)),
   FeatureEntry(data: QuickEntryData('常用链接', Icons.link_rounded)),
   FeatureEntry(data: QuickEntryData('WebVPN', Icons.travel_explore_rounded)),
