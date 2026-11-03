@@ -13,6 +13,7 @@ import 'telemetry_gate.dart' if (dart.library.io) 'telemetry_gate_io.dart';
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key, this.dependencies});
+
   final AppDependencies? dependencies;
 
   @override

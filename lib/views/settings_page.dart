@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/schedule_row_height_mode.dart';
+import 'backup_page.dart';
 import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
 import 'exam_score_settings_page.dart';
@@ -419,6 +420,20 @@ class SettingsPage extends StatelessWidget {
                           ),
                         );
                       },
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
+                      title: '备份与恢复',
+                      description: '导出自定义课程、备注、背景图与设置',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const BackupPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/backup',
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),

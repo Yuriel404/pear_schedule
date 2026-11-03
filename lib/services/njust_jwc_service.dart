@@ -917,6 +917,8 @@ class NjustJwcService {
               usedColorValues: usedColorValues,
             ),
             activeWeeks: _unknownWeeks(),
+            // 这条是从明细列表补的，教务网格里没有它，周次无从得知。
+            weeksUnconfirmed: true,
           ),
         );
       }
@@ -2639,16 +2641,177 @@ class NjustJwcService {
     }, label: '我发布的失物招领');
   }
 
-  /// 关闭（删除）自己发布的记录。
+  /// 我发布的全部记录，**包含已关闭（`ZT=OFF`）的历史**。
   ///
-  /// 删除接口要求 `type=sw`，不是发布时的 `zl/xw`。
-  Future<void> removeLostFoundItem(String wid) {
+  /// 移动端 `getMyItemPagination.do` 只返回进行中的记录；历史在 PC 端
+  /// `modelpage/*` 里，且必须用 **POST**（GET 会被 nginx 兜底成 403 图片）。
+  ///
+  /// ⚠️ 这个接口是**管理端列表**，返回全校所有记录，必须按 `DJRGH`
+  /// （登记人工号）筛出自己发布的那部分，否则会看到所有人的失物招领。
+  Future<({List<LostFoundItem> items, int total})> fetchMyAllLostFound({
+    required LostFoundType type,
+  }) {
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
+      final userId = await _currentEhallUserId(session);
+      if (userId.isEmpty) {
+        throw Exception('读取学号失败，无法筛选出我发布的记录');
+      }
+      final isFound = type == LostFoundType.found;
+      final uri = Uri.parse(
+        'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/modelpage/'
+        '${isFound ? 'swzlxxgl/zl_select' : 'xwxxgl/xwxx_select'}.do',
+      );
+      final response = await session.postForm(
+        uri,
+        headers: _ehallSwzlHeaders,
+        label: '我发布的全部记录',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      if (response.statusCode != 200) {
+        throw Exception('读取历史记录失败（${_responseSummary(response, body)}）');
+      }
+      final payload = jsonDecode(body);
+      if (payload is! Map) {
+        throw Exception('历史记录格式异常（${_responseSummary(response, body)}）');
+      }
+      final datas = payload['datas'];
+      final section = datas is Map
+          ? datas[isFound ? 'zl_select' : 'xwxx_select']
+          : null;
+      final rawItems = section is Map ? section['rows'] : null;
+      final items = rawItems is List
+          ? [
+              for (final item in rawItems)
+                if (item is Map &&
+                    (item['DJRGH']?.toString() ?? '').trim() == userId)
+                  LostFoundItem.fromJson(item),
+            ]
+          : const <LostFoundItem>[];
+      // 接口的 totalSize 是全校条数，不能直接用。
+      return (items: items, total: items.length);
+    }, label: '我发布的历史');
+  }
+
+  /// 写操作前的归属校验。
+  ///
+  /// 学校接口只认 URL 里的 `WID`，**不校验归属**：拿到别人的 WID 就能改
+  /// 能关，编辑还会把 `DJRGH` 覆盖成操作者学号。App 侧必须自己补一道。
+  Future<void> _assertOwnership(
+    NjustSession session, {
+    required String wid,
+    required String ownerId,
+  }) async {
+    final currentId = await _currentEhallUserId(session);
+    if (currentId.isEmpty) {
+      throw Exception('无法确认当前登录学号，已中止操作');
+    }
+    if (ownerId.isEmpty) {
+      throw Exception('无法确认这条记录的发布人，已中止操作（WID=$wid）');
+    }
+    if (ownerId != currentId) {
+      throw Exception('这条记录不是你发布的，已中止操作');
+    }
+  }
+
+  /// 当前 ehall 用户的学号；失败返回空串。
+  Future<String> _currentEhallUserId(NjustSession session) async {
+    try {
+      final response = await session.get(
+        Uri.parse(
+          'https://ehall.njust.edu.cn/publicappnew/sys/itservicecommon/api/'
+          'getUserDetails.do',
+        ),
+        headers: _ehallSwzlHeaders,
+        label: 'ehall 用户信息',
+      );
+      if (response.statusCode != 200) return '';
+      final payload = jsonDecode(_decodeResponseBody(response.bodyBytes));
+      if (payload is! Map) return '';
+      final info = payload['info'];
+      if (info is! List || info.isEmpty) return '';
+      return (info[0] ?? '').toString().trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// 把一条已关闭（`ZT=OFF`）的记录重新置为进行中。
+  ///
+  /// 接口是 `saveOrUpdateItemInfo.do` 带 `ZT=ON`。注意两个副作用：
+  /// - `FBSJ` 会被刷新为当前时间，前台看起来像刚发布；
+  /// - 图片（`WPZP`）不传也会保留。
+  Future<void> reactivateLostFound({
+    required LostFoundType type,
+    required LostFoundDetail detail,
+  }) {
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      await _assertOwnership(
+        session,
+        wid: detail.wid,
+        ownerId: detail.ownerId,
+      );
+      final user = await fetchEhallUser();
+      final phone = detail.contactPhone.startsWith('86-')
+          ? detail.contactPhone
+          : '86-${detail.contactPhone}';
+      final uri = Uri.parse('$_ehallSwzlBase/saveOrUpdateItemInfo.do').replace(
+        queryParameters: {
+          'type': type.code,
+          'userId': user.id,
+          'WID': detail.wid,
+          'BT': detail.title,
+          'LXFS': phone,
+          'LXFSLX': detail.contactTypeCode.isEmpty
+              ? 'LXFS_SJ'
+              : detail.contactTypeCode,
+          'LXRXM': detail.contactName,
+          'WPLX': detail.categoryCode.isEmpty
+              ? 'WP_QT'
+              : detail.categoryCode,
+          'WPMS': detail.description,
+          'LQDD': detail.pickupPlace.isEmpty
+              ? '线下联系自取'
+              : detail.pickupPlace,
+          'ZT': 'ON',
+        },
+      );
+      final response = await session.get(
+        uri,
+        headers: _ehallSwzlHeaders,
+        followRedirects: false,
+        label: '重新发布失物招领',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      final payload = jsonDecode(body);
+      if (payload is! Map || payload['success'] != true) {
+        throw Exception('重新发布失败（${_responseSummary(response, body)}）');
+      }
+    }, label: '重新发布失物招领');
+  }
+
+  /// 删除（关闭）一条自己发布的记录。
+  ///
+  /// `type` 必须与记录类型一致：失物用 `sw`，招领用 `zl`（已实测可删除）。
+  /// 传错时接口仍返回 `success: true`，但什么都不会删——表现就是
+  /// 「提示成功、刷新又回来」。
+  Future<void> removeLostFoundItem(
+    String wid, {
+    required bool isLost,
+    required String ownerId,
+  }) {
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      await _assertOwnership(session, wid: wid, ownerId: ownerId);
       final uri = Uri.parse(
         '$_ehallSwzlBase/itemRemoveByWid.do',
-      ).replace(queryParameters: {'WID': wid, 'type': 'sw'});
+      ).replace(
+        queryParameters: {'WID': wid, 'type': isLost ? 'sw' : 'zl'},
+      );
       final response = await session.get(
         uri,
         headers: _ehallSwzlHeaders,
@@ -2821,10 +2984,16 @@ class NjustJwcService {
     String pickupPlace = '线下联系自取',
     String? imageToken,
     String? wid,
+    String? ownerId,
   }) {
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
+      // 带 WID 就是编辑既有记录：先确认它是自己的，避免误改他人内容
+      // （学校接口会直接把 DJRGH 覆盖成操作者学号，不可还原）。
+      if (wid != null && wid.isNotEmpty) {
+        await _assertOwnership(session, wid: wid, ownerId: ownerId ?? '');
+      }
       final user = await fetchEhallUser();
       final trimmedPhone = contactPhone.trim();
       final phone = trimmedPhone.startsWith('86-')
@@ -4351,6 +4520,8 @@ class NjustJwcService {
               usedColorValues: usedColorValues,
             ),
             activeWeeks: _unknownWeeks(),
+            // 这条是从明细列表补的，教务网格里没有它，周次无从得知。
+            weeksUnconfirmed: true,
           ),
         );
         continue;
@@ -4526,8 +4697,10 @@ class NjustJwcService {
   }
 
   List<String> _extractLines(String innerHtml) {
+    // 教务的明细表用 `</br>` 这种非法闭合写法，只匹配 `<br>` 会漏掉它：
+    // 整段时间会被当成一行，正则只取到第一个时段，表现为「某些课凭空消失」。
     final normalized = innerHtml.replaceAll(
-      RegExp(r'<br\s*/?>', caseSensitive: false),
+      RegExp(r'</?br\s*/?>', caseSensitive: false),
       '\n',
     );
     return (html_parser.parseFragment(normalized).text ?? '')
@@ -4627,7 +4800,12 @@ class NjustJwcService {
   }
 
   List<int> _unknownWeeks() {
-    return const [1];
+    // 周次确定不下来时按「每周都有」处理。
+    //
+    // 之前返回 `[1]`，等于把所有解析不出周次的课都藏到第 1 周——表现就是
+    // 「教务里明明有这节课，App 里怎么都找不到」。宁可多显示几周，
+    // 也不能因为猜错周次让整节课消失。
+    return List<int>.generate(20, (index) => index + 1);
   }
 
   List<CourseBlockData> _dedupeCourses(List<CourseBlockData> courses) {

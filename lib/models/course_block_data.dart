@@ -19,6 +19,7 @@ class CourseBlockData {
     required this.sectionCount,
     required this.color,
     required this.activeWeeks,
+    this.weeksUnconfirmed = false,
   });
 
   final String id;
@@ -50,6 +51,13 @@ class CourseBlockData {
   final int sectionCount;
   final Color color;
   final List<int> activeWeeks;
+
+  /// 周次无法从教务数据确认。
+  ///
+  /// 课表网格有时会漏掉某个时段（教务自己的两份数据不一致），我们改用明细
+  /// 列表补上，但那份数据没有周次。此时按「每周都有」显示，并在界面上标明
+  /// 「周次待确认」，让用户知道该以教务为准。
+  final bool weeksUnconfirmed;
 
   int get endSection => startSection + sectionCount;
 
@@ -155,6 +163,7 @@ class CourseBlockData {
       'sectionCount': sectionCount,
       'color': color.toARGB32(),
       'activeWeeks': activeWeeks,
+      if (weeksUnconfirmed) 'weeksUnconfirmed': true,
     };
   }
 
@@ -180,6 +189,7 @@ class CourseBlockData {
       activeWeeks: (json['activeWeeks'] as List<dynamic>? ?? const [])
           .map((value) => (value as num).toInt())
           .toList(),
+      weeksUnconfirmed: json['weeksUnconfirmed'] == true,
     );
   }
 

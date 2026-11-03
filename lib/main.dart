@@ -20,6 +20,7 @@ Future<void> main() async {
   // 处理**，未捕获异常仍走 Flutter 默认路径，行为与不包这一层时一致。
   runZoned(
     // Web 代理由网络层在首次请求时初始化，不阻塞本地页面。
+    // 不在 runApp 之前做任何磁盘读取：那会直接推迟首帧。
     () => runApp(const MyApp()),
     zoneSpecification: ZoneSpecification(
       print: (self, parent, zone, line) {

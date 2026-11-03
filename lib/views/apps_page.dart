@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/feature_entries.dart';
+import 'schedule_share_page.dart';
 import 'semester_report_page.dart';
 import 'webvpn_page.dart';
 import '../app/deferred_navigation.dart';
@@ -49,31 +50,14 @@ class _AppsPageState extends State<AppsPage> {
       listenable: viewModel,
       builder: (context, child) {
         // 图标底色/前景统一走 AppColors，卡片本身不再携带各自的色值。
+        // 功能清单在 feature_entries.dart 里维护：加功能不用改这个文件。
         final cards = [
-          const QuickEntryData('成绩查询', Icons.query_stats_rounded),
-          if (!viewModel.isGraduateAccount)
-            const QuickEntryData('选课情况汇总', Icons.checklist_rounded),
-          const QuickEntryData('自定义课程', Icons.edit_calendar_outlined),
-          const QuickEntryData('馆藏检索', Icons.local_library_outlined),
-          if (!kIsWeb)
-            const QuickEntryData('失物招领', Icons.volunteer_activism_outlined),
-          const QuickEntryData('校园工具', Icons.explore_rounded),
-          const QuickEntryData('常用链接', Icons.link_rounded),
-          const QuickEntryData('WebVPN', Icons.travel_explore_rounded),
-          const QuickEntryData('课表背景', Icons.wallpaper_rounded),
-          if (!viewModel.isGraduateAccount)
-            const QuickEntryData('学期报告', Icons.emoji_events_outlined),
-          if (!viewModel.isGraduateAccount)
-            const QuickEntryData('考试安排', Icons.fact_check_outlined),
-          if (!viewModel.isGraduateAccount)
-            const QuickEntryData('空闲教室', Icons.meeting_room_outlined),
-          if (!viewModel.isGraduateAccount)
-            const QuickEntryData('教室课表', Icons.view_week_outlined),
-          if (!viewModel.isGraduateAccount)
-            const QuickEntryData('教师课表', Icons.person_search_outlined),
-          if (!viewModel.isGraduateAccount)
-            const QuickEntryData('课程查询', Icons.place_outlined),
-          const QuickEntryData('设置', Icons.settings_outlined),
+          for (final entry in featureEntries)
+            if (isFeatureVisible(
+              entry,
+              isGraduate: viewModel.isGraduateAccount,
+            ))
+              entry.data,
         ];
         final titleColor = AppColors.textPrimary(context);
         final subtitleColor = AppColors.textSecondary(context);
@@ -225,6 +209,8 @@ class _AppsPageState extends State<AppsPage> {
         return '常用链接入口';
       case 'WebVPN':
         return '校外访问校内资源';
+      case '课表协作':
+        return '和同学互换课表，找共同空闲';
       case '馆藏检索':
         return '查图书馆藏书与馆藏位置';
       case '失物招领':
@@ -584,6 +570,16 @@ class _AppsPageState extends State<AppsPage> {
           load: classroom_schedule_page.loadLibrary,
           path: '/classroom-schedule',
           builder: () => classroom_schedule_page.ClassroomSchedulePage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '课表协作') {
+      opened();
+      unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const ScheduleSharePage()),
         ),
       );
       return;

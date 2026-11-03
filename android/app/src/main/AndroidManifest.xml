@@ -1,6 +1,25 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 课表协作（BLE GATT）：
+         - SCAN / CONNECT / ADVERTISE 是 Android 12+ 的运行时权限，进页面时
+           不申请，等用户点「授权蓝牙」再要；
+         - neverForLocation 让扫描不必再附带定位权限；
+         - 12 以下的旧权限用 maxSdkVersion 圈住，不影响新系统。 -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 桌面小组件要在「上课 / 下课」时刻立刻切换显示。系统默认的 30 分钟
          周期刷新太粗，因此用 AlarmManager 精确预约；Android 12+ 未授予该权限
