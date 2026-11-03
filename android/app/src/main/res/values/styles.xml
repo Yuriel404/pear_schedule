@@ -12,7 +12,9 @@
          running.
 
          This Theme is only used starting with V2 of Flutter's Android embedding. -->
+    <!-- 与启动屏同色：LaunchTheme 切到 NormalTheme 时，Flutter 往往还没画出
+         首帧，露出的就是这层背景。用系统默认白会闪一下白屏。 -->
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
-        <item name="android:windowBackground">?android:colorBackground</item>
+        <item name="android:windowBackground">@color/launch_background</item>
     </style>
 </resources>

@@ -520,10 +520,11 @@ class _RootPageState extends State<RootPage> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
+        // 初始化还没完成时只铺一层与原生启动屏同色的背景。
+        // 只有几十毫秒，不放转圈、不放启动页：任何额外的画面切换都会让
+        // 用户觉得「启动了一次，又启动了一次」。
         if (!viewModel.hasCheckedStartup) {
-          return const Scaffold(
-            body: SafeArea(child: Center(child: CircularProgressIndicator())),
-          );
+          return const Scaffold();
         }
         if (!viewModel.hasAcceptedUserAgreement || _agreementDeclined) {
           return _buildAgreementBlockedPage(context);
