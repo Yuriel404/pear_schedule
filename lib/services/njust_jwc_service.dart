@@ -918,6 +918,8 @@ class NjustJwcService {
               usedColorValues: usedColorValues,
             ),
             activeWeeks: _unknownWeeks(),
+            // 这条是从明细列表补的，教务网格里没有它，周次无从得知。
+            weeksUnconfirmed: true,
           ),
         );
       }
@@ -2642,15 +2644,177 @@ class NjustJwcService {
 
   /// 关闭（删除）自己发布的记录。
   ///
+  /// 我发布的全部记录，**包含已关闭（`ZT=OFF`）的历史**。
+  ///
+  /// 移动端 `getMyItemPagination.do` 只返回进行中的记录；历史在 PC 端
+  /// `modelpage/*` 里，且必须用 **POST**（GET 会被 nginx 兜底成 403 图片）。
+  ///
+  /// ⚠️ 这个接口是**管理端列表**，返回全校所有记录，必须按 `DJRGH`
+  /// （登记人工号）筛出自己发布的那部分，否则会看到所有人的失物招领。
+  Future<({List<LostFoundItem> items, int total})> fetchMyAllLostFound({
+    required LostFoundType type,
+  }) {
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      final userId = await _currentEhallUserId(session);
+      if (userId.isEmpty) {
+        throw Exception('读取学号失败，无法筛选出我发布的记录');
+      }
+      final isFound = type == LostFoundType.found;
+      final uri = Uri.parse(
+        'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/modelpage/'
+        '${isFound ? 'swzlxxgl/zl_select' : 'xwxxgl/xwxx_select'}.do',
+      );
+      final response = await session.postForm(
+        uri,
+        headers: _ehallSwzlHeaders,
+        label: '我发布的全部记录',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      if (response.statusCode != 200) {
+        throw Exception('读取历史记录失败（${_responseSummary(response, body)}）');
+      }
+      final payload = jsonDecode(body);
+      if (payload is! Map) {
+        throw Exception('历史记录格式异常（${_responseSummary(response, body)}）');
+      }
+      final datas = payload['datas'];
+      final section = datas is Map
+          ? datas[isFound ? 'zl_select' : 'xwxx_select']
+          : null;
+      final rawItems = section is Map ? section['rows'] : null;
+      final items = rawItems is List
+          ? [
+              for (final item in rawItems)
+                if (item is Map &&
+                    (item['DJRGH']?.toString() ?? '').trim() == userId)
+                  LostFoundItem.fromJson(item),
+            ]
+          : const <LostFoundItem>[];
+      // 接口的 totalSize 是全校条数，不能直接用。
+      return (items: items, total: items.length);
+    }, label: '我发布的历史');
+  }
+
+  /// 写操作前的归属校验。
+  ///
+  /// 学校接口只认 URL 里的 `WID`，**不校验归属**：拿到别人的 WID 就能改
+  /// 能关，编辑还会把 `DJRGH` 覆盖成操作者学号。App 侧必须自己补一道：
+  /// 任何针对既有记录的写操作，都要先确认它属于当前登录用户。
+  Future<void> _assertOwnership(
+    NjustSession session, {
+    required String wid,
+    required String ownerId,
+  }) async {
+    final currentId = await _currentEhallUserId(session);
+    if (currentId.isEmpty) {
+      throw Exception('无法确认当前登录学号，已中止操作');
+    }
+    if (ownerId.isEmpty) {
+      throw Exception('无法确认这条记录的发布人，已中止操作（WID=$wid）');
+    }
+    if (ownerId != currentId) {
+      throw Exception('这条记录不是你发布的，已中止操作');
+    }
+  }
+
+  /// 当前 ehall 用户的学号；失败返回空串。
+  ///
+  /// 不走 [fetchEhallUser]，避免在 `_withSessionRecovery` 里再嵌套一层。
+  Future<String> _currentEhallUserId(NjustSession session) async {
+    try {
+      final response = await session.get(
+        Uri.parse(
+          'https://ehall.njust.edu.cn/publicappnew/sys/itservicecommon/api/'
+          'getUserDetails.do',
+        ),
+        headers: _ehallSwzlHeaders,
+        label: 'ehall 用户信息',
+      );
+      if (response.statusCode != 200) return '';
+      final payload = jsonDecode(_decodeResponseBody(response.bodyBytes));
+      if (payload is! Map) return '';
+      final info = payload['info'];
+      if (info is! List || info.isEmpty) return '';
+      return (info[0] ?? '').toString().trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// 把一条已关闭（`ZT=OFF`）的记录重新置为进行中。
+  ///
+  /// 接口是 `saveOrUpdateItemInfo.do` 带 `ZT=ON`。注意两个副作用：
+  /// - `FBSJ` 会被刷新为当前时间，前台看起来像刚发布；
+  /// - 图片（`WPZP`）不传也会保留。
+  Future<void> reactivateLostFound({
+    required LostFoundType type,
+    required LostFoundDetail detail,
+  }) {
+    return _withSessionRecovery(() async {
+      final session = _requireSession();
+      await _ensureEhallSession(session);
+      await _assertOwnership(
+        session,
+        wid: detail.wid,
+        ownerId: detail.ownerId,
+      );
+      final user = await fetchEhallUser();
+      final phone = detail.contactPhone.startsWith('86-')
+          ? detail.contactPhone
+          : '86-${detail.contactPhone}';
+      final uri = Uri.parse(
+        '$_ehallSwzlBase/saveOrUpdateItemInfo.do',
+      ).replace(
+        queryParameters: {
+          'type': type.code,
+          'userId': user.id,
+          'WID': detail.wid,
+          'BT': detail.title,
+          'LXFS': phone,
+          'LXFSLX': detail.contactTypeCode.isEmpty
+              ? 'LXFS_SJ'
+              : detail.contactTypeCode,
+          'LXRXM': detail.contactName,
+          'WPLX': detail.categoryCode.isEmpty
+              ? 'WP_QT'
+              : detail.categoryCode,
+          'WPMS': detail.description,
+          'LQDD': detail.pickupPlace.isEmpty
+              ? '线下联系自取'
+              : detail.pickupPlace,
+          'ZT': 'ON',
+        },
+      );
+      final response = await session.get(
+        uri,
+        headers: _ehallSwzlHeaders,
+        followRedirects: false,
+        label: '重新发布失物招领',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      final payload = jsonDecode(body);
+      if (payload is! Map || payload['success'] != true) {
+        throw Exception('重新发布失败（${_responseSummary(response, body)}）');
+      }
+    }, label: '重新发布失物招领');
+  }
+
   /// 删除（关闭）一条自己发布的记录。
   ///
   /// `type` 必须与记录类型一致：失物用 `sw`，招领用 `zl`（已实测可删除）。
   /// 传错时接口仍返回 `success: true`，但什么都不会删——表现就是
   /// 「提示成功、刷新又回来」。
-  Future<void> removeLostFoundItem(String wid, {required bool isLost}) {
+  Future<void> removeLostFoundItem(
+    String wid, {
+    required bool isLost,
+    required String ownerId,
+  }) {
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
+      await _assertOwnership(session, wid: wid, ownerId: ownerId);
       final uri = Uri.parse(
         '$_ehallSwzlBase/itemRemoveByWid.do',
       ).replace(
@@ -2828,10 +2992,20 @@ class NjustJwcService {
     String pickupPlace = '线下联系自取',
     String? imageToken,
     String? wid,
+    String? ownerId,
   }) {
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
+      // 带 WID 就是编辑既有记录：先确认它是自己的，避免误改他人内容
+      // （学校接口会直接把 DJRGH 覆盖成操作者学号，不可还原）。
+      if (wid != null && wid.isNotEmpty) {
+        await _assertOwnership(
+          session,
+          wid: wid,
+          ownerId: ownerId ?? '',
+        );
+      }
       final user = await fetchEhallUser();
       final trimmedPhone = contactPhone.trim();
       final phone = trimmedPhone.startsWith('86-')
@@ -3021,12 +3195,14 @@ class NjustJwcService {
   /// 失效信号有两类：`403 + 网关错误图`（`_WEU` 失效，重签后重试一次）与
   /// `302 踢回 CAS`（`MOD_AUTH_CAS` 失效，需要整链重登）。这里先就地自愈，
   /// 修不好时清会话抛 [SessionExpiredException]，由会话恢复机制重放。
+  /// [redactResponse] 透传给会话层：响应正文含他人联系方式时整体脱敏。
   Future<http.Response> _zxzxSend(
     NjustSession session, {
     required Uri uri,
     Map<String, String> fields = const {},
     required String label,
     bool isPost = true,
+    bool redactResponse = false,
   }) async {
     Future<http.Response> once() => isPost
         ? session.postForm(
@@ -3035,12 +3211,14 @@ class NjustJwcService {
             fields: fields,
             followRedirects: false,
             label: label,
+            redactResponse: redactResponse,
           )
         : session.get(
             uri,
             headers: _ehallZxzxHeaders,
             followRedirects: false,
             label: label,
+            redactResponse: redactResponse,
           );
 
     var response = await once();
@@ -3103,7 +3281,13 @@ class NjustJwcService {
     }, label: '咨询类型');
   }
 
-  /// 咨询列表（全校公开）。[zone] 为 `'ALL'` 或咨询区 WID。
+  /// 咨询列表（全校公开，PC 端数据源）。[zone] 为 `'ALL'` 或咨询区 WID。
+  ///
+  /// 用 PC 命名空间是因为最终回复正文（`HFFINALSTR`）只在这里返回，移动端
+  /// `/api/*` 的列表行不带任何回复字段（`HF` 实测恒为 null）。代价是响应会
+  /// 夹带提问人联系方式（`LXFS`）——这是学校接口的固有设计：模型解析只读取
+  /// 白名单字段，联系方式不进入数据对象、不展示、不缓存；诊断日志对该响应
+  /// 整体脱敏，不落盘。`_WEU` 失效（403 错误图）由 [_zxzxSend] 重签自愈。
   Future<({List<ZxzxConsultItem> items, int total})> fetchConsultingList({
     String zone = 'ALL',
     String search = '',
@@ -3115,14 +3299,19 @@ class NjustJwcService {
       await _ensureEhallSession(session);
       final response = await _zxzxSend(
         session,
-        uri: Uri.parse('$_ehallZxzxApi/queryConsultingList.do'),
+        uri: Uri.parse('$_ehallZxzxBase/consult/queryConsultingList.do'),
         fields: {
-          'consultZone': zone,
+          // 文档约定：全部咨询区传 0（ALL→0），其余传咨询区 WID。
+          'consultZone': zone == 'ALL' ? '0' : zone,
+          'consultType': '0',
+          'consultState': '',
           'search': search,
+          'isFinalReply': 'ALL',
           'pageNumber': '$pageNumber',
           'pageSize': '$pageSize',
         },
         label: '咨询列表',
+        redactResponse: true,
       );
       final payload = _decodeZxzxJson(response, '咨询列表');
       final items = ZxzxConsultItem.listFromResponse(payload);
@@ -3155,32 +3344,50 @@ class NjustJwcService {
     }, label: '我的咨询');
   }
 
-  /// 常见问题（FAQ）列表。
-  Future<({List<ZxzxFaqItem> items, int total})> fetchConsultFaq({
-    String zone = 'ALL',
-    String search = '',
-    int pageNumber = 1,
-    int pageSize = 10,
+  /// 定向取一条咨询的回复正文（PC 命名空间，`HFFINAL` 列）。
+  ///
+  /// 回复正文只存在于 PC 端列表响应里；移动端 `/api/*` 的投影不含正文
+  /// （`HF` 实测恒为 null），且没有按 WID 查单条的接口。折中方案：
+  ///
+  /// - 用「咨询区 + 标题精确词」把结果集收敛到个位数行，再按 WID 匹配；
+  /// - 只解析匹配行的回复字段，其余行连同其中可能出现的提问人联系方式
+  ///   （`LXFS`）**立即丢弃**，不读、不缓存、不展示；
+  /// - [redactResponse] 让诊断日志对该响应整体脱敏，他人手机号不落盘。
+  ///
+  /// 这是学校接口的固有设计（列表接口夹带他人联系方式），不是本应用的
+  /// 采集行为；若学校后续修复或提供按 WID 查询，应立即替换。
+  Future<ZxzxReply?> fetchConsultReplyText({
+    required String wid,
+    required String title,
+    required String zoneId,
   }) {
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
+      await _seedZxzxWeu(session);
       final response = await _zxzxSend(
         session,
-        uri: Uri.parse('$_ehallZxzxApi/queryFAQ.do'),
+        uri: Uri.parse('$_ehallZxzxBase/consult/queryConsultingList.do'),
         fields: {
-          'consultZone': zone,
+          'consultZone': zoneId.isEmpty ? 'ALL' : zoneId,
           'consultType': '0',
-          'search': search,
-          'pageNumber': '$pageNumber',
-          'pageSize': '$pageSize',
+          'search': title,
+          'consultState': '',
+          'pageNumber': '1',
+          'pageSize': '20',
         },
-        label: '常见问题',
+        label: '咨询回复正文',
+        redactResponse: true,
       );
-      final payload = _decodeZxzxJson(response, '常见问题');
-      final items = ZxzxFaqItem.listFromResponse(payload);
-      return (items: items, total: zxzxExtractTotal(payload, items.length));
-    }, label: '常见问题');
+      final payload = _decodeZxzxJson(response, '咨询回复正文');
+      for (final row in zxzxExtractRows(payload)) {
+        if (zxzxField(row, const ['WID', 'wid']) != wid) continue;
+        final reply = ZxzxReply.fromJson(row);
+        if (reply.content.isNotEmpty) return reply;
+        return null;
+      }
+      return null;
+    }, label: '咨询回复正文');
   }
 
   /// 咨询详情（提问 + 回复记录）；识别不出记录时返回 null。
@@ -4793,6 +5000,8 @@ class NjustJwcService {
               usedColorValues: usedColorValues,
             ),
             activeWeeks: _unknownWeeks(),
+            // 这条是从明细列表补的，教务网格里没有它，周次无从得知。
+            weeksUnconfirmed: true,
           ),
         );
         continue;
@@ -4968,8 +5177,10 @@ class NjustJwcService {
   }
 
   List<String> _extractLines(String innerHtml) {
+    // 教务的明细表用 `</br>` 这种非法闭合写法，只匹配 `<br>` 会漏掉它：
+    // 整段时间会被当成一行，正则只取到第一个时段，表现为「某些课凭空消失」。
     final normalized = innerHtml.replaceAll(
-      RegExp(r'<br\s*/?>', caseSensitive: false),
+      RegExp(r'</?br\s*/?>', caseSensitive: false),
       '\n',
     );
     return (html_parser.parseFragment(normalized).text ?? '')
@@ -5069,7 +5280,12 @@ class NjustJwcService {
   }
 
   List<int> _unknownWeeks() {
-    return const [1];
+    // 周次确定不下来时按「每周都有」处理。
+    //
+    // 之前返回 `[1]`，等于把所有解析不出周次的课都藏到第 1 周——表现就是
+    // 「教务里明明有这节课，App 里怎么都找不到」。宁可多显示几周，
+    // 也不能因为猜错周次让整节课消失。
+    return List<int>.generate(20, (index) => index + 1);
   }
 
   List<CourseBlockData> _dedupeCourses(List<CourseBlockData> courses) {

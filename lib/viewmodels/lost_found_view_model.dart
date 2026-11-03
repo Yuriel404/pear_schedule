@@ -73,20 +73,27 @@ class LostFoundViewModel extends ViewModel {
     LostFoundType type,
     int page,
   ) {
-    return _mine
-        ? _api.fetchMyLostFoundItems(
-            type: type,
-            pageNumber: page,
-            pageSize: pageSize,
-          )
-        : _api.fetchLostFoundItems(
-            type: type,
-            itemType: _itemType,
-            searchText: _searchText,
-            pageNumber: page,
-            pageSize: pageSize,
-          );
+    if (_mine) {
+      // 「我发布的」走 PC 端全量接口：移动端那套只返回进行中的记录，
+      // 已关闭的历史拿不到。它一次给全量，因此不再分页。
+      return _api.fetchMyAllLostFound(type: type);
+    }
+    return _api.fetchLostFoundItems(
+      type: type,
+      itemType: _itemType,
+      searchText: _searchText,
+      pageNumber: page,
+      pageSize: pageSize,
+    );
   }
+
+  /// 进行中的记录（「我发布的」用）。
+  List<LostFoundItem> get activeItems =>
+      _items.where((item) => !item.isClosed).toList();
+
+  /// 已结束的记录：已归还 / 已找到，或被作者删除。
+  List<LostFoundItem> get closedItems =>
+      _items.where((item) => item.isClosed).toList();
 
   void _rememberType(List<LostFoundItem> items, LostFoundType type) {
     for (final item in items) {
@@ -152,10 +159,17 @@ class LostFoundViewModel extends ViewModel {
   }
 
   /// 关闭（删除）一条自己发布的记录。
+  /// 把已关闭的记录重新置为进行中，并刷新列表。
+  Future<void> reactivate(LostFoundDetail detail, LostFoundType type) async {
+    await _api.reactivateLostFound(type: type, detail: detail);
+    await load(reset: true);
+  }
+
   Future<void> closeItem(LostFoundItem item) async {
     await _api.removeLostFoundItem(
       item.wid,
       isLost: typeOf(item) == LostFoundType.lost,
+      ownerId: item.ownerId,
     );
     _items.removeWhere((entry) => entry.wid == item.wid);
     if (_total > 0) _total -= 1;
@@ -234,6 +248,7 @@ class LostFoundViewModel extends ViewModel {
     String pickupPlace = '线下联系自取',
     String? imageToken,
     String? wid,
+    String? ownerId,
   }) => _api.publishLostFound(
     type: type,
     title: title,
@@ -245,5 +260,6 @@ class LostFoundViewModel extends ViewModel {
     pickupPlace: pickupPlace,
     imageToken: imageToken,
     wid: wid,
+    ownerId: ownerId,
   );
 }
