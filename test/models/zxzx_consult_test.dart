@@ -231,12 +231,14 @@ void main() {
         'WT': '周六早上七点就办运动会，影响睡眠。',
         'HFFINAL': '同学你好，活动问题可咨询体育部。',
         'HFRXMFINAL': '陈老师',
+        'HFRFINAL': '22021155',
         'HFSJFINAL': '2026-10-31 08:26:28',
         'ZT': '1',
       });
 
       expect(item.replyContent, '同学你好，活动问题可咨询体育部。');
       expect(item.replier, '陈老师');
+      expect(item.replierId, '22021155');
       expect(item.repliedAt, '2026-10-31 08:26:28');
       expect(item.replied, isTrue);
     });
@@ -257,12 +259,16 @@ void main() {
         'HFSJFINAL': null,
         'HFRXMFINAL': null,
         'HFRXM': '夏阳',
+        // 最终回复字段缺失时，工号只在 HFR 上；它不是姓名，不能混进 replier。
+        'HFRFINAL': null,
+        'HFR': '22011044',
         'HFSJ': '2026-05-14 19:46:21',
         'ZXQMC': '基建处',
       });
 
       expect(item.replyContent, '同学您好！你反映的情况已核实，学校已计划对第二教学楼进行维修');
       expect(item.replier, '夏阳');
+      expect(item.replierId, '22011044');
       expect(item.displayReplyTime, '2026-05-14 19:46:21');
       expect(item.replied, isTrue);
     });
@@ -315,22 +321,41 @@ void main() {
       expect(ZxzxConsultItem.listFromResponse(payload).length, 1);
     });
 
-    test('回复署名优先用部门，其次回复人，最后兜底', () {
+    test('署名：标题行部门，署名行姓名（工号）', () {
       final withZone = ZxzxReply.fromJson({
         'HFFINAL': '已处理',
         'HFRXMFINAL': '陈老师',
+        'HFRFINAL': '22021155',
         'ZXQMC': '教务处',
       });
       expect(withZone.displayAuthor, '教务处');
+      expect(withZone.displayReplier, '陈老师（22021155）');
 
       final nameOnly = ZxzxReply.fromJson({
         'HFFINAL': '已处理',
-        'HFRXMFINAL': '陈老师',
+        'HFRXM': '陈老师',
+        'HFR': '22021155',
       });
       expect(nameOnly.displayAuthor, '陈老师');
+      expect(nameOnly.displayReplier, '陈老师（22021155）');
 
       final neither = ZxzxReply.fromJson({'HFFINAL': '已处理'});
       expect(neither.displayAuthor, '部门回复');
+      expect(neither.displayReplier, isEmpty);
+    });
+
+    test('只有工号时不会把工号显示成姓名', () {
+      final item = ZxzxConsultItem.fromJson({
+        'WID': 'id-only',
+        'ZXBT': '标题',
+        'HFRXMFINAL': null,
+        'HFRXM': null,
+        'HFRFINAL': null,
+        'HFR': '22021155',
+      });
+      expect(item.replier, isEmpty);
+      expect(item.replierId, '22021155');
+      expect(item.replied, isTrue);
     });
   });
 }

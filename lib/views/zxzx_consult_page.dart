@@ -1281,6 +1281,30 @@ class _ReplyCard extends StatelessWidget {
               ),
             ],
           ),
+          // 部门回答「谁在管」，姓名 + 工号回答「具体是谁答的」——都是
+          // 电脑版网页公开显示的信息。与部门重复时不再重复一行。
+          if (reply.displayReplier.isNotEmpty &&
+              reply.displayReplier != reply.displayAuthor) ...[
+            const SizedBox(height: 3),
+            Row(
+              children: [
+                Icon(
+                  Icons.badge_outlined,
+                  size: 12.5,
+                  color: secondary,
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    '回复人 ${reply.displayReplier}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: secondary),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 8),
           SelectableText(
             reply.content,

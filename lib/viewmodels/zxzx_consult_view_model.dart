@@ -323,9 +323,10 @@ class ZxzxConsultViewModel extends ViewModel {
           if (item.replyContent.isNotEmpty)
             ZxzxReply(
               replier: item.replier,
+              replierId: item.replierId,
               repliedAt: item.repliedAt,
               content: item.replyContent,
-              // 部门从列表项带过来，界面上显示它而不是回复人姓名。
+              // 标题行显示部门，署名行显示「姓名（工号）」。
               zoneName: item.zoneName,
             ),
         ],
@@ -348,9 +349,12 @@ class ZxzxConsultViewModel extends ViewModel {
     if (reply == null) return null;
     return ZxzxReply(
       replier: reply.replier,
+      // PC 定向检索的行自带 HFR/ HFRFINAL（工号）；检索结果缺省时回退
+      // 到列表项上的工号。
+      replierId: reply.replierId.isNotEmpty ? reply.replierId : item.replierId,
       repliedAt: reply.repliedAt,
       content: reply.content,
-      // 界面署名优先显示部门（与列表回复卡一致）。
+      // 标题行显示部门（与列表回复卡一致）。
       zoneName: item.zoneName,
     );
   }

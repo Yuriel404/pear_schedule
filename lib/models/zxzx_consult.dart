@@ -230,6 +230,7 @@ class ZxzxConsultItem {
     required this.typeName,
     required this.replyContent,
     required this.replier,
+    this.replierId = '',
     required this.repliedAt,
     this.imageToken,
   });
@@ -255,6 +256,11 @@ class ZxzxConsultItem {
   /// 列表行自带的最新回复（详情接口可能另给完整回复列表）。
   final String replyContent;
   final String replier;
+
+  /// 回复人工号（`HFRFINAL` / `HFR`）。电脑版网页「回复人: 邵凤影 (22021155)」
+  /// 里的工号就是它——公开信息，展示回复时与姓名一起给出，方便确认是哪个
+  /// 老师答复的。
+  final String replierId;
   final String repliedAt;
 
   /// 配图令牌（emapcomponent fileToken）；为空表示没有配图。
@@ -284,7 +290,10 @@ class ZxzxConsultItem {
         'HFNR',
         'REPLY',
       ]),
-      replier: zxzxField(json, const ['HFRXMFINAL', 'HFRXM', 'HFR']),
+      replier: zxzxField(json, const ['HFRXMFINAL', 'HFRXM']),
+      // `HFR` 是工号不是姓名：基建处那条 HFRXMFINAL 为 null，只有
+      // HFRXM=夏阳、HFR=22011044，误当姓名会显示成「22011044」。
+      replierId: zxzxField(json, const ['HFRFINAL', 'HFR', 'HFRID']),
       repliedAt: zxzxField(json, const ['HFSJFINAL', 'HFSJ', 'REPLY_TIME']),
       imageToken: _nullIfEmpty(zxzxField(json, const ['TP', 'TPZP', 'PIC'])),
     );
@@ -313,7 +322,9 @@ class ZxzxConsultItem {
     final text = state;
     if (_isRepliedText(text)) return true;
     if (_isPendingText(text)) return false;
-    return replyContent.isNotEmpty || replier.isNotEmpty;
+    return replyContent.isNotEmpty ||
+        replier.isNotEmpty ||
+        replierId.isNotEmpty;
   }
 
   /// 展示用的状态徽标文案。
@@ -345,28 +356,42 @@ class ZxzxConsultItem {
 class ZxzxReply {
   const ZxzxReply({
     required this.replier,
+    this.replierId = '',
     required this.repliedAt,
     required this.content,
     this.zoneName = '',
   });
 
   final String replier;
+
+  /// 回复人工号（`HFRFINAL` / `HFR`），电脑版网页上「回复人: 姓名 (工号)」
+  /// 里的工号。公开信息，与姓名一起展示，学生能确认具体是哪位老师答复。
+  final String replierId;
   final String repliedAt;
   final String content;
 
   /// 回复部门（`ZXQMC`，即咨询区名称）。
   ///
-  /// 界面上应该显示这个而不是 [replier]：学生对「教务处」有感知，
-  /// 对「陈老师」没有——而且个人姓名不该在公开咨询里反复出现。
+  /// 标题行显示部门，正文署名行显示「姓名（工号）」：部门回答「谁在管」，
+  /// 姓名与工号回答「具体是谁答的」，两者都是电脑版公开显示的信息。
   final String zoneName;
 
-  /// 展示用的署名：优先部门，没有部门才退回回复人，都没有就写「部门回复」。
+  /// 标题署名：优先部门，缺了才退回回复人，都没有就写「部门回复」。
   String get displayAuthor =>
       zoneName.isNotEmpty ? zoneName : (replier.isEmpty ? '部门回复' : replier);
 
+  /// 正文署名：「姓名（工号）」；只有一项就只显示该项，都没有返回空。
+  String get displayReplier {
+    if (replier.isEmpty) return replierId;
+    if (replierId.isEmpty) return replier;
+    return '$replier（$replierId）';
+  }
+
   factory ZxzxReply.fromJson(Map<dynamic, dynamic> json) {
     return ZxzxReply(
-      replier: zxzxField(json, const ['HFRXMFINAL', 'HFRXM', 'HFR', 'NAME']),
+      // `HFR` 是工号，不能当姓名候选。
+      replier: zxzxField(json, const ['HFRXMFINAL', 'HFRXM', 'NAME']),
+      replierId: zxzxField(json, const ['HFRFINAL', 'HFR', 'HFRID']),
       repliedAt: zxzxField(json, const [
         'HFSJFINAL',
         'HFSJ',
@@ -374,19 +399,19 @@ class ZxzxReply {
         'TIME',
       ]),
       // PC 端把回复正文放在 HFFINAL / HFONESTR，移动端才用 HF。
-      content: _stripHtml(
-        zxzxField(json, const [
-          'HFFINAL',
-          'HFFINALSTR',
-          'HFONESTR',
-          'HFONE',
-          'HF',
-          'HFNR',
-          'REPLY',
-          'NR',
-          'CONTENT',
-        ]),
-      ),
+      // 与列表条目同一套「先剥 HTML 再判空」逻辑：HFFINAL 可能是空壳
+      // `<p><br></p>`，真答复在 HFONE 里。
+      content: _firstNonEmptyStripped(json, const [
+        'HFFINAL',
+        'HFFINALSTR',
+        'HFONESTR',
+        'HFONE',
+        'HF',
+        'HFNR',
+        'REPLY',
+        'NR',
+        'CONTENT',
+      ]),
       zoneName: zxzxField(json, const ['ZXQMC', 'ZXQ', 'ZONE']),
     );
   }
