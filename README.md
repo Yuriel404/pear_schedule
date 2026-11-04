@@ -390,7 +390,7 @@ https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
 - 权限：不申请电池优化豁免、自启动、后台定位，不使用前台服务（Manifest 里的 `FOREGROUND_SERVICE` 是 `workmanager` 插件合并进来的，本应用未开启前台服务）。
 
 实现与约定见 [ARCHITECTURE.md](ARCHITECTURE.md)「后台同步（Android WorkManager）」；
-调度参数、失败分类、去重规则与真机验证步骤见 [docs/BACKGROUND_SYNC.md](docs/BACKGROUND_SYNC.md)。
+调度参数、失败分类、去重规则与真机验证步骤见 [docs/后台同步.md](docs/后台同步.md)。
 
 ## 代码入口
 
@@ -426,6 +426,6 @@ flutter build web --no-pub
 
 为保留升级兼容性，Dart 包名、原生应用标识和持久化键延续原项目；新目录并不意味着设备上的独立应用身份。账号存储方式也保持原有 SharedPreferences 实现。
 
-Web 通用代理的**完整说明**（协议规范、会话模型、CORS 处理、三份实现逐项对照、客户端接入与排障）见 [docs/WEB_PROXY.md](docs/WEB_PROXY.md)。服务端实现见 [subprojects/go_proxy/README.md](subprojects/go_proxy/README.md)（Go 版）与 [subprojects/cf-proxy/README.md](subprojects/cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；另有 [tool/web_server.dart](tool/web_server.dart) 提供静态站托管 + 内置代理一体的 Dart 本地版。Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。
+Web 通用代理的**完整说明**（协议规范、会话模型、CORS 处理、三份实现逐项对照、客户端接入与排障）见 [docs/Web代理.md](docs/Web代理.md)。服务端实现见 [subprojects/go_proxy/README.md](subprojects/go_proxy/README.md)（Go 版）与 [subprojects/cf-proxy/README.md](subprojects/cf-proxy/README.md)（Cloudflare Workers 版，协议与 Go 版一致）；另有 [tool/web_server.dart](tool/web_server.dart) 提供静态站托管 + 内置代理一体的 Dart 本地版。Web 端代理的初始化与配置读取见 `lib/services/web_proxy_*.dart`。
 
-三份实现都有**目标源白名单**，但配置方式不同：Dart 本地版硬编码 `_allowedProxyOrigins`；CF 版读 `ALLOWED_TARGETS`（未配置拒绝全部）；Go 版读 `--allowed-targets` / `PROXY_ALLOWED_TARGETS`（未配置拒绝全部）。前端与代理不同源时，Go 与 CF 版还要各自配置来源白名单（`--allowed-origins` / `ALLOWED_ORIGINS`）。详见 [docs/WEB_PROXY.md](docs/WEB_PROXY.md) 第 5.1 节。其它附属服务见 [subprojects/README.md](subprojects/README.md)。
+三份实现都有**目标源白名单**，但配置方式不同：Dart 本地版硬编码 `_allowedProxyOrigins`；CF 版读 `ALLOWED_TARGETS`（未配置拒绝全部）；Go 版读 `--allowed-targets` / `PROXY_ALLOWED_TARGETS`（未配置拒绝全部）。前端与代理不同源时，Go 与 CF 版还要各自配置来源白名单（`--allowed-origins` / `ALLOWED_ORIGINS`）。详见 [docs/Web代理.md](docs/Web代理.md) 第 5.1 节。其它附属服务见 [subprojects/README.md](subprojects/README.md)。

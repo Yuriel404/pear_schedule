@@ -9,7 +9,7 @@ import '../widgets/bottom_safe_area.dart';
 
 /// 馆藏检索：查学校图书馆有什么书、在哪一层哪个阅览室、能不能借。
 ///
-/// 数据来自图书馆 OPAC（无需登录），接口细节见 `docs/LIBRARY_OPAC.md`。
+/// 数据来自图书馆 OPAC（无需登录），接口细节见 `docs/图书馆接口.md`。
 /// 这个页面刻意只做三件事：检索、看馆藏、翻页 —— 借书/预约都要登录，
 /// 属于「跳浏览器」的活，不在 App 内做。
 class LibraryPage extends StatefulWidget {

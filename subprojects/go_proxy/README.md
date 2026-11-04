@@ -2,7 +2,7 @@
 
 与 Dart 网页代理**协议完全一致**的 Go 反代服务，供 Flutter Web 端绕过浏览器同源策略使用。
 只转发到白名单里的学校站点，不配置白名单时拒绝所有代理请求。
-协议规范、三份实现的对照与排障见 [`../../docs/WEB_PROXY.md`](../../docs/WEB_PROXY.md)。
+协议规范、三份实现的对照与排障见 [`../../docs/Web代理.md`](../../docs/Web代理.md)。
 
 ## 接口
 
@@ -13,7 +13,7 @@
 | `POST` | `/__proxy__/request` | `{ statusCode, reasonPhrase, headers, bodyBase64, hasActiveLogin }` |
 | `OPTIONS` | 任意 | `204` + CORS 头 |
 
-请求 / 响应信封的字段定义见 `docs/WEB_PROXY.md` 第 2 节。
+请求 / 响应信封的字段定义见 `docs/Web代理.md` 第 2 节。
 
 ## 配置
 

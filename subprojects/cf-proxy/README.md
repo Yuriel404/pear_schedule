@@ -1,7 +1,7 @@
 # CF Proxy
 
 教务代理的 **Cloudflare Workers** 版本，与 `subprojects/go_proxy/main.go` **协议完全一致**，Dart 侧无需改动。
-协议规范、三份实现的对照与排障见 [`../../docs/WEB_PROXY.md`](../../docs/WEB_PROXY.md)。
+协议规范、三份实现的对照与排障见 [`../../docs/Web代理.md`](../../docs/Web代理.md)。
 
 > 为什么不是 Go：Workers 运行在 V8 isolate 上，只有 JS/TS（另有 Python/Rust）。
 > Go 编成 WASM 也拿不到 socket，`net/http` 不可用，所以这一份是 TypeScript 重写。

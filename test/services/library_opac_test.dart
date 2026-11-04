@@ -3,7 +3,7 @@ import 'package:njust_schedule/services/library_opac_service.dart';
 
 /// 图书馆 OPAC 的离线解析测试。
 ///
-/// 样本结构照抄实测响应（见 `docs/LIBRARY_OPAC.md`），内容做了裁剪，不含真实
+/// 样本结构照抄实测响应（见 `docs/图书馆接口.md`），内容做了裁剪，不含真实
 /// 条码号。
 void main() {
   group('检索响应', () {

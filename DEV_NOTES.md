@@ -26,13 +26,13 @@
   登录报「400 plain HTTP sent to HTTPS port」），且 `ConnectionTask` 为 final class，
   https 永远无法自选 IP。评估自建 HTTP 层与 CONNECT 隧道代理两条替代路后决定**整体
   移除、回退原生 `HttpClient`**：`network_dns*.dart` / `network_socket_factory_io.dart`
-  / 设置项与「网络」分组均已删除，结论记录在 `docs/DNS_RESILIENCE_TODO.md`。**最终网络
+  / 设置项与「网络」分组均已删除，结论记录在 `docs/DNS韧性改造待办.md`。**最终网络
   层与 v1.1.7 一致**，对用户没有网络行为变化，因此不写进 RELEASE_NOTES。
 - 附属项目归入 `subprojects/`，发布输入入库 `release/`；任务稿归位 `docs/`。
 - **新增 `lib/background/`（Android 后台同步）**：用 WorkManager 在 App 没打开时周期性
   检查新的考试与成绩（**默认关闭**，需用户在「设置 → 隐私」里打开）。设计、调度参数、
   失败分类、去重与生命周期的全部细节与踩坑记录在
-  [`docs/BACKGROUND_SYNC.md`](docs/BACKGROUND_SYNC.md)；本文件只记与隐私约定相关的部分
+  [`docs/后台同步.md`](docs/后台同步.md)；本文件只记与隐私约定相关的部分
   （见「后台检查与隐私」）。新增依赖 `workmanager ^0.10.10`（要求 Flutter ≥ 3.38，当前
   3.47 满足）。
 
@@ -67,7 +67,7 @@
   协议与隐私政策，以及登录页与自定义课程页里的内联弹窗，目前仍是各自的 `AlertDialog`。
   统一迁移的方案、批次与坑（**尤其是 `AppColors` 与 `ColorScheme` 两套色板必须先决策，
   标题字号 17sp 与 `headlineSmall` 也不一致**）记录在
-  [`docs/DIALOG_MIGRATION_TODO.md`](docs/DIALOG_MIGRATION_TODO.md)，状态为**未开始**。
+  [`docs/弹窗迁移待办.md`](docs/弹窗迁移待办.md)，状态为**未开始**。
 - 底部抽屉（`showModalBottomSheet`）不在迁移范围：形态不同，不改成弹窗。
 
 ## 数据收集与隐私（约定）

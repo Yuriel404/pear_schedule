@@ -88,7 +88,7 @@ Web 端刻意没有「检测版本更新」入口与更新提示（网页刷新�
 Web 端受浏览器同源策略约束，必须经代理访问教务系统（原生端直连即可）。代理是**信封式 RPC**
 而非通用反代：浏览器 `POST` 一个 JSON 信封到 `/__proxy__/request`，目标 `method`/`url`/`headers`/`body`
 都在信封里，上游 Cookie 只存服务端。协议规范与三份实现（`subprojects/go_proxy`、
-`subprojects/cf-proxy`、`tool/web_server.dart`）的逐项对照见 [docs/WEB_PROXY.md](docs/WEB_PROXY.md)。
+`subprojects/cf-proxy`、`tool/web_server.dart`）的逐项对照见 [docs/Web代理.md](docs/Web代理.md)。
 
 改协议等于改三方契约：Go / CF / Dart 本地版三份实现与 `lib/services/njust_session_web.dart` 必须同步改。
 
@@ -116,7 +116,7 @@ Web 端受浏览器同源策略约束，必须经代理访问教务系统（原�
 3. **空列表不是"没有数据"**：教务返回空列表而本地有数据时判定为异常，不覆盖本地存档、不发通知，避免把历史考试 / 成绩抹掉。
 4. **不绕过系统限制**：不用前台 Service、不申请电池优化豁免 / 自启动 / 后台定位、不做高频轮询。`FOREGROUND_SERVICE` 与 `SystemForegroundService` 是 `workmanager` 插件自己合并进 Manifest 的（本应用未开启 dataSync 前台服务），保持插件默认即可。
 
-调度参数、失败分类表、去重举例与真机验证命令见 [docs/BACKGROUND_SYNC.md](docs/BACKGROUND_SYNC.md)。
+调度参数、失败分类表、去重举例与真机验证命令见 [docs/后台同步.md](docs/后台同步.md)。
 
 开关是 `SettingsRepository.backgroundSyncEnabled`（键 `background_sync_enabled`，**默认关闭**，与 `dataCollectionEnabled` 完全独立），入口在「设置 → 隐私 → 数据收集与隐私政策」。后台只查用户自己的考试与成绩、只存本机，日志只记 `success` / `session expired` / `network unavailable` 这类分类，绝不含学号、密码、Cookie 与完整列表。
 
