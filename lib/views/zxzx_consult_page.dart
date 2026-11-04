@@ -125,37 +125,10 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
   }
 
   Future<void> _followUp(ZxzxConsultItem item) async {
-    final controller = TextEditingController();
     final content = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('追问'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 4,
-          maxLength: 1200,
-          decoration: const InputDecoration(
-            hintText: '补充说明你的问题，方便部门准确答复',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final text = controller.text.trim();
-              if (text.isEmpty) return;
-              Navigator.of(dialogContext).pop(text);
-            },
-            child: const Text('提交'),
-          ),
-        ],
-      ),
+      builder: (_) => const _FollowUpDialog(),
     );
-    controller.dispose();
     if (content == null || content.isEmpty || !mounted) return;
     try {
       await viewModel.followUp(item: item, content: content);
@@ -780,6 +753,58 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       border: border(Colors.transparent, 0),
       enabledBorder: border(Colors.transparent, 0),
       focusedBorder: border(AppColors.primaryDeep, 1.2),
+    );
+  }
+}
+
+/// 追问弹窗。
+///
+/// 控制器由弹窗自己的 State 持有并在 [State.dispose] 里销毁：以前在
+/// `showDialog` 的 Future 完成后就立刻 dispose，而那时对话框的退场动画
+/// 还没播完，`TextField` 仍挂在树上，已销毁的控制器在元素拆解时被访问，
+/// 打断正常清理顺序，连带触发 framework 的 `_dependents.isEmpty` 断言。
+class _FollowUpDialog extends StatefulWidget {
+  const _FollowUpDialog();
+
+  @override
+  State<_FollowUpDialog> createState() => _FollowUpDialogState();
+}
+
+class _FollowUpDialogState extends State<_FollowUpDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    Navigator.of(context).pop(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('追问'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLines: 4,
+        maxLength: 1200,
+        decoration: const InputDecoration(
+          hintText: '补充说明你的问题，方便部门准确答复',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('提交')),
+      ],
     );
   }
 }
