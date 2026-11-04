@@ -13,8 +13,7 @@ import 'zxzx_consult_ask_page.dart';
 /// 师生服务平台（ehall 微应用 zxzxapp，在线咨询）。
 ///
 /// 两个分区：咨询浏览（全校公开，PC 端数据源，行内带部门最终回复）、
-/// 我的咨询（本人发布，可追问 / 删除）。提问走移动端接口，与学校网页
-/// 功能对齐。
+/// 我的咨询（本人发布，可删除）。提问走移动端接口，与学校网页功能对齐。
 class ZxzxConsultPage extends StatefulWidget {
   const ZxzxConsultPage({super.key});
 
@@ -103,45 +102,59 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     unawaited(viewModel.applySearch());
   }
 
+  /// 删除走两层确认：先说清后果，再要求一次不可撤销的最终确认。
   Future<void> _confirmRemove(ZxzxConsultItem item) async {
-    final confirmed = await showDialog<bool>(
+    final proceed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('删除这条咨询'),
-        content: Text('「${item.displayTitle}」删除后无法恢复，确定吗？'),
+        content: Text(
+          '「${item.displayTitle}」\n\n'
+          '删除后无法恢复，部门的答复也会一并消失。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
+            child: const Text('继续'),
           ),
         ],
       ),
+    );
+    if (proceed != true || !mounted) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final scheme = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          title: const Text('再次确认删除'),
+          content: const Text('此操作不可撤销，删除后这条咨询与部门答复将永久消失。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('再想想'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('确认删除'),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed != true || !mounted) return;
     try {
       await viewModel.removeMine(item);
       if (!mounted) return;
       _snack('已删除');
-    } catch (error) {
-      if (!mounted) return;
-      _snack(viewModel.messageOf(error));
-    }
-  }
-
-  Future<void> _followUp(ZxzxConsultItem item) async {
-    final content = await showDialog<String>(
-      context: context,
-      builder: (_) => const _FollowUpDialog(),
-    );
-    if (content == null || content.isEmpty || !mounted) return;
-    try {
-      await viewModel.followUp(item: item, content: content);
-      if (!mounted) return;
-      _snack('追问已提交，等待部门回复');
     } catch (error) {
       if (!mounted) return;
       _snack(viewModel.messageOf(error));
@@ -523,7 +536,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
             children: [
               Expanded(
                 child: Text(
-                  '你发布过的咨询，可追问或删除',
+                  '你发布过的咨询，可删除',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11.5, color: secondary),
@@ -599,11 +612,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
           imageFuture: viewModel.thumbnailOf(item),
           actions: [
             _CardAction(
-              icon: Icons.chat_bubble_outline_rounded,
-              label: '追问',
-              onTap: () => _followUp(item),
-            ),
-            _CardAction(
               icon: Icons.delete_outline_rounded,
               label: '删除',
               onTap: () => _confirmRemove(item),
@@ -647,58 +655,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       border: border(Colors.transparent, 0),
       enabledBorder: border(Colors.transparent, 0),
       focusedBorder: border(AppColors.primaryDeep, 1.2),
-    );
-  }
-}
-
-/// 追问弹窗。
-///
-/// 控制器由弹窗自己的 State 持有并在 [State.dispose] 里销毁：以前在
-/// `showDialog` 的 Future 完成后就立刻 dispose，而那时对话框的退场动画
-/// 还没播完，`TextField` 仍挂在树上，已销毁的控制器在元素拆解时被访问，
-/// 打断正常清理顺序，连带触发 framework 的 `_dependents.isEmpty` 断言。
-class _FollowUpDialog extends StatefulWidget {
-  const _FollowUpDialog();
-
-  @override
-  State<_FollowUpDialog> createState() => _FollowUpDialogState();
-}
-
-class _FollowUpDialogState extends State<_FollowUpDialog> {
-  final TextEditingController _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final text = _controller.text.trim();
-    if (text.isEmpty) return;
-    Navigator.of(context).pop(text);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('追问'),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        maxLines: 4,
-        maxLength: 1200,
-        decoration: const InputDecoration(
-          hintText: '补充说明你的问题，方便部门准确答复',
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('提交')),
-      ],
     );
   }
 }

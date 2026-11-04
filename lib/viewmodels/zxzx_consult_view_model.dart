@@ -293,12 +293,6 @@ class ZxzxConsultViewModel extends ViewModel {
     );
   }
 
-  /// 追问自己的咨询。
-  Future<void> followUp({
-    required ZxzxConsultItem item,
-    required String content,
-  }) => _api.appendConsultQuestion(wid: item.wid, content: content);
-
   /// 提问表单预填用：学号、姓名、手机号。
   Future<({String id, String name, String phone})> fetchUser() =>
       _api.fetchEhallUser();
