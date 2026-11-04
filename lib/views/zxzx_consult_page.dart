@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
@@ -45,6 +46,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      unawaited(_ensureDisclaimer());
       // viewModel 挂在 AppScope 上是单例，数据跨页面保留。这里只在没有
       // 数据时才请求——否则每次从应用中心进来都会白等一次网络往返。
       // 想强制刷新用列表下拉（RefreshIndicator）。
@@ -53,6 +55,40 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       }
     });
   }
+
+  /// 进入本功能先展示免责声明：必须完整阅读后才能继续，可勾选「不再提醒」。
+  ///
+  /// 不接受的用户直接退出功能页面——免责声明是使用「师生服务平台」的
+  /// 前提，不是可以忽略的提示。
+  Future<void> _ensureDisclaimer() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_disclaimerAcceptedKey) == true) return;
+    } catch (_) {
+      // 本地存储异常时照常展示：声明不能因为读不到设置被跳过。
+    }
+    if (!mounted) return;
+    final result = await showDialog<({bool agreed, bool dontRemind})>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _DisclaimerDialog(),
+    );
+    if (!mounted) return;
+    if (result == null || !result.agreed) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    if (result.dontRemind) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(_disclaimerAcceptedKey, true);
+      } catch (_) {
+        // 写入失败只影响下次是否再次提醒，不阻塞使用。
+      }
+    }
+  }
+
+  static const String _disclaimerAcceptedKey = 'zxzx_disclaimer_accepted_v1';
 
   static bool _nearBottom(ScrollController controller) {
     if (!controller.hasClients) return false;
@@ -1347,6 +1383,210 @@ class _FilterChip extends StatelessWidget {
     );
   }
 }
+
+/// 进入「师生服务平台」后的全屏免责声明。
+///
+/// 必须滑动阅读到底部才能同意；勾选「不再提醒」后由页面把标记写入本地，
+/// 下次进入直接跳过。不接受则退出本功能。
+class _DisclaimerDialog extends StatefulWidget {
+  const _DisclaimerDialog();
+
+  @override
+  State<_DisclaimerDialog> createState() => _DisclaimerDialogState();
+}
+
+class _DisclaimerDialogState extends State<_DisclaimerDialog> {
+  final ScrollController _scroll = ScrollController();
+  bool _readToEnd = false;
+  bool _dontRemind = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_checkReadToEnd);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkReadToEnd());
+  }
+
+  void _checkReadToEnd() {
+    if (!mounted || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    final atEnd =
+        position.maxScrollExtent <= 0 ||
+        position.pixels >= position.maxScrollExtent - 12;
+    if (atEnd != _readToEnd) setState(() => _readToEnd = atEnd);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _agree() {
+    Navigator.of(
+      context,
+    ).pop((agreed: true, dontRemind: _dontRemind));
+  }
+
+  void _decline() {
+    Navigator.of(context).pop((agreed: false, dontRemind: false));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return PopScope(
+      // 强制阅读：不允许返回键直接跳过声明。
+      canPop: false,
+      child: Dialog.fullscreen(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                child: Text(
+                  '梨课程「师生服务平台」功能免责声明',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    height: 1.4,
+                    color: AppColors.textPrimary(context),
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: Scrollbar(
+                  controller: _scroll,
+                  thumbVisibility: true,
+                  child: SingleChildScrollView(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+                    child: Text(
+                      _disclaimerText,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.7,
+                        color: AppColors.textPrimary(context),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (!_readToEnd)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '请向下滑动阅读完整声明后继续',
+                      style: TextStyle(fontSize: 11.5, color: secondary),
+                    ),
+                  ),
+                ),
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(
+                      color: AppColors.cardSoft(context),
+                      width: 1,
+                    ),
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CheckboxListTile(
+                      value: _dontRemind,
+                      onChanged: (value) =>
+                          setState(() => _dontRemind = value ?? false),
+                      title: const Text(
+                        '不再提醒',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _decline,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            child: const Text('不同意并退出'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: _readToEnd ? _agree : null,
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            child: const Text('同意并继续'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 免责声明全文（仅适用于「师生服务平台」功能）。
+const String _disclaimerText = '''
+版本：v1.0
+生效日期：2026年11月4日
+
+本声明仅适用于梨课程（以下简称“本应用”）中的「师生服务平台」功能（含咨询浏览、发布、答复查看等，以下简称“本功能”）。本应用的其他功能不适用本声明。
+
+一、非官方性质
+本应用为第三方开发者独立提供的辅助工具，非南京理工大学官方应用，与南京理工大学及其任何部门、院系、附属单位不存在隶属、代理、合作或授权关系，不代表学校立场，亦不构成学校任何部门的意思表示或承诺。本功能中出现的学校名称、部门名称、服务名称等，仅用于指称对应的官方系统或服务，相关名称、标识及权利归南京理工大学或相应权利人所有。
+
+二、数据来源与权利归属
+1. 本应用不生产、不拥有、不编辑本功能中的任何数据，亦不向任何第三方提供该等数据。您在本功能中看到的咨询、答复及相关信息，均来自南京理工大学官方「师生服务平台」系统（包括但不限于 ehall.njust.edu.cn、ehall2.njust.edu.cn 及其移动端接口）。
+2. 上述数据的著作权、所有权及其他权利归南京理工大学、相关业务部门或原始权利人所有。本应用仅在您授权的前提下，为便于您在移动端查看而进行必要的传输、解析与展示，不改变数据内容，不将数据用于本声明未载明的其他目的。
+3. 在手机应用端，为实现登录与数据展示所必需的请求均直接发往学校官方服务器；网页版受浏览器跨域策略限制，部分请求可能经由本应用提供的转发服务中转。该转发服务仅用于完成请求转发，不改变数据内容，亦不用于本声明未载明的其他目的。
+
+三、服务性质：代为登录与展示
+1. 本应用使用您提供的统一身份认证凭据（或您已完成的登录会话），代您向学校官方系统发起请求，并将返回结果展示给您。本应用不绕过学校的身份认证与权限控制，仅能访问您本人账号依其权限可以访问的内容。
+2. 登录所必需的会话信息（如 Cookie）仅保存在您的设备或浏览器本地，用于维持登录状态与完成上述请求。您退出登录或清除应用/浏览器数据后，相应会话信息即被删除。
+3. 本功能以学校官方系统开放且可正常访问为前提。学校调整、限制、变更或停止相关接口时，本应用可能无法继续提供对应功能。
+
+四、信息以官方为准
+1. 本功能展示的一切信息仅供参考，不构成任何官方通知、证明或承诺。受网络传输、接口变更、数据同步延迟、解析误差等因素影响，显示内容可能存在延迟、遗漏、错位或与官方系统不一致的情形。
+2. 涉及处分、申诉、个人权益等重大事项，请务必以学校官方系统的记录、正式通知及书面文件为准。因依赖本功能显示内容而作出的任何决定，风险由您自行承担。
+3. 您可以随时通过官方渠道核对原始数据：
+电脑端：访问 ehall2.njust.edu.cn，点击“师生服务”；
+手机端：进入微信企业号 - 师生服务平台。
+
+五、责任限制
+1. 在法律允许的最大范围内，本功能按“现状”提供，不对其连续性、及时性、准确性、完整性作出任何明示或默示的保证。
+2. 因下列原因导致的损失或不便，本应用不承担责任：（1）学校官方系统故障、维护、升级、接口调整或停止服务；（2）网络故障、设备故障、系统兼容性问题；（3）您自身操作不当、账号或设备保管不善；（4）不可抗力或其他非本应用原因。
+3. 您通过本功能提交至学校平台的任何内容（包括咨询、投诉、建议等），由发布者依法自行负责，本应用不对该等内容承担责任。
+4. 本条不排除或限制依照法律规定不得排除或限制的责任。
+
+六、用户义务
+1. 您应遵守《中华人民共和国网络安全法》等法律法规及学校相关管理规定，不得利用本功能从事任何违法、违规或侵害他人合法权益的活动。
+2. 您不得利用本功能对学校系统进行批量抓取、恶意请求、干扰正常运行或其他超出正常使用范围的操作。
+3. 您应妥善保管账号、密码及登录设备。因您自身原因导致账号被他人使用或信息泄露的，由您自行承担相应后果。
+
+七、声明的变更
+本应用可能根据法律法规、学校要求或功能变化适时修订本声明，修订后的内容将在本功能内公布。若您不同意修订内容，应停止使用本功能；继续使用即视为接受修订后的声明。
+
+八、适用法律与争议解决
+本声明的订立、效力、解释、履行及争议解决均适用中华人民共和国法律。因本声明或使用本功能产生的争议，双方应友好协商解决；协商不成的，任何一方可依法向有管辖权的人民法院提起诉讼。''';
 
 /// 提问前的《南京理工大学师生服务平台管理办法（暂行）》确认弹窗。
 ///
