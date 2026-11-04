@@ -34,6 +34,12 @@ class ZxzxConsultViewModel extends ViewModel {
   int _browseTotal = 0;
   int _browsePage = 1;
   bool _loading = false;
+
+  /// 是否已经跑过一次加载。
+  ///
+  /// 首次进页面时 [load] 是在 postFrame 里发起的，那一帧 `_loading` 还是
+  /// false，界面会先闪出「没有找到相关咨询」再变。用这个标记把它挡住。
+  bool _everLoaded = false;
   bool _loadingMore = false;
   String? _error;
 
@@ -76,6 +82,9 @@ class ZxzxConsultViewModel extends ViewModel {
   bool get loadingMore => _loadingMore;
   String? get error => _error;
   bool get hasMore => _items.length < _browseTotal;
+
+  /// 首次加载尚未返回：界面应显示转圈而不是空态。
+  bool get initialLoading => !_everLoaded && _items.isEmpty;
   bool get isBrowseEmpty => !_loading && _error == null && _items.isEmpty;
 
   List<ZxzxConsultItem> get mineItems => List.unmodifiable(_mineItems);
@@ -103,7 +112,10 @@ class ZxzxConsultViewModel extends ViewModel {
       _items.clear();
       _browsePage = 1;
       // 字典失败不阻塞列表：咨询区过滤退化成「全部」，提问页里再兜底。
-      unawaited(reloadDictionaries());
+      //
+      // 但要**串行**等待：字典与列表并发时，三个请求会同时撞上会话失效、
+      // 同时去换票，而 CAS 的 ST 只能用一次，并发换票必然互相打断。
+      await reloadDictionaries();
     }
     notifyListeners();
     try {
@@ -121,6 +133,8 @@ class ZxzxConsultViewModel extends ViewModel {
       _error = _message(error);
     } finally {
       _loading = false;
+      // 失败也算「跑过一次」：否则错误态会被 initialLoading 一直盖成转圈。
+      _everLoaded = true;
       notifyListeners();
     }
   }
@@ -187,10 +201,10 @@ class ZxzxConsultViewModel extends ViewModel {
   /// 拉取咨询区 / 类型字典；提问页在字典缺失时用它重试。
   Future<void> reloadDictionaries() async {
     try {
-      final (zones, types) = await (
-        _api.fetchConsultZones(),
-        _api.fetchConsultTypes(),
-      ).wait;
+      // 串行而非并发：两者都要经过同一个 ehall 会话，并发会在会话失效时
+      // 各换一张 ST，后一张必然把前一张作废。
+      final zones = await _api.fetchConsultZones();
+      final types = await _api.fetchConsultTypes();
       _zones = zones;
       _types = types;
       notifyListeners();
@@ -373,8 +387,57 @@ class ZxzxConsultViewModel extends ViewModel {
   Future<({String id, String name, String phone})> fetchUser() =>
       _api.fetchEhallUser();
 
-  Future<ZxzxConsultDetail?> fetchDetail(String wid) =>
-      _api.fetchConsultDetail(wid);
+  /// 咨询详情。
+  ///
+  /// **优先用列表里的数据**：PC 端列表每条都带 `HFFINAL` / `HFFINALSTR`
+  /// （部门最终回复正文）与 `HFRXMFINAL` / `HFSJFINAL`，信息是完整的；
+  /// 而移动端详情接口（唯一保留的移动端接口）返回的 `HF` 常为 null，
+  /// 只能给出「有没有回复」的元数据，正文是空的。
+  ///
+  /// 列表里找不到（比如深链接直接进详情）才回退到移动端详情接口。
+  Future<ZxzxConsultDetail?> fetchDetail(String wid) async {
+    for (final item in [..._items, ..._mineItems]) {
+      if (item.wid != wid) continue;
+      // 列表行缺问题正文时不要用它拼详情：个别接口只给标题，直接返回会
+      // 让详情页只剩一个空壳。交给下面的详情接口补全。
+      if (item.content.isEmpty) break;
+      return ZxzxConsultDetail(
+        item: item,
+        replies: [
+          if (item.replyContent.isNotEmpty)
+            ZxzxReply(
+              replier: item.replier,
+              repliedAt: item.repliedAt,
+              content: item.replyContent,
+              // 部门从列表项带过来，界面上显示它而不是回复人姓名。
+              zoneName: item.zoneName,
+            ),
+        ],
+      );
+    }
+    return _api.fetchConsultDetail(wid);
+  }
+
+  /// 详情页回复正文缺失时的补全（规范 §3.2 的 search 定向检索）。
+  ///
+  /// 「我的咨询」回退到移动端备用通道后，行内没有回复字段，详情只有
+  /// 回复人 / 时间这类元数据；正文只能用 PC 列表的「咨询区 + 标题」
+  /// 定向检索补。取不到返回 null（界面显示引导文案，不算错误）。
+  Future<ZxzxReply?> resolveReplyText(ZxzxConsultItem item) async {
+    final reply = await _api.fetchConsultReplyText(
+      wid: item.wid,
+      title: item.title,
+      zoneId: item.zoneId,
+    );
+    if (reply == null) return null;
+    return ZxzxReply(
+      replier: reply.replier,
+      repliedAt: reply.repliedAt,
+      content: reply.content,
+      // 界面署名优先显示部门（与列表回复卡一致）。
+      zoneName: item.zoneName,
+    );
+  }
 
   final Map<String, Future<Uint8List?>> _thumbnailCache = {};
 

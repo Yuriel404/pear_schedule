@@ -278,6 +278,7 @@ class _FakeSession extends NjustSession {
     Map<String, String> headers = const {},
     bool followRedirects = true,
     String label = '',
+    bool redactResponse = false,
   }) async {
     world.log.add('GET $uri');
     return world.handle('GET', uri, followRedirects);
@@ -290,6 +291,7 @@ class _FakeSession extends NjustSession {
     Map<String, String> fields = const {},
     bool followRedirects = true,
     String label = '',
+    bool redactResponse = false,
   }) async {
     world.log.add('POST $uri');
     return world.handle('POST', uri, followRedirects);

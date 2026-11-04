@@ -71,6 +71,11 @@ int zxzxExtractTotal(Object? payload, int fallback) {
     for (final key in const ['total', 'totalSize', 'count']) {
       final value = map[key];
       if (value is num) return value.toInt();
+      // PC 端把统计值序列化成字符串（`{"total":"21708","list":[...]}`）。
+      // 只认 num 会一直落到 fallback（当前页条数），hasMore 永远是 false，
+      // 表现就是「只有第一页、怎么滑都不加载」。
+      final parsed = int.tryParse(value?.toString().trim() ?? '');
+      if (parsed != null) return parsed;
     }
     return null;
   }
@@ -105,6 +110,24 @@ String zxzxField(Map<dynamic, dynamic> row, List<String> names) {
 }
 
 String? _nullIfEmpty(String value) => value.isEmpty ? null : value;
+
+/// 去掉接口回复正文里的 HTML 包裹。
+///
+/// PC 端的 `HFONESTR` / `HFFINALSTR` 是富文本（`<p>…</p>`、`&nbsp;`），
+/// 直接显示会把标签也画出来；`HFFINAL` 是纯文本，一般不含标签。
+String _stripHtml(String raw) {
+  if (raw.isEmpty || !raw.contains('<')) return raw;
+  return raw
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'</p>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<[^>]+>'), '')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll(RegExp(r'\n{2,}'), '\n')
+      .trim();
+}
 
 /// `2024-02-25 10:35:20.5` → `2024-02-25 10:35:20`。
 String _trimMillis(String value) {
@@ -183,6 +206,7 @@ class ZxzxConsultItem {
     required this.title,
     required this.content,
     required this.asker,
+    this.askerId = '',
     required this.askedAt,
     required this.state,
     required this.zoneName,
@@ -199,6 +223,11 @@ class ZxzxConsultItem {
   final String title;
   final String content;
   final String asker;
+
+  /// 提问人工号（`TWR`）。
+  ///
+  /// 公开咨询里同名的人很多，学号才能定位到具体是谁；姓名单独显示并不够。
+  final String askerId;
   final String askedAt;
 
   /// 原始状态字段（可能是文本也可能是数字）。
@@ -222,15 +251,28 @@ class ZxzxConsultItem {
       title: zxzxField(json, const ['ZXBT', 'BT', 'TITLE', 'title']),
       content: zxzxField(json, const ['WT', 'WTNR', 'NR', 'CONTENT', 'content']),
       asker: zxzxField(json, const ['TWRXM', 'TWR', 'XM', 'NAME']),
+      askerId: zxzxField(json, const ['TWR', 'TWRGH', 'TWRID']),
       askedAt: zxzxField(json, const ['TWSJ', 'FBSJ', 'SJ', 'TIME']),
       state: zxzxField(json, const ['ZT', 'STATE', 'ZHUANGTAI']),
       zoneName: zxzxField(json, const ['ZXQMC', 'ZXQ', 'ZONE']),
       zoneId: zxzxField(json, const ['ZXQID', 'ZXQ_WID']),
       typeId: zxzxField(json, const ['ZXLXID', 'ZXLX_WID']),
       typeName: zxzxField(json, const ['ZXLXMC', 'ZXLX_NAME', 'ZXLX']),
-      replyContent: zxzxField(json, const ['HF', 'HFNR', 'REPLY']),
-      replier: zxzxField(json, const ['HFRXM', 'HFR']),
-      repliedAt: zxzxField(json, const ['HFSJ', 'REPLY_TIME']),
+      // PC 端的回复正文在 HFFINAL / HFONESTR；移动端详情接口给的 HF 常为
+      // null，只带 HFRXM / HFSJ 这类元数据。不认前者就会「有回复但看不见」。
+      replyContent: _stripHtml(
+        zxzxField(json, const [
+          'HFFINAL',
+          'HFFINALSTR',
+          'HFONESTR',
+          'HFONE',
+          'HF',
+          'HFNR',
+          'REPLY',
+        ]),
+      ),
+      replier: zxzxField(json, const ['HFRXMFINAL', 'HFRXM', 'HFR']),
+      repliedAt: zxzxField(json, const ['HFSJFINAL', 'HFSJ', 'REPLY_TIME']),
       imageToken: _nullIfEmpty(zxzxField(json, const ['TP', 'TPZP', 'PIC'])),
     );
   }
@@ -292,20 +334,47 @@ class ZxzxReply {
     required this.replier,
     required this.repliedAt,
     required this.content,
+    this.zoneName = '',
   });
 
   final String replier;
   final String repliedAt;
   final String content;
 
+  /// 回复部门（`ZXQMC`，即咨询区名称）。
+  ///
+  /// 界面上应该显示这个而不是 [replier]：学生对「教务处」有感知，
+  /// 对「陈老师」没有——而且个人姓名不该在公开咨询里反复出现。
+  final String zoneName;
+
+  /// 展示用的署名：优先部门，没有部门才退回回复人，都没有就写「部门回复」。
+  String get displayAuthor =>
+      zoneName.isNotEmpty ? zoneName : (replier.isEmpty ? '部门回复' : replier);
+
   factory ZxzxReply.fromJson(Map<dynamic, dynamic> json) {
     return ZxzxReply(
-      replier: zxzxField(json, const ['HFRXM', 'HFR', 'NAME']),
-      repliedAt: zxzxField(json, const ['HFSJ', 'REPLY_TIME', 'TIME']),
-      content: zxzxField(
-        json,
-        const ['HF', 'HFNR', 'REPLY', 'NR', 'CONTENT'],
+      replier: zxzxField(json, const ['HFRXMFINAL', 'HFRXM', 'HFR', 'NAME']),
+      repliedAt: zxzxField(json, const [
+        'HFSJFINAL',
+        'HFSJ',
+        'REPLY_TIME',
+        'TIME',
+      ]),
+      // PC 端把回复正文放在 HFFINAL / HFONESTR，移动端才用 HF。
+      content: _stripHtml(
+        zxzxField(json, const [
+          'HFFINAL',
+          'HFFINALSTR',
+          'HFONESTR',
+          'HFONE',
+          'HF',
+          'HFNR',
+          'REPLY',
+          'NR',
+          'CONTENT',
+        ]),
       ),
+      zoneName: zxzxField(json, const ['ZXQMC', 'ZXQ', 'ZONE']),
     );
   }
 

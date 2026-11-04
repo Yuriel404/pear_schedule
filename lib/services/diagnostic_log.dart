@@ -569,6 +569,7 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
     int redirectCount = 0,
     String timingSource = 'http',
     String label = '',
+    String? responseNote,
   }) {
     if (!_enabled) return;
     final record = DiagnosticHttpRecord(
@@ -579,11 +580,23 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
       requestHeaders: requestHeaders,
       requestBody: requestBody,
       responseHeaders: responseHeaders,
-      response: readResponseBody(
-        responseBytes,
-        contentType:
-            responseHeaders['content-type'] ?? responseHeaders['Content-Type'],
-      ),
+      // [responseNote] 非空时整体替换响应正文：个别接口的响应会夹带他人
+      // 联系方式（如 PC 端咨询列表的 LXFS 字段），正文不能落盘，只记录
+      // 一个说明。状态码 / 头部 / 计时照常保留，排查链路不受影响。
+      response: responseNote != null
+          ? ResponseBody(
+              kind: 'text',
+              byteLength: responseBytes.length,
+              title: '',
+              body: responseNote,
+              bodyTruncated: false,
+            )
+          : readResponseBody(
+              responseBytes,
+              contentType:
+                  responseHeaders['content-type'] ??
+                  responseHeaders['Content-Type'],
+            ),
       statusCode: statusCode,
       reasonPhrase: reasonPhrase,
       durationMs: durationMs,

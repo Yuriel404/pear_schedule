@@ -16,5 +16,8 @@ abstract interface class DiagnosticSink {
     String? reasonPhrase,
     int? durationMs,
     String label = '',
+    // 非空时用这段说明整体替换响应正文：个别接口响应夹带他人联系方式
+    // （如 PC 端咨询列表的 LXFS），正文不能落盘。
+    String? responseNote,
   });
 }

@@ -82,6 +82,7 @@ class NjustSession {
     Map<String, String> headers = const {},
     bool followRedirects = true,
     String label = '',
+    bool redactResponse = false,
   }) {
     return _send(
       'GET',
@@ -89,6 +90,7 @@ class NjustSession {
       headers: headers,
       followRedirects: followRedirects,
       label: label,
+      redactResponse: redactResponse,
     );
   }
 
@@ -98,6 +100,7 @@ class NjustSession {
     Map<String, String> fields = const {},
     bool followRedirects = true,
     String label = '',
+    bool redactResponse = false,
   }) {
     return _send(
       'POST',
@@ -109,6 +112,7 @@ class NjustSession {
       body: Uri(queryParameters: fields).query,
       followRedirects: followRedirects,
       label: label,
+      redactResponse: redactResponse,
     );
   }
 
@@ -124,6 +128,7 @@ class NjustSession {
     String? body,
     required bool followRedirects,
     String label = '',
+    bool redactResponse = false,
   }) async {
     final canAutoRetry = method.toUpperCase() == 'GET';
     var attempts = 1;
@@ -135,6 +140,7 @@ class NjustSession {
         body: body,
         followRedirects: followRedirects,
         label: label,
+        redactResponse: redactResponse,
       ),
       attempts: canAutoRetry ? defaultNetworkAttempts : 1,
       shouldRetry: isTransientNetworkError,
@@ -164,6 +170,7 @@ class NjustSession {
     String? body,
     required bool followRedirects,
     String label = '',
+    bool redactResponse = false,
   }) async {
     final stopwatch = Stopwatch()..start();
     // 暂停代理转发，直接访问原始学校 URL；原代理实现保留供恢复。
@@ -182,6 +189,7 @@ class NjustSession {
         response: response,
         stopwatch: stopwatch,
         label: label,
+        redactResponse: redactResponse,
       );
       return response;
     }
@@ -230,6 +238,7 @@ class NjustSession {
       response: targetResponse,
       stopwatch: stopwatch,
       label: label,
+      redactResponse: redactResponse,
     );
     return targetResponse;
   }
@@ -242,6 +251,7 @@ class NjustSession {
     required http.Response response,
     required Stopwatch stopwatch,
     required String label,
+    bool redactResponse = false,
   }) {
     _diagnostics?.addHttp(
       method: method,
@@ -254,6 +264,9 @@ class NjustSession {
       reasonPhrase: response.reasonPhrase,
       durationMs: stopwatch.elapsedMilliseconds,
       label: label,
+      responseNote: redactResponse
+          ? '（响应正文已脱敏：该接口响应可能包含他人联系方式，不记录原文）'
+          : null,
     );
   }
 

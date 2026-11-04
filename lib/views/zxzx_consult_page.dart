@@ -27,6 +27,13 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
   final ScrollController _mineScroll = ScrollController();
   final ScrollController _faqScroll = ScrollController();
   final TextEditingController _search = TextEditingController();
+
+  /// 部门选框默认只展开前 [_zoneLimit] 个。
+  ///
+  /// 全校有 60 多个部门，全铺开会把弹层撑成一条长列表，用户得滚很久才能
+  /// 看到「完成」按钮；先给常用的几个，需要再展开。
+  static const int _zoneLimit = 8;
+  bool _showAllZones = false;
   final TextEditingController _faqSearchText = TextEditingController();
 
   @override
@@ -42,7 +49,13 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       if (_nearBottom(_faqScroll)) viewModel.loadFaqMore();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) viewModel.load();
+      if (!mounted) return;
+      // viewModel 挂在 AppScope 上是单例，数据跨页面保留。这里只在没有
+      // 数据时才请求——否则每次从应用中心进来都会白等一次网络往返。
+      // 想强制刷新用列表下拉（RefreshIndicator）。
+      if (viewModel.items.isEmpty && viewModel.error == null) {
+        viewModel.load();
+      }
     });
   }
 
@@ -177,27 +190,15 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
               title: const Text('师生服务平台'),
               backgroundColor: Colors.transparent,
               actions: [
+                // 搜索与部门筛选都收进这个按钮：常驻一排 chip + 输入框会
+                // 吃掉两行高度，而多数时候用户只是直接看列表。
                 IconButton(
-                  tooltip: '提问',
-                  icon: const Icon(Icons.add_rounded),
-                  onPressed: _ask,
+                  tooltip: '搜索与筛选',
+                  icon: const Icon(Icons.search_rounded),
+                  onPressed: () => unawaited(_showSearchSheet()),
                 ),
-                IconButton(
-                  tooltip: '刷新',
-                  icon: const Icon(Icons.refresh_rounded),
-                  onPressed: viewModel.busy
-                      ? null
-                      : () {
-                          switch (viewModel.section) {
-                            case ZxzxSection.browse:
-                              viewModel.load();
-                            case ZxzxSection.mine:
-                              viewModel.refreshMine();
-                            case ZxzxSection.faq:
-                              viewModel.applyFaqSearch();
-                          }
-                        },
-                ),
+                // 提问入口统一放在「我的咨询」页里，顶栏不再放加号。
+                // 刷新改由下拉触发（RefreshIndicator），不再占顶栏。
               ],
             ),
             body: Column(
@@ -259,7 +260,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
 
   Widget _buildBrowse(BuildContext context) {
     final secondary = AppColors.textSecondary(context);
-    final zones = viewModel.zones;
     return Column(
       children: [
         Padding(
@@ -268,7 +268,8 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
             children: [
               Expanded(
                 child: Text(
-                  '向学校各部门提问，问题与答复全校可见',
+                  // 当前部门 + 关键词状态直接写在这里，收起弹层后也知道自己在看什么。
+                  _browseFilterSummary,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11.5, color: secondary),
@@ -282,48 +283,168 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
             ],
           ),
         ),
-        if (zones.isNotEmpty)
-          SizedBox(
-            height: 44,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              itemCount: zones.length + 1,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return ChoiceChip(
-                    label: const Text('全部'),
-                    selected: viewModel.zone == null,
-                    onSelected: (_) => viewModel.setZone(null),
-                  );
-                }
-                final zone = zones[index - 1];
-                return ChoiceChip(
-                  label: Text(zone.name),
-                  selected: viewModel.zone?.wid == zone.wid,
-                  onSelected: (_) => viewModel.setZone(zone),
-                );
-              },
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: TextField(
-            controller: _search,
-            textInputAction: TextInputAction.search,
-            onChanged: viewModel.setSearchText,
-            onSubmitted: (_) => viewModel.applySearch(),
-            decoration: _searchDecoration(context, '搜索标题或问题内容'),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => viewModel.load(),
+            child: _buildBrowseBody(context),
           ),
         ),
-        Expanded(child: _buildBrowseBody(context)),
       ],
     );
   }
 
+  /// 顶栏那行说明：有筛选时显示「教务处 · 关键词」，否则显示默认介绍。
+  String get _browseFilterSummary {
+    final zone = viewModel.zone?.name ?? '';
+    final keyword = viewModel.searchText.trim();
+    final parts = [
+      if (zone.isNotEmpty) zone,
+      if (keyword.isNotEmpty) '“$keyword”',
+    ];
+    if (parts.isEmpty) return '向学校各部门提问，问题与答复全校可见';
+    return parts.join(' · ');
+  }
+
+  /// 搜索与部门筛选：从顶部按钮弹出。
+  ///
+  /// 原来这两块常驻在列表上方（一排部门 chip + 一个输入框），占掉将近
+  /// 一屏高度的 1/4；而多数时候用户只是直接看列表，不需要它们。
+  Future<void> _showSearchSheet() async {
+    final secondary = AppColors.textSecondary(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      // 弹层是独立路由，页面 setState 不会重建它——「更多」按钮点了没反应
+      // 就是这个原因。这里用 StatefulBuilder 拿到弹层自己的 setState。
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => ListenableBuilder(
+          listenable: viewModel,
+          builder: (context, _) => ConstrainedBox(
+          // 部门有 60 多个，Wrap 在窄屏上能折出十几行——不给滚动会直接
+          // Bottom overflowed。限制 75% 屏高并把内容放进滚动区。
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(sheetContext).size.height * 0.75,
+          ),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+              Text(
+                '搜索',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _search,
+                // 不自动抢焦点：点开弹层时键盘会立刻顶上来，把下面的部门
+                // 选项全推走，用户还得先收键盘。
+                textInputAction: TextInputAction.search,
+                onChanged: viewModel.setSearchText,
+                onSubmitted: (_) {
+                  viewModel.applySearch();
+                  Navigator.of(sheetContext).pop();
+                },
+                decoration: _searchDecoration(context, '搜索标题或问题内容'),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                '部门',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('全部'),
+                    selected: viewModel.zone == null,
+                    onSelected: (_) => viewModel.setZone(null),
+                  ),
+                  for (final zone
+                      in viewModel.zones.take(
+                        _showAllZones ? viewModel.zones.length : _zoneLimit,
+                      ))
+                    ChoiceChip(
+                      label: Text(zone.name),
+                      selected: viewModel.zone?.wid == zone.wid,
+                      onSelected: (_) => viewModel.setZone(zone),
+                    ),
+                  if (viewModel.zones.length > _zoneLimit)
+                    ActionChip(
+                      label: Text(
+                        _showAllZones
+                            ? '收起'
+                            : '更多 ${viewModel.zones.length - _zoneLimit}',
+                      ),
+                      onPressed: () =>
+                          setSheetState(() => _showAllZones = !_showAllZones),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 22),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        viewModel.setZone(null);
+                        _search.clear();
+                        viewModel.setSearchText('');
+                        viewModel.applySearch();
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: secondary,
+                        side: BorderSide.none,
+                        backgroundColor: AppColors.cardSoft(context),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      child: const Text('重置'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () {
+                        viewModel.applySearch();
+                        Navigator.of(sheetContext).pop();
+                      },
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      child: const Text('完成'),
+                    ),
+                  ),
+                ],
+              ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      ),
+    );
+  }
+
   Widget _buildBrowseBody(BuildContext context) {
-    if (viewModel.loading) {
+    // initialLoading：首次请求还没回来。少了这一条，进页面第一帧会先闪出
+    // 「没有找到相关咨询」，等数据到了再变，看起来像闪了一下。
+    if (viewModel.loading || viewModel.initialLoading) {
       return const Center(child: CircularProgressIndicator());
     }
     final error = viewModel.error;
@@ -356,6 +477,8 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     }
     return ListView.builder(
       controller: _browseScroll,
+      // 内容不满一屏时也要能下拉，否则刷新手势触发不了。
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       itemCount: viewModel.items.length + (viewModel.loadingMore ? 1 : 0),
       itemBuilder: (context, index) {
@@ -391,7 +514,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          padding: const EdgeInsets.fromLTRB(16, 6, 8, 2),
           child: Row(
             children: [
               Expanded(
@@ -402,9 +525,21 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                   style: TextStyle(fontSize: 11.5, color: secondary),
                 ),
               ),
+              const SizedBox(width: 6),
               Text(
                 '共 ${viewModel.mineTotal} 条',
                 style: TextStyle(fontSize: 11, color: secondary),
+              ),
+              // 提问入口：顶栏的加号已移除，统一放在这里。
+              TextButton.icon(
+                onPressed: _ask,
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('去提问'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
               ),
             ],
           ),
@@ -740,7 +875,8 @@ class _ConsultCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      '${item.replier.isEmpty ? '部门回复' : item.replier}：'
+                      // 署名用咨询区（部门），不用回复人姓名。
+                      '${item.zoneName.isEmpty ? '部门回复' : item.zoneName}：'
                       '${item.replyContent}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -968,6 +1104,11 @@ class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
   String? _error;
   bool _loading = true;
 
+  // 「我的咨询」走移动端备用通道时详情没有回复正文，用 PC 定向检索补。
+  ZxzxReply? _replyText;
+  bool _loadingReplyText = false;
+  bool _replyTextFailed = false;
+
   @override
   void initState() {
     super.initState();
@@ -978,6 +1119,9 @@ class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
     setState(() {
       _loading = true;
       _error = null;
+      _replyText = null;
+      _replyTextFailed = false;
+      _loadingReplyText = false;
     });
     try {
       final detail = await _viewModel.fetchDetail(widget.wid);
@@ -987,11 +1131,35 @@ class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
         _loading = false;
         if (detail == null) _error = '这条咨询已经不在了';
       });
+      // 已回复但没有正文（移动端通道的行）：用 PC 定向检索补一次。
+      if (detail != null && detail.item.replied && detail.replies.isEmpty) {
+        unawaited(_resolveReplyText());
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _loading = false;
         _error = _viewModel.messageOf(error);
+      });
+    }
+  }
+
+  Future<void> _resolveReplyText() async {
+    final item = _detail?.item;
+    if (item == null || _loadingReplyText) return;
+    setState(() => _loadingReplyText = true);
+    try {
+      final reply = await _viewModel.resolveReplyText(item);
+      if (!mounted) return;
+      setState(() {
+        _replyText = reply;
+        _loadingReplyText = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _replyTextFailed = true;
+        _loadingReplyText = false;
       });
     }
   }
@@ -1059,21 +1227,83 @@ class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
                   ),
                 if (_detail!.replies.isEmpty) ...[
                   const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.card(context),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Text(
-                      '部门还没有回复，答复后可以回到「我的咨询」里查看。',
-                      style: TextStyle(fontSize: 12.5, color: secondary),
-                    ),
-                  ),
+                  _buildEmptyReplySection(context),
                 ],
               ],
             ),
+    );
+  }
+
+  /// 详情只有元数据没有回复正文时的呈现：
+  /// PC 定向检索中 / 检索成功 / 检索失败可重试 / 确实取不到。
+  Widget _buildEmptyReplySection(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    // 未回复：明细状态明确说还没有答复。
+    if (!_detail!.item.replied) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.card(context),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Text(
+          '部门还没有回复，答复后可以回到「我的咨询」里查看。',
+          style: TextStyle(fontSize: 12.5, color: secondary),
+        ),
+      );
+    }
+    if (_replyText != null) {
+      return _ReplyCard(reply: _replyText!);
+    }
+    if (_loadingReplyText) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.card(context),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          children: [
+            const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '正在获取回复正文…',
+              style: TextStyle(fontSize: 12.5, color: secondary),
+            ),
+          ],
+        ),
+      );
+    }
+    final message = _replyTextFailed
+        ? '部门已回复，但回复正文没有加载出来。'
+        : '部门已回复，但回复正文暂时无法在 App 内查看，可到学校师生服务平台网页查看全文。';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(message, style: TextStyle(fontSize: 12.5, color: secondary)),
+          if (_replyTextFailed)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _resolveReplyText,
+                child: const Text('重试'),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -1105,7 +1335,9 @@ class _QuestionCard extends StatelessWidget {
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
-                  detail.item.asker.isEmpty ? '提问' : detail.item.asker,
+                  // 姓名（学号）：公开咨询里同名很多，学号才能定位到人。
+                  '${detail.item.asker.isEmpty ? '提问' : detail.item.asker}'
+                  '${detail.item.askerId.isEmpty ? '' : '（${detail.item.askerId}）'}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: secondary),
@@ -1143,12 +1375,14 @@ class _QuestionCard extends StatelessWidget {
                         onTap: () => _showImage(context, image),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(12),
+                          // 108 太局促，看不清是什么；放大到 140 并提高解码宽度，
+                          // 3x 屏上不再发糊。
                           child: Image.memory(
                             image,
-                            width: 108,
-                            height: 108,
+                            width: 140,
+                            height: 140,
                             fit: BoxFit.cover,
-                            cacheWidth: 512,
+                            cacheWidth: 640,
                           ),
                         ),
                       ),
@@ -1163,15 +1397,36 @@ class _QuestionCard extends StatelessWidget {
   }
 
   void _showImage(BuildContext context, Uint8List bytes) {
+    // 全屏查看：原来是个无约束的 Dialog，图小于屏幕就缩在中间一小块。
+    // 改成铺满全屏、黑底、可双指缩放。
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => Dialog(
-        backgroundColor: Colors.transparent,
-        child: GestureDetector(
-          onTap: () => Navigator.of(dialogContext).pop(),
-          child: InteractiveViewer(
-            child: Image.memory(bytes, fit: BoxFit.contain),
-          ),
+      builder: (dialogContext) => Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () => Navigator.of(dialogContext).pop(),
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: Center(
+                    child: Image.memory(bytes, fit: BoxFit.contain),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton(
+                tooltip: '关闭',
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+                onPressed: () => Navigator.of(dialogContext).pop(),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1211,7 +1466,7 @@ class _ReplyCard extends StatelessWidget {
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
-                  reply.replier.isEmpty ? '部门回复' : reply.replier,
+                  reply.displayAuthor,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(

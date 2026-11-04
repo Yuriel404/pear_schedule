@@ -59,6 +59,7 @@ class NjustSession {
     Map<String, String> headers = const {},
     bool followRedirects = true,
     String label = '',
+    bool redactResponse = false,
   }) {
     return sendBytes(
       'GET',
@@ -66,6 +67,7 @@ class NjustSession {
       headers: headers,
       followRedirects: followRedirects,
       label: label,
+      redactResponse: redactResponse,
     );
   }
 
@@ -75,6 +77,7 @@ class NjustSession {
     Map<String, String> fields = const {},
     bool followRedirects = true,
     String label = '',
+    bool redactResponse = false,
   }) {
     final requestHeaders = <String, String>{
       ...headers,
@@ -88,6 +91,7 @@ class NjustSession {
       bodyBytes: utf8.encode(Uri(queryParameters: fields).query),
       followRedirects: followRedirects,
       label: label,
+      redactResponse: redactResponse,
     );
   }
 
@@ -101,6 +105,8 @@ class NjustSession {
     String label = '',
     // 为 null 时不限制跳转目标（原生 App）；Web 服务器内置代理用它限定学校域名。
     RedirectPolicy? redirectPolicy,
+    // 响应正文含他人联系方式时不落盘（见诊断日志 addHttp 的 responseNote）。
+    bool redactResponse = false,
   }) async {
     final stopwatch = Stopwatch()..start();
 
@@ -151,6 +157,9 @@ class NjustSession {
       reasonPhrase: response.reasonPhrase,
       durationMs: stopwatch.elapsedMilliseconds,
       label: label,
+      responseNote: redactResponse
+          ? '（响应正文已脱敏：该接口响应可能包含他人联系方式，不记录原文）'
+          : null,
     );
 
     final location = response.headers.value(HttpHeaders.locationHeader);
@@ -181,6 +190,7 @@ class NjustSession {
         redirectCount: redirectCount + 1,
         label: label,
         redirectPolicy: redirectPolicy,
+        redactResponse: redactResponse,
       );
     }
 

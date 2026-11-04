@@ -240,4 +240,89 @@ void main() {
       expect(same.content, isEmpty);
     });
   });
+
+  group('PC 端回复字段', () {
+    test('HFFINAL / HFRXMFINAL / HFSJFINAL 被解析成回复', () {
+      final item = ZxzxConsultItem.fromJson({
+        'WID': 'pc-1',
+        'ZXBT': '二运操场办运动会扰民',
+        'WT': '周六早上七点就办运动会，影响睡眠。',
+        'HFFINAL': '同学你好，活动问题可咨询体育部。',
+        'HFRXMFINAL': '陈老师',
+        'HFSJFINAL': '2026-10-31 08:26:28',
+        'ZT': '1',
+      });
+
+      expect(item.replyContent, '同学你好，活动问题可咨询体育部。');
+      expect(item.replier, '陈老师');
+      expect(item.repliedAt, '2026-10-31 08:26:28');
+      expect(item.replied, isTrue);
+    });
+
+    test('HFONESTR 的 HTML 会被清洗', () {
+      final reply = ZxzxReply.fromJson({
+        'HFONESTR': '<p>你好<br>请到体育部咨询</p>',
+        'HFRXM': '陈老师',
+      });
+
+      expect(reply.content, '你好\n请到体育部咨询');
+      expect(reply.content, isNot(contains('<')));
+    });
+
+    test('移动端详情只给 HF=null 时不算已有回复正文', () {
+      final item = ZxzxConsultItem.fromJson({
+        'WID': 'api-1',
+        'ZXBT': '选修课能退吗',
+        'WT': '报的两节选修课其中一节还能退吗',
+        'HF': null,
+        'HFRXM': '教务处',
+      });
+
+      expect(item.replyContent, isEmpty);
+    });
+
+    test('提问人姓名与学号分开解析', () {
+      final item = ZxzxConsultItem.fromJson({
+        'WID': 'x',
+        'ZXBT': '二运操场扰民',
+        'WT': '周六早上七点办运动会',
+        'TWRXM': '周同学',
+        'TWR': '923103860224',
+      });
+
+      expect(item.asker, '周同学');
+      expect(item.askerId, '923103860224');
+    });
+
+    test('字符串形式的 total 也能解析，否则永远翻不动页', () {
+      // PC 端返回 {"total":"21708","list":[...]}，total 是字符串。
+      final payload = {
+        'total': '21708',
+        'list': [
+          {'WID': '1', 'ZXBT': '标题一', 'WT': '问题一'},
+        ],
+      };
+
+      expect(zxzxExtractTotal(payload, 0), 21708);
+      expect(ZxzxConsultItem.listFromResponse(payload).length, 1);
+    });
+
+    test('回复署名优先用部门，其次回复人，最后兜底', () {
+      final withZone = ZxzxReply.fromJson({
+        'HFFINAL': '已处理',
+        'HFRXMFINAL': '陈老师',
+        'ZXQMC': '教务处',
+      });
+      expect(withZone.displayAuthor, '教务处');
+
+      final nameOnly = ZxzxReply.fromJson({
+        'HFFINAL': '已处理',
+        'HFRXMFINAL': '陈老师',
+      });
+      expect(nameOnly.displayAuthor, '陈老师');
+
+      final neither = ZxzxReply.fromJson({'HFFINAL': '已处理'});
+      expect(neither.displayAuthor, '部门回复');
+    });
+  });
 }
