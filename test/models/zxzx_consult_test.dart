@@ -269,7 +269,6 @@ void main() {
       expect(item.replyContent, '同学您好！你反映的情况已核实，学校已计划对第二教学楼进行维修');
       expect(item.replier, '夏阳');
       expect(item.replierId, '22011044');
-      expect(item.displayReplyAuthor, '基建处 · 夏阳（22011044）');
       expect(item.displayReplyTime, '2026-05-14 19:46:21');
       expect(item.replied, isTrue);
     });

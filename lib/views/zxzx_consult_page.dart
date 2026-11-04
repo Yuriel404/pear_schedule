@@ -750,8 +750,9 @@ class _ConsultCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      // 署名与电脑版一致：部门 · 姓名（工号）。
-                      '${item.displayReplyAuthor}：${item.replyContent}',
+                      // 列表预览只署部门；姓名与工号在详情回复卡里看。
+                      '${item.zoneName.isEmpty ? '部门回复' : item.zoneName}：'
+                      '${item.replyContent}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
