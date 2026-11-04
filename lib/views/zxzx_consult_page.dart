@@ -80,6 +80,13 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
   }
 
   Future<void> _ask() async {
+    // 每次提问前都必须先确认《管理办法》，且要滑动阅读到底才能同意。
+    final agreed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _ConsultPolicyDialog(),
+    );
+    if (agreed != true || !mounted) return;
     final published = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => const ZxzxConsultAskPage()),
     );
@@ -87,6 +94,13 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     // 新提问在「我的咨询」里立即可见；公开列表同步刷新一次。
     unawaited(viewModel.refreshMine());
     unawaited(viewModel.load());
+  }
+
+  /// 清掉关键词筛选：输入框、状态与列表一起复位，不等「重置」。
+  void _clearKeyword() {
+    _search.clear();
+    viewModel.setSearchText('');
+    unawaited(viewModel.applySearch());
   }
 
   Future<void> _confirmRemove(ZxzxConsultItem item) async {
@@ -220,6 +234,9 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
 
   Widget _buildBrowse(BuildContext context) {
     final secondary = AppColors.textSecondary(context);
+    final zone = viewModel.zone;
+    final keyword = viewModel.searchText.trim();
+    final hasFilter = zone != null || keyword.isNotEmpty;
     return Column(
       children: [
         Padding(
@@ -227,13 +244,32 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  // 当前部门 + 关键词状态直接写在这里，收起弹层后也知道自己在看什么。
-                  _browseFilterSummary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: secondary),
-                ),
+                // 生效中的筛选做成可删除的胶囊：点 × 立即解除该条件，
+                // 不必再打开弹层点「重置」。
+                child: hasFilter
+                    ? Wrap(
+                        spacing: 6,
+                        runSpacing: 2,
+                        children: [
+                          if (zone != null)
+                            _FilterChip(
+                              label: zone.name,
+                              onDeleted: () => viewModel.setZone(null),
+                            ),
+                          if (keyword.isNotEmpty)
+                            _FilterChip(
+                              label:
+                                  '“${keyword.length > 12 ? '${keyword.substring(0, 12)}…' : keyword}”',
+                              onDeleted: _clearKeyword,
+                            ),
+                        ],
+                      )
+                    : Text(
+                        '向学校各部门提问，问题与答复全校可见',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: secondary),
+                      ),
               ),
               const SizedBox(width: 8),
               Text(
@@ -253,24 +289,21 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     );
   }
 
-  /// 顶栏那行说明：有筛选时显示「教务处 · 关键词」，否则显示默认介绍。
-  String get _browseFilterSummary {
-    final zone = viewModel.zone?.name ?? '';
-    final keyword = viewModel.searchText.trim();
-    final parts = [
-      if (zone.isNotEmpty) zone,
-      if (keyword.isNotEmpty) '“$keyword”',
-    ];
-    if (parts.isEmpty) return '向学校各部门提问，问题与答复全校可见';
-    return parts.join(' · ');
-  }
-
   /// 搜索与部门筛选：从顶部按钮弹出。
   ///
   /// 原来这两块常驻在列表上方（一排部门 chip + 一个输入框），占掉将近
   /// 一屏高度的 1/4；而多数时候用户只是直接看列表，不需要它们。
   Future<void> _showSearchSheet() async {
     final secondary = AppColors.textSecondary(context);
+    // 输入框与当前关键词对齐：从胶囊上清掉关键词后再打开弹层，输入框
+    // 里不能还留着旧文字。
+    final keyword = viewModel.searchText;
+    if (_search.text != keyword) {
+      _search.value = TextEditingValue(
+        text: keyword,
+        selection: TextSelection.collapsed(offset: keyword.length),
+      );
+    }
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -310,8 +343,16 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                 // 不自动抢焦点：点开弹层时键盘会立刻顶上来，把下面的部门
                 // 选项全推走，用户还得先收键盘。
                 textInputAction: TextInputAction.search,
-                onChanged: viewModel.setSearchText,
-                onSubmitted: (_) {
+                // 清空关键词即停止该条件筛选，不必等「完成」或「重置」；
+                // 其他输入等「完成 / 回车」再请求，避免逐字打网络。
+                onChanged: (value) {
+                  if (value.trim().isNotEmpty) return;
+                  if (viewModel.searchText.isEmpty) return;
+                  viewModel.setSearchText('');
+                  unawaited(viewModel.applySearch());
+                },
+                onSubmitted: (value) {
+                  viewModel.setSearchText(value);
                   viewModel.applySearch();
                   Navigator.of(sheetContext).pop();
                 },
@@ -343,7 +384,9 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                     ChoiceChip(
                       label: Text(zone.name),
                       selected: viewModel.zone?.wid == zone.wid,
-                      onSelected: (_) => viewModel.setZone(zone),
+                      // 再点一次已选中的部门即取消筛选（立即按「全部」重载）。
+                      onSelected: (selected) =>
+                          viewModel.setZone(selected ? zone : null),
                     ),
                   if (viewModel.zones.length > _zoneLimit)
                     ActionChip(
@@ -381,6 +424,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                   Expanded(
                     child: FilledButton(
                       onPressed: () {
+                        viewModel.setSearchText(_search.text);
                         viewModel.applySearch();
                         Navigator.of(sheetContext).pop();
                       },
@@ -1315,6 +1359,162 @@ class _ReplyCard extends StatelessWidget {
     );
   }
 }
+
+/// 生效中的筛选条件：小胶囊 + 删除按钮，点 × 立即解除该条件。
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({required this.label, required this.onDeleted});
+
+  final String label;
+  final VoidCallback onDeleted;
+
+  @override
+  Widget build(BuildContext context) {
+    return InputChip(
+      label: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 11.5),
+      ),
+      onDeleted: onDeleted,
+      deleteIcon: const Icon(Icons.close_rounded, size: 14),
+      deleteButtonTooltipMessage: '清除筛选',
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+      side: BorderSide.none,
+      backgroundColor: AppColors.cardSoft(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+      ),
+    );
+  }
+}
+
+/// 提问前的《南京理工大学师生服务平台管理办法（暂行）》确认弹窗。
+///
+/// 必须滑动阅读到底部，「同意并继续」才可用——这是学校对发布内容的
+/// 前置要求，不是可跳过的一次性提示。
+class _ConsultPolicyDialog extends StatefulWidget {
+  const _ConsultPolicyDialog();
+
+  @override
+  State<_ConsultPolicyDialog> createState() => _ConsultPolicyDialogState();
+}
+
+class _ConsultPolicyDialogState extends State<_ConsultPolicyDialog> {
+  final ScrollController _scroll = ScrollController();
+  bool _readToEnd = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_checkReadToEnd);
+    // 内容不足一屏时不会触发滚动，延后一帧直接放行。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkReadToEnd());
+  }
+
+  void _checkReadToEnd() {
+    if (!mounted || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    final atEnd =
+        position.maxScrollExtent <= 0 ||
+        position.pixels >= position.maxScrollExtent - 12;
+    if (atEnd != _readToEnd) setState(() => _readToEnd = atEnd);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return AlertDialog(
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+      contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+      title: const Text(
+        '南京理工大学师生服务平台管理办法（暂行）',
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, height: 1.45),
+      ),
+      content: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.45,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Scrollbar(
+                controller: _scroll,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.only(right: 10),
+                  child: Text(
+                    _consultPolicyText,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.65,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (!_readToEnd)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  '请滑动阅读至底部后再继续',
+                  style: TextStyle(fontSize: 11.5, color: secondary),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _readToEnd ? () => Navigator.of(context).pop(true) : null,
+          child: const Text('同意并继续'),
+        ),
+      ],
+    );
+  }
+}
+
+/// 《南京理工大学师生服务平台管理办法（暂行）》全文（学校页面原文）。
+const String _consultPolicyText = '''
+第一条 为了保障南京理工大学师生服务平台系统使用与管理规范有序，根据《网络安全法》《南京理工大学网络信息安全管理办法》等相关法律法规，结合我校实际，特制定本管理办法。
+
+第二条 任何单位及个人不得利用师生服务平台泄露国家或学校秘密、危害国家或学校安全，不得侵犯国家、集体和个人的合法权益，不得从事违法犯罪活动。
+
+第三条 任何单位和个人必须遵守《中华人民共和国计算机信息网络国际联网管理暂行规定》等国家相关法律法规和学校相关管理规定，严格执行信息安全保密制度，并对所提供和发布的信息负责。
+
+第四条 任何单位和个人不得利用师生服务平台发表、复制、传播下列信息：
+1.煽动抗拒、破坏宪法和法律、法规实施的；
+2.煽动颠覆国家政权，推翻社会主义制度的；
+3.煽动分裂国家、破坏国家统一的；
+4.煽动民族仇恨、民族歧视，破坏民族团结的；
+5.煽动非法集会、结社、游行、示威、聚众扰乱社会秩序的；
+6.捏造或者歪曲事实，散布谣言，扰乱社会秩序的；
+7.宣扬封建迷信、淫秽、色情、赌博、暴力、凶杀、恐怖，教唆犯罪的；
+8.公然侮辱他人或者捏造事实诽谤他人的；
+9.损害国家荣誉和利益的；
+10.以非法民间组织名义组织活动的；
+11.其他违反宪法和法律、行政法规的。
+
+第六条 未经批准，任何单位或个人不得擅自提供师生服务平台产生的个人信息数据。对于非法泄露或擅自提供数据的单位或个人，依照相关法律法规予以处理。
+
+第七条 违反本办法情节较轻者由管理员予以警告，并处以禁言一周至三个月；情节严重者由管理员予以警告，并处以禁言半年至一年或永久禁言；违反国家法律法规或相关规定者，上报有关部门，依照相关法律法规予以处罚。
+
+第八条 本办法自2022年1月11日起施行。''';
 
 class _Placeholder extends StatelessWidget {
   const _Placeholder({
