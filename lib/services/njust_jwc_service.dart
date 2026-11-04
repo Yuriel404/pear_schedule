@@ -2691,8 +2691,15 @@ class NjustJwcService {
       'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/api';
   static const _ehallSwzlPageUrl =
       'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/mobile/lostFound/index.html';
+  /// 用师生服务平台自己的初始化接口当 CAS service。
+  ///
+  /// service 只用来让 ehall 网关种下域级 `MOD_AUTH_CAS`（换到的 ST 不参与后续
+  /// 业务请求），因此任意 ehall 下的地址都能用。这里选 `getRouteConfig.do`：
+  /// 它就是该微应用的初始化接口，不需要参数，且不需要长版 `_WEU` 就能返回 200
+  /// （实测 408 字节）；换成 `consult/*` 这类 PC 端接口会在换票最后一跳拿到
+  /// 403 错误页，换成失物招领的列表接口则会顺带触发一次无关查询。
   static const _idsEhallLoginUrl =
-      'https://ids.njust.edu.cn/authserver/login?service=https%3A%2F%2Fehall.njust.edu.cn%2Fpublicappnew%2Fsys%2Fswzlxt%2Fapi%2FgetLostAndFoundPagiNation.do%3Ftype%3Dzl';
+      'https://ids.njust.edu.cn/authserver/login?service=https%3A%2F%2Fehall.njust.edu.cn%2Fpublicappnew%2Fsys%2Fzxzxapp%2FconfigSet%2Fnoraml%2FgetRouteConfig.do';
 
   /// 正在进行的 ehall 换票；并发调用共享同一次，避免各换一张 ST。
   Future<void>? _ehallSessionFuture;

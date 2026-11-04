@@ -418,7 +418,7 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
             ],
           ),
           Text(
-            '提交后可在「我的咨询」里追问或删除；选择“投诉”类型若提交失败，请到学校师生服务平台网页提交。',
+            '提交后可在「我的咨询」里查看或删除；选择“投诉”类型若提交失败，请到学校师生服务平台网页提交。',
             style: TextStyle(fontSize: 11.5, color: secondary, height: 1.5),
           ),
         ],
