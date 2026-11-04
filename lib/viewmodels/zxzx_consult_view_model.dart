@@ -7,7 +7,7 @@ import '../services/njust_jwc_service.dart';
 import 'view_model.dart';
 
 /// 主页的三个分区。
-enum ZxzxSection { browse, mine, faq }
+enum ZxzxSection { browse, mine }
 
 /// 师生服务平台（在线咨询）的状态。
 ///
@@ -52,26 +52,15 @@ class ZxzxConsultViewModel extends ViewModel {
   String? _mineError;
   bool _mineLoaded = false;
 
-  // 常见问题。
-  final List<ZxzxFaqItem> _faqs = <ZxzxFaqItem>[];
-  int _faqTotal = 0;
-  int _faqPage = 1;
-  String _faqSearch = '';
-  bool _faqLoading = false;
-  bool _faqLoadingMore = false;
-  String? _faqError;
-  bool _faqLoaded = false;
-
   ZxzxSection get section => _section;
   List<ZxzxZone> get zones => _zones;
   List<ZxzxConsultType> get types => _types;
   ZxzxZone? get zone => _zone;
   String get searchText => _searchText;
-  String get faqSearch => _faqSearch;
   bool get isLoggedIn => _api.isLoggedIn;
 
   /// 任一分区在加载中（刷新按钮据此禁用）。
-  bool get busy => _loading || _mineLoading || _faqLoading;
+  bool get busy => _loading || _mineLoading;
 
   /// 把异常转成给用户看的文案（去掉 Exception: 前缀）。
   String messageOf(Object error) => _message(error);
@@ -94,14 +83,6 @@ class ZxzxConsultViewModel extends ViewModel {
   String? get mineError => _mineError;
   bool get mineHasMore => _mineItems.length < _mineTotal;
   bool get isMineEmpty => !_mineLoading && _mineError == null && _mineItems.isEmpty;
-
-  List<ZxzxFaqItem> get faqs => List.unmodifiable(_faqs);
-  int get faqTotal => _faqTotal;
-  bool get faqLoading => _faqLoading;
-  bool get faqLoadingMore => _faqLoadingMore;
-  String? get faqError => _faqError;
-  bool get faqHasMore => _faqs.length < _faqTotal;
-  bool get isFaqEmpty => !_faqLoading && _faqError == null && _faqs.isEmpty;
 
   /// 首次进入或筛选变化时调用；[reset] 为 true 时清空旧列表。
   Future<void> load({bool reset = true}) async {
@@ -164,7 +145,7 @@ class ZxzxConsultViewModel extends ViewModel {
     }
   }
 
-  /// 切换分区；「我的咨询」与「常见问题」在首次进入时才拉取。
+  /// 切换分区；「我的咨询」在首次进入时才拉取。
   void setSection(ZxzxSection value) {
     if (_section == value) return;
     _section = value;
@@ -174,8 +155,6 @@ class ZxzxConsultViewModel extends ViewModel {
         if (_items.isEmpty && _error == null) load();
       case ZxzxSection.mine:
         if (!_mineLoaded) _loadMine();
-      case ZxzxSection.faq:
-        if (!_faqLoaded) _loadFaq();
     }
   }
 
@@ -278,69 +257,6 @@ class ZxzxConsultViewModel extends ViewModel {
     if (_mineTotal > 0) _mineTotal -= 1;
     notifyListeners();
   }
-
-  // ---------------------------------------------------------------------------
-  // 常见问题
-  // ---------------------------------------------------------------------------
-
-  Future<void> _loadFaq({bool reset = true}) async {
-    if (_faqLoading) return;
-    _faqLoading = true;
-    _faqError = null;
-    if (reset) {
-      _faqs.clear();
-      _faqPage = 1;
-    }
-    notifyListeners();
-    try {
-      final result = await _api.fetchConsultFaq(
-        search: _faqSearch,
-        pageNumber: _faqPage,
-        pageSize: pageSize,
-      );
-      _faqTotal = result.total;
-      _faqLoaded = true;
-      _faqs
-        ..clear()
-        ..addAll(result.items);
-    } catch (error) {
-      _faqError = _message(error);
-    } finally {
-      _faqLoading = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> loadFaqMore() async {
-    if (_faqLoading || _faqLoadingMore || !faqHasMore) return;
-    _faqLoadingMore = true;
-    notifyListeners();
-    try {
-      final nextPage = _faqPage + 1;
-      final result = await _api.fetchConsultFaq(
-        search: _faqSearch,
-        pageNumber: nextPage,
-        pageSize: pageSize,
-      );
-      _faqPage = nextPage;
-      _faqTotal = result.total;
-      final existing = {for (final item in _faqs) item.wid};
-      _faqs.addAll(result.items.where((item) => !existing.contains(item.wid)));
-    } catch (error) {
-      _faqError = _message(error);
-    } finally {
-      _faqLoadingMore = false;
-      notifyListeners();
-    }
-  }
-
-  void setFaqSearch(String value) {
-    if (_faqSearch == value) return;
-    _faqSearch = value;
-    notifyListeners();
-  }
-
-  Future<void> applyFaqSearch() => _loadFaq();
 
   // ---------------------------------------------------------------------------
   // 写操作与图片

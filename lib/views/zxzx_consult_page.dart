@@ -12,8 +12,9 @@ import 'zxzx_consult_ask_page.dart';
 
 /// 师生服务平台（ehall 微应用 zxzxapp，在线咨询）。
 ///
-/// 三个分区：咨询浏览（全校公开）、我的咨询（本人发布，可追问 / 删除）、
-/// 常见问题。提问走移动端接口，与学校网页功能对齐。
+/// 两个分区：咨询浏览（全校公开，PC 端数据源，行内带部门最终回复）、
+/// 我的咨询（本人发布，可追问 / 删除）。提问走移动端接口，与学校网页
+/// 功能对齐。
 class ZxzxConsultPage extends StatefulWidget {
   const ZxzxConsultPage({super.key});
 
@@ -25,7 +26,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
   late final ZxzxConsultViewModel viewModel = AppScope.of(context).zxzxConsult;
   final ScrollController _browseScroll = ScrollController();
   final ScrollController _mineScroll = ScrollController();
-  final ScrollController _faqScroll = ScrollController();
   final TextEditingController _search = TextEditingController();
 
   /// 部门选框默认只展开前 [_zoneLimit] 个。
@@ -34,7 +34,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
   /// 看到「完成」按钮；先给常用的几个，需要再展开。
   static const int _zoneLimit = 8;
   bool _showAllZones = false;
-  final TextEditingController _faqSearchText = TextEditingController();
 
   @override
   void initState() {
@@ -44,9 +43,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     });
     _mineScroll.addListener(() {
       if (_nearBottom(_mineScroll)) viewModel.loadMineMore();
-    });
-    _faqScroll.addListener(() {
-      if (_nearBottom(_faqScroll)) viewModel.loadFaqMore();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -69,9 +65,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
   void dispose() {
     _browseScroll.dispose();
     _mineScroll.dispose();
-    _faqScroll.dispose();
     _search.dispose();
-    _faqSearchText.dispose();
     super.dispose();
   }
 
@@ -196,11 +190,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                   selectedIcon: Icon(Icons.person_rounded),
                   label: '我的咨询',
                 ),
-                NavigationDestination(
-                  icon: Icon(Icons.help_outline_rounded),
-                  selectedIcon: Icon(Icons.help_rounded),
-                  label: '常见问题',
-                ),
               ],
             ),
           ),
@@ -222,8 +211,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
         return _buildBrowse(context);
       case ZxzxSection.mine:
         return _buildMine(context);
-      case ZxzxSection.faq:
-        return _buildFaq(context);
     }
   }
 
@@ -591,141 +578,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 常见问题
-  // ---------------------------------------------------------------------------
-
-  Widget _buildFaq(BuildContext context) {
-    final secondary = AppColors.textSecondary(context);
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '部门整理的高频问题，先查这里可能更快',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: secondary),
-                ),
-              ),
-              Text(
-                '共 ${viewModel.faqTotal} 条',
-                style: TextStyle(fontSize: 11, color: secondary),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-          child: TextField(
-            controller: _faqSearchText,
-            textInputAction: TextInputAction.search,
-            onChanged: viewModel.setFaqSearch,
-            onSubmitted: (_) => viewModel.applyFaqSearch(),
-            decoration: _searchDecoration(context, '搜索常见问题'),
-          ),
-        ),
-        Expanded(child: _buildFaqBody(context)),
-      ],
-    );
-  }
-
-  Widget _buildFaqBody(BuildContext context) {
-    if (viewModel.faqLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    final error = viewModel.faqError;
-    if (error != null && viewModel.faqs.isEmpty) {
-      return _Placeholder(
-        icon: Icons.error_outline_rounded,
-        title: '暂时打不开常见问题',
-        message: error,
-        action: TextButton(
-          onPressed: () => viewModel.applyFaqSearch(),
-          child: const Text('重试'),
-        ),
-      );
-    }
-    if (viewModel.isFaqEmpty) {
-      return const _Placeholder(
-        icon: Icons.inbox_outlined,
-        title: '没有找到相关问题',
-        message: '换个关键词试试。',
-      );
-    }
-    return ListView.builder(
-      controller: _faqScroll,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-      itemCount: viewModel.faqs.length + (viewModel.faqLoadingMore ? 1 : 0),
-      itemBuilder: (context, index) {
-        if (index >= viewModel.faqs.length) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
-        final faq = viewModel.faqs[index];
-        return _FaqCard(
-          faq: faq,
-          onTap: () => _showFaqSheet(context, faq),
-        );
-      },
-    );
-  }
-
-  void _showFaqSheet(BuildContext context, ZxzxFaqItem faq) {
-    final titleColor = AppColors.textPrimary(context);
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        final sheetSecondary = AppColors.textSecondary(sheetContext);
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.heightOf(sheetContext) * 0.8,
-            ),
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              children: [
-                Text(
-                  faq.title,
-                  style: TextStyle(
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w700,
-                    height: 1.4,
-                    color: titleColor,
-                  ),
-                ),
-                if (faq.zoneName.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    faq.zoneName,
-                    style: TextStyle(fontSize: 12, color: sheetSecondary),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                SelectableText(
-                  faq.content.isEmpty ? '（暂无解答内容）' : faq.content,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.7,
-                    color: titleColor,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   /// 搜索框与其它页面同一套外观：填充底色、无边框、聚焦主色描边。
   InputDecoration _searchDecoration(BuildContext context, String hint) {
     final secondary = AppColors.textSecondary(context);
@@ -745,9 +597,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       suffixIcon: IconButton(
         tooltip: '搜索',
         icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-        onPressed: viewModel.section == ZxzxSection.faq
-            ? viewModel.applyFaqSearch
-            : viewModel.applySearch,
+        onPressed: viewModel.applySearch,
       ),
       contentPadding: const EdgeInsets.symmetric(vertical: 12),
       border: border(Colors.transparent, 0),
@@ -982,82 +832,6 @@ class _StateBadge extends StatelessWidget {
           fontSize: 10,
           fontWeight: FontWeight.w700,
           color: color,
-        ),
-      ),
-    );
-  }
-}
-
-/// FAQ 卡片：标题 + 解答预览。
-class _FaqCard extends StatelessWidget {
-  const _FaqCard({required this.faq, required this.onTap});
-
-  final ZxzxFaqItem faq;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final titleColor = AppColors.textPrimary(context);
-    final secondary = AppColors.textSecondary(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    if (faq.zoneName.isNotEmpty) ...[
-                      _ZoneBadge(name: faq.zoneName),
-                      const SizedBox(width: 6),
-                    ],
-                    const Spacer(),
-                    Text(
-                      '常见问题',
-                      style: TextStyle(fontSize: 10.5, color: secondary),
-                    ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: secondary,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  faq.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: titleColor,
-                    height: 1.35,
-                  ),
-                ),
-                if (faq.content.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    faq.content,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: secondary,
-                      height: 1.45,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
         ),
       ),
     );

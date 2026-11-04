@@ -129,6 +129,21 @@ String _stripHtml(String raw) {
       .trim();
 }
 
+/// 按候选键取回复正文：**每个候选先剥 HTML 再判断非空**。
+///
+/// 实测（2026-11-04 浏览器抓包）有一条记录 `HFFINAL="<p><br></p>"`（空壳），
+/// 真正的答复在首回复 `HFONE` 里——若先按原文选中再统一剥离，空壳会挡住
+/// 真正文，表现为「显示已回复但看不到答复」。
+String _firstNonEmptyStripped(Map<dynamic, dynamic> row, List<String> names) {
+  for (final name in names) {
+    final raw = zxzxField(row, [name]);
+    if (raw.isEmpty) continue;
+    final stripped = _stripHtml(raw);
+    if (stripped.isNotEmpty) return stripped;
+  }
+  return '';
+}
+
 /// `2024-02-25 10:35:20.5` → `2024-02-25 10:35:20`。
 String _trimMillis(String value) {
   final dot = value.indexOf('.');
@@ -260,17 +275,15 @@ class ZxzxConsultItem {
       typeName: zxzxField(json, const ['ZXLXMC', 'ZXLX_NAME', 'ZXLX']),
       // PC 端的回复正文在 HFFINAL / HFONESTR；移动端详情接口给的 HF 常为
       // null，只带 HFRXM / HFSJ 这类元数据。不认前者就会「有回复但看不见」。
-      replyContent: _stripHtml(
-        zxzxField(json, const [
-          'HFFINAL',
-          'HFFINALSTR',
-          'HFONESTR',
-          'HFONE',
-          'HF',
-          'HFNR',
-          'REPLY',
-        ]),
-      ),
+      replyContent: _firstNonEmptyStripped(json, const [
+        'HFFINAL',
+        'HFFINALSTR',
+        'HFONESTR',
+        'HFONE',
+        'HF',
+        'HFNR',
+        'REPLY',
+      ]),
       replier: zxzxField(json, const ['HFRXMFINAL', 'HFRXM', 'HFR']),
       repliedAt: zxzxField(json, const ['HFSJFINAL', 'HFSJ', 'REPLY_TIME']),
       imageToken: _nullIfEmpty(zxzxField(json, const ['TP', 'TPZP', 'PIC'])),
@@ -421,44 +434,5 @@ class ZxzxConsultDetail {
       if (own.content.isNotEmpty) replies.add(own);
     }
     return ZxzxConsultDetail(item: ZxzxConsultItem.fromJson(consult), replies: replies);
-  }
-}
-
-/// 常见问题（FAQ）条目。
-class ZxzxFaqItem {
-  const ZxzxFaqItem({
-    required this.wid,
-    required this.title,
-    required this.content,
-    required this.zoneName,
-  });
-
-  final String wid;
-  final String title;
-  final String content;
-  final String zoneName;
-
-  factory ZxzxFaqItem.fromJson(Map<dynamic, dynamic> json) {
-    final title = zxzxField(json, const ['ZXBT', 'BT', 'WT', 'TITLE', 'MC']);
-    var content = zxzxField(
-      json,
-      const ['DA', 'HF', 'WTNR', 'NR', 'CONTENT', 'WT'],
-    );
-    // 标题和内容兜底到同一个字段时不去重复展示。
-    if (content == title) content = '';
-    return ZxzxFaqItem(
-      wid: zxzxField(json, const ['WID', 'wid', 'ID', 'id']),
-      title: title,
-      content: content,
-      zoneName: zxzxField(json, const ['ZXQMC', 'ZXQ', 'ZONE']),
-    );
-  }
-
-  static List<ZxzxFaqItem> listFromResponse(Object? payload) {
-    return [
-      for (final row in zxzxExtractRows(payload))
-        if (zxzxField(row, const ['ZXBT', 'WT', 'DA', 'BT', 'TITLE']).isNotEmpty)
-          ZxzxFaqItem.fromJson(row),
-    ];
   }
 }

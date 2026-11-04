@@ -223,24 +223,6 @@ void main() {
     });
   });
 
-  group('常见问题条目', () {
-    test('标题与解答分开取，内容与标题相同时不重复展示', () {
-      final faq = ZxzxFaqItem.fromJson({
-        'WID': '1',
-        'ZXBT': '校园卡丢了怎么办',
-        'DA': '到卡务中心补办',
-        'ZXQMC': '一卡通',
-      });
-      expect(faq.title, '校园卡丢了怎么办');
-      expect(faq.content, '到卡务中心补办');
-      expect(faq.zoneName, '一卡通');
-
-      final same = ZxzxFaqItem.fromJson({'WID': '2', 'WT': '只有一段话'});
-      expect(same.title, '只有一段话');
-      expect(same.content, isEmpty);
-    });
-  });
-
   group('PC 端回复字段', () {
     test('HFFINAL / HFRXMFINAL / HFSJFINAL 被解析成回复', () {
       final item = ZxzxConsultItem.fromJson({
@@ -256,6 +238,32 @@ void main() {
       expect(item.replyContent, '同学你好，活动问题可咨询体育部。');
       expect(item.replier, '陈老师');
       expect(item.repliedAt, '2026-10-31 08:26:28');
+      expect(item.replied, isTrue);
+    });
+
+    test('最终回复是空壳 HTML 时取首回复 HFONE 的正文（真实记录形态）', () {
+      // 2026-11-04 浏览器抓包：基建处那条 HFFINAL="<p><br></p>"（空壳），
+      // 真正的答复在 HFONE 里，回复人/时间也只在 HFRXM/HFSJ 上。
+      final item = ZxzxConsultItem.fromJson({
+        'WID': 'bad8040a',
+        'ZXBT': '第二教学楼104教室墙面开裂',
+        'WT': '第二教学楼104教室墙面有开裂',
+        'ZT': '1',
+        'HFFINAL': '<p><br></p>',
+        'HFFINALSTR': '<p><br></p>',
+        'HFONE':
+            '<span style="color:#333">同学您好！你反映的情况已核实，'
+            '学校已计划对第二教学楼进行维修</span>',
+        'HFSJFINAL': null,
+        'HFRXMFINAL': null,
+        'HFRXM': '夏阳',
+        'HFSJ': '2026-05-14 19:46:21',
+        'ZXQMC': '基建处',
+      });
+
+      expect(item.replyContent, '同学您好！你反映的情况已核实，学校已计划对第二教学楼进行维修');
+      expect(item.replier, '夏阳');
+      expect(item.displayReplyTime, '2026-05-14 19:46:21');
       expect(item.replied, isTrue);
     });
 

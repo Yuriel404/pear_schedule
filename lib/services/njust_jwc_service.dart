@@ -3512,12 +3512,12 @@ class NjustJwcService {
 
   /// 我的咨询（仅本人发布的）。
   ///
-  /// 主路径是规范 §3.3 的 PC 端 `queryMyConsultingList.do`，但实测
-  /// （2026-11-04 诊断日志，两个参数组合各试一次）它当前稳定返回
-  /// HTTP 200 + `{"code":"#E2140600091","msg":"系统异常"}`——学校侧故障，
-  /// 与请求参数无关（10-31 抓包时该端点正常）。移动端 `/api` 同名接口
-  /// 2026-11-03 实测正常返回本人记录，故 PC 报错时回退移动端；两者的
-  /// 数据行结构一致，模型层无感。
+  /// 参数以学校页面实际请求为准（2026-11-04 浏览器抓包）：
+  /// `consultState=0&search=&pageNumber=1&pageSize=10`。`consultState=0`
+  /// 表示全部状态——**缺这个参数服务端直接抛系统异常**（此前两个参数组合
+  /// 各试一次均返回 `#E2140600091`，当时误判为学校侧故障）；`search` 为空
+  /// 也要带上。响应行带 `HFFINALSTR`（最终回复）、`subList`（追问记录），
+  /// 另有本人 LXFS：只读白名单字段。
   Future<({List<ZxzxConsultItem> items, int total})> fetchMyConsultingList({
     String search = '',
     int pageNumber = 1,
@@ -3526,37 +3526,20 @@ class NjustJwcService {
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
-      final fields = {
-        // PC 端实测：`search` 即使为空也必须带上，少这个键返回空列表；
-        // consultState/consultType 传 'ALL' 之类的值会筛成 0 条，不传。
-        'search': search,
-        'pageNumber': '$pageNumber',
-        'pageSize': '$pageSize',
-      };
-      try {
-        final response = await _zxzxSend(
-          session,
-          uri: Uri.parse('$_ehallZxzxPcApi/queryMyConsultingList.do'),
-          fields: fields,
-          label: '我的咨询',
-        );
-        final payload = _decodeZxzxJson(response, '我的咨询');
-        final items = ZxzxConsultItem.listFromResponse(payload);
-        return (items: items, total: zxzxExtractTotal(payload, items.length));
-      } on Exception catch (error) {
-        // 会话失效必须继续上抛（静默重登后整体重放），不能在这里吞掉
-        // 降级——重登后重放的还是这条主路径。
-        if (error is SessionExpiredException) rethrow;
-        final response = await _zxzxSend(
-          session,
-          uri: Uri.parse('$_ehallZxzxApi/queryMyConsultingList.do'),
-          fields: fields,
-          label: '我的咨询（备用通道）',
-        );
-        final payload = _decodeZxzxJson(response, '我的咨询');
-        final items = ZxzxConsultItem.listFromResponse(payload);
-        return (items: items, total: zxzxExtractTotal(payload, items.length));
-      }
+      final response = await _zxzxSend(
+        session,
+        uri: Uri.parse('$_ehallZxzxPcApi/queryMyConsultingList.do'),
+        fields: {
+          'consultState': '0',
+          'search': search,
+          'pageNumber': '$pageNumber',
+          'pageSize': '$pageSize',
+        },
+        label: '我的咨询',
+      );
+      final payload = _decodeZxzxJson(response, '我的咨询');
+      final items = ZxzxConsultItem.listFromResponse(payload);
+      return (items: items, total: zxzxExtractTotal(payload, items.length));
     }, label: '我的咨询');
   }
 
@@ -3597,35 +3580,6 @@ class NjustJwcService {
       }
       return null;
     }, label: '咨询回复正文');
-  }
-
-  /// 常见问题（FAQ）列表。
-  Future<({List<ZxzxFaqItem> items, int total})> fetchConsultFaq({
-    String zone = 'ALL',
-    String search = '',
-    int pageNumber = 1,
-    int pageSize = 10,
-  }) {
-    return _withSessionRecovery(() async {
-      final session = _requireSession();
-      await _ensureEhallSession(session);
-      final response = await _zxzxSend(
-        session,
-        uri: Uri.parse('$_ehallZxzxPcApi/queryFAQ.do'),
-        fields: {
-          // PC 端用 0 表示「全部咨询区」，不是 'ALL'。
-          'consultZone': zone == 'ALL' ? '0' : zone,
-          'consultType': '0',
-          if (search.isNotEmpty) 'search': search,
-          'pageNumber': '$pageNumber',
-          'pageSize': '$pageSize',
-        },
-        label: '常见问题',
-      );
-      final payload = _decodeZxzxJson(response, '常见问题');
-      final items = ZxzxFaqItem.listFromResponse(payload);
-      return (items: items, total: zxzxExtractTotal(payload, items.length));
-    }, label: '常见问题');
   }
 
   /// 咨询详情（提问 + 回复记录）；识别不出记录时返回 null。
