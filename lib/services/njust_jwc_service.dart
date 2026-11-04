@@ -872,6 +872,16 @@ class NjustJwcService {
         _normalizeCourseName(practice.name): practice.weeks,
     };
 
+    // 网格始终解析一次：打印导出（主数据源）的模板只画五大节，中午（第 14
+    // 节）的课只存在于网格与明细列表里。xls 主路径下，网格用来给「明细列表
+    // 补出来」的块找周次、教师与教室——列表只有节次、课程号和学分，网格恰好
+    // 有周次和任课信息，两边按「课程名 + 星期 + 大节」对齐后互相补齐。
+    final kbItems = _parseKbTable(document.outerHtml);
+    final gridItemsByKey = <String, _KbScheduleItem>{
+      for (final item in kbItems)
+        _scheduleKey(item.name, item.day, item.bigSection): item,
+    };
+
     if (printExport != null) {
       for (final lesson in printExport.lessons) {
         final day = _dayName(lesson.dayIndex);
@@ -901,7 +911,6 @@ class NjustJwcService {
         );
       }
     } else {
-      final kbItems = _parseKbTable(document.outerHtml);
       for (final item in kbItems) {
         final itemKey = _scheduleKey(item.name, item.day, item.bigSection);
         coveredKeys.add(itemKey);
@@ -959,14 +968,27 @@ class NjustJwcService {
       final practiceWeeks = practiceWeeksByName[name];
       final hasPracticeWeeks =
           practiceWeeks != null && practiceWeeks.isNotEmpty;
+
+      // 网格里同名同天的条目能补三样列表没有的东西：周次、教师、教室。
+      // 中午（第 14 节）的课就是这样：列表给出「星期四 14-14 小节」，
+      // 网格给出「9-12(周) 刘琳 线上」，合并后才是完整的一条课。
+      final gridItem = gridItemsByKey[entry.key];
+      final gridWeekRaw = gridItem?.weeks.trim() ?? '';
+      final gridWeeks = (gridWeekRaw.isEmpty || gridWeekRaw.contains('未知'))
+          ? const <int>[]
+          : _parseWeeks(gridWeekRaw);
+      final hasGridWeeks = gridWeeks.isNotEmpty;
+      final gridTeacher = gridItem?.teacher.trim() ?? '';
+      final gridClassroom = gridItem?.classroom.trim() ?? '';
+
       final info = courseInfoByName[name];
       for (final sectionRange in entry.value) {
         blocks.add(
           CourseBlockData(
             title: name,
             note: '',
-            location: '未知',
-            teacher: '未知',
+            location: gridClassroom.isEmpty ? '未知' : gridClassroom,
+            teacher: gridTeacher.isEmpty ? '未知' : gridTeacher,
             courseCode: info?.courseCode ?? '',
             credit: info?.credit ?? '',
             dayIndex: _dayIndex(day),
@@ -977,9 +999,11 @@ class NjustJwcService {
               assignedColors: colorAssignments,
               usedColorValues: usedColorValues,
             ),
-            activeWeeks: hasPracticeWeeks ? practiceWeeks : _unknownWeeks(),
-            // 实践课有准确周次；其余从明细列表补的条目周次无从得知。
-            weeksUnconfirmed: !hasPracticeWeeks,
+            activeWeeks: hasPracticeWeeks
+                ? practiceWeeks
+                : (hasGridWeeks ? gridWeeks : _unknownWeeks()),
+            // 周次有来源（实践区或网格）就是确定的，两处都没有才标未知。
+            weeksUnconfirmed: !hasPracticeWeeks && !hasGridWeeks,
           ),
         );
       }
