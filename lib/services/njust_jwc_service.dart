@@ -865,6 +865,13 @@ class NjustJwcService {
     final coveredKeys = <String>{};
     final coveredNameDays = <String>{};
 
+    // 集中实践课名 → 实践周次。明细列表只写「全周」不写周次，周次要从
+    // 打印导出的实践区取，否则补出来的实践块会铺到整学期每一周。
+    final practiceWeeksByName = <String, List<int>>{
+      for (final practice in printExport?.practices ?? <XlsPracticeCourse>[])
+        _normalizeCourseName(practice.name): practice.weeks,
+    };
+
     if (printExport != null) {
       for (final lesson in printExport.lessons) {
         final day = _dayName(lesson.dayIndex);
@@ -945,6 +952,13 @@ class NjustJwcService {
       if (coveredNameDays.contains('$name|$day')) {
         continue;
       }
+      // 集中实践课在明细列表里被记成「星期一 1-10 节」并重复到每一天，
+      // 这是教务把「全周做实践」摊到整周的预期写法，照常生成课块。
+      // 区别只在周次：打印导出给了准确的实践周次，不能拿「周次未知」兜底
+      // ——否则一门只在第 1 周做的实践会显示成整学期每周都有。
+      final practiceWeeks = practiceWeeksByName[name];
+      final hasPracticeWeeks =
+          practiceWeeks != null && practiceWeeks.isNotEmpty;
       final info = courseInfoByName[name];
       for (final sectionRange in entry.value) {
         blocks.add(
@@ -963,9 +977,9 @@ class NjustJwcService {
               assignedColors: colorAssignments,
               usedColorValues: usedColorValues,
             ),
-            activeWeeks: _unknownWeeks(),
-            // 这条是从明细列表补的，主数据源里没有它，周次无从得知。
-            weeksUnconfirmed: true,
+            activeWeeks: hasPracticeWeeks ? practiceWeeks : _unknownWeeks(),
+            // 实践课有准确周次；其余从明细列表补的条目周次无从得知。
+            weeksUnconfirmed: !hasPracticeWeeks,
           ),
         );
       }
@@ -5239,6 +5253,44 @@ class NjustJwcService {
     }
 
     return courses;
+  }
+
+  /// 把课表页 HTML 里的网格条目原样导出为可打印字符串，仅用于联调与回归。
+  ///
+  /// 生产链路见 [fetchSchedule]；这里只是把 [_parseKbTable] 的结果摊平，
+  /// 方便离线对比「网格」与「打印导出」两套解析在同一份页面上的差异。
+  @visibleForTesting
+  List<String> dumpGridSchedule(String html) => [
+    for (final item in _parseKbTable(html))
+      [
+        item.displayName,
+        item.day,
+        item.bigSection,
+        item.weeks,
+        item.teacher,
+        item.classroom,
+      ].join(' | '),
+  ];
+
+  /// 把明细列表（`#dataList`）解析出的节次映射与课程号/学分摊平，仅用于联调。
+  @visibleForTesting
+  Map<String, List<String>> dumpDataListSchedule(String html) {
+    final document = html_parser.parse(html);
+    final dataList = document.querySelector('#dataList');
+    if (dataList == null) return const {};
+    final result = <String, List<String>>{};
+    for (final entry in _parseDataListSectionMap(dataList).entries) {
+      result[entry.key] = [
+        for (final range in entry.value) '${range.$1}-${range.$2}',
+      ];
+    }
+    for (final entry in _parseDataListCourseInfo(dataList).entries) {
+      result['课程号/学分|${entry.key}'] = [
+        entry.value.courseCode,
+        entry.value.credit,
+      ];
+    }
+    return result;
   }
 
   List<_KbScheduleItem> _parseKbTable(String html) {
