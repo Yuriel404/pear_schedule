@@ -750,9 +750,8 @@ class _ConsultCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      // 署名用咨询区（部门），不用回复人姓名。
-                      '${item.zoneName.isEmpty ? '部门回复' : item.zoneName}：'
-                      '${item.replyContent}',
+                      // 署名与电脑版一致：部门 · 姓名（工号）。
+                      '${item.displayReplyAuthor}：${item.replyContent}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1296,7 +1295,7 @@ class _ReplyCard extends StatelessWidget {
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
-                    '回复人 ${reply.displayReplier}',
+                    reply.displayReplier,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 11, color: secondary),

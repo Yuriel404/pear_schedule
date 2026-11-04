@@ -337,6 +337,22 @@ class ZxzxConsultItem {
   String get displayTime => _trimMillis(askedAt);
   String get displayReplyTime => _trimMillis(repliedAt);
 
+  /// 列表回复预览的署名：「部门 · 姓名（工号）」，缺项自动省略。
+  ///
+  /// 与电脑版一致：部门说明「谁在管」，姓名和工号说明「具体是谁答的」。
+  String get displayReplyAuthor {
+    final parts = <String>[];
+    if (zoneName.isNotEmpty) parts.add(zoneName);
+    if (replier.isEmpty) {
+      if (replierId.isNotEmpty) parts.add(replierId);
+    } else if (replierId.isEmpty) {
+      parts.add(replier);
+    } else {
+      parts.add('$replier（$replierId）');
+    }
+    return parts.isEmpty ? '部门回复' : parts.join(' · ');
+  }
+
   static bool _isNumeric(String value) => num.tryParse(value) != null;
 
   static bool _isRepliedText(String value) =>
