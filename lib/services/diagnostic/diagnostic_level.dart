@@ -31,6 +31,9 @@ const Map<String, LogLevel> diagnosticEventLevels = {
   'empty_result': LogLevel.info,
   'parse_incomplete': LogLevel.warn,
   'parse_failed': LogLevel.error,
+  // 课表打印导出（xskb_print.do）不可用，本次同步退回网格解析。
+  // 同步仍会成功，但网格会漏单周调课，报告里必须看得见这次降级。
+  'schedule_print_fallback': LogLevel.warn,
   // 网络与重试
   'network_failed': LogLevel.error,
   'sync_failed': LogLevel.error,
@@ -76,6 +79,7 @@ const Map<String, String> diagnosticEventTitles = {
   'session_expired': '会话失效',
   'db_write_failed': '写入失败',
   'log_write_failed': '日志写入降级',
+  'schedule_print_fallback': '课表打印导出不可用',
   'decision': '决策',
   'user_action': '用户操作',
   'sync_result': '同步结果',

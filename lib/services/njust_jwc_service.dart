@@ -29,12 +29,14 @@ import '../models/teacher_ref.dart';
 import '../models/exam_entry.dart';
 import '../models/free_classroom_entry.dart';
 import '../models/schedule_result.dart';
+import '../models/schedule_xls_models.dart';
 import '../models/score_entry.dart';
 import 'app_user_agent.dart';
 import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic_log.dart';
 import 'ids_single_session.dart';
 import 'njust_session.dart';
+import 'schedule_xls_parser.dart';
 import 'session_json_post.dart';
 import 'session_persistence.dart';
 import 'web_proxy_failure_hint.dart';
@@ -87,6 +89,10 @@ class NjustJwcService {
       'https://bkjw.njust.edu.cn/njlgdx/kbcx/kbxx_kc';
   static const _courseUrl =
       'https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL';
+  // 课表打印导出：返回 BIFF8 .xls，是唯一同时给出「课程+时间+周次+教室」
+  // 且包含单周调课的数据源（页面网格会漏掉调课格子）。
+  static const _schedulePrintUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_print.do';
   static const _jxzlUrl =
       'https://bkjw.njust.edu.cn/njlgdx/jxzl/jxzl_query?Ves632DSdyV=NEW_XSD_WDZM';
   static const _idsLoginUrl =
@@ -844,47 +850,88 @@ class NjustJwcService {
 
     final colorAssignments = <String, Color>{};
     final usedColorValues = <int>{};
-    final kbItems = _parseKbTable(document.outerHtml);
     final sectionRangesByKey = _parseDataListSectionMap(dataList);
     final courseInfoByName = _parseDataListCourseInfo(dataList);
     final blocks = <CourseBlockData>[];
-    for (final item in kbItems) {
-      final itemKey = _scheduleKey(item.name, item.day, item.bigSection);
-      final info = courseInfoByName[_normalizeCourseName(item.name)];
-      final sectionRanges =
-          sectionRangesByKey[itemKey] ??
-          (() {
-            final range = _sectionRangeForBigSection(item.bigSection);
-            return range == null ? <(int, int)>[] : <(int, int)>[range];
-          })();
-      for (final sectionRange in sectionRanges) {
+
+    // 主数据源：课表打印导出（xls）。它是教务系统唯一同时给出
+    // 「课程 + 时间 + 周次 + 教室」且包含单周调课的接口——网格会漏掉调课
+    // 格子（例如 2026-2027-1 第 11 周周三第四大节的「11[单周]」调课，
+    // 网格 21 周全无）。导出不可用时回退网格解析（旧行为），同步不因此失败。
+    final printExport = await _tryFetchSchedulePrintExport(selectedSemester);
+
+    // 已覆盖的课程名+星期、课程名+星期+大节两种键，供下方用明细列表
+    // 补漏时判断「哪些时段两种来源都没给」。
+    final coveredKeys = <String>{};
+    final coveredNameDays = <String>{};
+
+    if (printExport != null) {
+      for (final lesson in printExport.lessons) {
+        final day = _dayName(lesson.dayIndex);
+        final bigSection = _bigSectionName(lesson.bigSectionIndex);
+        coveredKeys.add(_scheduleKey(lesson.courseName, day, bigSection));
+        coveredNameDays.add('${_normalizeCourseName(lesson.courseName)}|$day');
+        final info = courseInfoByName[_normalizeCourseName(lesson.courseName)];
         blocks.add(
           CourseBlockData(
-            title: item.displayName,
+            title: lesson.courseName,
             note: '',
-            location: item.classroom.isEmpty ? '未知' : item.classroom,
-            teacher: item.teacher.isEmpty ? '未知' : item.teacher,
+            location: lesson.classroom.isEmpty ? '未知' : lesson.classroom,
+            teacher: lesson.teacher.isEmpty ? '未知' : lesson.teacher,
             courseCode: info?.courseCode ?? '',
             credit: info?.credit ?? '',
-            dayIndex: _dayIndex(item.day),
-            startSection: sectionRange.$1 - 1,
-            sectionCount: sectionRange.$2 - sectionRange.$1 + 1,
+            dayIndex: lesson.dayIndex,
+            startSection: lesson.startSection,
+            sectionCount: lesson.sectionCount,
             color: allocateCourseColor(
-              item.name,
+              lesson.courseName,
               assignedColors: colorAssignments,
               usedColorValues: usedColorValues,
             ),
-            activeWeeks: _parseWeeks(item.weeks),
+            // 打印导出自带每块的精确周次（含单周调课），不用猜。
+            activeWeeks: lesson.weeks.isEmpty ? _unknownWeeks() : lesson.weeks,
           ),
         );
+      }
+    } else {
+      final kbItems = _parseKbTable(document.outerHtml);
+      for (final item in kbItems) {
+        final itemKey = _scheduleKey(item.name, item.day, item.bigSection);
+        coveredKeys.add(itemKey);
+        coveredNameDays.add('${_normalizeCourseName(item.name)}|${item.day}');
+        final info = courseInfoByName[_normalizeCourseName(item.name)];
+        final sectionRanges =
+            sectionRangesByKey[itemKey] ??
+            (() {
+              final range = _sectionRangeForBigSection(item.bigSection);
+              return range == null ? <(int, int)>[] : <(int, int)>[range];
+            })();
+        for (final sectionRange in sectionRanges) {
+          blocks.add(
+            CourseBlockData(
+              title: item.displayName,
+              note: '',
+              location: item.classroom.isEmpty ? '未知' : item.classroom,
+              teacher: item.teacher.isEmpty ? '未知' : item.teacher,
+              courseCode: info?.courseCode ?? '',
+              credit: info?.credit ?? '',
+              dayIndex: _dayIndex(item.day),
+              startSection: sectionRange.$1 - 1,
+              sectionCount: sectionRange.$2 - sectionRange.$1 + 1,
+              color: allocateCourseColor(
+                item.name,
+                assignedColors: colorAssignments,
+                usedColorValues: usedColorValues,
+              ),
+              activeWeeks: _parseWeeks(item.weeks),
+            ),
+          );
+        }
       }
     }
 
     for (final entry in sectionRangesByKey.entries) {
-      if (kbItems.any(
-        (item) =>
-            _scheduleKey(item.name, item.day, item.bigSection) == entry.key,
-      )) {
+      if (coveredKeys.contains(entry.key)) {
         continue;
       }
       final parts = entry.key.split('|');
@@ -893,10 +940,9 @@ class NjustJwcService {
       }
       final name = parts[0];
       final day = parts[1];
-      final hasSameCourseSameDayInKb = kbItems.any(
-        (item) => _normalizeCourseName(item.name) == name && item.day == day,
-      );
-      if (hasSameCourseSameDayInKb) {
+      // 同一门课同一天已在主数据源里、只是大节映射对不上时不再重复补：
+      // 大节换算两套口径容易差一节，重复块比漏块更难解释。
+      if (coveredNameDays.contains('$name|$day')) {
         continue;
       }
       final info = courseInfoByName[name];
@@ -918,7 +964,7 @@ class NjustJwcService {
               usedColorValues: usedColorValues,
             ),
             activeWeeks: _unknownWeeks(),
-            // 这条是从明细列表补的，教务网格里没有它，周次无从得知。
+            // 这条是从明细列表补的，主数据源里没有它，周次无从得知。
             weeksUnconfirmed: true,
           ),
         );
@@ -927,10 +973,15 @@ class NjustJwcService {
 
     final courses = _dedupeCourses(_mergeContiguousCourses(blocks));
     final courseTitles = _uniqueTitles(courses.map((course) => course.title));
+    final source = printExport == null ? '课表网格' : '打印导出';
     _recordParsed(
       '解析课表',
       '学期 $selectedSemester（可选 ${semesterNames.length} 个）· '
-          '${courseTitles.length} 门课程（原始 ${blocks.length} 个课块）：'
+          '数据源 $source · '
+          '${courseTitles.length} 门课程（原始 ${blocks.length} 个课块'
+          '${printExport == null || printExport.practices.isEmpty
+              ? ''
+              : '，${printExport.practices.length} 门集中实践'}）：'
           '${_joinTitles(courseTitles)}',
     );
 
@@ -941,10 +992,96 @@ class NjustJwcService {
       semesterNames: semesterNames,
       // 课程号 → 教师取自列表表格：成绩页显示教师靠它，课表网格里的教师不可靠。
       courseTeachers: _teachersOfDataList(dataList),
+      // 集中实践课只出现在打印导出里（网格和明细列表都没有），
+      // 没有具体节次，交由界面单独展示，不混进课时网格。
+      practiceCourses: printExport?.practices ?? const [],
     );
   }
 
   static const _semesterSelectSelector = 'select[name="xnxq01id"] option';
+
+  /// 拉取并解析「课表打印导出」（`xskb_print.do`，BIFF8 .xls）。
+  ///
+  /// 打印导出是教务系统唯一同时给出「课程 + 时间 + 周次 + 教室」且包含
+  /// 单周调课的数据源（页面网格会漏掉调课格子），因此是同步课表的主数据源。
+  ///
+  /// 只请求 `zc` 为空的一份：导出本身就带每块的周次标注；指定周次反而会把
+  /// 该周没课的格子整格隐藏（实测 zc=11 的导出比 zc=空 少了两段课）。
+  ///
+  /// 返回 null 表示这次导出不可用（响应非 xls / 解析失败），调用方应回退
+  /// 到网格解析——导出是增强，不能成为同步的失败点。会话失效时教务同样
+  /// 返回 200 + 登录页，xls 解析的魔数校验会识别出来并走这条回退路径。
+  Future<XlsScheduleData?> _tryFetchSchedulePrintExport(String semester) async {
+    if (semester.isEmpty || semester == '未知') {
+      return null;
+    }
+    try {
+      final response = await _post(
+        _withQueryParameter(_schedulePrintUrl, 'xnxq01id', semester),
+        referer: _courseUrl,
+        fields: {'xnxq01id': semester, 'zc': ''},
+        label: '课表打印导出',
+      );
+      if (response.statusCode != 200) {
+        _recordEvent(
+          module: LogModule.parse,
+          eventType: 'schedule_print_fallback',
+          step: '打印导出不可用',
+          detail: 'HTTP ${response.statusCode}，本次课表回退网格解析',
+        );
+        return null;
+      }
+      // 注意不能走 _decodeResponseBody：那是按文本解码，会把二进制 xls 打碎。
+      final data = parseScheduleXls(response.bodyBytes);
+      _recordEvent(
+        module: LogModule.parse,
+        eventType: 'decision',
+        step: '打印导出解析成功',
+        detail:
+            '本次课表以打印导出为准（${data.lessons.length} 个课块、'
+            '${data.practices.length} 门集中实践），不再解析页面网格',
+      );
+      return data;
+    } catch (error) {
+      // 打印导出任何失败（网络波动、教务改版、会话刚过期返回登录页）都不
+      // 影响同步：回退网格解析。解析器抛的 FormatException 带具体原因。
+      _recordEvent(
+        module: LogModule.parse,
+        eventType: 'schedule_print_fallback',
+        step: '打印导出解析失败',
+        detail: '$error，本次课表回退网格解析',
+      );
+      return null;
+    }
+  }
+
+  /// 大节序号 → 页面用语（与网格表头一致，供明细列表补漏时的键比对）。
+  static const _bigSectionNames = [
+    '第一大节',
+    '第二大节',
+    '第三大节',
+    '第四大节',
+    '第五大节',
+  ];
+
+  String _bigSectionName(int bigSectionIndex) =>
+      bigSectionIndex >= 0 && bigSectionIndex < _bigSectionNames.length
+      ? _bigSectionNames[bigSectionIndex]
+      : '';
+
+  /// 星期序号 → 页面用语（0 = 星期一）。
+  static const _dayNames = [
+    '星期一',
+    '星期二',
+    '星期三',
+    '星期四',
+    '星期五',
+    '星期六',
+    '星期日',
+  ];
+
+  String _dayName(int dayIndex) =>
+      dayIndex >= 0 && dayIndex < _dayNames.length ? _dayNames[dayIndex] : '';
 
   /// 解析课表页可选学期。有 value 属性时以 value 为准（空 value 视为占位项丢弃），
   /// 没有 value 属性时退回选项文本。
