@@ -858,6 +858,7 @@ class _LoginCardState extends State<LoginCard> {
       builder: (dialogContext) => _SingleSessionDialog(
         canContinue: viewModel.canContinueSingleSession,
         form: viewModel.singleSessionForm,
+        ipLocationOf: viewModel.ipLocationOf,
       ),
     );
     _singleSessionDialogVisible = false;
@@ -2512,10 +2513,15 @@ class _IdsFailureReminders extends StatelessWidget {
 /// 不自动踢人：用户可以先关掉 IDS 的「只能在一个浏览器上登录」设置，或者
 /// 明确点击「继续登录」再提交 continue。
 class _SingleSessionDialog extends StatefulWidget {
-  const _SingleSessionDialog({required this.canContinue, required this.form});
+  const _SingleSessionDialog({
+    required this.canContinue,
+    required this.form,
+    required this.ipLocationOf,
+  });
 
   final bool canContinue;
   final IdsSingleSessionForm? form;
+  final Future<String?> Function(String ip) ipLocationOf;
 
   @override
   State<_SingleSessionDialog> createState() => _SingleSessionDialogState();
@@ -2523,7 +2529,21 @@ class _SingleSessionDialog extends StatefulWidget {
 
 class _SingleSessionDialogState extends State<_SingleSessionDialog> {
   final _scrollController = ScrollController();
+  final Map<String, Future<String?>> _ipLocations = {};
   bool _remember = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 同一个 IP 只查一次。查询在后台进行，卡片先显示脱敏 IP，
+    // 属地回来后再替换；用户点「踢出并继续登录」不需要等网络。
+    final sessions = widget.form?.sessions ?? const <IdsSingleSessionEntry>[];
+    for (final session in sessions) {
+      final ip = session.ip.trim();
+      if (ip.isEmpty) continue;
+      _ipLocations.putIfAbsent(ip, () => widget.ipLocationOf(ip));
+    }
+  }
 
   @override
   void dispose() {
@@ -2592,9 +2612,16 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
               const SizedBox(height: 6),
               if (sessions.isNotEmpty) ...[
                 for (final session in sessions)
-                  _SingleSessionEntryCard(entry: session),
+                  _SingleSessionEntryCard(
+                    entry: session,
+                    location:
+                        _ipLocations[session.ip.trim()] ??
+                        Future<String?>.value(null),
+                  ),
               ] else
                 Text(IdsSingleSessionHint.noSessionDetail, style: noteStyle),
+              const SizedBox(height: 8),
+              Text(IdsSingleSessionHint.sessionQuotaNote, style: noteStyle),
               if (!widget.canContinue) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -2676,11 +2703,15 @@ InlineSpan _closeSingleSessionSpan(BuildContext context, VoidCallback onTap) {
   );
 }
 
-/// 弹窗里的单条活跃会话：IP / 浏览器 / 登录时间 / 认证类型。
+/// 弹窗里的单条活跃会话：IP 属地（或脱敏 IP）/ 浏览器 / 登录时间 / 认证类型。
 class _SingleSessionEntryCard extends StatelessWidget {
-  const _SingleSessionEntryCard({required this.entry});
+  const _SingleSessionEntryCard({
+    required this.entry,
+    required this.location,
+  });
 
   final IdsSingleSessionEntry entry;
+  final Future<String?> location;
 
   @override
   Widget build(BuildContext context) {
@@ -2690,12 +2721,15 @@ class _SingleSessionEntryCard extends StatelessWidget {
       color: colorScheme.onSurfaceVariant,
       height: 1.3,
     );
-    // 一条会话压成两行：IP + 认证类型一行，浏览器与时间一行。
+    // 一条会话压成两行：属地/脱敏 IP + 认证类型一行，浏览器与时间一行。
     // 原来四项各占一行，两三条设备就会把弹窗撑满。
     final detail = [
       if (entry.browser.isNotEmpty) entry.browser,
       if (entry.loginTime.isNotEmpty) entry.loginTime,
     ].join(' · ');
+    // 完整地址只用于发起属地查询，界面上一律不出现；查不到属地时退回
+    // 只保留网段的脱敏 IP，用户不会直接看到转发服务器地址。
+    final maskedIp = maskIpAddress(entry.ip);
 
     return Container(
       width: double.infinity,
@@ -2717,14 +2751,20 @@ class _SingleSessionEntryCard extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
-                  entry.ip.isEmpty ? '未知 IP' : entry.ip,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                    height: 1.3,
+                child: FutureBuilder<String?>(
+                  future: location,
+                  builder: (context, snapshot) => Text(
+                    IdsSingleSessionHint.ipLocationLabel(
+                      snapshot.hasError ? null : snapshot.data,
+                      maskedIp,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurface,
+                      fontWeight: FontWeight.w600,
+                      height: 1.3,
+                    ),
                   ),
                 ),
               ),

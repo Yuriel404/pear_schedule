@@ -100,6 +100,32 @@ List<IdsSingleSessionEntry> _parseSessions(dom.Document document) {
   return sessions;
 }
 
+/// 表格第一列是否看起来是 IP 地址（IPv4 / IPv6）。
+///
+/// 页面改版时这一列可能换成别的内容：只有像 IP 的文本才会被送去查属地，
+/// 也才会被脱敏展示，避免把任意文本当成地址显示给用户。
+bool isIpAddressLike(String value) {
+  final text = value.trim();
+  if (RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}$').hasMatch(text)) return true;
+  return text.contains(':') &&
+      text.length >= 3 &&
+      RegExp(r'^[0-9A-Fa-f:]+$').hasMatch(text);
+}
+
+/// 脱敏 IP：IPv4 / IPv6 都只保留前两段，后段用 `*` 代替。
+///
+/// 保留网段是为了让用户大致分辨会话来源，同时不暴露完整的转发服务器地址；
+/// 非 IP 文本返回空串，界面退回「IP 属地未知」。
+String maskIpAddress(String value) {
+  final text = value.trim();
+  if (!isIpAddressLike(text)) return '';
+  final isIpv4 = text.contains('.');
+  final separator = isIpv4 ? '.' : ':';
+  final parts = text.split(separator);
+  if (parts.length < (isIpv4 ? 4 : 2)) return '';
+  return '${parts[0]}$separator${parts[1]}$separator*$separator*';
+}
+
 /// 页面是否是「单处登录提示」页。
 ///
 /// 比 [parseIdsSingleSessionForm] 宽松：即使学校调整了表单结构、找不到

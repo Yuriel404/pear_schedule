@@ -1,4 +1,5 @@
 import 'ids_login_failure_hint.dart';
+import 'ids_single_session.dart';
 
 /// IDS「单处登录提示」的静态文案与设置入口。
 ///
@@ -32,6 +33,29 @@ class IdsSingleSessionHint {
 
   /// 活跃会话列表标题：明确「继续登录」的直接后果。
   static const activeSessionsTitle = '继续登录将退出以下设备：';
+
+  /// 活跃会话列表下方的固定备注。
+  ///
+  /// 梨课程自身的登录与自动同步也是一个统一身份认证会话，所以列表里
+  /// 常常会出现它；用一句用户能理解的话说明「名额」被占用，不展开实现细节。
+  static const sessionQuotaNote = '梨课程本身也会占用一个登录名额，请知晓';
+
+  /// 会话卡片第一行：查到属地就显示属地，否则退回脱敏 IP。
+  ///
+  /// 第三方接口偶尔会把查询的 IP 原样回显（例如「43.153.81.212 广东省…」），
+  /// 这里先剔除地址片段，保证界面上不会出现完整 IP；接口失败或查询中时
+  /// [maskedIp] 已经足够让用户大致判断会话来源，不必再显示加载文案。
+  static String ipLocationLabel(String? location, String maskedIp) {
+    final cleaned = (location ?? '')
+        .replaceAll(RegExp(r'\d{1,3}(?:\.\d{1,3}){3}'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (cleaned.isNotEmpty && !isIpAddressLike(cleaned)) {
+      return 'IP 属地：$cleaned';
+    }
+    if (maskedIp.isNotEmpty) return 'IP $maskedIp';
+    return 'IP 属地未知';
+  }
 
   /// 手机版 IDS 偏好设置页（「其他设置」里的单处登录开关）。
   static const preferencesUrl = IdsLoginFailureHint.preferencesUrl;

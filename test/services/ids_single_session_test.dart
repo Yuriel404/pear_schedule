@@ -160,6 +160,50 @@ void main() {
     });
   });
 
+  group('单处登录会话的 IP 展示', () {
+    test('只把像 IP 的文本送去查属地', () {
+      expect(isIpAddressLike('110.252.34.98'), isTrue);
+      expect(isIpAddressLike(' 43.153.81.212 '), isTrue);
+      expect(isIpAddressLike('2001:db8::1'), isTrue);
+      expect(isIpAddressLike(''), isFalse);
+      expect(isIpAddressLike('账号密码登录'), isFalse);
+      expect(isIpAddressLike('Mozilla/5.0'), isFalse);
+    });
+
+    test('脱敏只保留网段，完整地址不出现在结果里', () {
+      expect(maskIpAddress('43.153.81.212'), '43.153.*.*');
+      expect(maskIpAddress('110.252.34.98'), '110.252.*.*');
+      expect(maskIpAddress('2001:db8::1'), '2001:db8:*:*');
+      expect(maskIpAddress('页面改版后的文案'), isEmpty);
+      expect(maskIpAddress('43.153.81.212'), isNot(contains('81.212')));
+    });
+
+    test('查到属地优先显示属地，查不到显示脱敏 IP', () {
+      const masked = '43.153.*.*';
+      expect(
+        IdsSingleSessionHint.ipLocationLabel('河北省沧州市 联通', masked),
+        'IP 属地：河北省沧州市 联通',
+      );
+      expect(IdsSingleSessionHint.ipLocationLabel(null, masked), 'IP $masked');
+      expect(IdsSingleSessionHint.ipLocationLabel('', masked), 'IP $masked');
+      expect(IdsSingleSessionHint.ipLocationLabel(null, ''), 'IP 属地未知');
+    });
+
+    test('第三方接口回显 IP 时也不会把地址显示出来', () {
+      expect(
+        IdsSingleSessionHint.ipLocationLabel(
+          '43.153.81.212 广东省广州市 腾讯云',
+          '43.153.*.*',
+        ),
+        'IP 属地：广东省广州市 腾讯云',
+      );
+      expect(
+        IdsSingleSessionHint.ipLocationLabel('43.153.81.212', '43.153.*.*'),
+        'IP 43.153.*.*',
+      );
+    });
+  });
+
   group('IdsSingleSessionHint', () {
     test('文案说明功能、影响与两个选项', () {
       expect(IdsSingleSessionHint.title, '单处登录提示');
@@ -174,6 +218,10 @@ void main() {
       expect(
         IdsSingleSessionHint.activeSessionsTitle,
         contains('继续登录将退出以下设备'),
+      );
+      expect(
+        IdsSingleSessionHint.sessionQuotaNote,
+        '梨课程本身也会占用一个登录名额，请知晓',
       );
       expect(IdsSingleSessionHint.continueAction, '踢出并继续登录');
       expect(IdsSingleSessionHint.closeAction, contains('关闭单处登录'));

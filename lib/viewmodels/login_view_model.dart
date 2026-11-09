@@ -137,6 +137,21 @@ class LoginViewModel extends ViewModel {
 
   Future<String?> fetchIpLocation(String ip) => _account.fetchIpLocation(ip);
 
+  final Map<String, Future<String?>> _ipLocationFutures = {};
+
+  /// 单处登录会话的 IP 属地：同一个 IP 只查一次，失败/超时返回 null。
+  ///
+  /// 只把表格里解析出的 IP 传给归属地接口；界面从不显示完整地址，查不到
+  /// 属地时由卡片退回显示脱敏 IP。查询在后台进行，不阻塞弹窗的任何按钮。
+  Future<String?> ipLocationOf(String ip) => _ipLocationFutures.putIfAbsent(
+    ip,
+    () => isIpAddressLike(ip)
+        ? fetchIpLocation(
+            ip,
+          ).timeout(const Duration(seconds: 4), onTimeout: () => null)
+        : Future<String?>.value(null),
+  );
+
   /// 二维码图片（PNG），用于生成可分享的登录卡片。
   Future<Uint8List?> fetchQrCodeImage(String uuid) =>
       _account.fetchQrCodeImage(uuid);
