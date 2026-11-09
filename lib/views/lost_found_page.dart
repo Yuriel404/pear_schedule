@@ -8,6 +8,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
+import '../widgets/list_skeleton.dart';
 import 'lost_found_publish_page.dart';
 
 /// 失物招领（ehall 微应用 swzlxt）。
@@ -359,8 +360,11 @@ class _LostFoundPageState extends State<LostFoundPage> {
         message: '失物招领需要统一身份认证会话，请先在登录页连接。',
       );
     }
-    if (viewModel.loading) {
-      return const Center(child: CircularProgressIndicator());
+    // 首次请求要 2~3 秒，居中转圈会让整页看起来是空的；换成与真实卡片
+    // 同形状的骨架。initialLoading 连 postFrame 发起 load 前的那一帧也挡住，
+    // 不会先闪一下「没有找到相关记录」。
+    if (viewModel.loading || viewModel.initialLoading) {
+      return const ListSkeleton();
     }
     final error = viewModel.error;
     if (error != null && viewModel.items.isEmpty) {

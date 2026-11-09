@@ -28,6 +28,12 @@ class LostFoundViewModel extends ViewModel {
   bool _loadingMore = false;
   String? _error;
 
+  /// 是否已经跑过一次加载（成功或失败都算）。
+  ///
+  /// 首次进页面时 load 在 postFrame 里发起，那一帧 _loading 还是 false；
+  /// 没有这个标记，界面会先闪一下「没有找到相关记录」再切成骨架。
+  bool _everLoaded = false;
+
   LostFoundType? get type => _type;
 
   /// 某条记录实际属于招领还是失物。
@@ -45,7 +51,14 @@ class LostFoundViewModel extends ViewModel {
   bool get loadingMore => _loadingMore;
   String? get error => _error;
   bool get hasMore => _items.length < _total;
-  bool get isEmpty => !_loading && _error == null && _items.isEmpty;
+
+  /// 首次加载尚未返回：这一帧就该显示骨架，而不是空态。
+  ///
+  /// 口径与师生服务平台的 initialLoading 一致；失败也会结束这个状态，
+  /// 好让错误页露出来（见 load 的 finally）。
+  bool get initialLoading => !_everLoaded && _items.isEmpty;
+  bool get isEmpty =>
+      !initialLoading && !_loading && _error == null && _items.isEmpty;
   bool get isLoggedIn => _api.isLoggedIn;
 
   /// 取一页数据；「全部」模式并发请求两类后按发布时间合并。
@@ -122,6 +135,8 @@ class LostFoundViewModel extends ViewModel {
       _error = error.toString().replaceFirst('Exception: ', '');
     } finally {
       _loading = false;
+      // 失败也算「跑过一次」：否则错误态会被 initialLoading 一直盖成骨架。
+      _everLoaded = true;
       notifyListeners();
     }
   }

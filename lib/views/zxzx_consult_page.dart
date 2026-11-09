@@ -9,6 +9,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
+import '../widgets/list_skeleton.dart';
 import 'zxzx_consult_ask_page.dart';
 
 /// 师生服务平台（ehall 微应用 zxzxapp，在线咨询）。
@@ -497,8 +498,9 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
   Widget _buildBrowseBody(BuildContext context) {
     // initialLoading：首次请求还没回来。少了这一条，进页面第一帧会先闪出
     // 「没有找到相关咨询」，等数据到了再变，看起来像闪了一下。
+    // 2~3 秒的等待用卡片骨架铺满，比居中转圈更像「马上有内容」。
     if (viewModel.loading || viewModel.initialLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const ListSkeleton();
     }
     final error = viewModel.error;
     if (error != null && viewModel.items.isEmpty) {
@@ -604,7 +606,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
 
   Widget _buildMineBody(BuildContext context) {
     if (viewModel.mineLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const ListSkeleton();
     }
     final error = viewModel.mineError;
     if (error != null && viewModel.mineItems.isEmpty) {
