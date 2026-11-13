@@ -149,7 +149,7 @@ class FreeSlot {
 List<FreeSlot> computeCommonFreeSlots({
   required List<ScheduleSnapshot> snapshots,
   required int week,
-  int totalSections = 12,
+  int totalSections = 13,
 }) {
   if (snapshots.isEmpty) return const [];
   // 周次是 1 起的：调用方偶尔会传 0（例如「第 0 周」这种缺省值），
@@ -161,13 +161,19 @@ List<FreeSlot> computeCommonFreeSlots({
       // 周次为空的课按「每周都上」处理，宁可少算空闲，也不给出错误的空档。
       final active = course.weeks.isEmpty || course.weeks.contains(target);
       if (!active) continue;
+      // 网课没有固定节次，不参与「共同空闲」的占用计算。
+      if (course.startSection < 0 || course.startSection >= totalSections) {
+        continue;
+      }
       final end = (course.startSection + course.sectionCount).clamp(
         0,
         totalSections,
       );
-      for (var section = course.startSection.clamp(0, totalSections - 1);
-          section < end;
-          section += 1) {
+      for (
+        var section = course.startSection.clamp(0, totalSections - 1);
+        section < end;
+        section += 1
+      ) {
         busy[course.dayIndex][section] = true;
       }
     }

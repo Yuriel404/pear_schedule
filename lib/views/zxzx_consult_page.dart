@@ -47,37 +47,45 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(_ensureDisclaimer());
-      // viewModel 挂在 AppScope 上是单例，数据跨页面保留。这里只在没有
-      // 数据时才请求——否则每次从应用中心进来都会白等一次网络往返。
-      // 想强制刷新用列表下拉（RefreshIndicator）。
-      if (viewModel.items.isEmpty && viewModel.error == null) {
-        viewModel.load();
-      }
+      unawaited(_startAfterDisclaimer());
     });
+  }
+
+  Future<void> _startAfterDisclaimer() async {
+    if (!viewModel.isLoggedIn) return;
+    // 免责声明是使用本功能的前提；未同意时不发起任何业务请求，也不复用
+    // 上一次可能已经拉到的数据。
+    final accepted = await _ensureDisclaimer();
+    if (!accepted || !mounted) return;
+    // viewModel 挂在 AppScope 上是单例，数据跨页面保留。这里只在没有
+    // 数据时才请求——否则每次从应用中心进来都会白等一次网络往返。
+    // 想强制刷新用列表下拉（RefreshIndicator）。
+    if (viewModel.items.isEmpty && viewModel.error == null) {
+      await viewModel.load();
+    }
   }
 
   /// 进入本功能先展示免责声明：必须完整阅读后才能继续，可勾选「不再提醒」。
   ///
   /// 不接受的用户直接退出功能页面——免责声明是使用「师生服务平台」的
   /// 前提，不是可以忽略的提示。
-  Future<void> _ensureDisclaimer() async {
+  Future<bool> _ensureDisclaimer() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(_disclaimerAcceptedKey) == true) return;
+      if (prefs.getBool(_disclaimerAcceptedKey) == true) return true;
     } catch (_) {
       // 本地存储异常时照常展示：声明不能因为读不到设置被跳过。
     }
-    if (!mounted) return;
+    if (!mounted) return false;
     final result = await showDialog<({bool agreed, bool dontRemind})>(
       context: context,
       barrierDismissible: false,
       builder: (_) => const _DisclaimerDialog(),
     );
-    if (!mounted) return;
+    if (!mounted) return false;
     if (result == null || !result.agreed) {
       Navigator.of(context).maybePop();
-      return;
+      return false;
     }
     if (result.dontRemind) {
       try {
@@ -87,6 +95,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
         // 写入失败只影响下次是否再次提醒，不阻塞使用。
       }
     }
+    return true;
   }
 
   static const String _disclaimerAcceptedKey = 'zxzx_disclaimer_accepted_v1';
@@ -403,10 +412,18 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                 },
                 onSubmitted: (value) {
                   viewModel.setSearchText(value);
-                  viewModel.applySearch();
+                  unawaited(viewModel.applySearch());
                   Navigator.of(sheetContext).pop();
                 },
-                decoration: _searchDecoration(context, '搜索标题或问题内容'),
+                decoration: _searchDecoration(
+                  context,
+                  '搜索标题或问题内容',
+                  onSearch: () {
+                    viewModel.setSearchText(_search.text);
+                    unawaited(viewModel.applySearch());
+                    Navigator.of(sheetContext).pop();
+                  },
+                ),
               ),
               const SizedBox(height: 20),
               Text(
@@ -459,7 +476,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                         viewModel.setZone(null);
                         _search.clear();
                         viewModel.setSearchText('');
-                        viewModel.applySearch();
+                        unawaited(viewModel.applySearch());
                       },
                       style: OutlinedButton.styleFrom(
                         foregroundColor: secondary,
@@ -475,7 +492,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                     child: FilledButton(
                       onPressed: () {
                         viewModel.setSearchText(_search.text);
-                        viewModel.applySearch();
+                        unawaited(viewModel.applySearch());
                         Navigator.of(sheetContext).pop();
                       },
                       style: FilledButton.styleFrom(
@@ -508,6 +525,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
         icon: Icons.error_outline_rounded,
         title: '暂时打不开师生服务平台',
         message: '$error\n也可以先用浏览器打开学校页面查看。',
+        scrollable: true,
         action: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -528,6 +546,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
         icon: Icons.inbox_outlined,
         title: '没有找到相关咨询',
         message: '换个咨询区或关键词试试。',
+        scrollable: true,
       );
     }
     return ListView.builder(
@@ -599,7 +618,12 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
             ],
           ),
         ),
-        Expanded(child: _buildMineBody(context)),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: viewModel.refreshMine,
+            child: _buildMineBody(context),
+          ),
+        ),
       ],
     );
   }
@@ -614,6 +638,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
         icon: Icons.error_outline_rounded,
         title: '暂时打不开我的咨询',
         message: error,
+        scrollable: true,
         action: TextButton(
           onPressed: () => viewModel.refreshMine(),
           child: const Text('重试'),
@@ -625,6 +650,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
         icon: Icons.edit_note_outlined,
         title: '还没有发布过咨询',
         message: '向学校部门发起第一条咨询。',
+        scrollable: true,
         action: FilledButton.icon(
           onPressed: _ask,
           icon: const Icon(Icons.add_rounded, size: 18),
@@ -634,6 +660,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     }
     return ListView.builder(
       controller: _mineScroll,
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       itemCount:
           viewModel.mineItems.length + (viewModel.mineLoadingMore ? 1 : 0),
@@ -669,7 +696,11 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
   }
 
   /// 搜索框与其它页面同一套外观：填充底色、无边框、聚焦主色描边。
-  InputDecoration _searchDecoration(BuildContext context, String hint) {
+  InputDecoration _searchDecoration(
+    BuildContext context,
+    String hint, {
+    VoidCallback? onSearch,
+  }) {
     final secondary = AppColors.textSecondary(context);
     OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
@@ -687,7 +718,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       suffixIcon: IconButton(
         tooltip: '搜索',
         icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-        onPressed: viewModel.applySearch,
+        onPressed: onSearch ?? viewModel.applySearch,
       ),
       contentPadding: const EdgeInsets.symmetric(vertical: 12),
       border: border(Colors.transparent, 0),
@@ -1720,17 +1751,19 @@ class _Placeholder extends StatelessWidget {
     required this.title,
     required this.message,
     this.action,
+    this.scrollable = false,
   });
 
   final IconData icon;
   final String title;
   final String message;
   final Widget? action;
+  final bool scrollable;
 
   @override
   Widget build(BuildContext context) {
     final secondary = AppColors.textSecondary(context);
-    return Center(
+    final content = Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32),
         child: Column(
@@ -1754,6 +1787,16 @@ class _Placeholder extends StatelessWidget {
             ),
             if (action != null) ...[const SizedBox(height: 8), action!],
           ],
+        ),
+      ),
+    );
+    if (!scrollable) return content;
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: content,
         ),
       ),
     );

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -25,9 +26,13 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   final PeerScheduleService _service = PeerScheduleService();
   final BleTransferService _ble = BleTransferService();
   List<ScheduleSnapshot> _peers = const [];
+  final Set<String> _includedPeerIds = {};
   int _week = 1;
   bool _ready = false;
   bool _busy = false;
+  bool _selectionInitialized = false;
+  bool _includeWeekends = true;
+  int _minimumSlotMinutes = 0;
 
   /// null = 还没问过；true/false = 用户点过「授权蓝牙」后的结果。
   ///
@@ -67,7 +72,16 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   Future<void> _loadPeers() async {
     final peers = await _service.loadAll();
     if (!mounted) return;
-    setState(() => _peers = peers);
+    setState(() {
+      _peers = peers;
+      if (!_selectionInitialized) {
+        _includedPeerIds.addAll(peers.map((peer) => peer.id));
+        _selectionInitialized = true;
+      } else {
+        final available = peers.map((peer) => peer.id).toSet();
+        _includedPeerIds.removeWhere((id) => !available.contains(id));
+      }
+    });
   }
 
   void _toast(String message) {
@@ -194,6 +208,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     if (!mounted) return;
     setState(() {
       _peers = peers;
+      _includedPeerIds.add(snapshot.id);
       _busy = false;
     });
     _toast('已导入 ${snapshot.displayOwner} 的课表');
@@ -222,6 +237,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     if (!mounted) return;
     setState(() {
       _peers = peers;
+      _includedPeerIds.add(snapshot.id);
       _bleStatus = '已收到 ${snapshot.displayOwner} 的课表';
     });
     await _ble.stopReceiving();
@@ -303,7 +319,79 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   Future<void> _removePeer(ScheduleSnapshot snapshot) async {
     final peers = await _service.remove(snapshot.id);
     if (!mounted) return;
-    setState(() => _peers = peers);
+    setState(() {
+      _peers = peers;
+      _includedPeerIds.remove(snapshot.id);
+    });
+  }
+
+  List<FreeSlot> _filterSlots(List<FreeSlot> slots) {
+    return [
+      for (final slot in slots)
+        if ((_includeWeekends || slot.dayIndex < 5) &&
+            _slotMinutes(slot) >= _minimumSlotMinutes)
+          slot,
+    ];
+  }
+
+  int _slotMinutes(FreeSlot slot) {
+    final start = _minutesOf(scheduleTimes[slot.startSection]);
+    final end = _minutesOf(scheduleEndTimes[slot.endSection]);
+    if (start == null || end == null || end <= start) {
+      // 时间表异常时按每节 50 分钟估算，仍能提供可用的筛选结果。
+      return slot.sectionCount * 50;
+    }
+    return end - start;
+  }
+
+  static int? _minutesOf(String value) {
+    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(value.trim());
+    if (match == null) return null;
+    final hour = int.tryParse(match.group(1)!);
+    final minute = int.tryParse(match.group(2)!);
+    if (hour == null || minute == null) return null;
+    return hour * 60 + minute;
+  }
+
+  String _slotLabel(FreeSlot slot, {bool includeTime = true}) {
+    final day = scheduleDays[slot.dayIndex];
+    final section = slot.sectionCount == 1
+        ? '第 ${slot.startSection + 1} 节'
+        : '第 ${slot.startSection + 1}-${slot.endSection + 1} 节';
+    if (!includeTime) return '$day $section';
+    final start = scheduleTimes[slot.startSection];
+    final end = scheduleEndTimes[slot.endSection];
+    return '$day $section $start-$end';
+  }
+
+  String _resultSummary(
+    int week,
+    List<ScheduleSnapshot> includedPeers,
+    List<FreeSlot> slots,
+  ) {
+    final names = ['我', ...includedPeers.map((peer) => peer.displayOwner)];
+    final lines = <String>[
+      '第 $week 周课表协作结果',
+      '参与：${names.join('、')}',
+      if (slots.isEmpty)
+        '没有符合筛选条件的共同空闲'
+      else
+        for (final slot in slots.take(8)) '• ${_slotLabel(slot)}',
+      if (slots.length > 8) '还有 ${slots.length - 8} 段',
+      '',
+      '由梨课程「课表协作」生成',
+    ];
+    return lines.join('\n');
+  }
+
+  Future<void> _shareResult(
+    int week,
+    List<ScheduleSnapshot> includedPeers,
+    List<FreeSlot> slots,
+  ) async {
+    await SharePlus.instance.share(
+      ShareParams(text: _resultSummary(week, includedPeers, slots)),
+    );
   }
 
   @override
@@ -325,67 +413,174 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       }
     }
     final week = _week.clamp(1, maxWeek);
-    final slots = computeCommonFreeSlots(
-      snapshots: [mine, ..._peers],
-      week: week,
+    final includedPeers = [
+      for (final peer in _peers)
+        if (_includedPeerIds.contains(peer.id)) peer,
+    ];
+    final slots = _filterSlots(
+      computeCommonFreeSlots(snapshots: [mine, ...includedPeers], week: week),
     );
+    final participantCount = includedPeers.length + 1;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('课表协作')),
+      appBar: AppBar(
+        title: const Text('课表协作'),
+        actions: [
+          IconButton(
+            tooltip: '分享共同空闲',
+            onPressed: () =>
+                unawaited(_shareResult(week, includedPeers, slots)),
+            icon: const Icon(Icons.share_outlined),
+          ),
+        ],
+      ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
         children: [
-          _notice(context, secondary),
+          _summaryCard(
+            context,
+            week: week,
+            slots: slots,
+            participantCount: participantCount,
+          ),
           const SizedBox(height: 12),
           _section(
             context,
-            title: '我的课表',
+            title: '参与协作',
             children: [
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: _busy ? null : () => unawaited(_showMyCode()),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryDeep,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _busy ? null : () => unawaited(_showMyCode()),
+                      icon: const Icon(Icons.ios_share_rounded, size: 18),
+                      label: const Text('分享我的课表'),
+                    ),
                   ),
-                  icon: const Icon(Icons.ios_share_rounded, size: 18),
-                  label: const Text('生成课表码'),
-                ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : () => unawaited(_importCode()),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('导入课表码'),
+                    ),
+                  ),
+                ],
               ),
+              if (_peers.isEmpty)
+                _emptyParticipantHint(context)
+              else ...[
+                Row(
+                  children: [
+                    Text(
+                      '勾选要一起比较的人',
+                      style: TextStyle(fontSize: 11.5, color: secondary),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          if (_includedPeerIds.length == _peers.length) {
+                            _includedPeerIds.clear();
+                          } else {
+                            _includedPeerIds
+                              ..clear()
+                              ..addAll(_peers.map((peer) => peer.id));
+                          }
+                        });
+                      },
+                      child: Text(
+                        _includedPeerIds.length == _peers.length
+                            ? '全部取消'
+                            : '全部选中',
+                      ),
+                    ),
+                  ],
+                ),
+                for (final peer in _peers)
+                  _PeerRow(
+                    snapshot: peer,
+                    included: _includedPeerIds.contains(peer.id),
+                    onChanged: (value) {
+                      setState(() {
+                        if (value) {
+                          _includedPeerIds.add(peer.id);
+                        } else {
+                          _includedPeerIds.remove(peer.id);
+                        }
+                      });
+                    },
+                    onRemove: () => unawaited(_removePeer(peer)),
+                  ),
+              ],
             ],
           ),
           _section(
             context,
-            title: '同学的课表',
+            title: '共同空闲',
             children: [
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _busy ? null : () => unawaited(_importCode()),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.primaryDeep,
-                    backgroundColor: AppColors.cardSoft(context),
-                    side: BorderSide.none,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: '上一周',
+                    onPressed: week <= 1
+                        ? null
+                        : () => setState(() => _week = week - 1),
+                    icon: const Icon(Icons.chevron_left_rounded),
                   ),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('导入课表码'),
-                ),
+                  Text(
+                    '第 $week 周',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '下一周',
+                    onPressed: week >= maxWeek
+                        ? null
+                        : () => setState(() => _week = week + 1),
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '$participantCount 人',
+                    style: TextStyle(fontSize: 12, color: secondary),
+                  ),
+                ],
               ),
-              if (_peers.isEmpty)
-                Text(
-                  '还没有导入同学的课表',
-                  style: TextStyle(fontSize: 12, color: secondary),
-                )
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final option in const [
+                    (minutes: 0, label: '不限时长'),
+                    (minutes: 60, label: '≥ 1 小时'),
+                    (minutes: 120, label: '≥ 2 小时'),
+                    (minutes: 180, label: '≥ 3 小时'),
+                  ])
+                    ChoiceChip(
+                      label: Text(option.label),
+                      selected: _minimumSlotMinutes == option.minutes,
+                      onSelected: (_) =>
+                          setState(() => _minimumSlotMinutes = option.minutes),
+                    ),
+                  FilterChip(
+                    label: const Text('包含周末'),
+                    selected: _includeWeekends,
+                    onSelected: (value) =>
+                        setState(() => _includeWeekends = value),
+                  ),
+                ],
+              ),
+              if (slots.isEmpty)
+                _emptySlotHint(context)
               else
-                for (final peer in _peers)
-                  _PeerRow(
-                    snapshot: peer,
-                    onRemove: () => unawaited(_removePeer(peer)),
+                for (final entry in _groupSlotsByDay(slots).entries)
+                  _DaySlots(
+                    dayIndex: entry.key,
+                    labels: [for (final slot in entry.value) _slotLabel(slot)],
                   ),
             ],
           ),
@@ -394,8 +589,8 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
             title: '蓝牙直传 可选',
             children: [
               Text(
-                '不经过微信：两台手机靠近，一方发送、一方接收。'
-                '进页面不会弹权限，点下面的按钮才会申请。',
+                '两台手机靠近后直接传输，不走微信和服务器。'
+                '只有点下面的按钮才会申请蓝牙权限。',
                 style: TextStyle(fontSize: 12, height: 1.5, color: secondary),
               ),
               if (_bleReady != true)
@@ -495,50 +690,6 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                 ),
             ],
           ),
-          _section(
-            context,
-            title: '共同空闲',
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: week <= 1
-                        ? null
-                        : () => setState(() => _week = week - 1),
-                    icon: const Icon(Icons.chevron_left_rounded),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  Text(
-                    '第 $week 周',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: textPrimary,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: week >= maxWeek
-                        ? null
-                        : () => setState(() => _week = week + 1),
-                    icon: const Icon(Icons.chevron_right_rounded),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  const Spacer(),
-                  Text(
-                    '含我共 ${_peers.length + 1} 人',
-                    style: TextStyle(fontSize: 11.5, color: secondary),
-                  ),
-                ],
-              ),
-              if (slots.isEmpty)
-                Text(
-                  '这一周没有整段共同空闲（或者课表还没同步）',
-                  style: TextStyle(fontSize: 12, color: secondary),
-                )
-              else
-                for (final slot in slots) _FreeSlotRow(slot: slot),
-            ],
-          ),
           Text(
             '课表只在本机保存，不上传服务器；同学导入的课表随时可以删除。',
             style: TextStyle(fontSize: 11, height: 1.5, color: secondary),
@@ -548,24 +699,125 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     );
   }
 
-  Widget _notice(BuildContext context, Color secondary) {
+  Map<int, List<FreeSlot>> _groupSlotsByDay(List<FreeSlot> slots) {
+    final grouped = <int, List<FreeSlot>>{};
+    for (final slot in slots) {
+      grouped.putIfAbsent(slot.dayIndex, () => []).add(slot);
+    }
+    return grouped;
+  }
+
+  Widget _summaryCard(
+    BuildContext context, {
+    required int week,
+    required List<FreeSlot> slots,
+    required int participantCount,
+  }) {
+    final best = slots.isEmpty
+        ? null
+        : slots.reduce((left, right) {
+            final byDuration = _slotMinutes(
+              right,
+            ).compareTo(_slotMinutes(left));
+            if (byDuration != 0) return byDuration > 0 ? right : left;
+            if (left.dayIndex != right.dayIndex) {
+              return right.dayIndex < left.dayIndex ? right : left;
+            }
+            return right.startSection < left.startSection ? right : left;
+          });
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
+        color: AppColors.primaryDeep,
         borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primaryDeep.withValues(alpha: 0.22),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '两个人各自生成课表码发给对方，导入后就能看到这周一起有空的时间。',
-            style: TextStyle(fontSize: 12, height: 1.6, color: secondary),
+            '第 $week 周 · $participantCount 人协作',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFFEDE9FF),
+            ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
-            '课表码里有课程名和时间，发给谁由你决定。',
-            style: TextStyle(fontSize: 11.5, height: 1.5, color: secondary),
+            best == null ? '没有符合条件的共同空闲' : _slotLabel(best, includeTime: false),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 23,
+              height: 1.2,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            best == null
+                ? '放宽时长、周末或参与成员后再看'
+                : '${scheduleTimes[best.startSection]}-'
+                      '${scheduleEndTimes[best.endSection]} · '
+                      '共 ${slots.length} 段可选',
+            style: const TextStyle(
+              fontSize: 12,
+              height: 1.45,
+              color: Color(0xFFEDE9FF),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '课表码只包含课程名与时间，课表只保存在本机。',
+            style: const TextStyle(fontSize: 11, color: Color(0xFFDCD5FA)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyParticipantHint(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        '先分享一次课表码给同学，再把对方发来的码导入。',
+        style: TextStyle(fontSize: 12, height: 1.45, color: secondary),
+      ),
+    );
+  }
+
+  Widget _emptySlotHint(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.event_available_rounded, size: 18, color: secondary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '当前条件下没有连续空档，试试放宽时长或包含周末。',
+              style: TextStyle(fontSize: 12, height: 1.45, color: secondary),
+            ),
           ),
         ],
       ),
@@ -584,7 +836,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
         decoration: BoxDecoration(
           color: AppColors.card(context),
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -610,87 +862,136 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
 }
 
 class _PeerRow extends StatelessWidget {
-  const _PeerRow({required this.snapshot, required this.onRemove});
+  const _PeerRow({
+    required this.snapshot,
+    required this.included,
+    required this.onChanged,
+    required this.onRemove,
+  });
 
   final ScheduleSnapshot snapshot;
+  final bool included;
+  final ValueChanged<bool> onChanged;
   final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
     final secondary = AppColors.textSecondary(context);
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                snapshot.displayOwner,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary(context),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(2, 2, 2, 2),
+      decoration: BoxDecoration(
+        color: included
+            ? AppColors.primaryDeep.withValues(alpha: 0.08)
+            : AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Checkbox(
+            value: included,
+            onChanged: (value) => onChanged(value ?? false),
+            visualDensity: VisualDensity.compact,
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  snapshot.displayOwner,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary(context),
+                  ),
                 ),
-              ),
-              Text(
-                '${snapshot.courses.length} 门课',
-                style: TextStyle(fontSize: 11.5, color: secondary),
-              ),
-            ],
+                Text(
+                  '${snapshot.courses.length} 门课 · '
+                  '${included ? '参与共同空闲' : '暂不参与'}',
+                  style: TextStyle(fontSize: 11.5, color: secondary),
+                ),
+              ],
+            ),
           ),
-        ),
-        IconButton(
-          onPressed: onRemove,
-          tooltip: '移除',
-          visualDensity: VisualDensity.compact,
-          icon: Icon(
-            Icons.delete_outline_rounded,
-            size: 18,
-            color: secondary,
+          IconButton(
+            onPressed: onRemove,
+            tooltip: '移除',
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              size: 18,
+              color: secondary,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _FreeSlotRow extends StatelessWidget {
-  const _FreeSlotRow({required this.slot});
+class _DaySlots extends StatelessWidget {
+  const _DaySlots({required this.dayIndex, required this.labels});
 
-  final FreeSlot slot;
+  final int dayIndex;
+  final List<String> labels;
 
   @override
   Widget build(BuildContext context) {
-    final day = scheduleDays[slot.dayIndex].replaceFirst('周', '');
-    final start = slot.startSection.clamp(0, scheduleTimes.length - 1);
-    final end = slot.endSection.clamp(0, scheduleEndTimes.length - 1);
-    final timeText = scheduleTimes[start].isEmpty || scheduleEndTimes[end].isEmpty
-        ? ''
-        : '（${scheduleTimes[start]}-${scheduleEndTimes[end]}）';
-    final range = slot.sectionCount == 1
-        ? '第 ${slot.startSection + 1} 节'
-        : '第 ${slot.startSection + 1}-${slot.endSection + 1} 节';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
+    final secondary = AppColors.textSecondary(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 4,
-            height: 16,
-            decoration: BoxDecoration(
-              color: AppColors.primaryDeep,
-              borderRadius: BorderRadius.circular(2),
-            ),
+          Row(
+            children: [
+              Text(
+                scheduleDays[dayIndex],
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${labels.length} 段',
+                style: TextStyle(fontSize: 11, color: secondary),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Text(
-            '$day $range$timeText',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary(context),
+          const SizedBox(height: 6),
+          for (final label in labels)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(
+                children: [
+                  Container(
+                    width: 4,
+                    height: 15,
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryDeep,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      label.replaceFirst('${scheduleDays[dayIndex]} ', ''),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary(context),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );

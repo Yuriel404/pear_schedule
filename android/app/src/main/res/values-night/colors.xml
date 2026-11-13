@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="launch_background">#2A263D</color>
+    <color name="widget_surface">#FF322E48</color>
+    <color name="widget_surface_end">#FF2A263D</color>
+    <color name="widget_soft">#FF3B3655</color>
+    <color name="widget_stroke">#33FFFFFF</color>
+    <color name="widget_primary">#FFF7F4FF</color>
+    <color name="widget_secondary">#FFD2CBE8</color>
+    <color name="widget_brand">#FF9A8AE6</color>
+    <color name="widget_on_brand">#FFFFFFFF</color>
+    <color name="widget_empty_cell">#FF3B3655</color>
 </resources>

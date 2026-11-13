@@ -34,8 +34,12 @@ class TodayScheduleWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == WidgetScheduler.ACTION_TICK) {
-            WidgetUpdater.updateAll(context)
+        when (intent.action) {
+            WidgetScheduler.ACTION_TICK,
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_DATE_CHANGED,
+            Intent.ACTION_TIME_CHANGED,
+            "android.intent.action.TIMEZONE_CHANGED" -> WidgetUpdater.updateAll(context)
         }
     }
 
@@ -59,10 +63,23 @@ class TodayScheduleWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_primary, render.primary)
             views.setTextViewText(R.id.widget_secondary, render.secondary)
             views.setTextViewText(R.id.widget_tertiary, render.tertiary)
+            views.setTextViewText(
+                R.id.widget_badge,
+                when {
+                    render.header.contains("上课中") -> "LIVE"
+                    render.header.contains("即将") ||
+                        render.header.contains("赶课") -> "NEXT"
+                    render.header.contains("无课") ||
+                        render.header.contains("待设置") ||
+                        render.header.contains("欢迎") -> "TODAY"
+                    else -> "TODAY"
+                },
+            )
             views.setViewVisibility(
                 R.id.widget_tertiary,
                 if (render.tertiary.isEmpty()) View.GONE else View.VISIBLE,
             )
+            WidgetLaunch.apply(context, views)
             return views
         }
     }

@@ -209,6 +209,20 @@ void main() {
     expect(again.showSyncReadyNotice, isTrue);
   });
 
+  test('实时活动默认关闭，用户开启后持久化', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+
+    expect(settings.liveActivityEnabled, isFalse);
+    await settings.setLiveActivityEnabled(true);
+    expect(storage.values['live_activity_enabled'], true);
+
+    final reopened = LocalSettingsRepository(storage, ImagePickerService());
+    await reopened.restore();
+    expect(reopened.liveActivityEnabled, isTrue);
+  });
+
   group('设备时间异常的提示频次', () {
     test('同一天最多一次，跨天重新允许，重启后仍然记得', () async {
       final storage = _MemoryStorage();

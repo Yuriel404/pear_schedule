@@ -24,20 +24,25 @@ class PeerScheduleService {
 
   Future<void> _saveAll(List<ScheduleSnapshot> snapshots) async {
     final prefs = await _prefs;
-    await prefs.setStringList(
-      _storageKey,
-      [for (final snapshot in snapshots) snapshot.encode()],
-    );
+    await prefs.setStringList(_storageKey, [
+      for (final snapshot in snapshots) snapshot.encode(),
+    ]);
   }
 
-  /// 新增一份；同一份（owner + createdAt 相同）不重复写入。
+  /// 新增或更新一份；同一个昵称只保留最新课表。
+  ///
+  /// 文本码本身没有账号身份，昵称是最接近的稳定标识。用户重新分享后，
+  /// 不能让旧、新两份同名课表同时参与空闲计算。
   Future<List<ScheduleSnapshot>> add(ScheduleSnapshot snapshot) async {
     final current = await loadAll();
+    final owner = snapshot.displayOwner.toLowerCase();
     final merged = [
       for (final item in current)
-        if (item.id != snapshot.id) item,
+        if (item.id != snapshot.id && item.displayOwner.toLowerCase() != owner)
+          item,
       snapshot,
     ];
+    merged.sort((left, right) => right.createdAt.compareTo(left.createdAt));
     await _saveAll(merged);
     return merged;
   }

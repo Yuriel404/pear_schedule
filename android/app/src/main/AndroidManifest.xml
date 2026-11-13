@@ -25,6 +25,7 @@
          周期刷新太粗，因此用 AlarmManager 精确预约；Android 12+ 未授予该权限
          时自动退化为 setAndAllowWhileIdle，最多延迟十几分钟。 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 截屏提醒：Activity.registerScreenCaptureCallback 需要这条 **普通权限**
          （安装即授予，不弹运行时授权框）。缺了它注册会被系统拒绝，只在 logcat
          里留一句 Permission Denial，界面表现为「功能装上了但从不提示」。 -->
@@ -95,6 +96,10 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

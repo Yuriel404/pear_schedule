@@ -4,4 +4,13 @@
          原生启动屏和 Flutter 启动页用同一个底色，过渡时看不出换页面。
          亮色 #F8F4FF，暗色在 values-night/colors.xml 里覆盖为 #2A263D。 -->
     <color name="launch_background">#F8F4FF</color>
+    <color name="widget_surface">#FFFFFFFF</color>
+    <color name="widget_surface_end">#FFFBFAFF</color>
+    <color name="widget_soft">#FFF4F0FF</color>
+    <color name="widget_stroke">#16000000</color>
+    <color name="widget_primary">#FF30264C</color>
+    <color name="widget_secondary">#FF74688F</color>
+    <color name="widget_brand">#FF7F6DCE</color>
+    <color name="widget_on_brand">#FFFFFFFF</color>
+    <color name="widget_empty_cell">#FFF4F1FA</color>
 </resources>

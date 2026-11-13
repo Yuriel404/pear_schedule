@@ -87,6 +87,10 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setShowSyncReadyNotice =>
       _settings.setShowSyncReadyNotice;
 
+  bool get liveActivityEnabled => _settings.liveActivityEnabled;
+  Future<void> Function(bool) get setLiveActivityEnabled =>
+      _settings.setLiveActivityEnabled;
+
   /// 「设备时间异常」提示条是否该弹（每天最多一次；[now] 传校准后的时间）。
   bool shouldPromptClockSkew(DateTime now) =>
       _settings.shouldPromptClockSkew(now);

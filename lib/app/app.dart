@@ -43,6 +43,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   Future<void> _initializeApp() async {
     await dependencies.syncBackgroundSchedule();
+    await dependencies.todayWidget.sync();
+    await dependencies.liveActivity.sync();
   }
 
   /// 回到前台时按 TTL 决定是否静默刷新数据（课程/成绩更新）。
@@ -66,6 +68,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // 回到前台时额外校验「还有没有可用更新」：这一步不受上面 30 分钟 TTL
     // 影响，用户装完新版本回到应用后，「发现新版本」胶囊会立刻消失。
     unawaited(dependencies.notices.refreshAvailableUpdate());
+    unawaited(dependencies.liveActivity.sync());
   }
 
   Future<void> _syncBackgroundAfterStartup() async {
@@ -119,6 +122,40 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               ),
               scaffoldBackgroundColor: const Color(0xFFF8F4FF),
               snackBarTheme: snackBarTheme,
+              filledButtonTheme: FilledButtonThemeData(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              outlinedButtonTheme: OutlinedButtonThemeData(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              inputDecorationTheme: InputDecorationTheme(
+                filled: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(
+                    color: AppColors.primaryDeep,
+                    width: 1.2,
+                  ),
+                ),
+              ),
               appBarTheme: const AppBarTheme(
                 backgroundColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
@@ -137,6 +174,40 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               ),
               scaffoldBackgroundColor: const Color(0xFF2A263D),
               snackBarTheme: snackBarTheme,
+              filledButtonTheme: FilledButtonThemeData(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              outlinedButtonTheme: OutlinedButtonThemeData(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              inputDecorationTheme: InputDecorationTheme(
+                filled: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(
+                    color: AppColors.primary,
+                    width: 1.2,
+                  ),
+                ),
+              ),
               appBarTheme: const AppBarTheme(
                 backgroundColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,

@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.njustschedule.njust_schedule.MainActivity
 import java.util.Calendar
 
 /** 统一直新三个小组件，并重新预约下一个时刻。 */
@@ -14,6 +15,22 @@ object WidgetUpdater {
         NextCourseWidgetProvider.renderAll(context)
         WeekOverviewWidgetProvider.renderAll(context)
         WidgetScheduler.schedule(context)
+    }
+}
+
+/** 三个组件共用的点击入口：点任意位置回到课表主页。 */
+object WidgetLaunch {
+    fun apply(context: Context, views: android.widget.RemoteViews) {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        views.setOnClickPendingIntent(com.njustschedule.njust_schedule.R.id.widget_root, pending)
     }
 }
 

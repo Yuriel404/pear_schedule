@@ -10,6 +10,7 @@ import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
 import 'exam_score_settings_page.dart';
 import 'storage_cleanup_page.dart';
+import 'widget_settings_page.dart';
 import '../repositories/settings_repository.dart';
 import '../widgets/clock_skew_notice.dart';
 import '../widgets/data_collection_consent.dart';
@@ -62,7 +63,7 @@ class SettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.shadow(context),
@@ -254,7 +255,7 @@ class SettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.shadow(context),
@@ -333,6 +334,20 @@ class SettingsPage extends StatelessWidget {
                     const SizedBox(height: 16),
                     _buildNavCard(
                       context,
+                      title: '桌面组件与实时活动',
+                      description: '今日课程、下一节、周课表与 iPhone 灵动岛',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const WidgetSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/widgets',
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
                       title: '地点显示',
                       description: '隐藏「江阴」、补注教学楼',
                       onTap: () => Navigator.of(context).push(
@@ -370,7 +385,7 @@ class SettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.shadow(context),
@@ -513,7 +528,7 @@ class SettingsPage extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
             color: AppColors.shadow(context),
@@ -561,7 +576,7 @@ class SettingsPage extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
             color: AppColors.shadow(context),
@@ -613,9 +628,9 @@ Widget _buildNavCard(
 }) {
   return Material(
     color: AppColors.cardSoft(context),
-    borderRadius: BorderRadius.circular(18),
+    borderRadius: BorderRadius.circular(12),
     child: InkWell(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(12),
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
@@ -689,7 +704,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.shadow(context),
@@ -753,7 +768,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
       decoration: BoxDecoration(
         color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
@@ -818,7 +833,7 @@ Widget _buildSwitchCard(
     padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
     decoration: BoxDecoration(
       color: AppColors.cardSoft(context),
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(12),
     ),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -869,7 +884,7 @@ Widget _buildSettingCard(
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
       color: AppColors.cardSoft(context),
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(12),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1010,7 +1025,7 @@ class TodayIndicatorSettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.shadow(context),
@@ -1157,7 +1172,7 @@ class LocationDisplaySettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.shadow(context),
@@ -1252,7 +1267,7 @@ class ThemeSettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.shadow(context),
@@ -1383,7 +1398,7 @@ class TimelineGridSettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.shadow(context),
@@ -1497,7 +1512,7 @@ class CourseCardSettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.shadow(context),
@@ -1609,7 +1624,7 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.shadow(context),

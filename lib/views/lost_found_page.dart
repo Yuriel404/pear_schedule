@@ -32,7 +32,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
     super.initState();
     _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) viewModel.load();
+      if (mounted && viewModel.isLoggedIn) viewModel.load();
     });
   }
 

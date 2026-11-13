@@ -1,6 +1,7 @@
-import 'dart:typed_data';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../app/app_colors.dart';
@@ -31,8 +32,14 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
   final List<(Uint8List, String)> _images = [];
   bool _submitting = false;
   bool _loadingDictionaries = false;
+  bool _pickingImage = false;
 
   static const int _maxImages = 3;
+
+  bool get _hasDraft =>
+      _title.text.trim().isNotEmpty ||
+      _content.text.trim().isNotEmpty ||
+      _images.isNotEmpty;
 
   @override
   void initState() {
@@ -40,15 +47,25 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
     if (_viewModel.zones.isEmpty || _viewModel.types.isEmpty) {
       _reloadDictionaries();
     }
+    _title.addListener(_onDraftChanged);
+    _content.addListener(_onDraftChanged);
+    _phone.addListener(_onDraftChanged);
     _loadUser();
   }
 
   @override
   void dispose() {
+    _title.removeListener(_onDraftChanged);
+    _content.removeListener(_onDraftChanged);
+    _phone.removeListener(_onDraftChanged);
     _title.dispose();
     _content.dispose();
     _phone.dispose();
     super.dispose();
+  }
+
+  void _onDraftChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _reloadDictionaries() async {
@@ -73,17 +90,62 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
   }
 
   Future<void> _pickImage() async {
-    final file = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-      imageQuality: 85,
+    if (_pickingImage || _images.length >= _maxImages) return;
+    setState(() => _pickingImage = true);
+    try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        imageQuality: 85,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _images.add((bytes, file.name.isEmpty ? 'image.jpg' : file.name));
+      });
+    } on PlatformException {
+      if (mounted) _snack('无法读取相册，请检查系统的照片权限');
+    } catch (_) {
+      if (mounted) _snack('图片读取失败，请换一张重试');
+    } finally {
+      if (mounted) setState(() => _pickingImage = false);
+    }
+  }
+
+  Future<bool> _confirmDiscard() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('放弃本次填写？'),
+        content: const Text('已填写的标题、内容和配图都不会保留。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('继续填写'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('放弃'),
+          ),
+        ],
+      ),
     );
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    if (!mounted) return;
-    setState(() {
-      _images.add((bytes, file.name.isEmpty ? 'image.jpg' : file.name));
-    });
+    return discard == true;
+  }
+
+  Future<void> _handleBlockedPop() async {
+    if (_submitting) {
+      _snack('正在提交，完成前不能离开');
+      return;
+    }
+    if (!_hasDraft) {
+      Navigator.of(context).pop();
+      return;
+    }
+    if (await _confirmDiscard() && mounted) {
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _submit() async {
@@ -229,8 +291,13 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
     final types = [
       for (final type in _viewModel.types) (wid: type.wid, name: type.name),
     ];
-    return Scaffold(
-      appBar: AppBar(
+    return PopScope(
+      canPop: !_submitting && !_hasDraft,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_handleBlockedPop());
+      },
+      child: Scaffold(
+        appBar: AppBar(
         title: const Text('提问'),
         backgroundColor: Colors.transparent,
       ),
@@ -376,21 +443,27 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
                             ),
                           ),
                           Positioned(
-                            top: 2,
-                            right: 2,
-                            child: GestureDetector(
-                              onTap: () =>
-                                  setState(() => _images.removeAt(index)),
-                              child: Container(
-                                padding: const EdgeInsets.all(2),
-                                decoration: const BoxDecoration(
-                                  color: Colors.black54,
-                                  shape: BoxShape.circle,
+                            top: 0,
+                            right: 0,
+                            child: Semantics(
+                              button: true,
+                              label: '移除第 ${index + 1} 张配图',
+                              child: IconButton(
+                                onPressed: () =>
+                                    setState(() => _images.removeAt(index)),
+                                tooltip: '移除配图',
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 32,
+                                  height: 32,
                                 ),
-                                child: const Icon(
+                                padding: const EdgeInsets.all(4),
+                                style: IconButton.styleFrom(
+                                  backgroundColor: Colors.black54,
+                                  foregroundColor: Colors.white,
+                                ),
+                                icon: const Icon(
                                   Icons.close_rounded,
-                                  size: 14,
-                                  color: Colors.white,
+                                  size: 16,
                                 ),
                               ),
                             ),
@@ -398,18 +471,33 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
                         ],
                       ),
                     if (_images.length < _maxImages)
-                      GestureDetector(
-                        onTap: _pickImage,
-                        child: Container(
-                          width: 84,
-                          height: 84,
-                          decoration: BoxDecoration(
-                            color: AppColors.cardSoft(context),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            Icons.add_rounded,
-                            color: AppColors.textSecondary(context),
+                      Semantics(
+                        button: true,
+                        label: '添加配图',
+                        child: InkWell(
+                          onTap: _pickingImage ? null : _pickImage,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            width: 84,
+                            height: 84,
+                            decoration: BoxDecoration(
+                              color: AppColors.cardSoft(context),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: _pickingImage
+                                ? const Center(
+                                    child: SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.add_rounded,
+                                    color: AppColors.textSecondary(context),
+                                  ),
                           ),
                         ),
                       ),
@@ -448,6 +536,7 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
                   )
                 : const Text('提交'),
           ),
+        ),
         ),
       ),
     );

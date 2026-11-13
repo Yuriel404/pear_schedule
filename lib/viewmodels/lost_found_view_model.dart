@@ -26,6 +26,7 @@ class LostFoundViewModel extends ViewModel {
   int _page = 1;
   bool _loading = false;
   bool _loadingMore = false;
+  int _requestId = 0;
   String? _error;
 
   /// 是否已经跑过一次加载（成功或失败都算）。
@@ -62,39 +63,63 @@ class LostFoundViewModel extends ViewModel {
   bool get isLoggedIn => _api.isLoggedIn;
 
   /// 取一页数据；「全部」模式并发请求两类后按发布时间合并。
-  Future<({List<LostFoundItem> items, int total})> _fetchPage(int page) async {
-    final type = _type;
+  Future<({List<LostFoundItem> items, int total})> _fetchPage(
+    int page, {
+    required LostFoundType? type,
+    required String itemType,
+    required String searchText,
+    required bool mine,
+  }) async {
     if (type != null) {
-      final result = await _fetchByType(type, page);
+      final result = await _fetchByType(
+        type,
+        page,
+        itemType: itemType,
+        searchText: searchText,
+        mine: mine,
+      );
       _rememberType(result.items, type);
       return result;
     }
     final results = await Future.wait([
-      _fetchByType(LostFoundType.found, page),
-      _fetchByType(LostFoundType.lost, page),
+      _fetchByType(
+        LostFoundType.found,
+        page,
+        itemType: itemType,
+        searchText: searchText,
+        mine: mine,
+      ),
+      _fetchByType(
+        LostFoundType.lost,
+        page,
+        itemType: itemType,
+        searchText: searchText,
+        mine: mine,
+      ),
     ]);
     _rememberType(results[0].items, LostFoundType.found);
     _rememberType(results[1].items, LostFoundType.lost);
-    final merged = <LostFoundItem>[
-      ...results[0].items,
-      ...results[1].items,
-    ]..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+    final merged = <LostFoundItem>[...results[0].items, ...results[1].items]
+      ..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
     return (items: merged, total: results[0].total + results[1].total);
   }
 
   Future<({List<LostFoundItem> items, int total})> _fetchByType(
     LostFoundType type,
-    int page,
-  ) {
-    if (_mine) {
+    int page, {
+    required String itemType,
+    required String searchText,
+    required bool mine,
+  }) {
+    if (mine) {
       // 「我发布的」走 PC 端全量接口：移动端那套只返回进行中的记录，
       // 已关闭的历史拿不到。它一次给全量，因此不再分页。
       return _api.fetchMyAllLostFound(type: type);
     }
     return _api.fetchLostFoundItems(
       type: type,
-      itemType: _itemType,
-      searchText: _searchText,
+      itemType: itemType,
+      searchText: searchText,
       pageNumber: page,
       pageSize: pageSize,
     );
@@ -116,9 +141,15 @@ class LostFoundViewModel extends ViewModel {
 
   /// 首次进入或筛选变化时调用；[reset] 为 true 时清空旧列表。
   Future<void> load({bool reset = true}) async {
-    if (_loading) return;
+    // 与师生服务平台一致：筛选变化时开启新一轮请求，旧响应按序号丢弃。
+    final requestId = ++_requestId;
     _loading = true;
+    _loadingMore = false;
     _error = null;
+    final type = _type;
+    final itemType = _itemType;
+    final searchText = _searchText;
+    final mine = _mine;
     if (reset) {
       _items.clear();
       _typeByWid.clear();
@@ -126,38 +157,63 @@ class LostFoundViewModel extends ViewModel {
     }
     notifyListeners();
     try {
-      final result = await _fetchPage(_page);
+      final result = await _fetchPage(
+        _page,
+        type: type,
+        itemType: itemType,
+        searchText: searchText,
+        mine: mine,
+      );
+      if (requestId != _requestId) return;
       _total = result.total;
       _items
         ..clear()
         ..addAll(result.items);
     } catch (error) {
+      if (requestId != _requestId) return;
       _error = error.toString().replaceFirst('Exception: ', '');
     } finally {
-      _loading = false;
-      // 失败也算「跑过一次」：否则错误态会被 initialLoading 一直盖成骨架。
-      _everLoaded = true;
-      notifyListeners();
+      if (requestId == _requestId) {
+        _loading = false;
+        // 失败也算「跑过一次」：否则错误态会被 initialLoading 一直盖成骨架。
+        _everLoaded = true;
+        notifyListeners();
+      }
     }
   }
 
   /// 滚到底部加载下一页。
   Future<void> loadMore() async {
     if (_loading || _loadingMore || !hasMore) return;
+    final requestId = _requestId;
+    final type = _type;
+    final itemType = _itemType;
+    final searchText = _searchText;
+    final mine = _mine;
     _loadingMore = true;
     notifyListeners();
     try {
       final nextPage = _page + 1;
-      final result = await _fetchPage(nextPage);
+      final result = await _fetchPage(
+        nextPage,
+        type: type,
+        itemType: itemType,
+        searchText: searchText,
+        mine: mine,
+      );
+      if (requestId != _requestId) return;
       _page = nextPage;
       _total = result.total;
       final existing = {for (final item in _items) item.wid};
       _items.addAll(result.items.where((item) => !existing.contains(item.wid)));
     } catch (error) {
+      if (requestId != _requestId) return;
       _error = error.toString().replaceFirst('Exception: ', '');
     } finally {
-      _loadingMore = false;
-      notifyListeners();
+      if (requestId == _requestId) {
+        _loadingMore = false;
+        notifyListeners();
+      }
     }
   }
 

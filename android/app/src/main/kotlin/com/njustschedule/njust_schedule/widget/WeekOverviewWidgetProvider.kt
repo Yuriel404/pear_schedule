@@ -9,11 +9,11 @@ import com.njustschedule.njust_schedule.R
 import java.util.Calendar
 
 /**
- * 4x4 周课表：周一到周日 × 5 个大节（每 2 小节算一格）。
+ * 4x4 周课表：周一到周日 × 5 个大节。
  *
- * RemoteViews 不能动态建网格，所以布局里写死 35 个格子，这里只负责填文字、
- * 背景色与今天的表头高亮。课程名在格子里放不下，截前 6 个字；同一格多门课
- * 显示「课程名+N」。
+ * 旧版把 13 个小节全部画成 13 行，默认尺寸下每行只有十几 dp，文字实际不可读。
+ * 现在按大节聚合：1-2、3-4、5-6、7-8、9 节以后各占一行，既保留课程位置，
+ * 又能在格子里放下课程名与教室。同格多门课时显示首门课和「+N」。
  */
 class WeekOverviewWidgetProvider : AppWidgetProvider() {
 
@@ -34,10 +34,7 @@ class WeekOverviewWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        private const val COLOR_EMPTY = 0xFFF5F5FA.toInt()
-        private const val COLOR_TEXT = 0xFF6B7280.toInt()
-        private const val COLOR_BRAND = 0xFF7C6BD6.toInt()
-
+        private const val ROW_COUNT = 5
         private val headIds = intArrayOf(
             R.id.week_head_0,
             R.id.week_head_1,
@@ -64,6 +61,11 @@ class WeekOverviewWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_week)
             val data = WidgetStore.load(context)
             val today = WidgetDates.format(Calendar.getInstance())
+            val brand = context.getColor(R.color.widget_brand)
+            val secondary = context.getColor(R.color.widget_secondary)
+            val empty = context.getColor(R.color.widget_empty_cell)
+            val monday = WidgetDates.mondayOf(today)
+            val weekCourses = mutableListOf<WidgetCourse>()
             views.setTextViewText(
                 R.id.week_header,
                 when {
@@ -73,26 +75,24 @@ class WeekOverviewWidgetProvider : AppWidgetProvider() {
                 },
             )
 
-            val monday = WidgetDates.mondayOf(today)
             for (col in 0..6) {
                 val date = WidgetDates.addDays(monday, col)
-                val isToday = date == today
                 views.setTextViewText(
                     headIds[col],
                     WidgetDates.weekdayOf(date).removePrefix("周"),
                 )
                 views.setTextColor(
                     headIds[col],
-                    if (isToday) COLOR_BRAND else COLOR_TEXT,
+                    if (date == today) brand else secondary,
                 )
 
-                val byRow = arrayOfNulls<MutableList<WidgetCourse>>(13)
+                val byRow = arrayOfNulls<MutableList<WidgetCourse>>(ROW_COUNT)
                 for (course in data?.coursesOn(date).orEmpty()) {
-                    // 每行就是一小节，跨几节就占几行。
-                    val startRow = course.startSection.coerceIn(0, 12)
+                    weekCourses.add(course)
+                    val startRow = bigSectionRow(course.startSection)
                     val endSection =
                         course.startSection + course.sectionCount.coerceAtLeast(1) - 1
-                    val endRow = endSection.coerceIn(0, 12)
+                    val endRow = bigSectionRow(endSection)
                     for (row in startRow..endRow) {
                         byRow[row] = (byRow[row] ?: mutableListOf()).also {
                             it.add(course)
@@ -100,7 +100,7 @@ class WeekOverviewWidgetProvider : AppWidgetProvider() {
                     }
                 }
 
-                for (row in 0..12) {
+                for (row in 0 until ROW_COUNT) {
                     val cell = context.resources.getIdentifier(
                         "week_cell_${row}_$col",
                         "id",
@@ -110,17 +110,17 @@ class WeekOverviewWidgetProvider : AppWidgetProvider() {
                     val list = byRow[row]
                     if (list.isNullOrEmpty()) {
                         views.setTextViewText(cell, "")
-                        views.setInt(cell, "setBackgroundColor", COLOR_EMPTY)
+                        views.setInt(cell, "setBackgroundColor", empty)
                         continue
                     }
                     val first = list.first()
-                    // 只在这门课的第一小节写文字，跨节的其他行保留纯色块。
-                    val text = if (row == first.startSection) {
+                    val text = if (row == bigSectionRow(first.startSection)) {
                         buildString {
-                            append(if (first.online) "网课" else first.start)
+                            append(first.title.take(7))
+                            if (list.size > 1) append(" +${list.size - 1}")
                             if (first.location.isNotEmpty()) {
                                 append('\n')
-                                append(first.location.take(6))
+                                append(first.location.take(7))
                             }
                         }
                     } else {
@@ -131,7 +131,23 @@ class WeekOverviewWidgetProvider : AppWidgetProvider() {
                     views.setTextColor(cell, textColorOf(first.color))
                 }
             }
+
+            val uniqueCourses = weekCourses.map { it.title }.distinct().size
+            views.setTextViewText(
+                R.id.week_summary,
+                if (data == null || !data.hasStartDate) "" else "共 $uniqueCourses 门",
+            )
+            WidgetLaunch.apply(context, views)
             return views
+        }
+
+        /** 1-2、3-4、5-6、7-8、9 节以后分别映射到五行。 */
+        private fun bigSectionRow(section: Int): Int = when (section.coerceAtLeast(0)) {
+            0, 1 -> 0
+            2, 3 -> 1
+            4, 5 -> 2
+            6, 7 -> 3
+            else -> 4
         }
 
         /** 背景压暗 12%，避免浅色课程在卡片上发白。 */

@@ -20,6 +20,7 @@ import '../background/background_sync_state.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/notification_service.dart';
 import '../services/today_widget_sync.dart';
+import '../services/course_live_activity_sync.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
@@ -152,6 +153,10 @@ class AppDependencies {
       schedule: scheduleRepository,
       settings: settingsRepository,
       storage: preferences,
+    );
+    liveActivity = CourseLiveActivitySync(
+      schedule: scheduleRepository,
+      settings: settingsRepository,
     );
     session = SessionActions(
       account,
@@ -420,6 +425,9 @@ class AppDependencies {
   /// 桌面小组件的数据同步（把课表展开成日期 → 课程写入本地）。
   late final TodayWidgetSync todayWidget;
 
+  /// iPhone 锁屏 / 灵动岛实时活动。
+  late final CourseLiveActivitySync liveActivity;
+
   /// 考试 / 成绩的新增提醒（判定 + 已读去重）。
   late final ExamScoreAlertService alerts;
 
@@ -501,6 +509,7 @@ class AppDependencies {
     about.dispose();
     notices.dispose();
     todayWidget.dispose();
+    liveActivity.dispose();
     session.dispose();
     account.dispose();
     scheduleRepository.dispose();

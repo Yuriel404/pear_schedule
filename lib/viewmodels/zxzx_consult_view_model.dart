@@ -34,6 +34,8 @@ class ZxzxConsultViewModel extends ViewModel {
   int _browseTotal = 0;
   int _browsePage = 1;
   bool _loading = false;
+  int _browseRequestId = 0;
+  Future<void>? _dictionaryLoad;
 
   /// 是否已经跑过一次加载。
   ///
@@ -82,13 +84,19 @@ class ZxzxConsultViewModel extends ViewModel {
   bool get mineLoadingMore => _mineLoadingMore;
   String? get mineError => _mineError;
   bool get mineHasMore => _mineItems.length < _mineTotal;
-  bool get isMineEmpty => !_mineLoading && _mineError == null && _mineItems.isEmpty;
+  bool get isMineEmpty =>
+      !_mineLoading && _mineError == null && _mineItems.isEmpty;
 
   /// 首次进入或筛选变化时调用；[reset] 为 true 时清空旧列表。
   Future<void> load({bool reset = true}) async {
-    if (_loading) return;
+    // 筛选条件可能在请求途中被用户改掉。每次都启动一轮新请求，并用序号
+    // 丢弃旧响应，不能因为上一轮还 loading 就忽略这次条件。
+    final requestId = ++_browseRequestId;
     _loading = true;
+    _loadingMore = false;
     _error = null;
+    final zoneId = _zone?.wid ?? 'ALL';
+    final search = _searchText;
     if (reset) {
       _items.clear();
       _browsePage = 1;
@@ -96,52 +104,64 @@ class ZxzxConsultViewModel extends ViewModel {
       //
       // 但要**串行**等待：字典与列表并发时，三个请求会同时撞上会话失效、
       // 同时去换票，而 CAS 的 ST 只能用一次，并发换票必然互相打断。
-      await reloadDictionaries();
+      await _ensureDictionaries();
     }
+    if (requestId != _browseRequestId) return;
     notifyListeners();
     try {
       final result = await _api.fetchConsultingList(
-        zone: _zone?.wid ?? 'ALL',
-        search: _searchText,
+        zone: zoneId,
+        search: search,
         pageNumber: _browsePage,
         pageSize: pageSize,
       );
+      if (requestId != _browseRequestId) return;
       _browseTotal = result.total;
       _items
         ..clear()
         ..addAll(result.items);
     } catch (error) {
+      if (requestId != _browseRequestId) return;
       _error = _message(error);
     } finally {
-      _loading = false;
-      // 失败也算「跑过一次」：否则错误态会被 initialLoading 一直盖成转圈。
-      _everLoaded = true;
-      notifyListeners();
+      if (requestId == _browseRequestId) {
+        _loading = false;
+        // 失败也算「跑过一次」：否则错误态会被 initialLoading 一直盖成转圈。
+        _everLoaded = true;
+        notifyListeners();
+      }
     }
   }
 
   /// 滚到底部加载下一页。
   Future<void> loadMore() async {
     if (_loading || _loadingMore || !hasMore) return;
+    final requestId = _browseRequestId;
+    final zoneId = _zone?.wid ?? 'ALL';
+    final search = _searchText;
     _loadingMore = true;
     notifyListeners();
     try {
       final nextPage = _browsePage + 1;
       final result = await _api.fetchConsultingList(
-        zone: _zone?.wid ?? 'ALL',
-        search: _searchText,
+        zone: zoneId,
+        search: search,
         pageNumber: nextPage,
         pageSize: pageSize,
       );
+      if (requestId != _browseRequestId) return;
       _browsePage = nextPage;
       _browseTotal = result.total;
       final existing = {for (final item in _items) item.wid};
       _items.addAll(result.items.where((item) => !existing.contains(item.wid)));
     } catch (error) {
+      if (requestId != _browseRequestId) return;
       _error = _message(error);
     } finally {
-      _loadingMore = false;
-      notifyListeners();
+      if (requestId == _browseRequestId) {
+        _loadingMore = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -190,6 +210,21 @@ class ZxzxConsultViewModel extends ViewModel {
     } catch (_) {
       // 保留空字典：浏览页隐藏咨询区过滤，提问页提示用户稍后再试。
     }
+  }
+
+  /// 浏览页只在字典为空时加载；筛选变化不应重新请求两份字典。
+  Future<void> _ensureDictionaries() {
+    if (_zones.isNotEmpty && _types.isNotEmpty) {
+      return Future<void>.value();
+    }
+    final active = _dictionaryLoad;
+    if (active != null) return active;
+    late final Future<void> future;
+    future = reloadDictionaries().whenComplete(() {
+      if (identical(_dictionaryLoad, future)) _dictionaryLoad = null;
+    });
+    _dictionaryLoad = future;
+    return future;
   }
 
   // ---------------------------------------------------------------------------

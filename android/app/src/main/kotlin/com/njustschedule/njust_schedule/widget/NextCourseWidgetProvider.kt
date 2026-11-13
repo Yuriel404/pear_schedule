@@ -55,10 +55,10 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
                 calendar.get(Calendar.MINUTE)
 
             if (data == null) {
-                return fill(views, "欢迎使用", "尚未导入课程表", "打开梨课程同步", "")
+                return fill(context, views, "欢迎使用", "尚未导入课程表", "打开梨课程同步", "")
             }
             if (!data.hasStartDate) {
-                return fill(views, "待设置", "先设置开学日期", "打开梨课程设置", "")
+                return fill(context, views, "待设置", "先设置开学日期", "打开梨课程设置", "")
             }
 
             val timed = data.coursesOn(today)
@@ -69,6 +69,7 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
             }
             if (current != null) {
                 return fill(
+                    context,
                     views,
                     "上课中",
                     current.title,
@@ -79,6 +80,7 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
             val next = timed.firstOrNull { now < it.startMinutes!! }
             if (next != null) {
                 return fill(
+                    context,
                     views,
                     "下节课",
                     next.title,
@@ -91,6 +93,7 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
             val first = tomorrow.firstOrNull()
             if (first != null) {
                 return fill(
+                    context,
                     views,
                     "今天无课",
                     first.title,
@@ -98,10 +101,11 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
                     "明天 ${first.start}",
                 )
             }
-            return fill(views, "今天无课", "休息一下", "明天也没有课", "")
+            return fill(context, views, "今天无课", "休息一下", "明天也没有课", "")
         }
 
         private fun fill(
+            context: Context,
             views: RemoteViews,
             header: String,
             primary: String,
@@ -120,6 +124,7 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
                 R.id.next_tertiary,
                 if (tertiary.isEmpty()) View.GONE else View.VISIBLE,
             )
+            WidgetLaunch.apply(context, views)
             return views
         }
     }
