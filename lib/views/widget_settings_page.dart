@@ -80,7 +80,7 @@ class WidgetSettingsPage extends StatelessWidget {
                         : null,
                     title: const Text('显示课程实时通知'),
                     subtitle: const Text(
-                      '上课前 1 小时到下课前，在状态栏、锁屏和通知中心显示课程、教室与剩余时间',
+                      '上课前 25 分钟到下课前，在状态栏、锁屏和通知中心显示课程、教师、教室与剩余时间',
                     ),
                   ),
                   Text(

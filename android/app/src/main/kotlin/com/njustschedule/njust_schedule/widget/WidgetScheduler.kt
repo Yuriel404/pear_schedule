@@ -60,7 +60,7 @@ object WidgetScheduler {
         for (course in courses) {
             val boundaries = mutableListOf(course.startMinutes, course.endMinutes)
             if (notificationEnabled) {
-                course.startMinutes?.let { boundaries.add(it - 60) }
+                course.startMinutes?.let { boundaries.add(it - 25) }
             }
             for (minutes in boundaries) {
                 if (minutes == null || minutes <= nowMinutes) continue
