@@ -12,6 +12,8 @@ import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import com.njustschedule.njust_schedule.widget.WidgetUpdater
+import com.njustschedule.njust_schedule.widget.CourseNotificationManager
+import com.njustschedule.njust_schedule.widget.WidgetScheduler
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -104,6 +106,21 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "refresh" -> {
                     WidgetUpdater.updateAll(this)
+                    result.success(null)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/course_notification",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "refresh" -> {
+                    CourseNotificationManager.refresh(this)
+                    WidgetScheduler.schedule(this)
                     result.success(null)
                 }
 

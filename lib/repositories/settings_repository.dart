@@ -78,12 +78,11 @@ abstract class SettingsRepository extends Repository {
   bool get showSyncReadyNotice;
   Future<void> setShowSyncReadyNotice(bool value);
 
-  /// 是否在支持的 iPhone 上显示课程实时活动（锁屏 / 灵动岛）。
+  /// 是否在 Android 状态栏 / 锁屏显示课程实时通知。
   ///
-  /// 默认关闭：实时活动会常驻锁屏，属于比较显眼的系统能力，必须由用户
-  /// 在设置里明确开启。Android 没有对应能力，读写这个值也不会产生副作用。
-  bool get liveActivityEnabled;
-  Future<void> setLiveActivityEnabled(bool value);
+  /// 默认关闭：常驻通知很显眼，必须由用户明确开启。
+  bool get courseNotificationEnabled;
+  Future<void> setCourseNotificationEnabled(bool value);
 
   /// 是否该弹「设备时间异常」提示条：**同一天最多一次**（[now] 传校准后的时间，
   /// 设备时钟本身可能就是错的，不能拿它算"今天是哪天"）。
@@ -341,7 +340,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showSyncReadyNotice => _showSyncReadyNotice;
 
   @override
-  bool get liveActivityEnabled => _liveActivityEnabled;
+  bool get courseNotificationEnabled => _courseNotificationEnabled;
 
   @override
   bool get courseQueryViewHintShown => _courseQueryViewHintShown;
@@ -446,7 +445,7 @@ class LocalSettingsRepository extends SettingsRepository {
   String _themeMode = 'system';
   bool _floatingSnackBar = true;
   bool _showSyncReadyNotice = true;
-  bool _liveActivityEnabled = false;
+  bool _courseNotificationEnabled = false;
   String? _clockSkewPromptedOn;
   bool _courseQueryViewHintShown = false;
   bool _hasAcceptedUserAgreement = false;
@@ -515,7 +514,8 @@ class LocalSettingsRepository extends SettingsRepository {
             : 'light');
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
-    _liveActivityEnabled = prefs.getBool(_liveActivityEnabledKey) ?? false;
+    _courseNotificationEnabled =
+        prefs.getBool(_courseNotificationEnabledKey) ?? false;
     _clockSkewPromptedOn = prefs.getString(_clockSkewPromptedOnKey);
     _hasAcceptedUserAgreement =
         prefs.getBool(userAgreementAcceptedKey) ?? false;
@@ -710,7 +710,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _themeModeValueKey = 'theme_mode';
   static const _floatingSnackBarKey = 'snackbar_floating';
   static const _showSyncReadyNoticeKey = 'sync_ready_notice_enabled';
-  static const _liveActivityEnabledKey = 'live_activity_enabled';
+  static const _courseNotificationEnabledKey =
+      'course_live_notification_enabled';
 
   /// 「设备时间异常」提示条上次弹出的日期（`yyyy-MM-dd`）。键名会被单测钉住。
   static const _clockSkewPromptedOnKey = 'clock_skew_prompted_on';
@@ -837,13 +838,13 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   @override
-  Future<void> setLiveActivityEnabled(bool value) async {
-    if (_liveActivityEnabled == value) return;
-    _liveActivityEnabled = value;
+  Future<void> setCourseNotificationEnabled(bool value) async {
+    if (_courseNotificationEnabled == value) return;
+    _courseNotificationEnabled = value;
     notifyListeners();
 
     final prefs = await _storage.open();
-    await prefs.setBool(_liveActivityEnabledKey, value);
+    await prefs.setBool(_courseNotificationEnabledKey, value);
   }
 
   @override

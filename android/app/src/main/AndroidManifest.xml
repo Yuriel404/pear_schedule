@@ -33,6 +33,9 @@
     <!-- Android 13（API 33）起发通知需要显式申请；更老的版本上这条会被忽略。
          用于「考试安排 / 成绩出分」的系统通知。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 16+ Live Updates：允许系统把符合条件的 ongoing notification
+         提升到锁屏 / 通知栏顶部 / 状态栏胶囊。非运行时权限，旧系统忽略。 -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- 只用 image_picker 选图片做课表背景，因此只要图片的读权限。 -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission

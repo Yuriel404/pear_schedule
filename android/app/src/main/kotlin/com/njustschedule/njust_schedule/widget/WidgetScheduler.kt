@@ -14,6 +14,7 @@ object WidgetUpdater {
         TodayScheduleWidgetProvider.renderAll(context)
         NextCourseWidgetProvider.renderAll(context)
         WeekOverviewWidgetProvider.renderAll(context)
+        CourseNotificationManager.refresh(context)
         WidgetScheduler.schedule(context)
     }
 }
@@ -55,8 +56,13 @@ object WidgetScheduler {
         }
 
         var triggerAt: Long? = null
+        val notificationEnabled = CourseNotificationManager.isEnabled(context)
         for (course in courses) {
-            for (minutes in listOf(course.startMinutes, course.endMinutes)) {
+            val boundaries = mutableListOf(course.startMinutes, course.endMinutes)
+            if (notificationEnabled) {
+                course.startMinutes?.let { boundaries.add(it - 60) }
+            }
+            for (minutes in boundaries) {
                 if (minutes == null || minutes <= nowMinutes) continue
                 val target = Calendar.getInstance().apply {
                     set(Calendar.HOUR_OF_DAY, minutes / 60)

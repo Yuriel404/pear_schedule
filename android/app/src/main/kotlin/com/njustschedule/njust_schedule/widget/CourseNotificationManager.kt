@@ -1,0 +1,212 @@
+package com.njustschedule.njust_schedule.widget
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import com.njustschedule.njust_schedule.MainActivity
+import com.njustschedule.njust_schedule.R
+import java.util.Calendar
+
+/**
+ * Android 课程实时通知。
+ *
+ * Android 没有统一的「灵动岛」；这里使用常驻状态通知，在锁屏和通知中心
+ * 持续显示当前 / 下一节课程，并在 Android 16+ 请求系统把它提升为 Live Update。
+ * 通知内容直接读取桌面小组件共享的本地课表快照，所以 App 被杀掉后，
+ * WidgetScheduler 在课程边界触发时仍然可以刷新它。
+ */
+object CourseNotificationManager {
+    private const val PREFS_NAME = "FlutterSharedPreferences"
+    private const val PREF_KEY = "flutter.course_live_notification_enabled"
+    private const val CHANNEL_ID = "course_live_status"
+    private const val NOTIFICATION_ID = 7301
+
+    fun isEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(PREF_KEY, false)
+
+    fun refresh(context: Context) {
+        if (!isEnabled(context) || !canPost(context)) {
+            cancel(context)
+            return
+        }
+        val state = resolve(context) ?: run {
+            cancel(context)
+            return
+        }
+        ensureChannel(context)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(context, CHANNEL_ID)
+        } else {
+            Notification.Builder(context)
+        }
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        builder
+            .setSmallIcon(R.drawable.ic_stat_book)
+            .setContentTitle(state.title)
+            .setContentText(state.summary)
+            .setSubText(state.subText)
+            .setContentIntent(contentIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setColor(context.getColor(R.color.widget_brand))
+
+        if (Build.VERSION.SDK_INT >= 36 && state.progressPercent != null) {
+            val progressStyle = Notification.ProgressStyle()
+                .setStyledByProgress(true)
+                .setProgress(state.progressPercent)
+                .addProgressSegment(
+                    Notification.ProgressStyle.Segment(100)
+                        .setColor(context.getColor(R.color.widget_brand)),
+                )
+            builder.setStyle(progressStyle)
+        } else {
+            builder.setStyle(Notification.BigTextStyle().bigText(state.detail))
+        }
+        if (Build.VERSION.SDK_INT >= 36) {
+            builder.setShortCriticalText(state.shortCriticalText)
+        } else if (state.progressPercent != null) {
+            builder.setProgress(100, state.progressPercent, false)
+        }
+        requestPromotedOngoing(builder)
+
+        val notification = builder.build()
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+            Build.VERSION.SDK_INT >= 36
+        ) {
+            val promotedKeys = notification.extras.keySet()
+                .filter { it.contains("promot", ignoreCase = true) }
+            Log.i(
+                "CourseLiveUpdate",
+                "promotable=${notification.hasPromotableCharacteristics()} " +
+                    "canPost=${manager.canPostPromotedNotifications()} " +
+                    "flags=${notification.flags} " +
+                    "extras=$promotedKeys",
+            )
+        }
+        manager.notify(NOTIFICATION_ID, notification)
+    }
+
+    fun cancel(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(NOTIFICATION_ID)
+    }
+
+    private fun canPost(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "课程实时通知",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "在状态栏和锁屏显示当前或下一节课程"
+            setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    /** Android 16 起主动申请系统 Live Update 展示位；旧系统忽略。 */
+    private fun requestPromotedOngoing(builder: Notification.Builder) {
+        if (Build.VERSION.SDK_INT < 36) return
+        try {
+            Notification.Builder::class.java
+                .getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
+                .invoke(builder, true)
+        } catch (_: Exception) {
+            // 厂商 ROM 未实现该接口时继续使用普通常驻通知。
+        }
+    }
+
+    private fun resolve(context: Context): NotificationState? {
+        val data = WidgetStore.load(context) ?: return null
+        if (!data.hasStartDate) return null
+        val calendar = Calendar.getInstance()
+        val today = WidgetDates.format(calendar)
+        val now = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+        val timed = data.coursesOn(today)
+            .filter { !it.online && it.startMinutes != null && it.endMinutes != null }
+            .sortedBy { it.startMinutes!! }
+        val current = timed.filter { now >= it.startMinutes!! && now < it.endMinutes!! }
+        val next = timed.firstOrNull { now < it.startMinutes!! }
+
+        if (current.size > 1) {
+            val first = current[0]
+            val second = current[1]
+            return NotificationState(
+                title = "课程冲突 · ${first.title} / ${second.title}",
+                summary = "${first.start}-${first.end}",
+                subText = "点击确认教室",
+                detail = "同一时段有两门课，请打开梨课程确认以哪一门为准。",
+                progressPercent = null,
+                shortCriticalText = "冲突",
+            )
+        }
+        val active = current.firstOrNull()
+        if (active != null) {
+            val duration = (active.endMinutes!! - active.startMinutes!!).coerceAtLeast(1)
+            val elapsed = (now - active.startMinutes!!).coerceIn(0, duration)
+            val progress = elapsed * 100 / duration
+            val remaining = (active.endMinutes - now).coerceAtLeast(0)
+            val nextLine = next?.let { "下一节 ${it.start} ${it.title}" } ?: "今天后续没有课程"
+            return NotificationState(
+                title = "上课中 · ${active.title}",
+                summary = "${active.start}-${active.end} · ${active.location}",
+                subText = "剩余 $remaining 分钟",
+                detail = "${active.start}-${active.end} · ${active.location}\n$nextLine",
+                progressPercent = progress,
+                shortCriticalText = "剩${remaining}分",
+            )
+        }
+
+        if (next == null || next.startMinutes!! - now > 60) return null
+        val gap = next.startMinutes!! - now
+        return NotificationState(
+            title = "下一节 · ${next.title}",
+            summary = "${next.start} 开始 · ${next.location}",
+            subText = "还有 $gap 分钟",
+            detail = "${next.start}-${next.end} · ${next.location}\n今天共 ${timed.size} 节课",
+            progressPercent = null,
+            shortCriticalText = "后${gap}分",
+        )
+    }
+
+    private data class NotificationState(
+        val title: String,
+        val summary: String,
+        val subText: String,
+        val detail: String,
+        val progressPercent: Int?,
+        val shortCriticalText: String,
+    )
+}

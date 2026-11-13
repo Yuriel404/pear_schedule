@@ -334,8 +334,8 @@ class SettingsPage extends StatelessWidget {
                     const SizedBox(height: 16),
                     _buildNavCard(
                       context,
-                      title: '桌面组件与实时活动',
-                      description: '今日课程、下一节、周课表与 iPhone 灵动岛',
+                      title: '桌面组件与实时通知',
+                      description: '今日课程、下一节、周课表与状态栏实时通知',
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const WidgetSettingsPage(),

@@ -2,26 +2,29 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../widgets/bottom_safe_area.dart';
 
-/// 桌面小组件与 iPhone 实时活动设置。
+/// 桌面小组件与 Android 课程实时通知设置。
 class WidgetSettingsPage extends StatelessWidget {
   const WidgetSettingsPage({super.key});
 
   @override
   Widget build(BuildContext context) {
     final dependencies = AppScope.of(context);
-    final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
     return ListenableBuilder(
       listenable: dependencies.settings,
       builder: (context, _) {
-        final liveActivityEnabled = dependencies.settings.liveActivityEnabled;
+        final notificationEnabled =
+            dependencies.settings.courseNotificationEnabled;
         return Scaffold(
           appBar: AppBar(
-            title: const Text('桌面组件与实时活动'),
+            title: const Text('桌面组件与实时通知'),
             backgroundColor: Colors.transparent,
           ),
           body: ListView(
@@ -55,7 +58,7 @@ class WidgetSettingsPage extends StatelessWidget {
                   Text(
                     defaultTargetPlatform == TargetPlatform.android
                         ? '添加方式：长按桌面空白处 → 小组件 → 梨课程。'
-                        : 'iOS 桌面组件需要 WidgetKit 扩展，当前版本先提供锁屏实时活动。',
+                        : '桌面组件目前仅在 Android 提供。',
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.45,
@@ -66,28 +69,24 @@ class WidgetSettingsPage extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               _Panel(
-                title: 'iPhone 灵动岛与锁屏',
+                title: '课程实时通知',
                 children: [
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    value: isIos && liveActivityEnabled,
-                    onChanged: isIos
-                        ? (value) {
-                            unawaited(
-                              dependencies.settings.setLiveActivityEnabled(
-                                value,
-                              ),
-                            );
-                            unawaited(dependencies.liveActivity.sync());
-                          }
+                    value: isAndroid && notificationEnabled,
+                    onChanged: isAndroid
+                        ? (value) =>
+                              unawaited(_setNotificationEnabled(context, value))
                         : null,
-                    title: const Text('显示课程实时活动'),
-                    subtitle: const Text('上课前 1 小时到下课前，在灵动岛 / 锁屏显示课程、教室和倒计时'),
+                    title: const Text('显示课程实时通知'),
+                    subtitle: const Text(
+                      '上课前 1 小时到下课前，在状态栏、锁屏和通知中心显示课程、教室与剩余时间',
+                    ),
                   ),
                   Text(
-                    isIos
-                        ? '首次开启后，iOS 会按系统设置决定是否允许显示。'
-                        : '该能力仅在 iPhone 且系统支持灵动岛 / 实时活动时生效。',
+                    isAndroid
+                        ? 'Android 没有统一的灵动岛接口；系统会把常驻通知显示为状态栏通知，部分厂商会在锁屏或顶部胶囊中突出显示。'
+                        : '课程实时通知目前仅在 Android 提供。',
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.45,
@@ -116,11 +115,30 @@ class WidgetSettingsPage extends StatelessWidget {
   Future<void> _refreshAll(BuildContext context) async {
     final dependencies = AppScope.of(context);
     await dependencies.todayWidget.sync();
-    await dependencies.liveActivity.sync();
+    await dependencies.courseNotification.sync();
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('桌面组件已刷新')));
+  }
+
+  Future<void> _setNotificationEnabled(
+    BuildContext context,
+    bool enabled,
+  ) async {
+    final dependencies = AppScope.of(context);
+    if (enabled) {
+      final status = await Permission.notification.request();
+      if (!status.isGranted) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('需要通知权限才能显示课程实时通知')));
+        return;
+      }
+    }
+    await dependencies.settings.setCourseNotificationEnabled(enabled);
+    await dependencies.courseNotification.sync();
   }
 }
 

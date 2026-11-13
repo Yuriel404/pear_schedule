@@ -44,7 +44,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   Future<void> _initializeApp() async {
     await dependencies.syncBackgroundSchedule();
     await dependencies.todayWidget.sync();
-    await dependencies.liveActivity.sync();
+    await dependencies.courseNotification.sync();
   }
 
   /// 回到前台时按 TTL 决定是否静默刷新数据（课程/成绩更新）。
@@ -68,7 +68,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // 回到前台时额外校验「还有没有可用更新」：这一步不受上面 30 分钟 TTL
     // 影响，用户装完新版本回到应用后，「发现新版本」胶囊会立刻消失。
     unawaited(dependencies.notices.refreshAvailableUpdate());
-    unawaited(dependencies.liveActivity.sync());
+    unawaited(dependencies.courseNotification.sync());
   }
 
   Future<void> _syncBackgroundAfterStartup() async {
