@@ -22,6 +22,30 @@ val keystoreProperties = Properties().apply {
 }
 val hasReleaseKeystore = keystorePropertiesFile.exists()
 
+// 可选的 ABI 构建覆盖，供需要单独验证模拟器 / ARM 包的场景使用：
+//   $env:SCHEDULE_ABI_TARGETS = "x86_64"
+//   flutter build apk --debug --target-platform android-x64
+//
+// 未设置时仍维持默认发布口径：只打 armeabi-v7a 与 arm64-v8a。
+// 这里不接受未知值，避免“命令写对了、产物却仍然包含全部 ABI”。
+val requestedAbiTargetsValue =
+    providers.gradleProperty("scheduleAbiTargets").orNull
+        ?: providers.environmentVariable("SCHEDULE_ABI_TARGETS").orNull
+val requestedAbiTargets = requestedAbiTargetsValue
+    ?.split(',')
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+    ?.distinct()
+    .orEmpty()
+val supportedAbiTargets = setOf("armeabi-v7a", "arm64-v8a", "x86_64")
+val unknownAbiTargets = requestedAbiTargets.filterNot(supportedAbiTargets::contains)
+if (unknownAbiTargets.isNotEmpty()) {
+    throw GradleException(
+        "不支持的 scheduleAbiTargets：${unknownAbiTargets.joinToString()}；" +
+            "可选值为 ${supportedAbiTargets.joinToString()}。",
+    )
+}
+
 // 缺少密钥时让 release 构建直接失败，而不是静默退回 debug 签名：
 // debug 签名的包与已发布版本签名不一致，用户安装会报「应用签名不一致」。
 if (!hasReleaseKeystore &&
@@ -58,9 +82,24 @@ android {
         versionName = flutter.versionName
 
         ndk {
-            // 只保留真实设备会用到的两种 ARM ABI。x86_64 只存在于模拟器，
-            // 放进 release 包会白占约 21MB；模拟器验证走 debug 构建（--target-platform android-x64）。
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            // 默认只保留真实设备会用到的两种 ARM ABI。x86_64 只存在于模拟器，
+            // 放进正式包会白占空间；需要单独产包时通过 scheduleAbiTargets 显式覆盖。
+            abiFilters +=
+                requestedAbiTargets.ifEmpty { listOf("armeabi-v7a", "arm64-v8a") }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Flutter 引擎会跟随 target-platform 裁剪，但部分插件的预编译 JNI
+            // 库不会读取 defaultConfig.ndk.abiFilters；这里再按目标 ABI 从最终
+            // APK 中剔除其余 lib/<abi>/，保证产物真正是单 ABI。
+            if (requestedAbiTargets.isNotEmpty()) {
+                excludes +=
+                    supportedAbiTargets
+                        .filterNot(requestedAbiTargets::contains)
+                        .map { "lib/$it/**" }
+            }
         }
     }
 
