@@ -5,6 +5,7 @@ import '../app/app_scope.dart';
 import '../models/course_selection_summary.dart';
 import '../viewmodels/course_selection_view_model.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/course_code_link.dart';
 
 /// 「选课情况汇总」：一级按教务「课程性质」分组，通识选修课内部再按
 /// 选修分类表细分为人文素养类 / 艺术审美类 / 自然科技类等。
@@ -494,10 +495,7 @@ class _CourseRow extends StatelessWidget {
     final scoreForeground = passed
         ? AppColors.primaryDeep
         : Theme.of(context).colorScheme.onErrorContainer;
-    final meta = <String>[
-      if (entry.semester.isNotEmpty) entry.semester,
-      if (entry.courseCode.isNotEmpty) entry.courseCode,
-    ];
+    final meta = <String>[if (entry.semester.isNotEmpty) entry.semester];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -515,6 +513,12 @@ class _CourseRow extends StatelessWidget {
                   color: textPrimary,
                   height: 1.2,
                 ),
+              ),
+              const SizedBox(height: 2),
+              CourseCodeLink(
+                courseCode: entry.courseCode,
+                courseName: entry.title,
+                compact: true,
               ),
               const SizedBox(height: 3),
               Text(

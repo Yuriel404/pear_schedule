@@ -9,6 +9,7 @@ import '../viewmodels/scores_view_model.dart';
 import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/course_code_link.dart';
 import '../widgets/screenshot_privacy_hint.dart';
 import 'score_report_page.dart';
 
@@ -510,6 +511,12 @@ class _ScoreRow extends StatelessWidget {
                   ),
                 ),
               ],
+              const SizedBox(height: 2),
+              CourseCodeLink(
+                courseCode: entry.courseCode,
+                courseName: entry.title,
+                compact: true,
+              ),
               if (metaItems.isNotEmpty) ...[
                 // 教师行（或课程名）与这组小字之间只留 1px，靠行高自然分隔。
                 const SizedBox(height: 1),

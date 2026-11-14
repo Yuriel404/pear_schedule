@@ -5,10 +5,11 @@ import 'detail_row.dart';
 
 /// 详情面板里的一行信息。
 class CourseDetailRowData {
-  const CourseDetailRowData(this.label, this.value);
+  const CourseDetailRowData(this.label, this.value, {this.valueWidget});
 
   final String label;
   final String value;
+  final Widget? valueWidget;
 }
 
 /// 只读课程详情的数据。
@@ -137,7 +138,11 @@ Future<void> showCourseDetailSheet(
                       ),
                       const SizedBox(height: 12),
                       for (final row in data.rows)
-                        DetailRow(label: row.label, value: row.value),
+                        DetailRow(
+                          label: row.label,
+                          value: row.valueWidget == null ? row.value : null,
+                          valueWidget: row.valueWidget,
+                        ),
                     ],
                   ),
                 ),

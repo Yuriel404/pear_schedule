@@ -235,6 +235,7 @@ class ScheduleViewModel extends ViewModel {
           note: noteParts.join(' · '),
           location: exam.examRoom.isEmpty ? '考试地点待定' : exam.examRoom,
           teacher: '考试安排',
+          courseCode: exam.courseCode,
           dayIndex: dayIndex,
           startSection: startSection,
           sectionCount: endSection - startSection + 1,

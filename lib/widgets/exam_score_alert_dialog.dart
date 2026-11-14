@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
+import 'course_code_link.dart';
 
 /// 一次提醒最多列出多少条。
 ///
@@ -31,8 +32,9 @@ Future<void> showExamAlertDialog(
         for (final exam in visible)
           _AlertItem(
             title: exam.title,
+            courseCode: exam.courseCode,
+            courseName: exam.title,
             lines: [
-              if (exam.courseCode.isNotEmpty) '课程号 ${exam.courseCode}',
               if (exam.examTime.isNotEmpty) '时间 ${exam.examTime}',
               if (exam.examRoom.isNotEmpty) '地点 ${exam.examRoom}',
               if (exam.seatNumber.isNotEmpty) '座位 ${exam.seatNumber}',
@@ -82,13 +84,14 @@ Future<void> showScoreAlertDialog(
         for (final change in visible)
           _AlertItem(
             title: change.title,
+            courseCode: change.courseCode,
+            courseName: change.title,
             lines: [
               if (change.added.isNotEmpty)
                 '成绩 ${change.added.map((entry) => entry.score.isEmpty ? '—' : entry.score).join(' / ')}',
               if (change.removed.isNotEmpty)
                 '已移除 ${change.removed.length} 条记录'
                     '${_removedScoresOf(change)}',
-              if (change.courseCode.isNotEmpty) '课程号 ${change.courseCode}',
               if (change.semester.isNotEmpty) '学期 ${change.semester}',
             ],
             highlight: change.added.isEmpty
@@ -189,10 +192,18 @@ class _MoreHint extends StatelessWidget {
 }
 
 class _AlertItem extends StatelessWidget {
-  const _AlertItem({required this.title, required this.lines, this.highlight});
+  const _AlertItem({
+    required this.title,
+    required this.lines,
+    this.courseCode = '',
+    this.courseName = '',
+    this.highlight,
+  });
 
   final String title;
   final List<String> lines;
+  final String courseCode;
+  final String courseName;
 
   /// 需要突出的值（成绩分数）。
   final String? highlight;
@@ -240,6 +251,14 @@ class _AlertItem extends StatelessWidget {
             ],
           ],
         ),
+        if (courseCode.isNotEmpty || courseName.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          CourseCodeLink(
+            courseCode: courseCode,
+            courseName: courseName,
+            compact: true,
+          ),
+        ],
         if (lines.isNotEmpty) ...[
           const SizedBox(height: 6),
           for (final line in lines)

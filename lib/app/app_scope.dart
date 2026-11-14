@@ -59,6 +59,7 @@ import '../viewmodels/network_diagnostic_view_model.dart';
 import '../viewmodels/teacher_schedule_view_model.dart';
 import '../viewmodels/course_selection_view_model.dart';
 import '../services/course_category_service.dart';
+import '../services/course_outline_service.dart';
 
 /// Composition root. No process-global mutable application state.
 class AppDependencies {
@@ -81,6 +82,9 @@ class AppDependencies {
       createDiagnosticStore(preferences),
       alerts: alertCenter,
     );
+    // 课程编号详情：单课大纲按编号缓存；只有缺少编号的页面才会按课程名
+    // 拉取一次课程总库索引。
+    courseOutlines = CourseOutlineService(diagnostics: diagnostics);
     // 设备时钟校准：公告的投放时间窗由客户端判断，判断用的"现在"以 CDN 响应头
     // 的 `Date` 为准（详见 ServerClock）。它只是旁路——校准不上就退回设备时间。
     serverClock = ServerClock(diagnostics: diagnostics);
@@ -456,6 +460,9 @@ class AppDependencies {
 
   /// 选修课分类表（课程号 / 课程名 → 类别）。
   late final CourseCategoryService courseCategories;
+
+  /// 课程总库镜像：课程大纲与“课程名 → 唯一编号”反查。
+  late final CourseOutlineService courseOutlines;
 
   /// 选课情况汇总（选修课按类别统计）。
   late final CourseSelectionViewModel courseSelection;

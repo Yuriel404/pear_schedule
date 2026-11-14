@@ -11,6 +11,7 @@ import '../models/course_block_data.dart';
 import '../viewmodels/classroom_schedule_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/course_code_link.dart';
 import '../widgets/course_detail_sheet.dart';
 import '../widgets/course_query_widgets.dart';
 import '../widgets/query_form_fields.dart';
@@ -735,6 +736,11 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
               '周次',
               ClassroomWeekPage._formatWeeks(course.activeWeeks),
             ),
+            CourseDetailRowData(
+              '课程编号',
+              '',
+              valueWidget: CourseCodeLink(courseName: course.courseName),
+            ),
             if (course.classNames.isNotEmpty)
               // 教务这一列给的是班级代码，不是班级名称，标签如实写。
               CourseDetailRowData('班级代码', course.classesText),
@@ -1108,6 +1114,8 @@ class _RoomCourseBlock extends StatelessWidget {
                   color: AppColors.textSecondary(context),
                 ),
               ),
+              const SizedBox(height: 2),
+              CourseCodeLink(courseName: course.courseName, compact: true),
             ],
           ),
         ),
@@ -1260,6 +1268,7 @@ class ClassroomWeekPage extends StatelessWidget {
           location: entry.teacher.isEmpty ? '教师未知' : entry.teacher,
           teacher: entry.teacher,
           className: entry.classesText,
+          courseCode: resolveLocalCourseCode(context, entry.courseName) ?? '',
           dayIndex: entry.dayIndex,
           startSection: entry.startSection,
           sectionCount: entry.sectionCount,
@@ -1372,6 +1381,14 @@ class ClassroomWeekPage extends StatelessWidget {
                   '${clockText.isEmpty ? '' : '  $clockText'}',
             ),
             CourseDetailRowData('周次', _formatWeeks(block.activeWeeks)),
+            CourseDetailRowData(
+              '课程编号',
+              '',
+              valueWidget: CourseCodeLink(
+                courseCode: block.courseCode,
+                courseName: block.title,
+              ),
+            ),
             if (block.className.isNotEmpty)
               // 教务这一列给的是班级代码（如 9241042201），不是班级名称，
               // 标签如实写，免得被当成班号。
@@ -1401,5 +1418,3 @@ class ClassroomWeekPage extends StatelessWidget {
     return '第 ${parts.join('、')} 周';
   }
 }
-
-

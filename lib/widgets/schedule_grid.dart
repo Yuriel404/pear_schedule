@@ -14,6 +14,7 @@ import '../models/course_block_data.dart';
 import '../models/course_overlap_order.dart';
 import '../models/schedule_row_height_mode.dart';
 import 'app_confirm_dialog.dart';
+import 'course_code_link.dart';
 import 'course_text_display.dart';
 import 'detail_row.dart';
 import 'schedule_row_height.dart';
@@ -444,7 +445,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           ),
           const SizedBox(height: 10),
           if (item.courseCode.isNotEmpty)
-            DetailRow(label: '课程号', value: item.courseCode),
+            DetailRow(
+              label: '课程号',
+              valueWidget: CourseCodeLink(
+                courseCode: item.courseCode,
+                courseName: item.title,
+              ),
+            ),
           if (item.credit.isNotEmpty)
             DetailRow(label: '学分', value: item.credit),
           DetailRow(label: isExamItem ? '考试地点' : '上课地点', value: locationText),

@@ -3,10 +3,16 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 
 class DetailRow extends StatelessWidget {
-  const DetailRow({super.key, required this.label, required this.value});
+  const DetailRow({
+    super.key,
+    required this.label,
+    this.value,
+    this.valueWidget,
+  }) : assert(value != null || valueWidget != null);
 
   final String label;
-  final String value;
+  final String? value;
+  final Widget? valueWidget;
 
   @override
   Widget build(BuildContext context) {
@@ -30,15 +36,17 @@ class DetailRow extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Text(
-              value,
-              style: TextStyle(
-                color: AppColors.textPrimary(context),
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                height: 1.4,
-              ),
-            ),
+            child:
+                valueWidget ??
+                Text(
+                  value!,
+                  style: TextStyle(
+                    color: AppColors.textPrimary(context),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    height: 1.4,
+                  ),
+                ),
           ),
         ],
       ),

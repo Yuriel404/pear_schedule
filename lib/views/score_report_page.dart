@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../app/app_scope.dart';
 import '../models/score_entry.dart';
 import '../viewmodels/scores_view_model.dart';
+import '../widgets/course_code_link.dart';
 
 /// 成绩单预览与图片分享。
 ///
@@ -473,6 +474,13 @@ class _CourseLine extends StatelessWidget {
                     color: _ReportContent._titleColor,
                     height: 1.3,
                   ),
+                ),
+                const SizedBox(height: 2),
+                CourseCodeLink(
+                  courseCode: entry.courseCode,
+                  courseName: entry.title,
+                  compact: true,
+                  color: _ReportContent._accent,
                 ),
                 if (meta.isNotEmpty) ...[
                   const SizedBox(height: 3),

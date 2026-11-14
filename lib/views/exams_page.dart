@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../viewmodels/exams_view_model.dart';
+import '../widgets/course_code_link.dart';
 import '../models/exam_entry.dart';
 import '../widgets/bottom_safe_area.dart';
 
@@ -185,13 +186,9 @@ class _ExamCard extends StatelessWidget {
                     ),
                     if (exam.courseCode.isNotEmpty) ...[
                       const SizedBox(height: 6),
-                      Text(
-                        exam.courseCode,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary(context),
-                        ),
+                      CourseCodeLink(
+                        courseCode: exam.courseCode,
+                        courseName: exam.title,
                       ),
                     ],
                   ],

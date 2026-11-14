@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
 import '../viewmodels/course_query_view_model.dart';
+import 'course_code_link.dart';
 import 'detail_row.dart';
 import 'text_fit.dart';
 
@@ -354,6 +355,7 @@ class CourseQueryLessonTile extends StatelessWidget {
     required this.startSection,
     required this.sectionCount,
     required this.conflictLookup,
+    this.courseCode = '',
   });
 
   final String title;
@@ -367,6 +369,7 @@ class CourseQueryLessonTile extends StatelessWidget {
   final int startSection;
   final int sectionCount;
   final ConflictLookup conflictLookup;
+  final String courseCode;
 
   @override
   Widget build(BuildContext context) {
@@ -421,6 +424,14 @@ class CourseQueryLessonTile extends StatelessWidget {
                 ),
             ],
           ),
+          if (courseCode.isNotEmpty || title.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            CourseCodeLink(
+              courseCode: courseCode,
+              courseName: title,
+              compact: true,
+            ),
+          ],
           const SizedBox(height: 6),
           Text(
             '$timeText · $location',
@@ -1094,7 +1105,13 @@ void showCourseQueryDetails(
                   value: formatWeeksLabel(block.activeWeeks),
                 ),
                 if (block.courseCode.isNotEmpty)
-                  DetailRow(label: '课程编号', value: block.courseCode),
+                  DetailRow(
+                    label: '课程编号',
+                    valueWidget: CourseCodeLink(
+                      courseCode: block.courseCode,
+                      courseName: block.title,
+                    ),
+                  ),
                 const SizedBox(height: 6),
                 Container(
                   width: double.infinity,
