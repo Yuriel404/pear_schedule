@@ -9,6 +9,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
+import '../widgets/consent_document_dialog.dart';
 import '../widgets/list_skeleton.dart';
 import 'zxzx_consult_ask_page.dart';
 
@@ -77,13 +78,17 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       // 本地存储异常时照常展示：声明不能因为读不到设置被跳过。
     }
     if (!mounted) return false;
-    final result = await showDialog<({bool agreed, bool dontRemind})>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const _DisclaimerDialog(),
+    final result = await showConsentDocumentDialog(
+      context,
+      title: '梨课程「师生服务平台」功能免责声明',
+      subtitle: '使用本功能前，请完整阅读并确认以下说明',
+      content: _disclaimerText,
+      allowDontRemind: true,
+      dontRemindTitle: '不再提醒',
+      dontRemindDescription: '下次进入直接使用；清除应用数据后会重新展示',
     );
     if (!mounted) return false;
-    if (result == null || !result.agreed) {
+    if (result == null || !result.accepted) {
       Navigator.of(context).maybePop();
       return false;
     }
@@ -373,141 +378,141 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
         builder: (context, setSheetState) => ListenableBuilder(
           listenable: viewModel,
           builder: (context, _) => ConstrainedBox(
-          // 部门有 60 多个，Wrap 在窄屏上能折出十几行——不给滚动会直接
-          // Bottom overflowed。限制 75% 屏高并把内容放进滚动区。
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(sheetContext).size.height * 0.75,
-          ),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
+            // 部门有 60 多个，Wrap 在窄屏上能折出十几行——不给滚动会直接
+            // Bottom overflowed。限制 75% 屏高并把内容放进滚动区。
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(sheetContext).size.height * 0.75,
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-              Text(
-                '搜索',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary(context),
-                ),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _search,
-                // 不自动抢焦点：点开弹层时键盘会立刻顶上来，把下面的部门
-                // 选项全推走，用户还得先收键盘。
-                textInputAction: TextInputAction.search,
-                // 清空关键词即停止该条件筛选，不必等「完成」或「重置」；
-                // 其他输入等「完成 / 回车」再请求，避免逐字打网络。
-                onChanged: (value) {
-                  if (value.trim().isNotEmpty) return;
-                  if (viewModel.searchText.isEmpty) return;
-                  viewModel.setSearchText('');
-                  unawaited(viewModel.applySearch());
-                },
-                onSubmitted: (value) {
-                  viewModel.setSearchText(value);
-                  unawaited(viewModel.applySearch());
-                  Navigator.of(sheetContext).pop();
-                },
-                decoration: _searchDecoration(
-                  context,
-                  '搜索标题或问题内容',
-                  onSearch: () {
-                    viewModel.setSearchText(_search.text);
-                    unawaited(viewModel.applySearch());
-                    Navigator.of(sheetContext).pop();
-                  },
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                '部门',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary(context),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ChoiceChip(
-                    label: const Text('全部'),
-                    selected: viewModel.zone == null,
-                    onSelected: (_) => viewModel.setZone(null),
-                  ),
-                  for (final zone
-                      in viewModel.zones.take(
-                        _showAllZones ? viewModel.zones.length : _zoneLimit,
-                      ))
-                    ChoiceChip(
-                      label: Text(zone.name),
-                      selected: viewModel.zone?.wid == zone.wid,
-                      // 再点一次已选中的部门即取消筛选（立即按「全部」重载）。
-                      onSelected: (selected) =>
-                          viewModel.setZone(selected ? zone : null),
-                    ),
-                  if (viewModel.zones.length > _zoneLimit)
-                    ActionChip(
-                      label: Text(
-                        _showAllZones
-                            ? '收起'
-                            : '更多 ${viewModel.zones.length - _zoneLimit}',
-                      ),
-                      onPressed: () =>
-                          setSheetState(() => _showAllZones = !_showAllZones),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 22),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () {
-                        viewModel.setZone(null);
-                        _search.clear();
-                        viewModel.setSearchText('');
-                        unawaited(viewModel.applySearch());
-                      },
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: secondary,
-                        side: BorderSide.none,
-                        backgroundColor: AppColors.cardSoft(context),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      child: const Text('重置'),
+                  Text(
+                    '搜索',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () {
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _search,
+                    // 不自动抢焦点：点开弹层时键盘会立刻顶上来，把下面的部门
+                    // 选项全推走，用户还得先收键盘。
+                    textInputAction: TextInputAction.search,
+                    // 清空关键词即停止该条件筛选，不必等「完成」或「重置」；
+                    // 其他输入等「完成 / 回车」再请求，避免逐字打网络。
+                    onChanged: (value) {
+                      if (value.trim().isNotEmpty) return;
+                      if (viewModel.searchText.isEmpty) return;
+                      viewModel.setSearchText('');
+                      unawaited(viewModel.applySearch());
+                    },
+                    onSubmitted: (value) {
+                      viewModel.setSearchText(value);
+                      unawaited(viewModel.applySearch());
+                      Navigator.of(sheetContext).pop();
+                    },
+                    decoration: _searchDecoration(
+                      context,
+                      '搜索标题或问题内容',
+                      onSearch: () {
                         viewModel.setSearchText(_search.text);
                         unawaited(viewModel.applySearch());
                         Navigator.of(sheetContext).pop();
                       },
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      child: const Text('完成'),
                     ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    '部门',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('全部'),
+                        selected: viewModel.zone == null,
+                        onSelected: (_) => viewModel.setZone(null),
+                      ),
+                      for (final zone in viewModel.zones.take(
+                        _showAllZones ? viewModel.zones.length : _zoneLimit,
+                      ))
+                        ChoiceChip(
+                          label: Text(zone.name),
+                          selected: viewModel.zone?.wid == zone.wid,
+                          // 再点一次已选中的部门即取消筛选（立即按「全部」重载）。
+                          onSelected: (selected) =>
+                              viewModel.setZone(selected ? zone : null),
+                        ),
+                      if (viewModel.zones.length > _zoneLimit)
+                        ActionChip(
+                          label: Text(
+                            _showAllZones
+                                ? '收起'
+                                : '更多 ${viewModel.zones.length - _zoneLimit}',
+                          ),
+                          onPressed: () => setSheetState(
+                            () => _showAllZones = !_showAllZones,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 22),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () {
+                            viewModel.setZone(null);
+                            _search.clear();
+                            viewModel.setSearchText('');
+                            unawaited(viewModel.applySearch());
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: secondary,
+                            side: BorderSide.none,
+                            backgroundColor: AppColors.cardSoft(context),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          child: const Text('重置'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () {
+                            viewModel.setSearchText(_search.text);
+                            unawaited(viewModel.applySearch());
+                            Navigator.of(sheetContext).pop();
+                          },
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          child: const Text('完成'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              ],
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -1412,166 +1417,6 @@ class _FilterChip extends StatelessWidget {
       backgroundColor: AppColors.cardSoft(context),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-      ),
-    );
-  }
-}
-
-/// 进入「师生服务平台」后的全屏免责声明。
-///
-/// 必须滑动阅读到底部才能同意；勾选「不再提醒」后由页面把标记写入本地，
-/// 下次进入直接跳过。不接受则退出本功能。
-class _DisclaimerDialog extends StatefulWidget {
-  const _DisclaimerDialog();
-
-  @override
-  State<_DisclaimerDialog> createState() => _DisclaimerDialogState();
-}
-
-class _DisclaimerDialogState extends State<_DisclaimerDialog> {
-  final ScrollController _scroll = ScrollController();
-  bool _readToEnd = false;
-  bool _dontRemind = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(_checkReadToEnd);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkReadToEnd());
-  }
-
-  void _checkReadToEnd() {
-    if (!mounted || !_scroll.hasClients) return;
-    final position = _scroll.position;
-    final atEnd =
-        position.maxScrollExtent <= 0 ||
-        position.pixels >= position.maxScrollExtent - 12;
-    if (atEnd != _readToEnd) setState(() => _readToEnd = atEnd);
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _agree() {
-    Navigator.of(
-      context,
-    ).pop((agreed: true, dontRemind: _dontRemind));
-  }
-
-  void _decline() {
-    Navigator.of(context).pop((agreed: false, dontRemind: false));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final secondary = AppColors.textSecondary(context);
-    return PopScope(
-      // 强制阅读：不允许返回键直接跳过声明。
-      canPop: false,
-      child: Dialog.fullscreen(
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                child: Text(
-                  '梨课程「师生服务平台」功能免责声明',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    height: 1.4,
-                    color: AppColors.textPrimary(context),
-                  ),
-                ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: Scrollbar(
-                  controller: _scroll,
-                  thumbVisibility: true,
-                  child: SingleChildScrollView(
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
-                    child: Text(
-                      _disclaimerText,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.7,
-                        color: AppColors.textPrimary(context),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (!_readToEnd)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      '请向下滑动阅读完整声明后继续',
-                      style: TextStyle(fontSize: 11.5, color: secondary),
-                    ),
-                  ),
-                ),
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(
-                      color: AppColors.cardSoft(context),
-                      width: 1,
-                    ),
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CheckboxListTile(
-                      value: _dontRemind,
-                      onChanged: (value) =>
-                          setState(() => _dontRemind = value ?? false),
-                      title: const Text(
-                        '不再提醒',
-                        style: TextStyle(fontSize: 13),
-                      ),
-                      controlAffinity: ListTileControlAffinity.leading,
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: _decline,
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                            child: const Text('不同意并退出'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: _readToEnd ? _agree : null,
-                            style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                            child: const Text('同意并继续'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
