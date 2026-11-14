@@ -178,7 +178,8 @@ class _OutlineBody extends StatelessWidget {
               ),
             ),
           ],
-          if (outline.ideology.isNotEmpty) ...[
+          if (outline.ideology.isNotEmpty &&
+              !data.chapters.any((chapter) => chapter.ideology.isNotEmpty)) ...[
             const SizedBox(height: 12),
             _Section(
               icon: Icons.lightbulb_outline_rounded,

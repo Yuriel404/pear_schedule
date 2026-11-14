@@ -23,6 +23,7 @@ class CourseCodeLink extends StatefulWidget {
     this.lookupByName = true,
     this.color,
     this.service,
+    this.placeholder,
   });
 
   final String courseCode;
@@ -34,6 +35,7 @@ class CourseCodeLink extends StatefulWidget {
   final bool lookupByName;
   final Color? color;
   final CourseOutlineService? service;
+  final String? placeholder;
 
   @override
   State<CourseCodeLink> createState() => _CourseCodeLinkState();
@@ -122,7 +124,17 @@ class _CourseCodeLinkState extends State<CourseCodeLink> {
 
   @override
   Widget build(BuildContext context) {
-    if (_resolvedCode.isEmpty) return const SizedBox.shrink();
+    if (_resolvedCode.isEmpty) {
+      final placeholder = widget.placeholder?.trim() ?? '';
+      if (placeholder.isEmpty) return const SizedBox.shrink();
+      return Text(
+        placeholder,
+        style: TextStyle(
+          fontSize: widget.compact ? 10.5 : 13,
+          color: AppColors.textSecondary(context),
+        ),
+      );
+    }
     final color = widget.color ?? AppColors.primaryDeep;
     final label = widget.showLabel && !widget.compact
         ? '课程编号 $_resolvedCode'

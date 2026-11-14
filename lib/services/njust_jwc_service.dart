@@ -3651,13 +3651,15 @@ class NjustJwcService {
   ///
   /// 服务端校验：标题 ≤20 字、内容 ≤200 字。[imageToken] 为配图的
   /// fileToken（客户端自生成，见 [uploadConsultImage]），无图时留空；
-  /// [phone] 可选，填了学校会用于联系与消息提醒。
+  /// [phone] 可选，填了学校会用于联系与消息提醒；[complaintRequest] 仅在
+  /// 「投诉」类型下提交，对应学校的处理诉求字段 `HOW_TODO`。
   Future<void> createConsult({
     required String title,
     required String content,
     required String zoneId,
     required String typeId,
     String phone = '',
+    String complaintRequest = '',
     String imageToken = '',
   }) {
     return _withSessionRecovery(() async {
@@ -3678,6 +3680,7 @@ class NjustJwcService {
           'GK': 'YES',
           'XXTX': '1',
           if (phone.isNotEmpty) 'LXFS': phone,
+          if (complaintRequest.isNotEmpty) 'HOW_TODO': complaintRequest,
           if (imageToken.isNotEmpty) 'TP': imageToken,
         },
         label: '发布咨询',

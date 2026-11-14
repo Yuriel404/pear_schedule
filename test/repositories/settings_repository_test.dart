@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:njust_schedule/data/course_color_palette.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
 import 'package:njust_schedule/services/image_picker_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
@@ -118,6 +119,23 @@ void main() {
     final reopened = LocalSettingsRepository(storage, ImagePickerService());
     await reopened.restore();
     expect(reopened.dataCollectionEnabled, isFalse);
+  });
+
+  test('课程配色方案持久化，未知存档回落到默认方案', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+    expect(settings.courseColorScheme, CourseColorScheme.fresh);
+
+    await settings.setCourseColorScheme(CourseColorScheme.ocean);
+    final reopened = LocalSettingsRepository(storage, ImagePickerService());
+    await reopened.restore();
+    expect(reopened.courseColorScheme, CourseColorScheme.ocean);
+
+    storage.values['course_color_scheme'] = 'unknown';
+    final fallback = LocalSettingsRepository(storage, ImagePickerService());
+    await fallback.restore();
+    expect(fallback.courseColorScheme, CourseColorScheme.fresh);
   });
 
   test('后台检查：默认双关；老存档的「总开关 + 子开关」迁移成两个独立开关', () async {

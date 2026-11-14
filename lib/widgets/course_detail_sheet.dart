@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_scope.dart';
 import 'detail_row.dart';
 
 /// 详情面板里的一行信息。
@@ -98,6 +99,9 @@ Future<void> showCourseDetailSheet(
                               color: AppColors.courseCardColor(
                                 context,
                                 data.color,
+                                scheme: AppScope.of(
+                                  context,
+                                ).settings.courseColorScheme,
                               ),
                               borderRadius: BorderRadius.circular(4),
                             ),

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../models/course_category_catalog.dart';
 import '../models/course_block_data.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/schedule_repository.dart';
@@ -76,6 +77,14 @@ abstract class CourseQueryViewModel extends ViewModel {
   bool get isLoggedIn => account.isLoggedIn;
   bool get isGraduateAccount => account.isGraduateAccount;
   String? get semesterName => schedule.semesterName;
+
+  /// 按课程名从本人课表补课程号与学分。
+  ///
+  /// 教师课表和按课程名课表接口本身不保证返回这些字段；同名对应多个编号或
+  /// 学分时不猜，保留空值交给详情页的课程库链接继续按课程名匹配。
+  ({String courseCode, String credit}) localCourseInfo(String courseName) {
+    return courseInfoByName(schedule.scheduleCourses, courseName);
+  }
 
   /// 当前周（由开学日期推算）；没有开学日期时返回 null。
   int? get currentWeek {
@@ -222,4 +231,28 @@ abstract class CourseQueryViewModel extends ViewModel {
     }
     return false;
   }
+}
+
+/// 课程名 → 唯一课程号 / 学分；同名对应多个值时不做猜测。
+({String courseCode, String credit}) courseInfoByName(
+  Iterable<CourseBlockData> courses,
+  String courseName,
+) {
+  final normalized = normalizeCourseName(courseName);
+  if (normalized.isEmpty) {
+    return (courseCode: '', credit: '');
+  }
+  final codes = <String>{};
+  final credits = <String>{};
+  for (final course in courses) {
+    if (normalizeCourseName(course.title) != normalized) continue;
+    final code = course.courseCode.trim();
+    final credit = course.credit.trim();
+    if (code.isNotEmpty) codes.add(code);
+    if (credit.isNotEmpty) credits.add(credit);
+  }
+  return (
+    courseCode: codes.length == 1 ? codes.single : '',
+    credit: credits.length == 1 ? credits.single : '',
+  );
 }

@@ -408,7 +408,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 width: 14,
                 height: 14,
                 decoration: BoxDecoration(
-                  color: AppColors.courseCardColor(context, item.color),
+                  color: AppColors.courseCardColor(
+                    context,
+                    item.color,
+                    scheme: AppScope.of(context).settings.courseColorScheme,
+                  ),
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
@@ -446,10 +450,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           const SizedBox(height: 10),
           if (item.courseCode.isNotEmpty)
             DetailRow(
-              label: '课程号',
+              label: '课程编号',
               valueWidget: CourseCodeLink(
                 courseCode: item.courseCode,
                 courseName: item.title,
+                showLabel: false,
               ),
             ),
           if (item.credit.isNotEmpty)
@@ -1489,6 +1494,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                     AppColors.courseCardColor(
                                                       context,
                                                       course.color,
+                                                      scheme:
+                                                          AppScope.of(context)
+                                                              .settings
+                                                              .courseColorScheme,
                                                     ),
                                                 borderRadius:
                                                     BorderRadius.circular(

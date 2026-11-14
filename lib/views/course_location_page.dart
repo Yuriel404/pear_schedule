@@ -862,6 +862,7 @@ class _CourseLocationList extends StatelessWidget {
       itemCount: entries.length,
       itemBuilder: (context, index) {
         final entry = entries[index];
+        final block = viewModel.blocksOfCourseLocations([entry]).first;
         return CourseQueryLessonTile(
           title: entry.courseName,
           location: entry.hasLocation ? entry.location : '地点未知',
@@ -875,6 +876,11 @@ class _CourseLocationList extends StatelessWidget {
           dayIndex: entry.dayIndex,
           startSection: entry.startSection,
           sectionCount: entry.sectionCount,
+          onTap: () => showCourseQueryDetails(
+            context,
+            viewModel: viewModel,
+            block: block,
+          ),
           conflictLookup: (dayIndex, startSection, sectionCount) =>
               viewModel.conflictingOwnCourse(
                 dayIndex: dayIndex,

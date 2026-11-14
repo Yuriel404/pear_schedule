@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
 import '../viewmodels/course_query_view_model.dart';
@@ -356,6 +357,7 @@ class CourseQueryLessonTile extends StatelessWidget {
     required this.sectionCount,
     required this.conflictLookup,
     this.courseCode = '',
+    this.onTap,
   });
 
   final String title;
@@ -370,6 +372,7 @@ class CourseQueryLessonTile extends StatelessWidget {
   final int sectionCount;
   final ConflictLookup conflictLookup;
   final String courseCode;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -379,14 +382,19 @@ class CourseQueryLessonTile extends StatelessWidget {
     // 连时间都解析不出来时不下「可蹭」的结论，宁可不给结论。
     final canAudit = hasSlot && conflict == null;
     // 与结果面板的边框叠在一起会变成"框中框"：这里只留底色，不描边。
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
+    final radius = BorderRadius.circular(16);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
         color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -470,7 +478,10 @@ class CourseQueryLessonTile extends StatelessWidget {
               ),
             ),
           ],
-        ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -893,10 +904,15 @@ class _ReadOnlyCourseCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
-        // 与主课表卡片同一套观感：底色 + 细描边 + 轻阴影。
+        // 查询课表更密集：用底色和细描边区分卡片，不再叠阴影，避免相邻
+        // 卡片之间出现被格子裁断的灰色硬边。
         child: Ink(
           decoration: BoxDecoration(
-            color: AppColors.courseCardColor(context, block.color),
+            color: AppColors.courseCardColor(
+              context,
+              block.color,
+              scheme: AppScope.of(context).settings.courseColorScheme,
+            ),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: AppColors.isDark(context)
@@ -904,13 +920,6 @@ class _ReadOnlyCourseCard extends StatelessWidget {
                   : const Color(0x220F172A),
               width: 0.8,
             ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x16000000),
-                blurRadius: 12,
-                offset: Offset(0, 6),
-              ),
-            ],
           ),
           // 内边距不在这里给：左右内边距要按「课程名差多少」动态收窄
           // （见下面的 textFit），改由内容外侧的 Padding 施加。
@@ -1090,6 +1099,17 @@ void showCourseQueryDetails(
                 ),
                 const SizedBox(height: 10),
                 DetailRow(
+                  label: '课程编号',
+                  valueWidget: CourseCodeLink(
+                    courseCode: block.courseCode,
+                    courseName: block.title,
+                    showLabel: false,
+                    placeholder: '编号待匹配',
+                  ),
+                ),
+                if (block.credit.isNotEmpty)
+                  DetailRow(label: '学分', value: block.credit),
+                DetailRow(
                   label: '上课时间',
                   value:
                       '${scheduleDays[block.dayIndex]}  '
@@ -1104,14 +1124,6 @@ void showCourseQueryDetails(
                   label: '上课周次',
                   value: formatWeeksLabel(block.activeWeeks),
                 ),
-                if (block.courseCode.isNotEmpty)
-                  DetailRow(
-                    label: '课程编号',
-                    valueWidget: CourseCodeLink(
-                      courseCode: block.courseCode,
-                      courseName: block.title,
-                    ),
-                  ),
                 const SizedBox(height: 6),
                 Container(
                   width: double.infinity,

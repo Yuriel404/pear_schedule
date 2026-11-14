@@ -6,12 +6,13 @@ import 'package:image_picker/image_picker.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
 
 /// 提问（发布咨询）。
 ///
 /// 服务端限制：标题 ≤20 字、内容 ≤200 字、配图 ≤3 张。选择「投诉」类型时
-/// 学校网页还要求处理方式等额外字段，App 提交失败时请改用学校页面。
+/// 自动增加学校要求的处理诉求（`HOW_TODO`）字段并作为必填项提交。
 class ZxzxConsultAskPage extends StatefulWidget {
   const ZxzxConsultAskPage({super.key});
 
@@ -26,6 +27,7 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
   final _title = TextEditingController();
   final _content = TextEditingController();
   final _phone = TextEditingController();
+  final _complaintRequest = TextEditingController();
 
   String? _zoneId;
   String? _typeId;
@@ -39,7 +41,19 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
   bool get _hasDraft =>
       _title.text.trim().isNotEmpty ||
       _content.text.trim().isNotEmpty ||
+      _complaintRequest.text.trim().isNotEmpty ||
       _images.isNotEmpty;
+
+  ZxzxConsultType? get _selectedType {
+    final typeId = _typeId;
+    if (typeId == null) return null;
+    for (final type in _viewModel.types) {
+      if (type.wid == typeId) return type;
+    }
+    return null;
+  }
+
+  bool get _isComplaint => _selectedType?.isComplaint ?? false;
 
   @override
   void initState() {
@@ -50,6 +64,7 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
     _title.addListener(_onDraftChanged);
     _content.addListener(_onDraftChanged);
     _phone.addListener(_onDraftChanged);
+    _complaintRequest.addListener(_onDraftChanged);
     _loadUser();
   }
 
@@ -58,9 +73,11 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
     _title.removeListener(_onDraftChanged);
     _content.removeListener(_onDraftChanged);
     _phone.removeListener(_onDraftChanged);
+    _complaintRequest.removeListener(_onDraftChanged);
     _title.dispose();
     _content.dispose();
     _phone.dispose();
+    _complaintRequest.dispose();
     super.dispose();
   }
 
@@ -160,6 +177,13 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
       _snack('标题和问题内容都要填');
       return;
     }
+    final complaintRequest = _isComplaint
+        ? _complaintRequest.text.trim()
+        : '';
+    if (_isComplaint && complaintRequest.isEmpty) {
+      _snack('请填写投诉诉求或希望的处理方式');
+      return;
+    }
     setState(() => _submitting = true);
     try {
       await _viewModel.ask(
@@ -168,6 +192,7 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
         zoneId: _zoneId!,
         typeId: _typeId!,
         phone: _phone.text.trim(),
+        complaintRequest: complaintRequest,
         images: List.of(_images),
       );
       if (!mounted) return;
@@ -374,6 +399,58 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
               ),
             ],
           ),
+          if (_isComplaint)
+            _section(
+              title: '投诉补充信息',
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryTint.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.assignment_outlined,
+                        size: 18,
+                        color: AppColors.primaryDeep,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '投诉类型需要额外填写你的诉求。学校会把问题内容和'
+                          '处理诉求一起交给受理部门。',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            height: 1.5,
+                            color: AppColors.textSecondary(context),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextField(
+                  controller: _complaintRequest,
+                  maxLines: 4,
+                  maxLength: 200,
+                  buildCounter:
+                      (
+                        context, {
+                        required currentLength,
+                        required isFocused,
+                        maxLength,
+                      }) => _counter(currentLength, 200),
+                  decoration: _field(
+                    '投诉诉求',
+                    hint: '请说明希望学校如何处理，例如整改、解释或联系核实',
+                  ),
+                ),
+              ],
+            ),
           _section(
             title: '联系方式 可选',
             children: [
@@ -506,7 +583,8 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
             ],
           ),
           Text(
-            '提交后可在「我的咨询」里查看或删除；选择“投诉”类型若提交失败，请到学校师生服务平台网页提交。',
+            '提交后可在「我的咨询」里查看或删除。'
+            '选择“投诉”时会额外提交处理诉求，字段会随类型自动切换。',
             style: TextStyle(fontSize: 11.5, color: secondary, height: 1.5),
           ),
         ],

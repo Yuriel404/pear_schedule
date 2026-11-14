@@ -160,10 +160,14 @@ class ZxzxZone {
   factory ZxzxZone.fromJson(Map<dynamic, dynamic> json) {
     return ZxzxZone(
       wid: zxzxField(json, const ['WID', 'wid', 'ID', 'id', 'ZXQID']),
-      name: zxzxField(
-        json,
-        const ['ZXQMC', 'ZXQ', 'MC', 'NAME', 'name', 'TITLE'],
-      ),
+      name: zxzxField(json, const [
+        'ZXQMC',
+        'ZXQ',
+        'MC',
+        'NAME',
+        'name',
+        'TITLE',
+      ]),
     );
   }
 
@@ -190,13 +194,22 @@ class ZxzxConsultType {
   final String wid;
   final String name;
 
+  /// 学校当前把投诉类型的名称固定为「投诉」；类型 ID 可能随环境变化，
+  /// 因此表单按名称判断，避免写死某一个 WID。
+  bool get isComplaint => name.contains('投诉');
+
   factory ZxzxConsultType.fromJson(Map<dynamic, dynamic> json) {
     return ZxzxConsultType(
       wid: zxzxField(json, const ['WID', 'wid', 'ID', 'id']),
-      name: zxzxField(
-        json,
-        const ['ZXLXMC', 'ZXLB', 'ZXLX', 'MC', 'NAME', 'name', 'TITLE'],
-      ),
+      name: zxzxField(json, const [
+        'ZXLXMC',
+        'ZXLB',
+        'ZXLX',
+        'MC',
+        'NAME',
+        'name',
+        'TITLE',
+      ]),
     );
   }
 
@@ -270,7 +283,13 @@ class ZxzxConsultItem {
     return ZxzxConsultItem(
       wid: zxzxField(json, const ['WID', 'wid', 'ID', 'id']),
       title: zxzxField(json, const ['ZXBT', 'BT', 'TITLE', 'title']),
-      content: zxzxField(json, const ['WT', 'WTNR', 'NR', 'CONTENT', 'content']),
+      content: zxzxField(json, const [
+        'WT',
+        'WTNR',
+        'NR',
+        'CONTENT',
+        'content',
+      ]),
       asker: zxzxField(json, const ['TWRXM', 'TWR', 'XM', 'NAME']),
       askerId: zxzxField(json, const ['TWR', 'TWRGH', 'TWRID']),
       askedAt: zxzxField(json, const ['TWSJ', 'FBSJ', 'SJ', 'TIME']),
@@ -306,7 +325,9 @@ class ZxzxConsultItem {
       final item = ZxzxConsultItem.fromJson(row);
       // 没有任何标题 / 问题描述的行不是咨询记录（比如嵌进来的字典）；
       // 同一条记录在包裹里可能重复出现，按 WID 去重。
-      if (item.wid.isEmpty || item.displayTitle.isEmpty || !seen.add(item.wid)) {
+      if (item.wid.isEmpty ||
+          item.displayTitle.isEmpty ||
+          !seen.add(item.wid)) {
         continue;
       }
       items.add(item);
@@ -458,6 +479,9 @@ class ZxzxConsultDetail {
       final own = ZxzxReply.fromJson(consult);
       if (own.content.isNotEmpty) replies.add(own);
     }
-    return ZxzxConsultDetail(item: ZxzxConsultItem.fromJson(consult), replies: replies);
+    return ZxzxConsultDetail(
+      item: ZxzxConsultItem.fromJson(consult),
+      replies: replies,
+    );
   }
 }

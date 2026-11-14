@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../data/course_color_palette.dart';
+
 class AppColors {
   static const primary = Color(0xFF9A8AE6);
   static const primaryDeep = Color(0xFF7F6DCE);
@@ -71,9 +73,14 @@ class AppColors {
   static Color scheduleGridBackground(BuildContext context) =>
       isDark(context) ? const Color(0xFF322E48) : const Color(0xFFFBF8FF);
 
-  static Color courseCardColor(BuildContext context, Color lightColor) {
+  static Color courseCardColor(
+    BuildContext context,
+    Color lightColor, {
+    CourseColorScheme scheme = CourseColorScheme.fresh,
+  }) {
+    final mappedLightColor = courseColorForScheme(lightColor, scheme);
     if (!isDark(context)) {
-      return lightColor;
+      return mappedLightColor;
     }
 
     const darkPaletteMap = {
@@ -119,13 +126,13 @@ class AppColors {
       0xFFFFDCE8: Color(0xFF764E63),
     };
 
-    final mapped = darkPaletteMap[lightColor.toARGB32()];
+    final mapped = darkPaletteMap[mappedLightColor.toARGB32()];
     if (mapped != null) {
       return mapped;
     }
 
     return Color.alphaBlend(
-      lightColor.withValues(alpha: 0.28),
+      mappedLightColor.withValues(alpha: 0.28),
       const Color(0xFF3B3655),
     );
   }

@@ -1,6 +1,7 @@
 import 'repository.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import '../data/course_color_palette.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../services/preferences_service.dart';
 import '../services/image_picker_service.dart';
@@ -153,6 +154,8 @@ abstract class SettingsRepository extends Repository {
 
   /// 有备注的课程是否在卡片右上角显示星标提示。
   bool get showNoteStar;
+  CourseColorScheme get courseColorScheme;
+  Future<void> setCourseColorScheme(CourseColorScheme value);
 
   /// 成绩页是否显示全部记录（正考 / 补考 / 重修各占一行）。
   ///
@@ -385,6 +388,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showNoteStar => _showNoteStar;
 
   @override
+  CourseColorScheme get courseColorScheme => _courseColorScheme;
+
+  @override
   bool get showAllScoreRecords => _showAllScoreRecords;
 
   @override
@@ -471,6 +477,7 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 合法的列描边模式值。
   static const _todayColumnEdgeValues = {'on', 'off', 'follow'};
   bool _showNoteStar = true;
+  CourseColorScheme _courseColorScheme = CourseColorScheme.fresh;
   bool _showAllScoreRecords = false;
   bool _hideJiangyinInSchedule = false;
   bool _showBuildingHintInDetail = true;
@@ -554,6 +561,9 @@ class LocalSettingsRepository extends SettingsRepository {
         };
     _todayColumnEdge = prefs.getString(_todayColumnEdgeKey) ?? 'on';
     _showNoteStar = prefs.getBool(_showNoteStarKey) ?? true;
+    _courseColorScheme = CourseColorScheme.fromStorage(
+      prefs.getString(_courseColorSchemeKey),
+    );
     _showAllScoreRecords = prefs.getBool(_showAllScoreRecordsKey) ?? false;
     _hideJiangyinInSchedule =
         prefs.getBool(_hideJiangyinInScheduleKey) ?? false;
@@ -749,6 +759,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _scheduleRowHeightModeKey = 'schedule_row_height_mode';
   static const _scheduleRowHeightScaleKey = 'schedule_row_height_scale';
   static const _showNoteStarKey = 'show_note_star';
+  static const _courseColorSchemeKey = 'course_color_scheme';
   static const _showAllScoreRecordsKey = 'score_show_all_records';
   static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
@@ -1096,6 +1107,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_showNoteStarKey, value);
+  }
+
+  @override
+  Future<void> setCourseColorScheme(CourseColorScheme value) async {
+    if (_courseColorScheme == value) return;
+    _courseColorScheme = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_courseColorSchemeKey, value.storageValue);
   }
 
   @override

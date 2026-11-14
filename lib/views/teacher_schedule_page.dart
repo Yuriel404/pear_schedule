@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
+import '../models/course_block_data.dart';
 import '../models/teacher_ref.dart';
 import '../viewmodels/teacher_schedule_view_model.dart';
 import '../widgets/course_query_widgets.dart';
@@ -336,6 +337,10 @@ class _TeacherCourseList extends StatelessWidget {
         final entry = entries[index];
         final slots = entry.slots;
         final first = slots.isEmpty ? null : slots.first;
+        final entryBlocks = first == null
+            ? const <CourseBlockData>[]
+            : viewModel.blocksOfTeacherCourses([entry]);
+        final block = entryBlocks.isEmpty ? null : entryBlocks.first;
         ConflictLookup lookup;
         if (first == null) {
           lookup = (dayIndex, startSection, sectionCount) => null;
@@ -367,6 +372,13 @@ class _TeacherCourseList extends StatelessWidget {
           dayIndex: first?.dayIndex ?? 0,
           startSection: first?.startSection ?? 0,
           sectionCount: first?.sectionCount ?? 1,
+          onTap: block == null
+              ? null
+              : () => showCourseQueryDetails(
+                  context,
+                  viewModel: viewModel,
+                  block: block,
+                ),
           conflictLookup: lookup,
         );
       },

@@ -1,4 +1,5 @@
 import 'view_model.dart';
+import '../data/course_color_palette.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../repositories/settings_repository.dart';
 
@@ -35,6 +36,7 @@ class SettingsViewModel extends ViewModel {
   String get progressFillStyle => _settings.progressFillStyle;
   String get todayColumnEdge => _settings.todayColumnEdge;
   bool get showNoteStar => _settings.showNoteStar;
+  CourseColorScheme get courseColorScheme => _settings.courseColorScheme;
 
   /// 成绩页展示方式：false = 按课程合并只显示最高分，true = 原样列出每条记录。
   bool get showAllScoreRecords => _settings.showAllScoreRecords;
@@ -55,6 +57,8 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setHalfWidthBracketsInSchedule =>
       _settings.setHalfWidthBracketsInSchedule;
   Future<void> Function(bool) get setShowNoteStar => _settings.setShowNoteStar;
+  Future<void> Function(CourseColorScheme) get setCourseColorScheme =>
+      _settings.setCourseColorScheme;
   Future<void> Function(bool) get setHideJiangyinInSchedule =>
       _settings.setHideJiangyinInSchedule;
   Future<void> Function(bool) get setShowBuildingHintInDetail =>

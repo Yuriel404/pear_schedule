@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../data/course_color_palette.dart';
 import '../models/schedule_row_height_mode.dart';
 import 'backup_page.dart';
 import 'calendar_export_page.dart';
@@ -820,6 +821,111 @@ class DataPrivacySettingsPage extends StatelessWidget {
   }
 }
 
+Widget _buildCourseColorSchemeCard(BuildContext context) {
+  final settings = AppScope.of(context).settings;
+  final selected = settings.courseColorScheme;
+  return _buildSettingCard(
+    context,
+    title: '配色方案',
+    description: '切换后所有课程卡片立即换色，不修改课程本身的数据。',
+    child: Column(
+      children: [
+        for (final scheme in CourseColorScheme.values) ...[
+          if (scheme != CourseColorScheme.values.first)
+            const SizedBox(height: 8),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => settings.setCourseColorScheme(scheme),
+              borderRadius: BorderRadius.circular(12),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 11,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme == selected
+                      ? AppColors.primaryTint.withValues(alpha: 0.72)
+                      : AppColors.card(context),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: scheme == selected
+                        ? AppColors.primaryDeep
+                        : AppColors.divider(context),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 58,
+                      child: Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        children: [
+                          for (final color in scheme.palette.take(4))
+                            Container(
+                              width: 12,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                color: color,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color: AppColors.isDark(context)
+                                      ? const Color(0x33FFFFFF)
+                                      : const Color(0x16000000),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            scheme.label,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary(context),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            scheme.description,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.textSecondary(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      scheme == selected
+                          ? Icons.check_circle_rounded
+                          : Icons.circle_outlined,
+                      size: 20,
+                      color: scheme == selected
+                          ? AppColors.primaryDeep
+                          : AppColors.textSecondary(context),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
 /// 通用开关卡片（设置页与二级设置页共用）。
 Widget _buildSwitchCard(
   BuildContext context, {
@@ -1541,6 +1647,8 @@ class CourseCardSettingsPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 20),
+                    _buildCourseColorSchemeCard(context),
+                    const SizedBox(height: 16),
                     _buildSwitchCard(
                       context,
                       title: '重叠课程偏移',

@@ -739,7 +739,11 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             CourseDetailRowData(
               '课程编号',
               '',
-              valueWidget: CourseCodeLink(courseName: course.courseName),
+              valueWidget: CourseCodeLink(
+                courseName: course.courseName,
+                showLabel: false,
+                placeholder: '编号待匹配',
+              ),
             ),
             if (course.classNames.isNotEmpty)
               // 教务这一列给的是班级代码，不是班级名称，标签如实写。
@@ -1387,6 +1391,8 @@ class ClassroomWeekPage extends StatelessWidget {
               valueWidget: CourseCodeLink(
                 courseCode: block.courseCode,
                 courseName: block.title,
+                showLabel: false,
+                placeholder: '编号待匹配',
               ),
             ),
             if (block.className.isNotEmpty)

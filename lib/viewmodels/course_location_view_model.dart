@@ -281,12 +281,16 @@ class CourseLocationViewModel extends CourseQueryViewModel {
   ) {
     final assignments = <String, Color>{};
     final usedColorValues = <int>{};
-    return [
-      for (final entry in entries)
+    final blocks = <CourseBlockData>[];
+    for (final entry in entries) {
+      final info = localCourseInfo(entry.courseName);
+      blocks.add(
         CourseBlockData(
           title: entry.courseName,
           location: entry.hasLocation ? entry.location : '地点未知',
           teacher: entry.teacher,
+          courseCode: info.courseCode,
+          credit: info.credit,
           className: entry.classesText,
           dayIndex: entry.dayIndex,
           startSection: entry.startSection,
@@ -298,7 +302,9 @@ class CourseLocationViewModel extends CourseQueryViewModel {
           ),
           activeWeeks: entry.activeWeeks,
         ),
-    ];
+      );
+    }
+    return blocks;
   }
 
   /// 未登录 / 研究生账号的统一拦截理由；返回 null 表示可以发请求。

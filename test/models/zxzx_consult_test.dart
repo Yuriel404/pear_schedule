@@ -46,7 +46,10 @@ void main() {
 
     test('外层包裹对象本身不算业务行；非结构化输入返回空', () {
       expect(
-        zxzxExtractRows({'status': 'success', 'datas': {'rows': []}}),
+        zxzxExtractRows({
+          'status': 'success',
+          'datas': {'rows': []},
+        }),
         isEmpty,
       );
       expect(zxzxExtractRows(null), isEmpty);
@@ -117,7 +120,11 @@ void main() {
         isFalse,
       );
       expect(
-        ZxzxConsultItem.fromJson({'WID': '1', 'ZXBT': 'a', 'TP': ''}).imageToken,
+        ZxzxConsultItem.fromJson({
+          'WID': '1',
+          'ZXBT': 'a',
+          'TP': '',
+        }).imageToken,
         isNull,
       );
     });
@@ -202,10 +209,7 @@ void main() {
           ],
         },
       });
-      expect(zones.map((zone) => zone.name).toList(), [
-        '信息化建设与管理处',
-        '教务处',
-      ]);
+      expect(zones.map((zone) => zone.name).toList(), ['信息化建设与管理处', '教务处']);
     });
 
     test('类型解析', () {
@@ -220,6 +224,8 @@ void main() {
       });
       expect(types.map((type) => type.name).toList(), ['咨询', '投诉']);
       expect(types.last.wid, 'be67');
+      expect(types.last.isComplaint, isTrue);
+      expect(types.first.isComplaint, isFalse);
     });
   });
 

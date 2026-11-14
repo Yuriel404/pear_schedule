@@ -305,6 +305,7 @@ class ZxzxConsultViewModel extends ViewModel {
     required String zoneId,
     required String typeId,
     String phone = '',
+    String complaintRequest = '',
     List<(Uint8List, String)> images = const [],
   }) async {
     var imageToken = '';
@@ -324,6 +325,7 @@ class ZxzxConsultViewModel extends ViewModel {
       zoneId: zoneId,
       typeId: typeId,
       phone: phone,
+      complaintRequest: complaintRequest,
       imageToken: imageToken,
     );
   }

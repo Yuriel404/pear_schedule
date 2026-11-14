@@ -30,6 +30,8 @@ void main() {
     expect(find.text('数据结构'), findsWidgets);
     expect(find.text('含教学大纲'), findsOneWidget);
     expect(find.text('课程简介正文'), findsOneWidget);
+    expect(find.textContaining('章节思政内容'), findsOneWidget);
+    expect(find.text('课程思政'), findsNothing);
   });
 
   testWidgets('没有编号且关闭反查时不占位', (tester) async {
@@ -43,6 +45,23 @@ void main() {
 
     expect(find.byType(TextButton), findsNothing);
   });
+
+  testWidgets('详情行已有标签时只显示编号本身', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: CourseCodeLink(
+            courseCode: '10063001',
+            courseName: '数据结构',
+            showLabel: false,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('10063001'), findsOneWidget);
+    expect(find.text('课程编号 10063001'), findsNothing);
+  });
 }
 
 class _FakeCourseOutlineService extends CourseOutlineService {
@@ -55,7 +74,15 @@ class _FakeCourseOutlineService extends CourseOutlineService {
       'name': '数据结构',
       'credit': 2,
       'dept': '自动化学院',
-      'outline': {'intro': '课程简介正文', 'teacher': '苏智勇'},
+      'outline': {'intro': '课程简介正文', 'teacher': '苏智勇', 'ideology': '整门课思政总述'},
+      'chapters': [
+        {
+          'no': 1,
+          'title': '第一章',
+          'ideology': '章节思政内容',
+          'hours': {'total': 2},
+        },
+      ],
     });
   }
 }
