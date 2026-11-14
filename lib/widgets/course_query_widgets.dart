@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
+import '../models/course_color_preference.dart';
 import '../viewmodels/course_query_view_model.dart';
 import 'course_code_link.dart';
 import 'detail_row.dart';
@@ -899,6 +900,9 @@ class _ReadOnlyCourseCard extends StatelessWidget {
     // 与主课表的「教室行」同一套三级让步：字号永不缩小 → 有富余高度就折行 →
     // 折行仍放不下才省略（见 `ScheduleGrid._buildMetaLine`）。
     final locationStyle = ReadOnlyScheduleGrid.locationStyleOf(context);
+    final settings = AppScope.of(context).settings;
+    final customColorValue =
+        settings.courseColorOverrides[courseColorIdentity(block)];
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -911,7 +915,8 @@ class _ReadOnlyCourseCard extends StatelessWidget {
             color: AppColors.courseCardColor(
               context,
               block.color,
-              scheme: AppScope.of(context).settings.courseColorScheme,
+              scheme: settings.courseColorScheme,
+              customColorValue: customColorValue,
             ),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
@@ -1104,7 +1109,7 @@ void showCourseQueryDetails(
                     courseCode: block.courseCode,
                     courseName: block.title,
                     showLabel: false,
-                    placeholder: '编号待匹配',
+                    placeholder: '教务未提供课程编号',
                   ),
                 ),
                 if (block.credit.isNotEmpty)

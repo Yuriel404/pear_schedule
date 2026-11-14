@@ -77,8 +77,11 @@ class AppColors {
     BuildContext context,
     Color lightColor, {
     CourseColorScheme scheme = CourseColorScheme.fresh,
+    int? customColorValue,
   }) {
-    final mappedLightColor = courseColorForScheme(lightColor, scheme);
+    final mappedLightColor = customColorValue == null
+        ? courseColorForScheme(lightColor, scheme)
+        : Color(customColorValue);
     if (!isDark(context)) {
       return mappedLightColor;
     }

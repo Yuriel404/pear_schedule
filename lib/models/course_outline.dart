@@ -10,6 +10,7 @@ class CourseOutlineData {
     required this.active,
     required this.hasOriginal,
     required this.source,
+    this.isOfficial = false,
     this.sequence,
     this.outline,
     this.chapters = const [],
@@ -26,6 +27,7 @@ class CourseOutlineData {
   final bool active;
   final bool hasOriginal;
   final String source;
+  final bool isOfficial;
   final int? sequence;
 
   /// 源系统未上传大纲时为 null；课程基础信息仍然可用。

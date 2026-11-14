@@ -827,7 +827,7 @@ Widget _buildCourseColorSchemeCard(BuildContext context) {
   return _buildSettingCard(
     context,
     title: '配色方案',
-    description: '切换后所有课程卡片立即换色，不修改课程本身的数据。',
+    description: '切换全局方案后所有课程立即换色；单门课程可在课程详情点调色盘单独指定。',
     child: Column(
       children: [
         for (final scheme in CourseColorScheme.values) ...[

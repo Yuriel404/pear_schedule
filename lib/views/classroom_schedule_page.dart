@@ -8,6 +8,7 @@ import '../data/course_color_palette.dart';
 import '../data/schedule_data.dart';
 import '../models/classroom_course_entry.dart';
 import '../models/course_block_data.dart';
+import '../models/course_color_preference.dart';
 import '../viewmodels/classroom_schedule_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -712,6 +713,11 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
   /// 课程详情：教室课表的条目只有一份「这间教室、这一格」的数据，直接照搬
   /// 只读详情弹层，不牵扯学生自己的课表。
   void _showCourseDetail(BuildContext context, ClassroomCourseEntry course) {
+    final settings = AppScope.of(context).settings;
+    final colorIdentity = courseColorIdentityForName(
+      courseName: course.courseName,
+      teacher: course.teacher,
+    );
     final start = course.startSection + 1;
     final end = course.startSection + course.sectionCount;
     final sectionText = start == end ? '第 $start 节' : '第 $start-$end 节';
@@ -721,6 +727,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         CourseDetailSheetData(
           title: course.courseName,
           color: AppColors.primaryDeep,
+          customColorValue: settings.courseColorOverrides[colorIdentity],
           rows: [
             CourseDetailRowData('教室', course.roomName),
             CourseDetailRowData(
@@ -742,7 +749,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
               valueWidget: CourseCodeLink(
                 courseName: course.courseName,
                 showLabel: false,
-                placeholder: '编号待匹配',
+                placeholder: '教务未提供课程编号',
               ),
             ),
             if (course.classNames.isNotEmpty)
@@ -1272,7 +1279,6 @@ class ClassroomWeekPage extends StatelessWidget {
           location: entry.teacher.isEmpty ? '教师未知' : entry.teacher,
           teacher: entry.teacher,
           className: entry.classesText,
-          courseCode: resolveLocalCourseCode(context, entry.courseName) ?? '',
           dayIndex: entry.dayIndex,
           startSection: entry.startSection,
           sectionCount: entry.sectionCount,
@@ -1360,6 +1366,7 @@ class ClassroomWeekPage extends StatelessWidget {
 
   /// 课程详情：直接复用主课表的详情弹层（`showCourseDetailSheet`）。
   void _showDetail(BuildContext context, CourseBlockData block) {
+    final settings = AppScope.of(context).settings;
     final startSection = block.startSection + 1;
     final endSection = block.startSection + block.sectionCount;
     final sectionText = startSection == endSection
@@ -1373,6 +1380,8 @@ class ClassroomWeekPage extends StatelessWidget {
         CourseDetailSheetData(
           title: block.title,
           color: block.color,
+          customColorValue:
+              settings.courseColorOverrides[courseColorIdentity(block)],
           rows: [
             CourseDetailRowData('教室', roomName),
             CourseDetailRowData(
@@ -1392,7 +1401,7 @@ class ClassroomWeekPage extends StatelessWidget {
                 courseCode: block.courseCode,
                 courseName: block.title,
                 showLabel: false,
-                placeholder: '编号待匹配',
+                placeholder: '教务未提供课程编号',
               ),
             ),
             if (block.className.isNotEmpty)

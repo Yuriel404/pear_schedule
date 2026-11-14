@@ -128,9 +128,16 @@ void main() {
     expect(settings.courseColorScheme, CourseColorScheme.fresh);
 
     await settings.setCourseColorScheme(CourseColorScheme.ocean);
+    await settings.setCourseColorOverride('code:A001', 0xFF8FD3C7);
     final reopened = LocalSettingsRepository(storage, ImagePickerService());
     await reopened.restore();
     expect(reopened.courseColorScheme, CourseColorScheme.ocean);
+    expect(reopened.courseColorOverrides['code:A001'], 0xFF8FD3C7);
+
+    await reopened.setCourseColorOverride('code:A001', null);
+    final reset = LocalSettingsRepository(storage, ImagePickerService());
+    await reset.restore();
+    expect(reset.courseColorOverrides, isEmpty);
 
     storage.values['course_color_scheme'] = 'unknown';
     final fallback = LocalSettingsRepository(storage, ImagePickerService());

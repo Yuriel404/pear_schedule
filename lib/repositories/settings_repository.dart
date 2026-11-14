@@ -156,6 +156,8 @@ abstract class SettingsRepository extends Repository {
   bool get showNoteStar;
   CourseColorScheme get courseColorScheme;
   Future<void> setCourseColorScheme(CourseColorScheme value);
+  Map<String, int> get courseColorOverrides;
+  Future<void> setCourseColorOverride(String identity, int? colorValue);
 
   /// 成绩页是否显示全部记录（正考 / 补考 / 重修各占一行）。
   ///
@@ -391,6 +393,9 @@ class LocalSettingsRepository extends SettingsRepository {
   CourseColorScheme get courseColorScheme => _courseColorScheme;
 
   @override
+  Map<String, int> get courseColorOverrides => _courseColorOverrides;
+
+  @override
   bool get showAllScoreRecords => _showAllScoreRecords;
 
   @override
@@ -478,6 +483,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _todayColumnEdgeValues = {'on', 'off', 'follow'};
   bool _showNoteStar = true;
   CourseColorScheme _courseColorScheme = CourseColorScheme.fresh;
+  Map<String, int> _courseColorOverrides = const {};
   bool _showAllScoreRecords = false;
   bool _hideJiangyinInSchedule = false;
   bool _showBuildingHintInDetail = true;
@@ -563,6 +569,9 @@ class LocalSettingsRepository extends SettingsRepository {
     _showNoteStar = prefs.getBool(_showNoteStarKey) ?? true;
     _courseColorScheme = CourseColorScheme.fromStorage(
       prefs.getString(_courseColorSchemeKey),
+    );
+    _courseColorOverrides = _decodeCourseColorOverrides(
+      prefs.getString(courseColorOverridesKey),
     );
     _showAllScoreRecords = prefs.getBool(_showAllScoreRecordsKey) ?? false;
     _hideJiangyinInSchedule =
@@ -760,6 +769,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _scheduleRowHeightScaleKey = 'schedule_row_height_scale';
   static const _showNoteStarKey = 'show_note_star';
   static const _courseColorSchemeKey = 'course_color_scheme';
+  static const courseColorOverridesKey = 'course_color_overrides';
   static const _showAllScoreRecordsKey = 'score_show_all_records';
   static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
@@ -1117,6 +1127,47 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setString(_courseColorSchemeKey, value.storageValue);
+  }
+
+  @override
+  Future<void> setCourseColorOverride(
+    String identity,
+    int? colorValue,
+  ) async {
+    final key = identity.trim();
+    if (key.isEmpty) return;
+    final next = Map<String, int>.of(_courseColorOverrides);
+    if (colorValue == null) {
+      if (!next.containsKey(key)) return;
+      next.remove(key);
+    } else {
+      if (next[key] == colorValue) return;
+      next[key] = colorValue;
+    }
+    _courseColorOverrides = Map.unmodifiable(next);
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    if (next.isEmpty) {
+      await prefs.remove(courseColorOverridesKey);
+      return;
+    }
+    await prefs.setString(courseColorOverridesKey, jsonEncode(next));
+  }
+
+  static Map<String, int> _decodeCourseColorOverrides(String? raw) {
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      return {
+        for (final item in decoded.entries)
+          if (item.key.toString().trim().isNotEmpty && item.value is num)
+            item.key.toString(): (item.value as num).toInt(),
+      };
+    } catch (_) {
+      return const {};
+    }
   }
 
   @override

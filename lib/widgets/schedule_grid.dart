@@ -10,7 +10,9 @@ import '../viewmodels/schedule_view_model.dart';
 // 主 chunk（课表网格本身在首屏）。调用前先 loadLibrary，见 _editCourse。
 import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
+import '../data/course_color_palette.dart';
 import '../models/course_block_data.dart';
+import '../models/course_color_preference.dart';
 import '../models/course_overlap_order.dart';
 import '../models/schedule_row_height_mode.dart';
 import 'app_confirm_dialog.dart';
@@ -388,6 +390,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     // 详情页展示的是「有效形态」（已套用本地调整），这里取对照信息。
     final appliedAdjustment = viewModel.appliedAdjustment(item);
     final originalCourse = viewModel.originalCourseOf(item);
+    final settings = AppScope.of(context).settings;
+    final colorIdentity = courseColorIdentity(item);
+    final customColorValue = settings.courseColorOverrides[colorIdentity];
     // 详情页不删「江阴」，只按需在地址后补注教学楼。
     final locationText = _detailLocation(
       item.location,
@@ -411,7 +416,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                   color: AppColors.courseCardColor(
                     context,
                     item.color,
-                    scheme: AppScope.of(context).settings.courseColorScheme,
+                    scheme: settings.courseColorScheme,
+                    customColorValue: customColorValue,
                   ),
                   borderRadius: BorderRadius.circular(4),
                 ),
@@ -521,6 +527,23 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     label: const Text('删除'),
                   ),
                 const Spacer(),
+                IconButton(
+                  tooltip: customColorValue == null ? '自定义课程颜色' : '修改课程颜色',
+                  onPressed: () => _pickCourseColor(item),
+                  constraints: const BoxConstraints.tightFor(
+                    width: 36,
+                    height: 36,
+                  ),
+                  padding: const EdgeInsets.all(6),
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.palette_outlined,
+                    size: 19,
+                    color: customColorValue == null
+                        ? AppColors.textSecondary(context)
+                        : AppColors.primaryDeep,
+                  ),
+                ),
                 TextButton.icon(
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -574,6 +597,119 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     }
     // 返回「有效形态」，面板里展示的才是用户实际要去的教室与时间。
     return viewModel.effectiveCourse(updated, week: widget.currentWeek);
+  }
+
+  Future<void> _pickCourseColor(CourseBlockData course) async {
+    final settings = AppScope.of(context).settings;
+    final identity = courseColorIdentity(course);
+    var selectedValue = settings.courseColorOverrides[identity];
+    final colors = <Color>{
+      ...settings.courseColorScheme.palette,
+      ...courseColorPalette,
+    }.toList(growable: false);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final maxHeight = MediaQuery.sizeOf(context).height * 0.72;
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '课程颜色',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary(context),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      course.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary(context),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            for (final color in colors)
+                              _CourseColorSwatch(
+                                color: color,
+                                selected:
+                                    selectedValue == color.toARGB32(),
+                                onTap: () async {
+                                  final value = color.toARGB32();
+                                  await settings.setCourseColorOverride(
+                                    identity,
+                                    value,
+                                  );
+                                  if (context.mounted) {
+                                    setSheetState(
+                                      () => selectedValue = value,
+                                    );
+                                  }
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: selectedValue == null
+                                ? null
+                                : () async {
+                                    await settings.setCourseColorOverride(
+                                      identity,
+                                      null,
+                                    );
+                                    if (context.mounted) {
+                                      setSheetState(
+                                        () => selectedValue = null,
+                                      );
+                                    }
+                                  },
+                            child: const Text('恢复方案默认'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () => Navigator.of(sheetContext).pop(),
+                            child: const Text('完成'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   /// 从课表详情里删除自定义课程（与自定义课程页共用同一条数据通路）。
@@ -1498,6 +1634,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                           AppScope.of(context)
                                                               .settings
                                                               .courseColorScheme,
+                                                      customColorValue:
+                                                          AppScope.of(context)
+                                                              .settings
+                                                              .courseColorOverrides[
+                                                                  courseColorIdentity(
+                                                                    course,
+                                                                  )],
                                                     ),
                                                 borderRadius:
                                                     BorderRadius.circular(
@@ -2132,4 +2275,53 @@ String? _buildingForRomanNumeral(String location) {
       return '第一教学楼';
   }
   return null;
+}
+
+class _CourseColorSwatch extends StatelessWidget {
+  const _CourseColorSwatch({
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = color.computeLuminance() > 0.48
+        ? const Color(0xFF30264C)
+        : Colors.white;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: selected ? '当前课程颜色' : '选择课程颜色',
+      child: Material(
+        color: color,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: selected
+                    ? AppColors.primaryDeep
+                    : const Color(0x22000000),
+                width: selected ? 2.2 : 0.8,
+              ),
+            ),
+            child: selected
+                ? Icon(Icons.check_rounded, size: 20, color: foreground)
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
 }

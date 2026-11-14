@@ -283,14 +283,11 @@ class CourseLocationViewModel extends CourseQueryViewModel {
     final usedColorValues = <int>{};
     final blocks = <CourseBlockData>[];
     for (final entry in entries) {
-      final info = localCourseInfo(entry.courseName);
       blocks.add(
         CourseBlockData(
           title: entry.courseName,
           location: entry.hasLocation ? entry.location : '地点未知',
           teacher: entry.teacher,
-          courseCode: info.courseCode,
-          credit: info.credit,
           className: entry.classesText,
           dayIndex: entry.dayIndex,
           startSection: entry.startSection,

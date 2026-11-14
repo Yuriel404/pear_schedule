@@ -20,6 +20,7 @@ class CourseDetailSheetData {
     required this.color,
     required this.rows,
     this.badgeLabel,
+    this.customColorValue,
   });
 
   final String title;
@@ -30,6 +31,7 @@ class CourseDetailSheetData {
 
   /// 右上角小标签（如「蹭课」）。
   final String? badgeLabel;
+  final int? customColorValue;
 }
 
 /// 课程详情弹层：骨架与主课表那份保持一致（透明底、圆角 32、拖拽条、
@@ -102,6 +104,7 @@ Future<void> showCourseDetailSheet(
                                 scheme: AppScope.of(
                                   context,
                                 ).settings.courseColorScheme,
+                                customColorValue: data.customColorValue,
                               ),
                               borderRadius: BorderRadius.circular(4),
                             ),

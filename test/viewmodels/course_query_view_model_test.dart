@@ -1,6 +1,4 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:njust_schedule/models/course_block_data.dart';
 import 'package:njust_schedule/viewmodels/course_query_view_model.dart';
 
 void main() {
@@ -46,43 +44,6 @@ void main() {
       ]) {
         expect(conflictFilterAccepts(filter, null), isTrue, reason: '$filter');
       }
-    });
-  });
-
-  group('按课程名补齐课程信息', () {
-    CourseBlockData course({
-      required String title,
-      required String code,
-      required String credit,
-    }) {
-      return CourseBlockData(
-        title: title,
-        location: 'I-201',
-        teacher: '教师',
-        courseCode: code,
-        credit: credit,
-        dayIndex: 0,
-        startSection: 0,
-        sectionCount: 2,
-        color: Colors.blue,
-        activeWeeks: const [1],
-      );
-    }
-
-    test('名称排版差异可命中；同名多编号时不猜课程号', () {
-      final courses = [
-        course(title: '数据结构（A）', code: 'A001', credit: '3'),
-        course(title: '数据结构（A）', code: 'A002', credit: '3'),
-        course(title: '大学英语', code: 'B001', credit: '2'),
-      ];
-
-      final ambiguous = courseInfoByName(courses, '数据结构(A)');
-      expect(ambiguous.courseCode, isEmpty);
-      expect(ambiguous.credit, '3');
-
-      final unique = courseInfoByName(courses, ' 大学英语 ');
-      expect(unique.courseCode, 'B001');
-      expect(unique.credit, '2');
     });
   });
 }

@@ -60,6 +60,9 @@ class NjustJwcService {
   // 而跳转时 POST 会按规范降级为 GET 并丢弃请求体，导致切换学期等提交失效。
   static const _undergraduateSsoUrl =
       'https://bkjw.njust.edu.cn/njlgdx/indexsso.jsp';
+  static const _undergraduateBase = 'https://bkjw.njust.edu.cn/njlgdx';
+  static const _officialCourseOutlineBase =
+      'https://bkjw.njust.edu.cn/njlgdx/view/pyfa/kcdg_View.jsp';
   static const _scoreUrl = 'https://bkjw.njust.edu.cn/njlgdx/kscj/cjcx_list';
   static const _cetScoreUrl =
       'https://bkjw.njust.edu.cn/njlgdx/kscj/djkscj_list';
@@ -1744,6 +1747,38 @@ class NjustJwcService {
   /// 这是一次性（长缓存）请求，由仓库决定是否要发起。
   Future<TeacherDirectory> fetchTeacherDirectory() {
     return _withSessionRecovery(_fetchTeacherDirectory, label: '教师名单');
+  }
+
+  /// 本科教务官方课程大纲页地址。
+  static String officialCourseOutlineUrl(String outlineId) {
+    return '$_officialCourseOutlineBase'
+        '?jx02id=${Uri.encodeQueryComponent(outlineId.trim())}';
+  }
+
+  /// 使用当前本科教务会话读取官方课程大纲 HTML。
+  ///
+  /// [outlineId] 是源系统 `jx02id`，不是课程编号；调用方必须先从可信源地址
+  /// 取得这个 ID。研究生门户没有这个页面，返回 null 由上层回退。
+  Future<String?> fetchOfficialCourseOutlineHtml(String outlineId) {
+    return _withSessionRecovery(() async {
+      if (isGraduatePortal) return null;
+      final id = outlineId.trim();
+      if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) return null;
+      final url = officialCourseOutlineUrl(id);
+      final response = await _get(
+        url,
+        referer: '$_undergraduateBase/pyfa/pyfa_query',
+        label: '官方课程大纲',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      _ensureLoggedIn(body, response: response);
+      if (!body.contains('课程大纲查看') ||
+          !body.contains('name="kcbh"')) {
+        return null;
+      }
+      _recordParsed('官方课程大纲', '已读取 ${id.length} 位大纲标识');
+      return body;
+    }, label: '官方课程大纲');
   }
 
   Future<TeacherDirectory> _fetchTeacherDirectory() async {

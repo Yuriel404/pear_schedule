@@ -34,11 +34,11 @@ void main() {
     expect(find.text('课程思政'), findsNothing);
   });
 
-  testWidgets('没有编号且关闭反查时不占位', (tester) async {
+  testWidgets('没有明确编号时不占位', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: CourseCodeLink(courseName: '无编号课程', lookupByName: false),
+          body: CourseCodeLink(courseName: '无编号课程'),
         ),
       ),
     );

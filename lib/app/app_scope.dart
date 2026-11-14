@@ -60,6 +60,7 @@ import '../viewmodels/teacher_schedule_view_model.dart';
 import '../viewmodels/course_selection_view_model.dart';
 import '../services/course_category_service.dart';
 import '../services/course_outline_service.dart';
+import '../services/official_course_outline_service.dart';
 
 /// Composition root. No process-global mutable application state.
 class AppDependencies {
@@ -82,8 +83,7 @@ class AppDependencies {
       createDiagnosticStore(preferences),
       alerts: alertCenter,
     );
-    // 课程编号详情：单课大纲按编号缓存；只有缺少编号的页面才会按课程名
-    // 拉取一次课程总库索引。
+    // 课程编号详情：单课大纲按明确提供的课程编号缓存，不按课程名猜测编号。
     courseOutlines = CourseOutlineService(diagnostics: diagnostics);
     // 设备时钟校准：公告的投放时间窗由客户端判断，判断用的"现在"以 CDN 响应头
     // 的 `Date` 为准（详见 ServerClock）。它只是旁路——校准不上就退回设备时间。
@@ -94,6 +94,7 @@ class AppDependencies {
           diagnostics: diagnostics,
           sessionPersistence: PreferencesSessionPersistence(preferences),
         );
+    officialCourseOutlines = OfficialCourseOutlineService(_api);
     account = LocalAccountRepository(_api, preferences);
     // 会话中途失效时，只要用户没有手动退出（本地仍保存着账号密码），就由服务层
     // 用这份凭据静默重登并重放请求，避免打扰用户；退出登录后凭据被清除，
@@ -461,8 +462,11 @@ class AppDependencies {
   /// 选修课分类表（课程号 / 课程名 → 类别）。
   late final CourseCategoryService courseCategories;
 
-  /// 课程总库镜像：课程大纲与“课程名 → 唯一编号”反查。
+  /// 课程总库镜像：按课程编号读取课程大纲。
   late final CourseOutlineService courseOutlines;
+
+  /// 官方大纲优先读取；失败时由页面回退到 [courseOutlines]。
+  late final OfficialCourseOutlineService officialCourseOutlines;
 
   /// 选课情况汇总（选修课按类别统计）。
   late final CourseSelectionViewModel courseSelection;

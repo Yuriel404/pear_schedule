@@ -7,20 +7,23 @@ import '../app/app_scope.dart';
 import '../models/course_outline.dart';
 import '../services/course_outline_service.dart';
 import '../services/external_link_service.dart';
+import '../services/official_course_outline_service.dart';
 import '../widgets/bottom_safe_area.dart';
 
-/// 课程大纲详情：数据来自非官方课程总库镜像 `kcdg.njust.store`。
+/// 课程大纲详情：优先读取学校官方页面，失败时回退到 `kcdg.njust.store`。
 class CourseOutlinePage extends StatefulWidget {
   const CourseOutlinePage({
     super.key,
     required this.courseCode,
     this.courseName = '',
     this.service,
+    this.officialService,
   });
 
   final String courseCode;
   final String courseName;
   final CourseOutlineService? service;
+  final OfficialCourseOutlineService? officialService;
 
   @override
   State<CourseOutlinePage> createState() => _CourseOutlinePageState();
@@ -31,11 +34,21 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
       widget.service ??
       AppScope.maybeOf(context)?.courseOutlines ??
       CourseOutlineService.shared;
-  late Future<CourseOutlineData> _future = _service.fetch(widget.courseCode);
+  late final OfficialCourseOutlineService? _officialService =
+      widget.officialService ??
+      AppScope.maybeOf(context)?.officialCourseOutlines;
+  late Future<CourseOutlineData> _future = _load();
   bool _openingBrowser = false;
 
   void _reload() {
-    setState(() => _future = _service.fetch(widget.courseCode));
+    setState(() => _future = _load());
+  }
+
+  Future<CourseOutlineData> _load() async {
+    final mirror = await _service.fetch(widget.courseCode);
+    final officialService = _officialService;
+    if (officialService == null || mirror.isOfficial) return mirror;
+    return await officialService.fetch(mirror) ?? mirror;
   }
 
   Future<void> _openInBrowser([CourseOutlineData? data]) async {
@@ -51,6 +64,21 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('无法打开浏览器，请稍后重试')));
+    }
+  }
+
+  Future<void> _openOfficialCatalog() async {
+    if (_openingBrowser) return;
+    setState(() => _openingBrowser = true);
+    final opened = await ExternalLinkService().open(
+      CourseOutlineService.officialTrainingPlanUri,
+    );
+    if (!mounted) return;
+    setState(() => _openingBrowser = false);
+    if (!opened) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('无法打开教务培养方案查询，请检查浏览器或登录状态')),
+      );
     }
   }
 
@@ -78,6 +106,7 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
                   : '课程大纲加载失败，请稍后重试。',
               onRetry: _reload,
               onOpenBrowser: () => unawaited(_openInBrowser()),
+              onOpenOfficialCatalog: () => unawaited(_openOfficialCatalog()),
             );
           }
           return _OutlineBody(
@@ -85,6 +114,7 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
             openingBrowser: _openingBrowser,
             onOpenBrowser: () =>
                 unawaited(_openInBrowser(snapshot.requireData)),
+            onOpenOfficialCatalog: () => unawaited(_openOfficialCatalog()),
           );
         },
       ),
@@ -97,11 +127,13 @@ class _OutlineBody extends StatelessWidget {
     required this.data,
     required this.openingBrowser,
     required this.onOpenBrowser,
+    required this.onOpenOfficialCatalog,
   });
 
   final CourseOutlineData data;
   final bool openingBrowser;
   final VoidCallback onOpenBrowser;
+  final VoidCallback onOpenOfficialCatalog;
 
   @override
   Widget build(BuildContext context) {
@@ -231,12 +263,20 @@ class _OutlineBody extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.open_in_new_rounded, size: 18),
-          label: const Text('在浏览器打开完整页面'),
+          label: const Text('打开课程镜像完整页面'),
+        ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: onOpenOfficialCatalog,
+          icon: const Icon(Icons.account_balance_outlined, size: 18),
+          label: const Text('打开教务培养方案查询'),
         ),
         const SizedBox(height: 12),
         Text(
-          '课程数据来自 kcdg.njust.store，该站为个人维护的非官方镜像，'
-          '内容可能存在滞后，请以教务系统为准。',
+          data.isOfficial
+              ? '当前内容读取自学校教务官方课程大纲页面；如遇会话失效会自动回退到镜像。'
+              : '当前内容来自 kcdg.njust.store 非官方镜像；'
+                    '官方页面需要教务登录，最终内容以学校系统为准。',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 11.5,
@@ -277,6 +317,7 @@ class _CourseHeader extends StatelessWidget {
               ),
               _StatusChip(label: data.active ? '在用' : '停用'),
               _StatusChip(label: data.hasOutline ? '含教学大纲' : '暂无大纲'),
+              _StatusChip(label: data.isOfficial ? '教务官方' : '课程镜像'),
             ],
           ),
           const SizedBox(height: 14),
@@ -776,11 +817,13 @@ class _ErrorView extends StatelessWidget {
     required this.message,
     required this.onRetry,
     required this.onOpenBrowser,
+    required this.onOpenOfficialCatalog,
   });
 
   final String message;
   final VoidCallback onRetry;
   final VoidCallback onOpenBrowser;
+  final VoidCallback onOpenOfficialCatalog;
 
   @override
   Widget build(BuildContext context) {
@@ -815,7 +858,12 @@ class _ErrorView extends StatelessWidget {
             TextButton.icon(
               onPressed: onOpenBrowser,
               icon: const Icon(Icons.open_in_new_rounded, size: 18),
-              label: const Text('在浏览器打开'),
+              label: const Text('打开镜像页面'),
+            ),
+            TextButton.icon(
+              onPressed: onOpenOfficialCatalog,
+              icon: const Icon(Icons.account_balance_outlined, size: 18),
+              label: const Text('打开教务培养方案查询'),
             ),
           ],
         ),

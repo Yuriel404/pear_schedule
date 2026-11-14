@@ -208,17 +208,13 @@ class TeacherScheduleViewModel extends CourseQueryViewModel {
     final usedColorValues = <int>{};
     final blocks = <CourseBlockData>[];
     for (final entry in entries) {
-      final info = localCourseInfo(entry.courseName);
       for (final slot in entry.slots) {
         blocks.add(
           CourseBlockData(
             title: entry.displayName,
             location: entry.displayLocation,
             teacher: entry.teacher,
-            courseCode: entry.courseCode.isNotEmpty
-                ? entry.courseCode
-                : info.courseCode,
-            credit: info.credit,
+            courseCode: entry.courseCode,
             // 合班课时是多个班，用「、」连起来：列表与详情都显示这一项。
             className: entry.classNames.join('、'),
             dayIndex: slot.dayIndex,

@@ -11,6 +11,14 @@ http.Response _jsonResponse(Object? payload, {int status = 200}) {
 
 void main() {
   group('课程大纲服务', () {
+    test('官方培养方案入口不伪造内部大纲 ID', () {
+      expect(
+        CourseOutlineService.officialTrainingPlanUri.toString(),
+        'https://bkjw.njust.edu.cn/njlgdx/pyfa/zxjh_query_find'
+        '?Ves632DSdyV=NEW_XSD_PYGL',
+      );
+    });
+
     test('按编号读取并缓存单课数据，请求带产品 UA', () async {
       var requests = 0;
       late http.Request captured;
@@ -84,22 +92,5 @@ void main() {
       );
     });
 
-    test('课程名唯一时可从目录反查编号，同名多编号时不猜', () async {
-      final service = CourseOutlineService(
-        baseUrl: 'https://outline.test',
-        client: MockClient((request) async {
-          expect(request.url.toString(), 'https://outline.test/index.json');
-          return _jsonResponse([
-            {'code': 'A001', 'name': '数据结构'},
-            {'code': 'B001', 'name': '大学英语'},
-            {'code': 'B002', 'name': '大学英语'},
-          ]);
-        }),
-      );
-
-      expect(await service.codeForName(' 数据结构 '), 'A001');
-      expect(await service.codeForName('大学英语'), isNull);
-      expect(await service.codeForName('不存在'), isNull);
-    });
   });
 }
