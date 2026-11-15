@@ -9,6 +9,7 @@ import '../models/course_location_filter.dart';
 import '../models/course_location_search_guard.dart';
 import '../viewmodels/course_location_view_model.dart';
 import '../widgets/course_query_widgets.dart';
+import 'course_outline_page.dart';
 
 /// 课程查询（蹭课查询）：**按课程名 / 院系**。
 ///
@@ -35,6 +36,52 @@ class _CourseLocationPageState extends State<CourseLocationPage> {
     viewModel.prepare();
   }
 
+  Future<void> _openArbitraryCourseOutline() async {
+    final controller = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('任意课程大纲'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(
+            labelText: '课程编号',
+            hintText: '例如 10063001',
+            helperText: '从 kcdg.njust.store 查询课程大纲',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (value) {
+            final code = value.trim();
+            if (code.isNotEmpty) Navigator.of(dialogContext).pop(code);
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final code = controller.text.trim();
+              if (code.isNotEmpty) Navigator.of(dialogContext).pop(code);
+            },
+            child: const Text('查看'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (code == null || code.isEmpty || !mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CourseOutlinePage(courseCode: code),
+        settings: const RouteSettings(name: '/course-outline/arbitrary'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -45,6 +92,13 @@ class _CourseLocationPageState extends State<CourseLocationPage> {
           appBar: AppBar(
             title: const Text('课程查询'),
             backgroundColor: Colors.transparent,
+            actions: [
+              IconButton(
+                tooltip: '任意课程大纲',
+                onPressed: _openArbitraryCourseOutline,
+                icon: const Icon(Icons.menu_book_outlined),
+              ),
+            ],
           ),
           body: SafeArea(
             child: Column(
