@@ -181,32 +181,40 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
     try {
       final repositories = await _service.listPrivateRepositories();
       if (!mounted) return;
-      setState(() => _busy = false);
-      if (repositories.isEmpty) {
-        final installation = await _service.installationUri();
-        if (!mounted) return;
-        setState(() {
-          _installationUri = installation;
-          _error = '没有可用的私有仓库。请先把梨课程 GitHub App 安装到至少一个私有仓库。';
-        });
-        return;
-      }
-      final selected = await showModalBottomSheet<GitHubBackupRepository>(
+      final installation = repositories.isEmpty
+          ? await _service.installationUri()
+          : _installationUri;
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _installationUri = installation;
+        _error = repositories.isEmpty
+            ? '没有找到可访问的私有仓库，可以创建新仓库或安装 GitHub App。'
+            : null;
+      });
+      final choice = await showModalBottomSheet<_RepositoryChoice>(
         context: context,
         showDragHandle: true,
         builder: (_) => _RepositoryPicker(
           repositories: repositories,
           selectedId: _repository?.id,
+          canInstall: installation != null,
         ),
       );
-      if (selected == null || !mounted) return;
-      await _service.selectRepository(selected);
-      if (!mounted) return;
-      setState(() {
-        _repository = selected;
-        _installationUri = null;
-      });
-      _toast('已选择 ${selected.fullName}');
+      if (choice == null || !mounted) return;
+      switch (choice.action) {
+        case _RepositoryAction.select:
+          final selected = choice.repository;
+          if (selected == null) return;
+          await _selectRepository(selected);
+          break;
+        case _RepositoryAction.create:
+          await _createRepository();
+          break;
+        case _RepositoryAction.install:
+          await _openInstallation(installation);
+          break;
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -216,8 +224,68 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
     }
   }
 
-  Future<void> _openInstallation() async {
-    final uri = _installationUri;
+  Future<void> _selectRepository(GitHubBackupRepository selected) async {
+    await _service.selectRepository(selected);
+    if (!mounted) return;
+    setState(() {
+      _repository = selected;
+      _installationUri = null;
+      _error = null;
+    });
+    _toast('已选择 ${selected.fullName}');
+  }
+
+  Future<void> _createRepository() async {
+    final user = _user;
+    if (user == null || _busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('创建私有备份仓库'),
+        content: Text(
+          '将在 ${user.login} 下创建私有仓库 '
+          '${GitHubReleaseBackupService.defaultRepositoryName}，'
+          '并初始化默认分支用于保存 Release。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('创建'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final repository = await _service.createPrivateRepository(
+        ownerLogin: user.login,
+      );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _repository = repository;
+        _installationUri = null;
+      });
+      await _service.selectRepository(repository);
+      if (mounted) _toast('已创建并选择 ${repository.fullName}');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = _describe(error);
+      });
+    }
+  }
+
+  Future<void> _openInstallation(Uri? uri) async {
     if (uri == null) return;
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened && mounted) {
@@ -418,7 +486,9 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
           if (_installationUri != null) ...[
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: _busy ? null : () => unawaited(_openInstallation()),
+              onPressed: _busy
+                  ? null
+                  : () => unawaited(_openInstallation(_installationUri)),
               icon: const Icon(Icons.open_in_new_rounded, size: 17),
               label: const Text('安装 GitHub App'),
             ),
@@ -540,14 +610,34 @@ class _GitHubAccountSummary extends StatelessWidget {
   }
 }
 
+enum _RepositoryAction { select, create, install }
+
+class _RepositoryChoice {
+  const _RepositoryChoice.select(this.repository)
+    : action = _RepositoryAction.select;
+
+  const _RepositoryChoice.create()
+    : action = _RepositoryAction.create,
+      repository = null;
+
+  const _RepositoryChoice.install()
+    : action = _RepositoryAction.install,
+      repository = null;
+
+  final _RepositoryAction action;
+  final GitHubBackupRepository? repository;
+}
+
 class _RepositoryPicker extends StatelessWidget {
   const _RepositoryPicker({
     required this.repositories,
     required this.selectedId,
+    required this.canInstall,
   });
 
   final List<GitHubBackupRepository> repositories;
   final int? selectedId;
+  final bool canInstall;
 
   @override
   Widget build(BuildContext context) {
@@ -578,6 +668,47 @@ class _RepositoryPicker extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: AppColors.primaryDeep.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: ListTile(
+                leading: const Icon(Icons.add_box_outlined),
+                title: const Text('创建私有备份仓库'),
+                subtitle: const Text('默认名称 likecheng-backup，并自动初始化 README'),
+                onTap: () =>
+                    Navigator.of(context).pop(const _RepositoryChoice.create()),
+              ),
+            ),
+            if (canInstall)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.cardSoft(context),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: ListTile(
+                  leading: const Icon(Icons.open_in_new_rounded),
+                  title: const Text('安装 GitHub App'),
+                  subtitle: const Text('把梨课程安装到已有私有仓库'),
+                  onTap: () => Navigator.of(
+                    context,
+                  ).pop(const _RepositoryChoice.install()),
+                ),
+              ),
+            if (repositories.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  '当前没有 App 可访问的私有仓库。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+              ),
             for (final repository in repositories)
               Container(
                 margin: const EdgeInsets.only(bottom: 8),
@@ -593,7 +724,9 @@ class _RepositoryPicker extends StatelessWidget {
                   ),
                   title: Text(repository.fullName),
                   subtitle: const Text('私有仓库'),
-                  onTap: () => Navigator.of(context).pop(repository),
+                  onTap: () => Navigator.of(
+                    context,
+                  ).pop(_RepositoryChoice.select(repository)),
                 ),
               ),
           ],

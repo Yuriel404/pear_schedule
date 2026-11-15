@@ -249,6 +249,75 @@ void main() {
     );
   });
 
+  test('显式创建私有备份仓库并自动初始化默认分支', () async {
+    Map<String, dynamic>? payload;
+    final service = GitHubReleaseBackupService(
+      storage: _authorizedStorage(),
+      client: MockClient((request) async {
+        if (request.url.path == '/user/repos' && request.method == 'POST') {
+          payload = jsonDecode(request.body) as Map<String, dynamic>;
+          return _json({
+            'id': 42,
+            'name': 'likecheng-backup',
+            'private': true,
+            'default_branch': 'main',
+            'owner': {'login': 'likecheng-user'},
+          }, status: 201);
+        }
+        return _json({'message': 'unexpected'}, status: 500);
+      }),
+    );
+
+    final repository = await service.createPrivateRepository(
+      ownerLogin: 'likecheng-user',
+    );
+
+    expect(payload!['private'], isTrue);
+    expect(payload!['auto_init'], isTrue);
+    expect(payload!['has_issues'], isFalse);
+    expect(repository.fullName, 'likecheng-user/likecheng-backup');
+    expect(repository.private, isTrue);
+  });
+
+  test('仓库重名时回退到 App 已授权的同名私有仓库', () async {
+    final service = GitHubReleaseBackupService(
+      storage: _authorizedStorage(),
+      client: MockClient((request) async {
+        if (request.url.path == '/user/repos') {
+          return _json({'message': 'Repository creation failed'}, status: 422);
+        }
+        if (request.url.path == '/user/installations') {
+          return _json({
+            'installations': [
+              {'id': 7},
+            ],
+          });
+        }
+        if (request.url.path == '/user/installations/7/repositories') {
+          return _json({
+            'repositories': [
+              {
+                'id': 42,
+                'name': 'likecheng-backup',
+                'private': true,
+                'default_branch': 'main',
+                'owner': {'login': 'likecheng-user'},
+              },
+            ],
+          });
+        }
+        return _json({'message': 'unexpected'}, status: 500);
+      }),
+    );
+
+    final repository = await service.createPrivateRepository(
+      ownerLogin: 'likecheng-user',
+    );
+
+    expect(repository.fullName, 'likecheng-user/likecheng-backup');
+    expect(repository.private, isTrue);
+  });
+
   test('上传时先建草稿 Release，再上传二进制资产并发布', () async {
     final bytes = Uint8List.fromList(List.generate(256, (index) => index));
     Map<String, dynamic>? releasePayload;

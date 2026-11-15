@@ -11,7 +11,9 @@
 
 ## GitHub App 配置
 
-1. Repository permissions 开启 `Contents: Read and write`。
+1. Repository permissions 开启：
+   - `Contents: Read and write`
+   - `Repository creation: Read and write`
 2. 开启 `Expire user authorization tokens`。
 3. Callback URL：
 
@@ -47,6 +49,9 @@ https://oauth-gateway.njust.wiki/github/setup
 ## 仓库选择
 
 - 只显示同时满足“私有仓库”和 App 安装可访问的仓库。
+- 用户可显式创建新的私人仓库，默认名称为 `likecheng-backup`。
+- 创建请求使用 `private=true` 和 `auto_init=true`，确保存在默认分支。
+- 遇到同名仓库 422 时，回查 App 已授权的同名私有仓库；无法访问时提示先安装 App。
 - 用户选择的仓库保存在本机。
 - 没有可用仓库时，App 提供 GitHub App 安装入口。
 - 更换仓库不会删除旧仓库中的 Release。

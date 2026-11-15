@@ -125,6 +125,7 @@ class GitHubReleaseBackupService {
   static const String selectedRepositoryKey =
       'github_release_selected_repository';
   static const String releaseMarkerPrefix = 'LiKeCheng release backup|v1|';
+  static const String defaultRepositoryName = 'likecheng-backup';
   static const int maxBackupBytes = 100 * 1024 * 1024;
   static const String _apiVersion = '2026-03-10';
   static const String _userAgent = 'LiKeCheng';
@@ -262,6 +263,57 @@ class GitHubReleaseBackupService {
       selectedRepositoryKey,
       jsonEncode(repository.toJson()),
     );
+  }
+
+  Future<GitHubBackupRepository> createPrivateRepository({
+    required String ownerLogin,
+    String name = defaultRepositoryName,
+  }) async {
+    final normalizedName = name.trim();
+    if (!RegExp(r'^[A-Za-z0-9._-]{1,100}$').hasMatch(normalizedName)) {
+      throw const GitHubBackupException('GitHub 仓库名称格式不正确');
+    }
+    try {
+      final data = await _requestJson(
+        'POST',
+        _apiUri('user/repos'),
+        operation: '创建 GitHub 私有仓库',
+        body: {
+          'name': normalizedName,
+          'description': 'LiKeCheng private backup repository',
+          'private': true,
+          'auto_init': true,
+          'has_issues': false,
+          'has_projects': false,
+          'has_wiki': false,
+          'has_discussions': false,
+        },
+      );
+      final repository = GitHubBackupRepository.fromJson(data);
+      if (repository == null || !repository.private) {
+        throw const GitHubBackupException('GitHub 未返回有效的私有仓库信息');
+      }
+      return repository;
+    } on GitHubBackupException catch (error) {
+      if (error.statusCode == 403) {
+        throw const GitHubBackupException(
+          'GitHub App 缺少 Repository creation 权限',
+          statusCode: 403,
+        );
+      }
+      if (error.statusCode != 422) rethrow;
+      final repositories = await listPrivateRepositories();
+      for (final repository in repositories) {
+        if (repository.name.toLowerCase() == normalizedName.toLowerCase() &&
+            repository.owner.toLowerCase() == ownerLogin.toLowerCase()) {
+          return repository;
+        }
+      }
+      throw const GitHubBackupException(
+        '同名仓库已存在，但当前 GitHub App 无权访问；请把 App 安装到该仓库后重试',
+        statusCode: 422,
+      );
+    }
   }
 
   Future<Uri?> installationUri() async {

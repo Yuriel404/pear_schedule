@@ -13,7 +13,9 @@
 
 GitHub App 需要：
 
-- Repository permission `Contents: Read and write`；
+- Repository permissions：
+  - `Contents: Read and write`
+  - `Repository creation: Read and write`（允许 App 显式创建私有备份仓库）
 - 开启 `Expire user authorization tokens`；
 - Device Flow 可以关闭，梨课程客户端不再使用；
 - Callback URL：
