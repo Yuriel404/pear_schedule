@@ -217,12 +217,16 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
       final version = await showModalBottomSheet<BaiduBackupVersion>(
         context: context,
         showDragHandle: true,
+        isScrollControlled: true,
+        useSafeArea: true,
         builder: (_) => _CloudRestorePicker(catalog: catalog),
       );
       if (version == null || !mounted) return;
       final options = await showModalBottomSheet<_CloudRestoreOptions>(
         context: context,
         showDragHandle: true,
+        isScrollControlled: true,
+        useSafeArea: true,
         builder: (_) => _RestorePolicySheet(version: version),
       );
       if (options == null || !mounted) return;
@@ -565,33 +569,55 @@ class _BackupVersionTile extends StatelessWidget {
         color: AppColors.cardSoft(context),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        leading: const Icon(Icons.settings_backup_restore_rounded),
-        title: Text(
-          version.file.name,
-          maxLines: 3,
-          softWrap: true,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 5),
-          child: Text(
-            '${_formatCloudTime(createdAt)}'
-            '${appVersion.isEmpty ? '' : '  v$appVersion'}'
-            '${background == null ? '' : '  含背景图 ${_formatCloudBytes(background.size)}'}'
-            '${metadata == null
-                ? ''
-                : metadata.passwordProtected
-                ? '  有口令'
-                : '  无口令'}',
-            maxLines: 4,
-            softWrap: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.of(context).pop(version),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(Icons.settings_backup_restore_rounded, size: 21),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      version.file.name,
+                      softWrap: true,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      '${_formatCloudTime(createdAt)}'
+                      '${appVersion.isEmpty ? '' : '  v$appVersion'}'
+                      '${background == null ? '' : '  含背景图 ${_formatCloudBytes(background.size)}'}'
+                      '${metadata == null
+                          ? ''
+                          : metadata.passwordProtected
+                          ? '  有口令'
+                          : '  无口令'}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.45,
+                        color: AppColors.textSecondary(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.textSecondary(context),
+              ),
+            ],
           ),
         ),
-        isThreeLine: true,
-        onTap: () => Navigator.of(context).pop(version),
       ),
     );
   }
@@ -630,11 +656,13 @@ class _RestorePolicySheetState extends State<_RestorePolicySheet> {
     final secondary = AppColors.textSecondary(context);
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
           children: [
             Text(
               '选择恢复方式',
