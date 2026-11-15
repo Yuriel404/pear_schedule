@@ -24,15 +24,15 @@ void main() {
 
   test('导出文件名使用 LiKeCheng 与 likecheng 扩展名', () {
     expect(
-      BackupService.fileNameFor(DateTime(2026, 11, 15, 9, 8)),
-      'LiKeCheng-20261115-0908.likecheng',
+      BackupService.fileNameFor(DateTime(2026, 11, 15, 9, 8, 7, 45)),
+      'LiKeCheng-20261115-090807-045.likecheng',
     );
+  });
+
+  test('不同毫秒生成不同备份文件名，允许云端保留多个版本', () {
     expect(
-      BackupService.fileNameFor(
-        DateTime(2026, 11, 15, 9, 8),
-        passwordProtected: false,
-      ),
-      'LiKeCheng-unprotected-20261115-0908.likecheng',
+      BackupService.fileNameFor(DateTime(2026, 11, 15, 9, 8, 7, 45)),
+      isNot(BackupService.fileNameFor(DateTime(2026, 11, 15, 9, 8, 7, 46))),
     );
   });
 

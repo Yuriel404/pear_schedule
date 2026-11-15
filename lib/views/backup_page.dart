@@ -62,13 +62,18 @@ class _BackupPageState extends State<BackupPage> {
 
   Future<void> _export() async {
     final password = _password.text;
-    if (password.length < 6) {
-      _toast('本地分享口令至少 6 位；仅上传百度网盘可以留空');
-      return;
-    }
-    if (password != _confirm.text) {
-      _toast('两次输入的口令不一致');
-      return;
+    if (password.isNotEmpty) {
+      if (password.length < 6) {
+        _toast('口令至少 6 位，或留空使用无口令备份');
+        return;
+      }
+      if (password != _confirm.text) {
+        _toast('两次输入的口令不一致');
+        return;
+      }
+    } else {
+      final proceed = await _confirmNoPasswordBackup(cloud: false);
+      if (!proceed || !mounted) return;
     }
     setState(() => _busy = true);
     try {
@@ -112,7 +117,7 @@ class _BackupPageState extends State<BackupPage> {
         return null;
       }
     } else {
-      final proceed = await _confirmNoPasswordUpload();
+      final proceed = await _confirmNoPasswordBackup(cloud: true);
       if (!proceed || !mounted) return null;
     }
     setState(() => _busy = true);
@@ -121,10 +126,7 @@ class _BackupPageState extends State<BackupPage> {
       if (!mounted) return null;
       return (
         bytes: result.bytes,
-        name: BackupService.fileNameFor(
-          DateTime.now(),
-          passwordProtected: password.isNotEmpty,
-        ),
+        name: BackupService.fileNameFor(DateTime.now()),
       );
     } catch (error) {
       if (mounted) {
@@ -139,15 +141,15 @@ class _BackupPageState extends State<BackupPage> {
     }
   }
 
-  Future<bool> _confirmNoPasswordUpload() async {
+  Future<bool> _confirmNoPasswordBackup({required bool cloud}) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('上传无口令备份？'),
-        content: const Text(
-          '没有设置备份口令时，任何能够登录你的百度网盘账号，'
-          '或取得这份备份文件的人，都可以读取其中的课程、备注和个人设置。\n\n'
-          '如果设备可能被他人使用，建议先设置至少 6 位口令。',
+        title: Text(cloud ? '上传无口令备份？' : '生成无口令备份？'),
+        content: Text(
+          '没有设置备份口令时，任何取得这份备份文件的人都可以读取其中的课程、'
+          '备注和个人设置。${cloud ? '能够登录你的百度网盘账号的人也可以读取。' : ''}\n\n'
+          '如果设备或文件可能被他人接触，建议先设置至少 6 位口令。',
           style: TextStyle(fontSize: 13, height: 1.6),
         ),
         actions: [
@@ -157,7 +159,7 @@ class _BackupPageState extends State<BackupPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('仍然上传'),
+            child: Text(cloud ? '仍然上传' : '仍然生成'),
           ),
         ],
       ),
@@ -201,8 +203,8 @@ class _BackupPageState extends State<BackupPage> {
         builder: (dialogContext) => AlertDialog(
           title: const Text('使用空口令恢复？'),
           content: const Text(
-            '如果这份备份创建时设置了口令，空口令会恢复失败。'
-            '如果备份文件名包含 unprotected，则它没有有效口令保护。',
+            '如果这份备份没有设置口令，可以直接继续；'
+            '如果创建时设置过口令，请返回填写。',
             style: TextStyle(fontSize: 13, height: 1.6),
           ),
           actions: [
@@ -372,7 +374,8 @@ class _BackupPageState extends State<BackupPage> {
                   icon: const Icon(Icons.folder_open_rounded, size: 18),
                   label: Text(
                     _pickedName.isEmpty ? '选择备份文件' : _pickedName,
-                    maxLines: 1,
+                    maxLines: 3,
+                    softWrap: true,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),

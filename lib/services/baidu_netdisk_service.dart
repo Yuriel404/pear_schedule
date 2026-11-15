@@ -286,24 +286,7 @@ class BaiduNetdiskService {
 
   Future<Uint8List> downloadFile(BaiduCloudFile backup) {
     return _withToken((token) async {
-      final meta = await _getJson(
-        Uri.https('pan.baidu.com', '/rest/2.0/xpan/file', {
-          'method': 'meta',
-          'access_token': token,
-          'path': backup.path,
-          'dlink': '1',
-        }),
-        operation: '获取备份下载地址',
-      );
-      final list = meta['list'];
-      final first = list is List && list.isNotEmpty && list.first is Map
-          ? list.first as Map
-          : null;
-      var dlink = first?['dlink']?.toString().trim() ?? '';
-      if (dlink.isEmpty) {
-        throw const BaiduNetdiskException('百度网盘没有返回下载地址');
-      }
-      dlink = dlink.replaceAll(r'\u0026', '&');
+      final dlink = await _resolveDownloadLink(token, backup);
       final uri = Uri.parse(dlink).replace(
         queryParameters: {
           ...Uri.parse(dlink).queryParameters,
@@ -325,6 +308,99 @@ class BaiduNetdiskService {
       }
       return response.bodyBytes;
     });
+  }
+
+  Future<String> _resolveDownloadLink(
+    String token,
+    BaiduCloudFile backup,
+  ) async {
+    final failures = <String>[];
+
+    Future<String?> tryResolve(
+      Future<Map<String, dynamic>> Function() load,
+    ) async {
+      try {
+        final data = await load();
+        final dlink = _findDlink(data);
+        return dlink.isEmpty ? null : dlink;
+      } on BaiduNetdiskAuthException {
+        rethrow;
+      } on BaiduNetdiskException catch (error) {
+        failures.add(error.message);
+        return null;
+      }
+    }
+
+    final metaLink = await tryResolve(
+      () => _getJson(
+        Uri.https('pan.baidu.com', '/rest/2.0/xpan/file', {
+          'method': 'meta',
+          'access_token': token,
+          'path': backup.path,
+          'dlink': '1',
+        }),
+        operation: '获取备份下载地址',
+      ),
+    );
+    if (metaLink != null) return metaLink;
+
+    final pathLink = await tryResolve(
+      () => _postFormJson(
+        Uri.https('pan.baidu.com', '/rest/2.0/xpan/file', {
+          'method': 'filemetas',
+          'access_token': token,
+        }),
+        fields: {
+          'target': jsonEncode([backup.path]),
+          'dlink': '1',
+          'blocks': '0',
+          'media': '0',
+        },
+        operation: '按路径获取备份下载地址',
+      ),
+    );
+    if (pathLink != null) return pathLink;
+
+    if (backup.fsId > 0) {
+      final fsidLink = await tryResolve(
+        () => _getJson(
+          Uri.https('pan.baidu.com', '/rest/2.0/xpan/multimedia', {
+            'method': 'filemetas',
+            'access_token': token,
+            'fsids': jsonEncode([backup.fsId]),
+            'dlink': '1',
+          }),
+          operation: '按文件 ID 获取备份下载地址',
+        ),
+      );
+      if (fsidLink != null) return fsidLink;
+    }
+
+    throw BaiduNetdiskException(
+      failures.isEmpty
+          ? '百度网盘没有返回下载地址'
+          : '百度网盘没有返回下载地址：${failures.toSet().join('；')}',
+    );
+  }
+
+  String _findDlink(Object? value, [int depth = 0]) {
+    if (depth > 5 || value == null) return '';
+    if (value is Map) {
+      final raw = value['dlink']?.toString().trim() ?? '';
+      if (raw.isNotEmpty) {
+        return raw.replaceAll(r'\u0026', '&').replaceAll('&amp;', '&');
+      }
+      for (final item in value.values) {
+        final found = _findDlink(item, depth + 1);
+        if (found.isNotEmpty) return found;
+      }
+    } else if (value is List) {
+      for (final item in value) {
+        final found = _findDlink(item, depth + 1);
+        if (found.isNotEmpty) return found;
+      }
+    }
+    return '';
   }
 
   Future<void> disconnect() async {

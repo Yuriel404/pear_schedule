@@ -228,7 +228,8 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
                         ),
                         title: Text(
                           item.name,
-                          maxLines: 1,
+                          maxLines: 3,
+                          softWrap: true,
                           overflow: TextOverflow.ellipsis,
                         ),
                         subtitle: Text(
@@ -258,7 +259,7 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
       } else {
         widget.onDownloaded(bytes, selected.name);
         setState(() => _busy = false);
-        _toast('已下载，输入备份口令即可恢复');
+        _toast('已下载，可在下方输入口令或直接恢复');
       }
     } catch (error) {
       if (!mounted) return;
@@ -373,9 +374,16 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
                   ? '${_account!.name} · 已用 '
                         '${_formatBytes(_account!.usedBytes)} / '
                         '${_formatBytes(_account!.totalBytes)}'
-                  : '把同一个加密备份文件存到你的百度网盘应用目录。',
+                  : '将备份和独立背景图保存到百度网盘应用目录。',
               style: TextStyle(fontSize: 12, height: 1.6, color: secondary),
             ),
+            if (connected) ...[
+              const SizedBox(height: 3),
+              Text(
+                '每次上传都会保留为新版本，可从云端选择任意版本恢复。',
+                style: TextStyle(fontSize: 11.5, height: 1.5, color: secondary),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -389,28 +397,33 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
             ],
             const SizedBox(height: 12),
             if (connected)
-              Row(
+              Column(
                 children: [
-                  Expanded(
+                  SizedBox(
+                    width: double.infinity,
                     child: FilledButton.icon(
                       onPressed: _busy ? null : () => unawaited(_upload()),
                       icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                      label: const Text('上传备份'),
+                      label: const Text('上传当前备份'),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
                     child: OutlinedButton.icon(
                       onPressed: _busy ? null : () => unawaited(_restore()),
                       icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                      label: const Text('网盘恢复'),
+                      label: const Text('选择云端版本恢复'),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: '刷新网盘信息',
-                    onPressed: _busy ? null : () => unawaited(_loadAccount()),
-                    icon: const Icon(Icons.refresh_rounded, size: 20),
+                  const SizedBox(height: 2),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _busy ? null : () => unawaited(_loadAccount()),
+                      icon: const Icon(Icons.refresh_rounded, size: 17),
+                      label: const Text('刷新网盘信息'),
+                    ),
                   ),
                 ],
               )

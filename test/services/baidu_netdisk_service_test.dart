@@ -220,4 +220,66 @@ void main() {
     expect(files.first.type, BaiduCloudFileType.background);
     expect(files.last.type, BaiduCloudFileType.backup);
   });
+
+  test('meta 未返回 dlink 时回退到 filemetas 并下载备份', () async {
+    final storage = _MemoryStorage()
+      ..values['baidu_netdisk_gateway_url'] = 'https://gateway.test/'
+      ..values['baidu_netdisk_app_name'] = 'LiKeCheng'
+      ..values['baidu_netdisk_access_token'] = obfuscateCredential(
+        'access-token',
+      )
+      ..values['baidu_netdisk_refresh_token'] = obfuscateCredential(
+        'refresh-token',
+      )
+      ..values['baidu_netdisk_expires_at'] =
+          DateTime.now().millisecondsSinceEpoch / 1000 + 3600;
+    final requests = <String>[];
+    final client = MockClient((request) async {
+      final method = request.url.queryParameters['method'];
+      requests.add('${request.method} $method ${request.url.host}');
+      if (request.url.host == 'pan.baidu.com' && method == 'meta') {
+        return _json({
+          'errno': 0,
+          'list': [
+            {'path': '/apps/LiKeCheng/backup.likecheng', 'dlink': ''},
+          ],
+        });
+      }
+      if (request.url.host == 'pan.baidu.com' && method == 'filemetas') {
+        return _json({
+          'errno': 0,
+          'info': [
+            {
+              'path': '/apps/LiKeCheng/backup.likecheng',
+              'dlink': 'https://d.pcs.baidu.com/download?signature=ok',
+            },
+          ],
+        });
+      }
+      if (request.url.host == 'd.pcs.baidu.com') {
+        return http.Response.bytes(
+          utf8.encode('downloaded-backup'),
+          200,
+          headers: const {'content-type': 'application/octet-stream'},
+        );
+      }
+      throw StateError('unexpected request ${request.method} ${request.url}');
+    });
+    final service = BaiduNetdiskService(client: client, storage: storage);
+
+    final bytes = await service.downloadFile(
+      BaiduCloudFile(
+        fsId: 123,
+        name: 'backup.likecheng',
+        path: '/apps/LiKeCheng/backup.likecheng',
+        size: 16,
+        modifiedAt: DateTime(2026, 11, 15),
+        type: BaiduCloudFileType.backup,
+      ),
+    );
+
+    expect(utf8.decode(bytes), 'downloaded-backup');
+    expect(requests, contains('POST filemetas pan.baidu.com'));
+    expect(requests.last, 'GET null d.pcs.baidu.com');
+  });
 }
