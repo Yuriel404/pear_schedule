@@ -318,6 +318,37 @@ void main() {
     expect(repository.private, isTrue);
   });
 
+  test('创建仓库遇到 403 时清除旧授权并要求重新连接', () async {
+    final storage = _authorizedStorage();
+    final service = GitHubReleaseBackupService(
+      storage: storage,
+      client: MockClient(
+        (_) async => _json({'message': 'Resource not accessible'}, status: 403),
+      ),
+    );
+
+    await expectLater(
+      service.createPrivateRepository(ownerLogin: 'likecheng-user'),
+      throwsA(
+        isA<GitHubBackupException>()
+            .having((error) => error.statusCode, 'statusCode', 403)
+            .having(
+              (error) => error.message,
+              'message',
+              contains('请重新连接 GitHub'),
+            ),
+      ),
+    );
+    expect(
+      storage.getString(GitHubReleaseBackupService.accessTokenKey),
+      isNull,
+    );
+    expect(
+      storage.getString(GitHubReleaseBackupService.refreshTokenKey),
+      isNull,
+    );
+  });
+
   test('上传时先建草稿 Release，再上传二进制资产并发布', () async {
     final bytes = Uint8List.fromList(List.generate(256, (index) => index));
     Map<String, dynamic>? releasePayload;

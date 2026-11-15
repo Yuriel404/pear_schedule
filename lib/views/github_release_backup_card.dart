@@ -233,6 +233,12 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
       if (!mounted) return;
       setState(() {
         _busy = false;
+        if (error is GitHubBackupException && error.statusCode == 403) {
+          _user = null;
+          _repository = null;
+          _installationUri = null;
+          _waitingForOAuth = false;
+        }
         _error = _describe(error);
       });
     }
@@ -294,6 +300,12 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
       if (!mounted) return;
       setState(() {
         _busy = false;
+        if (error is GitHubBackupException && error.statusCode == 403) {
+          _user = null;
+          _repository = null;
+          _installationUri = null;
+          _waitingForOAuth = false;
+        }
         _error = _describe(error);
       });
     }

@@ -296,8 +296,9 @@ class GitHubReleaseBackupService {
       return repository;
     } on GitHubBackupException catch (error) {
       if (error.statusCode == 403) {
+        await disconnect();
         throw const GitHubBackupException(
-          'GitHub App 缺少 Repository creation 权限',
+          'GitHub App 权限已更新，但本机仍是旧授权。旧授权已清除，请重新连接 GitHub 后再创建仓库',
           statusCode: 403,
         );
       }
