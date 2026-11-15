@@ -9,6 +9,7 @@ import '../services/server_clock.dart';
 import '../services/diagnostic/alert_center.dart';
 import '../services/diagnostic_log.dart';
 import '../services/diagnostic_store.dart';
+import '../services/demo_session.dart';
 import '../services/external_link_service.dart';
 import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
@@ -71,6 +72,7 @@ class AppDependencies {
   }) {
     final preferences = storage ?? SharedPreferencesService();
     _preferences = preferences;
+    demoSession = DemoSession();
     // 后台同步写回磁盘后，前台内存里的副本会过期（App 一直在后台时尤其明显），
     // 回到前台按这里的时间戳补一次本地读取。
     _backgroundSyncState = BackgroundSyncStateStore(preferences);
@@ -84,7 +86,10 @@ class AppDependencies {
       alerts: alertCenter,
     );
     // 课程编号详情：单课大纲按明确提供的课程编号缓存，不按课程名猜测编号。
-    courseOutlines = CourseOutlineService(diagnostics: diagnostics);
+    courseOutlines = CourseOutlineService(
+      diagnostics: diagnostics,
+      demoSession: demoSession,
+    );
     // 设备时钟校准：公告的投放时间窗由客户端判断，判断用的"现在"以 CDN 响应头
     // 的 `Date` 为准（详见 ServerClock）。它只是旁路——校准不上就退回设备时间。
     serverClock = ServerClock(diagnostics: diagnostics);
@@ -93,9 +98,14 @@ class AppDependencies {
         NjustJwcService(
           diagnostics: diagnostics,
           sessionPersistence: PreferencesSessionPersistence(preferences),
+          demoSession: demoSession,
         );
-    officialCourseOutlines = OfficialCourseOutlineService(_api);
-    account = LocalAccountRepository(_api, preferences);
+    officialCourseOutlines = OfficialCourseOutlineService(_api, demoSession);
+    account = LocalAccountRepository(
+      _api,
+      preferences,
+      demoSession: demoSession,
+    );
     // 会话中途失效时，只要用户没有手动退出（本地仍保存着账号密码），就由服务层
     // 用这份凭据静默重登并重放请求，避免打扰用户；退出登录后凭据被清除，
     // 这里自然取不到值，退回到“提示重新登录”。
@@ -111,15 +121,25 @@ class AppDependencies {
     scheduleRepository = LocalScheduleRepository(
       _api,
       preferences,
+      demoSession: demoSession,
       // 备注存档与自定义课程按学号分档；学号由账号仓库持有，
       // 且只在登录成功后更新，界面无法指定。
       accountKeyProvider: () => account.lastLoginStudentId,
     );
-    scoresRepository = LocalScoresRepository(_api, preferences);
-    examsRepository = LocalExamsRepository(_api, preferences);
+    scoresRepository = LocalScoresRepository(
+      _api,
+      preferences,
+      demoSession: demoSession,
+    );
+    examsRepository = LocalExamsRepository(
+      _api,
+      preferences,
+      demoSession: demoSession,
+    );
     settingsRepository = LocalSettingsRepository(
       preferences,
       images ?? ImagePickerService(),
+      demoSession: demoSession,
     );
     classrooms = ClassroomRepository(_api);
     // 教室课表：整楼整周数据在仓库里做内存在场缓存；上次浏览的校区/教学楼
@@ -133,6 +153,7 @@ class AppDependencies {
     teacherScheduleRepository = LocalTeacherScheduleRepository(
       _api,
       createTeacherDirectoryStore(preferences),
+      demoSession: demoSession,
     );
     // 考试 / 成绩「新增提醒」的判定与去重；与账号无关，全局一份。
     // 要在 session 之前建好：SessionActions.restoreCaches 结束时会用它把
@@ -230,6 +251,7 @@ class AppDependencies {
       RemoteContentService(diagnostics: diagnostics, clock: serverClock),
       settingsRepository,
       preferences,
+      demoSession: demoSession,
       fetchFromAcademicAffairs: (term) =>
           _api.fetchSemesterStartDateFromJxzl(semesterName: term),
     );
@@ -267,7 +289,10 @@ class AppDependencies {
     );
     // 选课情况汇总：成绩复用 scoresRepository 的缓存与请求通路，这里只多一个
     // 「课程号/课程名 → 选修类别」的远端分类表。
-    courseCategories = CourseCategoryService(diagnostics: diagnostics);
+    courseCategories = CourseCategoryService(
+      diagnostics: diagnostics,
+      demoSession: demoSession,
+    );
     courseSelection = CourseSelectionViewModel(
       account,
       scoresRepository,
@@ -334,6 +359,15 @@ class AppDependencies {
   /// 它复用前台已登录的会话，不额外做别的动作；失败也照常返回 [BackgroundSyncOutcome]，
   /// 不向界面抛异常。
   Future<BackgroundSyncOutcome> runBackgroundSyncNow() {
+    if (account.isDemoSession) {
+      return Future.value(
+        BackgroundSyncOutcome(
+          failure: BackgroundSyncFailure.disabled,
+          ranAt: DateTime.now(),
+          message: '本地演示模式不会运行后台同步',
+        ),
+      );
+    }
     final service = BackgroundSyncService(
       storage: _preferences,
       api: _api,
@@ -411,6 +445,7 @@ class AppDependencies {
   /// 设备时钟校准：以 CDN 响应头的 `Date` 为权威时间，公告的投放时间窗据此判断。
   late final ServerClock serverClock;
   late final NjustJwcService _api;
+  late final DemoSession demoSession;
   late final PreferencesService _preferences;
   late final BackgroundSyncStateStore _backgroundSyncState;
 

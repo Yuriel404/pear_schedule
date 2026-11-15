@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 
 import '../models/course_outline.dart';
 import 'app_user_agent.dart';
+import 'demo_data.dart';
+import 'demo_session.dart';
 import 'diagnostic_log.dart';
 
 /// 课程大纲镜像的读取与缓存。
@@ -14,9 +16,11 @@ class CourseOutlineService {
     String baseUrl = defaultBaseUrl,
     this.timeout = const Duration(seconds: 10),
     DiagnosticLog? diagnostics,
+    DemoSession? demoSession,
   }) : _client = client,
        _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), ''),
-       _diagnostics = diagnostics;
+       _diagnostics = diagnostics,
+       _demoSession = demoSession;
 
   static const String defaultBaseUrl = 'https://kcdg.njust.store';
 
@@ -27,6 +31,7 @@ class CourseOutlineService {
   final String _baseUrl;
   final Duration timeout;
   final DiagnosticLog? _diagnostics;
+  final DemoSession? _demoSession;
 
   final Map<String, Future<CourseOutlineData>> _outlineCache = {};
 
@@ -47,6 +52,9 @@ class CourseOutlineService {
       return Future<CourseOutlineData>.error(
         const CourseOutlineException('缺少课程编号，暂时无法查看课程大纲。'),
       );
+    }
+    if (_demoSession?.active ?? false) {
+      return Future.value(DemoData.courseOutline(code, isOfficial: false));
     }
     final cached = _outlineCache[code];
     if (cached != null) return cached;

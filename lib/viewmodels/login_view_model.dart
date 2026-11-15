@@ -11,6 +11,7 @@ import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/ids_login_failure_hint.dart';
 import '../services/ids_single_session.dart';
+import '../services/demo_session.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/web_proxy_failure_hint.dart';
 import 'session_actions.dart';
@@ -41,6 +42,7 @@ class LoginViewModel extends ViewModel {
   String get themeMode => _settings.themeMode;
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
+  bool get isDemoSession => _account.isDemoSession;
   Future<bool> loginAndSync({
     required String username,
     required String password,
@@ -197,6 +199,13 @@ class LoginViewModel extends ViewModel {
     final trimmed = username.trim();
     // 先更新提示状态，登录进行中也让界面保持一致。
     final previousStatus = _studentIdStatus;
+    if (trimmed == DemoSession.username) {
+      _studentIdStatus = StudentIdStatus.complete;
+      _checkedUsername = trimmed;
+      _account.clearPendingLoginCaptcha();
+      notifyListeners();
+      return;
+    }
     _applyStudentIdStatus(trimmed);
     if (isLoading) return;
 

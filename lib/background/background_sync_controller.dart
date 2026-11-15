@@ -57,6 +57,10 @@ class BackgroundSyncController {
   /// 按当前设置与保存的凭据对齐任务注册状态。
   Future<void> sync() async {
     if (!_supported) return;
+    if (_account.isDemoSession) {
+      await _cancel();
+      return;
+    }
     // 冷启动时 restore() 只恢复保存的凭据，内存会话尚未恢复；后台 isolate
     // 本身就会用这份凭据静默重登。因此这里不能要求 isLoggedIn，否则会在
     // 真正需要后台任务时把它取消。

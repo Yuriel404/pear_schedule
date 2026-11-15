@@ -87,7 +87,9 @@ class SessionActions extends ChangeNotifier {
     await _schedule.refresh(semesterName: semester, jitter: jitter);
     if (_schedule.lastError == null) {
       // 课表同步成功即刷新「上次同步时间」：自动更新间隔从这里开始计。
-      await _settings.markScheduleSynced(DateTime.now());
+      if (!_account.isDemoSession) {
+        await _settings.markScheduleSynced(DateTime.now());
+      }
       // 顺手把这一学期的「课程号 → 教师」记进对照表：课表本身就带这两个字段，
       // 不额外请求；成绩页显示教师就靠它。
       await _rememberCourseTeachersOfCurrentSchedule();
@@ -204,7 +206,12 @@ class SessionActions extends ChangeNotifier {
       // 登录成功后把本地存档对齐到该学号：备注与自定义课程各归各的，
       // 不同学号之间不会互相读到对方的数据。同号重登时是空操作。
       await _schedule.useAccount(studentId);
-      if (changed) {
+      if (_account.isDemoSession) {
+        // 演示态只替换内存，不能拿 demo 覆盖真实账号的远程缓存。
+        await _schedule.clearRemoteState();
+        await _scores.clearRemoteState();
+        await _exams.clearRemoteState();
+      } else if (changed) {
         await _schedule.clearRemoteState();
         await _scores.clearRemoteState();
         await _exams.clearRemoteState();
@@ -392,6 +399,7 @@ class SessionActions extends ChangeNotifier {
 
   /// 把当前课表的「课程号 → 教师」记进对照表。
   Future<void> _rememberCourseTeachersOfCurrentSchedule() async {
+    if (_account.isDemoSession) return;
     final courseTeachers = _courseTeachers;
     final semester = _schedule.semesterName;
     if (courseTeachers == null || semester == null || semester.isEmpty) return;
@@ -414,6 +422,7 @@ class SessionActions extends ChangeNotifier {
   Future<int> backfillCourseTeachers({
     Duration interval = const Duration(seconds: 5),
   }) async {
+    if (_account.isDemoSession) return 0;
     final courseTeachers = _courseTeachers;
     if (courseTeachers == null || !_account.hasSavedCredentials) return 0;
     final semesters = <String>{
@@ -507,6 +516,11 @@ class SessionActions extends ChangeNotifier {
   Future<void> logout() async {
     if (_running) return;
     _error = null;
+    if (_account.isDemoSession) {
+      await _schedule.clearRemoteState();
+      await _scores.clearRemoteState();
+      await _exams.clearRemoteState();
+    }
     await _account.logout();
     notifyListeners();
   }

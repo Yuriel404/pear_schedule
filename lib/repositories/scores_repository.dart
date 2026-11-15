@@ -1,6 +1,8 @@
 import 'repository.dart';
 import 'dart:convert';
 import '../services/preferences_service.dart';
+import '../services/demo_data.dart';
+import '../services/demo_session.dart';
 import '../services/njust_jwc_service.dart';
 import '../models/score_entry.dart';
 import '../models/cet_score_entry.dart';
@@ -46,9 +48,14 @@ class LocalScoresRepository extends ScoresRepository {
   @override
   List<ScoreEntry> get scores => List.unmodifiable(_scores);
 
-  LocalScoresRepository(this._service, this._storage);
+  LocalScoresRepository(
+    this._service,
+    this._storage, {
+    DemoSession? demoSession,
+  }) : _demoSession = demoSession;
   final NjustJwcService _service;
   final PreferencesService _storage;
+  final DemoSession? _demoSession;
   List<ScoreEntry> _scores = const [];
   CetScoreEntry? _cetScore;
   bool _isRefreshing = false;
@@ -57,6 +64,12 @@ class LocalScoresRepository extends ScoresRepository {
   bool get hasScoresCache => _scores.isNotEmpty;
   @override
   Future<void> restore() async {
+    if (_demoSession?.active ?? false) {
+      _scores = DemoData.scores(_demoSession!);
+      _cetScore = DemoData.cetScore;
+      notifyListeners();
+      return;
+    }
     final prefs = await _storage.open();
     _scores = _decodeScores(prefs.getString(storageKey));
     _cetScore = _decodeCetScore(prefs.getString('cet_score_entry'));
@@ -106,11 +119,14 @@ class LocalScoresRepository extends ScoresRepository {
     _scores = const [];
     _cetScore = null;
     _lastError = null;
-    await _persist();
+    if (!(_demoSession?.active ?? false)) {
+      await _persist();
+    }
     notifyListeners();
   }
 
   Future<void> _persist() async {
+    if (_demoSession?.active ?? false) return;
     final prefs = await _storage.open();
     await prefs.setString(
       storageKey,

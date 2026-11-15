@@ -6,6 +6,7 @@ import '../models/background_image_transform.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../services/preferences_service.dart';
 import '../services/image_picker_service.dart';
+import '../services/demo_session.dart';
 
 /// 课表「自动更新间隔」策略。
 ///
@@ -337,7 +338,9 @@ abstract class SettingsRepository extends Repository {
 
 class LocalSettingsRepository extends SettingsRepository {
   @override
-  DateTime? get semesterStartDate => _semesterStartDate;
+  DateTime? get semesterStartDate => _demoSession?.active ?? false
+      ? _demoSession!.semesterStartDate
+      : _semesterStartDate;
 
   @override
   double get scheduleBackgroundOpacity => _scheduleBackgroundOpacity;
@@ -474,9 +477,14 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get needsPolicyConsent =>
       _acceptedPolicyVersion < SettingsRepository.currentPolicyVersion;
 
-  LocalSettingsRepository(this._storage, this._images);
+  LocalSettingsRepository(
+    this._storage,
+    this._images, {
+    DemoSession? demoSession,
+  }) : _demoSession = demoSession;
   final PreferencesService _storage;
   final ImagePickerService _images;
+  final DemoSession? _demoSession;
   String _themeMode = 'system';
   bool _floatingSnackBar = true;
   bool _showSyncReadyNotice = true;
@@ -538,7 +546,7 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
   @override
-  bool get hasSemesterStartDate => _semesterStartDate != null;
+  bool get hasSemesterStartDate => semesterStartDate != null;
   @override
   Future<void> restore() async {
     final prefs = await _storage.open();
@@ -1024,6 +1032,11 @@ class LocalSettingsRepository extends SettingsRepository {
 
   @override
   Future<void> setSemesterStartDate(DateTime date) async {
+    if (_demoSession?.active ?? false) {
+      _demoSession!.setSemesterStartDate(date);
+      notifyListeners();
+      return;
+    }
     _semesterStartDate = DateTime(date.year, date.month, date.day);
     notifyListeners();
 
@@ -1036,6 +1049,11 @@ class LocalSettingsRepository extends SettingsRepository {
 
   @override
   Future<void> clearSemesterStartDate() async {
+    if (_demoSession?.active ?? false) {
+      _demoSession!.clearSemesterStartDate();
+      notifyListeners();
+      return;
+    }
     _semesterStartDate = null;
     notifyListeners();
 

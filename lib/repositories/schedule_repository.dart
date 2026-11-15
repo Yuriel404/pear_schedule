@@ -2,6 +2,8 @@ import 'repository.dart';
 import 'dart:convert';
 import '../models/course_adjustment.dart';
 import '../models/course_block_data.dart';
+import '../services/demo_data.dart';
+import '../services/demo_session.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
 
@@ -103,10 +105,13 @@ class LocalScheduleRepository extends ScheduleRepository {
   LocalScheduleRepository(
     this._service,
     this._storage, {
+    DemoSession? demoSession,
     String? Function()? accountKeyProvider,
-  }) : _accountKeyProvider = accountKeyProvider;
+  }) : _demoSession = demoSession,
+       _accountKeyProvider = accountKeyProvider;
   final NjustJwcService _service;
   final PreferencesService _storage;
+  final DemoSession? _demoSession;
 
   /// 当前学号的来源（由账号仓库注入），用于冷启动时定位到正确的分档。
   ///
@@ -168,6 +173,10 @@ class LocalScheduleRepository extends ScheduleRepository {
   bool get hasCustomCourses => _customCourses.isNotEmpty;
   @override
   Future<void> restore() async {
+    if (_demoSession?.active ?? false) {
+      _applyDemoData();
+      return;
+    }
     final prefs = await _storage.open();
     _accountKey = _nonEmpty(_accountKeyProvider?.call());
 
@@ -201,6 +210,15 @@ class LocalScheduleRepository extends ScheduleRepository {
   Future<void> useAccount(String studentId) async {
     final next = studentId.trim();
     if (next.isEmpty) return;
+    if (_demoSession?.active ?? false) {
+      _accountKey = next;
+      _customCourses = const [];
+      _courseNotes = <String, _CourseNote>{};
+      _courseAdjustments = <String, List<CourseAdjustment>>{};
+      _courseOverrides = <String, CourseBlockData>{};
+      notifyListeners();
+      return;
+    }
     final current = _accountKey;
     if (current == next) return;
 
@@ -269,7 +287,9 @@ class LocalScheduleRepository extends ScheduleRepository {
   Future<void> clearRemoteState() async {
     _clearRemoteState();
     _lastError = null;
-    await _persistOnlineState();
+    if (!(_demoSession?.active ?? false)) {
+      await _persistOnlineState();
+    }
     notifyListeners();
   }
 
@@ -520,6 +540,7 @@ class LocalScheduleRepository extends ScheduleRepository {
   }
 
   Future<void> _persistOverrides() async {
+    if (_demoSession?.active ?? false) return;
     final prefs = await _storage.open();
     await prefs.setString(
       _courseOverridesKey,
@@ -551,6 +572,7 @@ class LocalScheduleRepository extends ScheduleRepository {
   }
 
   Future<void> _persistAdjustments() async {
+    if (_demoSession?.active ?? false) return;
     final prefs = await _storage.open();
     await prefs.setString(
       _courseAdjustmentsKey,
@@ -610,6 +632,7 @@ class LocalScheduleRepository extends ScheduleRepository {
   }
 
   Future<void> _persistOnlineState() async {
+    if (_demoSession?.active ?? false) return;
     final prefs = await _storage.open();
     await prefs.setString(
       _onlineCoursesKey,
@@ -629,6 +652,7 @@ class LocalScheduleRepository extends ScheduleRepository {
   }
 
   Future<void> _persistCustomCourses() async {
+    if (_demoSession?.active ?? false) return;
     final prefs = await _storage.open();
     await prefs.setString(
       _customCoursesKey,
@@ -683,6 +707,7 @@ class LocalScheduleRepository extends ScheduleRepository {
   }
 
   Future<void> _persistNotes() async {
+    if (_demoSession?.active ?? false) return;
     final prefs = await _storage.open();
     await prefs.setString(
       _courseNotesKey,
@@ -772,6 +797,22 @@ class LocalScheduleRepository extends ScheduleRepository {
     _studentName = null;
     _onlineCourses = const [];
     _courseTeachers = const {};
+  }
+
+  void _applyDemoData() {
+    final session = _demoSession!;
+    final result = DemoData.schedule(session);
+    _lastError = null;
+    _semesterName = result.semesterName;
+    _semesterNames = result.semesterNames;
+    _studentName = result.studentName;
+    _onlineCourses = result.courses;
+    _courseTeachers = result.courseTeachers;
+    _customCourses = const [];
+    _courseNotes = <String, _CourseNote>{};
+    _courseAdjustments = <String, List<CourseAdjustment>>{};
+    _courseOverrides = <String, CourseBlockData>{};
+    notifyListeners();
   }
 }
 

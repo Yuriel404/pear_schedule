@@ -1091,7 +1091,9 @@ class _LoginCardState extends State<LoginCard> {
         SnackBar(
           content: Text(
             ok
-                ? (_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩')
+                ? (viewModel.isDemoSession
+                      ? '已进入本地演示模式'
+                      : (_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩'))
                 : (viewModel.lastError ?? '登录失败'),
           ),
         ),
@@ -1203,6 +1205,7 @@ class _LoginCardState extends State<LoginCard> {
                   semesterNames: viewModel.semesterNames,
                   scoreCount: viewModel.scores.length,
                   isGraduateAccount: viewModel.isGraduateAccount,
+                  isDemoSession: viewModel.isDemoSession,
                   isLoading: viewModel.isLoading,
                   errorText: viewModel.lastError,
                   onRefresh: _refreshAll,
@@ -1373,6 +1376,24 @@ class _LoginCardState extends State<LoginCard> {
                                     url: _idsPortalUrl,
                                     onOpen: _openIdsPortal,
                                   ),
+                                  const SizedBox(height: 8),
+                                  Center(
+                                    child: TextButton(
+                                      onPressed: viewModel.isLoading
+                                          ? null
+                                          : () {
+                                              _isRestoringInputs = true;
+                                              _usernameController.text = 'demo';
+                                              _passwordController.text = 'demo';
+                                              _captchaController.clear();
+                                              _isRestoringInputs = false;
+                                              viewModel.loginInputChanged(
+                                                'demo',
+                                              );
+                                            },
+                                      child: const Text('填入本地演示账号 demo / demo'),
+                                    ),
+                                  ),
                                   // 免密登录是「另一种登录方式」，不该和主操作平级抢权重：
                                   // 用带「或」的分隔线隔开，符合 Material 的替代操作写法。
                                   Row(
@@ -1485,6 +1506,7 @@ class _LoggedInPanel extends StatelessWidget {
     required this.semesterNames,
     required this.scoreCount,
     required this.isGraduateAccount,
+    required this.isDemoSession,
     required this.isLoading,
     required this.errorText,
     required this.onRefresh,
@@ -1500,6 +1522,7 @@ class _LoggedInPanel extends StatelessWidget {
   final List<String> semesterNames;
   final int scoreCount;
   final bool isGraduateAccount;
+  final bool isDemoSession;
   final bool isLoading;
   final String? errorText;
   final Future<void> Function() onRefresh;
@@ -1536,7 +1559,7 @@ class _LoggedInPanel extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '已登录',
+                    isDemoSession ? '本地演示账号' : '已登录',
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
@@ -1553,9 +1576,32 @@ class _LoggedInPanel extends StatelessWidget {
             ),
           ],
         ),
+        if (isDemoSession) ...[
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.primaryTint.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              '当前内容全部来自本机演示数据，不会连接统一身份认证、教务处或学校其他服务。',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 18),
         // 不再单列「账号」：顶部已展示姓名与学号，重复一栏没有信息量。
-        _InfoTile(label: '类型', value: isGraduateAccount ? '研究生' : '本科生'),
+        _InfoTile(
+          label: '类型',
+          value: isDemoSession ? '本地演示' : (isGraduateAccount ? '研究生' : '本科生'),
+        ),
         if (!isGraduateAccount)
           _SelectInfoTile(
             label: '当前学期',
@@ -1620,7 +1666,11 @@ class _LoggedInPanel extends StatelessWidget {
             ),
             child: isLoading
                 ? const AnimatedEllipsis(text: '同步中')
-                : Text(isGraduateAccount ? '重新同步全部数据' : '重新同步课表、成绩与个人数据'),
+                : Text(
+                    isDemoSession
+                        ? '重新载入演示数据'
+                        : (isGraduateAccount ? '重新同步全部数据' : '重新同步课表、成绩与个人数据'),
+                  ),
           ),
         ),
         const SizedBox(height: 12),
@@ -1928,11 +1978,7 @@ Future<void> _openExternalLink(
   navigator.pop();
   final ok = await dependencies.links.open(url);
   if (ok) return;
-  dependencies.diagnostics.addAction(
-    '$action  失败',
-    detail: url,
-    isError: true,
-  );
+  dependencies.diagnostics.addAction('$action  失败', detail: url, isError: true);
   messenger
     ?..hideCurrentSnackBar()
     ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));

@@ -1,6 +1,8 @@
 import 'repository.dart';
 import 'dart:convert';
 import '../services/preferences_service.dart';
+import '../services/demo_data.dart';
+import '../services/demo_session.dart';
 import '../services/njust_jwc_service.dart';
 import '../models/exam_entry.dart';
 
@@ -37,9 +39,11 @@ class LocalExamsRepository extends ExamsRepository {
   @override
   List<ExamEntry> get exams => List.unmodifiable(_exams);
 
-  LocalExamsRepository(this._service, this._storage);
+  LocalExamsRepository(this._service, this._storage, {DemoSession? demoSession})
+    : _demoSession = demoSession;
   final NjustJwcService _service;
   final PreferencesService _storage;
+  final DemoSession? _demoSession;
   List<ExamEntry> _exams = const [];
   bool _isRefreshing = false;
   String? _lastError;
@@ -47,6 +51,11 @@ class LocalExamsRepository extends ExamsRepository {
   bool get hasExamsCache => _exams.isNotEmpty;
   @override
   Future<void> restore() async {
+    if (_demoSession?.active ?? false) {
+      _exams = DemoData.exams(_demoSession!);
+      notifyListeners();
+      return;
+    }
     final prefs = await _storage.open();
     _exams = _decodeExams(prefs.getString(storageKey));
     notifyListeners();
@@ -82,11 +91,14 @@ class LocalExamsRepository extends ExamsRepository {
   Future<void> clearRemoteState() async {
     _exams = const [];
     _lastError = null;
-    await _persist();
+    if (!(_demoSession?.active ?? false)) {
+      await _persist();
+    }
     notifyListeners();
   }
 
   Future<void> _persist() async {
+    if (_demoSession?.active ?? false) return;
     final prefs = await _storage.open();
     await prefs.setString(
       storageKey,

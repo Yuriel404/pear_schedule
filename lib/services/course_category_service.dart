@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 
 import '../models/course_category_catalog.dart';
 import 'app_user_agent.dart';
+import 'demo_data.dart';
+import 'demo_session.dart';
 import 'diagnostic_log.dart';
 import 'remote_endpoints.dart';
 
@@ -17,8 +19,10 @@ class CourseCategoryService {
     http.Client? client,
     this.timeout = const Duration(seconds: 8),
     DiagnosticLog? diagnostics,
+    DemoSession? demoSession,
   }) : _client = client,
-       _diagnostics = diagnostics;
+       _diagnostics = diagnostics,
+       _demoSession = demoSession;
 
   /// 分类表地址（可在构建时用 `--dart-define=COURSE_CATEGORY_URL=...` 覆盖）。
   static final Uri catalogUri = Uri.parse(RemoteEndpoints.courseCategoryUrl);
@@ -26,9 +30,13 @@ class CourseCategoryService {
   final http.Client? _client;
   final Duration timeout;
   final DiagnosticLog? _diagnostics;
+  final DemoSession? _demoSession;
 
   /// 拉取并解析分类表；失败返回 null。
   Future<CourseCategoryCatalog?> fetchCatalog() async {
+    if (_demoSession?.active ?? false) {
+      return DemoData.courseCategories;
+    }
     final client = _client ?? http.Client();
     final ownsClient = _client == null;
     try {

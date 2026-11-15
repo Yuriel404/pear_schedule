@@ -5,6 +5,8 @@ import '../models/account_type.dart';
 import '../models/ehall2_personal_data.dart';
 import 'package:flutter/foundation.dart';
 import '../services/credential_obfuscation.dart';
+import '../services/demo_data.dart';
+import '../services/demo_session.dart';
 import '../services/ids_single_session.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
@@ -16,6 +18,7 @@ abstract class AccountRepository extends Repository {
   String? get savedUsername;
   String? get lastError;
   bool get isLoggedIn;
+  bool get isDemoSession => false;
   bool get isLoading;
   bool get hasSavedCredentials;
   bool get needsLoginCaptcha;
@@ -160,10 +163,13 @@ class LocalAccountRepository extends AccountRepository {
   LocalAccountRepository(
     this._service,
     this._storage, {
+    DemoSession? demoSession,
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  }) : _demoSession = demoSession,
+       _now = now ?? DateTime.now;
   final NjustJwcService _service;
   final PreferencesService _storage;
+  final DemoSession? _demoSession;
   final DateTime Function() _now;
   int _captchaRequest = 0;
   bool _isLoading = false;
@@ -174,6 +180,14 @@ class LocalAccountRepository extends AccountRepository {
   String? _lastError;
   String? _savedUsername;
   String? _savedPassword;
+  bool _demoSnapshotTaken = false;
+  String? _studentIdBeforeDemo;
+  String? _savedUsernameBeforeDemo;
+  String? _savedPasswordBeforeDemo;
+  bool _savedGraduateBeforeDemo = false;
+
+  @override
+  bool get isDemoSession => _demoSession?.active ?? false;
 
   /// 登录遇到「单处登录提示」时直接踢人继续，不再询问。
   bool _forceSingleSessionLogin = false;
@@ -204,6 +218,8 @@ class LocalAccountRepository extends AccountRepository {
   bool get isGraduateAccount => _savedIsGraduateAccount;
   @override
   Future<void> restore() async {
+    _demoSession?.deactivate();
+    _demoSnapshotTaken = false;
     final prefs = await _storage.open();
     // 密码混淆落盘（见 credential_obfuscation.dart）；用户名（学号）保持明文：
     // 它不是机密——同一份存储里 last_login_student_id、student_name、会话
@@ -254,6 +270,7 @@ class LocalAccountRepository extends AccountRepository {
 
   @override
   void invalidateSession(String? error) {
+    if (isDemoSession) return;
     if (error == null) return;
     if (error.contains('会话已失效') || error.contains('当前未登录')) {
       _isLoggedIn = false;
@@ -264,6 +281,7 @@ class LocalAccountRepository extends AccountRepository {
 
   @override
   void markSessionRestored() {
+    if (isDemoSession) return;
     if (_isLoggedIn && _lastError == null) return;
     _isLoggedIn = true;
     _lastError = null;
@@ -314,6 +332,11 @@ class LocalAccountRepository extends AccountRepository {
     notifyListeners();
 
     try {
+      if (normalizedUsername == DemoSession.username &&
+          password == DemoSession.password &&
+          !continueSingleSession) {
+        return _applyDemoLogin();
+      }
       return await _loginFlow(
         username: normalizedUsername,
         password: password,
@@ -341,6 +364,7 @@ class LocalAccountRepository extends AccountRepository {
     required bool persistCredentials,
     required bool continueSingleSession,
   }) async {
+    _leaveDemoForRealLogin();
     try {
       final ok = await _service.login(
         username: username,
@@ -431,6 +455,8 @@ class LocalAccountRepository extends AccountRepository {
     required bool isGraduateAccount,
     required bool persistCredentials,
   }) async {
+    _demoSession?.deactivate();
+    _clearDemoSnapshot();
     _isLoggedIn = true;
     _needsSingleSessionDecision = false;
     _canContinueSingleSession = false;
@@ -544,6 +570,21 @@ class LocalAccountRepository extends AccountRepository {
   /// 也是按学号分档读取备注与自定义课程的命名空间。
   @override
   Future<void> logout() async {
+    if (isDemoSession) {
+      ++_captchaRequest;
+      _isLoggedIn = false;
+      _isLoading = false;
+      _lastError = null;
+      _needsSingleSessionDecision = false;
+      _canContinueSingleSession = false;
+      _singleSessionForm = null;
+      _loginCaptchaImageBytes = null;
+      _service.clearSession();
+      _demoSession?.deactivate();
+      _restoreDemoSnapshot();
+      notifyListeners();
+      return;
+    }
     ++_captchaRequest;
     _isLoggedIn = false;
     _isLoading = false;
@@ -576,6 +617,7 @@ class LocalAccountRepository extends AccountRepository {
   Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData({
     bool forceRefresh = false,
   }) async {
+    if (isDemoSession) return DemoData.personalData;
     final studentId = _lastLoginStudentId?.trim() ?? '';
     final prefs = await _storage.open();
     final cache = studentId.isEmpty
@@ -635,6 +677,7 @@ class LocalAccountRepository extends AccountRepository {
     required bool isGraduateAccount,
   }) async {
     final normalizedUsername = username.trim();
+    if (normalizedUsername == DemoSession.username) return;
     if (normalizedUsername.isEmpty || _isLoading) return;
 
     _isLoading = true;
@@ -662,10 +705,16 @@ class LocalAccountRepository extends AccountRepository {
     required bool isGraduateAccount,
   }) async {
     final request = ++_captchaRequest;
-    if (username.trim().isEmpty || _isLoading) return;
+    final normalizedUsername = username.trim();
+    if (normalizedUsername.isEmpty || _isLoading) return;
+    if (normalizedUsername == DemoSession.username) {
+      _loginCaptchaImageBytes = null;
+      notifyListeners();
+      return;
+    }
     try {
       final bytes = await _service.checkIdsCaptchaRequirement(
-        username.trim(),
+        normalizedUsername,
         isGraduateAccount: isGraduateAccount,
       );
       if (isDisposed || request != _captchaRequest) return;
@@ -703,6 +752,57 @@ class LocalAccountRepository extends AccountRepository {
     if (notify) {
       notifyListeners();
     }
+  }
+
+  bool _applyDemoLogin() {
+    final demo = _demoSession;
+    if (demo == null) {
+      _isLoggedIn = false;
+      _lastError = '本地演示模式不可用';
+      return false;
+    }
+    if (!_demoSnapshotTaken) {
+      _studentIdBeforeDemo = _lastLoginStudentId;
+      _savedUsernameBeforeDemo = _savedUsername;
+      _savedPasswordBeforeDemo = _savedPassword;
+      _savedGraduateBeforeDemo = _savedIsGraduateAccount;
+      _demoSnapshotTaken = true;
+    }
+    demo.activate();
+    _isLoggedIn = true;
+    _lastError = null;
+    _needsSingleSessionDecision = false;
+    _canContinueSingleSession = false;
+    _singleSessionForm = null;
+    _loginCaptchaImageBytes = null;
+    _savedUsername = DemoSession.username;
+    _savedPassword = DemoSession.password;
+    _savedIsGraduateAccount = false;
+    _lastLoginStudentId = DemoSession.studentId;
+    return true;
+  }
+
+  void _leaveDemoForRealLogin() {
+    if (!isDemoSession) return;
+    _demoSession?.deactivate();
+    _restoreDemoSnapshot();
+  }
+
+  void _restoreDemoSnapshot() {
+    if (!_demoSnapshotTaken) return;
+    _lastLoginStudentId = _studentIdBeforeDemo;
+    _savedUsername = _savedUsernameBeforeDemo;
+    _savedPassword = _savedPasswordBeforeDemo;
+    _savedIsGraduateAccount = _savedGraduateBeforeDemo;
+    _clearDemoSnapshot();
+  }
+
+  void _clearDemoSnapshot() {
+    _demoSnapshotTaken = false;
+    _studentIdBeforeDemo = null;
+    _savedUsernameBeforeDemo = null;
+    _savedPasswordBeforeDemo = null;
+    _savedGraduateBeforeDemo = false;
   }
 
   /// 持久化“上一次登录的学号”。

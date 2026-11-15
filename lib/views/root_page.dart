@@ -177,6 +177,7 @@ class _RootPageState extends State<RootPage> {
     _alertsChecking = true;
     try {
       final dependencies = AppScope.of(context);
+      if (dependencies.account.isDemoSession) return;
       // 「贴脸提醒」这一层由用户说了算，且**考试与成绩各自独立**：关掉哪一项，
       // 哪一项就不再打断当前操作（数据照常同步）。这里刻意**不**标记已读——
       // 下次打开开关时这次的变动还会提醒。

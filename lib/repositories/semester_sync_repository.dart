@@ -4,6 +4,7 @@ import '../models/semester_date_catalog.dart';
 import '../models/semester_sync_plan.dart';
 import '../services/preferences_service.dart';
 import '../services/remote_content_service.dart';
+import '../services/demo_session.dart';
 import 'repository.dart';
 import 'settings_repository.dart';
 
@@ -95,12 +96,15 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     this._remote,
     this._settings,
     this._storage, {
+    DemoSession? demoSession,
     JwcSemesterDateFetcher? fetchFromAcademicAffairs,
-  }) : _jwcFetcher = fetchFromAcademicAffairs;
+  }) : _demoSession = demoSession,
+       _jwcFetcher = fetchFromAcademicAffairs;
 
   final RemoteContentService _remote;
   final SettingsRepository _settings;
   final PreferencesService _storage;
+  final DemoSession? _demoSession;
 
   /// 教务处教学周历回退源；为 null（研究生、未装配）时永远不尝试。
   final JwcSemesterDateFetcher? _jwcFetcher;
@@ -169,6 +173,7 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
 
   @override
   Future<void> ensureCatalog({bool force = false, String? semester}) async {
+    if (_demoSession?.active ?? false) return;
     await restore();
     if (!_enabled) return;
 
@@ -207,6 +212,7 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
 
   @override
   SemesterSyncPlan? planFor(String semester, {bool forceReview = false}) {
+    if (_demoSession?.active ?? false) return null;
     final term = semester.trim();
     if (term.isEmpty || !_enabled) return null;
     if (!hasCatalog && !_jwcDates.containsKey(_key(term))) {
@@ -277,6 +283,7 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     DateTime date, {
     String source = 'cloud',
   }) async {
+    if (_demoSession?.active ?? false) return;
     final term = semester.trim();
     if (term.isEmpty) return;
     await restore();
@@ -294,6 +301,7 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     DateTime? jwcDate,
     DateTime? cloudDate,
   }) async {
+    if (_demoSession?.active ?? false) return;
     final term = semester.trim();
     if (term.isEmpty) return;
     await restore();
@@ -305,6 +313,7 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
 
   @override
   Future<void> forgetDecisions(String semester) async {
+    if (_demoSession?.active ?? false) return;
     final term = semester.trim();
     if (term.isEmpty) return;
     await restore();
@@ -317,6 +326,7 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
 
   @override
   Future<void> noteManualSetting(String? semester) async {
+    if (_demoSession?.active ?? false) return;
     final term = semester?.trim() ?? '';
     final localDate = _settings.semesterStartDate;
     if (term.isEmpty || localDate == null) return;
@@ -339,6 +349,9 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
 
   @override
   String explainQuiet(String semester) {
+    if (_demoSession?.active ?? false) {
+      return '本地演示模式使用固定的演示开学日期，不读取云端校历。';
+    }
     final term = semester.trim();
     if (!_enabled) {
       return '开学日期同步已关闭：需要时可在「开学日期同步」开关重新打开。';
@@ -390,6 +403,7 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
 
   @override
   String sourceLabel(String semester) {
+    if (_demoSession?.active ?? false) return '本地演示';
     final date = _settings.semesterStartDate;
     if (date == null) return '尚未设置';
     final record = _tracked[_key(semester)];

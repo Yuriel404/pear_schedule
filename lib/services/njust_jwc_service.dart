@@ -35,6 +35,8 @@ import '../models/score_entry.dart';
 import 'app_user_agent.dart';
 import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic_log.dart';
+import 'demo_data.dart';
+import 'demo_session.dart';
 import 'ids_single_session.dart';
 import 'njust_session.dart';
 import 'schedule_xls_parser.dart';
@@ -48,15 +50,18 @@ class NjustJwcService {
     NjustSession Function()? sessionFactory,
     DiagnosticLog? diagnostics,
     SessionPersistence? sessionPersistence,
+    DemoSession? demoSession,
   }) : _sessionFactory =
            sessionFactory ?? (() => NjustSession(diagnostics: diagnostics)),
        _diagnostics = diagnostics,
-       _sessionPersistence = sessionPersistence;
+       _sessionPersistence = sessionPersistence,
+       _demoSession = demoSession;
   final NjustSession Function() _sessionFactory;
   final DiagnosticLog? _diagnostics;
 
   /// 会话持久化；为空时不做跨启动免登录。
   final SessionPersistence? _sessionPersistence;
+  final DemoSession? _demoSession;
 
   // 本科教务已启用 HTTPS。若仍用 http 访问，服务端会 301/302 跳转到 https，
   // 而跳转时 POST 会按规范降级为 GET 并丢弃请求体，导致切换学期等提交失效。
@@ -212,6 +217,7 @@ class NjustJwcService {
 
   bool get isLoggedIn => _session != null;
   bool get isGraduatePortal => _portalType == _PortalType.graduate;
+  bool get isDemoSession => _demoSession?.active ?? false;
   Uint8List? get pendingCaptchaImageBytes => _pendingIdsAuth?.captchaImageBytes;
 
   Future<bool> login({
@@ -683,6 +689,9 @@ class NjustJwcService {
   }
 
   Future<List<ScoreEntry>> fetchScores({bool jitter = false}) {
+    if (isDemoSession) {
+      return Future.value(DemoData.scores(_demoSession!));
+    }
     return _withSessionRecovery(_fetchScores, label: '成绩', jitter: jitter);
   }
 
@@ -749,6 +758,9 @@ class NjustJwcService {
   }
 
   Future<CetScoreEntry?> fetchBestCetScore({bool jitter = false}) {
+    if (isDemoSession) {
+      return Future.value(DemoData.cetScore);
+    }
     return _withSessionRecovery(
       _fetchBestCetScore,
       label: '四六级成绩',
@@ -811,6 +823,11 @@ class NjustJwcService {
     String? semesterName,
     bool jitter = false,
   }) {
+    if (isDemoSession) {
+      return Future.value(
+        DemoData.schedule(_demoSession!, semesterName: semesterName),
+      );
+    }
     return _withSessionRecovery(
       () => _fetchSchedule(semesterName: semesterName),
       label: '课表',
@@ -1027,9 +1044,7 @@ class NjustJwcService {
       '学期 $selectedSemester（可选 ${semesterNames.length} 个） '
           '数据源 $source  '
           '${courseTitles.length} 门课程（原始 ${blocks.length} 个课块'
-          '${printExport == null || printExport.practices.isEmpty
-              ? ''
-              : '，${printExport.practices.length} 门集中实践'}）：'
+          '${printExport == null || printExport.practices.isEmpty ? '' : '，${printExport.practices.length} 门集中实践'}）：'
           '${_joinTitles(courseTitles)}',
     );
 
@@ -1104,13 +1119,7 @@ class NjustJwcService {
   }
 
   /// 大节序号 → 页面用语（与网格表头一致，供明细列表补漏时的键比对）。
-  static const _bigSectionNames = [
-    '第一大节',
-    '第二大节',
-    '第三大节',
-    '第四大节',
-    '第五大节',
-  ];
+  static const _bigSectionNames = ['第一大节', '第二大节', '第三大节', '第四大节', '第五大节'];
 
   String _bigSectionName(int bigSectionIndex) =>
       bigSectionIndex >= 0 && bigSectionIndex < _bigSectionNames.length
@@ -1118,15 +1127,7 @@ class NjustJwcService {
       : '';
 
   /// 星期序号 → 页面用语（0 = 星期一）。
-  static const _dayNames = [
-    '星期一',
-    '星期二',
-    '星期三',
-    '星期四',
-    '星期五',
-    '星期六',
-    '星期日',
-  ];
+  static const _dayNames = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
 
   String _dayName(int dayIndex) =>
       dayIndex >= 0 && dayIndex < _dayNames.length ? _dayNames[dayIndex] : '';
@@ -1293,6 +1294,9 @@ class NjustJwcService {
     required String semesterName,
     bool jitter = false,
   }) {
+    if (isDemoSession) {
+      return Future.value(DemoData.exams(_demoSession!));
+    }
     return _withSessionRecovery(
       () => _fetchExams(semesterName: semesterName),
       label: '考试安排',
@@ -1311,6 +1315,9 @@ class NjustJwcService {
   Future<DateTime?> fetchSemesterStartDateFromJxzl({
     required String semesterName,
   }) {
+    if (isDemoSession) {
+      return Future.value(_demoSession!.semesterStartDate);
+    }
     return _withSessionRecovery(
       () => _fetchSemesterStartDateFromJxzl(semesterName: semesterName),
       label: '教学周历',
@@ -1439,6 +1446,9 @@ class NjustJwcService {
     required int week,
     required int weekday,
   }) {
+    if (isDemoSession) {
+      return Future.value('<html><body>本地演示模式</body></html>');
+    }
     return _withSessionRecovery(
       () => _fetchFreeClassroomsRawHtml(
         semesterName: semesterName,
@@ -1495,6 +1505,9 @@ class NjustJwcService {
     required int week,
     required int weekday,
   }) async {
+    if (isDemoSession) {
+      return DemoData.freeClassrooms();
+    }
     final body = await fetchFreeClassroomsRawHtml(
       semesterName: semesterName,
       campusCode: campusCode,
@@ -1508,6 +1521,9 @@ class NjustJwcService {
   Future<List<ClassroomBuilding>> fetchClassroomBuildings({
     required String campusCode,
   }) {
+    if (isDemoSession) {
+      return Future.value(DemoData.classroomBuildings(campusCode));
+    }
     return _withSessionRecovery(() async {
       final response = await _postForm(
         _classroomBuildingsUrl,
@@ -1549,6 +1565,11 @@ class NjustJwcService {
     int? sectionStart,
     int? sectionEnd,
   }) {
+    if (isDemoSession) {
+      return Future.value(
+        DemoData.classroomSchedule(buildingId: buildingId, week: week),
+      );
+    }
     if (isGraduatePortal) {
       throw Exception('研究生暂不支持教室课表查询');
     }
@@ -1753,6 +1774,9 @@ class NjustJwcService {
   /// 教务不提供服务端关键词搜索，名单页的下拉框里就是全部教师；
   /// 这是一次性（长缓存）请求，由仓库决定是否要发起。
   Future<TeacherDirectory> fetchTeacherDirectory() {
+    if (isDemoSession) {
+      return Future.value(DemoData.teacherDirectory);
+    }
     return _withSessionRecovery(_fetchTeacherDirectory, label: '教师名单');
   }
 
@@ -1770,6 +1794,7 @@ class NjustJwcService {
   /// 取得这个 ID。原生端只接受 WebVPN 课程总库里的完整版大纲；WebVPN 不可用
   /// 或页面格式不符时返回 null，由上层继续展示 kcdg.njust.store。
   Future<String?> fetchOfficialCourseOutlineHtml(String outlineId) {
+    if (isDemoSession) return Future.value(null);
     return _withSessionRecovery(() async {
       if (isGraduatePortal) return null;
       final id = outlineId.trim();
@@ -1956,6 +1981,9 @@ class NjustJwcService {
     required String semesterName,
     required String teacherId,
   }) {
+    if (isDemoSession) {
+      return Future.value(DemoData.teacherSchedule(teacherId));
+    }
     return _withSessionRecovery(
       () => _fetchTeacherSchedule(
         semesterName: semesterName,
@@ -2173,6 +2201,9 @@ class NjustJwcService {
   Future<CourseLocationFilterOptions> fetchCourseLocationFilterOptions({
     bool forceRefresh = false,
   }) {
+    if (isDemoSession) {
+      return Future.value(DemoData.courseFilterOptions);
+    }
     final cached = _courseLocationFilterOptions;
     if (!forceRefresh && cached != null) {
       return Future<CourseLocationFilterOptions>.value(cached);
@@ -2261,6 +2292,9 @@ class NjustJwcService {
     required String keyword,
     CourseLocationFilters filters = CourseLocationFilters.empty,
   }) {
+    if (isDemoSession) {
+      return Future.value(DemoData.courseLocations(keyword));
+    }
     return _withSessionRecovery(
       () => _fetchCourseLocations(
         semesterName: semesterName,
@@ -2837,6 +2871,7 @@ class NjustJwcService {
       'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/api';
   static const _ehallSwzlPageUrl =
       'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/mobile/lostFound/index.html';
+
   /// 用师生服务平台自己的初始化接口当 CAS service。
   ///
   /// service 只用来让 ehall 网关种下域级 `MOD_AUTH_CAS`（换到的 ST 不参与后续
@@ -2859,10 +2894,11 @@ class NjustJwcService {
   /// 作废，表现就是「重登重放成功」但下一次请求仍然 302。这里把并发调用合并
   /// 成一次，完成后再放开。
   Future<void> _ensureEhallSession(NjustSession session) {
-    return _ehallSessionFuture ??=
-        _doEnsureEhallSession(session).whenComplete(() {
-          _ehallSessionFuture = null;
-        });
+    return _ehallSessionFuture ??= _doEnsureEhallSession(session).whenComplete(
+      () {
+        _ehallSessionFuture = null;
+      },
+    );
   }
 
   Future<void> _doEnsureEhallSession(NjustSession session) async {
@@ -2898,6 +2934,18 @@ class NjustJwcService {
     int pageNumber = 1,
     int pageSize = 10,
   }) {
+    if (isDemoSession) {
+      final items = DemoData.lostFoundItems(_demoSession!, type)
+          .where(
+            (item) =>
+                (itemType == 'all' || item.categoryCode == itemType) &&
+                (searchText.trim().isEmpty ||
+                    item.title.contains(searchText.trim()) ||
+                    item.description.contains(searchText.trim())),
+          )
+          .toList(growable: false);
+      return Future.value((items: items, total: items.length));
+    }
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -2945,6 +2993,12 @@ class NjustJwcService {
     int pageNumber = 1,
     int pageSize = 10,
   }) {
+    if (isDemoSession) {
+      final items = DemoData.lostFoundItems(_demoSession!, type)
+          .where((item) => item.ownerId == DemoSession.studentId)
+          .toList(growable: false);
+      return Future.value((items: items, total: items.length));
+    }
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -2994,6 +3048,9 @@ class NjustJwcService {
   Future<({List<LostFoundItem> items, int total})> fetchMyAllLostFound({
     required LostFoundType type,
   }) {
+    if (isDemoSession) {
+      return fetchMyLostFoundItems(type: type, pageSize: 100);
+    }
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3089,14 +3146,11 @@ class NjustJwcService {
     required LostFoundType type,
     required LostFoundDetail detail,
   }) {
+    if (isDemoSession) return Future.value();
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
-      await _assertOwnership(
-        session,
-        wid: detail.wid,
-        ownerId: detail.ownerId,
-      );
+      await _assertOwnership(session, wid: detail.wid, ownerId: detail.ownerId);
       final user = await fetchEhallUser();
       final phone = detail.contactPhone.startsWith('86-')
           ? detail.contactPhone
@@ -3112,13 +3166,9 @@ class NjustJwcService {
               ? 'LXFS_SJ'
               : detail.contactTypeCode,
           'LXRXM': detail.contactName,
-          'WPLX': detail.categoryCode.isEmpty
-              ? 'WP_QT'
-              : detail.categoryCode,
+          'WPLX': detail.categoryCode.isEmpty ? 'WP_QT' : detail.categoryCode,
           'WPMS': detail.description,
-          'LQDD': detail.pickupPlace.isEmpty
-              ? '线下联系自取'
-              : detail.pickupPlace,
+          'LQDD': detail.pickupPlace.isEmpty ? '线下联系自取' : detail.pickupPlace,
           'ZT': 'ON',
         },
       );
@@ -3146,15 +3196,14 @@ class NjustJwcService {
     required bool isLost,
     required String ownerId,
   }) {
+    if (isDemoSession) return Future.value();
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
       await _assertOwnership(session, wid: wid, ownerId: ownerId);
       final uri = Uri.parse(
         '$_ehallSwzlBase/itemRemoveByWid.do',
-      ).replace(
-        queryParameters: {'WID': wid, 'type': isLost ? 'sw' : 'zl'},
-      );
+      ).replace(queryParameters: {'WID': wid, 'type': isLost ? 'sw' : 'zl'});
       final response = await session.get(
         uri,
         headers: _ehallSwzlHeaders,
@@ -3174,6 +3223,9 @@ class NjustJwcService {
     String wid, {
     required LostFoundType type,
   }) {
+    if (isDemoSession) {
+      return Future.value(DemoData.lostFoundDetail(_demoSession!, wid, type));
+    }
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3208,6 +3260,7 @@ class NjustJwcService {
 
   /// WPZP → 附件列表。`WPZP` 是业务外键，必须 POST 才能拿到 `items`。
   Future<List<LostFoundAttachment>> fetchLostFoundAttachments(String token) {
+    if (isDemoSession) return Future.value(const []);
     final cached = _lostFoundAttachments[token];
     if (cached != null) return Future.value(cached);
     return _withSessionRecovery(() async {
@@ -3236,6 +3289,7 @@ class NjustJwcService {
 
   /// 下载一张附件图片；只接受 PNG / JPEG，避免把错误页当成图片。
   Future<Uint8List?> fetchLostFoundImage(String path) {
+    if (isDemoSession) return Future.value(DemoData.noImage);
     if (path.isEmpty) return Future.value(null);
     return _withSessionRecovery(() async {
       final session = _requireSession();
@@ -3259,6 +3313,7 @@ class NjustJwcService {
 
   /// 列表缩略图（小图优先）。
   Future<Uint8List?> fetchLostFoundThumbnail(String token) async {
+    if (isDemoSession) return DemoData.noImage;
     final attachments = await fetchLostFoundAttachments(token);
     if (attachments.isEmpty) return null;
     final image = attachments.firstWhere(
@@ -3274,6 +3329,7 @@ class NjustJwcService {
 
   /// 详情原图。
   Future<Uint8List?> fetchLostFoundOriginalImage(String token) async {
+    if (isDemoSession) return DemoData.noImage;
     final attachments = await fetchLostFoundAttachments(token);
     if (attachments.isEmpty) return null;
     final image = attachments.firstWhere(
@@ -3285,6 +3341,13 @@ class NjustJwcService {
 
   /// 发布者信息：学号、姓名、带 `86-` 前缀的手机号。
   Future<({String id, String name, String phone})> fetchEhallUser() {
+    if (isDemoSession) {
+      return Future.value((
+        id: DemoSession.studentId,
+        name: DemoSession.studentName,
+        phone: '86-13800000000',
+      ));
+    }
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3329,6 +3392,11 @@ class NjustJwcService {
     String? wid,
     String? ownerId,
   }) {
+    if (isDemoSession) {
+      return Future.value(
+        wid?.trim().isNotEmpty == true ? wid! : 'demo-found-new',
+      );
+    }
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3383,6 +3451,7 @@ class NjustJwcService {
     required Uint8List bytes,
     required String filename,
   }) {
+    if (isDemoSession) return Future.value('demo-lost-found-image-token');
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3474,7 +3543,6 @@ class NjustJwcService {
     }, label: '失物招领图片上传');
   }
 
-
   // ---------------------------------------------------------------------------
   // 师生服务平台（ehall 旧门户的 zxzxapp 微应用，移动端 api）
   // ---------------------------------------------------------------------------
@@ -3486,6 +3554,7 @@ class NjustJwcService {
   /// 且列表响应会把他人手机号一并返回，App 不使用该命名空间。
   static const _ehallZxzxBase =
       'https://ehall.njust.edu.cn/publicappnew/sys/zxzxapp';
+
   /// PC 端命名空间：`/consult/*`。
   ///
   /// 与移动端 `/api/*` 的区别：PC 端返回的记录**带最终回复正文**
@@ -3635,6 +3704,7 @@ class NjustJwcService {
 
   /// 咨询区列表（各部门专区）。
   Future<List<ZxzxZone>> fetchConsultZones() {
+    if (isDemoSession) return Future.value(DemoData.consultZones);
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3653,6 +3723,7 @@ class NjustJwcService {
   /// `T_IT_ZXZX_ZXLX_QUERY`），所以从列表数据里收集：PC 端每条记录都带
   /// `ZXLXID` / `ZXLX`（类型 ID 与名称），一页 50 条足够覆盖全部类型。
   Future<List<ZxzxConsultType>> fetchConsultTypes() async {
+    if (isDemoSession) return DemoData.consultTypes;
     final result = await fetchConsultingList(pageSize: 50);
     final seen = <String, ZxzxConsultType>{};
     for (final item in result.items) {
@@ -3676,6 +3747,18 @@ class NjustJwcService {
     int pageNumber = 1,
     int pageSize = 10,
   }) {
+    if (isDemoSession) {
+      final items = DemoData.consultItems(_demoSession!)
+          .where(
+            (item) =>
+                (zone == 'ALL' || item.zoneId == zone) &&
+                (search.trim().isEmpty ||
+                    item.displayTitle.contains(search.trim()) ||
+                    item.content.contains(search.trim())),
+          )
+          .toList(growable: false);
+      return Future.value((items: items, total: items.length));
+    }
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3714,6 +3797,18 @@ class NjustJwcService {
     int pageNumber = 1,
     int pageSize = 10,
   }) {
+    if (isDemoSession) {
+      final items = DemoData.consultItems(_demoSession!)
+          .where(
+            (item) =>
+                item.askerId == DemoSession.studentId &&
+                (search.trim().isEmpty ||
+                    item.displayTitle.contains(search.trim()) ||
+                    item.content.contains(search.trim())),
+          )
+          .toList(growable: false);
+      return Future.value((items: items, total: items.length));
+    }
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3746,6 +3841,11 @@ class NjustJwcService {
     required String title,
     required String zoneId,
   }) {
+    if (isDemoSession) {
+      final detail = DemoData.consultDetail(_demoSession!, wid);
+      final replies = detail?.replies ?? const <ZxzxReply>[];
+      return Future.value(replies.isEmpty ? null : replies.first);
+    }
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3780,6 +3880,9 @@ class NjustJwcService {
   /// 拼出详情的。而列表分页两万多条，按 WID 反查并不可靠，所以详情仍走
   /// `/api/queryConsultByWid.do`。
   Future<ZxzxConsultDetail?> fetchConsultDetail(String wid) {
+    if (isDemoSession) {
+      return Future.value(DemoData.consultDetail(_demoSession!, wid));
+    }
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3808,6 +3911,7 @@ class NjustJwcService {
     String complaintRequest = '',
     String imageToken = '',
   }) {
+    if (isDemoSession) return Future.value();
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3852,6 +3956,7 @@ class NjustJwcService {
   /// 属于 PC 命名空间（`modules/myConsultingList/*`），要求长版 `_WEU`，
   /// 调用前先重签一次；响应是 emap 风格的 `{"code":"0"}`。
   Future<void> removeConsult(String wid) {
+    if (isDemoSession) return Future.value();
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3885,6 +3990,7 @@ class NjustJwcService {
     required String wid,
     required String content,
   }) {
+    if (isDemoSession) return Future.value();
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3921,6 +4027,7 @@ class NjustJwcService {
     required String filename,
     required String fileToken,
   }) {
+    if (isDemoSession) return Future.value();
     return _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
@@ -3931,11 +4038,7 @@ class NjustJwcService {
           : 'image/jpeg';
 
       final upload = BytesBuilder(copy: false);
-      void field(
-        BytesBuilder sink,
-        String name,
-        String value,
-      ) {
+      void field(BytesBuilder sink, String name, String value) {
         sink.add(
           utf8.encode(
             '--$boundary\r\n'
@@ -3996,9 +4099,7 @@ class NjustJwcService {
       final bindBody = _decodeResponseBody(bindResponse.bodyBytes);
       final bindJson = jsonDecode(bindBody);
       if (bindJson is! Map || bindJson['success'] != true) {
-        throw Exception(
-          '配图绑定失败（${_responseSummary(bindResponse, bindBody)}）',
-        );
+        throw Exception('配图绑定失败（${_responseSummary(bindResponse, bindBody)}）');
       }
     }, label: '咨询配图上传');
   }
@@ -4025,6 +4126,7 @@ class NjustJwcService {
   /// 会话在登录跳转链中已覆盖 ehall2 域，无需额外登录；会话失效时沿用
   /// 静默重登机制。查不到的条目直接跳过，由上层决定整块是否展示。
   Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() {
+    if (isDemoSession) return Future.value(DemoData.personalData);
     return _withSessionRecovery(_fetchEhall2PersonalData, label: 'ehall2 个人数据');
   }
 
@@ -4391,6 +4493,7 @@ class NjustJwcService {
   ///
   /// 用于免密登录的安全提醒：告诉用户「这条授权链接是从哪个网络发起的」。
   Future<String?> fetchClientIp() async {
+    if (isDemoSession) return '127.0.0.1';
     try {
       final response = await http.get(
         Uri.parse('https://ehall2.njust.edu.cn/common/clientIp'),
@@ -4412,6 +4515,7 @@ class NjustJwcService {
   ///
   /// 返回形如「河北省沧州市 联通」；失败返回 null。
   Future<String?> fetchIpLocation(String ip) async {
+    if (isDemoSession) return '本地演示网络';
     try {
       final response = await http.get(
         Uri.parse(
@@ -4437,6 +4541,7 @@ class NjustJwcService {
 
   /// 二维码图片（PNG）：`getCode?uuid=` 匿名可取，只需带上 Referer。
   Future<Uint8List?> fetchQrCodeImage(String uuid) async {
+    if (isDemoSession) return null;
     try {
       final response = await http.get(
         Uri.parse(
@@ -4460,6 +4565,7 @@ class NjustJwcService {
   /// `INVALID_TICKET`（CAS 票据一次性），所以这里用一个独立 service 重新签发
   /// 一张，专门用来读用户标识：两个 GET，不碰任何业务页面。
   Future<String?> fetchCasUsername() async {
+    if (isDemoSession) return DemoSession.studentId;
     final session = _session;
     if (session == null) return null;
     final username = await _fetchCasUsernameOf(session);

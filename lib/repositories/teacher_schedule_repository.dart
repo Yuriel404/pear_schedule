@@ -6,6 +6,8 @@ import '../models/department_ref.dart';
 import '../models/teacher_course_entry.dart';
 import '../models/teacher_directory.dart';
 import '../models/teacher_ref.dart';
+import '../services/demo_data.dart';
+import '../services/demo_session.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/teacher_directory_store_types.dart';
 import 'repository.dart';
@@ -103,11 +105,14 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   LocalTeacherScheduleRepository(
     this._service,
     this._store, {
+    DemoSession? demoSession,
     TeacherDirectoryFetcher? fetchDirectory,
-  }) : _fetchDirectory = fetchDirectory;
+  }) : _demoSession = demoSession,
+       _fetchDirectory = fetchDirectory;
 
   final NjustJwcService _service;
   final TeacherDirectoryStore _store;
+  final DemoSession? _demoSession;
 
   /// 为空时走教务服务；存在则优先用它（测试替换网络）。
   final TeacherDirectoryFetcher? _fetchDirectory;
@@ -162,6 +167,10 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
       teachers: updated,
       departments: _directory.departments,
     );
+    if (_demoSession?.active ?? false) {
+      notifyListeners();
+      return;
+    }
     // 名单有 4190 条、约 170KB：只在真的补上了新信息时才落盘。
     await _store.writeDocument(_encodeDocument());
     notifyListeners();
@@ -171,11 +180,19 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   Future<void> restore() async {
     if (_restored) return;
     _restored = true;
+    if (_demoSession?.active ?? false) {
+      _directory = DemoData.teacherDirectory;
+      _syncedAt = _demoSession!.now;
+      _lastSyncSucceeded = true;
+      notifyListeners();
+      return;
+    }
     await _readCache();
   }
 
   @override
   Future<int> cacheBytes() async {
+    if (_demoSession?.active ?? false) return 0;
     final raw = await _store.readDocument();
     return raw?.length ?? 0;
   }
@@ -184,6 +201,12 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   Future<void> clearCache() async {
     _directory = const TeacherDirectory();
     _syncedAt = null;
+    if (_demoSession?.active ?? false) {
+      _directory = DemoData.teacherDirectory;
+      _syncedAt = _demoSession!.now;
+      notifyListeners();
+      return;
+    }
     try {
       await _store.clear();
     } catch (_) {
@@ -257,7 +280,9 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
       }
       _directory = fetched;
       _syncedAt = DateTime.now();
-      await _store.writeDocument(_encodeDocument());
+      if (!(_demoSession?.active ?? false)) {
+        await _store.writeDocument(_encodeDocument());
+      }
       _lastSyncSucceeded = true;
       _syncFeedback = '已同步 ${fetched.teacherCount} 名教师';
       notifyListeners();
