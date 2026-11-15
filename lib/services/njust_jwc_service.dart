@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:encrypt/encrypt.dart' as encrypt;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
@@ -40,6 +41,7 @@ import 'schedule_xls_parser.dart';
 import 'session_json_post.dart';
 import 'session_persistence.dart';
 import 'web_proxy_failure_hint.dart';
+import 'webvpn_service.dart';
 
 class NjustJwcService {
   NjustJwcService({
@@ -60,9 +62,12 @@ class NjustJwcService {
   // 而跳转时 POST 会按规范降级为 GET 并丢弃请求体，导致切换学期等提交失效。
   static const _undergraduateSsoUrl =
       'https://bkjw.njust.edu.cn/njlgdx/indexsso.jsp';
-  static const _undergraduateBase = 'https://bkjw.njust.edu.cn/njlgdx';
-  static const _officialCourseOutlineBase =
-      'https://bkjw.njust.edu.cn/njlgdx/view/pyfa/kcdg_View.jsp';
+  static const _officialCourseOutlineWebVpnBase =
+      'https://webvpn.njust.edu.cn/http-8080/'
+      '77726476706e69737468656265737421'
+      'a2a713d27661311e2659c7fdc907/kcxxAction.do';
+  static const _officialCourseCatalogUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/pyfa/kcdgxz';
   static const _scoreUrl = 'https://bkjw.njust.edu.cn/njlgdx/kscj/cjcx_list';
   static const _cetScoreUrl =
       'https://bkjw.njust.edu.cn/njlgdx/kscj/djkscj_list';
@@ -134,6 +139,8 @@ class NjustJwcService {
   String? _graduateCourseQueryUrl;
   String? _graduateScoreQueryUrl;
   String? _activeUsername;
+  NjustSession? _webVpnOutlineSession;
+  String? _webVpnOutlineBasePath;
 
   /// 按课程名查询的高级筛选选项（院系 / 课程属性）。
   ///
@@ -1751,34 +1758,136 @@ class NjustJwcService {
 
   /// 本科教务官方课程大纲页地址。
   static String officialCourseOutlineUrl(String outlineId) {
-    return '$_officialCourseOutlineBase'
-        '?jx02id=${Uri.encodeQueryComponent(outlineId.trim())}';
+    return '$_officialCourseOutlineWebVpnBase'
+        '?method=kcdgView'
+        '&jx02id=${Uri.encodeQueryComponent(outlineId.trim())}'
+        '&isentering\$00';
   }
 
   /// 使用当前本科教务会话读取官方课程大纲 HTML。
   ///
   /// [outlineId] 是源系统 `jx02id`，不是课程编号；调用方必须先从可信源地址
-  /// 取得这个 ID。研究生门户没有这个页面，返回 null 由上层回退。
+  /// 取得这个 ID。原生端只接受 WebVPN 课程总库里的完整版大纲；WebVPN 不可用
+  /// 或页面格式不符时返回 null，由上层继续展示 kcdg.njust.store。
   Future<String?> fetchOfficialCourseOutlineHtml(String outlineId) {
     return _withSessionRecovery(() async {
       if (isGraduatePortal) return null;
       final id = outlineId.trim();
       if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) return null;
-      final url = officialCourseOutlineUrl(id);
-      final response = await _get(
-        url,
-        referer: '$_undergraduateBase/pyfa/pyfa_query',
-        label: '官方课程大纲',
-      );
-      final body = _decodeResponseBody(response.bodyBytes);
-      _ensureLoggedIn(body, response: response);
-      if (!body.contains('课程大纲查看') ||
-          !body.contains('name="kcbh"')) {
-        return null;
-      }
-      _recordParsed('官方课程大纲', '已读取 ${id.length} 位大纲标识');
-      return body;
+      return _fetchWebVpnOfficialCourseOutlineHtml(id);
     }, label: '官方课程大纲');
+  }
+
+  Future<String?> _fetchWebVpnOfficialCourseOutlineHtml(String id) async {
+    if (kIsWeb) return null;
+    try {
+      final session = _requireSession();
+      var basePath = _webVpnOutlineBasePath;
+      if (basePath == null || !identical(session, _webVpnOutlineSession)) {
+        basePath = await _bootstrapWebVpnCourseOutline();
+        if (basePath == null) return null;
+      }
+      var html = await _loadWebVpnCourseOutline(basePath, id);
+      if (html != null) return html;
+
+      // Logon.do 的短期令牌或 8080 专网 Cookie 可能已过期，重新走一次总库入口。
+      _webVpnOutlineBasePath = null;
+      _webVpnOutlineSession = null;
+      basePath = await _bootstrapWebVpnCourseOutline();
+      if (basePath == null) return null;
+      html = await _loadWebVpnCourseOutline(basePath, id);
+      return html;
+    } catch (error) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'request_failed',
+        step: 'WebVPN 完整课程大纲读取失败',
+        detail: '$error',
+      );
+      return null;
+    }
+  }
+
+  Future<String?> _bootstrapWebVpnCourseOutline() async {
+    final session = _requireSession();
+    final webVpnHome = Uri.parse(WebVpnService.homeUrl);
+    final loginResponse = await session.get(
+      webVpnHome.resolve('/login'),
+      headers: _buildHeaders(referer: WebVpnService.homeUrl),
+      label: 'WebVPN登录',
+    );
+    final loginBody = _decodeResponseBody(loginResponse.bodyBytes);
+    if (_isLoginPageBody(loginBody)) return null;
+
+    final ssoUrl = WebVpnService.convert(_undergraduateSsoUrl);
+    if (ssoUrl == null) return null;
+    final ssoResponse = await _get(
+      ssoUrl,
+      referer: WebVpnService.homeUrl,
+      label: 'WebVPN教务SSO',
+    );
+    final ssoBody = _decodeResponseBody(ssoResponse.bodyBytes);
+    if (!ssoBody.contains('Top1_divLoginName')) return null;
+
+    final catalogUrl = WebVpnService.convert(_officialCourseCatalogUrl);
+    if (catalogUrl == null) return null;
+    final catalogResponse = await _get(
+      catalogUrl,
+      referer: ssoUrl,
+      label: '课程总库入口',
+    );
+    final catalogBody = _decodeResponseBody(catalogResponse.bodyBytes);
+    if (!catalogBody.contains('课程总库')) return null;
+
+    final iframe = html_parser
+        .parse(catalogBody)
+        .querySelector('iframe#llsykb_find');
+    final logonUrl = iframe?.attributes['src']?.trim() ?? '';
+    if (logonUrl.isEmpty) return null;
+    final logonResponse = await _get(
+      logonUrl,
+      referer: catalogUrl,
+      label: '课程总库登录',
+    );
+    final logonBody = _decodeResponseBody(logonResponse.bodyBytes);
+    if (!logonBody.contains('课程总库列表')) return null;
+
+    final parsedLogon = Uri.tryParse(logonUrl);
+    if (parsedLogon == null) return null;
+    const logonMarker = '/Logon.do';
+    final markerIndex = parsedLogon.path.indexOf(logonMarker);
+    if (markerIndex < 0) return null;
+    final basePath = parsedLogon.path
+        .substring(0, markerIndex)
+        .replaceFirst(RegExp(r'/+$'), '');
+    if (basePath.isEmpty) return null;
+    _webVpnOutlineSession = session;
+    _webVpnOutlineBasePath = basePath;
+    return basePath;
+  }
+
+  Future<String?> _loadWebVpnCourseOutline(
+    String basePath,
+    String outlineId,
+  ) async {
+    final url =
+        '${WebVpnService.homeOrigin}$basePath/kcxxAction.do'
+        '?method=kcdgView'
+        '&jx02id=${Uri.encodeQueryComponent(outlineId)}'
+        '&isentering\$00';
+    final response = await _get(
+      url,
+      referer: '${WebVpnService.homeOrigin}$basePath//Logon.do',
+      label: '完整官方课程大纲',
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    if (!body.contains('课程大纲查看') ||
+        !body.contains('name="kcbh"') ||
+        !body.contains('name="kcmc"')) {
+      return null;
+    }
+    _recordParsed('完整官方课程大纲', '${outlineId.length} 位大纲标识');
+    return body;
   }
 
   Future<TeacherDirectory> _fetchTeacherDirectory() async {
@@ -2463,6 +2572,8 @@ class NjustJwcService {
     _graduateCourseQueryUrl = null;
     _graduateScoreQueryUrl = null;
     _activeUsername = null;
+    _webVpnOutlineSession = null;
+    _webVpnOutlineBasePath = null;
     // 换了账号，可见范围可能不同：下一轮高级搜索重新抓一次院系选项。
     _courseLocationFilterOptions = null;
     _clearPendingIdsAuth();

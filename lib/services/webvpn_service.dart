@@ -15,6 +15,7 @@ class WebVpnService {
 
   static const String host = 'webvpn.njust.edu.cn';
   static const String homeUrl = 'https://$host/';
+  static const String homeOrigin = 'https://$host';
 
   static const String _cryptoKey = 'wrdvpnisthebest!';
   static const String _cryptoIv = 'wrdvpnisthebest!';
@@ -47,14 +48,19 @@ class WebVpnService {
     final uri = normalize(raw);
     if (uri == null) return null;
     final scheme = uri.scheme;
-    // 只用主机名加密，端口不进密文：真实链接里 `bkjw.njust.edu.cn:443`
-    // 的密文与 `bkjw.njust.edu.cn` 完全相同，多带端口反而对不上。
+    final defaultPort = scheme == 'https' ? 443 : 80;
+    // 只用主机名加密，端口通过 WebVPN 的路径段表达。默认端口使用 `/https/`
+    // 或 `/http/`；非默认端口使用 `/http-8080/` 这类形式。课程总库的完整
+    // 大纲位于 `202.119.81.112:8080`，不能错误包装成 `/https/`。
+    final protocolSegment = uri.port == defaultPort
+        ? scheme
+        : '$scheme-${uri.port}';
     final encrypted = _encryptHex(uri.host);
     if (encrypted.isEmpty) return null;
     final proxySegment = '$_keyHex$encrypted';
     final path = uri.path.isEmpty ? '/' : uri.path;
     final query = uri.hasQuery ? '?${uri.query}' : '';
-    return 'https://$host/$scheme/$proxySegment$path$query';
+    return 'https://$host/$protocolSegment/$proxySegment$path$query';
   }
 
   /// AES-128-CFB128，与 Java 的 `AES/CFB/NoPadding` 等价。

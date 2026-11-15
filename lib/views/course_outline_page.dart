@@ -53,13 +53,11 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
     final mirror = await _service.fetch(widget.courseCode);
     if (_dataSource == CourseOutlineDataSource.mirror) return mirror;
     final officialService = _officialService;
-    if (officialService == null) {
-      throw const CourseOutlineException('当前登录态无法读取官方课程大纲');
-    }
+    if (officialService == null) return mirror;
     if (mirror.isOfficial) return mirror;
     final official = await officialService.fetch(mirror);
     if (official != null) return official;
-    throw const CourseOutlineException('官方课程大纲暂时不可用，可切换到「课程库」查看结构化内容。');
+    return mirror;
   }
 
   void _changeDataSource(CourseOutlineDataSource value) {
@@ -147,6 +145,7 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
           }
           return _OutlineBody(
             data: snapshot.requireData,
+            requestedSource: _dataSource,
             openingBrowser: _openingBrowser,
             onOpenBrowser: () =>
                 unawaited(_openInBrowser(snapshot.requireData)),
@@ -161,12 +160,14 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
 class _OutlineBody extends StatelessWidget {
   const _OutlineBody({
     required this.data,
+    required this.requestedSource,
     required this.openingBrowser,
     required this.onOpenBrowser,
     required this.onOpenOfficialCatalog,
   });
 
   final CourseOutlineData data;
+  final CourseOutlineDataSource requestedSource;
   final bool openingBrowser;
   final VoidCallback onOpenBrowser;
   final VoidCallback onOpenOfficialCatalog;
@@ -309,9 +310,12 @@ class _OutlineBody extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Text(
-          data.isOfficial
-              ? '当前内容读取自教务官方大纲页；部分课程仍停留在 2018 版本，'
-                    '字段可能不完整，可点右上角切换回课程库。'
+          requestedSource == CourseOutlineDataSource.official &&
+                  !data.isOfficial
+              ? '教务完整大纲暂时不可用，当前已自动使用课程库内容。'
+              : data.isOfficial
+              ? '当前内容读取自教务课程总库完整教学大纲；'
+                    '读取失败时会自动继续使用课程库内容。'
               : '当前内容来自 kcdg.njust.store 课程库，也是默认数据源；'
                     '如与学校系统存在差异，请以任课教师和教务要求为准。',
           textAlign: TextAlign.center,

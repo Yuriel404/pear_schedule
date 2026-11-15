@@ -3,11 +3,12 @@ import 'package:html/parser.dart' as html_parser;
 
 import '../models/course_outline.dart';
 
-/// 解析本科教务 `kcdg_View.jsp` 的只读课程大纲页。
+/// 解析本科教务的只读课程大纲页。
 ///
-/// 这是学校自己的旧式表单页：基础信息在 `input[name]`，正文在 textarea，
-/// 章节在 `tr.kcap`。解析器只做显式白名单映射，不执行页面脚本，也不依赖
-/// 页面上的可编辑按钮。
+/// 兼容两套页面：旧版 `kcdg_View.jsp`（章节在 `tr.kcap`）与课程总库
+/// `kcxxAction.do?method=kcdgView` 的 2022 模板（章节行没有 class）。两者
+/// 使用相同字段名，但新版增加了 `khfs1..7 / cjzb1..7` 成绩占比和 ISBN。
+/// 解析器只做显式白名单映射，不执行页面脚本，也不依赖可编辑按钮。
 CourseOutlineData? parseOfficialCourseOutlineHtml(
   String html, {
   String? expectedCode,
@@ -33,6 +34,7 @@ CourseOutlineData? parseOfficialCourseOutlineHtml(
   final intro = _field(document, 'kcjs');
   final objectives = _field(document, 'jxmb');
   final ideology = _field(document, 'dymb');
+  final version = _outlineVersion(document);
   return CourseOutlineData(
     code: code.isEmpty ? expected : code,
     slug: code.isEmpty ? expected : code,
@@ -45,7 +47,7 @@ CourseOutlineData? parseOfficialCourseOutlineHtml(
     source: sourceUrl,
     isOfficial: true,
     outline: CourseOutlineDetails(
-      version: '',
+      version: version,
       language: _field(document, 'skyz'),
       category: _field(document, 'kclb'),
       teacher: _field(document, 'fzr'),
@@ -55,9 +57,11 @@ CourseOutlineData? parseOfficialCourseOutlineHtml(
       labHours: lab,
       pcHours: pc,
       examType: _field(document, 'khfs'),
-      gradeMode: _field(document, 'cjjz'),
+      gradeMode: _field(document, 'cjjzfs').isEmpty
+          ? _field(document, 'cjjz')
+          : _field(document, 'cjjzfs'),
       isSkill: _selectedOptionText(document, 'isskk'),
-      examWeight: '',
+      examWeight: _examWeight(document),
       goals: _allTextAreas(document, 'mbsm'),
       intro: intro,
       objectives: objectives,
@@ -104,7 +108,18 @@ List<String> _allTextAreas(Document document, String name) {
 
 List<CourseOutlineChapter> _chapters(Document document) {
   final chapters = <CourseOutlineChapter>[];
-  for (final row in document.querySelectorAll('tr.kcap')) {
+  var rows = document.querySelectorAll('tr.kcap');
+  if (rows.isEmpty) {
+    rows = document
+        .querySelectorAll('tr')
+        .where(
+          (row) =>
+              row.querySelector('textarea[name="jxnr"]') != null &&
+              row.querySelector('textarea[name="szrrd"]') != null,
+        )
+        .toList(growable: false);
+  }
+  for (final row in rows) {
     final cells = row.querySelectorAll('td');
     final title = _textareaIn(row, 'jxnr');
     if (title.isEmpty && cells.isEmpty) continue;
@@ -149,6 +164,7 @@ String _chapterTotal(Element row) {
 List<CourseOutlineBook> _books(Document document) {
   final titles = document.querySelectorAll('input[name="sm"]');
   final editors = document.querySelectorAll('input[name="zb"]');
+  final isbns = document.querySelectorAll('input[name="isbn"]');
   final presses = document.querySelectorAll('input[name="cbs"]');
   final years = document.querySelectorAll('input[name="cbnd"]');
   final books = <CourseOutlineBook>[];
@@ -161,7 +177,7 @@ List<CourseOutlineBook> _books(Document document) {
         editor: _at(editors, index),
         press: _at(presses, index),
         year: _at(years, index),
-        isbn: '',
+        isbn: _at(isbns, index),
       ),
     );
   }
@@ -191,6 +207,35 @@ List<CourseOutlineLab> _labs(Document document) {
     );
   }
   return labs;
+}
+
+String _outlineVersion(Document document) {
+  for (final element in document.querySelectorAll('th')) {
+    final text = _clean(element.text);
+    final match = RegExp(r'(20\d{2})\s*版课程教学大纲').firstMatch(text);
+    if (match != null) return match.group(1) ?? '';
+  }
+  return '';
+}
+
+String _examWeight(Document document) {
+  final parts = <String>[];
+  for (var index = 1; index <= 7; index++) {
+    final method = _examMethodLabel(_field(document, 'khfs$index'));
+    final weight = _field(document, 'cjzb$index');
+    if (method.isEmpty || weight.isEmpty) continue;
+    final number = num.tryParse(weight);
+    if (number != null && number == 0) continue;
+    parts.add('$method $weight%');
+  }
+  return parts.join('；');
+}
+
+String _examMethodLabel(String value) {
+  final text = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (!text.startsWith('考核方式')) return text;
+  final match = RegExp(r'[（(]([^（）()]+)[）)]\s*$').firstMatch(text);
+  return match?.group(1)?.trim() ?? text;
 }
 
 String _at(List<Element> elements, int index) {

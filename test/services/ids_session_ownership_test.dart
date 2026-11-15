@@ -113,6 +113,31 @@ void main() {
       expect(ok, isTrue);
       expect(world.log.where((line) => line.contains(_ssoEntryUrl)), isEmpty);
     });
+
+    test('完整课程大纲通过 WebVPN 课程总库读取，不碰 2018 页面', () async {
+      final world = _FakeWorld(casUser: '923106001');
+      final service = _serviceWith(world);
+      final loggedIn = await service.login(
+        username: '923106001',
+        password: 'secret',
+        isGraduateAccount: false,
+      );
+      expect(loggedIn, isTrue);
+      world.log.clear();
+
+      final html = await service.fetchOfficialCourseOutlineHtml(
+        '572BF3AE025044A7BDD7AF953460102C',
+      );
+
+      expect(html, contains('课程大纲查看'));
+      expect(world.log, contains('GET $_webVpnLoginUrl'));
+      expect(world.log, contains('GET $_webVpnCatalogUrl'));
+      expect(world.log, contains('GET $_webVpnOutlineUrl'));
+      expect(
+        world.log.where((line) => line.contains('kcdg_View.jsp')),
+        isEmpty,
+      );
+    });
   });
 }
 
@@ -185,6 +210,30 @@ class _FakeWorld {
     if (url.startsWith(_graduateLeftMenuPrefix)) {
       return _html(_graduateMenuBody);
     }
+    if (url == _webVpnLoginUrl) {
+      return _html('<html><body>资源访问控制系统</body></html>');
+    }
+    if (url == _webVpnSsoUrl) {
+      return _html(_ssoMainBody);
+    }
+    if (url == _webVpnCatalogUrl) {
+      return _html(
+        '<html><body>课程总库'
+        '<iframe id="llsykb_find" src="$_webVpnLogonUrl"></iframe>'
+        '</body></html>',
+      );
+    }
+    if (url == _webVpnLogonUrl) {
+      return _html('<html><body>课程总库列表</body></html>');
+    }
+    if (url == _webVpnOutlineUrl) {
+      return _html(
+        '<html><body>课程大纲查看'
+        '<input name="kcbh" value="161803E1">'
+        '<input name="kcmc" value="软技能 I">'
+        '</body></html>',
+      );
+    }
     log.add('UNEXPECTED $method $url');
     return _html('<html><body>unexpected</body></html>');
   }
@@ -209,6 +258,29 @@ const _graduateServiceShowPrefix =
 const _graduateSsoUrl = 'https://yjs.njust.edu.cn/Gstudent/sso.jsp';
 const _graduateLeftMenuPrefix =
     'https://yjs.njust.edu.cn/Gstudent/leftmenu.aspx';
+const _webVpnLoginUrl = 'https://webvpn.njust.edu.cn/login';
+const _webVpnSsoUrl =
+    'https://webvpn.njust.edu.cn/https/'
+    '77726476706e69737468656265737421'
+    'f2fc4b8b693e62456d1cc7a99c406d361c/njlgdx/indexsso.jsp';
+const _webVpnCatalogUrl =
+    'https://webvpn.njust.edu.cn/https/'
+    '77726476706e69737468656265737421'
+    'f2fc4b8b693e62456d1cc7a99c406d361c/njlgdx/pyfa/kcdgxz';
+const _webVpnLogonUrl =
+    'https://webvpn.njust.edu.cn/http-8080/'
+    '77726476706e69737468656265737421'
+    'a2a713d27661311e2659c7fdc907'
+    '//Logon.do?method=toFinGlKbCx&accountType=2'
+    '&xsid=859168B5AB6E42F4AB232863F1BDFE5B'
+    '&sing=8d636276c64480d086554516c1cc05dc';
+const _webVpnOutlineUrl =
+    'https://webvpn.njust.edu.cn/http-8080/'
+    '77726476706e69737468656265737421'
+    'a2a713d27661311e2659c7fdc907/kcxxAction.do'
+    '?method=kcdgView'
+    '&jx02id=572BF3AE025044A7BDD7AF953460102C'
+    '&isentering\$00';
 
 /// 研究生系统左侧菜单：服务层按 `var nodesN = [{name, url}]` 取入口。
 const _graduateMenuBody = '''

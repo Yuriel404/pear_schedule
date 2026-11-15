@@ -30,6 +30,18 @@ class _FakeOfficialService extends OfficialCourseOutlineService {
   }
 }
 
+class _MissingOfficialService extends OfficialCourseOutlineService {
+  _MissingOfficialService() : super(NjustJwcService());
+
+  int calls = 0;
+
+  @override
+  Future<CourseOutlineData?> fetch(CourseOutlineData mirror) async {
+    calls++;
+    return null;
+  }
+}
+
 CourseOutlineData _course(
   String code, {
   required String intro,
@@ -85,6 +97,27 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('官方课程简介'), findsOneWidget);
+    expect(official.calls, 1);
+  });
+
+  testWidgets('官方完整大纲不可用时回退到课程库', (tester) async {
+    final mirror = _FakeMirrorService();
+    final official = _MissingOfficialService();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CourseOutlinePage(
+          courseCode: '10063001',
+          service: mirror,
+          officialService: official,
+          initialDataSource: CourseOutlineDataSource.official,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('课程库课程简介'), findsOneWidget);
+    expect(find.text('官方课程简介'), findsNothing);
+    expect(find.text('教务完整大纲暂时不可用，当前已自动使用课程库内容。'), findsOneWidget);
     expect(official.calls, 1);
   });
 }

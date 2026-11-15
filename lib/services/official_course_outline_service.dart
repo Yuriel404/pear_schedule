@@ -2,11 +2,11 @@ import '../models/course_outline.dart';
 import 'njust_jwc_service.dart';
 import 'official_course_outline_parser.dart';
 
-/// 官方课程大纲优先读取。
+/// 官方完整课程大纲读取。
 ///
 /// kcdg 的单课 JSON 里保留了源系统地址，其中的 `jx02id` 才是教务大纲页真正
-/// 需要的内部 ID。这里只把镜像当作 ID 索引，正文优先从学校页面读取；任一环节
-/// 失败都返回 null，由调用方继续展示 kcdg 的结构化内容。
+/// 需要的内部 ID。这里只把镜像当作 ID 索引，正文通过当前登录态进入 WebVPN
+/// 课程总库读取完整版；任一环节失败都返回 null，由调用方继续展示 kcdg。
 class OfficialCourseOutlineService {
   const OfficialCourseOutlineService(this._api);
 

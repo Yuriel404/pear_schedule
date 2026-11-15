@@ -36,6 +36,24 @@ void main() {
     );
     expect(parseOfficialCourseOutlineHtml('<html>登录页</html>'), isNull);
   });
+
+  test('解析课程总库 2022 模板的章节、成绩占比与 ISBN', () {
+    final data = parseOfficialCourseOutlineHtml(
+      _courseCatalog2022Html,
+      expectedCode: '161803E1',
+    );
+
+    expect(data, isNotNull);
+    expect(data!.displayName, '软技能 I');
+    expect(data.outline!.version, '2022');
+    expect(data.outline!.goals, ['目标一', '目标二']);
+    expect(data.outline!.examWeight, '课堂表现 10%；课程论文 90%');
+    expect(data.chapters, hasLength(2));
+    expect(data.chapters.first.title, '简介');
+    expect(data.chapters.first.ideology, '鼓励学生坚持创新');
+    expect(data.chapters.first.hours.lecture, '2');
+    expect(data.books.single.isbn, '9787000000001');
+  });
 }
 
 const _officialHtml = '''
@@ -80,4 +98,60 @@ const _officialHtml = '''
   <select name="sylx"><option selected="selected">实践</option></select>
 </form>
 </body></html>
+''';
+
+const _courseCatalog2022Html = '''
+<html><body><form>
+  <table id="dataList">
+    <tr><th colspan="9">南京理工大学2022版课程教学大纲</th></tr>
+    <tr>
+      <th>课程编号</th><td><input name="kcbh" value="161803E1"></td>
+      <th>课程名称(中)</th><td><input name="kcmc" value="软技能 I"></td>
+    </tr>
+    <tr>
+      <th>学分</th><td><input name="xf" value="1"></td>
+      <th>学时</th><td><input name="zxs" value="16"></td>
+      <th>考核类型</th><td><input name="khfs" value="考查"></td>
+    </tr>
+    <tr><td><textarea name="kcjs">课程介绍正文</textarea></td></tr>
+    <tr><td><textarea name="jxmb">课程目标正文</textarea></td></tr>
+    <tr><td><textarea name="mbsm">目标一</textarea></td></tr>
+    <tr><td><textarea name="mbsm">目标二</textarea></td></tr>
+    <tr>
+      <td>1</td>
+      <td><textarea name="jxnr">简介</textarea></td>
+      <td><textarea name="szrrd">鼓励学生坚持创新</textarea></td>
+      <td><input name="jk" value="2"></td>
+      <td><input name="sy" value="0"></td>
+      <td><input name="sj" value="0"></td>
+      <td><input name="practice" value="0"></td>
+      <td><input name="kw" value="0"></td>
+      <td>2</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td><textarea name="jxnr">演讲技巧</textarea></td>
+      <td><textarea name="szrrd">理论自信</textarea></td>
+      <td><input name="jk" value="14"></td>
+      <td><input name="sy" value="0"></td>
+      <td><input name="sj" value="0"></td>
+      <td><input name="practice" value="0"></td>
+      <td><input name="kw" value="0"></td>
+      <td>14</td>
+    </tr>
+    <tr>
+      <td><input name="khfs1" value="课堂表现"></td>
+      <td><input name="cjzb1" value="10"></td>
+      <td><input name="khfs2" value="课程论文"></td>
+      <td><input name="cjzb2" value="90"></td>
+    </tr>
+    <tr>
+      <td><input name="sm" value="Soft Skills"></td>
+      <td><input name="zb" value="K. Alex"></td>
+      <td><input name="isbn" value="9787000000001"></td>
+      <td><input name="cbs" value="Example Press"></td>
+      <td><input name="cbnd" value="2024"></td>
+    </tr>
+  </table>
+</form></body></html>
 ''';
