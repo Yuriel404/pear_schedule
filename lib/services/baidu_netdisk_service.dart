@@ -47,7 +47,7 @@ class BaiduNetdiskAccount {
   final int freeBytes;
 }
 
-enum BaiduCloudFileType { backup, background }
+enum BaiduCloudFileType { backup, background, metadata }
 
 class BaiduCloudFile {
   const BaiduCloudFile({
@@ -65,6 +65,54 @@ class BaiduCloudFile {
   final int size;
   final DateTime modifiedAt;
   final BaiduCloudFileType type;
+}
+
+class BaiduBackupMetadata {
+  const BaiduBackupMetadata({
+    required this.studentName,
+    required this.studentId,
+    required this.appVersion,
+    required this.createdAt,
+    required this.hasBackground,
+    required this.passwordProtected,
+  });
+
+  final String studentName;
+  final String studentId;
+  final String appVersion;
+  final DateTime createdAt;
+  final bool hasBackground;
+  final bool passwordProtected;
+
+  factory BaiduBackupMetadata.fromJson(Map<String, dynamic> json) {
+    return BaiduBackupMetadata(
+      studentName: json['student_name']?.toString().trim() ?? '',
+      studentId: json['student_id']?.toString().trim() ?? '',
+      appVersion: json['app_version']?.toString().trim() ?? '',
+      createdAt:
+          DateTime.tryParse(json['created_at']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      hasBackground: json['has_background'] == true,
+      passwordProtected: json['password_protected'] == true,
+    );
+  }
+}
+
+class BaiduBackupVersion {
+  const BaiduBackupVersion({required this.file, required this.metadata});
+
+  final BaiduCloudFile file;
+  final BaiduBackupMetadata? metadata;
+}
+
+class BaiduRestoreCatalog {
+  const BaiduRestoreCatalog({
+    required this.versions,
+    required this.backgrounds,
+  });
+
+  final List<BaiduBackupVersion> versions;
+  final List<BaiduCloudFile> backgrounds;
 }
 
 /// 百度网盘加密备份。
@@ -202,6 +250,16 @@ class BaiduNetdiskService {
     required String fileName,
   }) => _uploadCloudFile(bytes: bytes, fileName: fileName);
 
+  Future<String> uploadBackupMetadata({
+    required String backupFileName,
+    required Map<String, Object?> metadata,
+  }) {
+    return _uploadCloudFile(
+      bytes: Uint8List.fromList(utf8.encode(jsonEncode(metadata))),
+      fileName: '$backupFileName.meta.json',
+    );
+  }
+
   Future<String> _uploadCloudFile({
     required Uint8List bytes,
     required String fileName,
@@ -254,13 +312,14 @@ class BaiduNetdiskService {
         final lower = name.toLowerCase();
         final isBackup =
             lower.endsWith('.likecheng') || lower.endsWith('.licourse');
+        final isMetadata = lower.endsWith('.likecheng.meta.json');
         final isBackground =
             lower.startsWith('likecheng-background-') &&
             (lower.endsWith('.png') ||
                 lower.endsWith('.jpg') ||
                 lower.endsWith('.jpeg') ||
                 lower.endsWith('.webp'));
-        if (!isBackup && !isBackground) {
+        if (!isBackup && !isBackground && !isMetadata) {
           continue;
         }
         final path = raw['path']?.toString() ?? '${config.rootPath}/$name';
@@ -275,13 +334,49 @@ class BaiduNetdiskService {
             ),
             type: isBackup
                 ? BaiduCloudFileType.backup
-                : BaiduCloudFileType.background,
+                : isBackground
+                ? BaiduCloudFileType.background
+                : BaiduCloudFileType.metadata,
           ),
         );
       }
       backups.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
       return backups;
     });
+  }
+
+  Future<List<BaiduBackupVersion>> listBackupVersions() async {
+    return (await listRestoreCatalog()).versions;
+  }
+
+  Future<BaiduRestoreCatalog> listRestoreCatalog() async {
+    final files = await listCloudFiles();
+    final metadataFiles = <String, BaiduCloudFile>{
+      for (final file in files)
+        if (file.type == BaiduCloudFileType.metadata) file.path: file,
+    };
+    final versions = <BaiduBackupVersion>[];
+    for (final file in files) {
+      if (file.type != BaiduCloudFileType.backup) continue;
+      BaiduBackupMetadata? metadata;
+      final metadataFile = metadataFiles['${file.path}.meta.json'];
+      if (metadataFile != null) {
+        try {
+          final raw = await downloadFile(metadataFile);
+          metadata = BaiduBackupMetadata.fromJson(_decodeMap(raw));
+        } catch (_) {
+          // 元数据损坏时仍允许恢复备份本体。
+        }
+      }
+      versions.add(BaiduBackupVersion(file: file, metadata: metadata));
+    }
+    return BaiduRestoreCatalog(
+      versions: versions,
+      backgrounds: [
+        for (final file in files)
+          if (file.type == BaiduCloudFileType.background) file,
+      ],
+    );
   }
 
   Future<Uint8List> downloadFile(BaiduCloudFile backup) {

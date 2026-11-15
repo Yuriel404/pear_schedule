@@ -55,6 +55,23 @@ http.Response _json(Object value) => http.Response(
 );
 
 void main() {
+  test('备份元数据解析姓名、学号、版本与口令状态', () {
+    final metadata = BaiduBackupMetadata.fromJson({
+      'student_name': '张三',
+      'student_id': '923000001',
+      'app_version': '1.1.8-10117',
+      'created_at': '2026-11-15T09:08:07',
+      'has_background': true,
+      'password_protected': false,
+    });
+
+    expect(metadata.studentName, '张三');
+    expect(metadata.studentId, '923000001');
+    expect(metadata.appVersion, '1.1.8-10117');
+    expect(metadata.hasBackground, isTrue);
+    expect(metadata.passwordProtected, isFalse);
+  });
+
   test('读取 serverless 网关配置并从回调完成 OAuth', () async {
     final storage = _MemoryStorage();
     final requests = <http.Request>[];

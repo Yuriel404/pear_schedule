@@ -33,6 +33,7 @@ class _BackupPageState extends State<BackupPage> {
   Uint8List? _pickedBytes;
   String _pickedName = '';
   bool _busy = false;
+  BackupRestorePolicy _localRestorePolicy = BackupRestorePolicy.overwrite;
 
   @override
   void initState() {
@@ -105,7 +106,8 @@ class _BackupPageState extends State<BackupPage> {
     }
   }
 
-  Future<({Uint8List bytes, String name})?> _createBackupForCloud() async {
+  Future<({Uint8List bytes, String name, bool passwordProtected})?>
+  _createBackupForCloud() async {
     final password = _password.text;
     if (password.isNotEmpty) {
       if (password.length < 6) {
@@ -127,6 +129,7 @@ class _BackupPageState extends State<BackupPage> {
       return (
         bytes: result.bytes,
         name: BackupService.fileNameFor(DateTime.now()),
+        passwordProtected: password.isNotEmpty,
       );
     } catch (error) {
       if (mounted) {
@@ -167,12 +170,14 @@ class _BackupPageState extends State<BackupPage> {
     return confirmed == true;
   }
 
-  void _acceptCloudBackup(Uint8List bytes, String name) {
-    if (!mounted) return;
-    setState(() {
-      _pickedBytes = bytes;
-      _pickedName = name;
-    });
+  Future<void> _restoreCloudBackup(
+    Uint8List bytes,
+    String name,
+    BackupRestorePolicy policy,
+  ) async {
+    final password = await _promptRestorePassword(name);
+    if (password == null || !mounted) return;
+    await _restoreBytes(bytes: bytes, password: password, policy: policy);
   }
 
   Future<void> _pickFile() async {
@@ -221,15 +226,74 @@ class _BackupPageState extends State<BackupPage> {
       );
       if (proceed != true || !mounted) return;
     }
+    await _restoreBytes(
+      bytes: bytes,
+      password: _restorePassword.text,
+      policy: _localRestorePolicy,
+    );
+  }
+
+  Future<String?> _promptRestorePassword(String name) async {
+    final controller = TextEditingController(text: _restorePassword.text);
+    final password = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('恢复备份'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              name,
+              maxLines: 3,
+              softWrap: true,
+              style: const TextStyle(fontSize: 12, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              obscureText: true,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '备份口令（未设置可留空）',
+                helperText: '留空将按无口令方式恢复',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('开始恢复'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return password;
+  }
+
+  Future<void> _restoreBytes({
+    required Uint8List bytes,
+    required String password,
+    required BackupRestorePolicy policy,
+  }) async {
     setState(() => _busy = true);
     try {
       final report = await _service.restore(
         bytes: bytes,
-        password: _restorePassword.text,
+        password: password,
+        policy: policy,
       );
       if (!mounted) return;
       setState(() => _busy = false);
-      await _showRestoreDone(report);
+      await _showRestoreDone(report, policy);
     } catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -237,13 +301,18 @@ class _BackupPageState extends State<BackupPage> {
     }
   }
 
-  Future<void> _showRestoreDone(BackupReport report) {
+  Future<void> _showRestoreDone(
+    BackupReport report,
+    BackupRestorePolicy policy,
+  ) {
     return showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('恢复完成'),
         content: Text(
-          '已写入 ${report.entryCount} 项数据。\n\n'
+          '${policy == BackupRestorePolicy.overwrite ? '覆盖恢复' : '仅补齐缺失项'}：'
+          '写入 ${report.entryCount} 项'
+          '${report.skippedCount > 0 ? '，跳过 ${report.skippedCount} 项现有数据' : ''}。\n\n'
           '请彻底关闭并重新打开梨课程，'
           '自定义课程、备注与背景图才会全部生效。',
           style: const TextStyle(fontSize: 13, height: 1.6),
@@ -298,7 +367,7 @@ class _BackupPageState extends State<BackupPage> {
           const SizedBox(height: 12),
           BaiduCloudBackupCard(
             createBackup: _createBackupForCloud,
-            onDownloaded: _acceptCloudBackup,
+            onRestoreBackup: _restoreCloudBackup,
           ),
           const SizedBox(height: 12),
           _card(
@@ -381,6 +450,46 @@ class _BackupPageState extends State<BackupPage> {
                 ),
               ),
               const SizedBox(height: 10),
+              Text(
+                '恢复方式',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: textPrimary,
+                ),
+              ),
+              const SizedBox(height: 7),
+              SegmentedButton<BackupRestorePolicy>(
+                segments: const [
+                  ButtonSegment(
+                    value: BackupRestorePolicy.overwrite,
+                    icon: Icon(Icons.sync_alt_rounded, size: 17),
+                    label: Text('覆盖'),
+                  ),
+                  ButtonSegment(
+                    value: BackupRestorePolicy.keepExisting,
+                    icon: Icon(Icons.playlist_add_check_rounded, size: 17),
+                    label: Text('仅补齐'),
+                  ),
+                ],
+                selected: {_localRestorePolicy},
+                showSelectedIcon: false,
+                onSelectionChanged: (selection) {
+                  setState(() => _localRestorePolicy = selection.single);
+                },
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _localRestorePolicy == BackupRestorePolicy.overwrite
+                    ? '备份中的设置和内容会覆盖本机同名项目。'
+                    : '保留本机已有设置，只写入当前缺少的项目。',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.45,
+                  color: secondary,
+                ),
+              ),
+              const SizedBox(height: 10),
               TextField(
                 controller: _restorePassword,
                 obscureText: true,
@@ -407,8 +516,8 @@ class _BackupPageState extends State<BackupPage> {
           ),
           const SizedBox(height: 12),
           Text(
-            '备份文件已加密，只有口令能打开。可以保存在自己的百度网盘、'
-            '微信文件传输助手或其他私人位置，不要发给别人。',
+            '设置口令后，备份文件需要对应口令才能打开；未设置口令的备份'
+            '可能被取得文件的人直接读取。请只保存在自己的私人位置。',
             style: TextStyle(fontSize: 11, height: 1.6, color: secondary),
           ),
         ],

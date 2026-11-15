@@ -17,11 +17,21 @@ class BackupReport {
     required this.entryCount,
     required this.bytes,
     required this.createdAt,
+    this.skippedCount = 0,
   });
 
   final int entryCount;
   final int bytes;
   final DateTime createdAt;
+  final int skippedCount;
+}
+
+enum BackupRestorePolicy {
+  /// 用备份中的值覆盖本机同名项。
+  overwrite,
+
+  /// 只写入本机缺失的项，保留现有设置与内容。
+  keepExisting,
 }
 
 /// 本地备份：把「重装后拿不回来」的数据打包加密成单个文件。
@@ -99,6 +109,7 @@ class BackupService {
   Future<BackupReport> restore({
     required Uint8List bytes,
     required String password,
+    BackupRestorePolicy policy = BackupRestorePolicy.overwrite,
   }) async {
     final plain = _decrypt(bytes, password);
     final Object? decoded;
@@ -116,11 +127,17 @@ class BackupService {
     }
     final prefs = await SharedPreferences.getInstance();
     var written = 0;
+    var skipped = 0;
     for (final entry in rawData.entries) {
       final key = entry.key;
       if (_skip(key)) continue;
       final value = entry.value;
       if (!_isSupported(value)) continue;
+      if (policy == BackupRestorePolicy.keepExisting &&
+          prefs.containsKey(key)) {
+        skipped += 1;
+        continue;
+      }
       if (value is String) {
         await prefs.setString(key, value);
       } else if (value is bool) {
@@ -144,6 +161,7 @@ class BackupService {
       entryCount: written,
       bytes: bytes.length,
       createdAt: createdAt,
+      skippedCount: skipped,
     );
   }
 

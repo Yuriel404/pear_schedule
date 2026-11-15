@@ -86,6 +86,8 @@ const String releaseNotesMarkdown = r'''
   直连学校文件端点，不再以 Base64 穿过代理。
 - 补齐 Web 会话的二进制请求通道，师生服务平台配图上传与 multipart 请求可正常
   编译，并在代理转发时按原始字节编码。
+- 百度网盘备份列表显示学生姓名、学号、来源版本、备份时间与口令状态；选择版本后
+  可明确选择「覆盖本机数据」或「仅补齐缺失项」，长文件名支持多行显示。
 - 应用对外的英文标识统一为 `LiKeCheng`，避免继续出现 `licourse`、`LikeCheng`
   等不一致写法。
 - 新增 `likecheng://oauth/baidu` Deep Link 注册与一次性 OAuth state 校验，浏览器

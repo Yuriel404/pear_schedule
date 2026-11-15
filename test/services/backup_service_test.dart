@@ -48,6 +48,52 @@ void main() {
     expect(prefs.getString('custom_courses'), '[{"id":"custom-1"}]');
   });
 
+  test('仅补齐缺失项时保留本机已有数据', () async {
+    SharedPreferences.setMockInitialValues({
+      'custom_courses': '["backup-course"]',
+      'course_notes': '{"backup":"course-note"}',
+    });
+    final service = BackupService();
+    final exported = await service.export(password: '');
+
+    SharedPreferences.setMockInitialValues({
+      'custom_courses': '["local-course"]',
+    });
+    final report = await service.restore(
+      bytes: exported.bytes,
+      password: '',
+      policy: BackupRestorePolicy.keepExisting,
+    );
+    final prefs = await SharedPreferences.getInstance();
+
+    expect(prefs.getString('custom_courses'), '["local-course"]');
+    expect(prefs.getString('course_notes'), '{"backup":"course-note"}');
+    expect(report.entryCount, 1);
+    expect(report.skippedCount, 1);
+  });
+
+  test('覆盖恢复会用备份值替换本机同名项', () async {
+    SharedPreferences.setMockInitialValues({
+      'custom_courses': '["backup-course"]',
+      'course_notes': '{"backup":"course-note"}',
+    });
+    final service = BackupService();
+    final exported = await service.export(password: '');
+
+    SharedPreferences.setMockInitialValues({
+      'custom_courses': '["local-course"]',
+    });
+    final report = await service.restore(
+      bytes: exported.bytes,
+      password: '',
+      policy: BackupRestorePolicy.overwrite,
+    );
+    final prefs = await SharedPreferences.getInstance();
+
+    expect(prefs.getString('custom_courses'), '["backup-course"]');
+    expect(report.skippedCount, 0);
+  });
+
   test('导出后能原样恢复用户数据', () async {
     final service = BackupService();
     final exported = await service.export(password: '123456');

@@ -8,20 +8,28 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/baidu_netdisk_service.dart';
 import '../services/baidu_oauth_link_service.dart';
+import '../services/backup_service.dart';
 
 class BaiduCloudBackupCard extends StatefulWidget {
   const BaiduCloudBackupCard({
     super.key,
     required this.createBackup,
-    required this.onDownloaded,
+    required this.onRestoreBackup,
     this.service,
   });
 
   /// 由备份页校验口令并生成与本地导出一致的加密包。
-  final Future<({Uint8List bytes, String name})?> Function() createBackup;
+  final Future<({Uint8List bytes, String name, bool passwordProtected})?>
+  Function()
+  createBackup;
 
-  /// 云端文件下载完成后，交回备份页填入“从备份恢复”区域。
-  final void Function(Uint8List bytes, String name) onDownloaded;
+  /// 云端备份下载完成后，由备份页询问口令并立即按选定策略恢复。
+  final Future<void> Function(
+    Uint8List bytes,
+    String name,
+    BackupRestorePolicy policy,
+  )
+  onRestoreBackup;
 
   final BaiduNetdiskService? service;
 
@@ -145,7 +153,14 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
 
   Future<void> _upload() async {
     if (_busy) return;
-    final settings = AppScope.of(context).backgroundSettings;
+    final dependencies = AppScope.of(context);
+    final settings = dependencies.backgroundSettings;
+    final studentId = dependencies.login.savedUsername ?? '';
+    final studentName = dependencies.schedule.studentName ?? '';
+    var appVersion = '';
+    try {
+      appVersion = await dependencies.about.localVersion();
+    } catch (_) {}
     setState(() => _busy = true);
     try {
       final backup = await widget.createBackup();
@@ -155,11 +170,29 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
       }
       await _service.uploadBackup(bytes: backup.bytes, fileName: backup.name);
       final background = settings.scheduleBackgroundBytes;
+      String? backgroundFileName;
       if (background != null) {
+        backgroundFileName = _backgroundFileName(background);
         await _service.uploadBackground(
           bytes: background,
-          fileName: _backgroundFileName(background),
+          fileName: backgroundFileName,
         );
+      }
+      try {
+        await _service.uploadBackupMetadata(
+          backupFileName: backup.name,
+          metadata: {
+            'student_name': studentName,
+            'student_id': studentId,
+            'app_version': appVersion,
+            'created_at': DateTime.now().toIso8601String(),
+            'has_background': backgroundFileName != null,
+            'background_file': backgroundFileName ?? '',
+            'password_protected': backup.passwordProtected,
+          },
+        );
+      } catch (_) {
+        // 元数据只影响列表展示，不能因此丢掉已经上传成功的备份本体。
       }
       if (!mounted) return;
       setState(() => _busy = false);
@@ -178,89 +211,44 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
     final settings = AppScope.of(context).backgroundSettings;
     setState(() => _busy = true);
     try {
-      final files = await _service.listCloudFiles();
+      final catalog = await _service.listRestoreCatalog();
       if (!mounted) return;
       setState(() => _busy = false);
-      if (files.isEmpty) {
+      if (catalog.versions.isEmpty && catalog.backgrounds.isEmpty) {
         _toast('百度网盘里还没有梨课程备份');
         return;
       }
-      final selected = await showModalBottomSheet<BaiduCloudFile>(
+      final selected = await showModalBottomSheet<_CloudRestoreChoice>(
         context: context,
         showDragHandle: true,
-        builder: (sheetContext) => SafeArea(
-          top: false,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.7,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-                  child: Text(
-                    '选择云端文件',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary(sheetContext),
-                    ),
-                  ),
-                ),
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                    itemCount: files.length,
-                    separatorBuilder: (_, _) => Divider(
-                      height: 1,
-                      color: AppColors.divider(sheetContext),
-                    ),
-                    itemBuilder: (_, index) {
-                      final item = files[index];
-                      return ListTile(
-                        leading: Icon(
-                          item.type == BaiduCloudFileType.background
-                              ? Icons.image_outlined
-                              : Icons.cloud_download_outlined,
-                        ),
-                        title: Text(
-                          item.name,
-                          maxLines: 3,
-                          softWrap: true,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${item.type == BaiduCloudFileType.background ? '背景图 · ' : ''}'
-                          '${_formatBytes(item.size)} · '
-                          '${_formatTime(item.modifiedAt)}',
-                        ),
-                        onTap: () => Navigator.of(sheetContext).pop(item),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        builder: (_) => _CloudRestorePicker(catalog: catalog),
       );
       if (selected == null || !mounted) return;
-      setState(() => _busy = true);
-      final bytes = await _service.downloadFile(selected);
-      if (!mounted) return;
-      if (selected.type == BaiduCloudFileType.background) {
+      final background = selected.background;
+      if (background != null) {
+        setState(() => _busy = true);
+        final bytes = await _service.downloadFile(background);
+        if (!mounted) return;
         await settings.setScheduleBackgroundBytes(bytes);
         if (!mounted) return;
         setState(() => _busy = false);
         _toast('背景图已恢复');
-      } else {
-        widget.onDownloaded(bytes, selected.name);
-        setState(() => _busy = false);
-        _toast('已下载，可在下方输入口令或直接恢复');
+        return;
       }
+      final version = selected.version;
+      if (version == null || !mounted) return;
+      final policy = await showModalBottomSheet<BackupRestorePolicy>(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => _RestorePolicySheet(version: version),
+      );
+      if (policy == null || !mounted) return;
+      setState(() => _busy = true);
+      final bytes = await _service.downloadFile(version.file);
+      if (!mounted) return;
+      await widget.onRestoreBackup(bytes, version.file.name, policy);
+      if (!mounted) return;
+      setState(() => _busy = false);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -459,12 +447,6 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
         '${units[unit]}';
   }
 
-  static String _formatTime(DateTime value) {
-    String two(int number) => number.toString().padLeft(2, '0');
-    return '${value.year}-${two(value.month)}-${two(value.day)} '
-        '${two(value.hour)}:${two(value.minute)}';
-  }
-
   static String _backgroundFileName(Uint8List bytes) {
     var extension = 'jpg';
     if (bytes.length >= 8 &&
@@ -491,4 +473,325 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
         '${two(now.hour)}${two(now.minute)}${two(now.second)}';
     return 'LiKeCheng-background-$stamp.$extension';
   }
+}
+
+class _CloudRestoreChoice {
+  const _CloudRestoreChoice.backup(this.version) : background = null;
+  const _CloudRestoreChoice.background(this.background) : version = null;
+
+  final BaiduBackupVersion? version;
+  final BaiduCloudFile? background;
+}
+
+class _CloudRestorePicker extends StatelessWidget {
+  const _CloudRestorePicker({required this.catalog});
+
+  final BaiduRestoreCatalog catalog;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            Text(
+              '选择备份版本',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary(context),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '先确认姓名、学号和时间，再决定如何恢复。',
+              style: TextStyle(fontSize: 12, color: secondary),
+            ),
+            if (catalog.versions.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                '备份版本',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: secondary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              for (final version in catalog.versions)
+                _BackupVersionTile(version: version),
+            ],
+            if (catalog.backgrounds.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text(
+                '单独背景图',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: secondary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              for (final background in catalog.backgrounds)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  leading: const Icon(Icons.image_outlined),
+                  title: Text(
+                    background.name,
+                    maxLines: 3,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    '${_formatCloudBytes(background.size)} · '
+                    '${_formatCloudTime(background.modifiedAt)}',
+                  ),
+                  onTap: () => Navigator.of(
+                    context,
+                  ).pop(_CloudRestoreChoice.background(background)),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BackupVersionTile extends StatelessWidget {
+  const _BackupVersionTile({required this.version});
+
+  final BaiduBackupVersion version;
+
+  @override
+  Widget build(BuildContext context) {
+    final metadata = version.metadata;
+    final studentName = metadata?.studentName.trim() ?? '';
+    final studentId = metadata?.studentId.trim() ?? '';
+    final owner = [
+      studentName.isEmpty ? '未知用户' : studentName,
+      if (studentId.isNotEmpty) '（$studentId）',
+    ].join();
+    final appVersion = metadata?.appVersion.trim() ?? '';
+    final createdAt = metadata != null && metadata.createdAt.year > 1970
+        ? metadata.createdAt
+        : version.file.modifiedAt;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        leading: const Icon(Icons.settings_backup_restore_rounded),
+        title: Text(
+          version.file.name,
+          maxLines: 3,
+          softWrap: true,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Text(
+            '$owner\n${_formatCloudTime(createdAt)}'
+            '${appVersion.isEmpty ? '' : ' · v$appVersion'}'
+            '${metadata?.hasBackground == true ? ' · 含背景图' : ''}'
+            '${metadata == null
+                ? ''
+                : metadata.passwordProtected
+                ? ' · 有口令'
+                : ' · 无口令'}',
+            maxLines: 3,
+            softWrap: true,
+          ),
+        ),
+        isThreeLine: true,
+        onTap: () =>
+            Navigator.of(context).pop(_CloudRestoreChoice.backup(version)),
+      ),
+    );
+  }
+}
+
+class _RestorePolicySheet extends StatefulWidget {
+  const _RestorePolicySheet({required this.version});
+
+  final BaiduBackupVersion version;
+
+  @override
+  State<_RestorePolicySheet> createState() => _RestorePolicySheetState();
+}
+
+class _RestorePolicySheetState extends State<_RestorePolicySheet> {
+  BackupRestorePolicy? _policy;
+
+  @override
+  Widget build(BuildContext context) {
+    final metadata = widget.version.metadata;
+    final studentName = metadata?.studentName.trim() ?? '';
+    final studentId = metadata?.studentId.trim() ?? '';
+    final secondary = AppColors.textSecondary(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '选择恢复方式',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary(context),
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              '${studentName.isEmpty ? '未知用户' : studentName}'
+              '${studentId.isEmpty ? '' : '（$studentId）'}\n'
+              '${_formatCloudTime(widget.version.file.modifiedAt)}'
+              '${metadata == null
+                  ? ''
+                  : metadata.passwordProtected
+                  ? ' · 有口令'
+                  : ' · 无口令'}',
+              style: TextStyle(fontSize: 12, height: 1.5, color: secondary),
+            ),
+            const SizedBox(height: 14),
+            _RestorePolicyOption(
+              selected: _policy == BackupRestorePolicy.overwrite,
+              icon: Icons.sync_alt_rounded,
+              title: '覆盖本机数据',
+              description: '备份中的设置和内容会覆盖本机同名项目，未涉及的数据保留。',
+              onTap: () =>
+                  setState(() => _policy = BackupRestorePolicy.overwrite),
+            ),
+            const SizedBox(height: 8),
+            _RestorePolicyOption(
+              selected: _policy == BackupRestorePolicy.keepExisting,
+              icon: Icons.playlist_add_check_rounded,
+              title: '仅补齐缺失项',
+              description: '本机已有的设置和内容保持不变，只写入当前没有的项目。',
+              onTap: () =>
+                  setState(() => _policy = BackupRestorePolicy.keepExisting),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _policy == null
+                    ? null
+                    : () => Navigator.of(context).pop(_policy),
+                child: const Text('继续恢复'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RestorePolicyOption extends StatelessWidget {
+  const _RestorePolicyOption({
+    required this.selected,
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final IconData icon;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected
+          ? AppColors.primaryDeep.withValues(alpha: 0.08)
+          : AppColors.cardSoft(context),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                size: 20,
+                color: selected
+                    ? AppColors.primaryDeep
+                    : AppColors.textSecondary(context),
+              ),
+              const SizedBox(width: 10),
+              Icon(icon, size: 19, color: AppColors.primaryDeep),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary(context),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      description,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.45,
+                        color: AppColors.textSecondary(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _formatCloudBytes(int bytes) {
+  if (bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  var value = bytes.toDouble();
+  var unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return '${value.toStringAsFixed(value >= 10 || unit == 0 ? 0 : 1)} '
+      '${units[unit]}';
+}
+
+String _formatCloudTime(DateTime value) {
+  String two(int number) => number.toString().padLeft(2, '0');
+  return '${value.year}-${two(value.month)}-${two(value.day)} '
+      '${two(value.hour)}:${two(value.minute)}';
 }
