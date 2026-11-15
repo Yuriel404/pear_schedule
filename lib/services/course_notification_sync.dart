@@ -49,6 +49,37 @@ class CourseNotificationSync {
     }
   }
 
+  Future<bool> showDeveloperPreview() async {
+    if (!_supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('showDeveloperPreview') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<Map<String, Object?>> status() async {
+    if (!_supported) return const {};
+    try {
+      final raw = await _channel.invokeMethod<Object?>('status');
+      if (raw is! Map) return const {};
+      return {
+        for (final entry in raw.entries) entry.key.toString(): entry.value,
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<bool> openPromotedSettings() async {
+    if (!_supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openPromotedSettings') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   void dispose() {
     _debounce?.cancel();
     _schedule.removeListener(_onChanged);

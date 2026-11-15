@@ -42,6 +42,62 @@ object CourseNotificationManager {
             cancel(context)
             return
         }
+        post(context, state)
+    }
+
+    /**
+     * 调试包专用：不依赖真实课表与时间窗口，强制发布一条可检查的 Live Update。
+     * 发布包始终返回 false，避免开发入口泄漏。
+     */
+    fun showDeveloperPreview(context: Context): Boolean {
+        if (!isDeveloperBuild(context) || !canPost(context)) return false
+        post(
+            context,
+            NotificationState(
+                title = "上课中 · Live Update 测试",
+                summary = "10:00-10:45 · 第四教学楼 402 · 测试教师",
+                subText = "剩余 23 分钟",
+                detail = "这是梨课程开发者模式生成的测试通知。\n" +
+                    "用于检查系统是否将 ongoing notification 提升为实时动态。",
+                progressPercent = 42,
+                shortCriticalText = "剩23分",
+            ),
+        )
+        return true
+    }
+
+    fun status(context: Context): Map<String, Any?> {
+        val manager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notification = previewNotification(context)
+        val posted = manager.activeNotifications
+            .firstOrNull { it.id == NOTIFICATION_ID }
+            ?.notification
+        return mapOf(
+            "sdk_int" to Build.VERSION.SDK_INT,
+            "developer_build" to isDeveloperBuild(context),
+            "notification_permission" to canPost(context),
+            "can_post_promoted" to if (Build.VERSION.SDK_INT >= 36) {
+                manager.canPostPromotedNotifications()
+            } else {
+                false
+            },
+            "promotable" to if (Build.VERSION.SDK_INT >= 36) {
+                notification?.hasPromotableCharacteristics() == true
+            } else {
+                false
+            },
+            "request_api" to promotedRequestApiAvailable(),
+            "promoted" to if (Build.VERSION.SDK_INT >= 36) {
+                posted?.flags?.and(Notification.FLAG_PROMOTED_ONGOING) ==
+                    Notification.FLAG_PROMOTED_ONGOING
+            } else {
+                false
+            },
+        )
+    }
+
+    private fun post(context: Context, state: NotificationState) {
         ensureChannel(context)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, CHANNEL_ID)
@@ -136,6 +192,33 @@ object CourseNotificationManager {
         manager.createNotificationChannel(channel)
     }
 
+    private fun previewNotification(context: Context): Notification? {
+        if (Build.VERSION.SDK_INT < 36) return null
+        ensureChannel(context)
+        val builder = Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_book)
+            .setContentTitle("Live Update 资格检查")
+            .setContentText("梨课程开发者模式")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setStyle(
+                Notification.ProgressStyle()
+                    .setStyledByProgress(true)
+                    .setProgress(42)
+                    .addProgressSegment(
+                        Notification.ProgressStyle.Segment(100)
+                            .setColor(context.getColor(R.color.widget_brand)),
+                    ),
+            )
+            .setShortCriticalText("测试")
+        requestPromotedOngoing(builder)
+        return builder.build()
+    }
+
+    private fun isDeveloperBuild(context: Context): Boolean =
+        context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
     /** Android 16 起主动申请系统 Live Update 展示位；旧系统忽略。 */
     private fun requestPromotedOngoing(builder: Notification.Builder) {
         if (Build.VERSION.SDK_INT < 36) return
@@ -144,7 +227,20 @@ object CourseNotificationManager {
                 .getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
                 .invoke(builder, true)
         } catch (_: Exception) {
-            // 厂商 ROM 未实现该接口时继续使用普通常驻通知。
+            // 普通 Android 16 或未实现扩展 API 的厂商 ROM 会走到这里。
+        }
+    }
+
+    private fun promotedRequestApiAvailable(): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
+        return try {
+            Notification.Builder::class.java.getMethod(
+                "setRequestPromotedOngoing",
+                Boolean::class.javaPrimitiveType,
+            )
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

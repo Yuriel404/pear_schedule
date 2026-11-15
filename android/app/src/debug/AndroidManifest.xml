@@ -10,6 +10,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.njustschedule.njust_schedule.DEBUG_REFRESH_COURSE_NOTIFICATION" />
+                <action android:name="com.njustschedule.njust_schedule.DEBUG_SHOW_LIVE_UPDATE" />
             </intent-filter>
         </receiver>
     </application>

@@ -161,6 +161,19 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
+                "showDeveloperPreview" -> {
+                    result.success(CourseNotificationManager.showDeveloperPreview(this))
+                }
+
+                "status" -> {
+                    result.success(CourseNotificationManager.status(this))
+                }
+
+                "openPromotedSettings" -> {
+                    val opened = openPromotedNotificationSettings()
+                    result.success(opened)
+                }
+
                 else -> result.notImplemented()
             }
         }
@@ -216,6 +229,28 @@ class MainActivity : FlutterActivity() {
         if (backupUri != null) {
             pendingBackupUri = backupUri
             backupChannel?.invokeMethod("available", null)
+        }
+    }
+
+    private fun openPromotedNotificationSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
+        val direct = Intent("android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS").apply {
+            data = Uri.parse("package:$packageName")
+        }
+        return try {
+            startActivity(direct)
+            true
+        } catch (_: Exception) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                        putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    },
+                )
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 

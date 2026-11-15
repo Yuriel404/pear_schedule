@@ -95,6 +95,10 @@ class WidgetSettingsPage extends StatelessWidget {
                   ),
                 ],
               ),
+              if (kDebugMode && isAndroid) ...[
+                const SizedBox(height: 12),
+                const _DeveloperLiveUpdatePanel(),
+              ],
               const SizedBox(height: 12),
               Text(
                 '组件刷新依赖系统调度。部分厂商会延迟后台广播；重新打开 App '
@@ -139,6 +143,115 @@ class WidgetSettingsPage extends StatelessWidget {
     }
     await dependencies.settings.setCourseNotificationEnabled(enabled);
     await dependencies.courseNotification.sync();
+  }
+}
+
+class _DeveloperLiveUpdatePanel extends StatefulWidget {
+  const _DeveloperLiveUpdatePanel();
+
+  @override
+  State<_DeveloperLiveUpdatePanel> createState() =>
+      _DeveloperLiveUpdatePanelState();
+}
+
+class _DeveloperLiveUpdatePanelState extends State<_DeveloperLiveUpdatePanel> {
+  Map<String, Object?> _status = const {};
+  bool _busy = false;
+  bool _initialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    unawaited(_loadStatus());
+  }
+
+  Future<void> _loadStatus() async {
+    final status = await AppScope.of(context).courseNotification.status();
+    if (mounted) setState(() => _status = status);
+  }
+
+  Future<void> _showPreview() async {
+    final permission = await Permission.notification.request();
+    if (!permission.isGranted || !mounted) return;
+    setState(() => _busy = true);
+    final shown = await AppScope.of(
+      context,
+    ).courseNotification.showDeveloperPreview();
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    await _loadStatus();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(shown ? '已发布测试 Live Update' : '系统未接受测试 Live Update'),
+        ),
+      );
+  }
+
+  Future<void> _openSettings() async {
+    final opened = await AppScope.of(
+      context,
+    ).courseNotification.openPromotedSettings();
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('无法打开实时动态设置')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sdk = _status['sdk_int']?.toString() ?? '未知';
+    final permission = _status['notification_permission'] == true;
+    final canPost = _status['can_post_promoted'] == true;
+    final promotable = _status['promotable'] == true;
+    final requestApi = _status['request_api'] == true;
+    final promoted = _status['promoted'] == true;
+    return _Panel(
+      title: '开发者模式',
+      children: [
+        Text(
+          '仅调试包可见。测试通知不依赖真实课表，也不受上课时间窗口限制。',
+          style: TextStyle(
+            fontSize: 11.5,
+            height: 1.5,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Android API $sdk\n'
+          '通知权限 ${permission ? '已开启' : '未开启'} · '
+          '系统允许 ${canPost ? '是' : '否'} · '
+          '提升 API ${requestApi ? '可用' : '不可用'} · '
+          '可提升 ${promotable ? '是' : '否'} · '
+          '已提升 ${promoted ? '是' : '否'}',
+          style: const TextStyle(fontSize: 11.5, height: 1.6),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _busy ? null : () => unawaited(_showPreview()),
+            icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
+            label: const Text('显示测试 Live Update'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _busy ? null : () => unawaited(_openSettings()),
+            icon: const Icon(Icons.settings_outlined, size: 18),
+            label: const Text('打开实时动态设置'),
+          ),
+        ),
+      ],
+    );
   }
 }
 

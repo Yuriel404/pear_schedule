@@ -108,6 +108,8 @@ const String releaseNotesMarkdown = r'''
   等不一致写法。
 - 新增 `likecheng://oauth/baidu` Deep Link 注册与一次性 OAuth state 校验，浏览器
   授权后可回到 App 自动完成百度网盘连接。
+- 调试包新增开发者模式：可强制发布测试 Live Update，显示系统提升资格，并跳转
+  系统实时动态设置；发布包不包含该入口。
 
 ---
 
