@@ -216,7 +216,17 @@ fun computeWidgetState(
             timeRangeText = tomorrowFirst?.timeRangeText.orEmpty(),
             sectionRangeText = tomorrowFirst?.sectionRangeText.orEmpty(),
         ),
-        secondary = tomorrowCourses.take(2).map(::secondaryOf),
+        secondary = tomorrowCourses
+            .take(2)
+            .map(::secondaryOf)
+            .ifEmpty {
+                listOf(
+                    WidgetSecondary(
+                        title = "明日暂无课程",
+                        startTimeText = "",
+                    ),
+                )
+            },
         secondaryLabel = "明天",
         nextRefreshAt = refreshPoints,
     )

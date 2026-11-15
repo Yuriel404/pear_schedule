@@ -147,6 +147,8 @@ class WidgetTimelineTest {
         )
         assertEquals(WidgetMode.FREE, empty.mode)
         assertEquals("今日无课", empty.primary.title)
+        assertEquals("明天暂无课程", empty.primary.countdownText)
+        assertEquals("明日暂无课程", empty.secondary.single().title)
 
         val finished = computeWidgetState(
             now = at("12:00"),
