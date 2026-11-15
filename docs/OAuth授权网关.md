@@ -11,6 +11,16 @@
 
 ## GitHub App 配置
 
+GitHub App 的 “Where can this GitHub App be installed?” 必须选择
+**Any account**。GitHub 不允许在创建后把 private App 改为 public；如果选择了
+“Only on this account”，非所有者访问授权页时 GitHub 会返回 404。
+
+检查命令：
+
+```powershell
+dart run tool/check_github_app_visibility.dart --slug=likecheng-njust-schedule
+```
+
 GitHub App 需要：
 
 - Repository permissions：

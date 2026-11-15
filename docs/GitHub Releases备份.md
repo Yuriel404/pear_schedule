@@ -11,6 +11,14 @@
 
 ## GitHub App 配置
 
+> **必须选择 `Any account`。** GitHub App 创建后不能把 private 改成 public；
+> 如果选择 `Only on this account`，普通用户的 OAuth 授权页会直接返回 GitHub 404。
+> 可运行 `dart run tool/check_github_app_visibility.dart` 检查当前 App：
+>
+> ```powershell
+> dart run tool/check_github_app_visibility.dart --slug=likecheng-njust-schedule
+> ```
+
 1. Repository permissions 开启：
    - `Contents: Read and write`
    - `Repository creation: Read and write`
@@ -30,6 +38,7 @@ https://oauth-gateway.njust.wiki/github/setup
 5. 开启 `Redirect on update`，安装或修改仓库授权后自动返回梨课程。
 6. 不需要 Gists 权限，也不需要 Device Flow。
 7. 把 App 安装到目标私有仓库。安装时只选择用于备份的仓库。
+8. “Where can this GitHub App be installed?” 必须选择 **Any account**。
 
 客户端构建参数：
 
