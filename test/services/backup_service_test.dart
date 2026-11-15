@@ -94,6 +94,29 @@ void main() {
     expect(report.skippedCount, 0);
   });
 
+  test('可选择不恢复备份中的背景图', () async {
+    SharedPreferences.setMockInitialValues({
+      'schedule_background_base64': 'backup-image',
+      'schedule_background_transform': '{"scale":2}',
+    });
+    final service = BackupService();
+    final exported = await service.export(password: '');
+
+    SharedPreferences.setMockInitialValues({
+      'schedule_background_base64': 'current-image',
+      'schedule_background_transform': '{"scale":1}',
+    });
+    await service.restore(
+      bytes: exported.bytes,
+      password: '',
+      restoreBackground: false,
+    );
+    final prefs = await SharedPreferences.getInstance();
+
+    expect(prefs.getString('schedule_background_base64'), 'current-image');
+    expect(prefs.getString('schedule_background_transform'), '{"scale":1}');
+  });
+
   test('导出后能原样恢复用户数据', () async {
     final service = BackupService();
     final exported = await service.export(password: '123456');

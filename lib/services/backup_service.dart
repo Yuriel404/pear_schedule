@@ -61,6 +61,11 @@ class BackupService {
   static const int _nonceLength = 12;
   static const int _keyLength = 32;
   static const int _tagBits = 128;
+  static const Set<String> _backgroundKeys = {
+    'schedule_background_base64',
+    'schedule_background_transform',
+    'schedule_background_opacity',
+  };
 
   /// 不进备份的键。
   ///
@@ -110,6 +115,7 @@ class BackupService {
     required Uint8List bytes,
     required String password,
     BackupRestorePolicy policy = BackupRestorePolicy.overwrite,
+    bool restoreBackground = true,
   }) async {
     final plain = _decrypt(bytes, password);
     final Object? decoded;
@@ -131,6 +137,10 @@ class BackupService {
     for (final entry in rawData.entries) {
       final key = entry.key;
       if (_skip(key)) continue;
+      if (!restoreBackground && _backgroundKeys.contains(key)) {
+        skipped += 1;
+        continue;
+      }
       final value = entry.value;
       if (!_isSupported(value)) continue;
       if (policy == BackupRestorePolicy.keepExisting &&

@@ -63,6 +63,9 @@ void main() {
       'created_at': '2026-11-15T09:08:07',
       'has_background': true,
       'password_protected': false,
+      'baidu_name': '网盘用户',
+      'baidu_uk': 208281036,
+      'background_file': 'LiKeCheng-background-20261115.jpg',
     });
 
     expect(metadata.studentName, '张三');
@@ -70,6 +73,48 @@ void main() {
     expect(metadata.appVersion, '1.1.8-10117');
     expect(metadata.hasBackground, isTrue);
     expect(metadata.passwordProtected, isFalse);
+    expect(metadata.baiduName, '网盘用户');
+    expect(metadata.baiduUk, 208281036);
+    expect(metadata.backgroundFile, 'LiKeCheng-background-20261115.jpg');
+  });
+
+  test('用户信息解析百度网盘 UK、名称、头像与会员类型', () async {
+    final storage = _MemoryStorage()
+      ..values['baidu_netdisk_gateway_url'] = 'https://gateway.test/'
+      ..values['baidu_netdisk_app_name'] = 'LiKeCheng'
+      ..values['baidu_netdisk_access_token'] = obfuscateCredential(
+        'access-token',
+      )
+      ..values['baidu_netdisk_refresh_token'] = obfuscateCredential(
+        'refresh-token',
+      )
+      ..values['baidu_netdisk_expires_at'] =
+          DateTime.now().millisecondsSinceEpoch / 1000 + 3600;
+    final client = MockClient((request) async {
+      if (request.url.path == '/rest/2.0/xpan/nas') {
+        return _json({
+          'errno': 0,
+          'netdisk_name': '网盘用户',
+          'baidu_name': '百度用户',
+          'avatar_url': 'https://example.com/avatar.png',
+          'vip_type': 2,
+          'uk': 208281036,
+        });
+      }
+      if (request.url.path == '/api/quota') {
+        return _json({'errno': 0, 'total': 1000, 'used': 400, 'free': 600});
+      }
+      throw StateError('unexpected request ${request.url}');
+    });
+    final service = BaiduNetdiskService(client: client, storage: storage);
+
+    final account = await service.fetchAccount();
+
+    expect(account.name, '网盘用户');
+    expect(account.uk, 208281036);
+    expect(account.avatarUrl, 'https://example.com/avatar.png');
+    expect(account.vipType, 2);
+    expect(account.usedBytes, 400);
   });
 
   test('读取 serverless 网关配置并从回调完成 OAuth', () async {
@@ -218,6 +263,7 @@ void main() {
             'size': 2048,
             'server_mtime': 1700000100,
             'isdir': 0,
+            'thumbs': {'url2': 'https://thumbnail.test/background.png'},
           },
           {
             'server_filename': 'other-image.png',
@@ -235,6 +281,7 @@ void main() {
 
     expect(files, hasLength(2));
     expect(files.first.type, BaiduCloudFileType.background);
+    expect(files.first.thumbnailUrl, 'https://thumbnail.test/background.png');
     expect(files.last.type, BaiduCloudFileType.backup);
   });
 

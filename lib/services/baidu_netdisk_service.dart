@@ -34,6 +34,8 @@ class BaiduNetdiskConfig {
 class BaiduNetdiskAccount {
   const BaiduNetdiskAccount({
     required this.name,
+    required this.uk,
+    required this.avatarUrl,
     required this.vipType,
     required this.totalBytes,
     required this.usedBytes,
@@ -41,6 +43,8 @@ class BaiduNetdiskAccount {
   });
 
   final String name;
+  final int uk;
+  final String avatarUrl;
   final int vipType;
   final int totalBytes;
   final int usedBytes;
@@ -57,6 +61,7 @@ class BaiduCloudFile {
     required this.size,
     required this.modifiedAt,
     required this.type,
+    this.thumbnailUrl = '',
   });
 
   final int fsId;
@@ -65,6 +70,7 @@ class BaiduCloudFile {
   final int size;
   final DateTime modifiedAt;
   final BaiduCloudFileType type;
+  final String thumbnailUrl;
 }
 
 class BaiduBackupMetadata {
@@ -75,6 +81,9 @@ class BaiduBackupMetadata {
     required this.createdAt,
     required this.hasBackground,
     required this.passwordProtected,
+    required this.baiduName,
+    required this.baiduUk,
+    required this.backgroundFile,
   });
 
   final String studentName;
@@ -83,6 +92,9 @@ class BaiduBackupMetadata {
   final DateTime createdAt;
   final bool hasBackground;
   final bool passwordProtected;
+  final String baiduName;
+  final int baiduUk;
+  final String backgroundFile;
 
   factory BaiduBackupMetadata.fromJson(Map<String, dynamic> json) {
     return BaiduBackupMetadata(
@@ -94,15 +106,23 @@ class BaiduBackupMetadata {
           DateTime.fromMillisecondsSinceEpoch(0),
       hasBackground: json['has_background'] == true,
       passwordProtected: json['password_protected'] == true,
+      baiduName: json['baidu_name']?.toString().trim() ?? '',
+      baiduUk: int.tryParse(json['baidu_uk']?.toString() ?? '') ?? 0,
+      backgroundFile: json['background_file']?.toString().trim() ?? '',
     );
   }
 }
 
 class BaiduBackupVersion {
-  const BaiduBackupVersion({required this.file, required this.metadata});
+  const BaiduBackupVersion({
+    required this.file,
+    required this.metadata,
+    this.background,
+  });
 
   final BaiduCloudFile file;
   final BaiduBackupMetadata? metadata;
+  final BaiduCloudFile? background;
 }
 
 class BaiduRestoreCatalog {
@@ -227,11 +247,13 @@ class BaiduNetdiskService {
         }),
         operation: '读取百度网盘容量',
       );
-      final name = (user['netdisk_name'] ?? user['baidu_name'] ?? '')
-          .toString()
-          .trim();
+      final netdiskName = user['netdisk_name']?.toString().trim() ?? '';
+      final baiduName = user['baidu_name']?.toString().trim() ?? '';
+      final name = netdiskName.isNotEmpty ? netdiskName : baiduName;
       return BaiduNetdiskAccount(
         name: name.isEmpty ? '百度网盘用户' : name,
+        uk: _asInt(user['uk']),
+        avatarUrl: user['avatar_url']?.toString().trim() ?? '',
         vipType: _asInt(user['vip_type']),
         totalBytes: _asInt(quota['total']),
         usedBytes: _asInt(quota['used']),
@@ -296,6 +318,7 @@ class BaiduNetdiskService {
           'start': '0',
           'limit': '100',
           'folder': '0',
+          'web': '1',
         }),
         operation: '读取云端备份列表',
         allowMissingPath: true,
@@ -323,6 +346,16 @@ class BaiduNetdiskService {
           continue;
         }
         final path = raw['path']?.toString() ?? '${config.rootPath}/$name';
+        final thumbs = raw['thumbs'];
+        final thumbMap = thumbs is Map ? thumbs : const {};
+        final thumbnailUrl =
+            (thumbMap['url2'] ??
+                    thumbMap['url1'] ??
+                    thumbMap['url3'] ??
+                    thumbMap['icon'] ??
+                    '')
+                .toString()
+                .trim();
         backups.add(
           BaiduCloudFile(
             fsId: _asInt(raw['fs_id']),
@@ -337,6 +370,7 @@ class BaiduNetdiskService {
                 : isBackground
                 ? BaiduCloudFileType.background
                 : BaiduCloudFileType.metadata,
+            thumbnailUrl: thumbnailUrl,
           ),
         );
       }
@@ -355,6 +389,10 @@ class BaiduNetdiskService {
       for (final file in files)
         if (file.type == BaiduCloudFileType.metadata) file.path: file,
     };
+    final backgroundFiles = <String, BaiduCloudFile>{
+      for (final file in files)
+        if (file.type == BaiduCloudFileType.background) file.name: file,
+    };
     final versions = <BaiduBackupVersion>[];
     for (final file in files) {
       if (file.type != BaiduCloudFileType.backup) continue;
@@ -368,7 +406,15 @@ class BaiduNetdiskService {
           // 元数据损坏时仍允许恢复备份本体。
         }
       }
-      versions.add(BaiduBackupVersion(file: file, metadata: metadata));
+      versions.add(
+        BaiduBackupVersion(
+          file: file,
+          metadata: metadata,
+          background: metadata?.backgroundFile.isEmpty ?? true
+              ? null
+              : backgroundFiles[metadata!.backgroundFile],
+        ),
+      );
     }
     return BaiduRestoreCatalog(
       versions: versions,

@@ -26,8 +26,6 @@ class BackupPage extends StatefulWidget {
 
 class _BackupPageState extends State<BackupPage> {
   final BackupService _service = BackupService();
-  final _password = TextEditingController();
-  final _confirm = TextEditingController();
   final _restorePassword = TextEditingController();
 
   Uint8List? _pickedBytes;
@@ -49,8 +47,6 @@ class _BackupPageState extends State<BackupPage> {
 
   @override
   void dispose() {
-    _password.dispose();
-    _confirm.dispose();
     _restorePassword.dispose();
     super.dispose();
   }
@@ -62,20 +58,9 @@ class _BackupPageState extends State<BackupPage> {
   }
 
   Future<void> _export() async {
-    final password = _password.text;
-    if (password.isNotEmpty) {
-      if (password.length < 6) {
-        _toast('口令至少 6 位，或留空使用无口令备份');
-        return;
-      }
-      if (password != _confirm.text) {
-        _toast('两次输入的口令不一致');
-        return;
-      }
-    } else {
-      final proceed = await _confirmNoPasswordBackup(cloud: false);
-      if (!proceed || !mounted) return;
-    }
+    final choice = await _promptBackupPassword(cloud: false);
+    if (choice == null || !mounted) return;
+    final password = choice.password;
     setState(() => _busy = true);
     try {
       final result = await _service.export(password: password);
@@ -108,20 +93,9 @@ class _BackupPageState extends State<BackupPage> {
 
   Future<({Uint8List bytes, String name, bool passwordProtected})?>
   _createBackupForCloud() async {
-    final password = _password.text;
-    if (password.isNotEmpty) {
-      if (password.length < 6) {
-        _toast('口令至少 6 位，或留空使用无口令备份');
-        return null;
-      }
-      if (password != _confirm.text) {
-        _toast('两次输入的口令不一致');
-        return null;
-      }
-    } else {
-      final proceed = await _confirmNoPasswordBackup(cloud: true);
-      if (!proceed || !mounted) return null;
-    }
+    final choice = await _promptBackupPassword(cloud: true);
+    if (choice == null || !mounted) return null;
+    final password = choice.password;
     setState(() => _busy = true);
     try {
       final result = await _service.export(password: password);
@@ -144,40 +118,28 @@ class _BackupPageState extends State<BackupPage> {
     }
   }
 
-  Future<bool> _confirmNoPasswordBackup({required bool cloud}) async {
-    final confirmed = await showDialog<bool>(
+  Future<_BackupPasswordChoice?> _promptBackupPassword({required bool cloud}) {
+    return showDialog<_BackupPasswordChoice>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(cloud ? '上传无口令备份？' : '生成无口令备份？'),
-        content: Text(
-          '没有设置备份口令时，任何取得这份备份文件的人都可以读取其中的课程、'
-          '备注和个人设置。${cloud ? '能够登录你的百度网盘账号的人也可以读取。' : ''}\n\n'
-          '如果设备或文件可能被他人接触，建议先设置至少 6 位口令。',
-          style: TextStyle(fontSize: 13, height: 1.6),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('返回设置口令'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(cloud ? '仍然上传' : '仍然生成'),
-          ),
-        ],
-      ),
+      barrierDismissible: false,
+      builder: (_) => _BackupPasswordDialog(cloud: cloud),
     );
-    return confirmed == true;
   }
 
   Future<void> _restoreCloudBackup(
     Uint8List bytes,
     String name,
     BackupRestorePolicy policy,
+    bool restoreBackground,
   ) async {
     final password = await _promptRestorePassword(name);
     if (password == null || !mounted) return;
-    await _restoreBytes(bytes: bytes, password: password, policy: policy);
+    await _restoreBytes(
+      bytes: bytes,
+      password: password,
+      policy: policy,
+      restoreBackground: restoreBackground,
+    );
   }
 
   Future<void> _pickFile() async {
@@ -283,6 +245,7 @@ class _BackupPageState extends State<BackupPage> {
     required Uint8List bytes,
     required String password,
     required BackupRestorePolicy policy,
+    bool restoreBackground = true,
   }) async {
     setState(() => _busy = true);
     try {
@@ -290,10 +253,11 @@ class _BackupPageState extends State<BackupPage> {
         bytes: bytes,
         password: password,
         policy: policy,
+        restoreBackground: restoreBackground,
       );
       if (!mounted) return;
       setState(() => _busy = false);
-      await _showRestoreDone(report, policy);
+      await _showRestoreDone(report, policy, restoreBackground);
     } catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -304,6 +268,7 @@ class _BackupPageState extends State<BackupPage> {
   Future<void> _showRestoreDone(
     BackupReport report,
     BackupRestorePolicy policy,
+    bool restoreBackground,
   ) {
     return showDialog<void>(
       context: context,
@@ -313,8 +278,9 @@ class _BackupPageState extends State<BackupPage> {
           '${policy == BackupRestorePolicy.overwrite ? '覆盖恢复' : '仅补齐缺失项'}：'
           '写入 ${report.entryCount} 项'
           '${report.skippedCount > 0 ? '，跳过 ${report.skippedCount} 项现有数据' : ''}。\n\n'
+          '${restoreBackground ? '背景图按备份内容恢复。' : '已保留本机当前背景图。'}\n\n'
           '请彻底关闭并重新打开梨课程，'
-          '自定义课程、备注与背景图才会全部生效。',
+          '自定义课程与备注才会全部生效。',
           style: const TextStyle(fontSize: 13, height: 1.6),
         ),
         actions: [
@@ -382,25 +348,9 @@ class _BackupPageState extends State<BackupPage> {
                 ),
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: _password,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '设置口令（可选）',
-                  helperText: '本地分享建议至少 6 位；仅上传自己百度网盘可留空',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _confirm,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '再输一次（设置了口令时）',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
+              Text(
+                '点击生成后，在下一步设置口令。口令可留空，但会显示风险提示。',
+                style: TextStyle(fontSize: 11.5, height: 1.5, color: secondary),
               ),
               const SizedBox(height: 12),
               SizedBox(
@@ -537,6 +487,115 @@ class _BackupPageState extends State<BackupPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: children,
       ),
+    );
+  }
+}
+
+class _BackupPasswordChoice {
+  const _BackupPasswordChoice(this.password);
+
+  final String password;
+}
+
+class _BackupPasswordDialog extends StatefulWidget {
+  const _BackupPasswordDialog({required this.cloud});
+
+  final bool cloud;
+
+  @override
+  State<_BackupPasswordDialog> createState() => _BackupPasswordDialogState();
+}
+
+class _BackupPasswordDialogState extends State<_BackupPasswordDialog> {
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final password = _password.text;
+    if (password.isNotEmpty && password.length < 6) {
+      setState(() => _error = '口令至少 6 位，或完全留空');
+      return;
+    }
+    if (password.isNotEmpty && password != _confirm.text) {
+      setState(() => _error = '两次输入的口令不一致');
+      return;
+    }
+    Navigator.of(context).pop(_BackupPasswordChoice(password));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return AlertDialog(
+      title: const Text('设置备份口令'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _password,
+            obscureText: true,
+            autofocus: true,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            decoration: const InputDecoration(
+              labelText: '口令（可留空）',
+              helperText: '设置后忘记口令将无法恢复',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _confirm,
+            obscureText: true,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (_) => _submit(),
+            decoration: const InputDecoration(
+              labelText: '再次输入口令',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            widget.cloud
+                ? '留空也能上传到你自己的百度网盘，但取得文件或能登录该网盘的人'
+                      '可以直接读取备份内容。'
+                : '留空会生成无口令备份，任何取得文件的人都可以读取其中的课程、'
+                      '备注和个人设置。',
+            style: TextStyle(fontSize: 11.5, height: 1.5, color: secondary),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: const TextStyle(fontSize: 11.5, color: Color(0xFFB42318)),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.cloud ? '继续上传' : '生成备份'),
+        ),
+      ],
     );
   }
 }

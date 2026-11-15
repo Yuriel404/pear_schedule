@@ -28,6 +28,7 @@ class BaiduCloudBackupCard extends StatefulWidget {
     Uint8List bytes,
     String name,
     BackupRestorePolicy policy,
+    bool restoreBackground,
   )
   onRestoreBackup;
 
@@ -189,6 +190,8 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
             'has_background': backgroundFileName != null,
             'background_file': backgroundFileName ?? '',
             'password_protected': backup.passwordProtected,
+            'baidu_name': _account?.name ?? '',
+            'baidu_uk': _account?.uk ?? 0,
           },
         );
       } catch (_) {
@@ -208,45 +211,36 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
 
   Future<void> _restore() async {
     if (_busy) return;
-    final settings = AppScope.of(context).backgroundSettings;
     setState(() => _busy = true);
     try {
       final catalog = await _service.listRestoreCatalog();
       if (!mounted) return;
       setState(() => _busy = false);
-      if (catalog.versions.isEmpty && catalog.backgrounds.isEmpty) {
+      if (catalog.versions.isEmpty) {
         _toast('百度网盘里还没有梨课程备份');
         return;
       }
-      final selected = await showModalBottomSheet<_CloudRestoreChoice>(
+      final version = await showModalBottomSheet<BaiduBackupVersion>(
         context: context,
         showDragHandle: true,
         builder: (_) => _CloudRestorePicker(catalog: catalog),
       );
-      if (selected == null || !mounted) return;
-      final background = selected.background;
-      if (background != null) {
-        setState(() => _busy = true);
-        final bytes = await _service.downloadFile(background);
-        if (!mounted) return;
-        await settings.setScheduleBackgroundBytes(bytes);
-        if (!mounted) return;
-        setState(() => _busy = false);
-        _toast('背景图已恢复');
-        return;
-      }
-      final version = selected.version;
       if (version == null || !mounted) return;
-      final policy = await showModalBottomSheet<BackupRestorePolicy>(
+      final options = await showModalBottomSheet<_CloudRestoreOptions>(
         context: context,
         showDragHandle: true,
         builder: (_) => _RestorePolicySheet(version: version),
       );
-      if (policy == null || !mounted) return;
+      if (options == null || !mounted) return;
       setState(() => _busy = true);
       final bytes = await _service.downloadFile(version.file);
       if (!mounted) return;
-      await widget.onRestoreBackup(bytes, version.file.name, policy);
+      await widget.onRestoreBackup(
+        bytes,
+        version.file.name,
+        options.policy,
+        options.restoreBackground,
+      );
       if (!mounted) return;
       setState(() => _busy = false);
     } catch (error) {
@@ -357,14 +351,13 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
               ],
             )
           else ...[
-            Text(
-              connected
-                  ? '${_account!.name} · 已用 '
-                        '${_formatBytes(_account!.usedBytes)} / '
-                        '${_formatBytes(_account!.totalBytes)}'
-                  : '将备份和独立背景图保存到百度网盘应用目录。',
-              style: TextStyle(fontSize: 12, height: 1.6, color: secondary),
-            ),
+            if (connected)
+              _BaiduAccountSummary(account: _account!)
+            else
+              Text(
+                '将备份和独立背景图保存到百度网盘应用目录。',
+                style: TextStyle(fontSize: 12, height: 1.6, color: secondary),
+              ),
             if (connected) ...[
               const SizedBox(height: 3),
               Text(
@@ -434,19 +427,6 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
     );
   }
 
-  static String _formatBytes(int bytes) {
-    if (bytes <= 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    var value = bytes.toDouble();
-    var unit = 0;
-    while (value >= 1024 && unit < units.length - 1) {
-      value /= 1024;
-      unit++;
-    }
-    return '${value.toStringAsFixed(value >= 10 || unit == 0 ? 0 : 1)} '
-        '${units[unit]}';
-  }
-
   static String _backgroundFileName(Uint8List bytes) {
     var extension = 'jpg';
     if (bytes.length >= 8 &&
@@ -475,12 +455,76 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
   }
 }
 
-class _CloudRestoreChoice {
-  const _CloudRestoreChoice.backup(this.version) : background = null;
-  const _CloudRestoreChoice.background(this.background) : version = null;
+class _BaiduAccountSummary extends StatelessWidget {
+  const _BaiduAccountSummary({required this.account});
 
-  final BaiduBackupVersion? version;
-  final BaiduCloudFile? background;
+  final BaiduNetdiskAccount account;
+
+  String get _vipLabel => switch (account.vipType) {
+    2 => '超级会员',
+    1 => '会员',
+    _ => '普通用户',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ClipOval(
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: account.avatarUrl.isEmpty
+                ? const ColoredBox(
+                    color: Color(0xFFE8EAF0),
+                    child: Icon(Icons.person_outline_rounded, size: 21),
+                  )
+                : Image.network(
+                    account.avatarUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const ColoredBox(
+                      color: Color(0xFFE8EAF0),
+                      child: Icon(Icons.person_outline_rounded, size: 21),
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                account.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+              const SizedBox(height: 2),
+              SelectionArea(
+                child: Text(
+                  '网盘 ID ${account.uk > 0 ? account.uk : '未知'} · $_vipLabel',
+                  style: TextStyle(fontSize: 11.5, color: secondary),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '已用 ${_formatCloudBytes(account.usedBytes)} / '
+                '${_formatCloudBytes(account.totalBytes)}',
+                style: TextStyle(fontSize: 11.5, color: secondary),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _CloudRestorePicker extends StatelessWidget {
@@ -528,36 +572,6 @@ class _CloudRestorePicker extends StatelessWidget {
               for (final version in catalog.versions)
                 _BackupVersionTile(version: version),
             ],
-            if (catalog.backgrounds.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Text(
-                '单独背景图',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: secondary,
-                ),
-              ),
-              const SizedBox(height: 6),
-              for (final background in catalog.backgrounds)
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                  leading: const Icon(Icons.image_outlined),
-                  title: Text(
-                    background.name,
-                    maxLines: 3,
-                    softWrap: true,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    '${_formatCloudBytes(background.size)} · '
-                    '${_formatCloudTime(background.modifiedAt)}',
-                  ),
-                  onTap: () => Navigator.of(
-                    context,
-                  ).pop(_CloudRestoreChoice.background(background)),
-                ),
-            ],
           ],
         ),
       ),
@@ -580,6 +594,9 @@ class _BackupVersionTile extends StatelessWidget {
       if (studentId.isNotEmpty) '（$studentId）',
     ].join();
     final appVersion = metadata?.appVersion.trim() ?? '';
+    final baiduName = metadata?.baiduName.trim() ?? '';
+    final baiduUk = metadata?.baiduUk ?? 0;
+    final background = version.background;
     final createdAt = metadata != null && metadata.createdAt.year > 1970
         ? metadata.createdAt
         : version.file.modifiedAt;
@@ -604,19 +621,19 @@ class _BackupVersionTile extends StatelessWidget {
           child: Text(
             '$owner\n${_formatCloudTime(createdAt)}'
             '${appVersion.isEmpty ? '' : ' · v$appVersion'}'
-            '${metadata?.hasBackground == true ? ' · 含背景图' : ''}'
+            '${background == null ? '' : ' · 含背景图 ${_formatCloudBytes(background.size)}'}'
             '${metadata == null
                 ? ''
                 : metadata.passwordProtected
                 ? ' · 有口令'
-                : ' · 无口令'}',
-            maxLines: 3,
+                : ' · 无口令'}'
+            '${baiduUk > 0 ? '\n百度网盘 ${baiduName.isEmpty ? '用户' : baiduName} · ID $baiduUk' : ''}',
+            maxLines: 4,
             softWrap: true,
           ),
         ),
         isThreeLine: true,
-        onTap: () =>
-            Navigator.of(context).pop(_CloudRestoreChoice.backup(version)),
+        onTap: () => Navigator.of(context).pop(version),
       ),
     );
   }
@@ -631,14 +648,27 @@ class _RestorePolicySheet extends StatefulWidget {
   State<_RestorePolicySheet> createState() => _RestorePolicySheetState();
 }
 
+class _CloudRestoreOptions {
+  const _CloudRestoreOptions({
+    required this.policy,
+    required this.restoreBackground,
+  });
+
+  final BackupRestorePolicy policy;
+  final bool restoreBackground;
+}
+
 class _RestorePolicySheetState extends State<_RestorePolicySheet> {
   BackupRestorePolicy? _policy;
+  bool _restoreBackground = true;
 
   @override
   Widget build(BuildContext context) {
     final metadata = widget.version.metadata;
     final studentName = metadata?.studentName.trim() ?? '';
     final studentId = metadata?.studentId.trim() ?? '';
+    final baiduName = metadata?.baiduName.trim() ?? '';
+    final baiduUk = metadata?.baiduUk ?? 0;
     final secondary = AppColors.textSecondary(context);
     return SafeArea(
       top: false,
@@ -665,7 +695,8 @@ class _RestorePolicySheetState extends State<_RestorePolicySheet> {
                   ? ''
                   : metadata.passwordProtected
                   ? ' · 有口令'
-                  : ' · 无口令'}',
+                  : ' · 无口令'}'
+              '${baiduUk > 0 ? '\n百度网盘 ${baiduName.isEmpty ? '用户' : baiduName} · ID $baiduUk' : ''}',
               style: TextStyle(fontSize: 12, height: 1.5, color: secondary),
             ),
             const SizedBox(height: 14),
@@ -686,13 +717,80 @@ class _RestorePolicySheetState extends State<_RestorePolicySheet> {
               onTap: () =>
                   setState(() => _policy = BackupRestorePolicy.keepExisting),
             ),
+            if (widget.version.background != null) ...[
+              const SizedBox(height: 8),
+              Material(
+                color: AppColors.cardSoft(context),
+                borderRadius: BorderRadius.circular(14),
+                child: Column(
+                  children: [
+                    if (widget.version.background!.thumbnailUrl.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.network(
+                            widget.version.background!.thumbnailUrl,
+                            width: double.infinity,
+                            height: 112,
+                            fit: BoxFit.cover,
+                            cacheWidth: 480,
+                            headers: const {'User-Agent': 'pan.baidu.com'},
+                            errorBuilder: (_, _, _) => ColoredBox(
+                              color: AppColors.card(context),
+                              child: const SizedBox(
+                                height: 112,
+                                child: Center(
+                                  child: Icon(Icons.broken_image_outlined),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    CheckboxListTile(
+                      value: _restoreBackground,
+                      onChanged: (value) {
+                        setState(() => _restoreBackground = value ?? false);
+                      },
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                      ),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text(
+                        '同时恢复背景图',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${_formatCloudBytes(widget.version.background!.size)}'
+                        ' · 位置、缩放和旋转会随备份一起恢复',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textSecondary(context),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
                 onPressed: _policy == null
                     ? null
-                    : () => Navigator.of(context).pop(_policy),
+                    : () => Navigator.of(context).pop(
+                        _CloudRestoreOptions(
+                          policy: _policy!,
+                          restoreBackground:
+                              widget.version.background != null &&
+                              _restoreBackground,
+                        ),
+                      ),
                 child: const Text('继续恢复'),
               ),
             ),
