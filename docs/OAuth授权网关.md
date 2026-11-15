@@ -22,6 +22,12 @@ GitHub App 需要：
 https://oauth-gateway.njust.wiki/github/callback
 ```
 
+- Setup URL：
+
+```text
+https://oauth-gateway.njust.wiki/github/setup
+```
+
 建议开启 user-to-server token expiration，并在客户端请求 `offline_access`，这样
 GitHub 会颁发 access token、refresh token 和有效期。
 
@@ -72,6 +78,20 @@ likecheng://oauth/github
 
 不在回调 URL 中携带 access token。自定义 scheme 即使被截获，没有 App 本机保存的
 `code_verifier` 也无法换票。
+
+### GitHub App 安装回调
+
+```text
+GET /github/setup?installation_id=<id>&setup_action=install
+```
+
+私有仓库安装完成后，网关会自动返回：
+
+```text
+likecheng://oauth/github?setup=1&installation_id=<id>&setup_action=install
+```
+
+客户端收到 `setup=1` 后刷新私有仓库列表，不执行 code 换票。
 
 ### 换取 token
 

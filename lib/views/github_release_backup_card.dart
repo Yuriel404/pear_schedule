@@ -127,6 +127,28 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
 
   Future<void> _handleOAuthCallback(Uri uri) async {
     if (!mounted || _busy) return;
+    if (uri.queryParameters['setup'] == '1') {
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+      try {
+        final user = await _service.fetchUser();
+        if (!mounted) return;
+        setState(() {
+          _user = user;
+          _busy = false;
+        });
+        await _chooseRepository();
+      } catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _error = _describe(error);
+        });
+      }
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;

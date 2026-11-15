@@ -50,6 +50,10 @@ function renderOAuthCallbackHtml({
 }) {
   const query = new URLSearchParams({ code });
   if (state) query.set("state", state);
+  return renderAppCallbackHtml({ title, query, appRedirectUri });
+}
+
+function renderAppCallbackHtml({ title, query, appRedirectUri }) {
   const separator = appRedirectUri.includes("?") ? "&" : "?";
   const appDeepLink = `${appRedirectUri}${separator}${query.toString()}`;
   return `<!DOCTYPE html>
@@ -473,6 +477,28 @@ export default {
             title: "GitHub 授权成功",
             code,
             state,
+            appRedirectUri: githubAppRedirectUri(env),
+          })
+        );
+      }
+
+      if (path === "/github/setup") {
+        if (!githubConfigured(env)) {
+          return htmlResponse(
+            renderCallbackErrorHtml("GitHub server configuration missing"),
+            500
+          );
+        }
+        const query = new URLSearchParams({ setup: "1" });
+        const installationId =
+          requestUrl.searchParams.get("installation_id") || "";
+        const setupAction = requestUrl.searchParams.get("setup_action") || "";
+        if (installationId) query.set("installation_id", installationId);
+        if (setupAction) query.set("setup_action", setupAction);
+        return htmlResponse(
+          renderAppCallbackHtml({
+            title: "GitHub App 安装完成",
+            query,
             appRedirectUri: githubAppRedirectUri(env),
           })
         );

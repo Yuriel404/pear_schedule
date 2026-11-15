@@ -19,8 +19,15 @@
 https://oauth-gateway.njust.wiki/github/callback
 ```
 
-4. 不需要 Gists 权限，也不需要 Device Flow。
-5. 把 App 安装到目标私有仓库。安装时只选择用于备份的仓库。
+4. Setup URL：
+
+```text
+https://oauth-gateway.njust.wiki/github/setup
+```
+
+5. 开启 `Redirect on update`，安装或修改仓库授权后自动返回梨课程。
+6. 不需要 Gists 权限，也不需要 Device Flow。
+7. 把 App 安装到目标私有仓库。安装时只选择用于备份的仓库。
 
 客户端构建参数：
 
