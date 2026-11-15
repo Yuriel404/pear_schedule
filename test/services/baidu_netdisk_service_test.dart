@@ -55,7 +55,7 @@ http.Response _json(Object value) => http.Response(
 );
 
 void main() {
-  test('备份元数据解析姓名、学号、版本与口令状态', () {
+  test('备份元数据只解析恢复所需技术字段，忽略旧身份字段', () {
     final metadata = BaiduBackupMetadata.fromJson({
       'student_name': '张三',
       'student_id': '923000001',
@@ -68,14 +68,28 @@ void main() {
       'background_file': 'LiKeCheng-background-20261115.jpg',
     });
 
-    expect(metadata.studentName, '张三');
-    expect(metadata.studentId, '923000001');
     expect(metadata.appVersion, '1.1.8-10117');
     expect(metadata.hasBackground, isTrue);
     expect(metadata.passwordProtected, isFalse);
-    expect(metadata.baiduName, '网盘用户');
-    expect(metadata.baiduUk, 208281036);
     expect(metadata.backgroundFile, 'LiKeCheng-background-20261115.jpg');
+  });
+
+  test('新建云备份元数据不包含姓名、学号或百度网盘身份', () {
+    final metadata = buildBaiduBackupMetadata(
+      appVersion: '1.1.9-10118',
+      createdAt: DateTime.utc(2026, 11, 15, 8),
+      hasBackground: true,
+      passwordProtected: true,
+      backgroundFile: 'LiKeCheng-background-20261115.jpg',
+    );
+
+    expect(metadata.keys, {
+      'app_version',
+      'created_at',
+      'has_background',
+      'background_file',
+      'password_protected',
+    });
   });
 
   test('用户信息解析百度网盘 UK、名称、头像与会员类型', () async {

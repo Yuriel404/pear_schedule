@@ -92,21 +92,6 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
     }
   }
 
-  Future<void> _openOfficialCatalog() async {
-    if (_openingBrowser) return;
-    setState(() => _openingBrowser = true);
-    final opened = await ExternalLinkService().open(
-      CourseOutlineService.officialTrainingPlanUri,
-    );
-    if (!mounted) return;
-    setState(() => _openingBrowser = false);
-    if (!opened) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('无法打开教务培养方案查询，请检查浏览器或登录状态')));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -119,8 +104,8 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
         actions: [
           IconButton(
             tooltip: _dataSource == CourseOutlineDataSource.mirror
-                ? '切换到教务官方大纲'
-                : '切换到课程库大纲',
+                ? '切换到官方大纲'
+                : '切换到镜像大纲',
             onPressed: _toggleDataSource,
             icon: const Icon(Icons.swap_horiz_rounded),
           ),
@@ -140,7 +125,6 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
                   : '课程大纲加载失败，请稍后重试。',
               onRetry: _reload,
               onOpenBrowser: () => unawaited(_openInBrowser()),
-              onOpenOfficialCatalog: () => unawaited(_openOfficialCatalog()),
             );
           }
           return _OutlineBody(
@@ -149,7 +133,6 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
             openingBrowser: _openingBrowser,
             onOpenBrowser: () =>
                 unawaited(_openInBrowser(snapshot.requireData)),
-            onOpenOfficialCatalog: () => unawaited(_openOfficialCatalog()),
           );
         },
       ),
@@ -163,14 +146,12 @@ class _OutlineBody extends StatelessWidget {
     required this.requestedSource,
     required this.openingBrowser,
     required this.onOpenBrowser,
-    required this.onOpenOfficialCatalog,
   });
 
   final CourseOutlineData data;
   final CourseOutlineDataSource requestedSource;
   final bool openingBrowser;
   final VoidCallback onOpenBrowser;
-  final VoidCallback onOpenOfficialCatalog;
 
   @override
   Widget build(BuildContext context) {
@@ -300,23 +281,17 @@ class _OutlineBody extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.open_in_new_rounded, size: 18),
-          label: const Text('打开课程库完整页面'),
-        ),
-        const SizedBox(height: 8),
-        TextButton.icon(
-          onPressed: onOpenOfficialCatalog,
-          icon: const Icon(Icons.account_balance_outlined, size: 18),
-          label: const Text('打开教务培养方案查询'),
+          label: const Text('打开镜像完整页面'),
         ),
         const SizedBox(height: 12),
         Text(
           requestedSource == CourseOutlineDataSource.official &&
                   !data.isOfficial
-              ? '教务完整大纲暂时不可用，当前已自动使用课程库内容。'
+              ? '官方完整大纲暂时不可用，当前已自动使用镜像内容。'
               : data.isOfficial
-              ? '当前内容读取自教务课程总库完整教学大纲；'
-                    '读取失败时会自动继续使用课程库内容。'
-              : '当前内容来自 kcdg.njust.store 课程库，也是默认数据源；'
+              ? '当前内容来自官方完整教学大纲；'
+                    '读取失败时会自动继续使用镜像内容。'
+              : '当前内容来自 kcdg.njust.store 镜像，也是默认数据源；'
                     '如与学校系统存在差异，请以任课教师和教务要求为准。',
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -358,7 +333,7 @@ class _CourseHeader extends StatelessWidget {
               ),
               _StatusChip(label: data.active ? '在用' : '停用'),
               _StatusChip(label: data.hasOutline ? '含教学大纲' : '暂无大纲'),
-              _StatusChip(label: data.isOfficial ? '教务官方' : '课程库'),
+              _StatusChip(label: data.isOfficial ? '官方' : '镜像'),
             ],
           ),
           const SizedBox(height: 14),
@@ -473,7 +448,7 @@ class _NoOutlineNotice extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              '课程库中能找到这门课，但教务源系统暂未录入完整教学大纲。'
+              '镜像中能找到这门课，但官方系统暂未录入完整教学大纲。'
               '你仍可在浏览器打开课程基础信息页。',
               style: TextStyle(
                 fontSize: 13.5,
@@ -858,13 +833,11 @@ class _ErrorView extends StatelessWidget {
     required this.message,
     required this.onRetry,
     required this.onOpenBrowser,
-    required this.onOpenOfficialCatalog,
   });
 
   final String message;
   final VoidCallback onRetry;
   final VoidCallback onOpenBrowser;
-  final VoidCallback onOpenOfficialCatalog;
 
   @override
   Widget build(BuildContext context) {
@@ -899,12 +872,7 @@ class _ErrorView extends StatelessWidget {
             TextButton.icon(
               onPressed: onOpenBrowser,
               icon: const Icon(Icons.open_in_new_rounded, size: 18),
-              label: const Text('打开课程库页面'),
-            ),
-            TextButton.icon(
-              onPressed: onOpenOfficialCatalog,
-              icon: const Icon(Icons.account_balance_outlined, size: 18),
-              label: const Text('打开教务培养方案查询'),
+              label: const Text('打开镜像页面'),
             ),
           ],
         ),

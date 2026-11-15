@@ -14,7 +14,7 @@ class _FakeMirrorService extends CourseOutlineService {
   @override
   Future<CourseOutlineData> fetch(String rawCode) async {
     calls++;
-    return _course(rawCode, intro: '课程库课程简介');
+    return _course(rawCode, intro: '镜像课程简介');
   }
 }
 
@@ -56,7 +56,7 @@ CourseOutlineData _course(
 }
 
 void main() {
-  testWidgets('默认展示课程库，可通过右上角按钮切换官方大纲', (tester) async {
+  testWidgets('默认展示镜像，可通过右上角按钮切换官方大纲', (tester) async {
     final mirror = _FakeMirrorService();
     final official = _FakeOfficialService();
     await tester.pumpWidget(
@@ -72,7 +72,7 @@ void main() {
 
     expect(mirror.calls, 1);
     expect(official.calls, 0);
-    expect(find.text('课程库课程简介'), findsOneWidget);
+    expect(find.text('镜像课程简介'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.swap_horiz_rounded));
     await tester.pumpAndSettle();
@@ -100,7 +100,7 @@ void main() {
     expect(official.calls, 1);
   });
 
-  testWidgets('官方完整大纲不可用时回退到课程库', (tester) async {
+  testWidgets('官方完整大纲不可用时回退到镜像', (tester) async {
     final mirror = _FakeMirrorService();
     final official = _MissingOfficialService();
     await tester.pumpWidget(
@@ -115,9 +115,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('课程库课程简介'), findsOneWidget);
+    expect(find.text('镜像课程简介'), findsOneWidget);
     expect(find.text('官方课程简介'), findsNothing);
-    expect(find.text('教务完整大纲暂时不可用，当前已自动使用课程库内容。'), findsOneWidget);
+    expect(find.text('官方完整大纲暂时不可用，当前已自动使用镜像内容。'), findsOneWidget);
     expect(official.calls, 1);
   });
 }

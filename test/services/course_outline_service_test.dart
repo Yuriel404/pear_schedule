@@ -11,14 +11,6 @@ http.Response _jsonResponse(Object? payload, {int status = 200}) {
 
 void main() {
   group('课程大纲服务', () {
-    test('官方培养方案入口不伪造内部大纲 ID', () {
-      expect(
-        CourseOutlineService.officialTrainingPlanUri.toString(),
-        'https://bkjw.njust.edu.cn/njlgdx/pyfa/zxjh_query_find'
-        '?Ves632DSdyV=NEW_XSD_PYGL',
-      );
-    });
-
     test('按编号读取并缓存单课数据，请求带产品 UA', () async {
       var requests = 0;
       late http.Request captured;
@@ -91,6 +83,5 @@ void main() {
         ),
       );
     });
-
   });
 }

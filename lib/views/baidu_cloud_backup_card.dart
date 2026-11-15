@@ -156,8 +156,6 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
     if (_busy) return;
     final dependencies = AppScope.of(context);
     final settings = dependencies.backgroundSettings;
-    final studentId = dependencies.login.savedUsername ?? '';
-    final studentName = dependencies.schedule.studentName ?? '';
     var appVersion = '';
     try {
       appVersion = await dependencies.about.localVersion();
@@ -182,17 +180,13 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
       try {
         await _service.uploadBackupMetadata(
           backupFileName: backup.name,
-          metadata: {
-            'student_name': studentName,
-            'student_id': studentId,
-            'app_version': appVersion,
-            'created_at': DateTime.now().toIso8601String(),
-            'has_background': backgroundFileName != null,
-            'background_file': backgroundFileName ?? '',
-            'password_protected': backup.passwordProtected,
-            'baidu_name': _account?.name ?? '',
-            'baidu_uk': _account?.uk ?? 0,
-          },
+          metadata: buildBaiduBackupMetadata(
+            appVersion: appVersion,
+            createdAt: DateTime.now(),
+            hasBackground: backgroundFileName != null,
+            passwordProtected: backup.passwordProtected,
+            backgroundFile: backgroundFileName ?? '',
+          ),
         );
       } catch (_) {
         // 元数据只影响列表展示，不能因此丢掉已经上传成功的备份本体。
@@ -313,6 +307,12 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
                 ),
               ),
               if (_supported && connected)
+                IconButton(
+                  tooltip: '刷新网盘信息',
+                  onPressed: _busy ? null : () => unawaited(_loadAccount()),
+                  icon: const Icon(Icons.refresh_rounded, size: 19),
+                ),
+              if (_supported && connected)
                 PopupMenuButton<String>(
                   tooltip: '云备份设置',
                   onSelected: (value) {
@@ -358,13 +358,6 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
                 '将备份和独立背景图保存到百度网盘应用目录。',
                 style: TextStyle(fontSize: 12, height: 1.6, color: secondary),
               ),
-            if (connected) ...[
-              const SizedBox(height: 3),
-              Text(
-                '每次上传都会保留为新版本，可从云端选择任意版本恢复。',
-                style: TextStyle(fontSize: 11.5, height: 1.5, color: secondary),
-              ),
-            ],
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -394,16 +387,7 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
                     child: OutlinedButton.icon(
                       onPressed: _busy ? null : () => unawaited(_restore()),
                       icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                      label: const Text('选择云端版本恢复'),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: _busy ? null : () => unawaited(_loadAccount()),
-                      icon: const Icon(Icons.refresh_rounded, size: 17),
-                      label: const Text('刷新网盘信息'),
+                      label: const Text('从云端恢复'),
                     ),
                   ),
                 ],
@@ -507,11 +491,9 @@ class _BaiduAccountSummary extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              SelectionArea(
-                child: Text(
-                  '网盘 ID ${account.uk > 0 ? account.uk : '未知'} · $_vipLabel',
-                  style: TextStyle(fontSize: 11.5, color: secondary),
-                ),
+              Text(
+                _vipLabel,
+                style: TextStyle(fontSize: 11.5, color: secondary),
               ),
               const SizedBox(height: 2),
               Text(
@@ -534,7 +516,6 @@ class _CloudRestorePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final secondary = AppColors.textSecondary(context);
     return SafeArea(
       top: false,
       child: ConstrainedBox(
@@ -553,22 +534,8 @@ class _CloudRestorePicker extends StatelessWidget {
                 color: AppColors.textPrimary(context),
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              '先确认姓名、学号和时间，再决定如何恢复。',
-              style: TextStyle(fontSize: 12, color: secondary),
-            ),
             if (catalog.versions.isNotEmpty) ...[
               const SizedBox(height: 16),
-              Text(
-                '备份版本',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: secondary,
-                ),
-              ),
-              const SizedBox(height: 6),
               for (final version in catalog.versions)
                 _BackupVersionTile(version: version),
             ],
@@ -587,15 +554,7 @@ class _BackupVersionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final metadata = version.metadata;
-    final studentName = metadata?.studentName.trim() ?? '';
-    final studentId = metadata?.studentId.trim() ?? '';
-    final owner = [
-      studentName.isEmpty ? '未知用户' : studentName,
-      if (studentId.isNotEmpty) '（$studentId）',
-    ].join();
     final appVersion = metadata?.appVersion.trim() ?? '';
-    final baiduName = metadata?.baiduName.trim() ?? '';
-    final baiduUk = metadata?.baiduUk ?? 0;
     final background = version.background;
     final createdAt = metadata != null && metadata.createdAt.year > 1970
         ? metadata.createdAt
@@ -619,15 +578,14 @@ class _BackupVersionTile extends StatelessWidget {
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 5),
           child: Text(
-            '$owner\n${_formatCloudTime(createdAt)}'
+            '${_formatCloudTime(createdAt)}'
             '${appVersion.isEmpty ? '' : ' · v$appVersion'}'
             '${background == null ? '' : ' · 含背景图 ${_formatCloudBytes(background.size)}'}'
             '${metadata == null
                 ? ''
                 : metadata.passwordProtected
                 ? ' · 有口令'
-                : ' · 无口令'}'
-            '${baiduUk > 0 ? '\n百度网盘 ${baiduName.isEmpty ? '用户' : baiduName} · ID $baiduUk' : ''}',
+                : ' · 无口令'}',
             maxLines: 4,
             softWrap: true,
           ),
@@ -665,10 +623,10 @@ class _RestorePolicySheetState extends State<_RestorePolicySheet> {
   @override
   Widget build(BuildContext context) {
     final metadata = widget.version.metadata;
-    final studentName = metadata?.studentName.trim() ?? '';
-    final studentId = metadata?.studentId.trim() ?? '';
-    final baiduName = metadata?.baiduName.trim() ?? '';
-    final baiduUk = metadata?.baiduUk ?? 0;
+    final appVersion = metadata?.appVersion.trim() ?? '';
+    final createdAt = metadata != null && metadata.createdAt.year > 1970
+        ? metadata.createdAt
+        : widget.version.file.modifiedAt;
     final secondary = AppColors.textSecondary(context);
     return SafeArea(
       top: false,
@@ -688,15 +646,13 @@ class _RestorePolicySheetState extends State<_RestorePolicySheet> {
             ),
             const SizedBox(height: 5),
             Text(
-              '${studentName.isEmpty ? '未知用户' : studentName}'
-              '${studentId.isEmpty ? '' : '（$studentId）'}\n'
-              '${_formatCloudTime(widget.version.file.modifiedAt)}'
+              '${_formatCloudTime(createdAt)}'
+              '${appVersion.isEmpty ? '' : ' · v$appVersion'}'
               '${metadata == null
                   ? ''
                   : metadata.passwordProtected
                   ? ' · 有口令'
-                  : ' · 无口令'}'
-              '${baiduUk > 0 ? '\n百度网盘 ${baiduName.isEmpty ? '用户' : baiduName} · ID $baiduUk' : ''}',
+                  : ' · 无口令'}',
               style: TextStyle(fontSize: 12, height: 1.5, color: secondary),
             ),
             const SizedBox(height: 14),

@@ -20,15 +20,6 @@ class CourseOutlineService {
 
   static const String defaultBaseUrl = 'https://kcdg.njust.store';
 
-  /// 学校教务“培养方案 / 执行计划”官方查询入口。
-  ///
-  /// 具体大纲页的 `jx02id` 既可能是内部 GUID，也可能是旧数据里的课程号，
-  /// 不能由课程编号直接拼出，因此这里只提供官方查询入口。
-  static final Uri officialTrainingPlanUri = Uri.parse(
-    'https://bkjw.njust.edu.cn/njlgdx/pyfa/zxjh_query_find'
-    '?Ves632DSdyV=NEW_XSD_PYGL',
-  );
-
   /// 未接入 AppScope 的独立组件（如测试或预览）使用这一份缓存。
   static final CourseOutlineService shared = CourseOutlineService();
 

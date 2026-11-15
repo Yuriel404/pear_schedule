@@ -75,42 +75,50 @@ class BaiduCloudFile {
 
 class BaiduBackupMetadata {
   const BaiduBackupMetadata({
-    required this.studentName,
-    required this.studentId,
     required this.appVersion,
     required this.createdAt,
     required this.hasBackground,
     required this.passwordProtected,
-    required this.baiduName,
-    required this.baiduUk,
     required this.backgroundFile,
   });
 
-  final String studentName;
-  final String studentId;
   final String appVersion;
   final DateTime createdAt;
   final bool hasBackground;
   final bool passwordProtected;
-  final String baiduName;
-  final int baiduUk;
   final String backgroundFile;
 
   factory BaiduBackupMetadata.fromJson(Map<String, dynamic> json) {
     return BaiduBackupMetadata(
-      studentName: json['student_name']?.toString().trim() ?? '',
-      studentId: json['student_id']?.toString().trim() ?? '',
       appVersion: json['app_version']?.toString().trim() ?? '',
       createdAt:
           DateTime.tryParse(json['created_at']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       hasBackground: json['has_background'] == true,
       passwordProtected: json['password_protected'] == true,
-      baiduName: json['baidu_name']?.toString().trim() ?? '',
-      baiduUk: int.tryParse(json['baidu_uk']?.toString() ?? '') ?? 0,
       backgroundFile: json['background_file']?.toString().trim() ?? '',
     );
   }
+}
+
+/// 云端 `.meta.json` 的最小字段集合。
+///
+/// 这里刻意不接受姓名、学号、网盘名称或 UK：元数据始终明文保存，只应包含
+/// 恢复列表需要的技术信息。当前网盘账号由授权后的 `uinfo` 在线读取。
+Map<String, Object?> buildBaiduBackupMetadata({
+  required String appVersion,
+  required DateTime createdAt,
+  required bool hasBackground,
+  required bool passwordProtected,
+  required String backgroundFile,
+}) {
+  return {
+    'app_version': appVersion,
+    'created_at': createdAt.toIso8601String(),
+    'has_background': hasBackground,
+    'background_file': backgroundFile,
+    'password_protected': passwordProtected,
+  };
 }
 
 class BaiduBackupVersion {
