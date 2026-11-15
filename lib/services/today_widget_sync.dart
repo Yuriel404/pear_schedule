@@ -108,6 +108,7 @@ class TodayWidgetSync {
       // 只能提示用户去设置，后者才是打开 App 同步一次。
       'term': _schedule.semesterName ?? '',
       'hasStartDate': start != null,
+      'startDate': start == null ? '' : _dateKey(start),
       'days': days,
     });
     await _storage.setString(storageKey, payload);

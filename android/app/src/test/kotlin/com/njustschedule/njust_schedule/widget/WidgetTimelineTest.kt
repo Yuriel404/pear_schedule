@@ -220,6 +220,7 @@ class WidgetTimelineTest {
         assertEquals("上周", weekOffsetTitle(-1))
         assertEquals("2周后", weekOffsetTitle(2))
         assertEquals("11/09-11/15", weekRange("2026-11-09", "2026-11-15"))
+        assertEquals(11, teachingWeekNumber("2026-08-31", "2026-11-09"))
     }
 
     @Test

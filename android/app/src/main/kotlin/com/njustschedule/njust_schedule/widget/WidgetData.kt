@@ -102,6 +102,7 @@ data class WidgetData(
     val hasStartDate: Boolean,
     val term: String,
     val days: List<WidgetDay>,
+    val startDate: String = "",
 ) {
     fun coursesOn(date: String): List<WidgetCourse> =
         days.firstOrNull { it.date == date }?.courses.orEmpty()
@@ -183,6 +184,7 @@ object WidgetStore {
                 hasStartDate = root.optBoolean("hasStartDate"),
                 term = root.optString("term"),
                 days = days,
+                startDate = root.optString("startDate"),
             )
         } catch (_: Exception) {
             null

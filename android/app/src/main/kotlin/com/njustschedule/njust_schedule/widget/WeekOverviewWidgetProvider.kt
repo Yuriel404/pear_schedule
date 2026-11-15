@@ -137,7 +137,14 @@ class WeekOverviewWidgetProvider : AppWidgetProvider() {
                 when {
                     data == null -> "尚未导入课程表"
                     !data.hasStartDate -> "先设置开学日期"
-                    else -> "${weekOffsetTitle(offset)} ${weekRange(monday, sunday)}"
+                    else -> {
+                        val weekNumber = teachingWeekNumber(data.startDate, monday)
+                        if (weekNumber == null) {
+                            weekRange(monday, sunday)
+                        } else {
+                            "第${weekNumber}周  ${weekRange(monday, sunday)}"
+                        }
+                    }
                 },
             )
 
@@ -207,7 +214,10 @@ class WeekOverviewWidgetProvider : AppWidgetProvider() {
             )
             views.setContentDescription(R.id.week_prev, "上一周")
             views.setContentDescription(R.id.week_next, "下一周")
-            views.setContentDescription(R.id.week_header, "回到本周")
+            views.setContentDescription(
+                R.id.week_header,
+                "${weekOffsetTitle(offset)}，点击回到本周",
+            )
             WidgetLaunch.apply(context, views)
             return views
         }
@@ -267,6 +277,13 @@ fun weekOffsetTitle(offset: Int): String = when (offset) {
 
 fun weekRange(monday: String, sunday: String): String =
     "${monday.takeLast(5).replace('-', '/')}-${sunday.takeLast(5).replace('-', '/')}"
+
+fun teachingWeekNumber(startDate: String, monday: String): Int? {
+    if (startDate.isBlank() || monday.isBlank()) return null
+    val days = WidgetDates.daysBetween(startDate, monday)
+    if (days < 0) return null
+    return days / 7 + 1
+}
 
 private object WeekWidgetStateStore {
     private const val PREFS_NAME = "widget_week_state"
