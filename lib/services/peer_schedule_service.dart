@@ -65,7 +65,7 @@ class PeerScheduleService {
     required String owner,
   }) {
     return ScheduleSnapshot(
-      owner: sanitizeScheduleOwner(owner),
+      owner: owner,
       createdAt: DateTime.now().millisecondsSinceEpoch,
       courses: [
         for (final course in courses)

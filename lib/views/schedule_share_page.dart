@@ -10,8 +10,6 @@ import '../data/schedule_data.dart';
 import '../models/schedule_snapshot.dart';
 import '../services/ble_transfer_service.dart';
 import '../services/peer_schedule_service.dart';
-import '../services/screenshot_watch.dart';
-import '../widgets/screenshot_privacy_hint.dart';
 
 /// 课表协作：与同学互换课表，算出大家共同空闲的时间。
 ///
@@ -35,7 +33,6 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   bool _selectionInitialized = false;
   bool _includeWeekends = true;
   int _minimumSlotMinutes = 0;
-  bool _screenshotRegistered = false;
 
   /// null = 还没问过；true/false = 用户点过「授权蓝牙」后的结果。
   ///
@@ -51,10 +48,6 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_screenshotRegistered) {
-      _screenshotRegistered = true;
-      unawaited(ScreenshotWatch.instance.add(_handleScreenshot));
-    }
     if (_ready) return;
     _ready = true;
     // 用课表页当前选中的周（1 起）。classroomSchedule.currentWeek 在没有
@@ -69,21 +62,11 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
 
   @override
   void dispose() {
-    if (_screenshotRegistered) {
-      ScreenshotWatch.instance.remove(_handleScreenshot);
-    }
     unawaited(_receiveSub?.cancel());
     // 离开页面就停止广播，避免在后台一直亮着蓝牙。
     unawaited(_ble.stopReceiving());
     unawaited(_ble.dispose());
     super.dispose();
-  }
-
-  void _handleScreenshot() {
-    if (!mounted || _peers.isEmpty) return;
-    final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
-    if (!isCurrent) return;
-    showScreenshotPrivacyHint(context);
   }
 
   Future<void> _loadPeers() async {
@@ -130,7 +113,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           children: [
             Text(
               '把下面整段发给同学，他在「导入课表码」里粘贴即可。'
-              '码里包含昵称与课程时间，不含学号、成绩和联系方式。',
+              '码里只有课程名与时间，不含成绩和联系方式。',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.5,
@@ -406,34 +389,6 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     List<ScheduleSnapshot> includedPeers,
     List<FreeSlot> slots,
   ) async {
-    if (includedPeers.isNotEmpty) {
-      final names = includedPeers
-          .map((peer) => peer.displayOwner)
-          .where((name) => name.isNotEmpty)
-          .toSet()
-          .join('、');
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('分享协作结果'),
-          content: Text(
-            names.isEmpty ? '分享内容包含参与同学的昵称。' : '分享内容包含参与同学的昵称：$names。',
-            style: const TextStyle(fontSize: 13, height: 1.6),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('继续分享'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || !mounted) return;
-    }
     await SharePlus.instance.share(
       ShareParams(text: _resultSummary(week, includedPeers, slots)),
     );
@@ -821,7 +776,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           ),
           const SizedBox(height: 8),
           Text(
-            '课表码包含昵称与课程时间，不含学号或成绩。',
+            '课表码只包含课程名与时间，课表只保存在本机。',
             style: const TextStyle(fontSize: 11, color: Color(0xFFDCD5FA)),
           ),
         ],

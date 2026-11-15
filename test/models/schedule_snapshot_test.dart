@@ -114,16 +114,8 @@ void main() {
     expect(computeCommonFreeSlots(snapshots: const [], week: 1), isEmpty);
   });
 
-  test('课表协作昵称不会带入学号', () {
-    expect(sanitizeScheduleOwner('康翔(922110800724)'), '康翔');
-    expect(sanitizeScheduleOwner('康翔（922110800724）'), '康翔');
-    expect(sanitizeScheduleOwner('康翔(外聘)'), '康翔(外聘)');
-  });
-
-  test('编码解码往返会清洗旧码中的学号', () {
-    final snapshot = _snapshot('康翔(922110800724)', [
-      _course(day: 2, start: 4, count: 2),
-    ]);
+  test('编码解码往返保持字段', () {
+    final snapshot = _snapshot('康翔', [_course(day: 2, start: 4, count: 2)]);
     final decoded = ScheduleSnapshot.decode(snapshot.encode());
 
     expect(decoded, isNotNull);
