@@ -20,6 +20,7 @@
 - `release/package_info.json`：远端版本指针，其 `version` / `versionCode` 与 `notes`
   驱动应用内「发现新版本」弹窗；
 - `release/notice.json`：应用内公告（发布后展示的「欢迎使用 vX.Y.Z」提示）。
+- `release/semester_dates.json`：云端学期开学日期源副本，发布时与公告一起上传 CDN。
 
 ## 启动与本地缓存
 
@@ -207,14 +208,16 @@ dart run tool/release.dart --verify           # 校验 pubspec 与状态是否�
 
 ### 版本指针（发布给用户）
 
-用户端检测更新与公告分别读 CDN 上的 `package_info.json` 与 `notice.json`（**App 运行时只认 CDN，不读仓库**）：
+用户端检测更新、公告与云端校历分别读 CDN 上的 `package_info.json`、
+`notice.json` 与 `semester_dates.json`（**App 运行时只认 CDN，不读仓库**）：
 
 ```text
 https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 https://course-cdn.njust.store/NJUSTSchedule/notice.json
+https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
 ```
 
-这两个文件的**源副本**放在仓库 `release/` 下：它们是人工维护、随版本提交的发布输入（便于追溯公告文案改动），发布时改完再上传到 CDN。发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把 `release/package_info.json` 的 `version` 改成新版本（例如 `v1.1.5`），并**刷新该路径的 CDN 缓存** —— 其响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。`deploy/`（已被忽略）只用于临时存放构建出来的 APK。
+这三个文件的**源副本**放在仓库 `release/` 下：它们是人工维护、随版本提交的发布输入（便于追溯公告与校历改动），发布时改完再上传到 CDN。发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把 `release/package_info.json` 的 `version` 改成新版本（例如 `v1.1.5`），上传公告与校历文件，并**刷新 CDN 缓存**。版本指针响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。`deploy/`（已被忽略）只用于临时存放构建出来的 APK。
 
 #### `notice.json` 的字段
 
@@ -333,7 +336,8 @@ CI 依次拦住四类错误，全部通过才创建 Release：
 
 ### 学期开学日期（云端校历）
 
-学生端自定义的 CDN JSON：**一个文件里包含全部学期的开学日期**（格式示例见 `semester_dates.sample.json`）：
+学生端自定义的 CDN JSON：**一个文件里包含全部学期的开学日期**（源副本见
+`release/semester_dates.json`，格式示例见 `semester_dates.sample.json`）：
 
 ```text
 https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json

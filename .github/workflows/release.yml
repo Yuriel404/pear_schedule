@@ -155,6 +155,8 @@ jobs:
           path: |
             build/app/outputs/flutter-apk/app-release.apk
             release/package_info.json
+            release/notice.json
+            release/semester_dates.json
           if-no-files-found: error
 
       - name: 创建 GitHub Release
@@ -169,6 +171,8 @@ jobs:
           files: |
             build/app/outputs/flutter-apk/app-release.apk
             release/package_info.json
+            release/notice.json
+            release/semester_dates.json
           fail_on_unmatched_files: true
 
       - name: 写入发布后续步骤
@@ -182,13 +186,14 @@ jobs:
             echo "- APK：本次 run 的 Artifacts（tag 触发时同时挂在 GitHub Release 上）"
             echo "- APK SHA-256：\`${{ steps.sha.outputs.sha256 }}\`"
             echo "- \`package_info.json\`：已写入 \`version=v${version}\`、\`versionCode\`、\`sha256\`，并随产物上传（可直接作为 CDN 版本指针）"
+            echo "- \`notice.json\` 与 \`semester_dates.json\`：已随 Release 资产上传，发布后需同步到 CDN 根路径"
             echo "- CDN 下载地址（按 README「版本指针」的路径约定）："
             echo "  \`https://course-cdn.njust.store/NJUSTSchedule/releases/download/v${version}/app-release.apk\`"
             echo ""
             echo "### 仍需人工完成"
             echo "1. 确认上述 CDN 地址可下载到本次 APK（若 CDN 未镜像 GitHub Release，需手动上传）。"
-            echo "2. 把本 run 产出的 \`package_info.json\`（已含 sha256）上传到 CDN 的版本指针路径。"
-            echo "3. 刷新该路径的 CDN 缓存（响应为 \`Cache-Control: max-age=3600\`，不刷新用户最迟一小时后才看到）。"
+            echo "2. 把本 run 产出的 \`package_info.json\`、\`notice.json\` 与 \`semester_dates.json\` 上传到 CDN 对应路径。"
+            echo "3. 刷新上述路径的 CDN 缓存（版本指针响应为 \`Cache-Control: max-age=3600\`，不刷新用户最迟一小时后才看到）。"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 清理签名文件

@@ -65,6 +65,12 @@ harmonyos_app/ohos/build/
 harmonyos_app/ohos/entry/build/
 .workbuddy-ai
 .codebuddy
+/.workbuddy/
+
+# 本地抓包、截图和调试日志，可能含 Cookie、学号或页面正文，不入库
+/_tmp_*
+/_cas_server.err
+/tool/wrangler.jsonc
 
 # 风控探测脚本（tool/ratelimit_probe.py）的逐次记录，本地产物不入库
 tool/_probe_out/

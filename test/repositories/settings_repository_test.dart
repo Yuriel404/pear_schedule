@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:njust_schedule/data/course_color_palette.dart';
+import 'package:njust_schedule/data/course_color_sets.dart';
 import 'package:njust_schedule/models/background_image_transform.dart';
+import 'package:njust_schedule/models/course_color_override.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
 import 'package:njust_schedule/services/image_picker_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
@@ -148,28 +150,177 @@ void main() {
     expect(reopened.dataCollectionEnabled, isFalse);
   });
 
-  test('课程配色方案持久化，未知存档回落到默认方案', () async {
+  test('配色集选择持久化，未知存档回落到默认配色', () async {
     final storage = _MemoryStorage();
     final settings = LocalSettingsRepository(storage, ImagePickerService());
     await settings.restore();
-    expect(settings.courseColorScheme, CourseColorScheme.fresh);
+    expect(settings.courseColorSetId, defaultCourseColorSetId);
+    expect(settings.activeCourseColorSet.id, defaultCourseColorSetId);
 
-    await settings.setCourseColorScheme(CourseColorScheme.ocean);
-    await settings.setCourseColorOverride('code:A001', 0xFF8FD3C7);
+    await settings.setCourseColorSetId('ocean');
     final reopened = LocalSettingsRepository(storage, ImagePickerService());
     await reopened.restore();
-    expect(reopened.courseColorScheme, CourseColorScheme.ocean);
-    expect(reopened.courseColorOverrides['code:A001'], 0xFF8FD3C7);
+    expect(reopened.courseColorSetId, 'ocean');
+    expect(reopened.activeCourseColorSet.id, 'ocean');
 
-    await reopened.setCourseColorOverride('code:A001', null);
-    final reset = LocalSettingsRepository(storage, ImagePickerService());
-    await reset.restore();
-    expect(reset.courseColorOverrides, isEmpty);
+    // 指向不存在的集合时不写入，避免存档里出现悬空引用。
+    await reopened.setCourseColorSetId('nope');
+    expect(reopened.courseColorSetId, 'ocean');
 
+    // 存档里被人为写成未知值时，读取侧要能自己回落到默认集合。
     storage.values['course_color_scheme'] = 'unknown';
     final fallback = LocalSettingsRepository(storage, ImagePickerService());
     await fallback.restore();
-    expect(fallback.courseColorScheme, CourseColorScheme.fresh);
+    expect(fallback.activeCourseColorSet.id, defaultCourseColorSetId);
+  });
+
+  test('课程颜色覆盖支持三级作用域，旧存档按「这门课」迁移', () async {
+    final storage = _MemoryStorage();
+    // 旧版存档：键是裸身份键，值是色值。
+    storage.values['course_color_overrides'] = '{"code:A001":4289356863}';
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+
+    expect(
+      settings.courseColorOverrides[courseColorOverrideKey(
+        identity: 'code:A001',
+        scope: CourseColorScope.course,
+      )],
+      4289356863,
+    );
+
+    // 这一周覆盖优先级高于「这门课」，但只在指定周生效。
+    await settings.setCourseColorOverrideAt(
+      identity: 'code:A001',
+      scope: CourseColorScope.week,
+      week: 5,
+      colorValue: 0xFFF6C177,
+    );
+    expect(
+      resolveCourseColorOverrideValue(
+        settings.courseColorOverrides,
+        'code:A001',
+        week: 5,
+      ),
+      0xFFF6C177,
+    );
+    expect(
+      resolveCourseColorOverrideValue(
+        settings.courseColorOverrides,
+        'code:A001',
+        week: 6,
+      ),
+      4289356863,
+    );
+
+    // 「这一次」再高一级，且只对这一节的实例生效。
+    await settings.setCourseColorOverrideAt(
+      identity: 'code:A001',
+      scope: CourseColorScope.instance,
+      week: 5,
+      dayIndex: 1,
+      startSection: 2,
+      colorValue: 0xFF8DB6F7,
+    );
+    expect(
+      resolveCourseColorOverrideValue(
+        settings.courseColorOverrides,
+        'code:A001',
+        week: 5,
+        dayIndex: 1,
+        startSection: 2,
+      ),
+      0xFF8DB6F7,
+    );
+    expect(
+      resolveCourseColorOverrideValue(
+        settings.courseColorOverrides,
+        'code:A001',
+        week: 5,
+        dayIndex: 2,
+        startSection: 2,
+      ),
+      0xFFF6C177,
+    );
+
+    // 清除「这门课」不能顺手把周级/实例级记录一起清掉。
+    await settings.setCourseColorOverride('code:A001', null);
+    expect(
+      settings.courseColorOverrides[courseColorOverrideKey(
+        identity: 'code:A001',
+        scope: CourseColorScope.course,
+      )],
+      isNull,
+    );
+    expect(
+      settings.courseColorOverrides[courseColorOverrideKey(
+        identity: 'code:A001',
+        scope: CourseColorScope.week,
+        week: 5,
+      )],
+      0xFFF6C177,
+    );
+
+    await settings.clearCourseColorOverrides('code:A001');
+    expect(settings.courseColorOverrides, isEmpty);
+  });
+
+  test('自建配色集可保存、可删除，删掉当前集合时回落到默认', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+
+    const custom = CourseColorSet(
+      id: 'user:1',
+      label: '我的配色',
+      colors: [Color(0xFF8FD3C7), Color(0xFFF6C177), Color(0xFF8DB6F7)],
+    );
+    await settings.saveCustomCourseColorSet(custom);
+    expect(settings.customCourseColorSets.length, 1);
+    expect(settings.courseColorSets.length, builtInCourseColorSets.length + 1);
+
+    await settings.setCourseColorSetId('user:1');
+    expect(settings.activeCourseColorSet.label, '我的配色');
+
+    final reopened = LocalSettingsRepository(storage, ImagePickerService());
+    await reopened.restore();
+    expect(reopened.customCourseColorSets.single.label, '我的配色');
+    expect(reopened.activeCourseColorSet.id, 'user:1');
+
+    await reopened.deleteCustomCourseColorSet('user:1');
+    expect(reopened.customCourseColorSets, isEmpty);
+    expect(reopened.activeCourseColorSet.id, defaultCourseColorSetId);
+
+    // 内置集合不能被当成自建集合覆盖或删除。
+    await reopened.saveCustomCourseColorSet(
+      const CourseColorSet(
+        id: 'ocean',
+        label: '假的',
+        colors: [Color(0xFF000000)],
+        builtIn: true,
+      ),
+    );
+    expect(reopened.customCourseColorSets, isEmpty);
+  });
+
+  test('课表协作提示与叠加对象可持久化', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+
+    expect(settings.collaborationNoticeDismissed, isFalse);
+    expect(settings.visiblePeerIds, isEmpty);
+
+    await settings.setCollaborationNoticeDismissed(true);
+    await settings.setVisiblePeerIds(['peer-a', ' peer-b ', 'peer-a', '']);
+
+    final reopened = LocalSettingsRepository(storage, ImagePickerService());
+    await reopened.restore();
+    expect(reopened.collaborationNoticeDismissed, isTrue);
+    expect(reopened.visiblePeerIds, ['peer-a', 'peer-b']);
+
+    await reopened.setVisiblePeerIds(const []);
+    expect(storage.values.containsKey('visible_peer_ids'), isFalse);
   });
 
   test('后台检查：默认双关；老存档的「总开关 + 子开关」迁移成两个独立开关', () async {
@@ -261,7 +412,7 @@ void main() {
     expect(again.showSyncReadyNotice, isTrue);
   });
 
-  test('课程实时通知默认关闭，用户开启后持久化', () async {
+  test('课程实时通知默认关闭，开启后持久化', () async {
     final storage = _MemoryStorage();
     final settings = LocalSettingsRepository(storage, ImagePickerService());
     await settings.restore();

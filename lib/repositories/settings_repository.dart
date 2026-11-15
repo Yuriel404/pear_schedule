@@ -1,7 +1,8 @@
 import 'repository.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import '../data/course_color_palette.dart';
+import '../data/course_color_sets.dart';
+import '../models/course_color_override.dart';
 import '../models/background_image_transform.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../services/preferences_service.dart';
@@ -54,8 +55,6 @@ abstract class SettingsRepository extends Repository {
   String? get scheduleBackgroundVideoPath;
   BackgroundImageTransform get scheduleBackgroundTransform;
   bool get hasAcceptedUserAgreement;
-  Future<String?> selectScheduleBackgroundVideo();
-  Future<void> setScheduleBackgroundVideoPath(String? path);
 
   /// 主题模式：`light` 浅色 / `dark` 暗色 / `system` 跟随系统。
   ///
@@ -169,10 +168,52 @@ abstract class SettingsRepository extends Repository {
 
   /// 有备注的课程是否在卡片右上角显示星标提示。
   bool get showNoteStar;
-  CourseColorScheme get courseColorScheme;
-  Future<void> setCourseColorScheme(CourseColorScheme value);
+
+  /// 当前生效的配色集 id。
+  String get courseColorSetId;
+  Future<void> setCourseColorSetId(String value);
+
+  /// 用户自建的配色集（不含内置）。
+  List<CourseColorSet> get customCourseColorSets;
+
+  /// 内置 + 自建，按「内置在前、自建在后」排列。
+  List<CourseColorSet> get courseColorSets;
+
+  /// 解析后的当前配色集，永远返回一套可用集合（找不到回落到默认）。
+  CourseColorSet get activeCourseColorSet;
+
+  Future<void> saveCustomCourseColorSet(CourseColorSet set);
+  Future<void> deleteCustomCourseColorSet(String id);
+
+  /// 带作用域的课程颜色覆盖表，键见 [courseColorOverrideKey]。
   Map<String, int> get courseColorOverrides;
+
+  /// 写入某门课在指定作用域下的颜色；[colorValue] 为 null 表示清除这一条。
+  Future<void> setCourseColorOverrideAt({
+    required String identity,
+    required CourseColorScope scope,
+    int? colorValue,
+    int? week,
+    int? dayIndex,
+    int? startSection,
+  });
+
+  /// 清除某门课的全部颜色覆盖（所有作用域）。
+  Future<void> clearCourseColorOverrides(String identity);
+
+  /// 便捷方法：把 [identity] 在全周次统一指定成 [colorValue]。
   Future<void> setCourseColorOverride(String identity, int? colorValue);
+
+  /// 用户已经在「课表协作」的提示弹窗里勾选过「不再提示」。
+  bool get collaborationNoticeDismissed;
+  Future<void> setCollaborationNoticeDismissed(bool value);
+
+  /// 主课表上叠加显示哪些同学的课表（存同学快照的 id）。
+  ///
+  /// 空列表表示不叠加。只存 id，不存课表本身 —— 快照有自己的存取通道，
+  /// 放在设置里会让同一份数据出现两个来源。
+  List<String> get visiblePeerIds;
+  Future<void> setVisiblePeerIds(List<String> ids);
 
   /// 成绩页是否显示全部记录（正考 / 补考 / 重修各占一行）。
   ///
@@ -200,6 +241,8 @@ abstract class SettingsRepository extends Repository {
   Future<void> restore();
   Future<void> pickScheduleBackground();
   Future<Uint8List?> selectScheduleBackgroundImage();
+  Future<String?> selectScheduleBackgroundVideo();
+  Future<void> setScheduleBackgroundVideoPath(String? path);
   Future<void> toggleTheme();
   Future<void> clearScheduleBackground();
   Future<void> setScheduleBackgroundBytes(Uint8List? bytes);
@@ -430,10 +473,29 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showNoteStar => _showNoteStar;
 
   @override
-  CourseColorScheme get courseColorScheme => _courseColorScheme;
+  String get courseColorSetId => _courseColorSetId;
+
+  @override
+  List<CourseColorSet> get customCourseColorSets => _customCourseColorSets;
+
+  @override
+  List<CourseColorSet> get courseColorSets => [
+    ...builtInCourseColorSets,
+    ..._customCourseColorSets,
+  ];
+
+  @override
+  CourseColorSet get activeCourseColorSet =>
+      resolveCourseColorSet(courseColorSets, _courseColorSetId);
 
   @override
   Map<String, int> get courseColorOverrides => _courseColorOverrides;
+
+  @override
+  bool get collaborationNoticeDismissed => _collaborationNoticeDismissed;
+
+  @override
+  List<String> get visiblePeerIds => _visiblePeerIds;
 
   @override
   bool get showAllScoreRecords => _showAllScoreRecords;
@@ -504,6 +566,7 @@ class LocalSettingsRepository extends SettingsRepository {
   String _themeMode = 'system';
   bool _floatingSnackBar = true;
   bool _showSyncReadyNotice = true;
+  // 课程提醒默认关闭：实时通知和下课提醒都必须由用户明确开启。
   bool _courseNotificationEnabled = false;
   int _courseReminderLeadMinutes = 25;
   bool _courseNearEndNotificationEnabled = false;
@@ -535,8 +598,11 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 合法的列描边模式值。
   static const _todayColumnEdgeValues = {'on', 'off', 'follow'};
   bool _showNoteStar = true;
-  CourseColorScheme _courseColorScheme = CourseColorScheme.fresh;
+  String _courseColorSetId = defaultCourseColorSetId;
+  List<CourseColorSet> _customCourseColorSets = const [];
   Map<String, int> _courseColorOverrides = const {};
+  bool _collaborationNoticeDismissed = false;
+  List<String> _visiblePeerIds = const [];
   bool _showAllScoreRecords = false;
   bool _hideJiangyinInSchedule = false;
   bool _showBuildingHintInDetail = true;
@@ -629,12 +695,19 @@ class LocalSettingsRepository extends SettingsRepository {
         };
     _todayColumnEdge = prefs.getString(_todayColumnEdgeKey) ?? 'on';
     _showNoteStar = prefs.getBool(_showNoteStarKey) ?? true;
-    _courseColorScheme = CourseColorScheme.fromStorage(
-      prefs.getString(_courseColorSchemeKey),
+    _courseColorSetId =
+        prefs.getString(_courseColorSchemeKey)?.trim().isNotEmpty == true
+        ? prefs.getString(_courseColorSchemeKey)!.trim()
+        : defaultCourseColorSetId;
+    _customCourseColorSets = _decodeCourseColorSets(
+      prefs.getString(_customCourseColorSetsKey),
     );
     _courseColorOverrides = _decodeCourseColorOverrides(
       prefs.getString(courseColorOverridesKey),
     );
+    _collaborationNoticeDismissed =
+        prefs.getBool(_collaborationNoticeDismissedKey) ?? false;
+    _visiblePeerIds = _decodeIdList(prefs.getString(_visiblePeerIdsKey));
     _showAllScoreRecords = prefs.getBool(_showAllScoreRecordsKey) ?? false;
     _hideJiangyinInSchedule =
         prefs.getBool(_hideJiangyinInScheduleKey) ?? false;
@@ -917,7 +990,11 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _scheduleRowHeightScaleKey = 'schedule_row_height_scale';
   static const _showNoteStarKey = 'show_note_star';
   static const _courseColorSchemeKey = 'course_color_scheme';
+  static const _customCourseColorSetsKey = 'course_color_sets';
   static const courseColorOverridesKey = 'course_color_overrides';
+  static const _collaborationNoticeDismissedKey =
+      'collaboration_notice_dismissed';
+  static const _visiblePeerIdsKey = 'visible_peer_ids';
   static const _showAllScoreRecordsKey = 'score_show_all_records';
   static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
@@ -1308,19 +1385,87 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   @override
-  Future<void> setCourseColorScheme(CourseColorScheme value) async {
-    if (_courseColorScheme == value) return;
-    _courseColorScheme = value;
+  Future<void> setCourseColorSetId(String value) async {
+    final id = value.trim();
+    if (id.isEmpty || _courseColorSetId == id) return;
+    // 只接受真实存在的集合，避免存档里留下指向已删除集合的悬空 id。
+    final exists = courseColorSets.any((set) => set.id == id);
+    if (!exists) return;
+    _courseColorSetId = id;
     notifyListeners();
 
     final prefs = await _storage.open();
-    await prefs.setString(_courseColorSchemeKey, value.storageValue);
+    await prefs.setString(_courseColorSchemeKey, id);
   }
 
   @override
-  Future<void> setCourseColorOverride(String identity, int? colorValue) async {
-    final key = identity.trim();
-    if (key.isEmpty) return;
+  Future<void> saveCustomCourseColorSet(CourseColorSet set) async {
+    if (!set.isValid || set.builtIn) return;
+    final next = <CourseColorSet>[
+      for (final item in _customCourseColorSets)
+        if (item.id != set.id) item,
+      set,
+    ];
+    _customCourseColorSets = List.unmodifiable(next);
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(
+      _customCourseColorSetsKey,
+      jsonEncode([for (final item in next) item.toJson()]),
+    );
+  }
+
+  @override
+  Future<void> deleteCustomCourseColorSet(String id) async {
+    final target = id.trim();
+    if (target.isEmpty) return;
+    final next = [
+      for (final item in _customCourseColorSets)
+        if (item.id != target) item,
+    ];
+    if (next.length == _customCourseColorSets.length) return;
+    _customCourseColorSets = List.unmodifiable(next);
+    // 删掉的正好是当前选中的集合：回落到默认，不留悬空引用。
+    final resetSelection = _courseColorSetId == target;
+    if (resetSelection) _courseColorSetId = defaultCourseColorSetId;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    if (next.isEmpty) {
+      await prefs.remove(_customCourseColorSetsKey);
+    } else {
+      await prefs.setString(
+        _customCourseColorSetsKey,
+        jsonEncode([for (final item in next) item.toJson()]),
+      );
+    }
+    if (resetSelection) {
+      await prefs.setString(_courseColorSchemeKey, defaultCourseColorSetId);
+    }
+  }
+
+  @override
+  Future<void> setCourseColorOverrideAt({
+    required String identity,
+    required CourseColorScope scope,
+    int? colorValue,
+    int? week,
+    int? dayIndex,
+    int? startSection,
+  }) async {
+    final String key;
+    try {
+      key = courseColorOverrideKey(
+        identity: identity,
+        scope: scope,
+        week: week,
+        dayIndex: dayIndex,
+        startSection: startSection,
+      );
+    } on ArgumentError {
+      return;
+    }
     final next = Map<String, int>.of(_courseColorOverrides);
     if (colorValue == null) {
       if (!next.containsKey(key)) return;
@@ -1340,16 +1485,110 @@ class LocalSettingsRepository extends SettingsRepository {
     await prefs.setString(courseColorOverridesKey, jsonEncode(next));
   }
 
+  @override
+  Future<void> clearCourseColorOverrides(String identity) async {
+    final keys = courseColorOverrideKeysFor(_courseColorOverrides, identity);
+    if (keys.isEmpty) return;
+    final next = Map<String, int>.of(_courseColorOverrides);
+    for (final key in keys) {
+      next.remove(key);
+    }
+    _courseColorOverrides = Map.unmodifiable(next);
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    if (next.isEmpty) {
+      await prefs.remove(courseColorOverridesKey);
+      return;
+    }
+    await prefs.setString(courseColorOverridesKey, jsonEncode(next));
+  }
+
+  @override
+  Future<void> setCourseColorOverride(String identity, int? colorValue) {
+    return setCourseColorOverrideAt(
+      identity: identity,
+      scope: CourseColorScope.course,
+      colorValue: colorValue,
+    );
+  }
+
+  @override
+  Future<void> setCollaborationNoticeDismissed(bool value) async {
+    if (_collaborationNoticeDismissed == value) return;
+    _collaborationNoticeDismissed = value;
+    notifyListeners();
+    final prefs = await _storage.open();
+    await prefs.setBool(_collaborationNoticeDismissedKey, value);
+  }
+
+  @override
+  Future<void> setVisiblePeerIds(List<String> ids) async {
+    final cleaned = <String>[];
+    final seen = <String>{};
+    for (final raw in ids) {
+      final id = raw.trim();
+      if (id.isNotEmpty && seen.add(id)) cleaned.add(id);
+    }
+    if (listEquals(_visiblePeerIds, cleaned)) return;
+    _visiblePeerIds = List.unmodifiable(cleaned);
+    notifyListeners();
+    final prefs = await _storage.open();
+    if (cleaned.isEmpty) {
+      await prefs.remove(_visiblePeerIdsKey);
+      return;
+    }
+    await prefs.setString(_visiblePeerIdsKey, jsonEncode(cleaned));
+  }
+
+  static List<String> _decodeIdList(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return List.unmodifiable([
+        for (final item in decoded)
+          if (item is String && item.trim().isNotEmpty) item.trim(),
+      ]);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static List<CourseColorSet> _decodeCourseColorSets(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      final sets = <CourseColorSet>[];
+      final seen = <String>{};
+      for (final item in decoded) {
+        final set = CourseColorSet.fromJson(item);
+        if (set == null || !seen.add(set.id)) continue;
+        // 内置集合的 id 属于保留命名空间，自建集合撞上了就跳过。
+        if (builtInCourseColorSets.any((builtIn) => builtIn.id == set.id)) {
+          continue;
+        }
+        sets.add(set);
+      }
+      return List.unmodifiable(sets);
+    } catch (_) {
+      return const [];
+    }
+  }
+
   static Map<String, int> _decodeCourseColorOverrides(String? raw) {
     if (raw == null || raw.isEmpty) return const {};
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return const {};
-      return {
+      final values = <String, int>{
         for (final item in decoded.entries)
           if (item.key.toString().trim().isNotEmpty && item.value is num)
             item.key.toString(): (item.value as num).toInt(),
       };
+      // 旧版只有「这门课」一级、键是裸身份键，这里统一升级成 `c|身份键`。
+      return Map.unmodifiable(migrateLegacyCourseColorOverrides(values));
     } catch (_) {
       return const {};
     }

@@ -4,7 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/route_observer.dart';
 import '../app/deferred_navigation.dart';
+import '../models/peer_overlay_course.dart';
+import '../models/schedule_snapshot.dart';
+import '../services/peer_schedule_service.dart';
 import '../services/screenshot_watch.dart';
 import '../viewmodels/schedule_view_model.dart';
 import '../data/schedule_data.dart';
@@ -25,18 +29,142 @@ class SchedulePage extends StatefulWidget {
   State<SchedulePage> createState() => _SchedulePageState();
 }
 
-class _SchedulePageState extends State<SchedulePage> {
+class _SchedulePageState extends State<SchedulePage> with RouteAware {
   late final ScheduleViewModel viewModel = AppScope.of(context).schedule;
+  final PeerScheduleService _peerService = PeerScheduleService();
+
+  /// 本机保存的同学课表；为空表示还没用过协作功能，不显示叠加入口。
+  List<ScheduleSnapshot> _peers = const [];
 
   @override
   void initState() {
     super.initState();
     unawaited(ScreenshotWatch.instance.add(_handleScreenshot));
+    unawaited(_reloadPeers());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) appRouteObserver.subscribe(this, route);
+  }
+
+  /// 从别的页面（尤其是「课表协作」）返回时重读一次同学课表。
+  @override
+  void didPopNext() {
+    unawaited(_reloadPeers());
+  }
+
+  Future<void> _reloadPeers() async {
+    final peers = await _peerService.loadAll();
+    if (!mounted) return;
+    setState(() => _peers = peers);
+  }
+
+  /// 叠加层要画哪些课：只取当前勾选的同学、当前周有课的条目。
+  List<PeerOverlayCourse> _overlayCourses() {
+    final ids = AppScope.of(context).settings.visiblePeerIds;
+    if (ids.isEmpty || _peers.isEmpty) return const [];
+    final week = viewModel.selectedWeek;
+    final whole = viewModel.showWholeSemester;
+    final result = <PeerOverlayCourse>[];
+    for (final peer in _peers) {
+      if (!ids.contains(peer.id)) continue;
+      for (final course in peer.courses) {
+        // 整学期视图不按周过滤，和主线课表保持同一套取舍。
+        if (!whole && course.weeks.isNotEmpty && !course.weeks.contains(week)) {
+          continue;
+        }
+        result.add(
+          PeerOverlayCourse(
+            owner: peer.displayOwner,
+            title: course.title,
+            dayIndex: course.dayIndex,
+            startSection: course.startSection,
+            sectionCount: course.sectionCount,
+          ),
+        );
+      }
+    }
+    return result;
+  }
+
+  /// 选择要在课表上叠加谁。
+  Future<void> _pickOverlayPeers() async {
+    await _reloadPeers();
+    if (!mounted) return;
+    if (_peers.isEmpty) return;
+    final settings = AppScope.of(context).settings;
+    final selected = {...settings.visiblePeerIds};
+    final confirmed = await showModalBottomSheet<Set<String>>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setLocal) => SafeArea(
+          top: false,
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 12),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                child: Text(
+                  '叠加显示',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary(sheetContext),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  '勾选的课表会以浅色叠在你的课表上，重叠处以你的课为准。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: AppColors.textSecondary(sheetContext),
+                  ),
+                ),
+              ),
+              for (final peer in _peers)
+                CheckboxListTile(
+                  value: selected.contains(peer.id),
+                  onChanged: (value) => setLocal(() {
+                    if (value == true) {
+                      selected.add(peer.id);
+                    } else {
+                      selected.remove(peer.id);
+                    }
+                  }),
+                  title: Text(peer.displayOwner),
+                  subtitle: Text('${peer.courses.length} 门课'),
+                  dense: true,
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                child: FilledButton(
+                  onPressed: () => Navigator.of(sheetContext).pop(selected),
+                  child: const Text('完成'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (confirmed == null || !mounted) return;
+    await settings.setVisiblePeerIds(confirmed.toList());
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     ScreenshotWatch.instance.remove(_handleScreenshot);
+    appRouteObserver.unsubscribe(this);
     super.dispose();
   }
 
@@ -239,6 +367,44 @@ class _SchedulePageState extends State<SchedulePage> {
                                     const SizedBox(height: 2),
                                     Row(
                                       children: [
+                                        // 只有存过同学课表才出现：没用过协作的人
+                                        // 看到一个点不出东西的图标只会困惑。
+                                        if (_peers.isNotEmpty)
+                                          Tooltip(
+                                            message:
+                                                AppScope.of(context)
+                                                    .settings
+                                                    .visiblePeerIds
+                                                    .isEmpty
+                                                ? '叠加显示同学课表'
+                                                : '调整叠加显示',
+                                            child: InkResponse(
+                                              onTap: _pickOverlayPeers,
+                                              radius: compact ? 14 : 16,
+                                              containedInkWell: false,
+                                              highlightShape: BoxShape.circle,
+                                              child: Padding(
+                                                padding: const EdgeInsets.all(
+                                                  1,
+                                                ),
+                                                child: Icon(
+                                                  AppScope.of(context)
+                                                          .settings
+                                                          .visiblePeerIds
+                                                          .isEmpty
+                                                      ? Icons.layers_outlined
+                                                      : Icons.layers_rounded,
+                                                  color:
+                                                      AppColors.placeholderTint(
+                                                        context,
+                                                      ),
+                                                  size: compact ? 15 : 16,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        if (_peers.isNotEmpty)
+                                          const SizedBox(width: 2),
                                         Tooltip(
                                           message: viewModel.hideStudentName
                                               ? '显示姓名'
@@ -502,6 +668,7 @@ class _SchedulePageState extends State<SchedulePage> {
                                       : viewModel.selectedWeek,
                                   onEmptySlotLongPress:
                                       _openCustomCourseEditorAtSlot,
+                                  peerOverlayCourses: _overlayCourses(),
                                   backgroundImageBytes: scheduleBackgroundBytes,
                                   backgroundVideoPath:
                                       scheduleBackgroundVideoPath,

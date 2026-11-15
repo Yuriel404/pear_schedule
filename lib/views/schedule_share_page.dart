@@ -10,6 +10,7 @@ import '../data/schedule_data.dart';
 import '../models/schedule_snapshot.dart';
 import '../services/ble_transfer_service.dart';
 import '../services/peer_schedule_service.dart';
+import '../widgets/app_dialog.dart';
 
 /// 课表协作：与同学互换课表，算出大家共同空闲的时间。
 ///
@@ -58,6 +59,77 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       unawaited(_handleReceived(code));
     });
     unawaited(_loadPeers());
+    // 首帧之后再弹，避免在 didChangeDependencies 里同步开对话框。
+    // 用户勾过「不再提示」就不再打扰。
+    if (!AppScope.of(context).settings.collaborationNoticeDismissed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_showExperimentalNotice());
+      });
+    }
+  }
+
+  /// 进来先说清楚这是实验性功能。
+  ///
+  /// 默认每次进入都弹：这个功能确实还在早期，同学之间互换课表一旦对不上，
+  /// 用户需要先知道问题可能出在功能本身。勾了「不再提示」之后就不再打扰。
+  Future<void> _showExperimentalNotice() async {
+    final settings = AppScope.of(context).settings;
+    var dontShowAgain = false;
+    await showAppDialog<void>(
+      context: context,
+      icon: Icons.science_outlined,
+      iconColor: AppColors.primaryDeep,
+      title: '课表协作（实验性）',
+      content: StatefulBuilder(
+        builder: (context, setLocal) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '这个功能还在早期阶段，十分不完善：可能出现课表错位、共同空闲时间'
+              '算不准、分享码解析失败等情况。\n\n下个大版本会整体重构，届时使用方式'
+              '和数据结构都可能调整，请谨慎依赖它安排时间和约人。',
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.65,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+            const SizedBox(height: 4),
+            CheckboxListTile(
+              value: dontShowAgain,
+              onChanged: (value) =>
+                  setLocal(() => dontShowAgain = value ?? false),
+              title: Text(
+                '不再提示',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        AppDialogAction(
+          label: '知道了',
+          variant: AppDialogActionVariant.primary,
+          autofocus: true,
+          onPressed: () {
+            if (dontShowAgain) {
+              unawaited(settings.setCollaborationNoticeDismissed(true));
+            }
+            Navigator.of(context).pop();
+          },
+        ),
+      ],
+    );
   }
 
   @override

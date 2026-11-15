@@ -1,5 +1,6 @@
 import 'view_model.dart';
-import '../data/course_color_palette.dart';
+import '../data/course_color_sets.dart';
+import '../models/course_color_override.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../repositories/settings_repository.dart';
 
@@ -36,8 +37,20 @@ class SettingsViewModel extends ViewModel {
   String get progressFillStyle => _settings.progressFillStyle;
   String get todayColumnEdge => _settings.todayColumnEdge;
   bool get showNoteStar => _settings.showNoteStar;
-  CourseColorScheme get courseColorScheme => _settings.courseColorScheme;
+  CourseColorSet get activeCourseColorSet => _settings.activeCourseColorSet;
+  List<CourseColorSet> get courseColorSets => _settings.courseColorSets;
   Map<String, int> get courseColorOverrides => _settings.courseColorOverrides;
+
+  /// 「课表协作」的实验性提示是否已被用户勾掉。
+  bool get collaborationNoticeDismissed =>
+      _settings.collaborationNoticeDismissed;
+  Future<void> Function(bool) get setCollaborationNoticeDismissed =>
+      _settings.setCollaborationNoticeDismissed;
+
+  /// 主课表上叠加显示了哪些同学的课表。
+  List<String> get visiblePeerIds => _settings.visiblePeerIds;
+  Future<void> Function(List<String>) get setVisiblePeerIds =>
+      _settings.setVisiblePeerIds;
 
   /// 成绩页展示方式：false = 按课程合并只显示最高分，true = 原样列出每条记录。
   bool get showAllScoreRecords => _settings.showAllScoreRecords;
@@ -61,10 +74,38 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setUseCourseAbbreviations =>
       _settings.setUseCourseAbbreviations;
   Future<void> Function(bool) get setShowNoteStar => _settings.setShowNoteStar;
-  Future<void> Function(CourseColorScheme) get setCourseColorScheme =>
-      _settings.setCourseColorScheme;
+  Future<void> Function(String) get setCourseColorSetId =>
+      _settings.setCourseColorSetId;
+
+  /// 保存一套自建配色集（同 id 覆盖）。
+  Future<void> Function(CourseColorSet) get saveCustomCourseColorSet =>
+      _settings.saveCustomCourseColorSet;
+
+  Future<void> Function(String) get deleteCustomCourseColorSet =>
+      _settings.deleteCustomCourseColorSet;
+
   Future<void> Function(String, int?) get setCourseColorOverride =>
       _settings.setCourseColorOverride;
+
+  /// 按作用域写入颜色；`null` 表示清除这一条。
+  Future<void> setCourseColorOverrideAt({
+    required String identity,
+    required CourseColorScope scope,
+    int? colorValue,
+    int? week,
+    int? dayIndex,
+    int? startSection,
+  }) {
+    return _settings.setCourseColorOverrideAt(
+      identity: identity,
+      scope: scope,
+      colorValue: colorValue,
+      week: week,
+      dayIndex: dayIndex,
+      startSection: startSection,
+    );
+  }
+
   Future<void> Function(bool) get setHideJiangyinInSchedule =>
       _settings.setHideJiangyinInSchedule;
   Future<void> Function(bool) get setShowBuildingHintInDetail =>

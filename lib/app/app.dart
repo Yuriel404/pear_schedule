@@ -9,6 +9,7 @@ import '../services/opened_backup_service.dart';
 import '../views/backup_page.dart';
 import '../views/root_page.dart';
 import 'app_scope.dart';
+import 'route_observer.dart';
 import 'page_view_observer.dart';
 // 遥测：原生端 Clarity、Web 端百度统计，都在条件导入后面（见各自的文件）。
 import 'telemetry_gate.dart' if (dart.library.io) 'telemetry_gate_io.dart';
@@ -137,7 +138,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             title: '梨课程',
             navigatorKey: _navigatorKey,
             // 路由变化 → 网页端 PV（见 page_view_observer.dart）。原生端是空实现。
-            navigatorObservers: [_pageViewObserver],
+            navigatorObservers: [_pageViewObserver, appRouteObserver],
             locale: const Locale('zh', 'CN'),
             localizationsDelegates: const [
               GlobalMaterialLocalizations.delegate,

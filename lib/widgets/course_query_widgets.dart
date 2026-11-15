@@ -7,6 +7,7 @@ import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
 import '../models/course_color_preference.dart';
+import '../models/course_color_override.dart';
 import '../viewmodels/course_query_view_model.dart';
 import 'course_code_link.dart';
 import 'detail_row.dart';
@@ -396,89 +397,89 @@ class CourseQueryLessonTile extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary(context),
+                        ),
+                      ),
+                    ),
+                    if (hasSlot)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: canAudit
+                              ? AppColors.placeholderTint(context)
+                              : AppColors.divider(context),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          canAudit ? '可蹭' : '冲突',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryDeep,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (courseCode.isNotEmpty || title.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  CourseCodeLink(
+                    courseCode: courseCode,
+                    courseName: title,
+                    compact: true,
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Text(
+                  '$timeText  $location',
                   style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary(context),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary(context),
                   ),
                 ),
-              ),
-              if (hasSlot)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
+                const SizedBox(height: 2),
+                Text(
+                  '教师 ${teacher.isEmpty ? '未知' : teacher}  $weeksText',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary(context),
                   ),
-                  decoration: BoxDecoration(
-                    color: canAudit
-                        ? AppColors.placeholderTint(context)
-                        : AppColors.divider(context),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    canAudit ? '可蹭' : '冲突',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primaryDeep,
+                ),
+                if (extraText != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    extraText!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary(context),
                     ),
                   ),
-                ),
-            ],
-          ),
-          if (courseCode.isNotEmpty || title.isNotEmpty) ...[
-            const SizedBox(height: 3),
-            CourseCodeLink(
-              courseCode: courseCode,
-              courseName: title,
-              compact: true,
-            ),
-          ],
-          const SizedBox(height: 6),
-          Text(
-            '$timeText  $location',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            '教师 ${teacher.isEmpty ? '未知' : teacher}  $weeksText',
-            style: TextStyle(
-              fontSize: 12,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-          if (extraText != null) ...[
-            const SizedBox(height: 2),
-            Text(
-              extraText!,
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-          ],
-          if (conflict != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              '与你的「${conflict.title}」时间冲突',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-          ],
+                ],
+                if (conflict != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '与你的「${conflict.title}」时间冲突',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -634,7 +635,9 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
     return cardPaddingV * 2 +
         titleLines * titleLineHeight +
         (hasLocation ? locationGap + locationLines * locationLineHeight : 0.0) +
-        (sectionTimeTextOf(block).isEmpty ? 0.0 : locationGap + sectionLineHeight);
+        (sectionTimeTextOf(block).isEmpty
+            ? 0.0
+            : locationGap + sectionLineHeight);
   }
 
   @override
@@ -848,9 +851,9 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                       child: Center(
                         child: Text(
                           '${index + 1}',
-                          style: sectionLabelStyleOf(context).copyWith(
-                            color: AppColors.textPrimary(context),
-                          ),
+                          style: sectionLabelStyleOf(
+                            context,
+                          ).copyWith(color: AppColors.textPrimary(context)),
                         ),
                       ),
                     ),
@@ -901,8 +904,13 @@ class _ReadOnlyCourseCard extends StatelessWidget {
     // 折行仍放不下才省略（见 `ScheduleGrid._buildMetaLine`）。
     final locationStyle = ReadOnlyScheduleGrid.locationStyleOf(context);
     final settings = AppScope.of(context).settings;
-    final customColorValue =
-        settings.courseColorOverrides[courseColorIdentity(block)];
+    final colorIdentity = courseColorIdentity(block);
+    final customColorValue = resolveCourseColorOverrideValue(
+      settings.courseColorOverrides,
+      colorIdentity,
+      dayIndex: block.dayIndex,
+      startSection: block.startSection,
+    );
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -915,7 +923,7 @@ class _ReadOnlyCourseCard extends StatelessWidget {
             color: AppColors.courseCardColor(
               context,
               block.color,
-              scheme: settings.courseColorScheme,
+              colorSet: settings.activeCourseColorSet,
               customColorValue: customColorValue,
             ),
             borderRadius: BorderRadius.circular(8),

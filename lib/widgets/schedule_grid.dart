@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/app_scope.dart';
 import '../viewmodels/schedule_view_model.dart';
@@ -11,16 +12,19 @@ import '../viewmodels/schedule_view_model.dart';
 import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
 import '../data/course_abbreviations.dart';
-import '../data/course_color_palette.dart';
+import '../data/course_color_sets.dart';
 import '../models/background_image_transform.dart';
 import '../models/course_block_data.dart';
+import '../models/course_color_override.dart';
 import '../models/course_color_preference.dart';
 import '../models/course_overlap_order.dart';
+import '../models/peer_overlay_course.dart';
 import '../models/schedule_row_height_mode.dart';
 import 'app_confirm_dialog.dart';
 import 'course_code_link.dart';
 import 'course_text_display.dart';
 import 'detail_row.dart';
+import 'hsv_color_picker.dart';
 import 'schedule_row_height.dart';
 import 'text_fit.dart';
 import 'transformed_background_image.dart';
@@ -42,6 +46,7 @@ class ScheduleGrid extends StatefulWidget {
     this.transitionKey = 0,
     this.transitionDirection = 1,
     this.onEmptySlotLongPress,
+    this.peerOverlayCourses = const [],
     required this.onRefresh,
   });
 
@@ -63,6 +68,9 @@ class ScheduleGrid extends StatefulWidget {
   final FutureOr<void> Function(int dayIndex, int startSection)?
   onEmptySlotLongPress;
 
+  /// 叠加显示的「同学的课」。画在自己的课程下面，所以重叠处仍以我的课为准。
+  final List<PeerOverlayCourse> peerOverlayCourses;
+
   /// 下拉刷新回调：课表区域的下拉手势最终交给它处理。
   ///
   /// 课表内容的高度恒等于视口高度（rowHeight 由视口高度反推，见下方推导），
@@ -83,6 +91,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
 
   /// 设置对象（行高模式/倍率在设置页改，改完要立刻重建课表）。
   Listenable? _settings;
+
+  /// 详情面板里当前展开调色区的那门课（按身份键，同一时刻只展开一张卡）。
+  ///
+  /// 以前调色盘是「再开一层底部弹层」，遮罩叠两层、卡片被盖住、退出要退两级。
+  /// 现在改成在卡片内部就地展开，展开状态在这里按课程身份保存，切换课程时
+  /// 自然收回去。
+  String? _expandedColorIdentity;
 
   @override
   void didChangeDependencies() {
@@ -210,6 +225,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
 
   void _showCourseDetails(CourseBlockData course) {
     final settings = AppScope.of(context).settings;
+    // 每次打开详情都是新的上下文，别让上一次展开的调色区自己跳出来。
+    _expandedColorIdentity = null;
+    // 面板内容在键盘弹出时需要自己往上顶：调色区里的颜色代码输入框在列表底部，
+    // 只靠 ListView 滚动的话，键盘一起来它就被盖住了。
+    final scrollController = ScrollController();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -226,99 +246,111 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         );
         return StatefulBuilder(
           builder: (context, setSheetState) {
+            // 键盘高度：面板整体上移这么多，内容就不会被输入法压住。
+            final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
             // 高度随内容自适应，最多占屏 88%，内容不多时不再留大片空白，
-            // 只有真正放不下时才允许滚动。
-            final maxSheetHeight = MediaQuery.of(context).size.height * 0.88;
-            return ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxSheetHeight),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: ListView(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 44,
-                          height: 5,
-                          decoration: BoxDecoration(
-                            color: AppColors.divider(context),
-                            borderRadius: BorderRadius.circular(999),
+            // 只有真正放不下时才允许滚动。可用高度要扣掉键盘，否则「最多 88%」
+            // 再加上键盘就会顶出屏幕。
+            final maxSheetHeight =
+                (MediaQuery.sizeOf(context).height - keyboardInset) * 0.88;
+            return Padding(
+              padding: EdgeInsets.only(bottom: keyboardInset),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxSheetHeight),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.card(context),
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(32),
+                    ),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: ListView(
+                      controller: scrollController,
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 44,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: AppColors.divider(context),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (courses.length == 1) ...[
-                        Text(
-                          '课程详情',
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                color: AppColors.textPrimary(context),
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                        const SizedBox(height: 10),
-                      ] else ...[
-                        // 多门重叠课程时才提示可拖动：这个交互没有别的入口，
-                        // 不告诉用户就只能靠长按碰运气。
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.drag_indicator_rounded,
-                              size: 16,
-                              color: AppColors.textSecondary(context),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '长按卡片可调整上下顺序',
-                              style: TextStyle(
+                        const SizedBox(height: 12),
+                        if (courses.length == 1) ...[
+                          Text(
+                            '课程详情',
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(
+                                  color: AppColors.textPrimary(context),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          const SizedBox(height: 10),
+                        ] else ...[
+                          // 多门重叠课程时才提示可拖动：这个交互没有别的入口，
+                          // 不告诉用户就只能靠长按碰运气。
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.drag_indicator_rounded,
+                                size: 16,
                                 color: AppColors.textSecondary(context),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 6),
+                              Text(
+                                '长按卡片可调整上下顺序',
+                                style: TextStyle(
+                                  color: AppColors.textSecondary(context),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        _buildRelatedCourseList(
+                          courses: courses,
+                          refresh: setSheetState,
+                          scrollController: scrollController,
+                          onReorder: (oldIndex, newIndex) {
+                            // 回调接的是 onReorderItem：newIndex 已经是"取出旧项
+                            // 之后"的最终插入位置，直接用，不用手动 ±1。
+                            final reordered = [...courses];
+                            reordered.insert(
+                              newIndex,
+                              reordered.removeAt(oldIndex),
+                            );
+                            setSheetState(() => courses = reordered);
+                            // 拖完立刻落盘：不依赖关闭面板的时机，中途去编辑某门课
+                            // 也不会把刚排好的顺序弄丢。
+                            settings.saveCourseOverlapOrder(
+                              groupKey,
+                              courseOverlapOrderOf(reordered),
+                            );
+                          },
+                          onCourseUpdated: (target, updatedCourse) {
+                            setSheetState(() {
+                              courses = [
+                                for (final current in courses)
+                                  _sameCourseIdentity(current, target)
+                                      ? viewModel.effectiveCourse(
+                                          updatedCourse,
+                                          week: widget.currentWeek,
+                                        )
+                                      : current,
+                              ];
+                            });
+                          },
                         ),
-                        const SizedBox(height: 10),
                       ],
-                      _buildRelatedCourseList(
-                        courses: courses,
-                        onReorder: (oldIndex, newIndex) {
-                          // 回调接的是 onReorderItem：newIndex 已经是"取出旧项
-                          // 之后"的最终插入位置，直接用，不用手动 ±1。
-                          final reordered = [...courses];
-                          reordered.insert(
-                            newIndex,
-                            reordered.removeAt(oldIndex),
-                          );
-                          setSheetState(() => courses = reordered);
-                          // 拖完立刻落盘：不依赖关闭面板的时机，中途去编辑某门课
-                          // 也不会把刚排好的顺序弄丢。
-                          settings.saveCourseOverlapOrder(
-                            groupKey,
-                            courseOverlapOrderOf(reordered),
-                          );
-                        },
-                        onCourseUpdated: (target, updatedCourse) {
-                          setSheetState(() {
-                            courses = [
-                              for (final current in courses)
-                                _sameCourseIdentity(current, target)
-                                    ? viewModel.effectiveCourse(
-                                        updatedCourse,
-                                        week: widget.currentWeek,
-                                      )
-                                    : current,
-                            ];
-                          });
-                        },
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -326,7 +358,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           },
         );
       },
-    );
+    ).whenComplete(scrollController.dispose);
   }
 
   /// 详情面板里的重叠课程列表：多门课时可以长按拖动改变上下顺序。
@@ -335,6 +367,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   /// 滚动——时间重叠的课程通常只有两三门，一屏放得下。
   Widget _buildRelatedCourseList({
     required List<CourseBlockData> courses,
+    required StateSetter refresh,
+    required ScrollController scrollController,
     required void Function(int oldIndex, int newIndex) onReorder,
     required void Function(CourseBlockData target, CourseBlockData updated)
     onCourseUpdated,
@@ -379,6 +413,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             child: _buildCourseDetailCard(
               context,
               item: item,
+              refresh: refresh,
+              scrollController: scrollController,
               onCourseUpdated: (updatedCourse) =>
                   onCourseUpdated(item, updatedCourse),
             ),
@@ -391,6 +427,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   Widget _buildCourseDetailCard(
     BuildContext context, {
     required CourseBlockData item,
+    required StateSetter refresh,
+    required ScrollController scrollController,
     required ValueChanged<CourseBlockData> onCourseUpdated,
   }) {
     final isExamItem = item.source == CourseDataSource.exam;
@@ -399,7 +437,14 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     final originalCourse = viewModel.originalCourseOf(item);
     final settings = AppScope.of(context).settings;
     final colorIdentity = courseColorIdentity(item);
-    final customColorValue = settings.courseColorOverrides[colorIdentity];
+    // 卡片上显示「此刻真正生效」的颜色：这一次 > 这一周 > 这门课。
+    final customColorValue = resolveCourseColorOverrideValue(
+      settings.courseColorOverrides,
+      colorIdentity,
+      week: widget.currentWeek,
+      dayIndex: item.dayIndex,
+      startSection: item.startSection,
+    );
     // 详情页不删「江阴」，只按需在地址后补注教学楼。
     final locationText = _detailLocation(
       item.location,
@@ -416,17 +461,28 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         children: [
           Row(
             children: [
-              Container(
-                width: 14,
-                height: 14,
-                decoration: BoxDecoration(
-                  color: AppColors.courseCardColor(
-                    context,
-                    item.color,
-                    scheme: settings.courseColorScheme,
-                    customColorValue: customColorValue,
+              // 这块自己监听设置：改色后只刷新这一个小方块，不必让整个
+              // 详情面板（含重叠课程列表）跟着重建一遍。
+              ListenableBuilder(
+                listenable: settings,
+                builder: (context, child) => Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: AppColors.courseCardColor(
+                      context,
+                      item.color,
+                      colorSet: settings.activeCourseColorSet,
+                      customColorValue: resolveCourseColorOverrideValue(
+                        settings.courseColorOverrides,
+                        colorIdentity,
+                        week: widget.currentWeek,
+                        dayIndex: item.dayIndex,
+                        startSection: item.startSection,
+                      ),
+                    ),
+                    borderRadius: BorderRadius.circular(4),
                   ),
-                  borderRadius: BorderRadius.circular(4),
                 ),
               ),
               const SizedBox(width: 10),
@@ -535,8 +591,17 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                   ),
                 const Spacer(),
                 IconButton(
-                  tooltip: customColorValue == null ? '自定义课程颜色' : '修改课程颜色',
-                  onPressed: () => _pickCourseColor(item),
+                  tooltip: _expandedColorIdentity == colorIdentity
+                      ? '收起颜色设置'
+                      : (customColorValue == null ? '自定义课程颜色' : '修改课程颜色'),
+                  onPressed: () {
+                    refresh(() {
+                      _expandedColorIdentity =
+                          _expandedColorIdentity == colorIdentity
+                          ? null
+                          : colorIdentity;
+                    });
+                  },
                   constraints: const BoxConstraints.tightFor(
                     width: 36,
                     height: 36,
@@ -572,6 +637,20 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 ),
               ],
             ),
+            // 调色区就展开在按钮行下方，不再开第二层弹层：不叠遮罩、不盖住
+            // 卡片，改完抬头就能看到标题旁那块颜色已经变了。
+            AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: _expandedColorIdentity == colorIdentity
+                  ? _CourseColorPanel(
+                      course: item,
+                      currentWeek: widget.currentWeek,
+                      scrollController: scrollController,
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
           ],
         ],
       ),
@@ -604,114 +683,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     }
     // 返回「有效形态」，面板里展示的才是用户实际要去的教室与时间。
     return viewModel.effectiveCourse(updated, week: widget.currentWeek);
-  }
-
-  Future<void> _pickCourseColor(CourseBlockData course) async {
-    final settings = AppScope.of(context).settings;
-    final identity = courseColorIdentity(course);
-    var selectedValue = settings.courseColorOverrides[identity];
-    final colors = <Color>{
-      ...settings.courseColorScheme.palette,
-      ...courseColorPalette,
-    }.toList(growable: false);
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) {
-          final maxHeight = MediaQuery.sizeOf(context).height * 0.72;
-          return ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxHeight),
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '课程颜色',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary(context),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      course.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary(context),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        child: Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
-                          children: [
-                            for (final color in colors)
-                              _CourseColorSwatch(
-                                color: color,
-                                selected: selectedValue == color.toARGB32(),
-                                onTap: () async {
-                                  final value = color.toARGB32();
-                                  await settings.setCourseColorOverride(
-                                    identity,
-                                    value,
-                                  );
-                                  if (context.mounted) {
-                                    setSheetState(() => selectedValue = value);
-                                  }
-                                },
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: selectedValue == null
-                                ? null
-                                : () async {
-                                    await settings.setCourseColorOverride(
-                                      identity,
-                                      null,
-                                    );
-                                    if (context.mounted) {
-                                      setSheetState(() => selectedValue = null);
-                                    }
-                                  },
-                            child: const Text('恢复方案默认'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: () => Navigator.of(sheetContext).pop(),
-                            child: const Text('完成'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
   }
 
   /// 从课表详情里删除自定义课程（与自定义课程页共用同一条数据通路）。
@@ -1551,6 +1522,24 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                       ),
                                     ),
                                   ),
+                                for (final peer in widget.peerOverlayCourses)
+                                  Positioned(
+                                    left:
+                                        timeColumnWidth +
+                                        peer.dayIndex * dayColumnWidth +
+                                        courseInset,
+                                    top:
+                                        sectionTop(peer.startSection) +
+                                        courseInset,
+                                    width: dayColumnWidth - courseInset * 2,
+                                    height:
+                                        sectionHeight(
+                                          peer.startSection,
+                                          peer.sectionCount,
+                                        ) -
+                                        courseInset * 2,
+                                    child: _PeerOverlayCard(peer: peer),
+                                  ),
                                 for (
                                   var courseIndex = 0;
                                   courseIndex < widget.courses.length;
@@ -1601,10 +1590,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                         final halfWidthBrackets = AppScope.of(
                                           context,
                                         ).settings.halfWidthBracketsInSchedule;
-                                        final useAbbreviations =
-                                            AppScope.of(
-                                              context,
-                                            ).settings.useCourseAbbreviations;
+                                        final useAbbreviations = AppScope.of(
+                                          context,
+                                        ).settings.useCourseAbbreviations;
                                         final displayTitle = scheduleCardText(
                                           courseDisplayName(
                                             course.title,
@@ -1643,15 +1631,24 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                 color: AppColors.courseCardColor(
                                                   context,
                                                   course.color,
-                                                  scheme: AppScope.of(
-                                                    context,
-                                                  ).settings.courseColorScheme,
+                                                  colorSet: AppScope.of(context)
+                                                      .settings
+                                                      .activeCourseColorSet,
                                                   customColorValue:
-                                                      AppScope.of(context)
-                                                          .settings
-                                                          .courseColorOverrides[courseColorIdentity(
-                                                        course,
-                                                      )],
+                                                      resolveCourseColorOverrideValue(
+                                                        AppScope.of(context)
+                                                            .settings
+                                                            .courseColorOverrides,
+                                                        courseColorIdentity(
+                                                          course,
+                                                        ),
+                                                        week:
+                                                            widget.currentWeek,
+                                                        dayIndex:
+                                                            course.dayIndex,
+                                                        startSection:
+                                                            course.startSection,
+                                                      ),
                                                 ),
                                                 borderRadius:
                                                     BorderRadius.circular(
@@ -2288,48 +2285,722 @@ String? _buildingForRomanNumeral(String location) {
   return null;
 }
 
+/// 课程详情里的行内颜色设置。
+///
+/// 入口只有一个：颜色代码。要么直接填 `RRGGBB`，要么点右侧取色器挑一个。
+/// 之前那版一展开就铺满当前配色集的几十个色块、下面还挂着「其它配色集」，
+/// 一屏颜色比课表本身还密：人得先在几十个近似色里找一个，找到的还未必是想要的，
+/// 而真正想做的往往只是「把这门课换成我知道的那个色值」。
+///
+/// 作用域仍然是三级（这门课 / 这一周 / 这一次）：「把这门课改个色」和
+/// 「就这一周临时区分一下」是两种真实需求，只有前者的话用完还得记得改回来。
+class _CourseColorPanel extends StatefulWidget {
+  const _CourseColorPanel({
+    required this.course,
+    required this.currentWeek,
+    required this.scrollController,
+  });
+
+  final CourseBlockData course;
+  final int? currentWeek;
+
+  /// 详情面板的外层滚动控制器：输入框获得焦点、键盘顶起来之后，
+  /// 用它把输入框滚到键盘上方。
+  final ScrollController scrollController;
+
+  @override
+  State<_CourseColorPanel> createState() => _CourseColorPanelState();
+}
+
+class _CourseColorPanelState extends State<_CourseColorPanel> {
+  CourseColorScope _scope = CourseColorScope.course;
+
+  /// 自定义颜色代码默认收起：它是「知道确切色值」时的进阶入口，
+  /// 大多数人只是想在配色集里点一个顺眼的，不该一上来就对着输入框。
+  bool _showHex = false;
+
+  /// 当前展开着看颜色的那套配色。
+  ///
+  /// 同时只展开一套：四套配色各摊一行色块的话，光挑颜色就要占掉小半屏。
+  /// 允许跨配色集取色 —— 用户想要的往往是「海盐那套里的某个青」，而不是
+  /// 「必须先把整套课表换过去」。
+  String? _expandedSetId;
+
+  final TextEditingController _hex = TextEditingController();
+  final FocusNode _hexFocus = FocusNode();
+  final GlobalKey _hexKey = GlobalKey();
+  bool _seeded = false;
+
+  /// 刚刚应用成功的提示语，几百毫秒内替换掉底部的配色集选择器。
+  ///
+  /// 不用 SnackBar：详情面板本身就是一层路由，贴底提示会被它整个盖住，
+  /// 用户点完色块什么反馈都看不到，才会觉得「点了没反应」。
+  String? _flash;
+  Timer? _flashTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _hexFocus.addListener(_onFocusChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 预填当前生效色：输入框是「微调」用的，从空白开始还得先去别处查色值。
+    if (_seeded) return;
+    _seeded = true;
+    _setHexSilently(formatHexColor(_effectiveColor()));
+    // 默认展开当前在用的那套，其余收成一行标题。
+    _expandedSetId = AppScope.of(context).settings.activeCourseColorSet.id;
+  }
+
+  @override
+  void dispose() {
+    _flashTimer?.cancel();
+    _hexFocus.removeListener(_onFocusChanged);
+    _hexFocus.dispose();
+    _hex.dispose();
+    super.dispose();
+  }
+
+  void _showFlash(String message) {
+    if (!mounted) return;
+    _flashTimer?.cancel();
+    setState(() => _flash = message);
+    _flashTimer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _flash = null);
+    });
+  }
+
+  void _onFocusChanged() {
+    if (!_hexFocus.hasFocus) return;
+    // 键盘高度要等系统 inset 更新之后才准，所以先滚一次、再补一次。
+    _ensureHexVisible();
+    Future<void>.delayed(const Duration(milliseconds: 320), () {
+      if (mounted && _hexFocus.hasFocus) _ensureHexVisible();
+    });
+  }
+
+  /// 把颜色代码输入框顶到键盘上方。
+  ///
+  /// 只靠 bottom sheet 的整体上浮还不够：面板内容高过可用高度时，输入框仍会
+  /// 留在列表底部被挡住，这里按它在屏幕上的实际位置补一次滚动。
+  void _ensureHexVisible() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = _hexKey.currentContext;
+      if (target == null) return;
+      final box = target.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) return;
+      final controller = widget.scrollController;
+      if (!controller.hasClients) return;
+      final top = box.localToGlobal(Offset.zero).dy;
+      final bottom = top + box.size.height;
+      final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+      final visibleBottom = MediaQuery.sizeOf(context).height - keyboard - 20;
+      if (bottom <= visibleBottom) return;
+      final next = (controller.offset + (bottom - visibleBottom) + 16).clamp(
+        controller.position.minScrollExtent,
+        controller.position.maxScrollExtent,
+      );
+      controller.animateTo(
+        next,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  /// 改写输入框内容。输入区自己监听 controller，这里不需要重建整个面板 ——
+  /// 每敲一个字就把几十个色块重建一遍，正是之前输入时卡顿的来源。
+  void _setHexSilently(String value) {
+    _hex.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  String get _identity => courseColorIdentity(widget.course);
+
+  bool get _hasWeek => widget.currentWeek != null;
+
+  /// 此刻卡片上真正显示的颜色：有覆盖用覆盖，否则走当前配色集的槽位映射。
+  Color _effectiveColor() {
+    final settings = AppScope.of(context).settings;
+    final override = resolveCourseColorOverrideValue(
+      settings.courseColorOverrides,
+      _identity,
+      week: widget.currentWeek,
+      dayIndex: widget.course.dayIndex,
+      startSection: widget.course.startSection,
+    );
+    if (override != null) return Color(override);
+    return courseColorInSet(widget.course.color, settings.activeCourseColorSet);
+  }
+
+  Future<void> _apply(Color color) async {
+    final settings = AppScope.of(context).settings;
+    // 触感反馈先给："已经生效了"这件事必须在手指离开的瞬间就有回应，
+    // 等落盘回来再提示会有明显延迟。
+    HapticFeedback.selectionClick();
+    await settings.setCourseColorOverrideAt(
+      identity: _identity,
+      scope: _scope,
+      colorValue: color.toARGB32(),
+      week: widget.currentWeek,
+      dayIndex: widget.course.dayIndex,
+      startSection: widget.course.startSection,
+    );
+    _setHexSilently(formatHexColor(color));
+    _showFlash('已应用到「${_scope.label}」');
+  }
+
+  Future<void> _clear() async {
+    final settings = AppScope.of(context).settings;
+    await settings.setCourseColorOverrideAt(
+      identity: _identity,
+      scope: _scope,
+      week: widget.currentWeek,
+      dayIndex: widget.course.dayIndex,
+      startSection: widget.course.startSection,
+    );
+    _setHexSilently(formatHexColor(_effectiveColor()));
+    _showFlash('已恢复配色集默认');
+  }
+
+  Future<void> _openPicker(Color initial) async {
+    final picked = await showHsvColorPicker(
+      context,
+      initial: initial,
+      title: '选择课程颜色',
+    );
+    if (picked == null || !mounted) return;
+    _setHexSilently(formatHexColor(picked));
+    await _apply(picked);
+  }
+
+  void _toggleHex() {
+    final next = !_showHex;
+    setState(() => _showHex = next);
+    if (!next) {
+      _hexFocus.unfocus();
+      return;
+    }
+    // 展开即聚焦：点「自定义」就是想输色值，再让用户点一次输入框是多余动作。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _hexFocus.requestFocus();
+      _ensureHexVisible();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = AppScope.of(context).settings;
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) {
+        final sets = settings.courseColorSets;
+        final activeSetId = settings.activeCourseColorSet.id;
+        final overrides = settings.courseColorOverrides;
+        final savedHere = scopedCourseColorOverrideValue(
+          overrides,
+          _identity,
+          scope: _scope,
+          week: widget.currentWeek,
+          dayIndex: widget.course.dayIndex,
+          startSection: widget.course.startSection,
+        );
+        final effective = resolveCourseColorOverrideValue(
+          overrides,
+          _identity,
+          week: widget.currentWeek,
+          dayIndex: widget.course.dayIndex,
+          startSection: widget.course.startSection,
+        );
+        return Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          decoration: BoxDecoration(
+            color: AppColors.card(context),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.divider(context)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _scopeChips(context),
+              const SizedBox(height: 6),
+              // 配色集列表：每套一行标题，只有展开的那套在下方铺一行色块。
+              for (final set in sets)
+                _colorSetSection(
+                  context,
+                  set: set,
+                  activeSetId: activeSetId,
+                  savedHere: savedHere,
+                  effective: effective,
+                ),
+              const SizedBox(height: 2),
+              Row(
+                children: [
+                  // 应用后短暂显示结果，代替会详情弹层盖住的 SnackBar。
+                  if (_flash != null)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.check_circle_rounded,
+                          size: 15,
+                          color: Color(0xFF3E9C67),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          _flash!,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF3E9C67),
+                          ),
+                        ),
+                      ],
+                    ),
+                  const Spacer(),
+                  if (savedHere != null)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 34),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        foregroundColor: AppColors.textSecondary(context),
+                      ),
+                      onPressed: _clear,
+                      child: const Text('恢复默认'),
+                    ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 34),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: _showHex
+                          ? AppColors.primaryDeep
+                          : AppColors.textSecondary(context),
+                    ),
+                    onPressed: _toggleHex,
+                    icon: Icon(
+                      _showHex
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      size: 17,
+                    ),
+                    label: const Text('自定义', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+              if (_showHex) _hexEditor(context, savedHere, effective),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// 一套配色的折叠行：标题一行，展开时下方铺一行色块。
+  Widget _colorSetSection(
+    BuildContext context, {
+    required CourseColorSet set,
+    required String activeSetId,
+    required int? savedHere,
+    required int? effective,
+  }) {
+    final expanded = _expandedSetId == set.id;
+    final isActive = set.id == activeSetId;
+    // 同一套配色里可能有重复色值，展示时去重，免得一行里出现两个一样的块。
+    final swatches = <Color>{...set.colors}.toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => setState(
+              () => _expandedSetId = _expandedSetId == set.id ? null : set.id,
+            ),
+            borderRadius: BorderRadius.circular(7),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+              child: Row(
+                children: [
+                  Text(
+                    set.label,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                      color: isActive
+                          ? AppColors.primaryDeep
+                          : AppColors.textSecondary(context),
+                    ),
+                  ),
+                  if (isActive) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      '当前',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryDeep.withValues(alpha: 0.75),
+                      ),
+                    ),
+                  ],
+                  const Spacer(),
+                  Icon(
+                    expanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_right_rounded,
+                    size: 18,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (expanded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 2, 0, 6),
+            child: SizedBox(
+              height: 34,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.zero,
+                itemCount: swatches.length,
+                // 定宽 + itemExtent：只构建可见的几个，滚动不重建整排。
+                itemExtent: 42,
+                itemBuilder: (context, index) {
+                  final color = swatches[index];
+                  return RepaintBoundary(
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _CourseColorSwatch(
+                        color: color,
+                        selected: savedHere == color.toARGB32(),
+                        inherited:
+                            savedHere == null && effective == color.toARGB32(),
+                        onTap: () => _apply(color),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 颜色代码编辑区。
+  ///
+  /// 单独挂在 controller 上：输入时只重建这一小块，不再顺带把上面那排色块
+  /// 重建一遍 —— 那是之前打字发卡的主要原因。
+  Widget _hexEditor(BuildContext context, int? savedHere, int? effective) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _hex,
+      builder: (context, value, child) =>
+          _buildHexEditor(context, savedHere, effective, value.text),
+    );
+  }
+
+  Widget _buildHexEditor(
+    BuildContext context,
+    int? savedHere,
+    int? effective,
+    String text,
+  ) {
+    final typed = parseHexColor(text);
+    final hasInput = text.trim().isNotEmpty;
+    final preview = typed ?? _effectiveColor();
+    final status = !hasInput
+        ? '填 6 位十六进制，或点右侧取色器'
+        : typed == null
+        ? '格式不对：需要 6 位十六进制，如 A8DADC'
+        : savedHere != null
+        ? '已按「${_scope.label}」指定'
+        : effective != null
+        ? '当前沿用上一级指定的颜色'
+        : '跟随配色集「${AppScope.of(context).settings.activeCourseColorSet.label}」';
+
+    return Padding(
+      // key 挂在这里而不是输入框上：滚动时要的是「预览块 + 输入框 + 提示」
+      // 整块都在键盘上方，只抬起输入框的话提示还是会被切掉。
+      key: _hexKey,
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              // 预览块显示的就是「卡片会变成的样子」，深色模式下也是加深后的
+              // 那一版，不会选的时候一个色、贴到卡片上又是另一个色。
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: AppColors.courseCardColor(
+                    context,
+                    preview,
+                    customColorValue: preview.toARGB32(),
+                  ),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: AppColors.divider(context)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _hex,
+                  focusNode: _hexFocus,
+                  textCapitalization: TextCapitalization.characters,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.4,
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: '颜色代码',
+                    hintText: 'A8DADC',
+                    border: const OutlineInputBorder(),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    suffixIcon: IconButton(
+                      tooltip: '取色器',
+                      onPressed: () => _openPicker(preview),
+                      icon: const Icon(Icons.colorize_rounded, size: 18),
+                    ),
+                    suffixIconConstraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
+                    ),
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9a-fA-F#]')),
+                    LengthLimitingTextInputFormatter(7),
+                  ],
+                  onSubmitted: (_) {
+                    if (typed != null) _apply(typed);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 42),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  textStyle: const TextStyle(fontSize: 13),
+                ),
+                onPressed: typed == null ? null : () => _apply(typed),
+                child: const Text('应用'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            status,
+            style: TextStyle(
+              fontSize: 11.5,
+              color: hasInput && typed == null
+                  ? Theme.of(context).colorScheme.error
+                  : AppColors.textSecondary(context),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 作用域选择。
+  ///
+  /// 不用 ChoiceChip：它自带 32 的触控高度、上下各一圈留白，三个摆下来要吃掉
+  /// 一整行还多。这里用自绘的小胶囊（约 24 高），把空间留给色块。
+  Widget _scopeChips(BuildContext context) {
+    final options = <CourseColorScope>[
+      CourseColorScope.course,
+      if (_hasWeek) CourseColorScope.week,
+      if (_hasWeek) CourseColorScope.instance,
+    ];
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [for (final scope in options) _scopeChip(context, scope)],
+    );
+  }
+
+  Widget _scopeChip(BuildContext context, CourseColorScope scope) {
+    final selected = _scope == scope;
+    // 写具体周次和节次，用户能确认自己改的到底是哪一周、哪一节。
+    final label = scope == CourseColorScope.week
+        ? '第 ${widget.currentWeek} 周'
+        : scope == CourseColorScope.course
+        ? '这门课'
+        : '这一次 §${widget.course.startSection + 1}';
+    return Material(
+      color: selected
+          ? AppColors.primaryDeep.withValues(alpha: 0.14)
+          : Colors.transparent,
+      borderRadius: BorderRadius.circular(7),
+      child: InkWell(
+        onTap: () {
+          setState(() => _scope = scope);
+          _setHexSilently(formatHexColor(_effectiveColor()));
+        },
+        borderRadius: BorderRadius.circular(7),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(
+              color: selected
+                  ? AppColors.primaryDeep.withValues(alpha: 0.55)
+                  : AppColors.divider(context),
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.2,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected
+                  ? AppColors.primaryDeep
+                  : AppColors.textSecondary(context),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 快速选色用的方形色块。
 class _CourseColorSwatch extends StatelessWidget {
   const _CourseColorSwatch({
     required this.color,
     required this.selected,
     required this.onTap,
+    this.inherited = false,
   });
 
   final Color color;
   final bool selected;
+
+  /// 这一级没设过色，但显示的是上一级（或配色集）给的颜色。
+  final bool inherited;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final foreground = color.computeLuminance() > 0.48
+    // 色块渲染的是「卡片实际会变成的颜色」：深色主题下就是加深后的那一版。
+    final surface = AppColors.courseCardColor(
+      context,
+      color,
+      customColorValue: color.toARGB32(),
+    );
+    final foreground = surface.computeLuminance() > 0.45
         ? const Color(0xFF30264C)
         : Colors.white;
+    final hex = formatHexColor(color);
     return Semantics(
       button: true,
       selected: selected,
-      label: selected ? '当前课程颜色' : '选择课程颜色',
+      label: selected ? '当前颜色 #$hex' : '颜色 #$hex',
       child: Material(
-        color: color,
-        borderRadius: BorderRadius.circular(10),
+        color: surface,
+        borderRadius: BorderRadius.circular(9),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            width: 38,
-            height: 38,
+          borderRadius: BorderRadius.circular(9),
+          child: Container(
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(9),
               border: Border.all(
                 color: selected
                     ? AppColors.primaryDeep
+                    : inherited
+                    ? AppColors.primaryDeep.withValues(alpha: 0.45)
                     : const Color(0x22000000),
-                width: selected ? 2.2 : 0.8,
+                width: selected ? 2.2 : (inherited ? 1.6 : 0.8),
               ),
             ),
             child: selected
-                ? Icon(Icons.check_rounded, size: 20, color: foreground)
+                ? Icon(Icons.check_rounded, size: 21, color: foreground)
                 : null,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 叠加在课表上的「同学的课」。
+///
+/// 刻意做得比自己的课轻：半透明填充 + 细描边 + 昵称角标，一眼能分出
+/// 「这是我的课」和「这是他这节有课」。用 [IgnorePointer] 包住，不抢点击和
+/// 长按手势——空白处仍然是添加课程的入口。
+class _PeerOverlayCard extends StatelessWidget {
+  const _PeerOverlayCard({required this.peer});
+
+  final PeerOverlayCourse peer;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = HSLColor.fromAHSL(1, peer.hue, 0.55, 0.55).toColor();
+    final dark = AppColors.isDark(context);
+    final fill = accent.withValues(alpha: dark ? 0.26 : 0.16);
+    final textColor = dark
+        ? Color.lerp(accent, Colors.white, 0.72)!
+        : Color.lerp(accent, const Color(0xFF20182E), 0.58)!;
+    return IgnorePointer(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(4, 3, 4, 3),
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: accent.withValues(alpha: 0.75), width: 1.2),
+        ),
+        child: ClipRect(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  peer.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    height: 1.15,
+                    fontWeight: FontWeight.w600,
+                    color: textColor,
+                  ),
+                ),
+              ),
+              Text(
+                peer.owner,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 8.5,
+                  height: 1.1,
+                  color: textColor.withValues(alpha: 0.85),
+                ),
+              ),
+            ],
           ),
         ),
       ),

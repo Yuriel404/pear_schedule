@@ -9,6 +9,7 @@ import '../data/schedule_data.dart';
 import '../models/classroom_course_entry.dart';
 import '../models/course_block_data.dart';
 import '../models/course_color_preference.dart';
+import '../models/course_color_override.dart';
 import '../viewmodels/classroom_schedule_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -720,7 +721,10 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         CourseDetailSheetData(
           title: course.courseName,
           color: AppColors.primaryDeep,
-          customColorValue: settings.courseColorOverrides[colorIdentity],
+          customColorValue: resolveCourseColorOverrideValue(
+            settings.courseColorOverrides,
+            colorIdentity,
+          ),
           rows: [
             CourseDetailRowData('教室', course.roomName),
             CourseDetailRowData(
@@ -1372,8 +1376,12 @@ class ClassroomWeekPage extends StatelessWidget {
         CourseDetailSheetData(
           title: block.title,
           color: block.color,
-          customColorValue:
-              settings.courseColorOverrides[courseColorIdentity(block)],
+          customColorValue: resolveCourseColorOverrideValue(
+            settings.courseColorOverrides,
+            courseColorIdentity(block),
+            dayIndex: block.dayIndex,
+            startSection: block.startSection,
+          ),
           rows: [
             CourseDetailRowData('教室', roomName),
             CourseDetailRowData(

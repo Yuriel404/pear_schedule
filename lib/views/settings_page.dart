@@ -4,11 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
-import '../data/course_color_palette.dart';
 import '../models/schedule_row_height_mode.dart';
 import 'backup_page.dart';
 import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
+import 'course_color_sets_page.dart';
 import 'exam_score_settings_page.dart';
 import 'storage_cleanup_page.dart';
 import 'widget_settings_page.dart';
@@ -823,105 +823,87 @@ class DataPrivacySettingsPage extends StatelessWidget {
 
 Widget _buildCourseColorSchemeCard(BuildContext context) {
   final settings = AppScope.of(context).settings;
-  final selected = settings.courseColorScheme;
+  final active = settings.activeCourseColorSet;
   return _buildSettingCard(
     context,
-    title: '配色方案',
-    description: '切换全局方案后所有课程立即换色；单门课程可在课程详情点调色盘单独指定。',
-    child: Column(
-      children: [
-        for (final scheme in CourseColorScheme.values) ...[
-          if (scheme != CourseColorScheme.values.first)
-            const SizedBox(height: 8),
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => settings.setCourseColorScheme(scheme),
-              borderRadius: BorderRadius.circular(12),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 11,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme == selected
-                      ? AppColors.primaryTint.withValues(alpha: 0.72)
-                      : AppColors.card(context),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: scheme == selected
-                        ? AppColors.primaryDeep
-                        : AppColors.divider(context),
-                  ),
-                ),
-                child: Row(
+    title: '课程配色',
+    description: '单门课程可在详情里按「这门课 / 这一周 / 这一次」单独指定颜色。',
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const CourseColorSetsPage(),
+            settings: const RouteSettings(name: '/settings/theme/colors'),
+          ),
+        ),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+          decoration: BoxDecoration(
+            color: AppColors.cardSoft(context),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.divider(context)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      width: 58,
-                      child: Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
+                    Text(
+                      active.label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary(context),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    // 一整条色带比原来「四个小方块」更能看出这套配色的基调：
+                    // 四套方案的前四个颜色本来就长得差不多，缩略图几乎没有信息量。
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: Row(
                         children: [
-                          for (final color in scheme.palette.take(4))
-                            Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: color,
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(
-                                  color: AppColors.isDark(context)
-                                      ? const Color(0x33FFFFFF)
-                                      : const Color(0x16000000),
-                                ),
+                          for (final color in active.colors.take(14))
+                            Expanded(
+                              child: Container(
+                                height: 14,
+                                color: AppColors.isDark(context)
+                                    ? AppColors.courseCardColor(
+                                        context,
+                                        color,
+                                        customColorValue: color.toARGB32(),
+                                      )
+                                    : color,
                               ),
                             ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            scheme.label,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary(context),
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            scheme.description,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: AppColors.textSecondary(context),
-                            ),
-                          ),
-                        ],
+                    const SizedBox(height: 6),
+                    Text(
+                      '${active.capacity} 个颜色，共 '
+                      '${settings.courseColorSets.length} 套可选',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary(context),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      scheme == selected
-                          ? Icons.check_circle_rounded
-                          : Icons.circle_outlined,
-                      size: 20,
-                      color: scheme == selected
-                          ? AppColors.primaryDeep
-                          : AppColors.textSecondary(context),
                     ),
                   ],
                 ),
               ),
-            ),
+              const SizedBox(width: 10),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.textSecondary(context),
+              ),
+            ],
           ),
-        ],
-      ],
+        ),
+      ),
     ),
   );
 }
@@ -1466,13 +1448,32 @@ Widget _snackBarStyleChips(BuildContext context) {
           selected:
               AppScope.of(context).settings.floatingSnackBar ==
               (option.$1 == 'floating'),
-          onSelected: (_) => AppScope.of(
-            context,
-          ).settings.setFloatingSnackBar(option.$1 == 'floating'),
+          onSelected: (_) =>
+              _applySnackBarStyle(context, option.$1 == 'floating'),
           selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
         ),
     ],
   );
+}
+
+/// 切换提示条样式，并立刻用新样式弹一条。
+///
+/// 光改一个开关，用户没有任何办法知道「Toast」和「SnackBar」差在哪，只能
+/// 等下次别处弹提示时碰运气。切完马上弹一条，样式差异当场可见。
+Future<void> _applySnackBarStyle(BuildContext context, bool floating) async {
+  final settings = AppScope.of(context).settings;
+  final messenger = ScaffoldMessenger.of(context);
+  await settings.setFloatingSnackBar(floating);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          floating ? '提示：现在是 Toast，悬浮在内容上方' : '提示：现在是 SnackBar，贴底并撑满宽度',
+        ),
+        duration: const Duration(milliseconds: 2200),
+      ),
+    );
 }
 
 /// 「时间轴与网格」二级设置页。

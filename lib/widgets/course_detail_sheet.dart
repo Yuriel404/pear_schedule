@@ -101,9 +101,9 @@ Future<void> showCourseDetailSheet(
                               color: AppColors.courseCardColor(
                                 context,
                                 data.color,
-                                scheme: AppScope.of(
+                                colorSet: AppScope.of(
                                   context,
-                                ).settings.courseColorScheme,
+                                ).settings.activeCourseColorSet,
                                 customColorValue: data.customColorValue,
                               ),
                               borderRadius: BorderRadius.circular(4),
