@@ -224,11 +224,11 @@ class WidgetTimelineTest {
     }
 
     @Test
-    fun `folded week uses larger fixed text sizes`() {
-        assertEquals(20f, weekTextSizeSp(1))
-        assertEquals(18f, weekTextSizeSp(2))
-        assertEquals(14f, weekTextSizeSp(4))
-        assertEquals(9f, weekTextSizeSp(7))
+    fun `past days fold only while enough days remain visible`() {
+        assertEquals(true, shouldFoldPastDays(weekOffset = 0, todayIndex = 4))
+        assertEquals(false, shouldFoldPastDays(weekOffset = 0, todayIndex = 5))
+        assertEquals(false, shouldFoldPastDays(weekOffset = 0, todayIndex = 6))
+        assertEquals(false, shouldFoldPastDays(weekOffset = -1, todayIndex = 3))
     }
 
     @Test

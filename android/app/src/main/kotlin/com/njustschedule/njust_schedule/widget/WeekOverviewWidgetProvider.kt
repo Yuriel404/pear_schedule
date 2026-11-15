@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.njustschedule.njust_schedule.R
@@ -129,12 +128,7 @@ class WeekOverviewWidgetProvider : AppWidgetProvider() {
             val brand = context.getColor(R.color.widget_brand)
             val secondary = context.getColor(R.color.widget_secondary)
             val todayIndex = WidgetDates.daysBetween(monday, today).coerceIn(0, 6)
-            val visibleDayCount = if (offset == 0) {
-                (7 - todayIndex).coerceAtLeast(1)
-            } else {
-                7
-            }
-            val courseTextSize = weekTextSizeSp(visibleDayCount)
+            val foldPastDays = shouldFoldPastDays(offset, todayIndex)
             var courseCount = 0
             var foldedCount = 0
             val foldedLabels = mutableListOf<String>()
@@ -160,7 +154,7 @@ class WeekOverviewWidgetProvider : AppWidgetProvider() {
                 val courses = data?.coursesOn(date).orEmpty()
                     .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
                 courseCount += courses.size
-                val foldPastDay = offset == 0 && dayOffset < todayIndex
+                val foldPastDay = foldPastDays && dayOffset < todayIndex
                 if (foldPastDay) {
                     foldedCount += courses.size
                     foldedLabels.add(WidgetDates.weekdayOf(date).removePrefix("周"))
@@ -178,11 +172,6 @@ class WeekOverviewWidgetProvider : AppWidgetProvider() {
                     if (date == today) brand else secondary,
                 )
                 views.setTextViewText(dayTextIds[dayOffset], weekCoursesText(courses))
-                views.setTextViewTextSize(
-                    dayTextIds[dayOffset],
-                    TypedValue.COMPLEX_UNIT_SP,
-                    courseTextSize,
-                )
             }
 
             val pastSummaryVisible =
@@ -297,21 +286,9 @@ fun teachingWeekNumber(startDate: String, monday: String): Int? {
     return days / 7 + 1
 }
 
-/**
- * 折叠的天数越多，展开行越高，字号才允许同步放大。
- *
- * 这是按展开天数取固定档位，不是 AutoSize：满周始终 9sp，周日单独展开时才
- * 使用大字号，避免为了塞下文字把内容缩到不可读。
- */
-fun weekTextSizeSp(visibleDayCount: Int): Float = when (visibleDayCount.coerceIn(1, 7)) {
-    1 -> 20f
-    2 -> 18f
-    3 -> 16f
-    4 -> 14f
-    5 -> 12f
-    6 -> 10.5f
-    else -> 9f
-}
+/** 周末只剩一两天，折叠后会把单行拉得过高，因此周末恢复完整七天。 */
+fun shouldFoldPastDays(weekOffset: Int, todayIndex: Int): Boolean =
+    weekOffset == 0 && todayIndex in 0..4
 
 private object WeekWidgetStateStore {
     private const val PREFS_NAME = "widget_week_state"
