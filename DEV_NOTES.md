@@ -59,6 +59,12 @@
 
 ## UI 组件与弹窗
 
+- **云端备份恢复界面统一**：GitHub Releases 与百度网盘此前各自维护版本选择器、
+  恢复策略面板和时间、大小格式化函数，长文件名与窄屏滚动的修复也容易只落到一侧。
+  现统一使用 `lib/widgets/cloud_backup_restore_sheet.dart`，两个渠道只保留授权、列表
+  获取与下载逻辑；独立背景图缩略图和可选恢复仍由百度网盘渠道传入。共享组件的版本
+  选择、恢复策略、背景图选项与格式化行为由
+  `test/widgets/cloud_backup_restore_sheet_test.dart` 覆盖。
 - **新增 MD3 通用弹窗**：`lib/widgets/app_dialog.dart`（`AppDialog` / `showAppDialog`），
   实现 MD3 的圆角（28dp）、层级（6dp，同时给 `surfaceTint`）、响应式宽度
   （`min(560, 屏宽-48)`、不小于 280）、窄屏按钮堆叠规则、emphasized 动效曲线与

@@ -8,6 +8,7 @@ import '../app/app_colors.dart';
 import '../services/backup_service.dart';
 import '../services/github_oauth_link_service.dart';
 import '../services/github_release_backup_service.dart';
+import '../widgets/cloud_backup_restore_sheet.dart';
 
 class GitHubReleaseBackupCard extends StatefulWidget {
   const GitHubReleaseBackupCard({
@@ -371,19 +372,44 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
       final version = await showModalBottomSheet<GitHubBackupVersion>(
         context: context,
         showDragHandle: true,
-        builder: (_) => _ReleaseVersionPicker(versions: versions),
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => CloudBackupVersionPicker<GitHubBackupVersion>(
+          title: '选择 Release 版本',
+          versions: [
+            for (final version in versions)
+              CloudBackupVersionItem<GitHubBackupVersion>(
+                value: version,
+                fileName: version.fileName,
+                createdAt: version.createdAt,
+                sizeBytes: version.size,
+                passwordProtected: version.passwordProtected,
+              ),
+          ],
+        ),
       );
       if (version == null || !mounted) return;
-      final policy = await showModalBottomSheet<BackupRestorePolicy>(
+      final options = await showModalBottomSheet<CloudBackupRestoreOptions>(
         context: context,
         showDragHandle: true,
-        builder: (_) => _ReleaseRestorePolicySheet(version: version),
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => CloudBackupRestoreSheet(
+          fileName: version.fileName,
+          createdAt: version.createdAt,
+          passwordProtected: version.passwordProtected,
+        ),
       );
-      if (policy == null || !mounted) return;
+      if (options == null || !mounted) return;
       setState(() => _busy = true);
       final bytes = await _service.downloadBackup(version);
       if (!mounted) return;
-      await widget.onRestoreBackup(bytes, version.fileName, policy, true);
+      await widget.onRestoreBackup(
+        bytes,
+        version.fileName,
+        options.policy,
+        false,
+      );
       if (!mounted) return;
       setState(() => _busy = false);
     } catch (error) {
@@ -802,225 +828,4 @@ class _RepositoryPicker extends StatelessWidget {
       ),
     );
   }
-}
-
-class _ReleaseVersionPicker extends StatelessWidget {
-  const _ReleaseVersionPicker({required this.versions});
-
-  final List<GitHubBackupVersion> versions;
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-        ),
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          children: [
-            Text(
-              '选择 Release 版本',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            const SizedBox(height: 16),
-            for (final version in versions)
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(
-                  color: AppColors.cardSoft(context),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 5,
-                  ),
-                  leading: const Icon(Icons.inventory_2_outlined),
-                  title: Text(
-                    version.fileName,
-                    maxLines: 3,
-                    softWrap: true,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    '${_formatReleaseTime(version.createdAt)}'
-                    '  ${_formatReleaseBytes(version.size)}'
-                    '${version.passwordProtected ? '  有口令' : '  无口令'}',
-                    maxLines: 3,
-                    softWrap: true,
-                  ),
-                  isThreeLine: true,
-                  onTap: () => Navigator.of(context).pop(version),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ReleaseRestorePolicySheet extends StatefulWidget {
-  const _ReleaseRestorePolicySheet({required this.version});
-
-  final GitHubBackupVersion version;
-
-  @override
-  State<_ReleaseRestorePolicySheet> createState() =>
-      _ReleaseRestorePolicySheetState();
-}
-
-class _ReleaseRestorePolicySheetState
-    extends State<_ReleaseRestorePolicySheet> {
-  BackupRestorePolicy? _policy;
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '选择恢复方式',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              '${_formatReleaseTime(widget.version.createdAt)}'
-              '${widget.version.passwordProtected ? '  有口令' : '  无口令'}',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-            const SizedBox(height: 14),
-            _ReleasePolicyOption(
-              selected: _policy == BackupRestorePolicy.overwrite,
-              title: '覆盖本机数据',
-              description: '备份中的设置和内容覆盖本机同名项目。',
-              onTap: () =>
-                  setState(() => _policy = BackupRestorePolicy.overwrite),
-            ),
-            const SizedBox(height: 8),
-            _ReleasePolicyOption(
-              selected: _policy == BackupRestorePolicy.keepExisting,
-              title: '仅补齐缺失项',
-              description: '本机已有内容保持不变，只写入缺失项目。',
-              onTap: () =>
-                  setState(() => _policy = BackupRestorePolicy.keepExisting),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: _policy == null
-                    ? null
-                    : () => Navigator.of(context).pop(_policy),
-                child: const Text('继续恢复'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ReleasePolicyOption extends StatelessWidget {
-  const _ReleasePolicyOption({
-    required this.selected,
-    required this.title,
-    required this.description,
-    required this.onTap,
-  });
-
-  final bool selected;
-  final String title;
-  final String description;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected
-          ? AppColors.primaryDeep.withValues(alpha: 0.08)
-          : AppColors.cardSoft(context),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                selected
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_off_rounded,
-                size: 20,
-                color: selected
-                    ? AppColors.primaryDeep
-                    : AppColors.textSecondary(context),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      description,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.4,
-                        color: AppColors.textSecondary(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-String _formatReleaseTime(DateTime value) {
-  final local = value.toLocal();
-  String two(int number) => number.toString().padLeft(2, '0');
-  return '${local.year}-${two(local.month)}-${two(local.day)} '
-      '${two(local.hour)}:${two(local.minute)}';
-}
-
-String _formatReleaseBytes(int bytes) {
-  if (bytes <= 0) return '大小未知';
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
 }

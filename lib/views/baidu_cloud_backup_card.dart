@@ -9,6 +9,7 @@ import '../app/app_scope.dart';
 import '../services/baidu_netdisk_service.dart';
 import '../services/baidu_oauth_link_service.dart';
 import '../services/backup_service.dart';
+import '../widgets/cloud_backup_restore_sheet.dart';
 
 class BaiduCloudBackupCard extends StatefulWidget {
   const BaiduCloudBackupCard({
@@ -214,20 +215,38 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
         _toast('百度网盘里还没有梨课程备份');
         return;
       }
+      final items = [
+        for (final version in catalog.versions) _baiduVersionItem(version),
+      ];
       final version = await showModalBottomSheet<BaiduBackupVersion>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => _CloudRestorePicker(catalog: catalog),
+        builder: (_) => CloudBackupVersionPicker<BaiduBackupVersion>(
+          title: '选择备份版本',
+          versions: items,
+        ),
       );
       if (version == null || !mounted) return;
-      final options = await showModalBottomSheet<_CloudRestoreOptions>(
+      final background = version.background;
+      final options = await showModalBottomSheet<CloudBackupRestoreOptions>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => _RestorePolicySheet(version: version),
+        builder: (_) => CloudBackupRestoreSheet(
+          fileName: version.file.name,
+          createdAt: _baiduBackupCreatedAt(version),
+          passwordProtected: version.metadata?.passwordProtected,
+          background: background == null
+              ? null
+              : CloudBackupBackgroundInfo(
+                  sizeBytes: background.size,
+                  thumbnailUrl: background.thumbnailUrl,
+                  thumbnailHeaders: const {'User-Agent': 'pan.baidu.com'},
+                ),
+        ),
       );
       if (options == null || !mounted) return;
       setState(() => _busy = true);
@@ -501,8 +520,8 @@ class _BaiduAccountSummary extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                '已用 ${_formatCloudBytes(account.usedBytes)} / '
-                '${_formatCloudBytes(account.totalBytes)}',
+                '已用 ${formatCloudBackupBytes(account.usedBytes)} / '
+                '${formatCloudBackupBytes(account.totalBytes)}',
                 style: TextStyle(fontSize: 11.5, color: secondary),
               ),
             ],
@@ -513,367 +532,34 @@ class _BaiduAccountSummary extends StatelessWidget {
   }
 }
 
-class _CloudRestorePicker extends StatelessWidget {
-  const _CloudRestorePicker({required this.catalog});
-
-  final BaiduRestoreCatalog catalog;
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-        ),
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          children: [
-            Text(
-              '选择备份版本',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            if (catalog.versions.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              for (final version in catalog.versions)
-                _BackupVersionTile(version: version),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BackupVersionTile extends StatelessWidget {
-  const _BackupVersionTile({required this.version});
-
-  final BaiduBackupVersion version;
-
-  @override
-  Widget build(BuildContext context) {
-    final metadata = version.metadata;
-    final appVersion = metadata?.appVersion.trim() ?? '';
-    final background = version.background;
-    final createdAt = metadata != null && metadata.createdAt.year > 1970
-        ? metadata.createdAt
-        : version.file.modifiedAt;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => Navigator.of(context).pop(version),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 1),
-                child: Icon(Icons.settings_backup_restore_rounded, size: 21),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      version.file.name,
-                      softWrap: true,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      '${_formatCloudTime(createdAt)}'
-                      '${appVersion.isEmpty ? '' : '  v$appVersion'}'
-                      '${background == null ? '' : '  含背景图 ${_formatCloudBytes(background.size)}'}'
-                      '${metadata == null
-                          ? ''
-                          : metadata.passwordProtected
-                          ? '  有口令'
-                          : '  无口令'}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.45,
-                        color: AppColors.textSecondary(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.textSecondary(context),
-              ),
-            ],
+CloudBackupVersionItem<BaiduBackupVersion> _baiduVersionItem(
+  BaiduBackupVersion version,
+) {
+  final metadata = version.metadata;
+  final appVersion = metadata?.appVersion.trim() ?? '';
+  final background = version.background;
+  return CloudBackupVersionItem<BaiduBackupVersion>(
+    value: version,
+    fileName: version.file.name,
+    createdAt: _baiduBackupCreatedAt(version),
+    passwordProtected: metadata?.passwordProtected,
+    extraDetails: [
+      if (appVersion.isNotEmpty) 'v$appVersion',
+      if (background != null) '含背景图 ${formatCloudBackupBytes(background.size)}',
+    ].join('  '),
+    background: background == null
+        ? null
+        : CloudBackupBackgroundInfo(
+            sizeBytes: background.size,
+            thumbnailUrl: background.thumbnailUrl,
+            thumbnailHeaders: const {'User-Agent': 'pan.baidu.com'},
           ),
-        ),
-      ),
-    );
-  }
+  );
 }
 
-class _RestorePolicySheet extends StatefulWidget {
-  const _RestorePolicySheet({required this.version});
-
-  final BaiduBackupVersion version;
-
-  @override
-  State<_RestorePolicySheet> createState() => _RestorePolicySheetState();
-}
-
-class _CloudRestoreOptions {
-  const _CloudRestoreOptions({
-    required this.policy,
-    required this.restoreBackground,
-  });
-
-  final BackupRestorePolicy policy;
-  final bool restoreBackground;
-}
-
-class _RestorePolicySheetState extends State<_RestorePolicySheet> {
-  BackupRestorePolicy? _policy;
-  bool _restoreBackground = true;
-
-  @override
-  Widget build(BuildContext context) {
-    final metadata = widget.version.metadata;
-    final appVersion = metadata?.appVersion.trim() ?? '';
-    final createdAt = metadata != null && metadata.createdAt.year > 1970
-        ? metadata.createdAt
-        : widget.version.file.modifiedAt;
-    final secondary = AppColors.textSecondary(context);
-    return SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
-        ),
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
-          children: [
-            Text(
-              '选择恢复方式',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              '${_formatCloudTime(createdAt)}'
-              '${appVersion.isEmpty ? '' : '  v$appVersion'}'
-              '${metadata == null
-                  ? ''
-                  : metadata.passwordProtected
-                  ? '  有口令'
-                  : '  无口令'}',
-              style: TextStyle(fontSize: 12, height: 1.5, color: secondary),
-            ),
-            const SizedBox(height: 14),
-            _RestorePolicyOption(
-              selected: _policy == BackupRestorePolicy.overwrite,
-              icon: Icons.sync_alt_rounded,
-              title: '覆盖本机数据',
-              description: '备份中的设置和内容会覆盖本机同名项目，未涉及的数据保留。',
-              onTap: () =>
-                  setState(() => _policy = BackupRestorePolicy.overwrite),
-            ),
-            const SizedBox(height: 8),
-            _RestorePolicyOption(
-              selected: _policy == BackupRestorePolicy.keepExisting,
-              icon: Icons.playlist_add_check_rounded,
-              title: '仅补齐缺失项',
-              description: '本机已有的设置和内容保持不变，只写入当前没有的项目。',
-              onTap: () =>
-                  setState(() => _policy = BackupRestorePolicy.keepExisting),
-            ),
-            if (widget.version.background != null) ...[
-              const SizedBox(height: 8),
-              Material(
-                color: AppColors.cardSoft(context),
-                borderRadius: BorderRadius.circular(14),
-                child: Column(
-                  children: [
-                    if (widget.version.background!.thumbnailUrl.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Image.network(
-                            widget.version.background!.thumbnailUrl,
-                            width: double.infinity,
-                            height: 112,
-                            fit: BoxFit.cover,
-                            cacheWidth: 480,
-                            headers: const {'User-Agent': 'pan.baidu.com'},
-                            errorBuilder: (_, _, _) => ColoredBox(
-                              color: AppColors.card(context),
-                              child: const SizedBox(
-                                height: 112,
-                                child: Center(
-                                  child: Icon(Icons.broken_image_outlined),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    CheckboxListTile(
-                      value: _restoreBackground,
-                      onChanged: (value) {
-                        setState(() => _restoreBackground = value ?? false);
-                      },
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                      ),
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text(
-                        '同时恢复背景图',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '${_formatCloudBytes(widget.version.background!.size)}'
-                        '  位置、缩放和旋转会随备份一起恢复',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.textSecondary(context),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: _policy == null
-                    ? null
-                    : () => Navigator.of(context).pop(
-                        _CloudRestoreOptions(
-                          policy: _policy!,
-                          restoreBackground:
-                              widget.version.background != null &&
-                              _restoreBackground,
-                        ),
-                      ),
-                child: const Text('继续恢复'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RestorePolicyOption extends StatelessWidget {
-  const _RestorePolicyOption({
-    required this.selected,
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.onTap,
-  });
-
-  final bool selected;
-  final IconData icon;
-  final String title;
-  final String description;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected
-          ? AppColors.primaryDeep.withValues(alpha: 0.08)
-          : AppColors.cardSoft(context),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                selected
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_off_rounded,
-                size: 20,
-                color: selected
-                    ? AppColors.primaryDeep
-                    : AppColors.textSecondary(context),
-              ),
-              const SizedBox(width: 10),
-              Icon(icon, size: 19, color: AppColors.primaryDeep),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary(context),
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      description,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.45,
-                        color: AppColors.textSecondary(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-String _formatCloudBytes(int bytes) {
-  if (bytes <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  var value = bytes.toDouble();
-  var unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  return '${value.toStringAsFixed(value >= 10 || unit == 0 ? 0 : 1)} '
-      '${units[unit]}';
-}
-
-String _formatCloudTime(DateTime value) {
-  String two(int number) => number.toString().padLeft(2, '0');
-  return '${value.year}-${two(value.month)}-${two(value.day)} '
-      '${two(value.hour)}:${two(value.minute)}';
+DateTime _baiduBackupCreatedAt(BaiduBackupVersion version) {
+  final metadata = version.metadata;
+  return metadata != null && metadata.createdAt.year > 1970
+      ? metadata.createdAt
+      : version.file.modifiedAt;
 }
