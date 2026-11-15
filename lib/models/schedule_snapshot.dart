@@ -80,12 +80,14 @@ class ScheduleSnapshot {
   /// 快照前缀，用来区分别的文本。
   static const String codePrefix = 'NJSC1:';
 
-  String get displayOwner => owner.trim().isEmpty ? '同学' : owner.trim();
+  String get displayOwner => sanitizeScheduleOwner(owner).isEmpty
+      ? '同学'
+      : sanitizeScheduleOwner(owner);
 
-  String get id => '$owner-$createdAt';
+  String get id => '${sanitizeScheduleOwner(owner)}-$createdAt';
 
   Map<String, Object?> toJson() => {
-    'n': owner,
+    'n': sanitizeScheduleOwner(owner),
     'a': createdAt,
     'c': [for (final course in courses) course.toJson()],
   };
@@ -108,7 +110,9 @@ class ScheduleSnapshot {
       final json = utf8.decode(base64Url.decode(padded));
       final payload = jsonDecode(json);
       if (payload is! Map) return null;
-      final owner = (payload['n']?.toString() ?? '').trim();
+      final owner = sanitizeScheduleOwner(
+        (payload['n']?.toString() ?? '').trim(),
+      );
       final createdAt = payload['a'];
       final rawCourses = payload['c'];
       if (rawCourses is! List) return null;
@@ -125,6 +129,15 @@ class ScheduleSnapshot {
       return null;
     }
   }
+}
+
+/// 教务姓名通常是「姓名(学号)」；课表协作只需要昵称，不能把学号写进分享码。
+String sanitizeScheduleOwner(String raw) {
+  final text = raw.replaceAll('\u00a0', ' ').trim();
+  if (text.isEmpty) return '';
+  return text
+      .replaceFirst(RegExp(r'\s*[\(（]\s*[A-Za-z0-9]{6,24}\s*[\)）]\s*$'), '')
+      .trim();
 }
 
 /// 一段连续的空闲节次。
