@@ -196,27 +196,18 @@ class WidgetTimelineTest {
     }
 
     @Test
-    fun `week widget items keep every course in current week`() {
-        val monday = WidgetDates.mondayOf(date)
-        val data = WidgetData(
-            hasStartDate = true,
-            term = "2026-2027-1",
-            days = listOf(
-                WidgetDay(
-                    date = monday,
-                    courses = listOf(
-                        course("a", "高等数学", 0, "08:00", "09:40"),
-                        course("b", "大学物理", 2, "10:00", "11:40"),
-                        course("c", "数据结构", 4, "14:00", "16:30"),
-                    ),
-                ),
+    fun `week overview keeps every course in one day line`() {
+        val text = weekCoursesText(
+            listOf(
+                course("a", "高等数学", 0, "08:00", "09:40"),
+                course("b", "大学物理", 2, "10:00", "11:40"),
+                course("c", "数据结构", 4, "14:00", "16:30"),
             ),
         )
 
-        val items = weekWidgetItems(data, today = monday)
-
-        assertEquals(3, items.size)
-        assertEquals(listOf("高等数学", "大学物理", "数据结构"), items.map { it.course.title })
+        assertTrue(text.contains("高等数学"))
+        assertTrue(text.contains("大学物理"))
+        assertTrue(text.contains("数据结构"))
     }
 
     @Test
