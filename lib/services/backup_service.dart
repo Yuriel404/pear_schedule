@@ -36,11 +36,9 @@ class BackupService {
   /// 生成不含中文的备份文件名，避免部分文件管理器和分享目标改写中文附件名。
   static String fileNameFor(DateTime now) {
     String two(int value) => value.toString().padLeft(2, '0');
-    String three(int value) => value.toString().padLeft(3, '0');
     final stamp =
         '${now.year}${two(now.month)}${two(now.day)}-'
-        '${two(now.hour)}${two(now.minute)}${two(now.second)}-'
-        '${three(now.millisecond)}';
+        '${two(now.hour)}${two(now.minute)}${two(now.second)}';
     return '$fileNamePrefix-$stamp.$fileExtension';
   }
 
