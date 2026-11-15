@@ -6,10 +6,11 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
 import '../services/backup_service.dart';
-import '../services/github_gist_service.dart';
+import '../services/github_oauth_link_service.dart';
+import '../services/github_release_backup_service.dart';
 
-class GitHubGistBackupCard extends StatefulWidget {
-  const GitHubGistBackupCard({
+class GitHubReleaseBackupCard extends StatefulWidget {
+  const GitHubReleaseBackupCard({
     super.key,
     required this.createBackup,
     required this.onRestoreBackup,
@@ -26,20 +27,31 @@ class GitHubGistBackupCard extends StatefulWidget {
     bool restoreBackground,
   )
   onRestoreBackup;
-  final GitHubGistService? service;
+  final GitHubReleaseBackupService? service;
 
   @override
-  State<GitHubGistBackupCard> createState() => _GitHubGistBackupCardState();
+  State<GitHubReleaseBackupCard> createState() =>
+      _GitHubReleaseBackupCardState();
 }
 
-class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
-  late final GitHubGistService _service = widget.service ?? GitHubGistService();
-  GitHubGistUser? _user;
+class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
+  late final GitHubReleaseBackupService _service =
+      widget.service ?? GitHubReleaseBackupService();
+  late final GitHubOAuthLinkService _oauth = GitHubOAuthLinkService();
+
+  StreamSubscription<Uri>? _oauthSubscription;
+  GitHubBackupUser? _user;
+  GitHubBackupRepository? _repository;
+  Uri? _installationUri;
   String? _error;
   bool _loading = true;
   bool _busy = false;
+  bool _waitingForOAuth = false;
 
-  bool get _supported => !kIsWeb;
+  bool get _supported =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   @override
   void initState() {
@@ -52,29 +64,37 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
   }
 
   Future<void> _bootstrap() async {
+    await _oauth.start();
+    _oauthSubscription = _oauth.links.listen(_handleOAuthCallback);
+    final pending = await _oauth.consumeInitial();
+    if (pending != null) return;
     if (!await _service.hasSavedAuthorization()) {
       if (mounted) setState(() => _loading = false);
       return;
     }
-    await _loadUser();
+    await _loadAccount();
   }
 
-  Future<void> _loadUser() async {
+  Future<void> _loadAccount() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final user = await _service.fetchUser();
+      final repository = await _service.selectedRepository();
       if (!mounted) return;
       setState(() {
         _user = user;
+        _repository = repository;
         _loading = false;
       });
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _user = null;
+        _repository = null;
         _loading = false;
         _error = _describe(error);
       });
@@ -83,28 +103,88 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
 
   Future<void> _connect() async {
     if (!_service.isConfigured) {
-      setState(() => _error = 'GitHub App 尚未配置');
+      setState(() => _error = 'GitHub 授权网关尚未配置');
       return;
     }
+    setState(() {
+      _error = null;
+      _waitingForOAuth = true;
+    });
+    try {
+      final uri = await _service.authorizationUri();
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened) {
+        throw const GitHubBackupException('没有找到可用的浏览器');
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _waitingForOAuth = false;
+        _error = _describe(error);
+      });
+    }
+  }
+
+  Future<void> _handleOAuthCallback(Uri uri) async {
+    if (!mounted || _busy) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final authorization = await _service.startDeviceAuthorization();
+      final user = await _service.completeBrowserAuthorization(uri);
+      if (!mounted) return;
+      setState(() {
+        _user = user;
+        _busy = false;
+        _waitingForOAuth = false;
+      });
+      await _chooseRepository();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _waitingForOAuth = false;
+        _error = _describe(error);
+      });
+    }
+  }
+
+  Future<void> _chooseRepository() async {
+    if (_busy || _user == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final repositories = await _service.listPrivateRepositories();
       if (!mounted) return;
       setState(() => _busy = false);
-      final user = await showDialog<GitHubGistUser>(
+      if (repositories.isEmpty) {
+        final installation = await _service.installationUri();
+        if (!mounted) return;
+        setState(() {
+          _installationUri = installation;
+          _error = '没有可用的私有仓库。请先把梨课程 GitHub App 安装到至少一个私有仓库。';
+        });
+        return;
+      }
+      final selected = await showModalBottomSheet<GitHubBackupRepository>(
         context: context,
-        barrierDismissible: false,
-        builder: (_) => _GitHubDeviceDialog(
-          service: _service,
-          authorization: authorization,
+        showDragHandle: true,
+        builder: (_) => _RepositoryPicker(
+          repositories: repositories,
+          selectedId: _repository?.id,
         ),
       );
-      if (user == null || !mounted) return;
-      setState(() => _user = user);
-      _toast('GitHub 已连接');
+      if (selected == null || !mounted) return;
+      await _service.selectRepository(selected);
+      if (!mounted) return;
+      setState(() {
+        _repository = selected;
+        _installationUri = null;
+      });
+      _toast('已选择 ${selected.fullName}');
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -114,8 +194,17 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
     }
   }
 
+  Future<void> _openInstallation() async {
+    final uri = _installationUri;
+    if (uri == null) return;
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && mounted) {
+      setState(() => _error = '无法打开 GitHub App 安装页面');
+    }
+  }
+
   Future<void> _upload() async {
-    if (_busy) return;
+    if (_busy || _repository == null) return;
     setState(() => _busy = true);
     try {
       final backup = await widget.createBackup();
@@ -130,7 +219,7 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
       );
       if (!mounted) return;
       setState(() => _busy = false);
-      _toast('备份已上传到 GitHub Gist');
+      _toast('备份已上传到 GitHub Release');
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -141,26 +230,26 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
   }
 
   Future<void> _restore() async {
-    if (_busy) return;
+    if (_busy || _repository == null) return;
     setState(() => _busy = true);
     try {
       final versions = await _service.listBackups();
       if (!mounted) return;
       setState(() => _busy = false);
       if (versions.isEmpty) {
-        _toast('GitHub Gist 里还没有梨课程备份');
+        _toast('GitHub Release 里还没有梨课程备份');
         return;
       }
-      final version = await showModalBottomSheet<GitHubGistVersion>(
+      final version = await showModalBottomSheet<GitHubBackupVersion>(
         context: context,
         showDragHandle: true,
-        builder: (_) => _GistVersionPicker(versions: versions),
+        builder: (_) => _ReleaseVersionPicker(versions: versions),
       );
       if (version == null || !mounted) return;
       final policy = await showModalBottomSheet<BackupRestorePolicy>(
         context: context,
         showDragHandle: true,
-        builder: (_) => _GistRestorePolicySheet(version: version),
+        builder: (_) => _ReleaseRestorePolicySheet(version: version),
       );
       if (policy == null || !mounted) return;
       setState(() => _busy = true);
@@ -183,7 +272,10 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
     if (!mounted) return;
     setState(() {
       _user = null;
+      _repository = null;
+      _installationUri = null;
       _error = null;
+      _waitingForOAuth = false;
     });
     _toast('已断开 GitHub');
   }
@@ -196,6 +288,13 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
 
   String _describe(Object error) =>
       error.toString().replaceFirst('Exception: ', '');
+
+  @override
+  void dispose() {
+    unawaited(_oauthSubscription?.cancel());
+    _oauth.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -215,14 +314,14 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
           Row(
             children: [
               const Icon(
-                Icons.code_rounded,
+                Icons.inventory_2_outlined,
                 color: AppColors.primaryDeep,
                 size: 20,
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'GitHub Gist',
+                  'GitHub Releases',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -233,20 +332,22 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
               if (connected)
                 IconButton(
                   tooltip: '刷新 GitHub',
-                  onPressed: _busy ? null : () => unawaited(_loadUser()),
+                  onPressed: _busy ? null : () => unawaited(_loadAccount()),
                   icon: const Icon(Icons.refresh_rounded, size: 19),
                 ),
               if (connected)
                 PopupMenuButton<String>(
-                  tooltip: 'Gist 设置',
+                  tooltip: 'GitHub 备份设置',
                   onSelected: (value) {
-                    if (value == 'disconnect') unawaited(_disconnect());
+                    if (value == 'repository') {
+                      unawaited(_chooseRepository());
+                    } else if (value == 'disconnect') {
+                      unawaited(_disconnect());
+                    }
                   },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(
-                      value: 'disconnect',
-                      child: Text('断开连接'),
-                    ),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'repository', child: Text('更换备份仓库')),
+                    PopupMenuItem(value: 'disconnect', child: Text('断开连接')),
                   ],
                 ),
             ],
@@ -254,7 +355,7 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
           const SizedBox(height: 8),
           if (!_supported)
             Text(
-              'GitHub Gist 备份目前仅支持 Android 与 iOS。',
+              'GitHub Releases 备份目前仅支持 Android 与 iOS。',
               style: TextStyle(fontSize: 12, height: 1.5, color: secondary),
             )
           else if (_loading)
@@ -273,19 +374,14 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
               ],
             )
           else if (connected)
-            _GitHubAccountSummary(user: _user!)
+            _GitHubAccountSummary(user: _user!, repository: _repository)
           else
             Text(
-              _service.isConfigured ? '备份将保存到你自己的私密 Gist。' : 'GitHub App 尚未配置。',
+              _service.isConfigured
+                  ? '浏览器授权完成后自动返回梨课程，完整备份保存到你选择的私有仓库 Release。'
+                  : 'GitHub 授权网关尚未配置。',
               style: TextStyle(fontSize: 12, height: 1.5, color: secondary),
             ),
-          if (_supported && connected) ...[
-            const SizedBox(height: 6),
-            Text(
-              '私密 Gist 仍可通过链接访问。',
-              style: TextStyle(fontSize: 11.5, color: secondary),
-            ),
-          ],
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -297,8 +393,25 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
               ),
             ),
           ],
+          if (_installationUri != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => unawaited(_openInstallation()),
+              icon: const Icon(Icons.open_in_new_rounded, size: 17),
+              label: const Text('安装 GitHub App'),
+            ),
+          ],
           const SizedBox(height: 12),
-          if (_supported && connected)
+          if (_supported && connected && _repository == null)
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _busy ? null : () => unawaited(_chooseRepository()),
+                icon: const Icon(Icons.folder_outlined, size: 18),
+                label: const Text('选择私有备份仓库'),
+              ),
+            )
+          else if (_supported && connected)
             Column(
               children: [
                 SizedBox(
@@ -306,7 +419,7 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
                   child: FilledButton.icon(
                     onPressed: _busy ? null : () => unawaited(_upload()),
                     icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                    label: const Text('上传备份'),
+                    label: const Text('上传完整备份'),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -315,7 +428,7 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
                   child: OutlinedButton.icon(
                     onPressed: _busy ? null : () => unawaited(_restore()),
                     icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                    label: const Text('从 Gist 恢复'),
+                    label: const Text('从 Release 恢复'),
                   ),
                 ),
               ],
@@ -328,7 +441,9 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
                     ? null
                     : () => unawaited(_connect()),
                 icon: const Icon(Icons.code_rounded, size: 18),
-                label: const Text('GitHub'),
+                label: Text(
+                  _waitingForOAuth ? '重新打开 GitHub 授权' : '使用浏览器连接 GitHub',
+                ),
               ),
             ),
           if (_busy) ...[
@@ -341,105 +456,11 @@ class _GitHubGistBackupCardState extends State<GitHubGistBackupCard> {
   }
 }
 
-class _GitHubDeviceDialog extends StatefulWidget {
-  const _GitHubDeviceDialog({
-    required this.service,
-    required this.authorization,
-  });
-
-  final GitHubGistService service;
-  final GitHubDeviceAuthorization authorization;
-
-  @override
-  State<_GitHubDeviceDialog> createState() => _GitHubDeviceDialogState();
-}
-
-class _GitHubDeviceDialogState extends State<_GitHubDeviceDialog> {
-  bool _cancelled = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_poll());
-  }
-
-  Future<void> _poll() async {
-    try {
-      final user = await widget.service.pollAuthorization(
-        widget.authorization,
-        isCancelled: () => _cancelled,
-      );
-      if (mounted && !_cancelled) Navigator.of(context).pop(user);
-    } catch (error) {
-      if (!mounted || _cancelled) return;
-      setState(() => _error = error.toString());
-    }
-  }
-
-  void _cancel() {
-    _cancelled = true;
-    Navigator.of(context).pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('连接 GitHub'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('在 GitHub 输入此代码：', style: TextStyle(fontSize: 12)),
-          const SizedBox(height: 8),
-          SelectableText(
-            widget.authorization.userCode,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 12),
-          TextButton.icon(
-            onPressed: () => unawaited(
-              launchUrl(
-                widget.authorization.verificationUri,
-                mode: LaunchMode.externalApplication,
-              ),
-            ),
-            icon: const Icon(Icons.open_in_new_rounded, size: 17),
-            label: const Text('打开 GitHub'),
-          ),
-          const SizedBox(height: 8),
-          if (_error != null)
-            Text(
-              _error!,
-              style: const TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: Color(0xFFB42318),
-              ),
-            )
-          else
-            const Row(
-              children: [
-                SizedBox(
-                  width: 15,
-                  height: 15,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                SizedBox(width: 9),
-                Text('等待授权…', style: TextStyle(fontSize: 12)),
-              ],
-            ),
-        ],
-      ),
-      actions: [TextButton(onPressed: _cancel, child: const Text('取消'))],
-    );
-  }
-}
-
 class _GitHubAccountSummary extends StatelessWidget {
-  const _GitHubAccountSummary({required this.user});
+  const _GitHubAccountSummary({required this.user, required this.repository});
 
-  final GitHubGistUser user;
+  final GitHubBackupUser user;
+  final GitHubBackupRepository? repository;
 
   @override
   Widget build(BuildContext context) {
@@ -480,13 +501,15 @@ class _GitHubAccountSummary extends StatelessWidget {
                   color: AppColors.textPrimary(context),
                 ),
               ),
-              if (user.login.isNotEmpty && user.login != user.displayName) ...[
-                const SizedBox(height: 2),
-                Text(
-                  '@${user.login}',
-                  style: TextStyle(fontSize: 11.5, color: secondary),
-                ),
-              ],
+              const SizedBox(height: 2),
+              Text(
+                repository == null
+                    ? '尚未选择私有备份仓库'
+                    : '${repository!.fullName}  私有仓库',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: secondary),
+              ),
             ],
           ),
         ),
@@ -495,10 +518,73 @@ class _GitHubAccountSummary extends StatelessWidget {
   }
 }
 
-class _GistVersionPicker extends StatelessWidget {
-  const _GistVersionPicker({required this.versions});
+class _RepositoryPicker extends StatelessWidget {
+  const _RepositoryPicker({
+    required this.repositories,
+    required this.selectedId,
+  });
 
-  final List<GitHubGistVersion> versions;
+  final List<GitHubBackupRepository> repositories;
+  final int? selectedId;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            Text(
+              '选择私有备份仓库',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary(context),
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              '梨课程会在这个仓库中创建 Release，不会写入默认分支。',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+            const SizedBox(height: 14),
+            for (final repository in repositories)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.cardSoft(context),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: ListTile(
+                  leading: Icon(
+                    repository.id == selectedId
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.lock_outline_rounded,
+                  ),
+                  title: Text(repository.fullName),
+                  subtitle: const Text('私有仓库'),
+                  onTap: () => Navigator.of(context).pop(repository),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReleaseVersionPicker extends StatelessWidget {
+  const _ReleaseVersionPicker({required this.versions});
+
+  final List<GitHubBackupVersion> versions;
 
   @override
   Widget build(BuildContext context) {
@@ -513,7 +599,7 @@ class _GistVersionPicker extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
             Text(
-              '选择 Gist 版本',
+              '选择 Release 版本',
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
@@ -521,7 +607,37 @@ class _GistVersionPicker extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            for (final version in versions) _GistVersionTile(version: version),
+            for (final version in versions)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.cardSoft(context),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
+                  ),
+                  leading: const Icon(Icons.inventory_2_outlined),
+                  title: Text(
+                    version.fileName,
+                    maxLines: 3,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    '${_formatReleaseTime(version.createdAt)}'
+                    '  ${_formatReleaseBytes(version.size)}'
+                    '${version.passwordProtected ? '  有口令' : '  无口令'}',
+                    maxLines: 3,
+                    softWrap: true,
+                  ),
+                  isThreeLine: true,
+                  onTap: () => Navigator.of(context).pop(version),
+                ),
+              ),
           ],
         ),
       ),
@@ -529,54 +645,18 @@ class _GistVersionPicker extends StatelessWidget {
   }
 }
 
-class _GistVersionTile extends StatelessWidget {
-  const _GistVersionTile({required this.version});
+class _ReleaseRestorePolicySheet extends StatefulWidget {
+  const _ReleaseRestorePolicySheet({required this.version});
 
-  final GitHubGistVersion version;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        leading: const Icon(Icons.settings_backup_restore_rounded),
-        title: Text(
-          version.fileName,
-          maxLines: 3,
-          softWrap: true,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        subtitle: Text(
-          '${_formatGistTime(version.createdAt)}'
-          '  ${_formatGistBytes(version.size)}'
-          '${version.passwordProtected ? '  有口令' : '  无口令'}',
-          maxLines: 3,
-          softWrap: true,
-        ),
-        isThreeLine: true,
-        onTap: () => Navigator.of(context).pop(version),
-      ),
-    );
-  }
-}
-
-class _GistRestorePolicySheet extends StatefulWidget {
-  const _GistRestorePolicySheet({required this.version});
-
-  final GitHubGistVersion version;
+  final GitHubBackupVersion version;
 
   @override
-  State<_GistRestorePolicySheet> createState() =>
-      _GistRestorePolicySheetState();
+  State<_ReleaseRestorePolicySheet> createState() =>
+      _ReleaseRestorePolicySheetState();
 }
 
-class _GistRestorePolicySheetState extends State<_GistRestorePolicySheet> {
+class _ReleaseRestorePolicySheetState
+    extends State<_ReleaseRestorePolicySheet> {
   BackupRestorePolicy? _policy;
 
   @override
@@ -599,7 +679,7 @@ class _GistRestorePolicySheetState extends State<_GistRestorePolicySheet> {
             ),
             const SizedBox(height: 5),
             Text(
-              '${_formatGistTime(widget.version.createdAt)}'
+              '${_formatReleaseTime(widget.version.createdAt)}'
               '${widget.version.passwordProtected ? '  有口令' : '  无口令'}',
               style: TextStyle(
                 fontSize: 12,
@@ -607,7 +687,7 @@ class _GistRestorePolicySheetState extends State<_GistRestorePolicySheet> {
               ),
             ),
             const SizedBox(height: 14),
-            _GistPolicyOption(
+            _ReleasePolicyOption(
               selected: _policy == BackupRestorePolicy.overwrite,
               title: '覆盖本机数据',
               description: '备份中的设置和内容覆盖本机同名项目。',
@@ -615,7 +695,7 @@ class _GistRestorePolicySheetState extends State<_GistRestorePolicySheet> {
                   setState(() => _policy = BackupRestorePolicy.overwrite),
             ),
             const SizedBox(height: 8),
-            _GistPolicyOption(
+            _ReleasePolicyOption(
               selected: _policy == BackupRestorePolicy.keepExisting,
               title: '仅补齐缺失项',
               description: '本机已有内容保持不变，只写入缺失项目。',
@@ -639,8 +719,8 @@ class _GistRestorePolicySheetState extends State<_GistRestorePolicySheet> {
   }
 }
 
-class _GistPolicyOption extends StatelessWidget {
-  const _GistPolicyOption({
+class _ReleasePolicyOption extends StatelessWidget {
+  const _ReleasePolicyOption({
     required this.selected,
     required this.title,
     required this.description,
@@ -708,14 +788,14 @@ class _GistPolicyOption extends StatelessWidget {
   }
 }
 
-String _formatGistTime(DateTime value) {
+String _formatReleaseTime(DateTime value) {
   final local = value.toLocal();
   String two(int number) => number.toString().padLeft(2, '0');
   return '${local.year}-${two(local.month)}-${two(local.day)} '
       '${two(local.hour)}:${two(local.minute)}';
 }
 
-String _formatGistBytes(int bytes) {
+String _formatReleaseBytes(int bytes) {
   if (bytes <= 0) return '大小未知';
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';

@@ -148,6 +148,12 @@ function githubAppRedirectUri(env) {
   return (env.GITHUB_APP_REDIRECT_URI || DEFAULT_GITHUB_APP_REDIRECT_URI).trim();
 }
 
+function githubInstallUrl(env) {
+  const slug = (env.GITHUB_APP_SLUG || "").trim();
+  if (!/^[A-Za-z0-9-]+$/.test(slug)) return "";
+  return `https://github.com/apps/${slug}/installations/new`;
+}
+
 function validState(value) {
   return typeof value === "string" && /^[A-Za-z0-9._~-]{16,256}$/.test(value);
 }
@@ -209,6 +215,7 @@ function githubAuthorizationUrl(requestUrl, env) {
   authorize.searchParams.set("client_id", env.GITHUB_CLIENT_ID);
   authorize.searchParams.set("redirect_uri", githubRedirectUri(env));
   authorize.searchParams.set("state", state);
+  authorize.searchParams.set("scope", "offline_access");
   authorize.searchParams.set("code_challenge", codeChallenge);
   authorize.searchParams.set("code_challenge_method", "S256");
   authorize.searchParams.set("prompt", "select_account");
@@ -494,6 +501,7 @@ export default {
           provider: "github",
           configured: githubConfigured(env),
           app_redirect_uri: githubAppRedirectUri(env),
+          install_url: githubInstallUrl(env),
         }, githubConfigured(env) ? 200 : 500);
       }
 

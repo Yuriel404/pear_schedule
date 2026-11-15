@@ -27,7 +27,9 @@ class MainActivity : FlutterActivity() {
     private var backupChannel: MethodChannel? = null
     private var pendingBackupUri: Uri? = null
     private var oauthChannel: MethodChannel? = null
-    private var pendingOAuthUri: Uri? = null
+    private var githubOAuthChannel: MethodChannel? = null
+    private var pendingBaiduOAuthUri: Uri? = null
+    private var pendingGithubOAuthUri: Uri? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -35,7 +37,7 @@ class MainActivity : FlutterActivity() {
         // 系统「用梨课程打开」会把 .likecheng 备份作为 content:// URI 交进来。
         // 原生层只负责读取并暂存，Dart 启动后再主动取走并进入恢复页。
         pendingBackupUri = backupUriOf(intent)
-        pendingOAuthUri = baiduOAuthUriOf(intent)
+        routeOAuthUri(oauthUriOf(intent))
         val backupChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "njust_schedule/opened_backup",
@@ -55,8 +57,25 @@ class MainActivity : FlutterActivity() {
         oauthChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "takeInitial" -> {
-                    val uri = pendingOAuthUri
-                    pendingOAuthUri = null
+                    val uri = pendingBaiduOAuthUri
+                    pendingBaiduOAuthUri = null
+                    result.success(uri?.toString())
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+
+        val githubOAuthChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/github_oauth",
+        )
+        this.githubOAuthChannel = githubOAuthChannel
+        githubOAuthChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "takeInitial" -> {
+                    val uri = pendingGithubOAuthUri
+                    pendingGithubOAuthUri = null
                     result.success(uri?.toString())
                 }
 
@@ -219,10 +238,7 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val oauthUri = baiduOAuthUriOf(intent)
-        if (oauthUri != null) {
-            pendingOAuthUri = oauthUri
-            oauthChannel?.invokeMethod("available", null)
+        if (routeOAuthUri(oauthUriOf(intent))) {
             return
         }
         val backupUri = backupUriOf(intent)
@@ -254,16 +270,34 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun baiduOAuthUriOf(intent: Intent?): Uri? {
+    private fun oauthUriOf(intent: Intent?): Uri? {
         val uri = intent?.data ?: return null
         return if (
             uri.scheme.equals("likecheng", ignoreCase = true) &&
-            uri.host.equals("oauth", ignoreCase = true) &&
-            uri.path.orEmpty().startsWith("/baidu")
+            uri.host.equals("oauth", ignoreCase = true)
         ) {
             uri
         } else {
             null
+        }
+    }
+
+    private fun routeOAuthUri(uri: Uri?): Boolean {
+        val path = uri?.path.orEmpty()
+        return when {
+            path.startsWith("/baidu") -> {
+                pendingBaiduOAuthUri = uri
+                oauthChannel?.invokeMethod("available", null)
+                true
+            }
+
+            path.startsWith("/github") -> {
+                pendingGithubOAuthUri = uri
+                githubOAuthChannel?.invokeMethod("available", null)
+                true
+            }
+
+            else -> false
         }
     }
 

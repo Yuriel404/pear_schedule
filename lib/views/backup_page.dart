@@ -8,7 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../app/app_colors.dart';
 import '../services/backup_service.dart';
 import 'baidu_cloud_backup_card.dart';
-import 'github_gist_backup_card.dart';
+import 'github_release_backup_card.dart';
 
 /// 备份与恢复：把本机数据打包加密成单文件，交给用户自己保存。
 ///
@@ -337,7 +337,7 @@ class _BackupPageState extends State<BackupPage> {
             onRestoreBackup: _restoreCloudBackup,
           ),
           const SizedBox(height: 12),
-          GitHubGistBackupCard(
+          GitHubReleaseBackupCard(
             createBackup: _createBackupForCloud,
             onRestoreBackup: _restoreCloudBackup,
           ),

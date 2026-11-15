@@ -13,8 +13,9 @@
 
 GitHub App 需要：
 
-- 开启 Device Flow 仅用于备用方案；网页回调模式不依赖它；
-- 账号权限 `Gists: Read and write`；
+- Repository permission `Contents: Read and write`；
+- 开启 `Expire user authorization tokens`；
+- Device Flow 可以关闭，梨课程客户端不再使用；
 - Callback URL：
 
 ```text
@@ -32,6 +33,7 @@ GitHub 会颁发 access token、refresh token 和有效期。
 | `GITHUB_CLIENT_SECRET` | 是 | 只放 Workers Secret，不能放进 App |
 | `GITHUB_REDIRECT_URI` | 是 | 必须与 GitHub App 的 Callback URL 完全一致 |
 | `GITHUB_APP_REDIRECT_URI` | 否 | 默认 `likecheng://oauth/github` |
+| `GITHUB_APP_SLUG` | 否 | GitHub App 的 URL slug，用于生成私有仓库安装入口 |
 
 设置 Secret：
 
@@ -110,5 +112,5 @@ Content-Type: application/json
 - `GITHUB_CLIENT_SECRET` 只存在于 serverless 环境，不进入 APK；
 - `state` 由 App 生成并校验，防止 CSRF；
 - PKCE 防止自定义 scheme 截获 code 后直接换票；
-- 网关不持久化 code、token 或 Gist 数据；
+- 网关不持久化 code、token 或 Release 备份数据；
 - 所有 token 响应均带 `Cache-Control: no-store`。

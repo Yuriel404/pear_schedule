@@ -95,8 +95,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="likecheng"
-                    android:host="oauth"
-                    android:pathPrefix="/baidu" />
+                    android:host="oauth" />
             </intent-filter>
             <!-- 允许从文件管理器、聊天软件或网盘直接用梨课程打开加密备份。 -->
             <intent-filter android:label="用梨课程恢复备份">

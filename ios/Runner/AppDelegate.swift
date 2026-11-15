@@ -16,7 +16,14 @@ import UIKit
     options: [UIApplication.OpenURLOptionsKey: Any] = [:]
   ) -> Bool {
     if url.scheme?.lowercased() == "likecheng" {
-      BaiduOAuthBridge.deliver(url)
+      switch url.path {
+      case let path where path.hasPrefix("/baidu"):
+        BaiduOAuthBridge.deliver(url)
+      case let path where path.hasPrefix("/github"):
+        GitHubOAuthBridge.deliver(url)
+      default:
+        break
+      }
     } else {
       OpenedBackupBridge.deliver(url)
     }
@@ -37,6 +44,42 @@ import UIKit
       forPlugin: "BaiduOAuth"
     )
     BaiduOAuthBridge.register(with: oauthRegistrar)
+    let githubOAuthRegistrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "GitHubOAuth"
+    )
+    GitHubOAuthBridge.register(with: githubOAuthRegistrar)
+  }
+}
+
+final class GitHubOAuthBridge {
+  private static var channel: FlutterMethodChannel?
+  private static var pending: String?
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(
+      name: "njust_schedule/github_oauth",
+      binaryMessenger: registrar.messenger()
+    )
+    channel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "takeInitial":
+        result(pending)
+        pending = nil
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    self.channel = channel
+  }
+
+  static func deliver(_ url: URL) {
+    guard url.scheme?.lowercased() == "likecheng",
+          url.host?.lowercased() == "oauth",
+          url.path.hasPrefix("/github") else {
+      return
+    }
+    pending = url.absoluteString
+    channel?.invokeMethod("available", arguments: nil)
   }
 }
 
