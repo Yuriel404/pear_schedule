@@ -63,6 +63,13 @@ const String releaseNotesMarkdown = r'''
 - ⭐ **备份文件可直接打开**：加密备份改名为 `LiKeCheng-时间.likecheng`，Android
   与 iOS 均声明关联；从文件管理器或聊天软件点开后会直接进入恢复页。旧
   `.licourse` 备份仍兼容恢复。
+- ⭐ **百度网盘备份**：备份与恢复页新增百度网盘连接、加密备份上传和云端恢复。
+  使用用户自己的 serverless 网关完成 OAuth 换票，App 不保存 `client_secret`；
+  网盘文件按百度官方预上传、4 MB 分片、创建文件流程保存到应用专属目录。课表
+  背景图会在加密包之外再单独上传，云端恢复时可单独选取背景图。
+  用户也可以不设置备份口令，但上传前会明确提示无口令风险，文件名会带
+  `unprotected` 标记。授权网关固定为 `oauth-gateway.njust.wiki`，用户只需点击
+  百度网盘图标，不需要配置地址。
 
 ### 优化与调整
 
@@ -81,6 +88,8 @@ const String releaseNotesMarkdown = r'''
   编译，并在代理转发时按原始字节编码。
 - 应用对外的英文标识统一为 `LiKeCheng`，避免继续出现 `licourse`、`LikeCheng`
   等不一致写法。
+- 新增 `likecheng://oauth/baidu` Deep Link 注册与一次性 OAuth state 校验，浏览器
+  授权后可回到 App 自动完成百度网盘连接。
 
 ---
 

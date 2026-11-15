@@ -89,6 +89,15 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <intent-filter android:label="返回梨课程">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="likecheng"
+                    android:host="oauth"
+                    android:pathPrefix="/baidu" />
+            </intent-filter>
             <!-- 允许从文件管理器、聊天软件或网盘直接用梨课程打开加密备份。 -->
             <intent-filter android:label="用梨课程恢复备份">
                 <action android:name="android.intent.action.VIEW" />

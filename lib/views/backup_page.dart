@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
 import '../services/backup_service.dart';
+import 'baidu_cloud_backup_card.dart';
 
 /// 备份与恢复：把本机数据打包加密成单文件，交给用户自己保存。
 ///
@@ -62,7 +63,7 @@ class _BackupPageState extends State<BackupPage> {
   Future<void> _export() async {
     final password = _password.text;
     if (password.length < 6) {
-      _toast('口令至少 6 位');
+      _toast('本地分享口令至少 6 位；仅上传百度网盘可以留空');
       return;
     }
     if (password != _confirm.text) {
@@ -99,6 +100,79 @@ class _BackupPageState extends State<BackupPage> {
     }
   }
 
+  Future<({Uint8List bytes, String name})?> _createBackupForCloud() async {
+    final password = _password.text;
+    if (password.isNotEmpty) {
+      if (password.length < 6) {
+        _toast('口令至少 6 位，或留空使用无口令备份');
+        return null;
+      }
+      if (password != _confirm.text) {
+        _toast('两次输入的口令不一致');
+        return null;
+      }
+    } else {
+      final proceed = await _confirmNoPasswordUpload();
+      if (!proceed || !mounted) return null;
+    }
+    setState(() => _busy = true);
+    try {
+      final result = await _service.export(password: password);
+      if (!mounted) return null;
+      return (
+        bytes: result.bytes,
+        name: BackupService.fileNameFor(
+          DateTime.now(),
+          passwordProtected: password.isNotEmpty,
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        _toast(
+          '生成云端备份失败：'
+          '${error.toString().replaceFirst('Exception: ', '')}',
+        );
+      }
+      return null;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<bool> _confirmNoPasswordUpload() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('上传无口令备份？'),
+        content: const Text(
+          '没有设置备份口令时，任何能够登录你的百度网盘账号，'
+          '或取得这份备份文件的人，都可以读取其中的课程、备注和个人设置。\n\n'
+          '如果设备可能被他人使用，建议先设置至少 6 位口令。',
+          style: TextStyle(fontSize: 13, height: 1.6),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('返回设置口令'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('仍然上传'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  void _acceptCloudBackup(Uint8List bytes, String name) {
+    if (!mounted) return;
+    setState(() {
+      _pickedBytes = bytes;
+      _pickedName = name;
+    });
+  }
+
   Future<void> _pickFile() async {
     try {
       final result = await FilePicker.platform.pickFiles(withData: true);
@@ -122,8 +196,28 @@ class _BackupPageState extends State<BackupPage> {
       return;
     }
     if (_restorePassword.text.isEmpty) {
-      _toast('请输入备份时设置的口令');
-      return;
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('使用空口令恢复？'),
+          content: const Text(
+            '如果这份备份创建时设置了口令，空口令会恢复失败。'
+            '如果备份文件名包含 unprotected，则它没有有效口令保护。',
+            style: TextStyle(fontSize: 13, height: 1.6),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('返回填写'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('继续恢复'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true || !mounted) return;
     }
     setState(() => _busy = true);
     try {
@@ -200,6 +294,11 @@ class _BackupPageState extends State<BackupPage> {
             ],
           ),
           const SizedBox(height: 12),
+          BaiduCloudBackupCard(
+            createBackup: _createBackupForCloud,
+            onDownloaded: _acceptCloudBackup,
+          ),
+          const SizedBox(height: 12),
           _card(
             context,
             children: [
@@ -216,8 +315,8 @@ class _BackupPageState extends State<BackupPage> {
                 controller: _password,
                 obscureText: true,
                 decoration: const InputDecoration(
-                  labelText: '设置口令',
-                  helperText: '至少 6 位；忘记后无法恢复',
+                  labelText: '设置口令（可选）',
+                  helperText: '本地分享建议至少 6 位；仅上传自己百度网盘可留空',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -227,7 +326,7 @@ class _BackupPageState extends State<BackupPage> {
                 controller: _confirm,
                 obscureText: true,
                 decoration: const InputDecoration(
-                  labelText: '再输一次',
+                  labelText: '再输一次（设置了口令时）',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -283,7 +382,7 @@ class _BackupPageState extends State<BackupPage> {
                 controller: _restorePassword,
                 obscureText: true,
                 decoration: const InputDecoration(
-                  labelText: '备份口令',
+                  labelText: '备份口令（未设置可留空）',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -305,8 +404,8 @@ class _BackupPageState extends State<BackupPage> {
           ),
           const SizedBox(height: 12),
           Text(
-            '备份文件已加密，只有口令能打开。建议传到自己的网盘或微信文件传输助手，'
-            '不要发给别人。',
+            '备份文件已加密，只有口令能打开。可以保存在自己的百度网盘、'
+            '微信文件传输助手或其他私人位置，不要发给别人。',
             style: TextStyle(fontSize: 11, height: 1.6, color: secondary),
           ),
         ],

@@ -181,6 +181,7 @@ abstract class SettingsRepository extends Repository {
   Future<void> pickScheduleBackground();
   Future<void> toggleTheme();
   Future<void> clearScheduleBackground();
+  Future<void> setScheduleBackgroundBytes(Uint8List? bytes);
   Future<void> setScheduleBackgroundOpacity(double value);
   Future<void> setSemesterStartDate(DateTime date);
   Future<void> clearSemesterStartDate();
@@ -719,10 +720,19 @@ class LocalSettingsRepository extends SettingsRepository {
   Future<void> pickScheduleBackground() async {
     final bytes = await _images.pickBackground();
     if (bytes == null) return;
-    final prefs = await _storage.open();
-    await prefs.setString(_scheduleBackgroundKey, base64Encode(bytes));
+    await setScheduleBackgroundBytes(bytes);
+  }
+
+  @override
+  Future<void> setScheduleBackgroundBytes(Uint8List? bytes) async {
     _scheduleBackgroundBytes = bytes;
     notifyListeners();
+    final prefs = await _storage.open();
+    if (bytes == null) {
+      await prefs.remove(_scheduleBackgroundKey);
+    } else {
+      await prefs.setString(_scheduleBackgroundKey, base64Encode(bytes));
+    }
   }
 
   static const _themeModeKey = 'is_dark_theme';
@@ -1130,10 +1140,7 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   @override
-  Future<void> setCourseColorOverride(
-    String identity,
-    int? colorValue,
-  ) async {
+  Future<void> setCourseColorOverride(String identity, int? colorValue) async {
     final key = identity.trim();
     if (key.isEmpty) return;
     final next = Map<String, int>.of(_courseColorOverrides);

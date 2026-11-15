@@ -27,6 +27,25 @@ void main() {
       BackupService.fileNameFor(DateTime(2026, 11, 15, 9, 8)),
       'LiKeCheng-20261115-0908.likecheng',
     );
+    expect(
+      BackupService.fileNameFor(
+        DateTime(2026, 11, 15, 9, 8),
+        passwordProtected: false,
+      ),
+      'LiKeCheng-unprotected-20261115-0908.likecheng',
+    );
+  });
+
+  test('允许无口令导出与恢复，供仅上传个人网盘使用', () async {
+    final service = BackupService();
+    final exported = await service.export(password: '');
+
+    SharedPreferences.setMockInitialValues({});
+    final report = await service.restore(bytes: exported.bytes, password: '');
+    final prefs = await SharedPreferences.getInstance();
+
+    expect(report.entryCount, greaterThan(0));
+    expect(prefs.getString('custom_courses'), '[{"id":"custom-1"}]');
   });
 
   test('导出后能原样恢复用户数据', () async {

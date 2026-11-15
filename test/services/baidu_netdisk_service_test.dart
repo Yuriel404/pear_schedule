@@ -1,0 +1,223 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:njust_schedule/services/baidu_netdisk_service.dart';
+import 'package:njust_schedule/services/credential_obfuscation.dart';
+import 'package:njust_schedule/services/preferences_service.dart';
+
+class _MemoryStorage implements PreferencesService {
+  final Map<String, Object?> values = {};
+
+  @override
+  Future<PreferencesService> open() async => this;
+
+  @override
+  String? getString(String key) => values[key] as String?;
+
+  @override
+  bool? getBool(String key) => values[key] as bool?;
+
+  @override
+  double? getDouble(String key) => (values[key] as num?)?.toDouble();
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setBool(String key, bool value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setDouble(String key, double value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    values.remove(key);
+    return true;
+  }
+}
+
+http.Response _json(Object value) => http.Response(
+  jsonEncode(value),
+  200,
+  headers: const {'content-type': 'application/json; charset=utf-8'},
+);
+
+void main() {
+  test('读取 serverless 网关配置并从回调完成 OAuth', () async {
+    final storage = _MemoryStorage();
+    final requests = <http.Request>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      if (request.method == 'GET' &&
+          request.url.queryParameters['action'] == 'config') {
+        return _json({'success': true, 'app_name': 'LiKeCheng'});
+      }
+      if (request.method == 'POST') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['grant_type'], 'authorization_code');
+        expect(body['code'], 'oauth-code');
+        return _json({
+          'success': true,
+          'access_token': 'access-token',
+          'refresh_token': 'refresh-token',
+          'expires_in': 2592000,
+        });
+      }
+      throw StateError('unexpected request ${request.method} ${request.url}');
+    });
+    final service = BaiduNetdiskService(client: client, storage: storage);
+
+    final config = await service.configureGateway('https://gateway.test/');
+    expect(config.appName, 'LiKeCheng');
+    expect(config.rootPath, '/apps/LiKeCheng');
+
+    final authorize = await service.authorizationUri();
+    expect(authorize.queryParameters['action'], 'authorize');
+    final state = authorize.queryParameters['state']!;
+    await service.completeAuthorization(
+      Uri.parse('likecheng://oauth/baidu?code=oauth-code&state=$state'),
+    );
+
+    expect(requests.where((request) => request.method == 'POST'), hasLength(1));
+    expect(
+      deobfuscateCredential(storage.getString('baidu_netdisk_access_token')),
+      'access-token',
+    );
+    expect(
+      deobfuscateCredential(storage.getString('baidu_netdisk_refresh_token')),
+      'refresh-token',
+    );
+  });
+
+  test('按官方流程创建目录、预上传、上传分片并创建文件', () async {
+    final storage = _MemoryStorage()
+      ..values['baidu_netdisk_gateway_url'] = 'https://gateway.test/'
+      ..values['baidu_netdisk_app_name'] = 'LiKeCheng'
+      ..values['baidu_netdisk_access_token'] = obfuscateCredential(
+        'access-token',
+      )
+      ..values['baidu_netdisk_refresh_token'] = obfuscateCredential(
+        'refresh-token',
+      )
+      ..values['baidu_netdisk_expires_at'] =
+          DateTime.now().millisecondsSinceEpoch / 1000 + 3600;
+    final operations = <String>[];
+    final client = MockClient((request) async {
+      final query = request.url.queryParameters;
+      final method = query['method'];
+      if (request.url.host == 'pan.baidu.com' &&
+          method == 'create' &&
+          request.body.contains('isdir=1')) {
+        operations.add('root');
+        return _json({'errno': -8});
+      }
+      if (request.url.host == 'pan.baidu.com' && method == 'precreate') {
+        operations.add('precreate');
+        final fields = Uri.splitQueryString(request.body);
+        expect(fields['path'], '/apps/LiKeCheng/backup.likecheng');
+        expect(jsonDecode(fields['block_list']!), hasLength(1));
+        return _json({
+          'errno': 0,
+          'uploadid': 'upload-id',
+          'block_list': [0],
+        });
+      }
+      if (request.url.host == 'd.pcs.baidu.com' && method == 'locateupload') {
+        operations.add('locate');
+        return _json({
+          'error_code': 0,
+          'servers': [
+            {'server': 'https://upload.test'},
+          ],
+        });
+      }
+      if (request.url.host == 'upload.test' && method == 'upload') {
+        operations.add('upload');
+        expect(query['partseq'], '0');
+        expect(
+          request.headers['Content-Type'],
+          contains('multipart/form-data'),
+        );
+        return _json({'md5': 'block-md5', 'request_id': 1});
+      }
+      if (request.url.host == 'pan.baidu.com' &&
+          method == 'create' &&
+          request.body.contains('isdir=0')) {
+        operations.add('create');
+        return _json({'errno': 0, 'path': '/apps/LiKeCheng/backup.likecheng'});
+      }
+      throw StateError('unexpected request ${request.method} ${request.url}');
+    });
+    final service = BaiduNetdiskService(client: client, storage: storage);
+
+    final path = await service.uploadBackup(
+      bytes: Uint8List.fromList(utf8.encode('encrypted-backup')),
+      fileName: 'backup.likecheng',
+    );
+
+    expect(path, '/apps/LiKeCheng/backup.likecheng');
+    expect(operations, ['root', 'precreate', 'locate', 'upload', 'create']);
+  });
+
+  test('云端列表区分加密备份与单独背景图', () async {
+    final storage = _MemoryStorage()
+      ..values['baidu_netdisk_gateway_url'] = 'https://gateway.test/'
+      ..values['baidu_netdisk_app_name'] = 'LiKeCheng'
+      ..values['baidu_netdisk_access_token'] = obfuscateCredential(
+        'access-token',
+      )
+      ..values['baidu_netdisk_refresh_token'] = obfuscateCredential(
+        'refresh-token',
+      )
+      ..values['baidu_netdisk_expires_at'] =
+          DateTime.now().millisecondsSinceEpoch / 1000 + 3600;
+    final client = MockClient((request) async {
+      expect(request.url.queryParameters['method'], 'list');
+      return _json({
+        'errno': 0,
+        'list': [
+          {
+            'server_filename': 'backup.likecheng',
+            'path': '/apps/LiKeCheng/backup.likecheng',
+            'size': 1024,
+            'server_mtime': 1700000000,
+            'isdir': 0,
+          },
+          {
+            'server_filename': 'LiKeCheng-background-20261115.png',
+            'path': '/apps/LiKeCheng/LiKeCheng-background-20261115.png',
+            'size': 2048,
+            'server_mtime': 1700000100,
+            'isdir': 0,
+          },
+          {
+            'server_filename': 'other-image.png',
+            'path': '/apps/LiKeCheng/other-image.png',
+            'size': 4096,
+            'server_mtime': 1700000200,
+            'isdir': 0,
+          },
+        ],
+      });
+    });
+    final service = BaiduNetdiskService(client: client, storage: storage);
+
+    final files = await service.listCloudFiles();
+
+    expect(files, hasLength(2));
+    expect(files.first.type, BaiduCloudFileType.background);
+    expect(files.last.type, BaiduCloudFileType.backup);
+  });
+}

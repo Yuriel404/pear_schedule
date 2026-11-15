@@ -10,6 +10,8 @@ class BackgroundSettingsViewModel extends ViewModel {
   bool get hasScheduleBackground => _settings.hasScheduleBackground;
   Future<void> Function() get pickScheduleBackground =>
       _settings.pickScheduleBackground;
+  Future<void> Function(Uint8List?) get setScheduleBackgroundBytes =>
+      _settings.setScheduleBackgroundBytes;
   Uint8List? get scheduleBackgroundBytes => _settings.scheduleBackgroundBytes;
   double get scheduleBackgroundOpacity => _settings.scheduleBackgroundOpacity;
   Future<void> Function(double) get setScheduleBackgroundOpacity =>

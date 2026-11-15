@@ -7,7 +7,11 @@ class SceneDelegate: FlutterSceneDelegate {
     openURLContexts URLContexts: Set<UIOpenURLContext>
   ) {
     for context in URLContexts {
-      OpenedBackupBridge.deliver(context.url)
+      if context.url.scheme?.lowercased() == "likecheng" {
+        BaiduOAuthBridge.deliver(context.url)
+      } else {
+        OpenedBackupBridge.deliver(context.url)
+      }
     }
     super.scene(scene, openURLContexts: URLContexts)
   }

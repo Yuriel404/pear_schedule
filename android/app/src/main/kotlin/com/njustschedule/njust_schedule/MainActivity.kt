@@ -26,13 +26,16 @@ class MainActivity : FlutterActivity() {
     private var screenCaptureWanted = false
     private var backupChannel: MethodChannel? = null
     private var pendingBackupUri: Uri? = null
+    private var oauthChannel: MethodChannel? = null
+    private var pendingOAuthUri: Uri? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
         // 系统「用梨课程打开」会把 .likecheng 备份作为 content:// URI 交进来。
         // 原生层只负责读取并暂存，Dart 启动后再主动取走并进入恢复页。
-        pendingBackupUri = intent?.data
+        pendingBackupUri = backupUriOf(intent)
+        pendingOAuthUri = baiduOAuthUriOf(intent)
         val backupChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "njust_schedule/opened_backup",
@@ -41,6 +44,22 @@ class MainActivity : FlutterActivity() {
         backupChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "takeInitial" -> takeOpenedBackup(result)
+                else -> result.notImplemented()
+            }
+        }
+        val oauthChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/baidu_oauth",
+        )
+        this.oauthChannel = oauthChannel
+        oauthChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "takeInitial" -> {
+                    val uri = pendingOAuthUri
+                    pendingOAuthUri = null
+                    result.success(uri?.toString())
+                }
+
                 else -> result.notImplemented()
             }
         }
@@ -187,9 +206,41 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val uri = intent.data ?: return
-        pendingBackupUri = uri
-        backupChannel?.invokeMethod("available", null)
+        val oauthUri = baiduOAuthUriOf(intent)
+        if (oauthUri != null) {
+            pendingOAuthUri = oauthUri
+            oauthChannel?.invokeMethod("available", null)
+            return
+        }
+        val backupUri = backupUriOf(intent)
+        if (backupUri != null) {
+            pendingBackupUri = backupUri
+            backupChannel?.invokeMethod("available", null)
+        }
+    }
+
+    private fun baiduOAuthUriOf(intent: Intent?): Uri? {
+        val uri = intent?.data ?: return null
+        return if (
+            uri.scheme.equals("likecheng", ignoreCase = true) &&
+            uri.host.equals("oauth", ignoreCase = true) &&
+            uri.path.orEmpty().startsWith("/baidu")
+        ) {
+            uri
+        } else {
+            null
+        }
+    }
+
+    private fun backupUriOf(intent: Intent?): Uri? {
+        val uri = intent?.data ?: return null
+        return if (uri.scheme.equals("content", ignoreCase = true) ||
+            uri.scheme.equals("file", ignoreCase = true)
+        ) {
+            uri
+        } else {
+            null
+        }
     }
 
     private fun takeOpenedBackup(result: MethodChannel.Result) {

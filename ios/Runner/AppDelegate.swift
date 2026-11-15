@@ -15,7 +15,11 @@ import UIKit
     open url: URL,
     options: [UIApplication.OpenURLOptionsKey: Any] = [:]
   ) -> Bool {
-    OpenedBackupBridge.deliver(url)
+    if url.scheme?.lowercased() == "likecheng" {
+      BaiduOAuthBridge.deliver(url)
+    } else {
+      OpenedBackupBridge.deliver(url)
+    }
     return true
   }
 
@@ -29,6 +33,42 @@ import UIKit
       forPlugin: "OpenedBackup"
     )
     OpenedBackupBridge.register(with: backupRegistrar)
+    let oauthRegistrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "BaiduOAuth"
+    )
+    BaiduOAuthBridge.register(with: oauthRegistrar)
+  }
+}
+
+final class BaiduOAuthBridge {
+  private static var channel: FlutterMethodChannel?
+  private static var pending: String?
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(
+      name: "njust_schedule/baidu_oauth",
+      binaryMessenger: registrar.messenger()
+    )
+    channel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "takeInitial":
+        result(pending)
+        pending = nil
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    self.channel = channel
+  }
+
+  static func deliver(_ url: URL) {
+    guard url.scheme?.lowercased() == "likecheng",
+          url.host?.lowercased() == "oauth",
+          url.path.hasPrefix("/baidu") else {
+      return
+    }
+    pending = url.absoluteString
+    channel?.invokeMethod("available", arguments: nil)
   }
 }
 
