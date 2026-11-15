@@ -217,7 +217,7 @@ class _CustomCourseCard extends StatelessWidget {
     );
   }
 
-  /// 「周一 · 第 2-3 节 · 08:50-09:35」：节次号本身不直观，带上钟点区间，
+  /// 「周一  第 2-3 节  08:50-09:35」：节次号本身不直观，带上钟点区间，
   /// 与课表详情页的「上课时间」一致；数据越界时按最近一节收口。
   String _formatTimeLine(CourseBlockData course) {
     final start = course.startSection + 1;
@@ -227,8 +227,8 @@ class _CustomCourseCard extends StatelessWidget {
       0,
       scheduleEndTimes.length - 1,
     );
-    return '${scheduleDays[course.dayIndex]} · 第 $start-$end 节'
-        ' · ${scheduleTimes[startIndex]}-${scheduleEndTimes[endIndex]}';
+    return '${scheduleDays[course.dayIndex]}  第 $start-$end 节'
+        '  ${scheduleTimes[startIndex]}-${scheduleEndTimes[endIndex]}';
   }
 
   /// 与周次输入框同一种压缩写法：{1..7, 9} → 「第 1-7,9 周」。

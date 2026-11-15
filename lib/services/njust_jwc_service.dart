@@ -800,8 +800,8 @@ class NjustJwcService {
     if (bestEntry != null) {
       _recordParsed(
         '解析四六级成绩',
-        '${bestEntry.examLevel} · ${bestEntry.totalScore} 分'
-            '${bestEntry.examDate.isEmpty ? '' : ' · ${bestEntry.examDate}'}',
+        '${bestEntry.examLevel}  ${bestEntry.totalScore} 分'
+            '${bestEntry.examDate.isEmpty ? '' : '  ${bestEntry.examDate}'}',
       );
     }
     return bestEntry;
@@ -1024,8 +1024,8 @@ class NjustJwcService {
     final source = printExport == null ? '课表网格' : '打印导出';
     _recordParsed(
       '解析课表',
-      '学期 $selectedSemester（可选 ${semesterNames.length} 个）· '
-          '数据源 $source · '
+      '学期 $selectedSemester（可选 ${semesterNames.length} 个） '
+          '数据源 $source  '
           '${courseTitles.length} 门课程（原始 ${blocks.length} 个课块'
           '${printExport == null || printExport.practices.isEmpty
               ? ''
@@ -1427,7 +1427,7 @@ class NjustJwcService {
     entries.sort((left, right) => left.examTime.compareTo(right.examTime));
     _recordParsed(
       '解析考试安排',
-      '学期 $semesterName · ${entries.length} 条：'
+      '学期 $semesterName  ${entries.length} 条：'
           '${_joinTitles(_uniqueTitles(entries.map((entry) => entry.examTime.isEmpty ? entry.title : '${entry.title}(${entry.examTime})')))}',
     );
     return entries;
@@ -1529,7 +1529,7 @@ class NjustJwcService {
       }
       _recordParsed(
         '解析教学楼列表',
-        '校区 $campusCode · ${buildings.length} 栋：'
+        '校区 $campusCode  ${buildings.length} 栋：'
             '${_joinTitles(buildings.map((building) => building.name).toList())}',
       );
       return buildings;
@@ -1579,8 +1579,8 @@ class NjustJwcService {
       final entries = parseClassroomScheduleHtml(body);
       _recordParsed(
         '解析教室课表',
-        '学期 $semesterName · 校区 $campusCode · 楼栋 $buildingId · 第 $week 周 · '
-            '节次 ${sectionStart ?? '-'}~${sectionEnd ?? '-'} · '
+        '学期 $semesterName  校区 $campusCode  楼栋 $buildingId  第 $week 周  '
+            '节次 ${sectionStart ?? '-'}~${sectionEnd ?? '-'}  '
             '${_uniqueTitles(entries.map((entry) => entry.roomName)).length} 间教室'
             '（${entries.length} 个课程格）',
       );
@@ -1911,7 +1911,7 @@ class NjustJwcService {
     }
     _recordParsed(
       '解析教师名单',
-      '共 ${directory.teachers.length} 名教师 · '
+      '共 ${directory.teachers.length} 名教师  '
           '院系 ${directory.departments.length} 项',
     );
     return directory;
@@ -2038,7 +2038,7 @@ class NjustJwcService {
       }
     }
 
-    _recordParsed('解析教师课表', '教师 $teacher · 学期 $term · ${entries.length} 条记录');
+    _recordParsed('解析教师课表', '教师 $teacher  学期 $term  ${entries.length} 条记录');
     return entries;
   }
 
@@ -2206,8 +2206,8 @@ class NjustJwcService {
     _courseLocationFilterOptions = options;
     _recordParsed(
       '解析课程查询筛选条件',
-      '上课院系 ${options.teachingDepartments.length} 项 · '
-          '开课院系 ${options.offeringDepartments.length} 项 · '
+      '上课院系 ${options.teachingDepartments.length} 项  '
+          '开课院系 ${options.offeringDepartments.length} 项  '
           '课程属性 ${options.courseProperties.length} 项',
     );
     return options;
@@ -2321,10 +2321,10 @@ class NjustJwcService {
         : filters
               .summaries(CourseLocationFilterOptions.empty)
               .map((summary) => summary.label)
-              .join(' · ');
+              .join('  ');
     _recordParsed(
       '解析课程上课位置',
-      '关键词「$key」· 学期 $term · $filterNote · ${courseNames.length} 门课'
+      '关键词「$key」 学期 $term  $filterNote  ${courseNames.length} 门课'
           '（${entries.length} 个时段）：${_joinTitles(courseNames)}',
     );
     return entries;
@@ -2753,7 +2753,7 @@ class NjustJwcService {
           body.contains('verifycode.servlet'))
         '登录失效',
       if (!body.contains('#kbtable') && !body.contains('#dataList')) '页面可能已改版',
-    ].join(' · ');
+    ].join('  ');
   }
 
   static const _diagnosticHint = '原始请求与响应见「关于 → 诊断日志」';
@@ -5087,7 +5087,7 @@ class NjustJwcService {
     final courseTitles = _uniqueTitles(courses.map((course) => course.title));
     _recordParsed(
       '解析课表（研究生）',
-      '学期 $selectedSemester（可选 ${semesterNames.length} 个）· '
+      '学期 $selectedSemester（可选 ${semesterNames.length} 个） '
           '${courseTitles.length} 门课程：${_joinTitles(courseTitles)}',
     );
 

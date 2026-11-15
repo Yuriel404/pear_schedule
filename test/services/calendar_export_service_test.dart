@@ -131,7 +131,7 @@ void main() {
     expect(description, contains(r'\n备注：带\n换行的备注'));
   });
 
-  test('单行模式：条目用 · 分隔，不出现换行转义', () {
+  test('单行模式：条目用空格分隔，不出现换行转义', () {
     final ics = service.buildIcs(
       courses: [
         buildCourse(weeks: const [1], note: '带\n换行的备注'),
@@ -146,7 +146,7 @@ void main() {
       r'DESCRIPTION:(.+)',
     ).firstMatch(unfolded)!.group(1)!;
     expect(description, isNot(contains(r'\n')));
-    expect(description, contains('第 1 周 周一 · 第 1-2 节'));
+    expect(description, contains('第 1 周 周一  第 1-2 节'));
     expect(description, contains('备注：带 换行的备注'));
   });
 

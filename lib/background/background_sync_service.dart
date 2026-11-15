@@ -200,14 +200,14 @@ class BackgroundSyncService {
         if (fetched.isEmpty) '未查询' else '抓到 ${fetched.join(' / ')}',
         total == 0 ? '无新增' : '新增 $total',
         elapsed,
-      ].join(' · ');
+      ].join('  ');
     }
     return [
       time,
       outcome.failure.name,
       if (outcome.message.isNotEmpty) outcome.message,
       elapsed,
-    ].join(' · ');
+    ].join('  ');
   }
 
   String _pad2(int value) => value.toString().padLeft(2, '0');
@@ -382,7 +382,7 @@ class BackgroundSyncService {
     } catch (error) {
       // 登录过程本身出错（网络、页面改版）同样静默：记分类，交给下一轮。
       _diagnostics?.addAction(
-        '后台同步 · 登录失败',
+        '后台同步  登录失败',
         detail: '$_tag ${_classify(error).name}',
         isError: true,
       );
@@ -407,7 +407,7 @@ class BackgroundSyncService {
     // 只有"本地本来就是空的"或"确实查到了数据"才覆盖存档。
     if (latest.isEmpty && previous.isNotEmpty) {
       _diagnostics?.addAction(
-        '后台同步 · 考试返回空列表',
+        '后台同步  考试返回空列表',
         detail: '$_tag 本地有 ${previous.length} 条，未覆盖',
         isError: false,
       );
@@ -483,7 +483,7 @@ class BackgroundSyncService {
 
     if (latest.isEmpty && previous.isNotEmpty) {
       _diagnostics?.addAction(
-        '后台同步 · 成绩返回空列表',
+        '后台同步  成绩返回空列表',
         detail: '$_tag 本地有 ${previous.length} 条，未覆盖',
         isError: false,
       );
@@ -578,7 +578,7 @@ class BackgroundSyncService {
   void _log(BackgroundSyncOutcome outcome) {
     final detail = switch (outcome.failure) {
       BackgroundSyncFailure.none =>
-        'success（考试 ${outcome.newExams} · 成绩 ${outcome.newScores}）',
+        'success（考试 ${outcome.newExams}  成绩 ${outcome.newScores}）',
       BackgroundSyncFailure.sessionUnavailable => 'session expired',
       BackgroundSyncFailure.network => 'network unavailable',
       BackgroundSyncFailure.timeout => 'timeout',

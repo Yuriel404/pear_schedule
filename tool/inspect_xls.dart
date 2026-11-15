@@ -1,5 +1,7 @@
 // 一次性探测脚本：打印 xls 全部非空单元格，确认坐标系与文本格式。
 // 用法: dart tool/inspect_xls.dart <xls路径>
+// ignore_for_file: avoid_print
+
 import 'dart:io';
 import 'package:excel2003/excel2003.dart';
 

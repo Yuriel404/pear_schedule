@@ -742,7 +742,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '第 $week 周 · $participantCount 人协作',
+            '第 $week 周  $participantCount 人协作',
             style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -766,7 +766,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
             best == null
                 ? '放宽时长、周末或参与成员后再看'
                 : '${scheduleTimes[best.startSection]}-'
-                      '${scheduleEndTimes[best.endSection]} · '
+                      '${scheduleEndTimes[best.endSection]}  '
                       '共 ${slots.length} 段可选',
             style: const TextStyle(
               fontSize: 12,
@@ -905,7 +905,7 @@ class _PeerRow extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${snapshot.courses.length} 门课 · '
+                  '${snapshot.courses.length} 门课  '
                   '${included ? '参与共同空闲' : '暂不参与'}',
                   style: TextStyle(fontSize: 11.5, color: secondary),
                 ),

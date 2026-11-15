@@ -97,6 +97,13 @@ class SettingsViewModel extends ViewModel {
   bool get courseNotificationEnabled => _settings.courseNotificationEnabled;
   Future<void> Function(bool) get setCourseNotificationEnabled =>
       _settings.setCourseNotificationEnabled;
+  int get courseReminderLeadMinutes => _settings.courseReminderLeadMinutes;
+  Future<void> Function(int) get setCourseReminderLeadMinutes =>
+      _settings.setCourseReminderLeadMinutes;
+  bool get courseNearEndNotificationEnabled =>
+      _settings.courseNearEndNotificationEnabled;
+  Future<void> Function(bool) get setCourseNearEndNotificationEnabled =>
+      _settings.setCourseNearEndNotificationEnabled;
 
   /// 「设备时间异常」提示条是否该弹（每天最多一次；[now] 传校准后的时间）。
   bool shouldPromptClockSkew(DateTime now) =>

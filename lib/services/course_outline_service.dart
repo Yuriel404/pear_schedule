@@ -84,15 +84,15 @@ class CourseOutlineService {
       }
       final payload = jsonDecode(body);
       final outline = CourseOutlineData.fromJson(payload);
-      _log('课程大纲读取成功', '$code · ${outline.displayName}');
+      _log('课程大纲读取成功', '$code  ${outline.displayName}');
       return outline;
     } on CourseOutlineException {
       rethrow;
     } on FormatException catch (error) {
-      _log('课程大纲解析失败', '$code · $error');
+      _log('课程大纲解析失败', '$code  $error');
       throw const CourseOutlineException('课程大纲数据格式异常，请稍后重试。');
     } catch (error) {
-      _log('课程大纲获取失败', '$code · $error');
+      _log('课程大纲获取失败', '$code  $error');
       throw const CourseOutlineException('无法连接课程大纲服务，请检查网络后重试。');
     }
   }

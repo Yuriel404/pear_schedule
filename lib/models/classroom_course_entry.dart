@@ -44,7 +44,7 @@ class ClassroomCourseEntry {
 
   String get classesText => classNames.join('、');
 
-  /// 列表里的次要信息：「李鹏 · 第 2-6、8-10、13 周 · 第 1-3 节」。
+  /// 列表里的次要信息：「李鹏  第 2-6、8-10、13 周  第 1-3 节」。
   ///
   /// 节次缀在最后：列表虽然已经按查询的时段筛过，但同一间教室在这一时段里可能
   /// 有不同节的课（连排、跨大节），不写出来就分不清是哪一段。
@@ -52,7 +52,7 @@ class ClassroomCourseEntry {
     if (teacher.isNotEmpty) teacher,
     weeksText.isEmpty ? '周次未知' : _formatWeeks(weeksText),
     sectionLabel,
-  ].join(' · ');
+  ].join('  ');
 
   /// 「第 1-3 节」/「第 4 节」。
   String get sectionLabel {

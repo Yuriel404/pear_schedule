@@ -212,7 +212,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                       const SizedBox(height: 8),
                       Text(
                         viewModel.isSelectedDayToday
-                            ? '${viewModel.selectedDateLabel} · 今天'
+                            ? '${viewModel.selectedDateLabel}  今天'
                             : viewModel.selectedDateLabel,
                         style: TextStyle(
                           fontSize: 12,
@@ -323,7 +323,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                                   AppScope.of(context).diagnostics.addAction(
                                     '查询空闲教室',
                                     detail:
-                                        '${viewModel.selectedCampus} · ${viewModel.selectedBuilding} · ${viewModel.selectedDateLabel}',
+                                        '${viewModel.selectedCampus}  ${viewModel.selectedBuilding}  ${viewModel.selectedDateLabel}',
                                   );
                                   viewModel.refreshFreeClassrooms();
                                 },

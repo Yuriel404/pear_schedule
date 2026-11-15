@@ -68,7 +68,7 @@ class UpdateProgressView extends StatelessWidget {
     if (speed == null) return '';
     final remaining = progress.remaining;
     if (remaining == null) return speed;
-    return '$speed · 剩余 ${_durationLabel(remaining)}';
+    return '$speed  剩余 ${_durationLabel(remaining)}';
   }
 
   String _durationLabel(Duration duration) {

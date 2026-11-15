@@ -205,8 +205,8 @@ class _OverviewCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            '共 ${summary.electiveCategoryCount} 个类别 · '
-            '已分类 ${summary.classifiedElectiveCount} 门 · '
+            '共 ${summary.electiveCategoryCount} 个类别  '
+            '已分类 ${summary.classifiedElectiveCount} 门  '
             '未分类 ${summary.unclassifiedElectiveCount} 门',
             style: TextStyle(fontSize: 12, color: textSecondary, height: 1.4),
           ),
@@ -276,7 +276,7 @@ class _NatureCard extends StatelessWidget {
     final textSecondary = AppColors.textSecondary(context);
     final isElective = group.isGeneralElective;
     final passedText = group.failedCount > 0
-        ? '${group.passedCount} 门通过 · ${group.failedCount} 门未通过'
+        ? '${group.passedCount} 门通过  ${group.failedCount} 门未通过'
         : '${group.passedCount} 门通过';
 
     return _Card(
@@ -421,7 +421,7 @@ class _CategoryBlock extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                '${category.courseCount} 门 · '
+                '${category.courseCount} 门  '
                 '${formatCredits(category.earnedCredits)} 学分',
                 style: TextStyle(
                   fontSize: 11,

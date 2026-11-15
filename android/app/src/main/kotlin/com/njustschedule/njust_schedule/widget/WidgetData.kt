@@ -6,11 +6,18 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-/** 一门课在小组件里的最小信息。 */
+/**
+ * 一门已经归一化的小组件课程。
+ *
+ * [sectionStart] 与 [sectionEnd] 都是 0 基且首尾包含。跨节课程始终作为一个实体
+ * 传入渲染层，周视图不再按小节复制它。
+ */
 data class WidgetCourse(
+    val id: String = "",
     val title: String,
     val location: String,
     val teacher: String,
+    val date: String = "",
     val start: String,
     val end: String,
     val online: Boolean,
@@ -19,7 +26,31 @@ data class WidgetCourse(
     val startSection: Int = 0,
     val sectionCount: Int = 1,
     val color: Int = 0xFF7C6BD6.toInt(),
+    val startAt: Long = 0L,
+    val endAt: Long = 0L,
+    val sectionEnd: Int = -1,
+    val mergedFromIds: List<String> = emptyList(),
 ) {
+    val endSection: Int
+        get() = if (sectionEnd >= startSection) {
+            sectionEnd
+        } else {
+            startSection + sectionCount.coerceAtLeast(1) - 1
+        }
+
+    val stableId: String
+        get() = id.ifBlank { "$date|$startSection|$startAt|$title" }
+
+    val timeRangeText: String
+        get() = if (start.isBlank() || end.isBlank()) "" else "$start-$end"
+
+    val sectionRangeText: String
+        get() {
+            val first = startSection + 1
+            val last = endSection + 1
+            return if (first == last) "第${first}节" else "第${first}-${last}节"
+        }
+
     /**
      * 楼栋前缀，用于判断两节课是否跨楼。
      *
@@ -34,6 +65,25 @@ data class WidgetCourse(
             return match?.value
                 ?: text.substringBefore(' ').substringBefore('-').substringBefore('楼')
         }
+
+    fun mergedWith(next: WidgetCourse): WidgetCourse {
+        val ids = buildList {
+            addAll(mergedFromIds.ifEmpty { listOf(stableId) })
+            addAll(next.mergedFromIds.ifEmpty { listOf(next.stableId) })
+        }.distinct()
+        return copy(
+            id = stableId,
+            start = start,
+            end = next.end,
+            startMinutes = startMinutes ?: next.startMinutes,
+            endMinutes = next.endMinutes ?: endMinutes,
+            startAt = minOf(startAt, next.startAt),
+            endAt = maxOf(endAt, next.endAt),
+            sectionEnd = maxOf(endSection, next.endSection),
+            sectionCount = maxOf(endSection, next.endSection) - startSection + 1,
+            mergedFromIds = ids,
+        )
+    }
 }
 
 /** 某一天的课程。 */
@@ -54,7 +104,9 @@ data class WidgetData(
     val days: List<WidgetDay>,
 ) {
     fun coursesOn(date: String): List<WidgetCourse> =
-        days.firstOrNull { it.date == date }?.courses ?: emptyList()
+        days.firstOrNull { it.date == date }?.courses.orEmpty()
+
+    fun allCourses(): List<WidgetCourse> = days.flatMap { it.courses }
 
     /** 从 [after] 的次日开始，找最近一个有课的日期（最多看 7 天）。 */
     fun nextSchoolDay(after: String, limitDays: Int = 7): WidgetDay? {
@@ -93,24 +145,39 @@ object WidgetStore {
                 val courses = ArrayList<WidgetCourse>(items.length())
                 for (itemIndex in 0 until items.length()) {
                     val item = items.optJSONObject(itemIndex) ?: continue
+                    val title = item.optString("title").ifBlank { "未命名课程" }
+                    val start = item.optString("start")
+                    val end = item.optString("end")
+                    val startMinutes = WidgetDates.parseMinutes(start)
+                    val endMinutes = WidgetDates.parseMinutes(end)
+                    val startSection = item.optInt("startSection")
+                    val sectionCount = item.optInt("sectionCount", 1).coerceAtLeast(1)
+                    val startAt = startMinutes?.let { WidgetDates.atMinutes(date, it) } ?: 0L
+                    val endAt = endMinutes?.let { WidgetDates.atMinutes(date, it) } ?: 0L
                     courses.add(
                         WidgetCourse(
-                            title = item.optString("title").ifEmpty { "未命名课程" },
+                            id = item.optString("id").ifBlank {
+                                "$date|$startSection|$title"
+                            },
+                            title = title,
                             location = item.optString("location"),
                             teacher = item.optString("teacher"),
-                            start = item.optString("start"),
-                            end = item.optString("end"),
+                            date = date,
+                            start = start,
+                            end = end,
                             online = item.optBoolean("online"),
-                            startMinutes = WidgetDates.parseMinutes(item.optString("start")),
-                            endMinutes = WidgetDates.parseMinutes(item.optString("end")),
-                            startSection = item.optInt("startSection"),
-                            sectionCount = item.optInt("sectionCount", 1),
+                            startMinutes = startMinutes,
+                            endMinutes = endMinutes,
+                            startSection = startSection,
+                            sectionCount = sectionCount,
                             color = item.optInt("color", 0xFF7C6BD6.toInt()),
+                            startAt = startAt,
+                            endAt = endAt,
+                            sectionEnd = startSection + sectionCount - 1,
                         ),
                     )
                 }
-                courses.sortBy { it.startMinutes ?: Int.MAX_VALUE }
-                days.add(WidgetDay(date, courses))
+                days.add(WidgetDay(date, mergeContinuousSessions(courses)))
             }
             WidgetData(
                 hasStartDate = root.optBoolean("hasStartDate"),
@@ -133,6 +200,10 @@ object WidgetDates {
         calendar.get(Calendar.YEAR),
         calendar.get(Calendar.MONTH) + 1,
         calendar.get(Calendar.DAY_OF_MONTH),
+    )
+
+    fun dateOf(nowMillis: Long): String = format(
+        Calendar.getInstance().apply { timeInMillis = nowMillis },
     )
 
     fun addDays(date: String, days: Int): String {
@@ -178,6 +249,27 @@ object WidgetDates {
         return hour * 60 + minute
     }
 
+    fun atMinutes(date: String, minutes: Int): Long {
+        val calendar = parse(date) ?: return 0L
+        calendar.set(Calendar.HOUR_OF_DAY, minutes / 60)
+        calendar.set(Calendar.MINUTE, minutes % 60)
+        calendar.set(Calendar.SECOND, 0)
+        calendar.set(Calendar.MILLISECOND, 0)
+        return calendar.timeInMillis
+    }
+
+    fun tomorrowBoundary(nowMillis: Long): Long {
+        val calendar = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 5)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return calendar.timeInMillis
+    }
+
     fun clock(minutes: Int): String =
         String.format(Locale.US, "%02d:%02d", minutes / 60, minutes % 60)
 
@@ -193,7 +285,13 @@ object WidgetDates {
         return try {
             val format = SimpleDateFormat("yyyy-MM-dd", Locale.US)
             val parsed = format.parse(date) ?: return null
-            Calendar.getInstance().apply { time = parsed }
+            Calendar.getInstance().apply {
+                time = parsed
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
         } catch (_: Exception) {
             null
         }

@@ -213,7 +213,7 @@ class CourseOutlineHours {
       if (_nonZero(extra)) '课外 $extra',
       if (_nonZero(total)) '合计 $total',
     ];
-    return parts.join(' · ');
+    return parts.join('  ');
   }
 
   static bool _nonZero(String value) {
@@ -252,7 +252,7 @@ class CourseOutlineBook {
     if (press.isNotEmpty) press,
     if (year.isNotEmpty) year,
     if (isbn.isNotEmpty) 'ISBN $isbn',
-  ].join(' · ');
+  ].join('  ');
 }
 
 /// 实验列表在镜像中没有完全固定的字段名，这里保留原始键值，页面按内容展示。

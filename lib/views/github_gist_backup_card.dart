@@ -554,8 +554,8 @@ class _GistVersionTile extends StatelessWidget {
         ),
         subtitle: Text(
           '${_formatGistTime(version.createdAt)}'
-          ' · ${_formatGistBytes(version.size)}'
-          '${version.passwordProtected ? ' · 有口令' : ' · 无口令'}',
+          '  ${_formatGistBytes(version.size)}'
+          '${version.passwordProtected ? '  有口令' : '  无口令'}',
           maxLines: 3,
           softWrap: true,
         ),
@@ -600,7 +600,7 @@ class _GistRestorePolicySheetState extends State<_GistRestorePolicySheet> {
             const SizedBox(height: 5),
             Text(
               '${_formatGistTime(widget.version.createdAt)}'
-              '${widget.version.passwordProtected ? ' · 有口令' : ' · 无口令'}',
+              '${widget.version.passwordProtected ? '  有口令' : '  无口令'}',
               style: TextStyle(
                 fontSize: 12,
                 color: AppColors.textSecondary(context),

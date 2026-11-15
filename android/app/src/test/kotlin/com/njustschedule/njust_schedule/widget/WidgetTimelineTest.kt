@@ -1,0 +1,283 @@
+package com.njustschedule.njust_schedule.widget
+
+import java.util.TimeZone
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class WidgetTimelineTest {
+    private val date = "2026-11-16"
+
+    @Before
+    fun setTimezone() {
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
+    }
+
+    @Test
+    fun `continuous sessions merge into one course block`() {
+        val merged = mergeContinuousSessions(
+            listOf(
+                course("a", "大学物理", section = 0, start = "08:00", end = "08:45"),
+                course("b", "大学物理", section = 1, start = "08:50", end = "09:35"),
+                course("c", "大学物理", section = 2, start = "09:40", end = "10:25"),
+            ),
+        )
+
+        assertEquals(1, merged.size)
+        assertEquals(0, merged.single().startSection)
+        assertEquals(2, merged.single().endSection)
+        assertEquals("08:00", merged.single().start)
+        assertEquals("10:25", merged.single().end)
+        assertEquals(3, merged.single().mergedFromIds.size)
+    }
+
+    @Test
+    fun `different rooms remain separate blocks`() {
+        val result = mergeContinuousSessions(
+            listOf(
+                course("a", "大学物理", section = 0, start = "08:00", end = "08:45"),
+                course(
+                    "b",
+                    "大学物理",
+                    section = 1,
+                    start = "08:50",
+                    end = "09:35",
+                    location = "三教 201",
+                ),
+            ),
+        )
+
+        assertEquals(2, result.size)
+        assertTrue(result.none { it.endSection > it.startSection })
+    }
+
+    @Test
+    fun `large break prevents accidental merge`() {
+        val result = mergeContinuousSessions(
+            listOf(
+                course("a", "大学物理", section = 0, start = "08:00", end = "08:45"),
+                course("b", "大学物理", section = 1, start = "09:00", end = "09:45"),
+            ),
+        )
+
+        assertEquals(2, result.size)
+    }
+
+    @Test
+    fun `pre class focus uses configured lead time`() {
+        val target = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
+        val state = computeWidgetState(
+            now = at("07:40"),
+            courses = listOf(target),
+            config = WidgetConfig(preClassThresholdMin = 25),
+        )
+
+        assertEquals(WidgetMode.FOCUS_NEXT, state.mode)
+        assertEquals("下一节", state.primary.label)
+        assertEquals("大学物理", state.primary.title)
+        assertEquals("20分钟后", state.primary.countdownText)
+        assertEquals("四教 202", state.primary.subtitle)
+    }
+
+    @Test
+    fun `in class without near end focuses next course`() {
+        val current = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
+        val next = course("b", "高等数学", section = 2, start = "10:00", end = "11:40", location = "三教 201")
+        val state = computeWidgetState(
+            now = at("09:10"),
+            courses = listOf(current, next),
+            config = WidgetConfig(),
+        )
+
+        assertEquals(WidgetMode.FOCUS_NEXT, state.mode)
+        assertEquals("高等数学", state.primary.title)
+    }
+
+    @Test
+    fun `near end with adjacent next course enters near end mode`() {
+        val current = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
+        val next = course("b", "高等数学", section = 2, start = "09:50", end = "11:30", location = "三教 201")
+        val state = computeWidgetState(
+            now = at("09:32"),
+            courses = listOf(current, next),
+            config = WidgetConfig(),
+        )
+
+        assertEquals(WidgetMode.FOCUS_NEAR_END, state.mode)
+        assertEquals("即将下课", state.primary.label)
+        assertEquals("还有8分钟下课", state.primary.countdownText)
+        assertEquals("高等数学", state.secondary.single().title)
+    }
+
+    @Test
+    fun `near end with distant next and manual disabled focuses next`() {
+        val current = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
+        val next = course("b", "高等数学", section = 4, start = "10:40", end = "12:20")
+        val state = computeWidgetState(
+            now = at("09:32"),
+            courses = listOf(current, next),
+            config = WidgetConfig(nearEndNotifyEnabled = false),
+        )
+
+        assertEquals(WidgetMode.FOCUS_NEXT, state.mode)
+        assertEquals("高等数学", state.primary.title)
+    }
+
+    @Test
+    fun `manual near end applies even when next gap is large`() {
+        val current = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
+        val next = course("b", "高等数学", section = 4, start = "10:40", end = "12:20")
+        val state = computeWidgetState(
+            now = at("09:32"),
+            courses = listOf(current, next),
+            config = WidgetConfig(nearEndNotifyEnabled = true),
+        )
+
+        assertEquals(WidgetMode.FOCUS_NEAR_END, state.mode)
+        assertEquals("还有8分钟下课", state.primary.countdownText)
+    }
+
+    @Test
+    fun `empty day and finished day use different free copy`() {
+        val empty = computeWidgetState(
+            now = at("12:00"),
+            courses = emptyList(),
+            config = WidgetConfig(),
+        )
+        assertEquals(WidgetMode.FREE, empty.mode)
+        assertEquals("今日无课", empty.primary.title)
+
+        val finished = computeWidgetState(
+            now = at("12:00"),
+            courses = listOf(
+                course("a", "大学物理", section = 0, start = "08:00", end = "09:40"),
+            ),
+            config = WidgetConfig(),
+        )
+        assertEquals(WidgetMode.FREE, finished.mode)
+        assertEquals("今日课程已结束", finished.primary.title)
+    }
+
+    @Test
+    fun `refresh points include pre class start near end and course end`() {
+        val course = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
+        val next = course("b", "高等数学", section = 2, start = "09:50", end = "11:30")
+        val state = computeWidgetState(
+            now = at("07:00"),
+            courses = listOf(course, next),
+            config = WidgetConfig(preClassThresholdMin = 25, nearEndThresholdMin = 10),
+        )
+
+        assertTrue(state.nextRefreshAt.contains(at("07:35")))
+        assertTrue(state.nextRefreshAt.contains(at("08:00")))
+        assertTrue(state.nextRefreshAt.contains(at("09:30")))
+        assertTrue(state.nextRefreshAt.contains(at("09:40")))
+    }
+
+    @Test
+    fun `notification is silent during ordinary class time`() {
+        val current = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
+        val next = course("b", "高等数学", section = 4, start = "10:40", end = "12:20")
+
+        val decision = computeCourseReminder(
+            now = at("09:10"),
+            courses = listOf(current, next),
+            config = WidgetConfig(),
+        )
+
+        assertEquals(null, decision)
+    }
+
+    @Test
+    fun `pre class notification begins at configured lead time`() {
+        val next = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
+
+        val before = computeCourseReminder(
+            now = at("07:34"),
+            courses = listOf(next),
+            config = WidgetConfig(preClassThresholdMin = 25),
+        )
+        val inside = computeCourseReminder(
+            now = at("07:35"),
+            courses = listOf(next),
+            config = WidgetConfig(preClassThresholdMin = 25),
+        )
+
+        assertEquals(null, before)
+        assertEquals(CourseReminderKind.PRE_CLASS, inside?.kind)
+        assertTrue(inside?.dedupKey?.contains("PRE_CLASS") == true)
+    }
+
+    @Test
+    fun `near end notification follows adjacent gap rule and manual switch`() {
+        val current = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
+        val adjacent = course("b", "高等数学", section = 2, start = "09:50", end = "11:30")
+        val distant = course("c", "线性代数", section = 4, start = "10:40", end = "12:20")
+
+        val automatic = computeCourseReminder(
+            now = at("09:32"),
+            courses = listOf(current, adjacent),
+            config = WidgetConfig(nearEndNotifyEnabled = false),
+        )
+        val distantDefault = computeCourseReminder(
+            now = at("09:32"),
+            courses = listOf(current, distant),
+            config = WidgetConfig(nearEndNotifyEnabled = false),
+        )
+        val distantManual = computeCourseReminder(
+            now = at("09:32"),
+            courses = listOf(current, distant),
+            config = WidgetConfig(nearEndNotifyEnabled = true),
+        )
+
+        assertEquals(CourseReminderKind.NEAR_END, automatic?.kind)
+        assertEquals(null, distantDefault)
+        assertEquals(CourseReminderKind.NEAR_END, distantManual?.kind)
+    }
+
+    @Test
+    fun `dedup key is stable per course type and start time`() {
+        val course = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
+
+        val first = courseReminderDedupKey(course, CourseReminderKind.PRE_CLASS)
+        val second = courseReminderDedupKey(course, CourseReminderKind.PRE_CLASS)
+        val nearEnd = courseReminderDedupKey(course, CourseReminderKind.NEAR_END)
+
+        assertEquals(first, second)
+        assertTrue(first != nearEnd)
+        assertTrue(first.contains(course.startAt.toString()))
+    }
+
+    private fun course(
+        id: String,
+        title: String,
+        section: Int,
+        start: String,
+        end: String,
+        location: String = "四教 202",
+    ): WidgetCourse {
+        val startMinutes = WidgetDates.parseMinutes(start)!!
+        val endMinutes = WidgetDates.parseMinutes(end)!!
+        return WidgetCourse(
+            id = id,
+            title = title,
+            location = location,
+            teacher = "测试教师",
+            date = date,
+            start = start,
+            end = end,
+            online = false,
+            startMinutes = startMinutes,
+            endMinutes = endMinutes,
+            startSection = section,
+            sectionCount = 1,
+            startAt = WidgetDates.atMinutes(date, startMinutes),
+            endAt = WidgetDates.atMinutes(date, endMinutes),
+            sectionEnd = section,
+        )
+    }
+
+    private fun at(time: String): Long =
+        WidgetDates.atMinutes(date, WidgetDates.parseMinutes(time)!!)
+}

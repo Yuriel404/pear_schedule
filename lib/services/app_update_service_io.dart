@@ -100,7 +100,7 @@ class AppUpdateService {
         _logEvent(
           eventType: 'update_download_reused',
           step: '本地已有校验一致的安装包，直接安装',
-          detail: '${_fileNameOf(cached)} · ${size}B',
+          detail: '${_fileNameOf(cached)}  ${size}B',
         );
         return openDownloadedApk(cached, reused: true);
       }
@@ -135,7 +135,7 @@ class AppUpdateService {
       eventType: 'update_download_started',
       step: '开始下载安装包',
       detail:
-          '${_versionLabel(normalizedVersion, code)} · $shaLabel · $downloadUrl',
+          '${_versionLabel(normalizedVersion, code)}  $shaLabel  $downloadUrl',
     );
 
     try {
@@ -145,7 +145,7 @@ class AppUpdateService {
         eventType: 'update_download_failed',
         step: '安装包下载失败',
         detail:
-            '${_describe(error)} · 已删除临时包 · ${stopwatch.elapsedMilliseconds}ms',
+            '${_describe(error)}  已删除临时包  ${stopwatch.elapsedMilliseconds}ms',
       );
       // 失败即删：临时名里带着版本与构建号，留在公共下载目录里像个能装的包，容易被
       // 误点，也白占几十 MB（下次更新虽然会清掉，但不必等到那时候）。
@@ -168,7 +168,7 @@ class AppUpdateService {
         eventType: 'update_sha256_mismatch',
         step: '安装包校验失败，已删除下载的文件',
         detail:
-            '期望 ${shortSha256(error.expected)} · 实际 ${shortSha256(error.actual)}',
+            '期望 ${shortSha256(error.expected)}  实际 ${shortSha256(error.actual)}',
       );
       rethrow;
     }
@@ -178,7 +178,7 @@ class AppUpdateService {
       eventType: 'update_download_finished',
       step: '安装包已就绪并交给系统安装器',
       detail:
-          '${_fileNameOf(file)} · ${await file.length()}B · '
+          '${_fileNameOf(file)}  ${await file.length()}B  '
           '${stopwatch.elapsedMilliseconds}ms',
     );
     return message;
@@ -194,7 +194,7 @@ class AppUpdateService {
       _logEvent(
         eventType: 'update_install_open_failed',
         step: '拉不起系统安装器',
-        detail: '${_fileNameOf(file)} · ${openResult.message}',
+        detail: '${_fileNameOf(file)}  ${openResult.message}',
       );
       throw Exception('安装包已下载到 ${file.path}，但无法自动打开：${openResult.message}');
     }
@@ -348,7 +348,7 @@ class AppUpdateService {
         _logEvent(
           eventType: 'update_multipart_fallback',
           step: '分段下载失败，改用单连接整包下载',
-          detail: '$segments 段 · ${_describe(error)}',
+          detail: '$segments 段  ${_describe(error)}',
         );
       }
     }

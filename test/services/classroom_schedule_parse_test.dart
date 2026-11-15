@@ -81,10 +81,7 @@ void main() {
     test('空格子不产生条目；同一行多门课都保留', () {
       final html =
           '$header'
-          '${row('I-201', {
-            0: '课程甲<br>教师甲<br>(1-3周)<br>班级甲',
-            2: '课程乙<br>教师乙<br>(2-4周)<br>班级乙',
-          })}'
+          '${row('I-201', {0: '课程甲<br>教师甲<br>(1-3周)<br>班级甲', 2: '课程乙<br>教师乙<br>(2-4周)<br>班级乙'})}'
           '</table>';
       final entries = NjustJwcService.parseClassroomScheduleHtml(html);
       expect(entries.map((entry) => entry.courseName), ['课程甲', '课程乙']);
@@ -110,7 +107,7 @@ void main() {
       final entry = NjustJwcService.parseClassroomScheduleHtml(html).single;
       // 第 0 列 = 星期一第一大节（1-3 节）。
       expect(entry.sectionLabel, '第 1-3 节');
-      expect(entry.listSubtitle, '李鹏 · 第 2-6、8-10、13 周 · 第 1-3 节');
+      expect(entry.listSubtitle, '李鹏  第 2-6、8-10、13 周  第 1-3 节');
     });
 
     test('没有教师时不留空的分隔符；周次缺失照旧说明', () {
@@ -123,7 +120,7 @@ void main() {
         dayIndex: 1,
         sectionGroupIndex: 1,
       );
-      expect(noTeacher.listSubtitle, '第 2 周 · 第 4-5 节');
+      expect(noTeacher.listSubtitle, '第 2 周  第 4-5 节');
 
       const noWeeks = ClassroomCourseEntry(
         roomName: 'I-201',
@@ -134,7 +131,7 @@ void main() {
         dayIndex: 1,
         sectionGroupIndex: 5,
       );
-      expect(noWeeks.listSubtitle, '李鹏 · 周次未知 · 第 14 节');
+      expect(noWeeks.listSubtitle, '李鹏  周次未知  第 14 节');
     });
   });
 }

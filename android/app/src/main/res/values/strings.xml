@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_today_description">今日课程与下一节课</string>
-    <string name="widget_next_description">当前或下一节课</string>
-    <string name="widget_week_description">本周课程概览</string>
+    <string name="widget_today_description">接下来要上的课与时间地点</string>
+    <string name="widget_next_description">下一节课程状态</string>
+    <string name="widget_week_description">本周合并后的课程列表</string>
 </resources>

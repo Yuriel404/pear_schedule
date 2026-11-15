@@ -421,7 +421,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    '${closed.length} 条 · 已结束',
+                    '${closed.length} 条  已结束',
                     style: TextStyle(fontSize: 11, color: secondary),
                   ),
                 ],

@@ -124,7 +124,7 @@ class _ReportPoster extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '梨课程 · 学期课表评测',
+            '梨课程  学期课表评测',
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
@@ -153,7 +153,7 @@ class _ReportPoster extends StatelessWidget {
           const SizedBox(height: 10),
           Center(
             child: Text(
-              '评级 ${report.grade} · ${report.gradeAlias}',
+              '评级 ${report.grade}  ${report.gradeAlias}',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w800,

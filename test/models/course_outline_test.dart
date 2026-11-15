@@ -56,7 +56,7 @@ void main() {
       expect(data.hasOutline, isTrue);
       expect(data.outline!.teacher, '苏智勇');
       expect(data.outline!.goals, ['目标一', '目标二']);
-      expect(data.chapters.single.hours.label, '讲课 2 · 合计 2');
+      expect(data.chapters.single.hours.label, '讲课 2  合计 2');
       expect(data.books.single.subtitle, contains('ISBN 9787115576668'));
       expect(data.labs.single.title, '线性表实验');
     });

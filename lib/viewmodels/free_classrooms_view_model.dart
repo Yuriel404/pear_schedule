@@ -85,12 +85,12 @@ class FreeClassroomsViewModel extends ViewModel {
         date.day == today.day;
   }
 
-  /// 日期回显文案：`第 12 周 · 周三 · 10 月 28 日`；缺学期开始日期时只到星期。
+  /// 日期回显文案：`第 12 周  周三  10 月 28 日`；缺学期开始日期时只到星期。
   String get selectedDateLabel {
     final weekday = weekdayLabels[effectiveWeekday - minWeekday];
     final date = selectedDate;
-    if (date == null) return '第 $effectiveWeek 周 · $weekday';
-    return '第 $effectiveWeek 周 · $weekday · ${date.month} 月 ${date.day} 日';
+    if (date == null) return '第 $effectiveWeek 周  $weekday';
+    return '第 $effectiveWeek 周  $weekday  ${date.month} 月 ${date.day} 日';
   }
 
   Future<List<FreeClassroomEntry>> fetchFreeClassrooms({

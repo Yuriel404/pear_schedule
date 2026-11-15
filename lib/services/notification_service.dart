@@ -179,7 +179,7 @@ class AppNotificationService {
       return '${first.title} 等 $groupCount 门课程的成绩有变动$suffix';
     }
     if (added.isEmpty) {
-      return '${first.title} · $removedCount 条成绩记录已移除';
+      return '${first.title}  $removedCount 条成绩记录已移除';
     }
     final parts = <String>[
       first.title,
@@ -195,7 +195,7 @@ class AppNotificationService {
   String _roomOf(ExamEntry exam) => exam.examRoom.isEmpty ? '' : exam.examRoom;
 
   String _joinParts(List<String> parts) =>
-      parts.where((part) => part.trim().isNotEmpty).join(' · ');
+      parts.where((part) => part.trim().isNotEmpty).join('  ');
 
   Future<bool> _show({
     required int id,
@@ -234,7 +234,7 @@ class AppNotificationService {
       return true;
     } catch (error) {
       // 通知失败不阻断弹窗：只留痕，方便后面排查是哪个平台发不出来。
-      _diagnostics?.addAction('$step · 失败', detail: '$error', isError: true);
+      _diagnostics?.addAction('$step  失败', detail: '$error', isError: true);
       return false;
     }
   }
@@ -299,7 +299,7 @@ class AppNotificationService {
       }
     } catch (error) {
       _available = false;
-      _diagnostics?.addAction('初始化通知 · 失败', detail: '$error', isError: true);
+      _diagnostics?.addAction('初始化通知  失败', detail: '$error', isError: true);
     }
     return _available;
   }
@@ -357,7 +357,7 @@ class AppNotificationService {
       // Linux / Windows / Web：系统自己决定能不能显示，插件无需申请。
       return true;
     } catch (error) {
-      _diagnostics?.addAction('申请通知权限 · 失败', detail: '$error', isError: true);
+      _diagnostics?.addAction('申请通知权限  失败', detail: '$error', isError: true);
       return false;
     }
   }

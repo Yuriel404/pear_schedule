@@ -182,7 +182,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                         ),
                       ),
                       ChoiceChip(
-                        label: const Text('单行 · 分隔'),
+                        label: const Text('单行分隔'),
                         selected:
                             descriptionStyle == CalendarDescriptionStyle.inline,
                         onSelected: (_) => setState(
@@ -201,7 +201,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                     text: descriptionStyle == CalendarDescriptionStyle.newline
                         ? '周次、节次、教师、地点、备注各占一行。华为、Google、'
                               'Apple 日历等大多数应用都能显示换行。'
-                        : '全部并成一行、用「·」分隔。若你的日历把换行显示成字面量'
+                        : '全部并成一行、用空格分隔。若你的日历把换行显示成字面量'
                               ' \\n，改用这个。',
                   ),
                 ],
@@ -315,7 +315,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
         exporting = false;
         resultHint = hint;
       });
-      _notify('导出日历 · 完成', detail: hint);
+      _notify('导出日历  完成', detail: hint);
     } catch (error) {
       if (!mounted) return;
       final message = error.toString().replaceFirst('Exception: ', '');
@@ -323,7 +323,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
         exporting = false;
         resultHint = '导出失败：$message';
       });
-      _notify('导出日历 · 失败', detail: message);
+      _notify('导出日历  失败', detail: message);
     }
   }
 

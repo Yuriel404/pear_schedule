@@ -75,21 +75,24 @@ class TodayWidgetSync {
           );
           // 保留过去一周：4x4 本周概览要显示周一到周日，周一、周二可能已经过去。
           if (date.isBefore(today.subtract(const Duration(days: 7)))) continue;
-          final list = courses
-              .where(
-                (course) =>
-                    course.dayIndex == day &&
-                    course.activeWeeks.contains(week),
-              )
-              .toList()
-            ..sort((left, right) {
-              final bySection = left.startSection.compareTo(right.startSection);
-              return bySection != 0 ? bySection : left.title.compareTo(right.title);
-            });
+          final list =
+              courses
+                  .where(
+                    (course) =>
+                        course.dayIndex == day &&
+                        course.activeWeeks.contains(week),
+                  )
+                  .toList()
+                ..sort((left, right) {
+                  final bySection = left.startSection.compareTo(
+                    right.startSection,
+                  );
+                  return bySection != 0
+                      ? bySection
+                      : left.title.compareTo(right.title);
+                });
           if (list.isEmpty) continue;
-          final items = [
-            for (final course in list) ?_courseJson(course),
-          ];
+          final items = [for (final course in list) ?_courseJson(course)];
           if (items.isEmpty) continue;
           days.add({'date': _dateKey(date), 'courses': items});
         }
@@ -117,6 +120,7 @@ class TodayWidgetSync {
         ? scheduleEndTimes[endIndex]
         : start;
     return {
+      'id': course.id,
       'title': course.title,
       'location': course.location,
       'teacher': course.teacher,

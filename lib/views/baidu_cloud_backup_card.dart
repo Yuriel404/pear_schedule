@@ -579,13 +579,13 @@ class _BackupVersionTile extends StatelessWidget {
           padding: const EdgeInsets.only(top: 5),
           child: Text(
             '${_formatCloudTime(createdAt)}'
-            '${appVersion.isEmpty ? '' : ' · v$appVersion'}'
-            '${background == null ? '' : ' · 含背景图 ${_formatCloudBytes(background.size)}'}'
+            '${appVersion.isEmpty ? '' : '  v$appVersion'}'
+            '${background == null ? '' : '  含背景图 ${_formatCloudBytes(background.size)}'}'
             '${metadata == null
                 ? ''
                 : metadata.passwordProtected
-                ? ' · 有口令'
-                : ' · 无口令'}',
+                ? '  有口令'
+                : '  无口令'}',
             maxLines: 4,
             softWrap: true,
           ),
@@ -647,12 +647,12 @@ class _RestorePolicySheetState extends State<_RestorePolicySheet> {
             const SizedBox(height: 5),
             Text(
               '${_formatCloudTime(createdAt)}'
-              '${appVersion.isEmpty ? '' : ' · v$appVersion'}'
+              '${appVersion.isEmpty ? '' : '  v$appVersion'}'
               '${metadata == null
                   ? ''
                   : metadata.passwordProtected
-                  ? ' · 有口令'
-                  : ' · 无口令'}',
+                  ? '  有口令'
+                  : '  无口令'}',
               style: TextStyle(fontSize: 12, height: 1.5, color: secondary),
             ),
             const SizedBox(height: 14),
@@ -722,7 +722,7 @@ class _RestorePolicySheetState extends State<_RestorePolicySheet> {
                       ),
                       subtitle: Text(
                         '${_formatCloudBytes(widget.version.background!.size)}'
-                        ' · 位置、缩放和旋转会随备份一起恢复',
+                        '  位置、缩放和旋转会随备份一起恢复',
                         style: TextStyle(
                           fontSize: 11.5,
                           color: AppColors.textSecondary(context),

@@ -117,7 +117,7 @@ class DiagnosticHttpRecord {
   String get sizeLabel {
     if (responseByteLength <= 0) return '';
     final kiloBytes = responseByteLength / 1024;
-    return ' · ${kiloBytes < 10 ? kiloBytes.toStringAsFixed(1) : kiloBytes.round()}KB';
+    return '  ${kiloBytes < 10 ? kiloBytes.toStringAsFixed(1) : kiloBytes.round()}KB';
   }
 
   /// 展示用的耗时摘要：总耗时 / 首字节 / 下载 / 跳转次数。
@@ -128,7 +128,7 @@ class DiagnosticHttpRecord {
       if (downloadMs != null) '下载 ${downloadMs}ms',
       if (redirectCount > 0) '跳转 $redirectCount 次',
     ];
-    return parts.isEmpty ? '' : ' · ${parts.join(' · ')}';
+    return parts.isEmpty ? '' : '  ${parts.join('  ')}';
   }
 }
 
@@ -261,8 +261,8 @@ class DiagnosticEntry {
       lines.add('  响应体: [空]');
     } else {
       lines.add(
-        '  响应体: kind=${response.kind} · ${response.byteLength}B'
-        '${response.bodyTruncated ? ' · 正文已截断' : ''}',
+        '  响应体: kind=${response.kind}  ${response.byteLength}B'
+        '${response.bodyTruncated ? '  正文已截断' : ''}',
       );
       if (response.title.isNotEmpty) {
         lines.add('  页面标题: ${response.title}');
@@ -289,7 +289,7 @@ LogLevel? _readLevel(Object? raw) {
 String _headerLine(Map<String, String> headers) {
   return headers.entries
       .map((entry) => '${entry.key}=${entry.value}')
-      .join(' · ');
+      .join('  ');
 }
 
 String formatDiagnosticTime(DateTime time) {

@@ -3,7 +3,7 @@ import 'package:njust_schedule/viewmodels/classroom_schedule_view_model.dart';
 
 /// 「现在」视角依赖的大节时间判断。
 ///
-/// 课间、夜间不能被算成「正在上课」，否则用户会在空教室里看到“上课中”。
+/// 课间、夜间不能被算成「当前有课」，否则用户会在空教室里看到错误状态。
 void main() {
   group('当前节次组', () {
     test('第 1-3 节区间内命中第 0 组', () {

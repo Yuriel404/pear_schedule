@@ -235,7 +235,7 @@ class ScheduleViewModel extends ViewModel {
           id: 'exam|${exam.courseCode}|${exam.examTime}',
           source: CourseDataSource.exam,
           title: '${exam.title}（考试）',
-          note: noteParts.join(' · '),
+          note: noteParts.join('  '),
           location: exam.examRoom.isEmpty ? '考试地点待定' : exam.examRoom,
           teacher: '考试安排',
           courseCode: exam.courseCode,

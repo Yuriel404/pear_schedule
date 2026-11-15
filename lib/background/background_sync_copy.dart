@@ -9,7 +9,7 @@ import 'background_sync_state.dart';
 
 /// 一次检查的结果串（接在时间后面）。
 ///
-/// - 成功：`检查成功 · 暂无更新` / `检查成功 · 新增考试 2 项 · 新增成绩 1 项`
+/// - 成功：`检查成功  暂无更新` / `检查成功  新增考试 2 项  新增成绩 1 项`
 /// - 失败：直接给一句带下一步动作的说明，如 `网络连接失败，请检查网络后重试`
 String backgroundSyncResultText(
   BackgroundSyncFailure failure,
@@ -19,17 +19,17 @@ String backgroundSyncResultText(
   if (failure != BackgroundSyncFailure.none) {
     return backgroundSyncFailureText(failure);
   }
-  return '检查成功 · ${backgroundSyncUpdateText(newExams, newScores)}';
+  return '检查成功  ${backgroundSyncUpdateText(newExams, newScores)}';
 }
 
 /// 这次查到了什么（成功时用）：
-/// `暂无更新` / `新增考试 2 项` / `新增考试 2 项 · 新增成绩 1 项`
+/// `暂无更新` / `新增考试 2 项` / `新增考试 2 项  新增成绩 1 项`
 String backgroundSyncUpdateText(int newExams, int newScores) {
   final parts = <String>[
     if (newExams > 0) '新增考试 $newExams 项',
     if (newScores > 0) '新增成绩 $newScores 项',
   ];
-  return parts.isEmpty ? '暂无更新' : parts.join(' · ');
+  return parts.isEmpty ? '暂无更新' : parts.join('  ');
 }
 
 /// 点「立即检查」跑完之后的提示（SnackBar）：

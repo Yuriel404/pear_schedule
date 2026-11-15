@@ -87,6 +87,14 @@ abstract class SettingsRepository extends Repository {
   bool get courseNotificationEnabled;
   Future<void> setCourseNotificationEnabled(bool value);
 
+  /// 课前提醒提前量，单位分钟，限制在 10–60，默认 25。
+  int get courseReminderLeadMinutes;
+  Future<void> setCourseReminderLeadMinutes(int value);
+
+  /// 是否无条件开启下课前提醒；关闭时仍会在下一节间隔不超过 15 分钟时提醒。
+  bool get courseNearEndNotificationEnabled;
+  Future<void> setCourseNearEndNotificationEnabled(bool value);
+
   /// 是否该弹「设备时间异常」提示条：**同一天最多一次**（[now] 传校准后的时间，
   /// 设备时钟本身可能就是错的，不能拿它算"今天是哪天"）。
   ///
@@ -357,6 +365,13 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get courseNotificationEnabled => _courseNotificationEnabled;
 
   @override
+  int get courseReminderLeadMinutes => _courseReminderLeadMinutes;
+
+  @override
+  bool get courseNearEndNotificationEnabled =>
+      _courseNearEndNotificationEnabled;
+
+  @override
   bool get courseQueryViewHintShown => _courseQueryViewHintShown;
 
   @override
@@ -466,6 +481,8 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _floatingSnackBar = true;
   bool _showSyncReadyNotice = true;
   bool _courseNotificationEnabled = false;
+  int _courseReminderLeadMinutes = 25;
+  bool _courseNearEndNotificationEnabled = false;
   String? _clockSkewPromptedOn;
   bool _courseQueryViewHintShown = false;
   bool _hasAcceptedUserAgreement = false;
@@ -540,6 +557,13 @@ class LocalSettingsRepository extends SettingsRepository {
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
     _courseNotificationEnabled =
         prefs.getBool(_courseNotificationEnabledKey) ?? false;
+    _courseReminderLeadMinutes =
+        (int.tryParse(prefs.getString(_courseReminderLeadMinutesKey) ?? '') ??
+                25)
+            .clamp(10, 60)
+            .toInt();
+    _courseNearEndNotificationEnabled =
+        prefs.getBool(_courseNearEndNotificationEnabledKey) ?? false;
     _clockSkewPromptedOn = prefs.getString(_clockSkewPromptedOnKey);
     _hasAcceptedUserAgreement =
         prefs.getBool(userAgreementAcceptedKey) ?? false;
@@ -777,6 +801,9 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _showSyncReadyNoticeKey = 'sync_ready_notice_enabled';
   static const _courseNotificationEnabledKey =
       'course_live_notification_enabled';
+  static const _courseReminderLeadMinutesKey = 'course_reminder_lead_minutes';
+  static const _courseNearEndNotificationEnabledKey =
+      'course_near_end_notification_enabled';
 
   /// 「设备时间异常」提示条上次弹出的日期（`yyyy-MM-dd`）。键名会被单测钉住。
   static const _clockSkewPromptedOnKey = 'clock_skew_prompted_on';
@@ -843,17 +870,17 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 旧版「后台检查」总开关：只作为一次性迁移的输入，新代码不再写它。
   static const _legacyBackgroundSyncEnabledKey = 'background_sync_enabled';
 
-  /// 「新考试 · 弹窗提醒」开关（公开：后台任务也要读它，见通知那一步）。
+  /// 「新考试  弹窗提醒」开关（公开：后台任务也要读它，见通知那一步）。
   static const examAlertPopupEnabledKey = 'alert_exam_popup_enabled';
 
-  /// 「新考试 · 系统通知」开关（公开的原因同上：后台 isolate 里直接读）。
+  /// 「新考试  系统通知」开关（公开的原因同上：后台 isolate 里直接读）。
   static const examAlertNotificationEnabledKey =
       'alert_exam_notification_enabled';
 
-  /// 「新成绩 · 弹窗提醒」开关。
+  /// 「新成绩  弹窗提醒」开关。
   static const scoreAlertPopupEnabledKey = 'alert_score_popup_enabled';
 
-  /// 「新成绩 · 系统通知」开关。
+  /// 「新成绩  系统通知」开关。
   static const scoreAlertNotificationEnabledKey =
       'alert_score_notification_enabled';
 
@@ -914,6 +941,27 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_courseNotificationEnabledKey, value);
+  }
+
+  @override
+  Future<void> setCourseReminderLeadMinutes(int value) async {
+    final normalized = value.clamp(10, 60).toInt();
+    if (_courseReminderLeadMinutes == normalized) return;
+    _courseReminderLeadMinutes = normalized;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_courseReminderLeadMinutesKey, '$normalized');
+  }
+
+  @override
+  Future<void> setCourseNearEndNotificationEnabled(bool value) async {
+    if (_courseNearEndNotificationEnabled == value) return;
+    _courseNearEndNotificationEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_courseNearEndNotificationEnabledKey, value);
   }
 
   @override

@@ -43,13 +43,7 @@ const classroomSectionRanges = <(int, int)>[
 ];
 
 /// 节次下拉的文案，与 [classroomSectionRanges] 一一对应。
-const classroomSectionTitles = [
-  '第一大节',
-  '第二大节',
-  '第三大节',
-  '第四大节',
-  '第五大节',
-];
+const classroomSectionTitles = ['第一大节', '第二大节', '第三大节', '第四大节', '第五大节'];
 
 const classroomSectionSlots = [
   ClassroomSectionSlot(
@@ -88,7 +82,7 @@ const classroomSectionSlots = [
 ///
 /// 判断按**小节**的真实起止时间（`scheduleTimes` / `scheduleEndTimes`）走，
 /// 而不是按大节区间：第 1-3 节之间还有 08:45–08:50 这类课间，按大节整段
-/// 算会把课间休息的人误导成「正在上课」。中午（12:15–14:00）教务没有对应
+/// 算会把课间休息的人误导成「当前有课」。中午（12:15–14:00）教务没有对应
 /// 小节，单独用区间兜住。
 int? classroomSectionSlotAt(DateTime time) {
   final minutes = time.hour * 60 + time.minute;
@@ -153,10 +147,7 @@ class ClassroomScheduleViewModel extends ViewModel {
   static const int maxWeek = 25;
 
   /// 展示名 → 教务校区编号（教务沿用 `01` / `4y`，不随展示更名改变）。
-  static const Map<String, String> campusCodes = {
-    '钟山校区': '01',
-    '江阴校区': '4y',
-  };
+  static const Map<String, String> campusCodes = {'钟山校区': '01', '江阴校区': '4y'};
 
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
@@ -277,7 +268,7 @@ class ClassroomScheduleViewModel extends ViewModel {
   String get resultTitle {
     switch (quickMode) {
       case ClassroomScheduleQuickMode.now:
-        return '正在上课';
+        return '当前有课';
       case ClassroomScheduleQuickMode.today:
         return '今天排课';
       case ClassroomScheduleQuickMode.tomorrow:
@@ -294,11 +285,11 @@ class ClassroomScheduleViewModel extends ViewModel {
   String get dateDetail {
     if (isNowMode) {
       final index = currentSectionGroupIndex;
-      if (index == null) return '当前不在上课时段 · $weekdayLabel';
-      return '当前 ${classroomSectionSlots[index].label} · $weekdayLabel';
+      if (index == null) return '当前不在上课时段  $weekdayLabel';
+      return '当前 ${classroomSectionSlots[index].label}  $weekdayLabel';
     }
     final date = effectiveDate;
-    return '${date.month} 月 ${date.day} 日 · $weekdayLabel';
+    return '${date.month} 月 ${date.day} 日  $weekdayLabel';
   }
 
   /// 日期选择器的可选范围：第 1 周周一 ~ 第 [maxWeek] 周周日。
@@ -308,9 +299,8 @@ class ClassroomScheduleViewModel extends ViewModel {
     return DateTime(startDate.year, startDate.month, startDate.day);
   }
 
-  DateTime? get lastSelectableDate => firstSelectableDate?.add(
-    Duration(days: maxWeek * 7 - 1),
-  );
+  DateTime? get lastSelectableDate =>
+      firstSelectableDate?.add(Duration(days: maxWeek * 7 - 1));
 
   bool get canQuery =>
       isLoggedIn &&
@@ -448,8 +438,6 @@ class ClassroomScheduleViewModel extends ViewModel {
     pickedDate = null;
     _markDirty();
   }
-
-
 
   /// 选中某个具体日期（日历入口）。
   void pickDate(DateTime date) {
@@ -643,9 +631,7 @@ class ClassroomScheduleViewModel extends ViewModel {
   static DateTime _dateOfWeek(DateTime startDate, int week, int weekday) {
     final start = _dateOnly(startDate);
     return start.add(
-      Duration(
-        days: (week - minWeek) * 7 + weekday - DateTime.monday,
-      ),
+      Duration(days: (week - minWeek) * 7 + weekday - DateTime.monday),
     );
   }
 

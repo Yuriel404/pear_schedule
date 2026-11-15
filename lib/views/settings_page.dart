@@ -156,8 +156,8 @@ class SettingsPage extends StatelessWidget {
                             const SizedBox(height: 6),
                             Text(
                               cloudSyncEnabled
-                                  ? '$semester · 来源：${AppScope.of(context).semesterSync.sourceLabel(semester)}'
-                                  : '$semester · 云端同步已关闭',
+                                  ? '$semester  来源：${AppScope.of(context).semesterSync.sourceLabel(semester)}'
+                                  : '$semester  云端同步已关闭',
                               style: TextStyle(
                                 color: AppColors.textSecondary(context),
                                 fontSize: 12,
@@ -811,7 +811,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
     final ok = await dependencies.links.open(privacyPolicyUrl);
     if (!context.mounted || ok) return;
     dependencies.diagnostics.addAction(
-      '查看隐私政策 · 失败',
+      '查看隐私政策  失败',
       detail: privacyPolicyUrl,
       isError: true,
     );

@@ -145,7 +145,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             label: '教学楼',
             // 记忆里的楼栋可能还没出现在本次列表里（列表加载中），
             // DropdownButton 要求 value 必须命中 items，否则断言失败。
-            value: buildings.any(
+            value:
+                buildings.any(
                   (building) => building.id == viewModel.selectedBuildingId,
                 )
                 ? viewModel.selectedBuildingId
@@ -168,9 +169,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             ],
             onChanged: (value) {
               if (value == null) return;
-              final building = buildings.firstWhere(
-                (item) => item.id == value,
-              );
+              final building = buildings.firstWhere((item) => item.id == value);
               viewModel.selectBuilding(building);
             },
           ),
@@ -181,7 +180,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
 
   /// 时间行：「现在 / 今天 / 明天」三个快捷 + 日历图标 +「周」按钮。
   ///
-  /// 日期不再做文字回显（`10 月 27 日 · 周二` 那种既占地方又和「今天」重复），
+  /// 日期不再做文字回显（`10 月 27 日  周二` 那种既占地方又和「今天」重复），
   /// 改为在结果区标题里说明在看哪一天；日历入口只保留一个图标。
   Widget _buildTimeRow(BuildContext context) {
     return Row(
@@ -233,10 +232,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             value: viewModel.sectionStartFilter,
             hint: '请选择',
             items: _sectionRangeItems(),
-            onChanged: (value) => viewModel.setSectionRange(
-              value,
-              viewModel.sectionEndFilter,
-            ),
+            onChanged: (value) =>
+                viewModel.setSectionRange(value, viewModel.sectionEndFilter),
           ),
         ),
         Padding(
@@ -256,10 +253,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             value: viewModel.sectionEndFilter,
             hint: '请选择',
             items: _sectionRangeItems(),
-            onChanged: (value) => viewModel.setSectionRange(
-              viewModel.sectionStartFilter,
-              value,
-            ),
+            onChanged: (value) =>
+                viewModel.setSectionRange(viewModel.sectionStartFilter, value),
           ),
         ),
       ],
@@ -678,16 +673,14 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                       children: [
                         Expanded(
                           child: OutlinedButton(
-                            onPressed: () =>
-                                Navigator.of(context).pop('clear'),
+                            onPressed: () => Navigator.of(context).pop('clear'),
                             child: const Text('清除'),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: FilledButton(
-                            onPressed: () =>
-                                Navigator.of(context).pop('apply'),
+                            onPressed: () => Navigator.of(context).pop('apply'),
                             style: FilledButton.styleFrom(
                               backgroundColor: AppColors.primaryDeep,
                             ),
@@ -737,7 +730,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             CourseDetailRowData(
               '时间',
               '${scheduleDays[course.dayIndex.clamp(0, scheduleDays.length - 1)]}'
-                  ' · $sectionText',
+                  '  $sectionText',
             ),
             CourseDetailRowData(
               '周次',
@@ -1148,7 +1141,7 @@ class _NowBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(7),
       ),
       child: Text(
-        '上课中',
+        '当前',
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,
@@ -1242,10 +1235,7 @@ class _ErrorPanel extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            FilledButton.tonal(
-              onPressed: onRetry,
-              child: const Text('重试'),
-            ),
+            FilledButton.tonal(onPressed: onRetry, child: const Text('重试')),
           ],
         ),
       ),
@@ -1311,7 +1301,7 @@ class ClassroomWeekPage extends StatelessWidget {
               Text(
                 entries.isEmpty
                     ? '该教室本周没有排课'
-                    : '共 ${entries.length} 个课程格 · 点击格子查看详情',
+                    : '共 ${entries.length} 个课程格  点击格子查看详情',
                 style: TextStyle(
                   fontSize: 11.5,
                   color: AppColors.textSecondary(context),
@@ -1348,7 +1338,9 @@ class ClassroomWeekPage extends StatelessWidget {
   /// 拿不到周次或开学日期时返回 null，表头只显示「一/二/三」。
   List<String>? _headerDates(BuildContext context) {
     final targetWeek = week;
-    final startDate = AppScope.of(context).classroomSchedule.firstSelectableDate;
+    final startDate = AppScope.of(
+      context,
+    ).classroomSchedule.firstSelectableDate;
     if (targetWeek == null || startDate == null) return null;
     return [
       for (var index = 0; index < scheduleDays.length; index++)
@@ -1390,7 +1382,7 @@ class ClassroomWeekPage extends StatelessWidget {
             ),
             CourseDetailRowData(
               '时间',
-              '${scheduleDays[block.dayIndex]} · $sectionText'
+              '${scheduleDays[block.dayIndex]}  $sectionText'
                   '${clockText.isEmpty ? '' : '  $clockText'}',
             ),
             CourseDetailRowData('周次', _formatWeeks(block.activeWeeks)),

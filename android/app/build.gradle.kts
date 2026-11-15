@@ -143,6 +143,7 @@ dependencies {
     // 与上面的 isCoreLibraryDesugaringEnabled 配套：为低版本 Android 补上
     // java.time 等 Java 8+ API（flutter_local_notifications 依赖它）。
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    testImplementation("junit:junit:4.13.2")
 }
 
 flutter {

@@ -22,7 +22,7 @@ class FeedbackGroupPage extends StatelessWidget {
     final ok = await dependencies.links.open(feedbackUrl);
     if (!context.mounted || ok) return;
     dependencies.diagnostics.addAction(
-      '打开反馈群 · 失败',
+      '打开反馈群  失败',
       detail: feedbackUrl,
       isError: true,
     );

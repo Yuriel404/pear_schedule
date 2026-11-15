@@ -59,7 +59,6 @@ void main() {
         rotationDegrees: 35,
       ),
     );
-
     final reopened = LocalSettingsRepository(storage, ImagePickerService());
     await reopened.restore();
 
@@ -274,6 +273,30 @@ void main() {
     final reopened = LocalSettingsRepository(storage, ImagePickerService());
     await reopened.restore();
     expect(reopened.courseNotificationEnabled, isTrue);
+  });
+
+  test('课程提醒提前量默认 25 分钟，并限制在 10–60 分钟', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+
+    expect(settings.courseReminderLeadMinutes, 25);
+    expect(settings.courseNearEndNotificationEnabled, isFalse);
+
+    await settings.setCourseReminderLeadMinutes(35);
+    await settings.setCourseNearEndNotificationEnabled(true);
+    expect(storage.values['course_reminder_lead_minutes'], '35');
+    expect(storage.values['course_near_end_notification_enabled'], true);
+
+    await settings.setCourseReminderLeadMinutes(5);
+    expect(settings.courseReminderLeadMinutes, 10);
+    await settings.setCourseReminderLeadMinutes(90);
+    expect(settings.courseReminderLeadMinutes, 60);
+
+    final reopened = LocalSettingsRepository(storage, ImagePickerService());
+    await reopened.restore();
+    expect(reopened.courseReminderLeadMinutes, 60);
+    expect(reopened.courseNearEndNotificationEnabled, isTrue);
   });
 
   group('设备时间异常的提示频次', () {

@@ -108,7 +108,7 @@ class CourseLocationViewModel extends CourseQueryViewModel {
     if (keyword.isNotEmpty) return '「$keyword」的上课位置';
     final summaries = appliedCourseFilters.summaries(_courseFilterOptions);
     if (summaries.isEmpty) return '筛选结果';
-    return summaries.map((summary) => summary.label).join(' · ');
+    return summaries.map((summary) => summary.label).join('  ');
   }
 
   void updateCourseNameQuery(String value) {

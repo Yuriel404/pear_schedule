@@ -78,7 +78,7 @@ const _linkGroups = <_LinkGroup>[
         'https://cwcmh.njust.edu.cn/payment/pay/payment.jsp',
       ),
       _LinkItem('南京理工大学/智慧团委', 'https://zhtw.njust.edu.cn/'),
-      _LinkItem('南京理工大学/X·Space', 'https://xspace.njust.edu.cn/main.htm'),
+      _LinkItem('南京理工大学/XSpace', 'https://xspace.njust.edu.cn/main.htm'),
     ],
   ),
   _LinkGroup(
@@ -248,12 +248,12 @@ class _LinkCard extends StatelessWidget {
   Future<void> _openLink(BuildContext context) async {
     final dependencies = AppScope.of(context);
     final diagnostics = dependencies.diagnostics;
-    diagnostics.addAction('打开链接', detail: '$title · $url');
+    diagnostics.addAction('打开链接', detail: '$title  $url');
     final ok = await dependencies.links.open(url);
     if (!context.mounted || ok) {
       return;
     }
-    diagnostics.addAction('打开链接 · 失败', detail: url, isError: true);
+    diagnostics.addAction('打开链接  失败', detail: url, isError: true);
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('链接打开失败')));

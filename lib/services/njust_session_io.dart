@@ -124,7 +124,7 @@ class NjustSession {
         _diagnostics?.add(
           step: '网络请求重试',
           detail:
-              '$method ${uri.toString()} · 第 ${attempt + 1} 次尝试'
+              '$method ${uri.toString()}  第 ${attempt + 1} 次尝试'
               '（${delay.inMilliseconds}ms 后）：$error',
         );
       },
@@ -132,7 +132,7 @@ class NjustSession {
     if (attempts > 1) {
       _diagnostics?.add(
         step: '网络请求重试后成功',
-        detail: '$method ${uri.toString()} · 第 $attempts 次尝试',
+        detail: '$method ${uri.toString()}  第 $attempts 次尝试',
       );
     }
     _cookies.store(uri, response.cookies);

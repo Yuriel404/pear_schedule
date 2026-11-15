@@ -452,7 +452,7 @@ class _ScoreRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final viewModel = AppScope.of(context).scores;
     final isGraduateAccount = viewModel.isGraduateAccount;
-    // 「改革开放史 · （张娜）」：教师按课程号从对照表里查；查不到就只显示课程名。
+    // 「改革开放史  （张娜）」：教师按课程号从对照表里查；查不到就只显示课程名。
     final teacher = viewModel.teacherOf(entry)?.trim();
     final numericScore = parseScoreNumber(entry.score);
     final metaItems = <String>[

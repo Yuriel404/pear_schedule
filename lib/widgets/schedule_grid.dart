@@ -2227,8 +2227,8 @@ String _scheduleCardLocation(String location, {required bool hideJiangyin}) {
   if (!hideJiangyin || !location.contains('江阴')) return location;
   final stripped = location
       .replaceAll('江阴', '')
-      .replaceAll(RegExp(r'^[\s\-—–·、,，/]+'), '')
-      .replaceAll(RegExp(r'[\s\-—–·、,，/]+$'), '')
+      .replaceAll(RegExp(r'^[\s\-—–、,，/]+'), '')
+      .replaceAll(RegExp(r'[\s\-—–、,，/]+$'), '')
       .trim();
   return stripped.isEmpty ? location : stripped;
 }

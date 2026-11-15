@@ -314,7 +314,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
         Text(
           total == null
               ? result.status.label
-              : '${result.status.label} · $total ms',
+              : '${result.status.label}  $total ms',
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
@@ -357,7 +357,7 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
     if (connection != null) {
       blocks.add(
         _detailBlock(context, '连接', [
-          'TCP ${connection.tcpSuccess ? '成功' : '失败'} · '
+          'TCP ${connection.tcpSuccess ? '成功' : '失败'}  '
               'TLS ${connection.tlsSuccess ? '成功' : '失败'}'
               '${_ms(connection.durationMs)}',
           if (connection.tcpDurationMs != null)
@@ -374,9 +374,9 @@ class _NetworkTargetCardState extends State<_NetworkTargetCard> {
           '地址 ${widget.target.uri}',
           if (http.gotResponse)
             '已收到响应'
-                '${http.method.isEmpty ? '' : ' · ${http.method}'}'
-                '${http.statusCode == null ? '' : ' · 状态 ${http.statusCode}'}'
-                '${http.redirects > 0 ? ' · 跳转 ${http.redirects} 次' : ''}'
+                '${http.method.isEmpty ? '' : '  ${http.method}'}'
+                '${http.statusCode == null ? '' : '  状态 ${http.statusCode}'}'
+                '${http.redirects > 0 ? '  跳转 ${http.redirects} 次' : ''}'
                 '${_ms(http.durationMs)}'
           else
             '未收到响应${_ms(http.durationMs)}',
@@ -463,7 +463,7 @@ List<String> _errorLines(String? errorType, String? errorMessage) {
   ];
 }
 
-String _ms(int? value) => value == null ? '' : ' · $value ms';
+String _ms(int? value) => value == null ? '' : '  $value ms';
 
 Color _statusColor(NetworkDiagnosticStatus status) => switch (status) {
   NetworkDiagnosticStatus.reachable => const Color(0xFF2E9E6B),

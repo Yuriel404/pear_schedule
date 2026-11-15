@@ -235,7 +235,7 @@ class _ReportContent extends StatelessWidget {
     final identity = <String>[
       if (name.isNotEmpty) name,
       if (id.isNotEmpty) '学号 $id',
-    ].join('  ·  ');
+    ].join('    ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -247,7 +247,7 @@ class _ReportContent extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    '梨课程 · 成绩单',
+                    '梨课程  成绩单',
                     style: TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.w800,
@@ -419,7 +419,7 @@ class _SemesterBlock extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Text(
-              summary.join(' · '),
+              summary.join('  '),
               style: const TextStyle(
                 fontSize: 11.5,
                 color: _ReportContent._subColor,
@@ -485,7 +485,7 @@ class _CourseLine extends StatelessWidget {
                 if (meta.isNotEmpty) ...[
                   const SizedBox(height: 3),
                   Text(
-                    meta.join('  ·  '),
+                    meta.join('    '),
                     style: const TextStyle(
                       fontSize: 11.5,
                       color: _ReportContent._subColor,

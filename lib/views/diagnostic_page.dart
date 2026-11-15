@@ -253,7 +253,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
-                '· ${alert.displayTitle}'
+                ' ${alert.displayTitle}'
                 '${alert.message.isEmpty ? '' : '：${alert.message}'}',
                 style: TextStyle(
                   fontSize: 12.5,
@@ -338,9 +338,9 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             ),
           ),
         Text(
-          '界面显示最近 $count 条 · 磁盘 ${info?.segmentCount ?? 0} 段 / '
+          '界面显示最近 $count 条  磁盘 ${info?.segmentCount ?? 0} 段 / '
           '${formatDiagnosticBytes(info?.bytes ?? 0)}'
-          '${info?.oldestAt == null ? '' : ' · 最早 ${formatDiagnosticTime(info!.oldestAt!)}'}',
+          '${info?.oldestAt == null ? '' : '  最早 ${formatDiagnosticTime(info!.oldestAt!)}'}',
           style: TextStyle(fontSize: 11.5, height: 1.45, color: textSecondary),
         ),
         const SizedBox(height: 2),
@@ -477,7 +477,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
               _block(
                 context,
                 (record.response?.title.isNotEmpty ?? false)
-                    ? '响应体 · ${record.response!.title}'
+                    ? '响应体  ${record.response!.title}'
                     : '响应体',
                 _responseMeta(record),
                 onOpen: (record.response?.body.isNotEmpty ?? false)
@@ -612,7 +612,7 @@ class _DiagnosticTextPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('$title · ${text.length} 字'),
+        title: Text('$title  ${text.length} 字'),
         backgroundColor: Colors.transparent,
         actions: [
           IconButton(

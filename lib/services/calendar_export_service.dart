@@ -41,7 +41,7 @@ enum CalendarDescriptionStyle {
   /// 每条信息一行（默认）。
   newline,
 
-  /// 全部并成一行，用「·」分隔：不依赖日历应用还原换行。
+  /// 全部并成一行，用空格分隔：不依赖日历应用还原换行。
   inline,
 }
 
@@ -292,7 +292,7 @@ class CalendarExportService {
       write('DTEND;TZID=$timeZoneId:${_formatLocal(date, endMinutes)}');
     }
     final multiline = descriptionStyle == CalendarDescriptionStyle.newline;
-    final separator = multiline ? '\n' : ' · ';
+    final separator = multiline ? '\n' : '  ';
     write('SUMMARY:${_escape(_summaryOf(course), multiline: multiline)}');
     if (course.location.isNotEmpty) {
       write('LOCATION:${_escape(course.location, multiline: multiline)}');

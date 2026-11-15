@@ -163,7 +163,7 @@ String _teacherSubtitle(
 ) {
   final department = viewModel.departmentNameOfTeacher(teacher);
   final id = '教务编号 ${teacher.displayId}';
-  return department == null ? id : '$department · $id';
+  return department == null ? id : '$department  $id';
 }
 
 /// 教师搜索结果：名单常驻内存，过滤全在本地，输入即时刷新。

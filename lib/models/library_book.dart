@@ -35,12 +35,12 @@ class LibraryBook {
 
   bool get hasIsbn => isbn.isNotEmpty;
 
-  /// 「作者 · 出版社 · 2018」这类副标题；缺项自动跳过。
+  /// 「作者  出版社  2018」这类副标题；缺项自动跳过。
   String get metaText => [
     if (author.isNotEmpty) author,
     if (publisher.isNotEmpty) publisher,
     if (pubYear.isNotEmpty) pubYear,
-  ].join(' · ');
+  ].join('  ');
 
   factory LibraryBook.fromJson(Map<String, dynamic> json) {
     String text(String key) => json[key]?.toString().trim() ?? '';

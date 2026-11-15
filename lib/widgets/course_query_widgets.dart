@@ -152,7 +152,7 @@ class CourseQueryResultPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final week = viewModel.selectedWeek;
     final subtitle =
-        '${week == null ? '全部周次' : '第 $week 周'} · '
+        '${week == null ? '全部周次' : '第 $week 周'}  '
         '${viewModel.semesterName ?? '学期未知'}';
     return SizedBox(
       width: double.infinity,
@@ -443,7 +443,7 @@ class CourseQueryLessonTile extends StatelessWidget {
           ],
           const SizedBox(height: 6),
           Text(
-            '$timeText · $location',
+            '$timeText  $location',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -452,7 +452,7 @@ class CourseQueryLessonTile extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            '教师 ${teacher.isEmpty ? '未知' : teacher} · $weeksText',
+            '教师 ${teacher.isEmpty ? '未知' : teacher}  $weeksText',
             style: TextStyle(
               fontSize: 12,
               color: AppColors.textSecondary(context),

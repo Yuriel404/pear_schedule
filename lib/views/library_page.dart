@@ -534,8 +534,8 @@ class _HotBookSheet extends StatelessWidget {
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                '${holding.room} · ${holding.status}'
-                                '${holding.callNo.isEmpty ? '' : ' · ${holding.callNo}'}',
+                                '${holding.room}  ${holding.status}'
+                                '${holding.callNo.isEmpty ? '' : '  ${holding.callNo}'}',
                                 style: secondary,
                               ),
                             ),
@@ -615,7 +615,7 @@ class _BookRow extends StatelessWidget {
                 if (book.callNo.isNotEmpty) '索书号 ${book.callNo}',
                 '馆藏 ${book.copies} 册',
                 if (book.docTypeName.isNotEmpty) book.docTypeName,
-              ].join(' · '),
+              ].join('  '),
               style: secondary,
             ),
             if (expanded) ...[
@@ -643,8 +643,8 @@ class _BookRow extends StatelessWidget {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            '${holding.room} · ${holding.status}'
-                            '${holding.callNo.isEmpty ? '' : ' · ${holding.callNo}'}',
+                            '${holding.room}  ${holding.status}'
+                            '${holding.callNo.isEmpty ? '' : '  ${holding.callNo}'}',
                             style: secondary,
                           ),
                         ),

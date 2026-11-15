@@ -77,7 +77,7 @@ Future<void> _saveCampusImageToGallery(
     if (!context.mounted) {
       return;
     }
-    diagnostics?.addAction('保存图片到相册 · 完成', detail: '$title：${result.message}');
+    diagnostics?.addAction('保存图片到相册  完成', detail: '$title：${result.message}');
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
@@ -96,7 +96,7 @@ Future<void> _saveCampusImageToGallery(
       return;
     }
     diagnostics?.addAction(
-      '保存图片到相册 · 失败',
+      '保存图片到相册  失败',
       detail: '$title：${error.toString().replaceFirst('Exception: ', '')}',
       isError: true,
     );

@@ -22,6 +22,10 @@ class WidgetSettingsPage extends StatelessWidget {
       builder: (context, _) {
         final notificationEnabled =
             dependencies.settings.courseNotificationEnabled;
+        final reminderLeadMinutes =
+            dependencies.settings.courseReminderLeadMinutes;
+        final nearEndNotificationEnabled =
+            dependencies.settings.courseNearEndNotificationEnabled;
         return Scaffold(
           appBar: AppBar(
             title: const Text('桌面组件与实时通知'),
@@ -69,7 +73,7 @@ class WidgetSettingsPage extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               _Panel(
-                title: '课程实时通知',
+                title: '课程提醒',
                 children: [
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -78,15 +82,45 @@ class WidgetSettingsPage extends StatelessWidget {
                         ? (value) =>
                               unawaited(_setNotificationEnabled(context, value))
                         : null,
-                    title: const Text('显示课程实时通知'),
-                    subtitle: const Text(
-                      '上课前 30 分钟到下课前，在状态栏、锁屏和通知中心显示课程、教师、教室与开始结束时间',
-                    ),
+                    title: const Text('启用课程提醒'),
+                    subtitle: const Text('课前提醒默认提前 25 分钟。课程进行中不会持续发送通知。'),
                   ),
+                  if (isAndroid && notificationEnabled) ...[
+                    Row(
+                      children: [
+                        const Expanded(child: Text('课前提醒提前量')),
+                        DropdownButton<int>(
+                          value: reminderLeadMinutes,
+                          underline: const SizedBox.shrink(),
+                          items: const [10, 15, 20, 25, 30, 40, 50, 60]
+                              .map(
+                                (minutes) => DropdownMenuItem(
+                                  value: minutes,
+                                  child: Text('$minutes 分钟'),
+                                ),
+                              )
+                              .toList(growable: false),
+                          onChanged: (value) {
+                            if (value != null) {
+                              unawaited(_setReminderLead(context, value));
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: nearEndNotificationEnabled,
+                      onChanged: (value) =>
+                          unawaited(_setNearEndNotification(context, value)),
+                      title: const Text('下课前提醒'),
+                      subtitle: const Text('默认关闭。下一节与本课程间隔不超过 15 分钟时仍会提醒。'),
+                    ),
+                  ],
                   Text(
                     isAndroid
-                        ? 'Android 没有统一的灵动岛接口；系统会把常驻通知显示为状态栏通知，部分厂商会在锁屏或顶部胶囊中突出显示。'
-                        : '课程实时通知目前仅在 Android 提供。',
+                        ? '提醒只会在课前窗口和下课前窗口出现，课程开始后会立即撤下。'
+                        : '课程提醒目前仅在 Android 提供。',
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.45,
@@ -142,6 +176,21 @@ class WidgetSettingsPage extends StatelessWidget {
       }
     }
     await dependencies.settings.setCourseNotificationEnabled(enabled);
+    await dependencies.courseNotification.sync();
+  }
+
+  Future<void> _setReminderLead(BuildContext context, int minutes) async {
+    final dependencies = AppScope.of(context);
+    await dependencies.settings.setCourseReminderLeadMinutes(minutes);
+    await dependencies.courseNotification.sync();
+  }
+
+  Future<void> _setNearEndNotification(
+    BuildContext context,
+    bool enabled,
+  ) async {
+    final dependencies = AppScope.of(context);
+    await dependencies.settings.setCourseNearEndNotificationEnabled(enabled);
     await dependencies.courseNotification.sync();
   }
 }
@@ -276,44 +325,44 @@ class _WidgetPreview extends StatelessWidget {
       child: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(
-                '周三 上课中',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFFEDE9FF),
-                ),
-              ),
-              Spacer(),
-              Icon(Icons.auto_awesome_rounded, size: 16, color: Colors.white),
-            ],
-          ),
-          SizedBox(height: 10),
           Text(
-            '电力系统继电保护',
+            '下一节',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFFEDE9FF),
+            ),
+          ),
+          SizedBox(height: 6),
+          Text(
+            '大学物理',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 22,
+              fontSize: 21,
               height: 1.2,
               fontWeight: FontWeight.w800,
               color: Colors.white,
             ),
           ),
-          SizedBox(height: 6),
+          SizedBox(height: 5),
           Text(
-            '14:00-15:35  IV-101',
-            style: TextStyle(fontSize: 12.5, color: Color(0xFFEDE9FF)),
+            '15分钟后',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFFEDE9FF),
+            ),
           ),
-          SizedBox(height: 10),
-          LinearProgressIndicator(
-            value: 0.42,
-            minHeight: 4,
-            borderRadius: BorderRadius.all(Radius.circular(4)),
-            backgroundColor: Color(0x55FFFFFF),
-            color: Colors.white,
+          SizedBox(height: 12),
+          Text(
+            '08:00-09:40  第1-2节',
+            style: TextStyle(fontSize: 11, color: Color(0xFFEDE9FF)),
+          ),
+          SizedBox(height: 2),
+          Text(
+            '四教 202',
+            style: TextStyle(fontSize: 11, color: Color(0xFFEDE9FF)),
           ),
         ],
       ),

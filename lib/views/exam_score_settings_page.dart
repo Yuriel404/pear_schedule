@@ -228,7 +228,7 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
         '${at.month}月${at.day}日 '
         '${at.hour.toString().padLeft(2, '0')}:'
         '${at.minute.toString().padLeft(2, '0')}';
-    return '最近检查：$time · '
+    return '最近检查：$time  '
         '${backgroundSyncResultText(record.failure, record.newExams, record.newScores)}';
   }
 }

@@ -91,7 +91,7 @@ class RemoteContentService {
       // 用来校准设备时钟（零额外请求——客户端本来就要打这几个地址）。
       _syncClock(response);
       if (response.statusCode != 200) {
-        _log('$label 获取失败', 'HTTP ${response.statusCode} · $uri');
+        _log('$label 获取失败', 'HTTP ${response.statusCode}  $uri');
         return null;
       }
       final bytes = response.bodyBytes;

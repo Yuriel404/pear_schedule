@@ -212,7 +212,7 @@ class _CourseSearchPane extends StatelessWidget {
         if (viewModel.courseNameQuery.trim().isNotEmpty)
           viewModel.courseNameQuery.trim(),
         ...viewModel.courseFilterSummaries.map((summary) => summary.label),
-      ].join(' · '),
+      ].join('  '),
     );
     unawaited(viewModel.searchCourseLocations());
   }

@@ -36,7 +36,7 @@ class CourseCategoryService {
           .get(catalogUri, headers: {'User-Agent': AppUserAgent.client})
           .timeout(timeout);
       if (response.statusCode != 200) {
-        _log('选修课分类表获取失败', 'HTTP ${response.statusCode} · $catalogUri');
+        _log('选修课分类表获取失败', 'HTTP ${response.statusCode}  $catalogUri');
         return null;
       }
       final bytes = response.bodyBytes;

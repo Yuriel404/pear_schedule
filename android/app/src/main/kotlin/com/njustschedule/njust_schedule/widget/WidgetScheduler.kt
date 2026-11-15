@@ -36,7 +36,7 @@ object WidgetLaunch {
 }
 
 /**
- * 刷新调度：只在「上课 / 下课」时刻与跨天零点各醒一次，不做常驻。
+ * 刷新调度：只消费纯状态机输出的边界时间，不做轮询。
  *
  * 系统默认的 updatePeriodMillis 最小 30 分钟，课程切换会明显滞后，所以关掉
  * 它、改用 AlarmManager 精确预约；Android 12+ 没有精确闹钟权限时退化为
@@ -46,46 +46,15 @@ object WidgetScheduler {
     const val ACTION_TICK = "com.njustschedule.njust_schedule.WIDGET_TICK"
 
     fun schedule(context: Context) {
-        val data = WidgetStore.load(context) ?: return
-        val calendar = Calendar.getInstance()
-        val today = WidgetDates.format(calendar)
-        val nowMinutes = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
-        val nowMillis = calendar.timeInMillis
-        val courses = data.coursesOn(today).filter {
-            !it.online && it.startMinutes != null && it.endMinutes != null
-        }
-
-        var triggerAt: Long? = null
-        val notificationEnabled = CourseNotificationManager.isEnabled(context)
-        for (course in courses) {
-            val boundaries = mutableListOf(course.startMinutes, course.endMinutes)
-            if (notificationEnabled) {
-                course.startMinutes?.let { boundaries.add(it - 30) }
-                course.endMinutes?.let { boundaries.add(it - 10) }
-            }
-            for (minutes in boundaries) {
-                if (minutes == null || minutes <= nowMinutes) continue
-                val target = Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, minutes / 60)
-                    set(Calendar.MINUTE, minutes % 60)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }.timeInMillis
-                if (target > nowMillis && (triggerAt == null || target < triggerAt)) {
-                    triggerAt = target
-                }
-            }
-        }
-
-        // 跨天也要刷新：即使第二天没课，日期与状态文案也得变。
-        val tomorrow = Calendar.getInstance().apply {
-            add(Calendar.DAY_OF_YEAR, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 5)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val whenMillis = minOf(triggerAt ?: Long.MAX_VALUE, tomorrow)
+        val nowMillis = System.currentTimeMillis()
+        val data = WidgetStore.load(context)
+        val state = WidgetStateResolver.resolve(
+            data = data,
+            config = WidgetConfigStore.load(context),
+            now = nowMillis,
+        )
+        val whenMillis = state.nextRefreshAt.firstOrNull { it > nowMillis }
+            ?: WidgetDates.tomorrowBoundary(nowMillis)
 
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pending = PendingIntent.getBroadcast(

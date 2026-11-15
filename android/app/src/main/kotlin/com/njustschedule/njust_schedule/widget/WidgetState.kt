@@ -1,264 +1,385 @@
 package com.njustschedule.njust_schedule.widget
 
+import android.content.Context
 import java.util.Calendar
 
-/** 4x2 卡片四行文本。 */
-data class WidgetRender(
-    val header: String,
-    val primary: String,
-    val secondary: String,
-    val tertiary: String,
+enum class WidgetMode {
+    FOCUS_NEXT,
+    FOCUS_NEAR_END,
+    FREE,
+}
+
+data class WidgetConfig(
+    val preClassThresholdMin: Int = 25,
+    val nearEndThresholdMin: Int = 10,
+    val nearEndNotifyEnabled: Boolean = false,
+    val nearEndGapThresholdMin: Int = 15,
+)
+
+data class WidgetPrimary(
+    val label: String,
+    val title: String,
+    val subtitle: String = "",
+    val countdownText: String = "",
+    val timeRangeText: String = "",
+    val sectionRangeText: String = "",
+)
+
+data class WidgetSecondary(
+    val title: String,
+    val startTimeText: String,
+    val location: String = "",
+)
+
+data class WidgetState(
+    val mode: WidgetMode,
+    val primary: WidgetPrimary,
+    val secondary: List<WidgetSecondary> = emptyList(),
+    val nextRefreshAt: List<Long> = emptyList(),
+    val focusCourseId: String? = null,
+)
+
+enum class CourseReminderKind {
+    PRE_CLASS,
+    NEAR_END,
+}
+
+data class CourseReminderDecision(
+    val kind: CourseReminderKind,
+    val course: WidgetCourse,
+    val nextCourse: WidgetCourse?,
+    val dedupKey: String,
+    val suppressPreClassKey: String? = null,
 )
 
 /**
- * 小组件的状态机：只依赖本地课表与当前时刻，不联网、不查校历。
+ * 合并同一天、同课程、同教室的连续节次。
  *
- * 状态优先级：冲突 > 正在上 > 课间/清晨 > 今日结束/无课 > 未配置。
- * 文案里刻意不用括号与中点，维度之间统一用空格、短横线和斜杠分隔。
+ * [maxBreakMinutes] 是学校两小节之间允许的课间间隔。已有的整块课程会原样保留；
+ * 如果上游错误地把跨节课程拆成多条，这里会在进入渲染层前重新合并。
  */
-object WidgetStateResolver {
-
-    fun resolve(
-        data: WidgetData?,
-        calendar: Calendar = Calendar.getInstance(),
-    ): WidgetRender {
-        val now = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
-        val today = WidgetDates.format(calendar)
-        val weekday = WidgetDates.weekdayOf(today)
-
-        if (data == null) {
-            return WidgetRender(
-                header = "欢迎使用",
-                primary = "尚未导入课程表",
-                secondary = "点击同步教务系统数据",
-                tertiary = "导入后自动生成日程",
+fun mergeContinuousSessions(
+    rawSessions: List<WidgetCourse>,
+    maxBreakMinutes: Int = 10,
+): List<WidgetCourse> {
+    if (rawSessions.isEmpty()) return emptyList()
+    val maxBreakMillis = maxBreakMinutes.coerceAtLeast(0) * 60_000L
+    return rawSessions
+        .groupBy { listOf(it.date, it.title.trim(), it.location.trim()) }
+        .values
+        .flatMap { group ->
+            val sorted = group.sortedWith(
+                compareBy<WidgetCourse>(
+                    { it.startSection },
+                    { it.startAt },
+                    { it.endSection },
+                ),
             )
+            val merged = mutableListOf<WidgetCourse>()
+            for (course in sorted) {
+                val previous = merged.lastOrNull()
+                if (previous != null && canMerge(previous, course, maxBreakMillis)) {
+                    merged[merged.lastIndex] = previous.mergedWith(course)
+                } else {
+                    merged.add(course)
+                }
+            }
+            merged
         }
-        if (!data.hasStartDate) {
-            return WidgetRender(
-                header = "待设置",
-                primary = "先设置开学日期",
-                secondary = "打开梨课程 设置学期开始日期",
-                tertiary = "设置后自动生成日程",
-            )
+        .sortedWith(compareBy<WidgetCourse>({ it.date }, { it.startAt }, { it.startSection }))
+}
+
+private fun canMerge(
+    current: WidgetCourse,
+    next: WidgetCourse,
+    maxBreakMillis: Long,
+): Boolean {
+    if (current.date != next.date) return false
+    if (current.title.trim() != next.title.trim()) return false
+    if (current.location.trim() != next.location.trim()) return false
+    if (next.startSection != current.endSection + 1) return false
+    if (current.endAt <= 0L || next.startAt <= 0L) return true
+    val gap = next.startAt - current.endAt
+    return gap in 0L..maxBreakMillis
+}
+
+/**
+ * 小组件纯状态机。布局层不得再自行判断“现在该显示什么”。
+ */
+fun computeWidgetState(
+    now: Long,
+    courses: List<WidgetCourse>,
+    config: WidgetConfig,
+    todayDate: String = WidgetDates.dateOf(now),
+): WidgetState {
+    val refreshPoints = refreshPoints(now, courses, config, todayDate)
+    val todayTimed = courses
+        .filter {
+            it.date == todayDate &&
+                !it.online &&
+                it.startAt > 0L &&
+                it.endAt > it.startAt
         }
+        .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
+    val current = todayTimed.filter { now >= it.startAt && now < it.endAt }
+    val upcoming = todayTimed.filter { now < it.startAt }
+    val next = upcoming.firstOrNull()
 
-        val todayCourses = data.coursesOn(today)
-        val timed = todayCourses
-            .filter { !it.online && it.startMinutes != null && it.endMinutes != null }
-            .sortedBy { it.startMinutes!! }
-        val current = timed.filter { now >= it.startMinutes!! && now < it.endMinutes!! }
-        val next = timed.firstOrNull { now < it.startMinutes!! }
-        val finished = timed.filter { it.endMinutes!! <= now }
-        val previous = finished.lastOrNull()
-
-        // 同一时段多门课：先让用户回应用确认教室，别替他挑一门。
-        if (current.size > 1) {
-            val first = current[0]
-            val second = current[1]
-            return WidgetRender(
-                header = "$weekday 课程冲突",
-                primary = "${first.title} / ${second.title}",
-                secondary = "${first.start} - ${first.end} / 教室重叠",
-                tertiary = "点击进入应用确认教室",
-            )
-        }
-
-        val currentCourse = current.firstOrNull()
-        if (currentCourse != null) {
-            val remaining = currentCourse.endMinutes!! - now
-            val upcoming = timed.firstOrNull {
-                it.startMinutes!! >= currentCourse.endMinutes!!
-            }
-            if (remaining <= 10) {
-                return WidgetRender(
-                    header = "$weekday 即将下课",
-                    primary = currentCourse.title,
-                    secondary = "${currentCourse.end} 下课 / ${currentCourse.location}",
-                    tertiary = if (upcoming != null) {
-                        "准备前往 ${upcoming.location}"
-                    } else {
-                        "准备下课"
-                    },
-                )
-            }
-            if (upcoming != null) {
-                return WidgetRender(
-                    header = "$weekday 上课中",
-                    primary = currentCourse.title,
-                    secondary = "${currentCourse.start} - ${currentCourse.end} / ${currentCourse.location}",
-                    tertiary = "下一节 ${upcoming.start} ${upcoming.title}",
-                )
-            }
-            return WidgetRender(
-                header = "$weekday 最后一节",
-                primary = currentCourse.title,
-                secondary = "${currentCourse.start} - ${currentCourse.end} / ${currentCourse.location}",
-                tertiary = "下课后今日日程已清空",
-            )
-        }
-
-        if (next != null) {
-            val gap = next.startMinutes!! - now
-            val crossBuilding = previous != null &&
-                previous.building.isNotEmpty() &&
-                next.building.isNotEmpty() &&
-                previous.building != next.building
-
-            // 30 分钟内：同楼是“即将上课”，跨楼是“赶课”。
-            if (gap <= 30 && crossBuilding) {
-                return WidgetRender(
-                    header = "$weekday 课间赶课",
-                    primary = next.title,
-                    secondary = "${next.start} 开始 / ${next.location}",
-                    tertiary = "跨楼换教室 剩余 $gap 分钟",
-                )
-            }
-            if (gap <= 30) {
-                return WidgetRender(
-                    header = "$weekday 即将上课",
-                    primary = next.title,
-                    secondary = "${next.start} 开始 / ${next.location}",
-                    tertiary = "剩余 $gap 分钟 请尽快前往",
-                )
-            }
-            if (gap >= 60) {
-                // 今天还没上过课是“清晨”，上过一段则是“午休/大课间”。
-                val period = WidgetDates.periodOf(next.startMinutes!!)
-                return WidgetRender(
-                    header = if (previous == null) {
-                        "$weekday 今日共 ${timed.size} 节"
-                    } else {
-                        "$weekday 午休中"
-                    },
-                    primary = "$period 首节 ${next.title}",
-                    secondary = "${next.start} - ${next.end} / ${next.location}",
-                    tertiary = "距上课 ${duration(gap)}",
-                )
-            }
-            if (crossBuilding) {
-                return WidgetRender(
-                    header = "$weekday 课间赶课",
-                    primary = next.title,
-                    secondary = "${next.start} 开始 / ${next.location}",
-                    tertiary = "跨楼换教室 剩余 $gap 分钟",
-                )
-            }
-            return WidgetRender(
-                header = "$weekday 课间",
-                primary = next.title,
-                secondary = "${next.start} 开始 / ${next.location}",
-                tertiary = "距上课 ${duration(gap)}",
-            )
-        }
-
-        // 今天只有网课：没有时刻，单独处理。
-        if (todayCourses.isNotEmpty() && timed.isEmpty()) {
-            val first = todayCourses.first()
-            return WidgetRender(
-                header = "$weekday 网课",
-                primary = first.title,
-                secondary = "网课",
-                tertiary = "今天共 ${todayCourses.size} 门",
-            )
-        }
-
-        val tomorrowDate = WidgetDates.addDays(today, 1)
-        val tomorrow = data.coursesOn(tomorrowDate)
-
-        if (todayCourses.isEmpty()) {
-            if (WidgetDates.isWeekend(today)) {
-                val nextDay = data.nextSchoolDay(today)
-                return WidgetRender(
-                    header = "$weekday 周末无课",
-                    primary = "本周课程已全部结束",
-                    secondary = if (nextDay != null) {
-                        "${WidgetDates.weekdayOf(nextDay.date)} ${nextDay.courses.first().start} 开始上课"
-                    } else {
-                        "最近 7 天没有课"
-                    },
-                    tertiary = "享受周末假期",
-                )
-            }
-            if (tomorrow.isNotEmpty()) {
-                val first = tomorrow.first()
-                return WidgetRender(
-                    header = "$weekday 今日无课",
-                    primary = "享受无课时光",
-                    secondary = "明天 ${first.start} ${first.title}",
-                    tertiary = "明天共 ${tomorrow.size} 门课程",
-                )
-            }
-            val nextDay = data.nextSchoolDay(today)
-            if (nextDay != null) {
-                val first = nextDay.courses.first()
-                return WidgetRender(
-                    header = "$weekday 无课日",
-                    primary = "暂无课程安排",
-                    secondary = "最近一节 ${WidgetDates.weekdayOf(nextDay.date)} ${first.start}",
-                    tertiary = "距离下节课还有 ${WidgetDates.daysBetween(today, nextDay.date)} 天",
-                )
-            }
-            return WidgetRender(
-                header = "$weekday 无课日",
-                primary = "暂无课程安排",
-                secondary = "最近 7 天没有课",
-                tertiary = "好好休息",
-            )
-        }
-
-        // 今天有课，但都已经结束。
-        if (tomorrow.isNotEmpty()) {
-            val first = tomorrow.first()
-            val second = tomorrow.getOrNull(1)
-            val tail = when {
-                second != null && tomorrow.size == 2 -> "　　${courseLine(second)}"
-                tomorrow.size > 2 -> "　　还有 ${tomorrow.size - 1} 门课"
-                else -> "　　明天共 ${tomorrow.size} 门课"
-            }
-            return WidgetRender(
-                header = "$weekday 今天已结束",
-                primary = "早点休息吧",
-                secondary = "明日 ${courseLine(first)}",
-                tertiary = tail,
-            )
-        }
-        val nextDay = data.nextSchoolDay(today)
-        if (nextDay != null) {
-            val first = nextDay.courses.first()
-            return WidgetRender(
-                header = "$weekday 今天已结束",
-                primary = "明天全天无课",
-                secondary = "尽情享受休息日",
-                tertiary = "最近一节 ${WidgetDates.weekdayOf(nextDay.date)} ${first.start}",
-            )
-        }
-        return WidgetRender(
-            header = "$weekday 今天已结束",
-            primary = "明天全天无课",
-            secondary = "尽情享受休息日",
-            tertiary = "最近 7 天没有课",
+    if (current.size > 1) {
+        return WidgetState(
+            mode = WidgetMode.FREE,
+            primary = WidgetPrimary(
+                label = "课程安排",
+                title = "课程时间冲突",
+                subtitle = current.joinToString(" / ") { it.title },
+                countdownText = "请在梨课程中确认",
+                timeRangeText = "${current.first().timeRangeText}  ${locationOf(current.first())}",
+            ),
+            secondary = upcoming.take(2).map(::secondaryOf),
+            nextRefreshAt = refreshPoints,
         )
     }
 
-    /** 一行课程：`14:00-15:35 电力系统继电保护 IV-101`，网课没有时刻。 */
-    private fun courseLine(course: WidgetCourse): String {
-        val parts = mutableListOf<String>()
-        if (course.online) {
-            parts.add("网课")
-        } else if (course.start.isNotEmpty() && course.end.isNotEmpty()) {
-            parts.add("${course.start}-${course.end}")
+    val active = current.firstOrNull()
+    if (active != null) {
+        val remainingMillis = active.endAt - now
+        val nextGapMillis = next?.let { it.startAt - active.endAt }
+        val nearEndGapSatisfied =
+            nextGapMillis != null && nextGapMillis <= config.nearEndGapThresholdMin * 60_000L
+        val nearEndTriggered =
+            remainingMillis <= config.nearEndThresholdMin * 60_000L &&
+                (config.nearEndNotifyEnabled || nearEndGapSatisfied)
+        if (nearEndTriggered) {
+            return WidgetState(
+                mode = WidgetMode.FOCUS_NEAR_END,
+                primary = WidgetPrimary(
+                    label = "即将下课",
+                    title = active.title,
+                    subtitle = locationOf(active),
+                    countdownText = WidgetCountdown.toEnd(active.endAt, now),
+                    timeRangeText = active.timeRangeText,
+                    sectionRangeText = active.sectionRangeText,
+                ),
+                secondary = upcoming.take(2).map(::secondaryOf),
+                nextRefreshAt = refreshPoints,
+                focusCourseId = active.stableId,
+            )
         }
-        if (course.title.isNotEmpty()) parts.add(course.title)
-        if (course.location.isNotEmpty()) parts.add(course.location)
-        return parts.joinToString(" ")
     }
 
-    fun duration(minutes: Int): String {
-        if (minutes <= 0) return "马上"
-        if (minutes < 60) return "$minutes 分钟"
-        val hours = minutes / 60
-        val rest = minutes % 60
-        return if (rest == 0) "$hours 小时" else "$hours 小时 $rest 分钟"
+    if (next != null) {
+        return WidgetState(
+            mode = WidgetMode.FOCUS_NEXT,
+            primary = WidgetPrimary(
+                label = "下一节",
+                title = next.title,
+                subtitle = locationOf(next),
+                countdownText = WidgetCountdown.toStart(next.startAt, now),
+                timeRangeText = next.timeRangeText,
+                sectionRangeText = next.sectionRangeText,
+            ),
+            secondary = upcoming
+                .dropWhile { it.stableId == next.stableId }
+                .take(2)
+                .map(::secondaryOf),
+            nextRefreshAt = refreshPoints,
+            focusCourseId = next.stableId,
+        )
     }
+
+    val hadTodayCourse = courses.any { it.date == todayDate }
+    val tomorrowDate = WidgetDates.addDays(todayDate, 1)
+    val tomorrowFirst = courses
+        .filter { it.date == tomorrowDate }
+        .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
+        .firstOrNull()
+    val freeTitle = if (hadTodayCourse || active != null) "今日课程已结束" else "今日无课"
+    val freeSubtitle = tomorrowFirst?.let {
+        "明天 ${it.start.ifBlank { "线上" }} ${it.title}"
+    }.orEmpty()
+    return WidgetState(
+        mode = WidgetMode.FREE,
+        primary = WidgetPrimary(
+            label = "今天",
+            title = freeTitle,
+            subtitle = freeSubtitle,
+        ),
+        secondary = emptyList(),
+        nextRefreshAt = refreshPoints,
+    )
+}
+
+/**
+ * 通知纯判定。课程进行中的普通时段返回 null。
+ */
+fun computeCourseReminder(
+    now: Long,
+    courses: List<WidgetCourse>,
+    config: WidgetConfig,
+    todayDate: String = WidgetDates.dateOf(now),
+): CourseReminderDecision? {
+    val today = courses
+        .filter {
+            it.date == todayDate &&
+                !it.online &&
+                it.startAt > 0L &&
+                it.endAt > it.startAt
+        }
+        .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
+    val current = today.filter { now >= it.startAt && now < it.endAt }
+    val next = today.firstOrNull { now < it.startAt }
+    if (current.size == 1) {
+        val active = current.first()
+        val remaining = active.endAt - now
+        val nextGap = next?.let { it.startAt - active.endAt }
+        val nearEndGapSatisfied =
+            nextGap != null && nextGap <= config.nearEndGapThresholdMin * 60_000L
+        if (remaining <= config.nearEndThresholdMin * 60_000L &&
+            (config.nearEndNotifyEnabled || nearEndGapSatisfied)
+        ) {
+            return CourseReminderDecision(
+                kind = CourseReminderKind.NEAR_END,
+                course = active,
+                nextCourse = next,
+                dedupKey = courseReminderDedupKey(active, CourseReminderKind.NEAR_END),
+                suppressPreClassKey = next
+                    ?.takeIf { nearEndGapSatisfied }
+                    ?.let { courseReminderDedupKey(it, CourseReminderKind.PRE_CLASS) },
+            )
+        }
+        return null
+    }
+    if (current.size > 1 || next == null) return null
+    if (next.startAt - now > config.preClassThresholdMin * 60_000L) return null
+    return CourseReminderDecision(
+        kind = CourseReminderKind.PRE_CLASS,
+        course = next,
+        nextCourse = null,
+        dedupKey = courseReminderDedupKey(next, CourseReminderKind.PRE_CLASS),
+    )
+}
+
+fun courseReminderDedupKey(course: WidgetCourse, kind: CourseReminderKind): String =
+    "${course.stableId}|$kind|${course.startAt}"
+
+object WidgetStateResolver {
+    fun resolve(
+        data: WidgetData?,
+        config: WidgetConfig = WidgetConfig(),
+        now: Long = System.currentTimeMillis(),
+    ): WidgetState {
+        if (data == null) {
+            return setupState("尚未导入课程表", "打开梨课程同步课表")
+        }
+        if (!data.hasStartDate) {
+            return setupState("先设置开学日期", "打开梨课程完成学期设置")
+        }
+        return computeWidgetState(now, data.allCourses(), config)
+    }
+
+    fun resolve(
+        context: Context,
+        calendar: Calendar = Calendar.getInstance(),
+    ): WidgetState = resolve(
+        data = WidgetStore.load(context),
+        config = WidgetConfigStore.load(context),
+        now = calendar.timeInMillis,
+    )
+
+    private fun setupState(title: String, subtitle: String) = WidgetState(
+        mode = WidgetMode.FREE,
+        primary = WidgetPrimary(
+            label = "等待数据",
+            title = title,
+            subtitle = subtitle,
+        ),
+        nextRefreshAt = listOf(WidgetDates.tomorrowBoundary(System.currentTimeMillis())),
+    )
+}
+
+object WidgetConfigStore {
+    private const val PREFS_NAME = "FlutterSharedPreferences"
+    private const val LEAD_KEY = "flutter.course_reminder_lead_minutes"
+    private const val NEAR_END_KEY = "flutter.course_near_end_notification_enabled"
+
+    fun load(context: Context): WidgetConfig {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return WidgetConfig(
+            preClassThresholdMin = prefs.getString(LEAD_KEY, null)
+                ?.toIntOrNull()
+                ?.coerceIn(10, 60)
+                ?: 25,
+            nearEndNotifyEnabled = prefs.getBoolean(NEAR_END_KEY, false),
+        )
+    }
+}
+
+object WidgetCountdown {
+    fun toStart(target: Long, now: Long): String {
+        val minutes = ceilMinutes(target - now)
+        return when {
+            minutes <= 1 -> "即将开始"
+            minutes < 60 -> "${minutes}分钟后"
+            else -> {
+                val hours = minutes / 60
+                val rest = minutes % 60
+                if (rest == 0) "${hours}小时后" else "${hours}小时${rest}分钟后"
+            }
+        }
+    }
+
+    fun toEnd(target: Long, now: Long): String {
+        val minutes = ceilMinutes(target - now)
+        return if (minutes <= 1) "即将下课" else "还有${minutes}分钟下课"
+    }
+
+    private fun ceilMinutes(durationMillis: Long): Int {
+        if (durationMillis <= 0L) return 0
+        return ((durationMillis + 59_999L) / 60_000L).toInt()
+    }
+}
+
+private fun secondaryOf(course: WidgetCourse) = WidgetSecondary(
+    title = course.title,
+    startTimeText = course.start.ifBlank { "线上" },
+    location = locationOf(course),
+)
+
+private fun locationOf(course: WidgetCourse): String = when {
+    course.location.isNotBlank() -> course.location
+    course.online -> "线上"
+    else -> "地点待定"
+}
+
+private fun refreshPoints(
+    now: Long,
+    courses: List<WidgetCourse>,
+    config: WidgetConfig,
+    todayDate: String,
+): List<Long> {
+    val tomorrowDate = WidgetDates.addDays(todayDate, 1)
+    val nearEndMillis = config.nearEndThresholdMin.coerceAtLeast(1) * 60_000L
+    val nearEndGapMillis = config.nearEndGapThresholdMin.coerceAtLeast(0) * 60_000L
+    val preClassMillis = config.preClassThresholdMin.coerceIn(10, 60) * 60_000L
+    val points = linkedSetOf<Long>()
+    val relevant = courses
+        .filter { it.date == todayDate || it.date == tomorrowDate }
+        .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
+    for ((index, course) in relevant.withIndex()) {
+        if (course.startAt <= 0L || course.endAt <= course.startAt) continue
+        points.add(course.startAt - preClassMillis)
+        points.add(course.startAt)
+        points.add(course.endAt)
+        val next = relevant.drop(index + 1).firstOrNull { it.date == course.date }
+        val hasImmediateNext =
+            next != null && next.startAt - course.endAt <= nearEndGapMillis
+        if (config.nearEndNotifyEnabled || hasImmediateNext) {
+            points.add(course.endAt - nearEndMillis)
+        }
+    }
+    points.add(WidgetDates.tomorrowBoundary(now))
+    return points
+        .filter { it > now }
+        .sorted()
+        .take(24)
 }

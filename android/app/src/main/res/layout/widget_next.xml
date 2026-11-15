@@ -8,31 +8,28 @@
     android:padding="14dp">
 
     <TextView
-        android:id="@+id/next_header"
-        android:layout_width="wrap_content"
+        android:id="@+id/widget_focus_label"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/widget_pill_bg"
+        android:ellipsize="end"
         android:includeFontPadding="false"
-        android:paddingStart="9dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="9dp"
-        android:paddingBottom="4dp"
-        android:text="下节课"
+        android:maxLines="1"
+        android:text="下一节"
         android:textColor="@color/widget_brand"
-        android:textSize="10sp"
+        android:textSize="10.5sp"
         android:textStyle="bold" />
 
     <TextView
-        android:id="@+id/next_primary"
+        android:id="@+id/widget_focus_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="6dp"
         android:ellipsize="end"
         android:includeFontPadding="false"
-        android:maxLines="3"
+        android:maxLines="2"
         android:text="大学物理"
         android:textColor="@color/widget_primary"
-        android:textSize="17sp"
+        android:textSize="16sp"
         android:textStyle="bold" />
 
     <TextView
@@ -41,27 +38,38 @@
         android:layout_weight="1" />
 
     <TextView
-        android:id="@+id/next_secondary"
+        android:id="@+id/widget_focus_countdown"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="四教 201"
-        android:textColor="@color/widget_secondary"
-        android:textSize="11sp" />
+        android:text="15分钟后"
+        android:textColor="@color/widget_brand"
+        android:textSize="14sp"
+        android:textStyle="bold" />
 
     <TextView
-        android:id="@+id/next_tertiary"
+        android:id="@+id/widget_focus_time"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="3dp"
         android:ellipsize="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="14:00 开始"
-        android:textColor="@color/widget_brand"
-        android:textSize="11sp"
-        android:textStyle="bold" />
+        android:text="08:00-09:40  第1-2节"
+        android:textColor="@color/widget_secondary"
+        android:textSize="9.5sp" />
 
+    <TextView
+        android:id="@+id/widget_focus_location"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:text="四教 202"
+        android:textColor="@color/widget_secondary"
+        android:textSize="9.5sp" />
 </LinearLayout>

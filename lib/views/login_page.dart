@@ -77,7 +77,7 @@ class _LoginPageState extends State<LoginPage> {
     if (!_notices.beginUpdatePrompt()) return;
     AppScope.of(context).diagnostics.addAction(
       '打开更新弹窗',
-      detail: dismissBefore == null ? '右上角胶囊' : '关于 · 检查更新',
+      detail: dismissBefore == null ? '右上角胶囊' : '关于  检查更新',
     );
     _notices.pendingUpdate ??= update;
     try {
@@ -372,7 +372,7 @@ class _LoginPageState extends State<LoginPage> {
                           '春夏秋冬',
                           '残月的余响',
                           '梦千，等一回',
-                          '尼古丁·真·刘二',
+                          '尼古丁真刘二',
                           'っ',
                           '《銀槍》～Cries, beyondTheWRECK',
                           '杜言她',
@@ -581,7 +581,7 @@ class _AboutFeedbackLink extends StatelessWidget {
     final ok = await dependencies.links.open(url);
     if (!context.mounted || ok) return;
     dependencies.diagnostics.addAction(
-      '打开官网/反馈群链接 · 失败',
+      '打开官网/反馈群链接  失败',
       detail: url,
       isError: true,
     );
@@ -1007,7 +1007,7 @@ class _LoginCardState extends State<LoginCard> {
     final ok = await dependencies.links.open(url);
     if (!mounted || ok) return;
     dependencies.diagnostics.addAction(
-      '$actionLabel · 失败',
+      '$actionLabel  失败',
       detail: url,
       isError: true,
     );
@@ -1929,7 +1929,7 @@ Future<void> _openExternalLink(
   final ok = await dependencies.links.open(url);
   if (ok) return;
   dependencies.diagnostics.addAction(
-    '$action · 失败',
+    '$action  失败',
     detail: url,
     isError: true,
   );
@@ -2775,7 +2775,7 @@ class _SingleSessionEntryCard extends StatelessWidget {
     final detail = [
       if (entry.browser.isNotEmpty) entry.browser,
       if (entry.loginTime.isNotEmpty) entry.loginTime,
-    ].join(' · ');
+    ].join('  ');
     // 完整地址只用于发起属地查询，界面上一律不出现；查不到属地时退回
     // 只保留网段的脱敏 IP，用户不会直接看到转发服务器地址。
     final maskedIp = maskIpAddress(entry.ip);
@@ -3486,7 +3486,7 @@ class _QrShareCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '梨课程 · 扫码登录',
+                  '梨课程  扫码登录',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,

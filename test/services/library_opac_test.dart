@@ -19,7 +19,7 @@ void main() {
       expect(book.title, '数据结构导论');
       expect(book.callNo, 'TP311.12/503');
       expect(book.copies, 3);
-      expect(book.metaText, '《数据结构导论》编写组组编 · 哈尔滨工程大学出版社 · 2018');
+      expect(book.metaText, '《数据结构导论》编写组组编  哈尔滨工程大学出版社  2018');
     });
 
     test('没有命中时 content 为空数组', () {
@@ -70,7 +70,10 @@ void main() {
           '<td>校区—馆藏地</td><td>书刊状态</td></tr>'
           '<tr><td>O1/1</td><td>1</td><td>-</td><td>南京校区—图书阅览室</td>'
           '<td>阅览</td></tr></table>';
-      expect(LibraryOpacService.parseHoldingsHtml(html).single.isAvailable, isFalse);
+      expect(
+        LibraryOpacService.parseHoldingsHtml(html).single.isAvailable,
+        isFalse,
+      );
     });
   });
 }

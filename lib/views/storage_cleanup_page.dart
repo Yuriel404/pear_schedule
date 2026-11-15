@@ -83,7 +83,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
         '清理存储',
         detail:
             '${targets.map((target) => target.name).join('、')}'
-            ' · 约 ${formatStorageBytes(freed)}',
+            '  约 ${formatStorageBytes(freed)}',
       );
       await _scan();
       if (!mounted) return;

@@ -142,7 +142,7 @@ Future<void> syncSemesterStartDate(
 
   deps.diagnostics.addAction(
     '开学日期同步',
-    detail: '${plan.semester} · ${plan.kind.name}',
+    detail: '${plan.semester}  ${plan.kind.name}',
   );
 
   if (!plan.needsPrompt) {

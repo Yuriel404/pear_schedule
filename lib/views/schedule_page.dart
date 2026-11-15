@@ -92,7 +92,7 @@ class _SchedulePageState extends State<SchedulePage> {
   ) async {
     AppScope.of(context).diagnostics.addAction(
       '长按课表空白处',
-      detail: '添加自定义课程（星期${dayIndex + 1} · 第${startSection + 1}节起）',
+      detail: '添加自定义课程（星期${dayIndex + 1}  第${startSection + 1}节起）',
     );
     // 编辑器所在的库是延迟加载的（Web 端独立 chunk）：先把 chunk 拉下来再打开。
     // Android 上没有 chunk 概念，这一步立即完成，行为与原来一致。
