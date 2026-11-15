@@ -2,6 +2,7 @@ package com.njustschedule.njust_schedule.widget
 
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -208,6 +209,17 @@ class WidgetTimelineTest {
         assertTrue(text.contains("高等数学"))
         assertTrue(text.contains("大学物理"))
         assertTrue(text.contains("数据结构"))
+        assertFalse(text.contains("第1-"))
+    }
+
+    @Test
+    fun `past day summary and week navigation use readable labels`() {
+        assertEquals("周一至周三已折叠，5 门课", foldedDaysText(listOf("一", "二", "三"), 5))
+        assertEquals("周四已折叠", foldedDaysText(listOf("四"), 0))
+        assertEquals("本周", weekOffsetTitle(0))
+        assertEquals("上周", weekOffsetTitle(-1))
+        assertEquals("2周后", weekOffsetTitle(2))
+        assertEquals("11/09-11/15", weekRange("2026-11-09", "2026-11-15"))
     }
 
     @Test

@@ -40,7 +40,8 @@ class TodayWidgetSync {
     'njust_schedule/today_widget',
   );
 
-  /// 预生成多少周。小学期、调休会让学期拖到 20 周以后，这里留足余量。
+  /// 小组件支持向回切换 8 周、向未来查看 30 周。
+  static const int _weeksBehind = 8;
   static const int _weeksAhead = 30;
 
   final ScheduleRepository _schedule;
@@ -68,13 +69,15 @@ class TodayWidgetSync {
       final firstWeekMonday = DateTime(start.year, start.month, start.day);
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
-      for (var week = 1; week <= _weeksAhead; week++) {
+      final currentWeek = today.difference(firstWeekMonday).inDays ~/ 7 + 1;
+      final firstWeek = currentWeek - _weeksBehind < 1
+          ? 1
+          : currentWeek - _weeksBehind;
+      for (var week = firstWeek; week <= currentWeek + _weeksAhead; week++) {
         for (var day = 0; day < 7; day++) {
           final date = firstWeekMonday.add(
             Duration(days: (week - 1) * 7 + day),
           );
-          // 保留过去一周：4x4 本周概览要显示周一到周日，周一、周二可能已经过去。
-          if (date.isBefore(today.subtract(const Duration(days: 7)))) continue;
           final list =
               courses
                   .where(
