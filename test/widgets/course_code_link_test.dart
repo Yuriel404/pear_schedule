@@ -37,9 +37,7 @@ void main() {
   testWidgets('没有明确编号时不占位', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
-        home: Scaffold(
-          body: CourseCodeLink(courseName: '无编号课程'),
-        ),
+        home: Scaffold(body: CourseCodeLink(courseName: '无编号课程')),
       ),
     );
 
@@ -61,6 +59,10 @@ void main() {
 
     expect(find.text('10063001'), findsOneWidget);
     expect(find.text('课程编号 10063001'), findsNothing);
+    expect(find.byIcon(Icons.menu_book_outlined), findsNothing);
+
+    final button = tester.widget<TextButton>(find.byType(TextButton));
+    expect(button.style?.alignment, Alignment.centerLeft);
   });
 }
 

@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -137,9 +137,9 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       builder: (_) => const _ConsultPolicyDialog(),
     );
     if (agreed != true || !mounted) return;
-    final published = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const ZxzxConsultAskPage()),
-    );
+    final published = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute(builder: (_) => const ZxzxConsultAskPage()));
     if (published != true || !mounted) return;
     // 新提问在「我的咨询」里立即可见；公开列表同步刷新一次。
     unawaited(viewModel.refreshMine());
@@ -242,7 +242,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                   icon: const Icon(Icons.search_rounded),
                   onPressed: () => unawaited(_showSearchSheet()),
                 ),
-                // 提问入口统一放在「我的咨询」页里，顶栏不再放加号。
+                // 提问入口放在「我的咨询」页的右下角悬浮按钮里。
                 // 刷新改由下拉触发（RefreshIndicator），不再占顶栏。
               ],
             ),
@@ -252,6 +252,14 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                 const SizedBox(height: 8),
               ],
             ),
+            floatingActionButton:
+                viewModel.isLoggedIn && viewModel.section == ZxzxSection.mine
+                ? FloatingActionButton.small(
+                    tooltip: '去提问',
+                    onPressed: _ask,
+                    child: const Icon(Icons.add_comment_outlined),
+                  )
+                : null,
             bottomNavigationBar: NavigationBar(
               height: 64,
               selectedIndex: ZxzxSection.values.indexOf(viewModel.section),
@@ -570,7 +578,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
         final item = viewModel.items[index];
         return _ConsultCard(
           item: item,
-          imageFuture: viewModel.thumbnailOf(item),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => ZxzxConsultDetailPage(
@@ -609,17 +616,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                 '共 ${viewModel.mineTotal} 条',
                 style: TextStyle(fontSize: 11, color: secondary),
               ),
-              // 提问入口：顶栏的加号已移除，统一放在这里。
-              TextButton.icon(
-                onPressed: _ask,
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('去提问'),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  minimumSize: const Size(0, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ),
             ],
           ),
         ),
@@ -654,13 +650,8 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       return _Placeholder(
         icon: Icons.edit_note_outlined,
         title: '还没有发布过咨询',
-        message: '向学校部门发起第一条咨询。',
+        message: '点击右下角按钮，向学校部门发起第一条咨询。',
         scrollable: true,
-        action: FilledButton.icon(
-          onPressed: _ask,
-          icon: const Icon(Icons.add_rounded, size: 18),
-          label: const Text('去提问'),
-        ),
       );
     }
     return ListView.builder(
@@ -679,7 +670,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
         final item = viewModel.mineItems[index];
         return _ConsultCard(
           item: item,
-          imageFuture: viewModel.thumbnailOf(item),
           actions: [
             _CardAction(
               icon: Icons.delete_outline_rounded,
@@ -738,15 +728,9 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
 // ---------------------------------------------------------------------------
 
 class _ConsultCard extends StatelessWidget {
-  const _ConsultCard({
-    required this.item,
-    required this.imageFuture,
-    required this.onTap,
-    this.actions,
-  });
+  const _ConsultCard({required this.item, required this.onTap, this.actions});
 
   final ZxzxConsultItem item;
-  final Future<Uint8List?> imageFuture;
   final VoidCallback onTap;
   final List<Widget>? actions;
 
@@ -970,9 +954,7 @@ class ZxzxConsultDetailPage extends StatefulWidget {
 }
 
 class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
-  late final ZxzxConsultViewModel _viewModel = AppScope.of(
-    context,
-  ).zxzxConsult;
+  late final ZxzxConsultViewModel _viewModel = AppScope.of(context).zxzxConsult;
   ZxzxConsultDetail? _detail;
   String? _error;
   bool _loading = true;
@@ -1089,9 +1071,12 @@ class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
                 const SizedBox(height: 12),
                 _QuestionCard(
                   detail: _detail!,
-                  imageFuture: _viewModel.originalImagesOf(
-                    _detail!.item.imageToken,
-                  ),
+                  imageFuture: kIsWeb
+                      ? Future.value(const <Uint8List?>[])
+                      : _viewModel.originalImagesOf(_detail!.item.imageToken),
+                  imageUrlsFuture: kIsWeb
+                      ? _viewModel.directImageUrlsOf(_detail!.item.imageToken)
+                      : null,
                 ),
                 for (var index = 0; index < _detail!.replies.length; index += 1)
                   Padding(
@@ -1183,10 +1168,15 @@ class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
 
 /// 提问卡：问题描述与配图。
 class _QuestionCard extends StatelessWidget {
-  const _QuestionCard({required this.detail, required this.imageFuture});
+  const _QuestionCard({
+    required this.detail,
+    required this.imageFuture,
+    this.imageUrlsFuture,
+  });
 
   final ZxzxConsultDetail detail;
   final Future<List<Uint8List?>> imageFuture;
+  final Future<List<String>>? imageUrlsFuture;
 
   @override
   Widget build(BuildContext context) {
@@ -1228,12 +1218,56 @@ class _QuestionCard extends StatelessWidget {
             detail.item.content.isEmpty ? '（没有正文）' : detail.item.content,
             style: TextStyle(fontSize: 14, height: 1.65, color: titleColor),
           ),
+          FutureBuilder<List<String>>(
+            future: imageUrlsFuture,
+            builder: (context, snapshot) {
+              final urls = snapshot.data;
+              if (urls == null || urls.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final url in urls)
+                      GestureDetector(
+                        onTap: () => _showImageUrl(context, url),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.network(
+                            url,
+                            width: 140,
+                            height: 140,
+                            fit: BoxFit.cover,
+                            webHtmlElementStrategy:
+                                WebHtmlElementStrategy.prefer,
+                            errorBuilder: (_, _, _) => ColoredBox(
+                              color: AppColors.cardSoft(context),
+                              child: SizedBox(
+                                width: 140,
+                                height: 140,
+                                child: Icon(
+                                  Icons.broken_image_outlined,
+                                  color: secondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
           FutureBuilder<List<Uint8List?>>(
             future: imageFuture,
             builder: (context, snapshot) {
-              final images = snapshot.data
-                  ?.whereType<Uint8List>()
-                  .toList(growable: false);
+              final images = snapshot.data?.whereType<Uint8List>().toList(
+                growable: false,
+              );
               if (images == null || images.isEmpty) {
                 return const SizedBox.shrink();
               }
@@ -1265,6 +1299,44 @@ class _QuestionCard extends StatelessWidget {
             },
           ),
         ],
+      ),
+    );
+  }
+
+  void _showImageUrl(BuildContext context, String url) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () => Navigator.of(dialogContext).pop(),
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: Center(
+                    child: Image.network(
+                      url,
+                      fit: BoxFit.contain,
+                      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton(
+                tooltip: '关闭',
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+                onPressed: () => Navigator.of(dialogContext).pop(),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1362,11 +1434,7 @@ class _ReplyCard extends StatelessWidget {
             const SizedBox(height: 3),
             Row(
               children: [
-                Icon(
-                  Icons.badge_outlined,
-                  size: 12.5,
-                  color: secondary,
-                ),
+                Icon(Icons.badge_outlined, size: 12.5, color: secondary),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
@@ -1415,9 +1483,7 @@ class _FilterChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
       side: BorderSide.none,
       backgroundColor: AppColors.cardSoft(context),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     );
   }
 }
@@ -1512,7 +1578,11 @@ class _ConsultPolicyDialogState extends State<_ConsultPolicyDialog> {
       contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
       title: const Text(
         '南京理工大学师生服务平台管理办法（暂行）',
-        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, height: 1.45),
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          height: 1.45,
+        ),
       ),
       content: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.45,

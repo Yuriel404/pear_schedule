@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'repository.dart';
 import '../models/account_type.dart';
 import '../models/ehall2_personal_data.dart';
@@ -59,7 +61,9 @@ abstract class AccountRepository extends Repository {
   /// 查询 ehall2「新个人数据」条目（一卡通 / 校园网 / 图书馆 / 邮箱）。
   ///
   /// 只读查询；失败时抛异常，由界面决定是否展示该模块。
-  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData();
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData({
+    bool forceRefresh = false,
+  });
 
   /// 上一次成功登录的学号，**不随退出登录清除**。
   ///
@@ -153,9 +157,14 @@ class LocalAccountRepository extends AccountRepository {
   @override
   IdsSingleSessionForm? get singleSessionForm => _singleSessionForm;
 
-  LocalAccountRepository(this._service, this._storage);
+  LocalAccountRepository(
+    this._service,
+    this._storage, {
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
   final NjustJwcService _service;
   final PreferencesService _storage;
+  final DateTime Function() _now;
   int _captchaRequest = 0;
   bool _isLoading = false;
   bool _isLoggedIn = false;
@@ -272,6 +281,12 @@ class LocalAccountRepository extends AccountRepository {
   ///
   /// 同时充当本地数据“按学号分档”的命名空间（备注存档、自定义课程）。
   static const _studentIdKey = 'last_login_student_id';
+
+  /// 一卡通 / 校园网 / 图书馆 / 邮箱个人数据的自动刷新周期。
+  static const ehall2PersonalDataCacheTtl = Duration(hours: 24);
+
+  static String ehall2PersonalDataCacheKey(String studentId) =>
+      'ehall2_personal_data_cache_${studentId.trim()}';
 
   /// 上一个版本使用过的键（内容为 `学号|账号类型`），仅用于一次性迁移。
   static const _legacyIdentityKey = 'last_login_identity';
@@ -548,14 +563,70 @@ class LocalAccountRepository extends AccountRepository {
     await prefs.remove(_usernameKey);
     await prefs.remove(_passwordKey);
     await prefs.remove(_accountPortalKey);
+    final studentId = _lastLoginStudentId;
+    if (studentId != null && studentId.isNotEmpty) {
+      await prefs.remove(ehall2PersonalDataCacheKey(studentId));
+    }
     // 注意：不要移除 _studentIdKey、也不要在内存中清空 _lastLoginStudentId，
     // 否则既会丢失数据分档，又会让下次登录同一学号被当成换号而清空本地缓存。
     notifyListeners();
   }
 
   @override
-  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() {
-    return _service.fetchEhall2PersonalData();
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData({
+    bool forceRefresh = false,
+  }) async {
+    final studentId = _lastLoginStudentId?.trim() ?? '';
+    final prefs = await _storage.open();
+    final cache = studentId.isEmpty
+        ? null
+        : _readEhall2PersonalDataCache(prefs, studentId);
+    if (!forceRefresh &&
+        cache != null &&
+        _now().difference(cache.cachedAt) < ehall2PersonalDataCacheTtl) {
+      return cache.items;
+    }
+    try {
+      final items = await _service.fetchEhall2PersonalData();
+      if (studentId.isNotEmpty && items.isNotEmpty) {
+        await prefs.setString(
+          ehall2PersonalDataCacheKey(studentId),
+          jsonEncode({
+            'cachedAt': _now().toIso8601String(),
+            'items': [for (final item in items) item.toJson()],
+          }),
+        );
+      }
+      return items;
+    } catch (_) {
+      // 网络或学校接口暂时失败时，宁可继续展示上一份数据，也不把四个格子
+      // 突然改成「暂无数据」。
+      if (cache != null) return cache.items;
+      rethrow;
+    }
+  }
+
+  _Ehall2PersonalDataCache? _readEhall2PersonalDataCache(
+    PreferencesService prefs,
+    String studentId,
+  ) {
+    final raw = prefs.getString(ehall2PersonalDataCacheKey(studentId));
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final payload = jsonDecode(raw);
+      if (payload is! Map) return null;
+      final cachedAt = DateTime.tryParse(payload['cachedAt']?.toString() ?? '');
+      final rawItems = payload['items'];
+      if (cachedAt == null || rawItems is! List) return null;
+      final items = [
+        for (final item in rawItems)
+          if (item is Map) Ehall2PersonalDataItem.fromDetailJson(item),
+      ].where((item) => item.wid.isNotEmpty).toList(growable: false);
+      if (items.isEmpty) return null;
+      return _Ehall2PersonalDataCache(cachedAt: cachedAt, items: items);
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
@@ -676,4 +747,11 @@ class LocalAccountRepository extends AccountRepository {
       isGraduateAccount ? 'graduate' : 'undergraduate',
     );
   }
+}
+
+class _Ehall2PersonalDataCache {
+  const _Ehall2PersonalDataCache({required this.cachedAt, required this.items});
+
+  final DateTime cachedAt;
+  final List<Ehall2PersonalDataItem> items;
 }

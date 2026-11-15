@@ -65,8 +65,9 @@ class LoginViewModel extends ViewModel {
 
   /// 查询 ehall2「新个人数据」条目（一卡通 / 校园网 / 图书馆 / 邮箱）。
   /// 只读查询；失败抛异常，由界面静默隐藏该模块。
-  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData() =>
-      _account.fetchEhall2PersonalData();
+  Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData({
+    bool forceRefresh = false,
+  }) => _account.fetchEhall2PersonalData(forceRefresh: forceRefresh);
   bool get needsLoginCaptcha => _account.needsLoginCaptcha;
   Future<void> refreshLoginCaptcha(String username) =>
       _account.refreshLoginCaptcha(

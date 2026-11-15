@@ -119,7 +119,8 @@ void main() {
       // 2026-10-22 诊断日志里 IDS 实际返回的整页：开头带 BOM，html 带
       // root-main 类，</head> 与 <body> 之间还有一段改写 innerHTML 的脚本，
       // 会话表格的数据行放在第二个 thead 里。结构再怪也要能解析出表单。
-      const html = '\uFEFF<!DOCTYPE html><html class="root-main">'
+      const html =
+          '\uFEFF<!DOCTYPE html><html class="root-main">'
           '<head><meta http-equiv="Content-Type" content="text/html; '
           'charset=utf-8"/><title>统一身份认证</title>'
           '<script type="text/javascript" '
@@ -138,7 +139,7 @@ void main() {
           '<thead><tr>'
           '<td>110.252.34.98</td>'
           '<td title="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/146.0.0.0'
-          ' LikeCheng/1.1.8.preview.10113">Mozilla/5.0 (Windows N...</td>'
+          ' LiKeCheng/1.1.8.preview.10113">Mozilla/5.0 (Windows N...</td>'
           '<td>2026-10-22 04:16:40</td>'
           '<td>账号密码登录</td>'
           '</tr></thead></table>'
@@ -156,7 +157,7 @@ void main() {
       expect(form.fields['_eventId'], 'continue');
       expect(isIdsSingleSessionPage(html), isTrue);
       expect(form.sessions.single.ip, '110.252.34.98');
-      expect(form.sessions.single.browser, contains('LikeCheng/1.1.8.preview'));
+      expect(form.sessions.single.browser, contains('LiKeCheng/1.1.8.preview'));
     });
   });
 
@@ -209,20 +210,11 @@ void main() {
       expect(IdsSingleSessionHint.title, '单处登录提示');
       expect(IdsSingleSessionHint.introLead, contains('同一账号仅允许一个活跃登录会话'));
       // 两件事都要说清：其他设备的 IDS 登录失效、梨课程的登录失效。
-      expect(
-        IdsSingleSessionHint.introEmphasis,
-        contains('其他设备的统一身份认证登录失效'),
-      );
+      expect(IdsSingleSessionHint.introEmphasis, contains('其他设备的统一身份认证登录失效'));
       expect(IdsSingleSessionHint.introEmphasis, contains('梨课程的登录失效'));
       expect(IdsSingleSessionHint.introEmphasis, contains('还可能影响自动登录功能'));
-      expect(
-        IdsSingleSessionHint.activeSessionsTitle,
-        contains('继续登录将退出以下设备'),
-      );
-      expect(
-        IdsSingleSessionHint.sessionQuotaNote,
-        '梨课程本身也会占用一个登录名额，请知晓',
-      );
+      expect(IdsSingleSessionHint.activeSessionsTitle, contains('继续登录将退出以下设备'));
+      expect(IdsSingleSessionHint.sessionQuotaNote, '梨课程本身也会占用一个登录名额，请知晓');
       expect(IdsSingleSessionHint.continueAction, '踢出并继续登录');
       expect(IdsSingleSessionHint.closeAction, contains('关闭单处登录'));
     });

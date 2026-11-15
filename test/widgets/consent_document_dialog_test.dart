@@ -39,6 +39,8 @@ void main() {
 
     expect(find.text('测试功能免责声明'), findsOneWidget);
     expect(find.text('请向下滑动并阅读完整内容'), findsOneWidget);
+    expect(find.byIcon(Icons.policy_outlined), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(_acceptButton(tester).onPressed, isNull);
 
     await tester.scrollUntilVisible(

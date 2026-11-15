@@ -390,27 +390,56 @@ class ZxzxConsultViewModel extends ViewModel {
     );
   }
 
-  final Map<String, Future<Uint8List?>> _thumbnailCache = {};
+  final Map<String, Future<List<Uint8List?>>> _imageCache = {};
+  static const int _imageCacheLimit = 8;
 
-  /// 列表缩略图；按图片令牌缓存 Future，滚动重建不会重复下载。
-  Future<Uint8List?> thumbnailOf(ZxzxConsultItem item) {
-    final token = item.imageToken;
-    if (token == null || token.isEmpty) return Future.value(null);
-    return _thumbnailCache.putIfAbsent(
-      token,
-      () => _api.fetchConsultThumbnail(token),
-    );
+  Future<List<Uint8List?>> _cachedImages(
+    String key,
+    Future<List<Uint8List?>> Function() load,
+  ) {
+    final cached = _imageCache[key];
+    if (cached != null) return cached;
+    final future = load();
+    _imageCache[key] = future;
+    while (_imageCache.length > _imageCacheLimit) {
+      _imageCache.remove(_imageCache.keys.first);
+    }
+    return future;
   }
 
-  Future<Uint8List?> fetchConsultThumbnail(String token) =>
-      _api.fetchConsultThumbnail(token);
+  final Map<String, Future<List<String>>> _imageUrlCache = {};
 
-  final Map<String, Future<List<Uint8List?>>> _imageCache = {};
+  /// Web 端只让附件列表的小型 JSON 请求经过代理，图片本体返回学校直链，
+  /// 由浏览器直接加载。图片文件端点本身不要求教务会话，可避免 Base64
+  /// 图片穿过代理造成额外带宽。
+  Future<List<String>> directImageUrlsOf(String? token) {
+    if (token == null || token.isEmpty) return Future.value(const []);
+    final cached = _imageUrlCache[token];
+    if (cached != null) return cached;
+    final future = () async {
+      final attachments = await _api.fetchConsultAttachments(token);
+      final images = attachments
+          .where((attachment) => attachment.isImage)
+          .toList(growable: false);
+      final sources = images.isNotEmpty ? images : attachments;
+      return [
+        for (final image in sources)
+          if ((image.middleUrl.isNotEmpty ? image.middleUrl : image.fileUrl)
+              case final path when path.isNotEmpty)
+            Uri.parse('https://ehall.njust.edu.cn').resolve(path).toString(),
+      ];
+    }();
+    _imageUrlCache[token] = future;
+    while (_imageUrlCache.length > _imageCacheLimit) {
+      _imageUrlCache.remove(_imageUrlCache.keys.first);
+    }
+    return future;
+  }
 
-  /// 详情配图（原图，最多 3 张）；按图片令牌缓存。
+  /// 原生端详情配图（原图，最多 3 张）；按图片令牌缓存。
   Future<List<Uint8List?>> originalImagesOf(String? token) {
     if (token == null || token.isEmpty) return Future.value(const []);
-    return _imageCache.putIfAbsent(token, () async {
+    return _cachedImages(token, () async {
       try {
         final attachments = await _api.fetchConsultAttachments(token);
         final images = <Uint8List?>[];

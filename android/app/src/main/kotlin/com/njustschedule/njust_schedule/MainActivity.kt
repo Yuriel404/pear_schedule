@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.OpenableColumns
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
@@ -23,9 +24,26 @@ class MainActivity : FlutterActivity() {
     private var screenCaptureChannel: MethodChannel? = null
     private var screenCaptureCallback: Activity.ScreenCaptureCallback? = null
     private var screenCaptureWanted = false
+    private var backupChannel: MethodChannel? = null
+    private var pendingBackupUri: Uri? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // 系统「用梨课程打开」会把 .likecheng 备份作为 content:// URI 交进来。
+        // 原生层只负责读取并暂存，Dart 启动后再主动取走并进入恢复页。
+        pendingBackupUri = intent?.data
+        val backupChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/opened_backup",
+        )
+        this.backupChannel = backupChannel
+        backupChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "takeInitial" -> takeOpenedBackup(result)
+                else -> result.notImplemented()
+            }
+        }
 
         // 截屏提醒：Android 14（API 34）起系统提供「本页被截屏」的回调，免权限、
         // 不读相册。更低版本没有官方接口，start 返回 false，Dart 侧静默不启用。
@@ -164,6 +182,66 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val uri = intent.data ?: return
+        pendingBackupUri = uri
+        backupChannel?.invokeMethod("available", null)
+    }
+
+    private fun takeOpenedBackup(result: MethodChannel.Result) {
+        val uri = pendingBackupUri
+        pendingBackupUri = null
+        if (uri == null) {
+            result.success(null)
+            return
+        }
+        Thread {
+            try {
+                val name = openedBackupName(uri)
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes == null || bytes.isEmpty()) {
+                    runOnUiThread {
+                        result.error("empty_backup", "备份文件为空或无法读取", null)
+                    }
+                    return@Thread
+                }
+                runOnUiThread {
+                    result.success(
+                        mapOf(
+                            "name" to name,
+                            "bytes" to bytes,
+                        ),
+                    )
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    result.error("read_failed", error.message ?: "读取备份文件失败", null)
+                }
+            }
+        }.start()
+    }
+
+    private fun openedBackupName(uri: Uri): String {
+        contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) {
+                    val name = cursor.getString(index)?.trim().orEmpty()
+                    if (name.isNotEmpty()) return name
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/') ?: "LiKeCheng-backup.likecheng"
     }
 
     override fun onPostResume() {

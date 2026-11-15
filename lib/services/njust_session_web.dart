@@ -109,7 +109,28 @@ class NjustSession {
         ...headers,
         'Content-Type': 'application/x-www-form-urlencoded',
       },
-      body: Uri(queryParameters: fields).query,
+      bodyBytes: utf8.encode(Uri(queryParameters: fields).query),
+      followRedirects: followRedirects,
+      label: label,
+      redactResponse: redactResponse,
+    );
+  }
+
+  /// 与原生会话同名，供 multipart 图片上传等二进制请求使用。
+  Future<http.Response> sendBytes(
+    String method,
+    Uri uri, {
+    required Map<String, String> headers,
+    List<int>? bodyBytes,
+    required bool followRedirects,
+    String label = '',
+    bool redactResponse = false,
+  }) {
+    return _send(
+      method,
+      uri,
+      headers: headers,
+      bodyBytes: bodyBytes,
       followRedirects: followRedirects,
       label: label,
       redactResponse: redactResponse,
@@ -125,7 +146,7 @@ class NjustSession {
     String method,
     Uri uri, {
     required Map<String, String> headers,
-    String? body,
+    List<int>? bodyBytes,
     required bool followRedirects,
     String label = '',
     bool redactResponse = false,
@@ -137,7 +158,7 @@ class NjustSession {
         method,
         uri,
         headers: headers,
-        body: body,
+        bodyBytes: bodyBytes,
         followRedirects: followRedirects,
         label: label,
         redactResponse: redactResponse,
@@ -167,25 +188,26 @@ class NjustSession {
     String method,
     Uri uri, {
     required Map<String, String> headers,
-    String? body,
+    List<int>? bodyBytes,
     required bool followRedirects,
     String label = '',
     bool redactResponse = false,
   }) async {
     final stopwatch = Stopwatch()..start();
-    // 暂停代理转发，直接访问原始学校 URL；原代理实现保留供恢复。
+    // 诊断时可通过 --dart-define=WEB_USE_PROXY=false 临时直连；
+    // 默认仍经代理转发，以绕过学校接口的浏览器跨域限制。
     if (!useWebProxy) {
       final response = await _sendDirect(
         method,
         uri,
         headers: headers,
-        body: body,
+        bodyBytes: bodyBytes,
       );
       _record(
         method: method,
         uri: uri,
         headers: headers,
-        body: body,
+        bodyBytes: bodyBytes,
         response: response,
         stopwatch: stopwatch,
         label: label,
@@ -203,7 +225,7 @@ class NjustSession {
         'method': method,
         'url': uri.toString(),
         'headers': headers,
-        'bodyBase64': body == null ? null : base64Encode(utf8.encode(body)),
+        'bodyBase64': bodyBytes == null ? null : base64Encode(bodyBytes),
         'followRedirects': followRedirects,
       }),
     );
@@ -234,7 +256,7 @@ class NjustSession {
       method: method,
       uri: uri,
       headers: headers,
-      body: body,
+      bodyBytes: bodyBytes,
       response: targetResponse,
       stopwatch: stopwatch,
       label: label,
@@ -247,7 +269,7 @@ class NjustSession {
     required String method,
     required Uri uri,
     required Map<String, String> headers,
-    required String? body,
+    required List<int>? bodyBytes,
     required http.Response response,
     required Stopwatch stopwatch,
     required String label,
@@ -257,16 +279,16 @@ class NjustSession {
       method: method,
       url: uri.toString(),
       requestHeaders: headers,
-      requestBody: body ?? '',
+      requestBody: bodyBytes == null
+          ? ''
+          : utf8.decode(bodyBytes, allowMalformed: true),
       responseHeaders: response.headers,
       responseBytes: response.bodyBytes,
       statusCode: response.statusCode,
       reasonPhrase: response.reasonPhrase,
       durationMs: stopwatch.elapsedMilliseconds,
       label: label,
-      responseNote: redactResponse
-          ? '（响应正文已脱敏：该接口响应可能包含他人联系方式，不记录原文）'
-          : null,
+      responseNote: redactResponse ? '（响应正文已脱敏：该接口响应可能包含他人联系方式，不记录原文）' : null,
     );
   }
 
@@ -274,7 +296,7 @@ class NjustSession {
     String method,
     Uri uri, {
     required Map<String, String> headers,
-    String? body,
+    List<int>? bodyBytes,
   }) async {
     // Cookie、Origin、Referer 等交给浏览器；避免手动设置受限请求头。
     const browserManagedHeaders = {
@@ -295,7 +317,7 @@ class NjustSession {
       )
       // BrowserClient 无法手动读取跨域 302；让浏览器完成跳转。
       ..followRedirects = true;
-    if (body != null) request.body = body;
+    if (bodyBytes != null) request.bodyBytes = bodyBytes;
     return http.Response.fromStream(await _client.send(request));
   }
 

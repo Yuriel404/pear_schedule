@@ -4,32 +4,26 @@ import 'package:njust_schedule/models/ehall2_personal_data.dart';
 void main() {
   group('Ehall2PersonalDataItem.extractCardWid', () {
     test('从转义 JSON（getPageView 实际返回形态）中提取 cardWid', () {
-      const body = r'{\"code\":\"layout\",\"cards\":[{\"cardId\":\"'
+      const body =
+          r'{\"code\":\"layout\",\"cards\":[{\"cardId\":\"'
           r'CUS_CARD_NEW_SCHEDULE\",\"cardWid\":\"11112222333344455\"},'
           r'{\"cardId\":\"CUS_CARD_NEW_PERSONALDATA\",\"cardName\":\"新个人数据\",'
           r'\"cardWid\":\"19322966323935542\",\"enabled\":true}]}';
-      expect(
-        Ehall2PersonalDataItem.extractCardWid(body),
-        '19322966323935542',
-      );
+      expect(Ehall2PersonalDataItem.extractCardWid(body), '19322966323935542');
     });
 
     test('从未转义 JSON 中提取 cardWid', () {
-      const body = '{"cardId":"CUS_CARD_NEW_PERSONALDATA",'
+      const body =
+          '{"cardId":"CUS_CARD_NEW_PERSONALDATA",'
           '"cardWid":"19322966323935542","enabled":true}';
-      expect(
-        Ehall2PersonalDataItem.extractCardWid(body),
-        '19322966323935542',
-      );
+      expect(Ehall2PersonalDataItem.extractCardWid(body), '19322966323935542');
     });
 
     test('cardId 在后、cardWid 在前的顺序也能提取', () {
-      const body = r'{\"cardWid\":\"19322966323935542\",'
+      const body =
+          r'{\"cardWid\":\"19322966323935542\",'
           r'\"cardId\":\"CUS_CARD_NEW_PERSONALDATA\"}';
-      expect(
-        Ehall2PersonalDataItem.extractCardWid(body),
-        '19322966323935542',
-      );
+      expect(Ehall2PersonalDataItem.extractCardWid(body), '19322966323935542');
     });
 
     test('响应里没有该卡片时返回 null', () {
@@ -38,7 +32,8 @@ void main() {
     });
 
     test('全响应都没有 cardWid 时返回 null（兜底不误报）', () {
-      const body = r'{\"cardId\":\"CUS_CARD_NEW_PERSONALDATA\",\"enabled\":true}';
+      const body =
+          r'{\"cardId\":\"CUS_CARD_NEW_PERSONALDATA\",\"enabled\":true}';
       expect(Ehall2PersonalDataItem.extractCardWid(body), isNull);
     });
   });
@@ -117,6 +112,26 @@ void main() {
         'extraInfo': '',
       });
       expect(unbound.isMailBound, isFalse);
+    });
+
+    test('toJson 可完整往返缓存字段', () {
+      const source = Ehall2PersonalDataItem(
+        wid: '4',
+        title: '邮箱',
+        mainInfo: '未读：13封',
+        subInfo: 'kangxiang@njust.edu.cn',
+        needRetrieve: '1',
+        extraInfo: 'kangxiang@njust.edu.cn',
+      );
+
+      final restored = Ehall2PersonalDataItem.fromDetailJson(source.toJson());
+
+      expect(restored.wid, source.wid);
+      expect(restored.title, source.title);
+      expect(restored.mainInfo, source.mainInfo);
+      expect(restored.subInfo, source.subInfo);
+      expect(restored.needRetrieve, source.needRetrieve);
+      expect(restored.extraInfo, source.extraInfo);
     });
   });
 }

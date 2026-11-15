@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'app_colors.dart';
+import '../services/opened_backup_service.dart';
+import '../views/backup_page.dart';
 import '../views/root_page.dart';
 import 'app_scope.dart';
 import 'page_view_observer.dart';
@@ -23,6 +25,9 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final AppDependencies dependencies =
       widget.dependencies ?? AppDependencies();
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  late final OpenedBackupService _openedBackups = OpenedBackupService();
+  StreamSubscription<OpenedBackupFile>? _openedBackupSubscription;
 
   /// 把路由变化报成网页端 PV（原生端是空实现，挂在哪个平台都没有副作用）。
   final PageViewObserver _pageViewObserver = PageViewObserver();
@@ -30,6 +35,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_openedBackupSubscription?.cancel());
+    _openedBackups.dispose();
     if (widget.dependencies == null) dependencies.dispose();
     super.dispose();
   }
@@ -38,7 +45,30 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_listenForOpenedBackups());
     unawaited(_initializeApp());
+  }
+
+  Future<void> _listenForOpenedBackups() async {
+    await _openedBackups.start();
+    _openedBackupSubscription = _openedBackups.files.listen(_openBackupFile);
+    await _openedBackups.consumeInitial();
+  }
+
+  void _openBackupFile(OpenedBackupFile file) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final navigator = _navigatorKey.currentState;
+      if (navigator == null) return;
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                BackupPage(initialBytes: file.bytes, initialName: file.name),
+            settings: const RouteSettings(name: '/settings/backup/opened'),
+          ),
+        ),
+      );
+    });
   }
 
   Future<void> _initializeApp() async {
@@ -105,6 +135,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           return MaterialApp(
             debugShowCheckedModeBanner: false,
             title: '梨课程',
+            navigatorKey: _navigatorKey,
             // 路由变化 → 网页端 PV（见 page_view_observer.dart）。原生端是空实现。
             navigatorObservers: [_pageViewObserver],
             locale: const Locale('zh', 'CN'),

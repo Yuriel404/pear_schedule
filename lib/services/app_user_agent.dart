@@ -4,7 +4,7 @@
 ///
 /// 请求教务系统时用的是「桌面 Chrome」UA，好处是不被当成客户端拦截；代价是
 /// 服务端日志里看不出请求来自 App 还是浏览器。末尾追加一个产品标识
-/// `LikeCheng/<versionName>.<versionCode>`，既不影响浏览器识别，又能让日志
+/// `LiKeCheng/<versionName>.<versionCode>`，既不影响浏览器识别，又能让日志
 /// 区分来源与版本。
 ///
 /// ## 为什么是编译期注入
@@ -27,8 +27,8 @@
 class AppUserAgent {
   const AppUserAgent._();
 
-  /// 产品标识。UA 里写作 `LikeCheng/1.1.8.10113`。
-  static const String productName = 'LikeCheng';
+  /// 产品标识。UA 里写作 `LiKeCheng/1.1.8.10113`。
+  static const String productName = 'LiKeCheng';
 
   /// 本次构建的版本名（versionName）。取不到时为空串。
   static const String buildName = String.fromEnvironment('FLUTTER_BUILD_NAME');
@@ -48,9 +48,12 @@ class AppUserAgent {
       '(KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
 
   /// 点号形式的版本段，例如 `1.1.8.preview.10113`；两段都缺失时为空串。
-  static final String _versionSegment = _dotted(<String>[buildName, buildNumber]);
+  static final String _versionSegment = _dotted(<String>[
+    buildName,
+    buildNumber,
+  ]);
 
-  /// 产品令牌：`LikeCheng/1.1.8.10113`，拿不到版本时退化成 `LikeCheng`。
+  /// 产品令牌：`LiKeCheng/1.1.8.10113`，拿不到版本时退化成 `LiKeCheng`。
   static final String _productToken = _versionSegment.isEmpty
       ? productName
       : '$productName/$_versionSegment';

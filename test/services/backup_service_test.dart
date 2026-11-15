@@ -22,6 +22,13 @@ void main() {
     });
   });
 
+  test('导出文件名使用 LiKeCheng 与 likecheng 扩展名', () {
+    expect(
+      BackupService.fileNameFor(DateTime(2026, 11, 15, 9, 8)),
+      'LiKeCheng-20261115-0908.likecheng',
+    );
+  });
+
   test('导出后能原样恢复用户数据', () async {
     final service = BackupService();
     final exported = await service.export(password: '123456');

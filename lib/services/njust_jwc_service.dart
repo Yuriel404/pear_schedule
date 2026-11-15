@@ -188,7 +188,7 @@ class NjustJwcService {
 
   Future<bool>? _silentReloginInFlight;
 
-  /// 桌面 Chrome 的 User-Agent（末尾带 `LikeCheng/<versionName>.<versionCode>`
+  /// 桌面 Chrome 的 User-Agent（末尾带 `LiKeCheng/<versionName>.<versionCode>`
   /// 产品标识），统一供本科教务、研究生教务与统一身份认证（IDS）使用。
   ///
   /// 具体拼装与取舍见 [AppUserAgent.desktop]。

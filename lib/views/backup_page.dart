@@ -13,7 +13,11 @@ import '../services/backup_service.dart';
 /// 只备份「重装后拿不回来」的东西；教务课表、成绩、考试都能重新拉取，
 /// 账号密码不随备份流转。
 class BackupPage extends StatefulWidget {
-  const BackupPage({super.key});
+  const BackupPage({super.key, this.initialBytes, this.initialName});
+
+  /// 从系统「用梨课程打开」进入时直接带入的备份内容。
+  final Uint8List? initialBytes;
+  final String? initialName;
 
   @override
   State<BackupPage> createState() => _BackupPageState();
@@ -30,6 +34,18 @@ class _BackupPageState extends State<BackupPage> {
   bool _busy = false;
 
   @override
+  void initState() {
+    super.initState();
+    _pickedBytes = widget.initialBytes;
+    _pickedName = widget.initialName ?? '';
+    if (_pickedBytes != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _toast('已打开备份文件，请输入口令恢复');
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _password.dispose();
     _confirm.dispose();
@@ -41,13 +57,6 @@ class _BackupPageState extends State<BackupPage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  String _stamp() {
-    final now = DateTime.now();
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${now.year}${two(now.month)}${two(now.day)}-'
-        '${two(now.hour)}${two(now.minute)}';
   }
 
   Future<void> _export() async {
@@ -64,8 +73,7 @@ class _BackupPageState extends State<BackupPage> {
     try {
       final result = await _service.export(password: password);
       if (!mounted) return;
-      final name =
-          'licourse-${_stamp()}.${BackupService.fileExtension}';
+      final name = BackupService.fileNameFor(DateTime.now());
       await SharePlus.instance.share(
         ShareParams(
           files: [

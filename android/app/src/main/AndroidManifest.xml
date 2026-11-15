@@ -89,6 +89,37 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- 允许从文件管理器、聊天软件或网盘直接用梨课程打开加密备份。 -->
+            <intent-filter android:label="用梨课程恢复备份">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-likecheng-backup" />
+            </intent-filter>
+            <!-- 部分文件管理器只报通用 MIME，此时按 .likecheng 扩展名识别。 -->
+            <intent-filter android:label="用梨课程恢复备份">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="content"
+                    android:mimeType="*/*"
+                    android:pathPattern=".*\\.likecheng" />
+                <data
+                    android:scheme="file"
+                    android:mimeType="*/*"
+                    android:pathPattern=".*\\.likecheng" />
+                <data
+                    android:scheme="content"
+                    android:mimeType="*/*"
+                    android:pathPattern=".*\\.licourse" />
+                <data
+                    android:scheme="file"
+                    android:mimeType="*/*"
+                    android:pathPattern=".*\\.licourse" />
+            </intent-filter>
         </activity>
         <!-- 三个桌面小组件共用一套本地课表与刷新调度：
              4x2 状态卡、2x2 单课卡、4x4 本周概览。

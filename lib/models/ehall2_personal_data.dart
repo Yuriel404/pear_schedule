@@ -76,6 +76,17 @@ class Ehall2PersonalDataItem {
     );
   }
 
+  Map<String, dynamic> toJson() {
+    return {
+      'wid': wid,
+      'title': title,
+      'mainInfo': mainInfo,
+      'subInfo': subInfo,
+      'needRetrieve': needRetrieve,
+      'extraInfo': extraInfo,
+    };
+  }
+
   /// 界面展示的主信息：邮箱未绑定（mainInfo 为空）时给出引导文案，
   /// 其余条目为空时显示「暂无数据」。
   String get displayMainInfo {

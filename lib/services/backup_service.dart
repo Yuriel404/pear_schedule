@@ -29,8 +29,18 @@ class BackupReport {
 /// 只备份用户自己产生的东西——自定义课程、备注、调课、背景图、设置、同学课表。
 /// 教务课表、成绩、考试都能重新拉取，不进备份；账号密码与同步状态也不进。
 class BackupService {
-  static const String fileExtension = 'licourse';
-  static const String mimeType = 'application/octet-stream';
+  static const String fileNamePrefix = 'LiKeCheng';
+  static const String fileExtension = 'likecheng';
+  static const String mimeType = 'application/x-likecheng-backup';
+
+  /// 生成不含中文的备份文件名，避免部分文件管理器和分享目标改写中文附件名。
+  static String fileNameFor(DateTime now) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    final stamp =
+        '${now.year}${two(now.month)}${two(now.day)}-'
+        '${two(now.hour)}${two(now.minute)}';
+    return '$fileNamePrefix-$stamp.$fileExtension';
+  }
 
   /// 文件头，用来快速识别「这不是备份文件」。
   static const List<int> _magic = [0x4C, 0x49, 0x51, 0x42, 0x4B]; // LIQBK

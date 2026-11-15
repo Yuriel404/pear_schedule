@@ -73,7 +73,6 @@ class ConsentDocumentDialog extends StatefulWidget {
 
 class _ConsentDocumentDialogState extends State<ConsentDocumentDialog> {
   final ScrollController _scroll = ScrollController();
-  final ValueNotifier<double> _progress = ValueNotifier<double>(0);
   final ValueNotifier<bool> _readToEnd = ValueNotifier<bool>(false);
   bool _dontRemind = false;
 
@@ -90,23 +89,17 @@ class _ConsentDocumentDialogState extends State<ConsentDocumentDialog> {
     if (!mounted || !_scroll.hasClients) return;
     final position = _scroll.position;
     final maxExtent = position.maxScrollExtent;
-    final progress = maxExtent <= 0
-        ? 1.0
-        : (position.pixels / maxExtent).clamp(0.0, 1.0).toDouble();
-    _progress.value = progress;
 
     // 已经读到底后不再因为向上回看而重新禁用：用户完成了阅读，权限应保留。
     if (!_readToEnd.value &&
         (maxExtent <= 0 || position.pixels >= maxExtent - 12)) {
       _readToEnd.value = true;
-      _progress.value = 1;
     }
   }
 
   @override
   void dispose() {
     _scroll.dispose();
-    _progress.dispose();
     _readToEnd.dispose();
     super.dispose();
   }
@@ -128,9 +121,15 @@ class _ConsentDocumentDialogState extends State<ConsentDocumentDialog> {
       child: Dialog.fullscreen(
         backgroundColor: AppColors.scheduleGridBackground(context),
         child: SafeArea(
+          top: false,
           child: Column(
             children: [
-              _Header(title: widget.title, subtitle: widget.subtitle),
+              Padding(
+                padding: EdgeInsets.only(
+                  top: MediaQuery.paddingOf(context).top + 18,
+                ),
+                child: _Header(title: widget.title, subtitle: widget.subtitle),
+              ),
               Expanded(
                 child: NotificationListener<ScrollMetricsNotification>(
                   onNotification: (_) {
@@ -144,29 +143,25 @@ class _ConsentDocumentDialogState extends State<ConsentDocumentDialog> {
                     thumbVisibility: true,
                     child: SingleChildScrollView(
                       controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
-                        decoration: BoxDecoration(
-                          color: AppColors.card(context),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppColors.divider(context)),
-                        ),
-                        child: SelectionArea(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (
-                                var index = 0;
-                                index < blocks.length;
-                                index++
-                              )
-                                _ConsentBlockView(
-                                  block: blocks[index],
-                                  isLast: index == blocks.length - 1,
-                                ),
-                            ],
+                      padding: const EdgeInsets.fromLTRB(22, 4, 22, 24),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 760),
+                          child: SelectionArea(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (
+                                  var index = 0;
+                                  index < blocks.length;
+                                  index++
+                                )
+                                  _ConsentBlockView(
+                                    block: blocks[index],
+                                    isLast: index == blocks.length - 1,
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -175,7 +170,6 @@ class _ConsentDocumentDialogState extends State<ConsentDocumentDialog> {
                 ),
               ),
               _Footer(
-                progress: _progress,
                 readToEnd: _readToEnd,
                 allowDontRemind: widget.allowDontRemind,
                 dontRemind: _dontRemind,
@@ -206,51 +200,30 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(22, 0, 22, 14),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: AppColors.primaryTint,
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: const Icon(
-              Icons.policy_outlined,
-              size: 22,
-              color: AppColors.primaryDeep,
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 21,
+              height: 1.35,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary(context),
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 18,
-                    height: 1.35,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary(context),
-                  ),
-                ),
-                if (subtitle?.trim().isNotEmpty ?? false) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle!.trim(),
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.45,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                ],
-              ],
+          if (subtitle?.trim().isNotEmpty ?? false) ...[
+            const SizedBox(height: 5),
+            Text(
+              subtitle!.trim(),
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.45,
+                color: AppColors.textSecondary(context),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -259,7 +232,6 @@ class _Header extends StatelessWidget {
 
 class _Footer extends StatelessWidget {
   const _Footer({
-    required this.progress,
     required this.readToEnd,
     required this.allowDontRemind,
     required this.dontRemind,
@@ -272,7 +244,6 @@ class _Footer extends StatelessWidget {
     required this.onAccept,
   });
 
-  final ValueListenable<double> progress;
   final ValueListenable<bool> readToEnd;
   final bool allowDontRemind;
   final bool dontRemind;
@@ -288,15 +259,7 @@ class _Footer extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.card(context),
         border: Border(top: BorderSide(color: AppColors.divider(context))),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 16,
-            offset: const Offset(0, -6),
-          ),
-        ],
       ),
       child: SafeArea(
         top: false,
@@ -305,57 +268,21 @@ class _Footer extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ValueListenableBuilder<double>(
-                valueListenable: progress,
-                builder: (context, value, _) {
-                  return Column(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(
-                          value: value,
-                          minHeight: 3,
-                          backgroundColor: AppColors.cardSoft(context),
-                          color: AppColors.primaryDeep,
-                        ),
+              ValueListenableBuilder<bool>(
+                valueListenable: readToEnd,
+                builder: (context, ready, _) {
+                  return Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      ready ? '已阅读完整内容' : '请向下滑动并阅读完整内容',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: ready
+                            ? AppColors.primaryDeep
+                            : AppColors.textSecondary(context),
                       ),
-                      const SizedBox(height: 8),
-                      ValueListenableBuilder<bool>(
-                        valueListenable: readToEnd,
-                        builder: (context, ready, _) {
-                          return AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 180),
-                            child: Row(
-                              key: ValueKey(ready),
-                              children: [
-                                Icon(
-                                  ready
-                                      ? Icons.check_circle_outline_rounded
-                                      : Icons.swipe_up_rounded,
-                                  size: 16,
-                                  color: ready
-                                      ? AppColors.primaryDeep
-                                      : AppColors.textSecondary(context),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    ready ? '已阅读完整内容' : '请向下滑动并阅读完整内容',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: ready
-                                          ? AppColors.primaryDeep
-                                          : AppColors.textSecondary(context),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ],
+                    ),
                   );
                 },
               ),
@@ -478,13 +405,8 @@ class _ConsentBlockView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (block.kind == _ConsentBlockKind.meta) {
-      return Container(
-        margin: EdgeInsets.only(bottom: isLast ? 0 : 14),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: AppColors.cardSoft(context),
-          borderRadius: BorderRadius.circular(12),
-        ),
+      return Padding(
+        padding: EdgeInsets.only(bottom: isLast ? 0 : 14),
         child: Text(
           block.text,
           style: TextStyle(
@@ -499,31 +421,14 @@ class _ConsentBlockView extends StatelessWidget {
     if (block.kind == _ConsentBlockKind.heading) {
       return Padding(
         padding: EdgeInsets.only(top: isLast ? 0 : 18, bottom: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 3,
-              height: 18,
-              margin: const EdgeInsets.only(top: 2),
-              decoration: BoxDecoration(
-                color: AppColors.primaryDeep,
-                borderRadius: BorderRadius.circular(99),
-              ),
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Text(
-                block.text,
-                style: TextStyle(
-                  fontSize: 15,
-                  height: 1.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary(context),
-                ),
-              ),
-            ),
-          ],
+        child: Text(
+          block.text,
+          style: TextStyle(
+            fontSize: 15,
+            height: 1.5,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary(context),
+          ),
         ),
       );
     }

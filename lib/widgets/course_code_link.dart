@@ -79,6 +79,7 @@ class CourseCodeLink extends StatelessWidget {
             foregroundColor: color,
             minimumSize: Size.zero,
             padding: EdgeInsets.zero,
+            alignment: Alignment.centerLeft,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             visualDensity: VisualDensity.compact,
             textStyle: TextStyle(
@@ -91,12 +92,16 @@ class CourseCodeLink extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.menu_book_outlined,
-                size: compact ? 13 : 16,
-                color: color,
-              ),
-              SizedBox(width: compact ? 3 : 5),
+              // 详情行已经有「课程编号」标签，不再重复放书本图标；紧凑列表
+              // 仍保留小图标，帮助用户识别这里可以打开课程大纲。
+              if (compact || showLabel) ...[
+                Icon(
+                  Icons.menu_book_outlined,
+                  size: compact ? 13 : 16,
+                  color: color,
+                ),
+                SizedBox(width: compact ? 3 : 5),
+              ],
               Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
           ),
