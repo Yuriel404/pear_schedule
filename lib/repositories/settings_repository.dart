@@ -7,6 +7,7 @@ import '../models/schedule_row_height_mode.dart';
 import '../services/preferences_service.dart';
 import '../services/image_picker_service.dart';
 import '../services/demo_session.dart';
+import '../services/background_video_store.dart';
 
 /// 课表「自动更新间隔」策略。
 ///
@@ -50,8 +51,11 @@ abstract class SettingsRepository extends Repository {
   DateTime? get semesterStartDate;
   double get scheduleBackgroundOpacity;
   Uint8List? get scheduleBackgroundBytes;
+  String? get scheduleBackgroundVideoPath;
   BackgroundImageTransform get scheduleBackgroundTransform;
   bool get hasAcceptedUserAgreement;
+  Future<String?> selectScheduleBackgroundVideo();
+  Future<void> setScheduleBackgroundVideoPath(String? path);
 
   /// 主题模式：`light` 浅色 / `dark` 暗色 / `system` 跟随系统。
   ///
@@ -355,6 +359,9 @@ class LocalSettingsRepository extends SettingsRepository {
   Uint8List? get scheduleBackgroundBytes => _scheduleBackgroundBytes;
 
   @override
+  String? get scheduleBackgroundVideoPath => _scheduleBackgroundVideoPath;
+
+  @override
   BackgroundImageTransform get scheduleBackgroundTransform =>
       _scheduleBackgroundTransform;
 
@@ -504,6 +511,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _courseQueryViewHintShown = false;
   bool _hasAcceptedUserAgreement = false;
   Uint8List? _scheduleBackgroundBytes;
+  String? _scheduleBackgroundVideoPath;
   double _scheduleBackgroundOpacity = 0.32;
   BackgroundImageTransform _scheduleBackgroundTransform =
       BackgroundImageTransform.identity;
@@ -554,7 +562,8 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _scoreAlertNotificationEnabled = true;
   int _acceptedPolicyVersion = 0;
   @override
-  bool get hasScheduleBackground => _scheduleBackgroundBytes != null;
+  bool get hasScheduleBackground =>
+      _scheduleBackgroundBytes != null || _scheduleBackgroundVideoPath != null;
   @override
   bool get hasSemesterStartDate => semesterStartDate != null;
   @override
@@ -682,6 +691,14 @@ class LocalSettingsRepository extends SettingsRepository {
       } catch (_) {
         _scheduleBackgroundBytes = null;
       }
+      final savedVideoPath = prefs.getString(_scheduleBackgroundVideoPathKey);
+      if (savedVideoPath != null &&
+          !await storedBackgroundVideoExists(savedVideoPath)) {
+        _scheduleBackgroundVideoPath = null;
+        await prefs.remove(_scheduleBackgroundVideoPathKey);
+      } else {
+        _scheduleBackgroundVideoPath = savedVideoPath;
+      }
       _scheduleBackgroundOpacity =
           (prefs.getDouble(_scheduleBackgroundOpacityKey) ?? 0.32).clamp(
             0.0,
@@ -785,11 +802,21 @@ class LocalSettingsRepository extends SettingsRepository {
       _images.pickBackground();
 
   @override
+  Future<String?> selectScheduleBackgroundVideo() =>
+      _images.pickBackgroundVideo();
+
+  @override
   Future<void> setScheduleBackgroundBytes(Uint8List? bytes) async {
+    final previousVideoPath = _scheduleBackgroundVideoPath;
     _scheduleBackgroundBytes = bytes;
+    _scheduleBackgroundVideoPath = null;
     _scheduleBackgroundTransform = BackgroundImageTransform.identity;
     notifyListeners();
+    if (previousVideoPath != null) {
+      await deleteStoredBackgroundVideo(previousVideoPath);
+    }
     final prefs = await _storage.open();
+    await prefs.remove(_scheduleBackgroundVideoPathKey);
     if (bytes == null) {
       await prefs.remove(_scheduleBackgroundKey);
       await prefs.remove(_scheduleBackgroundTransformKey);
@@ -799,6 +826,30 @@ class LocalSettingsRepository extends SettingsRepository {
         _scheduleBackgroundTransformKey,
         _scheduleBackgroundTransform.encode(),
       );
+    }
+  }
+
+  @override
+  Future<void> setScheduleBackgroundVideoPath(String? path) async {
+    final normalized = path?.trim();
+    final nextPath = normalized == null || normalized.isEmpty
+        ? null
+        : normalized;
+    final previousPath = _scheduleBackgroundVideoPath;
+    _scheduleBackgroundVideoPath = nextPath;
+    _scheduleBackgroundBytes = null;
+    _scheduleBackgroundTransform = BackgroundImageTransform.identity;
+    notifyListeners();
+    if (previousPath != null && previousPath != nextPath) {
+      await deleteStoredBackgroundVideo(previousPath);
+    }
+    final prefs = await _storage.open();
+    await prefs.remove(_scheduleBackgroundKey);
+    await prefs.remove(_scheduleBackgroundTransformKey);
+    if (nextPath == null) {
+      await prefs.remove(_scheduleBackgroundVideoPathKey);
+    } else {
+      await prefs.setString(_scheduleBackgroundVideoPathKey, nextPath);
     }
   }
 
@@ -837,6 +888,8 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 时不应替用户发出任何教务请求。
   static const userAgreementAcceptedKey = 'user_agreement_accepted';
   static const _scheduleBackgroundKey = 'schedule_background_base64';
+  static const _scheduleBackgroundVideoPathKey =
+      'schedule_background_video_path';
   static const _scheduleBackgroundOpacityKey = 'schedule_background_opacity';
   static const _scheduleBackgroundTransformKey =
       'schedule_background_transform';
@@ -1022,12 +1075,18 @@ class LocalSettingsRepository extends SettingsRepository {
 
   @override
   Future<void> clearScheduleBackground() async {
+    final videoPath = _scheduleBackgroundVideoPath;
     _scheduleBackgroundBytes = null;
+    _scheduleBackgroundVideoPath = null;
     _scheduleBackgroundTransform = BackgroundImageTransform.identity;
     notifyListeners();
 
+    if (videoPath != null) {
+      await deleteStoredBackgroundVideo(videoPath);
+    }
     final prefs = await _storage.open();
     await prefs.remove(_scheduleBackgroundKey);
+    await prefs.remove(_scheduleBackgroundVideoPathKey);
     await prefs.remove(_scheduleBackgroundTransformKey);
   }
 

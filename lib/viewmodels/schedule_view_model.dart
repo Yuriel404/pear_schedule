@@ -50,6 +50,8 @@ class ScheduleViewModel extends ViewModel {
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
   Uint8List? get scheduleBackgroundBytes => _settings.scheduleBackgroundBytes;
+  String? get scheduleBackgroundVideoPath =>
+      _settings.scheduleBackgroundVideoPath;
   double get scheduleBackgroundOpacity => _settings.scheduleBackgroundOpacity;
   BackgroundImageTransform get scheduleBackgroundTransform =>
       _settings.scheduleBackgroundTransform;

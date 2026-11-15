@@ -1,6 +1,7 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
+import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -9,24 +10,72 @@ import '../models/background_image_transform.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/transformed_background_image.dart';
 
+enum _BackgroundMediaChoice { image, video }
+
 class BackgroundSettingsPage extends StatelessWidget {
   const BackgroundSettingsPage({super.key});
 
   Future<void> _pickAndEdit(BuildContext context) async {
     final dependencies = AppScope.of(context);
-    final bytes = await dependencies.backgroundSettings
-        .selectScheduleBackgroundImage();
-    if (bytes == null || !context.mounted) return;
+    final supportsVideo =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+    final choice = await showModalBottomSheet<_BackgroundMediaChoice>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.image_outlined),
+                title: const Text('选择图片'),
+                subtitle: const Text('保留原始分辨率，不压缩'),
+                onTap: () =>
+                    Navigator.of(context).pop(_BackgroundMediaChoice.image),
+              ),
+              if (supportsVideo)
+                ListTile(
+                  leading: const Icon(Icons.video_library_outlined),
+                  title: const Text('选择视频'),
+                  subtitle: const Text('静音循环播放，建议使用短片段'),
+                  onTap: () =>
+                      Navigator.of(context).pop(_BackgroundMediaChoice.video),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    final bytes = choice == _BackgroundMediaChoice.image
+        ? await dependencies.backgroundSettings.selectScheduleBackgroundImage()
+        : null;
+    final videoPath = choice == _BackgroundMediaChoice.video
+        ? await dependencies.backgroundSettings.selectScheduleBackgroundVideo()
+        : null;
+    if ((bytes == null && videoPath == null) || !context.mounted) return;
     final transform = await showDialog<BackgroundImageTransform>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _BackgroundImageEditor(
         bytes: bytes,
+        videoPath: videoPath,
         initial: BackgroundImageTransform.identity,
       ),
     );
     if (transform == null || !context.mounted) return;
-    await dependencies.backgroundSettings.setScheduleBackgroundBytes(bytes);
+    if (videoPath != null) {
+      await dependencies.backgroundSettings.setScheduleBackgroundVideoPath(
+        videoPath,
+      );
+    } else {
+      await dependencies.backgroundSettings.setScheduleBackgroundBytes(bytes);
+    }
     await dependencies.backgroundSettings.setScheduleBackgroundTransform(
       transform,
     );
@@ -35,12 +84,15 @@ class BackgroundSettingsPage extends StatelessWidget {
   Future<void> _adjust(BuildContext context) async {
     final dependencies = AppScope.of(context);
     final bytes = dependencies.backgroundSettings.scheduleBackgroundBytes;
-    if (bytes == null) return;
+    final videoPath =
+        dependencies.backgroundSettings.scheduleBackgroundVideoPath;
+    if (bytes == null && videoPath == null) return;
     final transform = await showDialog<BackgroundImageTransform>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _BackgroundImageEditor(
         bytes: bytes,
+        videoPath: videoPath,
         initial: dependencies.backgroundSettings.scheduleBackgroundTransform,
       ),
     );
@@ -78,6 +130,9 @@ class BackgroundSettingsPage extends StatelessWidget {
                     imageBytes: AppScope.of(
                       context,
                     ).backgroundSettings.scheduleBackgroundBytes,
+                    videoPath: AppScope.of(
+                      context,
+                    ).backgroundSettings.scheduleBackgroundVideoPath,
                     imageOpacity: AppScope.of(
                       context,
                     ).backgroundSettings.scheduleBackgroundOpacity,
@@ -108,6 +163,7 @@ class _BackgroundContent extends StatelessWidget {
     required this.availableHeight,
     required this.hasImage,
     required this.imageBytes,
+    required this.videoPath,
     required this.imageOpacity,
     required this.imageTransform,
     required this.onPick,
@@ -119,6 +175,7 @@ class _BackgroundContent extends StatelessWidget {
   final double availableHeight;
   final bool hasImage;
   final Uint8List? imageBytes;
+  final String? videoPath;
   final double imageOpacity;
   final BackgroundImageTransform imageTransform;
   final Future<void> Function() onPick;
@@ -169,7 +226,8 @@ class _BackgroundContent extends StatelessWidget {
                   children: [
                     if (hasImage)
                       TransformedBackgroundImage(
-                        bytes: imageBytes!,
+                        bytes: imageBytes,
+                        videoPath: videoPath,
                         transform: imageTransform,
                         opacity: imageOpacity,
                       ),
@@ -214,6 +272,17 @@ class _BackgroundContent extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
+          Text(
+            videoPath == null
+                ? '图片按原始文件保存，不再做尺寸或质量压缩。'
+                : '视频背景静音循环播放，离开应用时自动暂停；视频暂不参与云备份。',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.45,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
@@ -223,7 +292,7 @@ class _BackgroundContent extends StatelessWidget {
                     backgroundColor: AppColors.primaryDeep,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
-                  child: Text(hasImage ? '重新选择图片' : '从相册选择'),
+                  child: Text(hasImage ? '更换背景' : '选择背景'),
                 ),
               ),
               if (hasImage) ...[
@@ -246,7 +315,7 @@ class _BackgroundContent extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '可拖动、双指缩放与旋转；清晰度上限已提升到 2560px。',
+                    '可拖动、双指缩放与旋转。视频建议使用短片段。',
                     style: TextStyle(
                       fontSize: 11,
                       height: 1.4,
@@ -313,9 +382,14 @@ class _BackgroundContent extends StatelessWidget {
 }
 
 class _BackgroundImageEditor extends StatefulWidget {
-  const _BackgroundImageEditor({required this.bytes, required this.initial});
+  const _BackgroundImageEditor({
+    this.bytes,
+    this.videoPath,
+    required this.initial,
+  }) : assert(bytes != null || videoPath != null);
 
-  final Uint8List bytes;
+  final Uint8List? bytes;
+  final String? videoPath;
   final BackgroundImageTransform initial;
 
   @override
@@ -378,7 +452,7 @@ class _BackgroundImageEditorState extends State<_BackgroundImageEditor> {
                   ),
                   const Expanded(
                     child: Text(
-                      '调整背景图',
+                      '调整背景',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: Colors.white,
@@ -414,6 +488,7 @@ class _BackgroundImageEditorState extends State<_BackgroundImageEditor> {
                           color: Colors.black,
                           child: TransformedBackgroundImage(
                             bytes: widget.bytes,
+                            videoPath: widget.videoPath,
                             transform: _transform,
                           ),
                         ),

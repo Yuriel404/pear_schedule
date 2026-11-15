@@ -168,6 +168,8 @@ class _SchedulePageState extends State<SchedulePage> {
         ];
         final visibleCourses = viewModel.visibleCourses(allCourses);
         final scheduleBackgroundBytes = viewModel.scheduleBackgroundBytes;
+        final scheduleBackgroundVideoPath =
+            viewModel.scheduleBackgroundVideoPath;
         final scheduleBackgroundOpacity = viewModel.scheduleBackgroundOpacity;
         final scheduleBackgroundTransform =
             viewModel.scheduleBackgroundTransform;
@@ -501,6 +503,8 @@ class _SchedulePageState extends State<SchedulePage> {
                                   onEmptySlotLongPress:
                                       _openCustomCourseEditorAtSlot,
                                   backgroundImageBytes: scheduleBackgroundBytes,
+                                  backgroundVideoPath:
+                                      scheduleBackgroundVideoPath,
                                   backgroundImageOpacity:
                                       scheduleBackgroundOpacity,
                                   backgroundImageTransform:

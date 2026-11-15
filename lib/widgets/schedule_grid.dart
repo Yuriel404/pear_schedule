@@ -36,6 +36,7 @@ class ScheduleGrid extends StatefulWidget {
     required this.courses,
     this.currentWeek,
     this.backgroundImageBytes,
+    this.backgroundVideoPath,
     this.backgroundImageOpacity = 0.32,
     this.backgroundImageTransform = BackgroundImageTransform.identity,
     this.transitionKey = 0,
@@ -54,6 +55,7 @@ class ScheduleGrid extends StatefulWidget {
   /// 当前显示的周次；为空表示整学期视图（此时用全部周次共用的备注）。
   final int? currentWeek;
   final Uint8List? backgroundImageBytes;
+  final String? backgroundVideoPath;
   final double backgroundImageOpacity;
   final BackgroundImageTransform backgroundImageTransform;
   final int transitionKey;
@@ -1200,10 +1202,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                       Positioned.fill(
                         child: ColoredBox(
                           color: AppColors.scheduleGridBackground(context),
-                          child: widget.backgroundImageBytes == null
+                          child:
+                              widget.backgroundImageBytes == null &&
+                                  (widget.backgroundVideoPath?.isEmpty ?? true)
                               ? const SizedBox.expand()
                               : TransformedBackgroundImage(
-                                  bytes: widget.backgroundImageBytes!,
+                                  bytes: widget.backgroundImageBytes,
+                                  videoPath: widget.backgroundVideoPath,
                                   transform: widget.backgroundImageTransform,
                                   opacity: widget.backgroundImageOpacity,
                                 ),

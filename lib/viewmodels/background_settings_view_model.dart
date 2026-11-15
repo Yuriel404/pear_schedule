@@ -13,12 +13,18 @@ class BackgroundSettingsViewModel extends ViewModel {
       _settings.pickScheduleBackground;
   Future<Uint8List?> Function() get selectScheduleBackgroundImage =>
       _settings.selectScheduleBackgroundImage;
+  Future<String?> Function() get selectScheduleBackgroundVideo =>
+      _settings.selectScheduleBackgroundVideo;
+  Future<void> Function(String?) get setScheduleBackgroundVideoPath =>
+      _settings.setScheduleBackgroundVideoPath;
   Future<void> Function(Uint8List?) get setScheduleBackgroundBytes =>
       _settings.setScheduleBackgroundBytes;
   Future<void> Function(BackgroundImageTransform)
   get setScheduleBackgroundTransform =>
       _settings.setScheduleBackgroundTransform;
   Uint8List? get scheduleBackgroundBytes => _settings.scheduleBackgroundBytes;
+  String? get scheduleBackgroundVideoPath =>
+      _settings.scheduleBackgroundVideoPath;
   BackgroundImageTransform get scheduleBackgroundTransform =>
       _settings.scheduleBackgroundTransform;
   double get scheduleBackgroundOpacity => _settings.scheduleBackgroundOpacity;

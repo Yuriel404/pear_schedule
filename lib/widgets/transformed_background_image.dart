@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../models/background_image_transform.dart';
+import 'background_video_surface.dart';
 
 /// 课表背景图的统一渲染层。
 ///
@@ -12,12 +13,14 @@ import '../models/background_image_transform.dart';
 class TransformedBackgroundImage extends StatelessWidget {
   const TransformedBackgroundImage({
     super.key,
-    required this.bytes,
+    this.bytes,
+    this.videoPath,
     required this.transform,
     this.opacity = 1,
-  });
+  }) : assert(bytes != null || videoPath != null);
 
-  final Uint8List bytes;
+  final Uint8List? bytes;
+  final String? videoPath;
   final BackgroundImageTransform transform;
   final double opacity;
 
@@ -47,19 +50,29 @@ class TransformedBackgroundImage extends StatelessWidget {
               transform: matrix,
               child: Opacity(
                 opacity: opacity.clamp(0.0, 1.0).toDouble(),
-                child: Image.memory(
-                  bytes,
-                  width: width,
-                  height: height,
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                  filterQuality: FilterQuality.high,
-                ),
+                child: _media(width: width, height: height),
               ),
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _media({required double width, required double height}) {
+    final path = videoPath?.trim() ?? '';
+    if (path.isNotEmpty) {
+      return BackgroundVideoSurface(key: ValueKey(path), path: path);
+    }
+    final imageBytes = bytes;
+    if (imageBytes == null) return const SizedBox.shrink();
+    return Image.memory(
+      imageBytes,
+      width: width,
+      height: height,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.high,
     );
   }
 }
