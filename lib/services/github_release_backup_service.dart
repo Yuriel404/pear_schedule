@@ -296,9 +296,9 @@ class GitHubReleaseBackupService {
       return repository;
     } on GitHubBackupException catch (error) {
       if (error.statusCode == 403) {
-        await disconnect();
-        throw const GitHubBackupException(
-          'GitHub App 权限已更新，但本机仍是旧授权。旧授权已清除，请重新连接 GitHub 后再创建仓库',
+        throw GitHubBackupException(
+          '${error.message}\n'
+          '请在 GitHub App 安装设置中批准最新权限，然后重新连接梨课程再创建仓库',
           statusCode: 403,
         );
       }
@@ -747,7 +747,9 @@ class GitHubReleaseBackupService {
       if (decoded is Map) message = decoded['message']?.toString().trim() ?? '';
     } catch (_) {}
     if (response.statusCode == 401) return 'GitHub 授权无效或已过期';
-    if (response.statusCode == 403) return 'GitHub App 缺少私有仓库写入权限';
+    if (response.statusCode == 403) {
+      return message.isEmpty ? 'GitHub 拒绝访问（HTTP 403）' : 'GitHub 拒绝访问：$message';
+    }
     if (response.statusCode == 404) {
       return 'GitHub 私有仓库不存在，或 App 未安装到该仓库';
     }

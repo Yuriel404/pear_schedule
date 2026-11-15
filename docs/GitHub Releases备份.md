@@ -43,6 +43,11 @@ https://oauth-gateway.njust.wiki/github/setup
    如果当前是 `Only on this account`，在 App 设置中点击
    `Make this GitHub App public`。
 
+修改 App 权限后，已有安装不会自动获得新权限。需要在 GitHub 的 App 安装设置
+中批准权限更新，然后回到梨课程重新连接 GitHub。应用内 GitHub 备份菜单提供
+「检查 GitHub App 权限」入口；创建仓库返回 403 时会保留 GitHub 原始错误，
+不再反复清除本地授权。
+
 客户端构建参数：
 
 ```text

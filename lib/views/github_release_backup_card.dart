@@ -233,12 +233,6 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        if (error is GitHubBackupException && error.statusCode == 403) {
-          _user = null;
-          _repository = null;
-          _installationUri = null;
-          _waitingForOAuth = false;
-        }
         _error = _describe(error);
       });
     }
@@ -300,12 +294,6 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        if (error is GitHubBackupException && error.statusCode == 403) {
-          _user = null;
-          _repository = null;
-          _installationUri = null;
-          _waitingForOAuth = false;
-        }
         _error = _describe(error);
       });
     }
@@ -316,6 +304,30 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened && mounted) {
       setState(() => _error = '无法打开 GitHub App 安装页面');
+    }
+  }
+
+  Future<void> _openAppPermissions() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final uri = await _service.installationUri();
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (uri == null) {
+        setState(() => _error = '无法获取 GitHub App 安装地址');
+        return;
+      }
+      await _openInstallation(uri);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = _describe(error);
+      });
     }
   }
 
@@ -384,6 +396,27 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
   }
 
   Future<void> _disconnect() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('清除 GitHub 授权'),
+        content: const Text(
+          '会清除本机保存的 GitHub 登录、刷新令牌和已选仓库。'
+          'GitHub 上已有的备份不会被删除，下次使用时需要重新授权并选择仓库。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('清除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     await _service.disconnect();
     if (!mounted) return;
     setState(() {
@@ -393,7 +426,7 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
       _error = null;
       _waitingForOAuth = false;
     });
-    _toast('已断开 GitHub');
+    _toast('已清除 GitHub 授权，云端备份未删除');
   }
 
   void _toast(String message) {
@@ -457,13 +490,22 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
                   onSelected: (value) {
                     if (value == 'repository') {
                       unawaited(_chooseRepository());
+                    } else if (value == 'permissions') {
+                      unawaited(_openAppPermissions());
                     } else if (value == 'disconnect') {
                       unawaited(_disconnect());
                     }
                   },
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'repository', child: Text('更换备份仓库')),
-                    PopupMenuItem(value: 'disconnect', child: Text('断开连接')),
+                    PopupMenuItem(
+                      value: 'permissions',
+                      child: Text('检查 GitHub App 权限'),
+                    ),
+                    PopupMenuItem(
+                      value: 'disconnect',
+                      child: Text('清除 GitHub 授权'),
+                    ),
                   ],
                 ),
             ],

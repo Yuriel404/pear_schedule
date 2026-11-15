@@ -318,8 +318,10 @@ void main() {
     expect(repository.private, isTrue);
   });
 
-  test('创建仓库遇到 403 时清除旧授权并要求重新连接', () async {
-    final storage = _authorizedStorage();
+  test('创建仓库遇到 403 时保留授权并显示 GitHub 原始错误', () async {
+    final storage = _authorizedStorage()
+      ..values[GitHubReleaseBackupService.refreshTokenKey] =
+          obfuscateCredential('refresh-token');
     final service = GitHubReleaseBackupService(
       storage: storage,
       client: MockClient(
@@ -335,17 +337,17 @@ void main() {
             .having(
               (error) => error.message,
               'message',
-              contains('请重新连接 GitHub'),
+              allOf(contains('Resource not accessible'), contains('批准最新权限')),
             ),
       ),
     );
     expect(
       storage.getString(GitHubReleaseBackupService.accessTokenKey),
-      isNull,
+      isNotNull,
     );
     expect(
       storage.getString(GitHubReleaseBackupService.refreshTokenKey),
-      isNull,
+      isNotNull,
     );
   });
 
@@ -493,6 +495,29 @@ void main() {
           contains('选择 GitHub 私有备份仓库'),
         ),
       ),
+    );
+  });
+
+  test('清除授权会删除本地令牌和已选仓库', () async {
+    final storage = _authorizedStorage(repository: _repository);
+    final service = GitHubReleaseBackupService(
+      storage: storage,
+      client: MockClient((_) async => _json({})),
+    );
+
+    await service.disconnect();
+
+    expect(
+      storage.getString(GitHubReleaseBackupService.accessTokenKey),
+      isNull,
+    );
+    expect(
+      storage.getString(GitHubReleaseBackupService.refreshTokenKey),
+      isNull,
+    );
+    expect(
+      storage.getString(GitHubReleaseBackupService.selectedRepositoryKey),
+      isNull,
     );
   });
 }
