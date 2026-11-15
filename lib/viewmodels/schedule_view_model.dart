@@ -3,6 +3,7 @@ import '../repositories/schedule_repository.dart';
 import 'package:flutter/material.dart' show Color;
 import '../data/schedule_data.dart';
 import '../models/course_adjustment.dart';
+import '../models/background_image_transform.dart';
 import '../models/exam_entry.dart';
 import '../models/course_block_data.dart';
 import 'dart:typed_data';
@@ -50,6 +51,8 @@ class ScheduleViewModel extends ViewModel {
   bool get isLoggedIn => _account.isLoggedIn;
   Uint8List? get scheduleBackgroundBytes => _settings.scheduleBackgroundBytes;
   double get scheduleBackgroundOpacity => _settings.scheduleBackgroundOpacity;
+  BackgroundImageTransform get scheduleBackgroundTransform =>
+      _settings.scheduleBackgroundTransform;
   List<CourseBlockData> get scheduleCourses => _schedule.scheduleCourses;
   String? get semesterName => _schedule.semesterName;
 

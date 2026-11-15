@@ -11,6 +11,7 @@ import '../viewmodels/schedule_view_model.dart';
 import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
 import '../data/course_color_palette.dart';
+import '../models/background_image_transform.dart';
 import '../models/course_block_data.dart';
 import '../models/course_color_preference.dart';
 import '../models/course_overlap_order.dart';
@@ -21,6 +22,7 @@ import 'course_text_display.dart';
 import 'detail_row.dart';
 import 'schedule_row_height.dart';
 import 'text_fit.dart';
+import 'transformed_background_image.dart';
 
 class ScheduleGrid extends StatefulWidget {
   const ScheduleGrid({
@@ -34,6 +36,7 @@ class ScheduleGrid extends StatefulWidget {
     this.currentWeek,
     this.backgroundImageBytes,
     this.backgroundImageOpacity = 0.32,
+    this.backgroundImageTransform = BackgroundImageTransform.identity,
     this.transitionKey = 0,
     this.transitionDirection = 1,
     this.onEmptySlotLongPress,
@@ -51,6 +54,7 @@ class ScheduleGrid extends StatefulWidget {
   final int? currentWeek;
   final Uint8List? backgroundImageBytes;
   final double backgroundImageOpacity;
+  final BackgroundImageTransform backgroundImageTransform;
   final int transitionKey;
   final int transitionDirection;
   final FutureOr<void> Function(int dayIndex, int startSection)?
@@ -653,8 +657,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                             for (final color in colors)
                               _CourseColorSwatch(
                                 color: color,
-                                selected:
-                                    selectedValue == color.toARGB32(),
+                                selected: selectedValue == color.toARGB32(),
                                 onTap: () async {
                                   final value = color.toARGB32();
                                   await settings.setCourseColorOverride(
@@ -662,9 +665,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                     value,
                                   );
                                   if (context.mounted) {
-                                    setSheetState(
-                                      () => selectedValue = value,
-                                    );
+                                    setSheetState(() => selectedValue = value);
                                   }
                                 },
                               ),
@@ -685,9 +686,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                       null,
                                     );
                                     if (context.mounted) {
-                                      setSheetState(
-                                        () => selectedValue = null,
-                                      );
+                                      setSheetState(() => selectedValue = null);
                                     }
                                   },
                             child: const Text('恢复方案默认'),
@@ -1191,20 +1190,15 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                   child: Stack(
                     children: [
                       Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: AppColors.scheduleGridBackground(context),
-                            image: widget.backgroundImageBytes == null
-                                ? null
-                                : DecorationImage(
-                                    image: MemoryImage(
-                                      widget.backgroundImageBytes!,
-                                    ),
-                                    fit: BoxFit.cover,
-                                    alignment: Alignment.center,
-                                    opacity: widget.backgroundImageOpacity,
-                                  ),
-                          ),
+                        child: ColoredBox(
+                          color: AppColors.scheduleGridBackground(context),
+                          child: widget.backgroundImageBytes == null
+                              ? const SizedBox.expand()
+                              : TransformedBackgroundImage(
+                                  bytes: widget.backgroundImageBytes!,
+                                  transform: widget.backgroundImageTransform,
+                                  opacity: widget.backgroundImageOpacity,
+                                ),
                         ),
                       ),
                       if (showGridVertical)
@@ -1626,22 +1620,19 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                 _showCourseDetails(course),
                                             child: Ink(
                                               decoration: BoxDecoration(
-                                                color:
-                                                    AppColors.courseCardColor(
-                                                      context,
-                                                      course.color,
-                                                      scheme:
-                                                          AppScope.of(context)
-                                                              .settings
-                                                              .courseColorScheme,
-                                                      customColorValue:
-                                                          AppScope.of(context)
-                                                              .settings
-                                                              .courseColorOverrides[
-                                                                  courseColorIdentity(
-                                                                    course,
-                                                                  )],
-                                                    ),
+                                                color: AppColors.courseCardColor(
+                                                  context,
+                                                  course.color,
+                                                  scheme: AppScope.of(
+                                                    context,
+                                                  ).settings.courseColorScheme,
+                                                  customColorValue:
+                                                      AppScope.of(context)
+                                                          .settings
+                                                          .courseColorOverrides[courseColorIdentity(
+                                                        course,
+                                                      )],
+                                                ),
                                                 borderRadius:
                                                     BorderRadius.circular(
                                                       courseRadius,

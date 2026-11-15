@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/data/course_color_palette.dart';
+import 'package:njust_schedule/models/background_image_transform.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
 import 'package:njust_schedule/services/image_picker_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
@@ -42,6 +45,31 @@ class _MemoryStorage implements PreferencesService {
 }
 
 void main() {
+  test('背景图位置、缩放与旋转参数可持久化', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+    await settings.acceptCurrentPolicy(dataCollection: false);
+    await settings.setScheduleBackgroundBytes(Uint8List.fromList([1, 2, 3]));
+    await settings.setScheduleBackgroundTransform(
+      const BackgroundImageTransform(
+        scale: 1.8,
+        offsetX: 0.12,
+        offsetY: -0.2,
+        rotationDegrees: 35,
+      ),
+    );
+
+    final reopened = LocalSettingsRepository(storage, ImagePickerService());
+    await reopened.restore();
+
+    expect(reopened.scheduleBackgroundBytes, [1, 2, 3]);
+    expect(reopened.scheduleBackgroundTransform.scale, 1.8);
+    expect(reopened.scheduleBackgroundTransform.offsetX, 0.12);
+    expect(reopened.scheduleBackgroundTransform.offsetY, -0.2);
+    expect(reopened.scheduleBackgroundTransform.rotationDegrees, 35);
+  });
+
   test('全新安装：数据收集默认关闭，且需要展示政策弹窗', () async {
     final settings = LocalSettingsRepository(
       _MemoryStorage(),

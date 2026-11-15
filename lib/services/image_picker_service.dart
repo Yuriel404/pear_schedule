@@ -7,9 +7,10 @@ class ImagePickerService {
   Future<Uint8List?> pickBackground() async {
     final file = await _picker.pickImage(
       source: ImageSource.gallery,
-      imageQuality: 70,
-      maxWidth: 1280,
-      maxHeight: 1280,
+      // 课表背景会铺满高分辨率屏幕；1280/70 在 2K 屏上会明显发糊。
+      imageQuality: 92,
+      maxWidth: 2560,
+      maxHeight: 2560,
     );
     return file?.readAsBytes();
   }

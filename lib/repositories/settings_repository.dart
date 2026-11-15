@@ -2,6 +2,7 @@ import 'repository.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../data/course_color_palette.dart';
+import '../models/background_image_transform.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../services/preferences_service.dart';
 import '../services/image_picker_service.dart';
@@ -48,6 +49,7 @@ abstract class SettingsRepository extends Repository {
   DateTime? get semesterStartDate;
   double get scheduleBackgroundOpacity;
   Uint8List? get scheduleBackgroundBytes;
+  BackgroundImageTransform get scheduleBackgroundTransform;
   bool get hasAcceptedUserAgreement;
 
   /// 主题模式：`light` 浅色 / `dark` 暗色 / `system` 跟随系统。
@@ -179,9 +181,11 @@ abstract class SettingsRepository extends Repository {
   bool get halfWidthBracketsInSchedule;
   Future<void> restore();
   Future<void> pickScheduleBackground();
+  Future<Uint8List?> selectScheduleBackgroundImage();
   Future<void> toggleTheme();
   Future<void> clearScheduleBackground();
   Future<void> setScheduleBackgroundBytes(Uint8List? bytes);
+  Future<void> setScheduleBackgroundTransform(BackgroundImageTransform value);
   Future<void> setScheduleBackgroundOpacity(double value);
   Future<void> setSemesterStartDate(DateTime date);
   Future<void> clearSemesterStartDate();
@@ -334,6 +338,10 @@ class LocalSettingsRepository extends SettingsRepository {
   Uint8List? get scheduleBackgroundBytes => _scheduleBackgroundBytes;
 
   @override
+  BackgroundImageTransform get scheduleBackgroundTransform =>
+      _scheduleBackgroundTransform;
+
+  @override
   bool get hasAcceptedUserAgreement => _hasAcceptedUserAgreement;
 
   @override
@@ -463,6 +471,8 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _hasAcceptedUserAgreement = false;
   Uint8List? _scheduleBackgroundBytes;
   double _scheduleBackgroundOpacity = 0.32;
+  BackgroundImageTransform _scheduleBackgroundTransform =
+      BackgroundImageTransform.identity;
   DateTime? _semesterStartDate;
   bool _showSectionStartTime = true;
   bool _showSectionEndTime = true;
@@ -633,6 +643,9 @@ class LocalSettingsRepository extends SettingsRepository {
             0.0,
             1.0,
           );
+      _scheduleBackgroundTransform = BackgroundImageTransform.decode(
+        prefs.getString(_scheduleBackgroundTransformKey),
+      );
       _semesterStartDate = _decodeDate(prefs.getString(_semesterStartDateKey));
       // 顺序存档的键由课程身份拼成（含课程名/地点等），与背景图一样属于
       // 用户自己的内容，因此同样放在同意协议之后才恢复。
@@ -718,21 +731,44 @@ class LocalSettingsRepository extends SettingsRepository {
 
   @override
   Future<void> pickScheduleBackground() async {
-    final bytes = await _images.pickBackground();
+    final bytes = await selectScheduleBackgroundImage();
     if (bytes == null) return;
     await setScheduleBackgroundBytes(bytes);
   }
 
   @override
+  Future<Uint8List?> selectScheduleBackgroundImage() =>
+      _images.pickBackground();
+
+  @override
   Future<void> setScheduleBackgroundBytes(Uint8List? bytes) async {
     _scheduleBackgroundBytes = bytes;
+    _scheduleBackgroundTransform = BackgroundImageTransform.identity;
     notifyListeners();
     final prefs = await _storage.open();
     if (bytes == null) {
       await prefs.remove(_scheduleBackgroundKey);
+      await prefs.remove(_scheduleBackgroundTransformKey);
     } else {
       await prefs.setString(_scheduleBackgroundKey, base64Encode(bytes));
+      await prefs.setString(
+        _scheduleBackgroundTransformKey,
+        _scheduleBackgroundTransform.encode(),
+      );
     }
+  }
+
+  @override
+  Future<void> setScheduleBackgroundTransform(
+    BackgroundImageTransform value,
+  ) async {
+    _scheduleBackgroundTransform = value.normalized();
+    notifyListeners();
+    final prefs = await _storage.open();
+    await prefs.setString(
+      _scheduleBackgroundTransformKey,
+      _scheduleBackgroundTransform.encode(),
+    );
   }
 
   static const _themeModeKey = 'is_dark_theme';
@@ -755,6 +791,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const userAgreementAcceptedKey = 'user_agreement_accepted';
   static const _scheduleBackgroundKey = 'schedule_background_base64';
   static const _scheduleBackgroundOpacityKey = 'schedule_background_opacity';
+  static const _scheduleBackgroundTransformKey =
+      'schedule_background_transform';
 
   /// 重叠课程详情面板的上下顺序存档（公开：单测按键名直接读写存档，避免
   /// 字面量散落；将来做备份 / 清理也按同一口径定位它）。
@@ -916,10 +954,12 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   Future<void> clearScheduleBackground() async {
     _scheduleBackgroundBytes = null;
+    _scheduleBackgroundTransform = BackgroundImageTransform.identity;
     notifyListeners();
 
     final prefs = await _storage.open();
     await prefs.remove(_scheduleBackgroundKey);
+    await prefs.remove(_scheduleBackgroundTransformKey);
   }
 
   @override

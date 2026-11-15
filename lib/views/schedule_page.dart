@@ -169,6 +169,8 @@ class _SchedulePageState extends State<SchedulePage> {
         final visibleCourses = viewModel.visibleCourses(allCourses);
         final scheduleBackgroundBytes = viewModel.scheduleBackgroundBytes;
         final scheduleBackgroundOpacity = viewModel.scheduleBackgroundOpacity;
+        final scheduleBackgroundTransform =
+            viewModel.scheduleBackgroundTransform;
         final hasCachedOnlineSchedule =
             !viewModel.isLoggedIn && viewModel.hasLiveData;
         final showLoginHint = !viewModel.isLoggedIn && allCourses.isEmpty;
@@ -501,6 +503,8 @@ class _SchedulePageState extends State<SchedulePage> {
                                   backgroundImageBytes: scheduleBackgroundBytes,
                                   backgroundImageOpacity:
                                       scheduleBackgroundOpacity,
+                                  backgroundImageTransform:
+                                      scheduleBackgroundTransform,
                                   onRefresh: _handleRefresh,
                                   transitionKey: viewModel.selectedWeek,
                                   transitionDirection:
