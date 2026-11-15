@@ -35,6 +35,7 @@ data class WidgetState(
     val mode: WidgetMode,
     val primary: WidgetPrimary,
     val secondary: List<WidgetSecondary> = emptyList(),
+    val secondaryLabel: String = "随后",
     val nextRefreshAt: List<Long> = emptyList(),
     val focusCourseId: String? = null,
 )
@@ -189,22 +190,34 @@ fun computeWidgetState(
 
     val hadTodayCourse = courses.any { it.date == todayDate }
     val tomorrowDate = WidgetDates.addDays(todayDate, 1)
-    val tomorrowFirst = courses
+    val tomorrowCourses = courses
         .filter { it.date == tomorrowDate }
         .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
-        .firstOrNull()
+    val tomorrowFirst = tomorrowCourses.firstOrNull()
     val freeTitle = if (hadTodayCourse || active != null) "今日课程已结束" else "今日无课"
-    val freeSubtitle = tomorrowFirst?.let {
-        "明天 ${it.start.ifBlank { "线上" }} ${it.title}"
-    }.orEmpty()
+    val tomorrowStart = tomorrowFirst?.start?.ifBlank { "线上" }.orEmpty()
+    val freeCountdown = if (tomorrowFirst == null) {
+        "明天暂无课程"
+    } else {
+        "明天 $tomorrowStart"
+    }
+    val freeSubtitle = if (tomorrowFirst == null) {
+        "可以安心安排其他任务"
+    } else {
+        "${tomorrowFirst.title}  ${locationOf(tomorrowFirst)}"
+    }
     return WidgetState(
         mode = WidgetMode.FREE,
         primary = WidgetPrimary(
             label = "今天",
             title = freeTitle,
             subtitle = freeSubtitle,
+            countdownText = freeCountdown,
+            timeRangeText = tomorrowFirst?.timeRangeText.orEmpty(),
+            sectionRangeText = tomorrowFirst?.sectionRangeText.orEmpty(),
         ),
-        secondary = emptyList(),
+        secondary = tomorrowCourses.take(2).map(::secondaryOf),
+        secondaryLabel = "明天",
         nextRefreshAt = refreshPoints,
     )
 }
@@ -293,6 +306,7 @@ object WidgetStateResolver {
             title = title,
             subtitle = subtitle,
         ),
+        secondaryLabel = "提示",
         nextRefreshAt = listOf(WidgetDates.tomorrowBoundary(System.currentTimeMillis())),
     )
 }

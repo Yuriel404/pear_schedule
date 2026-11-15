@@ -37,6 +37,7 @@ object WidgetFocusBinder {
         )
 
         if (includeFollowUps) {
+            views.setTextViewText(R.id.widget_follow_label, state.secondaryLabel)
             bindFollowUp(
                 views = views,
                 containerId = R.id.widget_follow_1,

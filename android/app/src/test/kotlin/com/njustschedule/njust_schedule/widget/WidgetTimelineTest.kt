@@ -160,6 +160,64 @@ class WidgetTimelineTest {
     }
 
     @Test
+    fun `finished day shows tomorrow course in focus and follow up area`() {
+        val tomorrow = WidgetDates.addDays(date, 1)
+        val state = computeWidgetState(
+            now = at("18:00"),
+            courses = listOf(
+                course(
+                    "today",
+                    "大学物理",
+                    section = 0,
+                    start = "08:00",
+                    end = "09:40",
+                ),
+                course(
+                    "tomorrow",
+                    "高等数学",
+                    section = 0,
+                    start = "08:00",
+                    end = "09:40",
+                    location = "三教 201",
+                    date = tomorrow,
+                ),
+            ),
+            config = WidgetConfig(),
+        )
+
+        assertEquals(WidgetMode.FREE, state.mode)
+        assertEquals("今日课程已结束", state.primary.title)
+        assertEquals("明天 08:00", state.primary.countdownText)
+        assertEquals("高等数学  三教 201", state.primary.subtitle)
+        assertEquals("明天", state.secondaryLabel)
+        assertEquals("高等数学", state.secondary.single().title)
+    }
+
+    @Test
+    fun `week widget items keep every course in current week`() {
+        val monday = WidgetDates.mondayOf(date)
+        val data = WidgetData(
+            hasStartDate = true,
+            term = "2026-2027-1",
+            days = listOf(
+                WidgetDay(
+                    date = monday,
+                    courses = listOf(
+                        course("a", "高等数学", 0, "08:00", "09:40"),
+                        course("b", "大学物理", 2, "10:00", "11:40"),
+                        course("c", "数据结构", 4, "14:00", "16:30"),
+                    ),
+                ),
+            ),
+        )
+
+        val items = weekWidgetItems(data, today = monday)
+
+        assertEquals(3, items.size)
+        assertEquals(listOf("高等数学", "大学物理", "数据结构"), items.map { it.course.title })
+    }
+
+    @Test
     fun `refresh points include pre class start near end and course end`() {
         val course = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
         val next = course("b", "高等数学", section = 2, start = "09:50", end = "11:30")
@@ -256,6 +314,7 @@ class WidgetTimelineTest {
         start: String,
         end: String,
         location: String = "四教 202",
+        date: String = this.date,
     ): WidgetCourse {
         val startMinutes = WidgetDates.parseMinutes(start)!!
         val endMinutes = WidgetDates.parseMinutes(end)!!
