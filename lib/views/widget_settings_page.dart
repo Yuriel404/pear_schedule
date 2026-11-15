@@ -80,7 +80,7 @@ class WidgetSettingsPage extends StatelessWidget {
                         : null,
                     title: const Text('显示课程实时通知'),
                     subtitle: const Text(
-                      '上课前 25 分钟到下课前，在状态栏、锁屏和通知中心显示课程、教师、教室与剩余时间',
+                      '上课前 30 分钟到下课前，在状态栏、锁屏和通知中心显示课程、教师、教室与开始结束时间',
                     ),
                   ),
                   Text(
@@ -225,10 +225,10 @@ class _DeveloperLiveUpdatePanelState extends State<_DeveloperLiveUpdatePanel> {
         const SizedBox(height: 8),
         Text(
           'Android API $sdk\n'
-          '通知权限 ${permission ? '已开启' : '未开启'} · '
-          '系统允许 ${canPost ? '是' : '否'} · '
-          '提升 API ${requestApi ? '可用' : '不可用'} · '
-          '可提升 ${promotable ? '是' : '否'} · '
+          '通知权限 ${permission ? '已开启' : '未开启'}\n'
+          '系统允许 ${canPost ? '是' : '否'}\n'
+          '提升 API ${requestApi ? '可用' : '不可用'}\n'
+          '可提升 ${promotable ? '是' : '否'}\n'
           '已提升 ${promoted ? '是' : '否'}',
           style: const TextStyle(fontSize: 11.5, height: 1.6),
         ),
@@ -279,7 +279,7 @@ class _WidgetPreview extends StatelessWidget {
           Row(
             children: [
               Text(
-                '周三 · 上课中',
+                '周三 上课中',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -304,7 +304,7 @@ class _WidgetPreview extends StatelessWidget {
           ),
           SizedBox(height: 6),
           Text(
-            '14:00-15:35 · IV-101',
+            '14:00-15:35  IV-101',
             style: TextStyle(fontSize: 12.5, color: Color(0xFFEDE9FF)),
           ),
           SizedBox(height: 10),

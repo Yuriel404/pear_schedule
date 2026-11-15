@@ -54,13 +54,14 @@ object CourseNotificationManager {
         post(
             context,
             NotificationState(
-                title = "上课中 · Live Update 测试",
-                summary = "10:00-10:45 · 第四教学楼 402 · 测试教师",
-                subText = "剩余 23 分钟",
-                detail = "这是梨课程开发者模式生成的测试通知。\n" +
-                    "用于检查系统是否将 ongoing notification 提升为实时动态。",
+                title = "上课中 大学物理",
+                summary = "10:00-10:45  第四教学楼 402\n测试教师",
+                subText = "10:45 下课",
+                detail = "10:00-10:45  第四教学楼 402\n" +
+                    "教师：测试教师\n" +
+                    "这是梨课程开发者模式生成的测试课程。",
                 progressPercent = 42,
-                shortCriticalText = "剩23分",
+                shortCriticalText = "上课中",
             ),
         )
         return true
@@ -114,7 +115,7 @@ object CourseNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         builder
-            .setSmallIcon(R.drawable.ic_stat_book)
+            .setSmallIcon(R.drawable.ic_stat_schedule)
             .setContentTitle(state.title)
             .setContentText(state.summary)
             .setSubText(state.subText)
@@ -196,7 +197,7 @@ object CourseNotificationManager {
         if (Build.VERSION.SDK_INT < 36) return null
         ensureChannel(context)
         val builder = Notification.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_book)
+            .setSmallIcon(R.drawable.ic_stat_schedule)
             .setContentTitle("Live Update 资格检查")
             .setContentText("梨课程开发者模式")
             .setOngoing(true)
@@ -260,8 +261,9 @@ object CourseNotificationManager {
             val first = current[0]
             val second = current[1]
             return NotificationState(
-                title = "课程冲突 · ${first.title} / ${second.title}",
-                summary = "${first.start}-${first.end} · " +
+                title = "课程冲突",
+                summary = "${first.title} / ${second.title}\n" +
+                    "${first.start}-${first.end}\n" +
                     "${locationOf(first)} / ${locationOf(second)}",
                 subText = "点击确认教室",
                 detail = "${first.title}：${courseDetails(first)}\n" +
@@ -273,39 +275,40 @@ object CourseNotificationManager {
         }
         val active = current.firstOrNull()
         if (active != null) {
-            val duration = (active.endMinutes!! - active.startMinutes!!).coerceAtLeast(1)
-            val elapsed = (now - active.startMinutes!!).coerceIn(0, duration)
+            val start = active.startMinutes ?: return null
+            val end = active.endMinutes ?: return null
+            val duration = (end - start).coerceAtLeast(1)
+            val elapsed = (now - start).coerceIn(0, duration)
             val progress = elapsed * 100 / duration
-            val remaining = (active.endMinutes - now).coerceAtLeast(0)
+            val remaining = (end - now).coerceAtLeast(0)
             val nextLine = next?.let {
-                "下一节：${it.start}-${it.end} ${it.title} · ${locationOf(it)}"
+                "下一节 ${it.start}-${it.end}\n${it.title} ${locationOf(it)}"
             } ?: "今天后续没有课程"
             return NotificationState(
-                title = "${if (remaining <= 10) "即将下课" else "上课中"} · ${active.title}",
-                summary = "${active.start}-${active.end} · " +
-                    "${locationOf(active)} · ${teacherOf(active)}",
-                subText = "剩余 $remaining 分钟",
+                title = "${if (remaining <= 10) "即将下课" else "上课中"} ${active.title}",
+                summary = "${active.start}-${active.end}  ${locationOf(active)}\n" +
+                    teacherOf(active),
+                subText = "${active.end} 下课",
                 detail = "${courseDetails(active)}\n$nextLine",
                 progressPercent = progress,
-                shortCriticalText = "剩${remaining}分",
+                shortCriticalText = if (remaining <= 10) "即将下课" else "上课中",
             )
         }
 
-        if (next == null || next.startMinutes!! - now > 25) return null
-        val gap = next.startMinutes!! - now
+        if (next == null || next.startMinutes!! - now > 30) return null
         return NotificationState(
-            title = "即将上课 · ${next.title}",
-            summary = "${next.start}-${next.end} · " +
-                "${locationOf(next)} · ${teacherOf(next)}",
-            subText = "还有 $gap 分钟",
+            title = "即将上课 ${next.title}",
+            summary = "${next.start}-${next.end}  ${locationOf(next)}\n" +
+                teacherOf(next),
+            subText = "${next.start} 上课",
             detail = "${courseDetails(next)}\n今天共 ${timed.size} 节课",
             progressPercent = null,
-            shortCriticalText = "后${gap}分",
+            shortCriticalText = "待上课",
         )
     }
 
     private fun courseDetails(course: WidgetCourse): String {
-        return "${course.start}-${course.end} · ${locationOf(course)}\n" +
+        return "${course.start}-${course.end}  ${locationOf(course)}\n" +
             "教师：${teacherOf(course)}"
     }
 
