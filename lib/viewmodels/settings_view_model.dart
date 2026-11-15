@@ -57,6 +57,9 @@ class SettingsViewModel extends ViewModel {
   bool get halfWidthBracketsInSchedule => _settings.halfWidthBracketsInSchedule;
   Future<void> Function(bool) get setHalfWidthBracketsInSchedule =>
       _settings.setHalfWidthBracketsInSchedule;
+  bool get useCourseAbbreviations => _settings.useCourseAbbreviations;
+  Future<void> Function(bool) get setUseCourseAbbreviations =>
+      _settings.setUseCourseAbbreviations;
   Future<void> Function(bool) get setShowNoteStar => _settings.setShowNoteStar;
   Future<void> Function(CourseColorScheme) get setCourseColorScheme =>
       _settings.setCourseColorScheme;

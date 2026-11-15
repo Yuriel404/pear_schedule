@@ -1688,6 +1688,19 @@ class CourseCardSettingsPage extends StatelessWidget {
                         context,
                       ).settings.setHalfWidthBracketsInSchedule,
                     ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '使用缩写',
+                      description:
+                          '课表卡片、桌面小组件和课程提醒把高频课程显示为「毛概」「高数」等；详情、成绩与大纲仍显示全名',
+                      value: AppScope.of(
+                        context,
+                      ).settings.useCourseAbbreviations,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setUseCourseAbbreviations,
+                    ),
                   ],
                 ),
               ),

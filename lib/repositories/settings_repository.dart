@@ -188,6 +188,11 @@ abstract class SettingsRepository extends Repository {
   /// 狭窄的课表格子省出可观的行宽。只影响课表卡片显示：详情页、编辑器、
   /// 日历导出看到的仍是存档里的原文。
   bool get halfWidthBracketsInSchedule;
+
+  /// 课表卡片、桌面小组件和课程提醒是否使用高频课程简写。
+  ///
+  /// 只影响空间紧张的展示位置；详情、成绩、大纲、备份和分享仍使用原始课程名。
+  bool get useCourseAbbreviations;
   Future<void> restore();
   Future<void> pickScheduleBackground();
   Future<Uint8List?> selectScheduleBackgroundImage();
@@ -217,6 +222,7 @@ abstract class SettingsRepository extends Repository {
   Future<void> setHideJiangyinInSchedule(bool value);
   Future<void> setShowBuildingHintInDetail(bool value);
   Future<void> setHalfWidthBracketsInSchedule(bool value);
+  Future<void> setUseCourseAbbreviations(bool value);
 
   /// 重叠课程详情面板的上下顺序：组合指纹 → 课程身份键的顺序。
   ///
@@ -438,6 +444,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get halfWidthBracketsInSchedule => _halfWidthBracketsInSchedule;
 
   @override
+  bool get useCourseAbbreviations => _useCourseAbbreviations;
+
+  @override
   bool get syncScheduleOnLaunch => _syncScheduleOnLaunch;
 
   @override
@@ -524,6 +533,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _hideJiangyinInSchedule = false;
   bool _showBuildingHintInDetail = true;
   bool _halfWidthBracketsInSchedule = false;
+  bool _useCourseAbbreviations = false;
   // 重叠课程详情面板的顺序存档：量级很小（每个被拖过的组合一条），构建列表也
   // 很短，只读不清理；换学期后旧组合自然不再被访问。
   Map<String, List<String>> _courseOverlapOrders = const {};
@@ -623,6 +633,8 @@ class LocalSettingsRepository extends SettingsRepository {
         prefs.getBool(_showBuildingHintInDetailKey) ?? true;
     _halfWidthBracketsInSchedule =
         prefs.getBool(_halfWidthBracketsInScheduleKey) ?? false;
+    _useCourseAbbreviations =
+        prefs.getBool(_useCourseAbbreviationsKey) ?? false;
     // 课表同步策略同样是本地偏好，未同意协议时也照常恢复。
     _syncScheduleOnLaunch = prefs.getBool(_syncScheduleOnLaunchKey) ?? false;
     _scheduleSyncInterval = ScheduleSyncInterval.fromStorage(
@@ -858,6 +870,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
   static const _halfWidthBracketsInScheduleKey =
       'half_width_brackets_in_schedule';
+  static const _useCourseAbbreviationsKey = 'use_course_abbreviations';
   static const _syncScheduleOnLaunchKey = 'schedule_sync_on_launch';
   static const _scheduleSyncIntervalKey = 'schedule_sync_interval';
   static const _lastScheduleSyncAtKey = 'schedule_last_sync_at';
@@ -1321,6 +1334,15 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_halfWidthBracketsInScheduleKey, value);
+  }
+
+  @override
+  Future<void> setUseCourseAbbreviations(bool value) async {
+    if (_useCourseAbbreviations == value) return;
+    _useCourseAbbreviations = value;
+    notifyListeners();
+    final prefs = await _storage.open();
+    await prefs.setBool(_useCourseAbbreviationsKey, value);
   }
 
   @override

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../data/schedule_data.dart';
+import '../data/course_abbreviations.dart';
 import '../models/course_block_data.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/settings_repository.dart';
@@ -63,6 +64,7 @@ class TodayWidgetSync {
   Future<void> sync() async {
     if (!_supported) return;
     final start = _settings.semesterStartDate;
+    final useAbbreviations = _settings.useCourseAbbreviations;
     final courses = _schedule.scheduleCourses;
     final days = <Map<String, Object?>>[];
     if (start != null && courses.isNotEmpty) {
@@ -95,7 +97,10 @@ class TodayWidgetSync {
                       : left.title.compareTo(right.title);
                 });
           if (list.isEmpty) continue;
-          final items = [for (final course in list) ?_courseJson(course)];
+          final items = [
+            for (final course in list)
+              ?_courseJson(course, useAbbreviations: useAbbreviations),
+          ];
           if (items.isEmpty) continue;
           days.add({'date': _dateKey(date), 'courses': items});
         }
@@ -115,7 +120,10 @@ class TodayWidgetSync {
     unawaited(_refreshNative());
   }
 
-  Map<String, Object?>? _courseJson(CourseBlockData course) {
+  Map<String, Object?>? _courseJson(
+    CourseBlockData course, {
+    required bool useAbbreviations,
+  }) {
     final startIndex = course.startSection;
     if (startIndex < 0 || startIndex >= scheduleTimes.length) return null;
     final endIndex = course.startSection + course.sectionCount - 1;
@@ -125,7 +133,10 @@ class TodayWidgetSync {
         : start;
     return {
       'id': course.id,
-      'title': course.title,
+      'title': courseDisplayName(
+        course.title,
+        useAbbreviations: useAbbreviations,
+      ),
       'location': course.location,
       'teacher': course.teacher,
       'start': start,

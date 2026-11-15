@@ -10,6 +10,7 @@ import '../viewmodels/schedule_view_model.dart';
 // 主 chunk（课表网格本身在首屏）。调用前先 loadLibrary，见 _editCourse。
 import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
+import '../data/course_abbreviations.dart';
 import '../data/course_color_palette.dart';
 import '../models/background_image_transform.dart';
 import '../models/course_block_data.dart';
@@ -870,11 +871,18 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     final settings = AppScope.of(context).settings;
     final halfWidth = settings.halfWidthBracketsInSchedule;
     final hideJiangyin = settings.hideJiangyinInSchedule;
+    final useAbbreviations = settings.useCourseAbbreviations;
     return [
       for (final course in widget.courses)
         if (_unitsOf(sectionUnits, course) > 0)
           ScheduleCardFitRequest(
-            title: scheduleCardText(course.title, halfWidthBrackets: halfWidth),
+            title: scheduleCardText(
+              courseDisplayName(
+                course.title,
+                useAbbreviations: useAbbreviations,
+              ),
+              halfWidthBrackets: halfWidth,
+            ),
             location: scheduleCardText(
               _scheduleCardLocation(
                 course.location,
@@ -1588,8 +1596,15 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                         final halfWidthBrackets = AppScope.of(
                                           context,
                                         ).settings.halfWidthBracketsInSchedule;
+                                        final useAbbreviations =
+                                            AppScope.of(
+                                              context,
+                                            ).settings.useCourseAbbreviations;
                                         final displayTitle = scheduleCardText(
-                                          course.title,
+                                          courseDisplayName(
+                                            course.title,
+                                            useAbbreviations: useAbbreviations,
+                                          ),
                                           halfWidthBrackets: halfWidthBrackets,
                                         );
                                         final displayNote = scheduleCardText(
