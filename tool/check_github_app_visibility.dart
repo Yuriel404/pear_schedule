@@ -38,7 +38,7 @@ Future<void> main(List<String> arguments) async {
       stderr
         ..writeln('GitHub App 是 private（Only on this account）。')
         ..writeln('普通用户访问 OAuth authorize 会得到 GitHub 404。')
-        ..writeln('请重新创建 GitHub App，并选择 “Any account”。');
+        ..writeln('请到 GitHub App 设置点击 “Make this GitHub App public”。');
       exitCode = 1;
       return;
     }

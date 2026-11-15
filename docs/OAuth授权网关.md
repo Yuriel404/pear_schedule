@@ -11,9 +11,9 @@
 
 ## GitHub App 配置
 
-GitHub App 的 “Where can this GitHub App be installed?” 必须选择
-**Any account**。GitHub 不允许在创建后把 private App 改为 public；如果选择了
-“Only on this account”，非所有者访问授权页时 GitHub 会返回 404。
+GitHub App 的 “Where can this GitHub App be installed?” 必须为
+**Any account**。如果仍显示 `Only on this account`，请在 App 设置点击
+`Make this GitHub App public`；否则非所有者访问授权页时 GitHub 会返回 404。
 
 检查命令：
 
