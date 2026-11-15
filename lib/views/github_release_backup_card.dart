@@ -127,6 +127,20 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
 
   Future<void> _handleOAuthCallback(Uri uri) async {
     if (!mounted || _busy) return;
+    final oauthError = uri.queryParameters['error']?.trim() ?? '';
+    if (oauthError.isNotEmpty) {
+      setState(() {
+        _busy = false;
+        _waitingForOAuth = false;
+        _error = switch (oauthError) {
+          'access_denied' => '你已取消 GitHub 授权',
+          'service_unavailable' => 'GitHub 授权服务暂时不可用，请稍后重试',
+          'invalid_callback' || 'invalid_request' => 'GitHub 授权信息不完整，请重新连接',
+          _ => 'GitHub 授权没有完成，请重试',
+        };
+      });
+      return;
+    }
     if (uri.queryParameters['setup'] == '1') {
       setState(() {
         _busy = true;

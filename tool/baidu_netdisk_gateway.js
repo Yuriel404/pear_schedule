@@ -28,6 +28,10 @@ function htmlResponse(html, status = 200) {
       ...CORS_HEADERS,
       "Content-Type": "text/html; charset=utf-8",
       "Referrer-Policy": "no-referrer",
+      "X-Robots-Tag": "noindex, nofollow",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+      "Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       "X-Content-Type-Options": "nosniff",
     },
   });
@@ -50,80 +54,242 @@ function renderOAuthCallbackHtml({
 }) {
   const query = new URLSearchParams({ code });
   if (state) query.set("state", state);
-  return renderAppCallbackHtml({ title, query, appRedirectUri });
+  return renderAppCallbackHtml({
+    title,
+    message: "授权已经完成，正在返回梨课程。",
+    query,
+    appRedirectUri,
+  });
 }
 
-function renderAppCallbackHtml({ title, query, appRedirectUri }) {
+function appDeepLink(appRedirectUri, query) {
   const separator = appRedirectUri.includes("?") ? "&" : "?";
-  const appDeepLink = `${appRedirectUri}${separator}${query.toString()}`;
+  return `${appRedirectUri}${separator}${query.toString()}`;
+}
+
+function renderAppPageHtml({
+  title,
+  heading,
+  message,
+  detail = "",
+  primaryHref = "",
+  primaryText = "",
+  autoRedirectMs = 0,
+  showProgress = false,
+}) {
+  const redirectScript =
+    autoRedirectMs > 0 && primaryHref
+      ? `<script>setTimeout(() => { window.location.href = ${JSON.stringify(
+          primaryHref
+        )}; }, ${autoRedirectMs});</script>`
+      : "";
+  const progress = showProgress
+    ? '<div class="progress" aria-hidden="true"><span></span></div>'
+    : "";
+  const action = primaryHref
+    ? `<a class="action" href="${escapeHtml(primaryHref)}">${escapeHtml(
+        primaryText
+      )}</a>`
+    : "";
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${escapeHtml(title)} - 正在返回梨课程</title>
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f3fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#211d2d" media="(prefers-color-scheme: dark)">
+  <title>${escapeHtml(title)} - 梨课程</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f7f8fa; color: #1f2937; padding: 20px; box-sizing: border-box; }
-    main { background: #fff; padding: 32px 24px; border-radius: 16px; max-width: 340px; width: 100%; text-align: center; box-shadow: 0 4px 20px rgba(15, 23, 42, .08); }
-    h1 { margin: 0 0 10px; font-size: 20px; }
-    p { color: #64748b; font-size: 14px; line-height: 1.6; margin: 0 0 22px; }
-    a { display: inline-block; background: #5b4b8a; color: #fff; text-decoration: none; padding: 11px 20px; border-radius: 10px; font-weight: 600; }
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f3fb;
+      --text: #272136;
+      --secondary: #716987;
+      --brand: #6650a4;
+      --brand-strong: #52407f;
+      --line: #ded7ea;
+      --soft: #ebe5f5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #211d2d;
+        --text: #f5f1fb;
+        --secondary: #c9c1da;
+        --brand: #b8a7ef;
+        --brand-strong: #d0c3f8;
+        --line: #433b58;
+        --soft: #302a42;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Microsoft YaHei", sans-serif;
+    }
+    main {
+      width: min(100%, 460px);
+      min-height: 100svh;
+      margin: 0 auto;
+      padding:
+        max(28px, env(safe-area-inset-top))
+        24px
+        max(28px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--brand);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .channel { color: var(--secondary); font-weight: 600; }
+    section { margin: auto 0; padding: 48px 0; }
+    .eyebrow {
+      margin: 0 0 10px;
+      color: var(--brand);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(28px, 8vw, 36px);
+      line-height: 1.18;
+      letter-spacing: 0;
+    }
+    .message {
+      margin: 14px 0 0;
+      color: var(--secondary);
+      font-size: 15px;
+      line-height: 1.65;
+      overflow-wrap: anywhere;
+    }
+    .detail {
+      margin: 8px 0 0;
+      color: var(--secondary);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .progress {
+      width: 100%;
+      height: 3px;
+      margin-top: 28px;
+      overflow: hidden;
+      background: var(--soft);
+      border-radius: 3px;
+    }
+    .progress span {
+      display: block;
+      width: 38%;
+      height: 100%;
+      background: var(--brand);
+      border-radius: inherit;
+      animation: move 1.25s ease-in-out infinite;
+    }
+    .action {
+      min-height: 46px;
+      margin-top: 28px;
+      padding: 13px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--brand-strong);
+      color: #fff;
+      border-radius: 10px;
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .action:focus-visible {
+      outline: 3px solid var(--brand);
+      outline-offset: 3px;
+    }
+    footer {
+      border-top: 1px solid var(--line);
+      padding-top: 16px;
+      color: var(--secondary);
+      font-size: 11px;
+      line-height: 1.55;
+    }
+    @keyframes move {
+      from { transform: translateX(-110%); }
+      to { transform: translateX(360%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .progress span { animation: none; width: 100%; }
+    }
   </style>
 </head>
 <body>
   <main>
-    <h1>${escapeHtml(title)}</h1>
-    <p>正在返回梨课程完成连接。如果没有自动跳转，请点击下方按钮。</p>
-    <a href="${escapeHtml(appDeepLink)}">返回梨课程</a>
+    <header><span>梨课程</span><span class="channel">GitHub</span></header>
+    <section aria-live="polite">
+      <p class="eyebrow">${escapeHtml(title)}</p>
+      <h1>${escapeHtml(heading)}</h1>
+      <p class="message">${escapeHtml(message)}</p>
+      ${detail ? `<p class="detail">${escapeHtml(detail)}</p>` : ""}
+      ${progress}
+      ${action}
+      <noscript><p class="detail">如果没有自动跳转，请点击上方按钮。</p></noscript>
+    </section>
+    <footer>此页面只用于完成梨课程授权，不保存课程、备份或账号密码。</footer>
   </main>
-  <script>setTimeout(() => { window.location.href = ${JSON.stringify(
-    appDeepLink
-  )}; }, 250);</script>
+  ${redirectScript}
 </body>
 </html>`;
 }
 
-function renderCallbackErrorHtml(message) {
-  return `<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>授权失败 - 梨课程</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f7f8fa; color: #1f2937; padding: 20px; box-sizing: border-box; }
-    main { background: #fff; padding: 32px 24px; border-radius: 16px; max-width: 360px; width: 100%; box-sizing: border-box; box-shadow: 0 4px 20px rgba(15, 23, 42, .08); }
-    h1 { margin: 0 0 10px; font-size: 20px; }
-    p { color: #64748b; font-size: 14px; line-height: 1.6; margin: 0; overflow-wrap: anywhere; }
-  </style>
-</head>
-<body><main><h1>授权失败</h1><p>${escapeHtml(message)}</p></main></body>
-</html>`;
+function renderAppCallbackHtml({
+  title,
+  message,
+  query,
+  appRedirectUri,
+}) {
+  const deepLink = appDeepLink(appRedirectUri, query);
+  return renderAppPageHtml({
+    title,
+    heading: "正在返回梨课程",
+    message,
+    primaryHref: deepLink,
+    primaryText: "返回梨课程",
+    autoRedirectMs: 800,
+    showProgress: true,
+  });
+}
+
+function renderCallbackErrorHtml(
+  message,
+  {
+    appRedirectUri = DEFAULT_GITHUB_APP_REDIRECT_URI,
+    errorCode = "oauth_failed",
+    detail = "",
+  } = {}
+) {
+  const query = new URLSearchParams({ error: errorCode });
+  const deepLink = appDeepLink(appRedirectUri, query);
+  return renderAppPageHtml({
+    title: "GitHub",
+    heading: "授权没有完成",
+    message,
+    detail,
+    primaryHref: deepLink,
+    primaryText: "返回梨课程",
+  });
 }
 
 function renderStatusHtml() {
-  return `<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>LiKeCheng OAuth Gateway</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #111827; color: #f9fafb; padding: 20px; box-sizing: border-box; }
-    main { background: #1f2937; border: 1px solid #374151; padding: 32px 26px; border-radius: 16px; max-width: 420px; width: 100%; }
-    .status { color: #34d399; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
-    h1 { margin: 0 0 10px; font-size: 22px; }
-    p { color: #9ca3af; font-size: 14px; line-height: 1.6; margin: 0; }
-  </style>
-</head>
-<body>
-  <main>
-    <div class="status">Operational</div>
-    <h1>梨课程 · OAuth 授权网关</h1>
-    <p>此节点仅负责百度网盘与 GitHub OAuth 授权跳转和令牌交换，不保存用户文件、访问令牌或刷新令牌。</p>
-  </main>
-</body>
-</html>`;
+  return renderAppPageHtml({
+    title: "服务状态",
+    heading: "梨课程服务正常",
+    message: "授权服务可用。请从梨课程内发起网盘或 GitHub 连接。",
+  });
 }
 
 function baiduConfigured(env) {
@@ -430,16 +596,29 @@ export default {
     if (request.method === "GET") {
       if (path === "/github/authorize") {
         if (!githubConfigured(env)) {
-          return jsonResponse(
-            { success: false, error: "GitHub server configuration missing" },
+          return htmlResponse(
+            renderCallbackErrorHtml(
+              "GitHub 授权服务暂时不可用，请稍后重试。",
+              {
+                appRedirectUri: githubAppRedirectUri(env),
+                errorCode: "service_unavailable",
+              }
+            ),
             500
           );
         }
         try {
           return Response.redirect(githubAuthorizationUrl(requestUrl, env), 302);
         } catch (error) {
-          return jsonResponse(
-            { success: false, error: String(error?.message || error) },
+          return htmlResponse(
+            renderCallbackErrorHtml(
+              "授权请求不完整，请返回梨课程重新连接。",
+              {
+                appRedirectUri: githubAppRedirectUri(env),
+                errorCode: "invalid_request",
+                detail: String(error?.message || error),
+              }
+            ),
             400
           );
         }
@@ -448,7 +627,13 @@ export default {
       if (path === "/github/callback") {
         if (!githubConfigured(env)) {
           return htmlResponse(
-            renderCallbackErrorHtml("GitHub server configuration missing"),
+            renderCallbackErrorHtml(
+              "GitHub 授权服务暂时不可用，请稍后重试。",
+              {
+                appRedirectUri: githubAppRedirectUri(env),
+                errorCode: "service_unavailable",
+              }
+            ),
             500
           );
         }
@@ -456,10 +641,19 @@ export default {
         if (error) {
           return htmlResponse(
             renderCallbackErrorHtml(
-              normalizeError(
-                requestUrl.searchParams.get("error_description"),
-                error
-              )
+              error === "access_denied"
+                ? "你已取消 GitHub 授权。"
+                : "GitHub 没有完成这次授权，请返回梨课程后重试。",
+              {
+                appRedirectUri: githubAppRedirectUri(env),
+                errorCode: error === "access_denied"
+                  ? "access_denied"
+                  : "oauth_failed",
+                detail: normalizeError(
+                  requestUrl.searchParams.get("error_description"),
+                  ""
+                ),
+              }
             ),
             400
           );
@@ -468,7 +662,13 @@ export default {
         const state = requestUrl.searchParams.get("state") || "";
         if (!code || !validState(state)) {
           return htmlResponse(
-            renderCallbackErrorHtml("GitHub callback is missing code or state"),
+            renderCallbackErrorHtml(
+              "授权信息不完整，请返回梨课程重新连接。",
+              {
+                appRedirectUri: githubAppRedirectUri(env),
+                errorCode: "invalid_callback",
+              }
+            ),
             400
           );
         }
@@ -485,7 +685,13 @@ export default {
       if (path === "/github/setup") {
         if (!githubConfigured(env)) {
           return htmlResponse(
-            renderCallbackErrorHtml("GitHub server configuration missing"),
+            renderCallbackErrorHtml(
+              "GitHub 授权服务暂时不可用，请稍后重试。",
+              {
+                appRedirectUri: githubAppRedirectUri(env),
+                errorCode: "service_unavailable",
+              }
+            ),
             500
           );
         }
@@ -498,6 +704,7 @@ export default {
         return htmlResponse(
           renderAppCallbackHtml({
             title: "GitHub App 安装完成",
+            message: "GitHub App 已连接，正在返回梨课程刷新私有仓库列表。",
             query,
             appRedirectUri: githubAppRedirectUri(env),
           })
