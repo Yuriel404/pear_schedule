@@ -224,6 +224,14 @@ class WidgetTimelineTest {
     }
 
     @Test
+    fun `folded week uses larger fixed text sizes`() {
+        assertEquals(20f, weekTextSizeSp(1))
+        assertEquals(18f, weekTextSizeSp(2))
+        assertEquals(14f, weekTextSizeSp(4))
+        assertEquals(9f, weekTextSizeSp(7))
+    }
+
+    @Test
     fun `refresh points include pre class start near end and course end`() {
         val course = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
         val next = course("b", "高等数学", section = 2, start = "09:50", end = "11:30")
