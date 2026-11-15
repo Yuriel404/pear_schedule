@@ -10,9 +10,9 @@ import '../services/external_link_service.dart';
 import '../services/official_course_outline_service.dart';
 import '../widgets/bottom_safe_area.dart';
 
-enum CourseOutlineDataSource { automatic, official, mirror }
+enum CourseOutlineDataSource { official, mirror }
 
-/// 课程大纲详情：优先读取学校官方页面，失败时回退到 `kcdg.njust.store`。
+/// 课程大纲详情：默认读取 `kcdg.njust.store`，可切换到学校官方页面。
 class CourseOutlinePage extends StatefulWidget {
   const CourseOutlinePage({
     super.key,
@@ -20,7 +20,7 @@ class CourseOutlinePage extends StatefulWidget {
     this.courseName = '',
     this.service,
     this.officialService,
-    this.initialDataSource = CourseOutlineDataSource.automatic,
+    this.initialDataSource = CourseOutlineDataSource.mirror,
   });
 
   final String courseCode;
@@ -53,17 +53,13 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
     final mirror = await _service.fetch(widget.courseCode);
     if (_dataSource == CourseOutlineDataSource.mirror) return mirror;
     final officialService = _officialService;
-    if (officialService == null || mirror.isOfficial) {
-      if (_dataSource == CourseOutlineDataSource.official &&
-          !mirror.isOfficial) {
-        throw const CourseOutlineException('当前登录态无法读取官方课程大纲');
-      }
-      return mirror;
+    if (officialService == null) {
+      throw const CourseOutlineException('当前登录态无法读取官方课程大纲');
     }
+    if (mirror.isOfficial) return mirror;
     final official = await officialService.fetch(mirror);
     if (official != null) return official;
-    if (_dataSource == CourseOutlineDataSource.automatic) return mirror;
-    throw const CourseOutlineException('官方课程大纲暂时不可用，可切换到「镜像」查看结构化内容。');
+    throw const CourseOutlineException('官方课程大纲暂时不可用，可切换到「课程库」查看结构化内容。');
   }
 
   void _changeDataSource(CourseOutlineDataSource value) {
@@ -72,6 +68,14 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
       _dataSource = value;
       _future = _load();
     });
+  }
+
+  void _toggleDataSource() {
+    _changeDataSource(
+      _dataSource == CourseOutlineDataSource.mirror
+          ? CourseOutlineDataSource.official
+          : CourseOutlineDataSource.mirror,
+    );
   }
 
   Future<void> _openInBrowser([CourseOutlineData? data]) async {
@@ -114,70 +118,41 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: SegmentedButton<CourseOutlineDataSource>(
-                segments: const [
-                  ButtonSegment(
-                    value: CourseOutlineDataSource.automatic,
-                    icon: Icon(Icons.auto_awesome_outlined, size: 16),
-                    label: Text('自动'),
-                  ),
-                  ButtonSegment(
-                    value: CourseOutlineDataSource.official,
-                    icon: Icon(Icons.account_balance_outlined, size: 16),
-                    label: Text('官方'),
-                  ),
-                  ButtonSegment(
-                    value: CourseOutlineDataSource.mirror,
-                    icon: Icon(Icons.storage_rounded, size: 16),
-                    label: Text('镜像'),
-                  ),
-                ],
-                selected: {_dataSource},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) {
-                  _changeDataSource(selection.single);
-                },
-              ),
-            ),
-          ),
-          Expanded(
-            child: FutureBuilder<CourseOutlineData>(
-              future: _future,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final error = snapshot.error;
-                if (error != null) {
-                  return _ErrorView(
-                    message: error is CourseOutlineException
-                        ? error.message
-                        : '课程大纲加载失败，请稍后重试。',
-                    onRetry: _reload,
-                    onOpenBrowser: () => unawaited(_openInBrowser()),
-                    onOpenOfficialCatalog: () =>
-                        unawaited(_openOfficialCatalog()),
-                  );
-                }
-                return _OutlineBody(
-                  data: snapshot.requireData,
-                  openingBrowser: _openingBrowser,
-                  onOpenBrowser: () =>
-                      unawaited(_openInBrowser(snapshot.requireData)),
-                  onOpenOfficialCatalog: () =>
-                      unawaited(_openOfficialCatalog()),
-                );
-              },
-            ),
+        actions: [
+          IconButton(
+            tooltip: _dataSource == CourseOutlineDataSource.mirror
+                ? '切换到教务官方大纲'
+                : '切换到课程库大纲',
+            onPressed: _toggleDataSource,
+            icon: const Icon(Icons.swap_horiz_rounded),
           ),
         ],
+      ),
+      body: FutureBuilder<CourseOutlineData>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final error = snapshot.error;
+          if (error != null) {
+            return _ErrorView(
+              message: error is CourseOutlineException
+                  ? error.message
+                  : '课程大纲加载失败，请稍后重试。',
+              onRetry: _reload,
+              onOpenBrowser: () => unawaited(_openInBrowser()),
+              onOpenOfficialCatalog: () => unawaited(_openOfficialCatalog()),
+            );
+          }
+          return _OutlineBody(
+            data: snapshot.requireData,
+            openingBrowser: _openingBrowser,
+            onOpenBrowser: () =>
+                unawaited(_openInBrowser(snapshot.requireData)),
+            onOpenOfficialCatalog: () => unawaited(_openOfficialCatalog()),
+          );
+        },
       ),
     );
   }
@@ -324,7 +299,7 @@ class _OutlineBody extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.open_in_new_rounded, size: 18),
-          label: const Text('打开课程镜像完整页面'),
+          label: const Text('打开课程库完整页面'),
         ),
         const SizedBox(height: 8),
         TextButton.icon(
@@ -335,9 +310,10 @@ class _OutlineBody extends StatelessWidget {
         const SizedBox(height: 12),
         Text(
           data.isOfficial
-              ? '当前内容读取自学校教务官方课程大纲页面；如遇会话失效会自动回退到镜像。'
-              : '当前内容来自 kcdg.njust.store 非官方镜像；'
-                    '官方页面需要教务登录，最终内容以学校系统为准。',
+              ? '当前内容读取自教务官方大纲页；部分课程仍停留在 2018 版本，'
+                    '字段可能不完整，可点右上角切换回课程库。'
+              : '当前内容来自 kcdg.njust.store 课程库，也是默认数据源；'
+                    '如与学校系统存在差异，请以任课教师和教务要求为准。',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 11.5,
@@ -378,7 +354,7 @@ class _CourseHeader extends StatelessWidget {
               ),
               _StatusChip(label: data.active ? '在用' : '停用'),
               _StatusChip(label: data.hasOutline ? '含教学大纲' : '暂无大纲'),
-              _StatusChip(label: data.isOfficial ? '教务官方' : '课程镜像'),
+              _StatusChip(label: data.isOfficial ? '教务官方' : '课程库'),
             ],
           ),
           const SizedBox(height: 14),
@@ -919,7 +895,7 @@ class _ErrorView extends StatelessWidget {
             TextButton.icon(
               onPressed: onOpenBrowser,
               icon: const Icon(Icons.open_in_new_rounded, size: 18),
-              label: const Text('打开镜像页面'),
+              label: const Text('打开课程库页面'),
             ),
             TextButton.icon(
               onPressed: onOpenOfficialCatalog,

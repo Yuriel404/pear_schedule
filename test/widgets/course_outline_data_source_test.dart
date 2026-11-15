@@ -14,7 +14,7 @@ class _FakeMirrorService extends CourseOutlineService {
   @override
   Future<CourseOutlineData> fetch(String rawCode) async {
     calls++;
-    return _course(rawCode, intro: '镜像课程简介');
+    return _course(rawCode, intro: '课程库课程简介');
   }
 }
 
@@ -44,7 +44,7 @@ CourseOutlineData _course(
 }
 
 void main() {
-  testWidgets('自动数据源优先官方，切到镜像后展示镜像内容', (tester) async {
+  testWidgets('默认展示课程库，可通过右上角按钮切换官方大纲', (tester) async {
     final mirror = _FakeMirrorService();
     final official = _FakeOfficialService();
     await tester.pumpWidget(
@@ -58,17 +58,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(official.calls, 1);
-    expect(find.text('官方课程简介'), findsOneWidget);
+    expect(mirror.calls, 1);
+    expect(official.calls, 0);
+    expect(find.text('课程库课程简介'), findsOneWidget);
 
-    await tester.tap(find.text('镜像'));
+    await tester.tap(find.byIcon(Icons.swap_horiz_rounded));
     await tester.pumpAndSettle();
 
-    expect(find.text('镜像课程简介'), findsOneWidget);
+    expect(find.text('官方课程简介'), findsOneWidget);
     expect(official.calls, 1);
   });
 
-  testWidgets('初始选择镜像时不请求官方页面', (tester) async {
+  testWidgets('初始选择官方时读取官方页面', (tester) async {
     final mirror = _FakeMirrorService();
     final official = _FakeOfficialService();
     await tester.pumpWidget(
@@ -77,13 +78,13 @@ void main() {
           courseCode: '10063001',
           service: mirror,
           officialService: official,
-          initialDataSource: CourseOutlineDataSource.mirror,
+          initialDataSource: CourseOutlineDataSource.official,
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('镜像课程简介'), findsOneWidget);
-    expect(official.calls, 0);
+    expect(find.text('官方课程简介'), findsOneWidget);
+    expect(official.calls, 1);
   });
 }
