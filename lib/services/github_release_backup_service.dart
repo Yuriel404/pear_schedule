@@ -86,7 +86,7 @@ class GitHubBackupVersion {
     required this.createdAt,
     required this.passwordProtected,
     required this.size,
-    required this.sha256,
+    required this.digest,
   });
 
   final int releaseId;
@@ -96,7 +96,7 @@ class GitHubBackupVersion {
   final DateTime createdAt;
   final bool passwordProtected;
   final int size;
-  final String sha256;
+  final String digest;
 }
 
 /// 将梨课程完整备份存入用户选择的 GitHub 私有仓库 Release。
@@ -291,7 +291,6 @@ class GitHubReleaseBackupService {
     }
     final repository = await _requiredRepository();
     final now = DateTime.now().toUtc();
-    final digest = sha256.convert(bytes).toString();
     final tag = _releaseTag(now);
     final release = await _requestJson(
       'POST',
@@ -302,10 +301,7 @@ class GitHubReleaseBackupService {
         'name': '梨课程备份 ${_displayTime(now)}',
         'body': _releaseBody(
           createdAt: now,
-          fileName: fileName,
           passwordProtected: passwordProtected,
-          digest: digest,
-          byteLength: bytes.length,
         ),
         'draft': true,
         'prerelease': false,
@@ -347,7 +343,7 @@ class GitHubReleaseBackupService {
     final repository = await _requiredRepository();
     final data = await _requestJson(
       'GET',
-      _repoUri(repository, 'releases', {'per_page': '100'}),
+      _repoUri(repository, 'releases', {'per_page': '30'}),
       operation: '读取 GitHub Release 备份',
     );
     if (data is! List) return const [];
@@ -402,8 +398,9 @@ class GitHubReleaseBackupService {
     if (version.size > 0 && bytes.length != version.size) {
       throw const GitHubBackupException('GitHub 备份长度校验失败');
     }
-    if (version.sha256.isNotEmpty &&
-        sha256.convert(bytes).toString() != version.sha256) {
+    final expectedDigest = _normalizeDigest(version.digest);
+    if (expectedDigest.isNotEmpty &&
+        sha256.convert(bytes).toString() != expectedDigest) {
       throw const GitHubBackupException('GitHub 备份 SHA-256 校验失败');
     }
     return bytes;
@@ -597,7 +594,7 @@ class GitHubReleaseBackupService {
     final body = raw['body']?.toString().trim() ?? '';
     if (!body.startsWith(releaseMarkerPrefix)) return null;
     final fields = body.split('|');
-    if (fields.length < 7) return null;
+    if (fields.length < 4) return null;
     final createdAt =
         DateTime.tryParse(fields[2]) ??
         DateTime.tryParse(
@@ -606,10 +603,7 @@ class GitHubReleaseBackupService {
               '',
         ) ??
         DateTime.fromMillisecondsSinceEpoch(0);
-    final fileName = fields[3].trim();
-    final passwordProtected = fields[4].trim() == '1';
-    final digest = fields[5].trim();
-    final expectedBytes = _asInt(fields[6]);
+    final passwordProtected = fields[3].trim() == '1';
     final assets = raw['assets'];
     if (assets is! List) return null;
     for (final rawAsset in assets) {
@@ -619,17 +613,17 @@ class GitHubReleaseBackupService {
       final releaseId = _asInt(raw['id']);
       final assetId = _asInt(rawAsset['id']);
       if (releaseId <= 0 || assetId <= 0) continue;
+      final size = _asInt(rawAsset['size']);
+      final digest = rawAsset['digest']?.toString().trim() ?? '';
       return GitHubBackupVersion(
         releaseId: releaseId,
         assetId: assetId,
         tagName: raw['tag_name']?.toString().trim() ?? '',
-        fileName: fileName.isEmpty ? name : fileName,
+        fileName: name,
         createdAt: createdAt,
         passwordProtected: passwordProtected,
-        size: _asInt(rawAsset['size']) > 0
-            ? _asInt(rawAsset['size'])
-            : expectedBytes,
-        sha256: digest,
+        size: size,
+        digest: digest,
       );
     }
     return null;
@@ -651,14 +645,15 @@ class GitHubReleaseBackupService {
 
   static String _releaseBody({
     required DateTime createdAt,
-    required String fileName,
     required bool passwordProtected,
-    required String digest,
-    required int byteLength,
   }) {
     return '$releaseMarkerPrefix${createdAt.toIso8601String()}'
-        '|$fileName|${passwordProtected ? '1' : '0'}'
-        '|$digest|$byteLength';
+        '|${passwordProtected ? '1' : '0'}';
+  }
+
+  static String _normalizeDigest(String digest) {
+    final value = digest.trim().toLowerCase();
+    return value.startsWith('sha256:') ? value.substring(7) : value;
   }
 
   static String _releaseTag(DateTime now) {

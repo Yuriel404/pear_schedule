@@ -47,18 +47,18 @@ https://oauth-gateway.njust.wiki/github/callback
 ## 上传
 
 1. 生成唯一 tag：`likecheng-backup-YYYYMMDD-HHmmss-随机后缀`。
-2. 创建 draft Release，正文记录格式版本、创建时间、文件名、口令状态、
-   SHA-256 和字节数。
+2. 创建 draft Release，正文只记录格式版本、创建时间和口令状态。
 3. 通过 Release `upload_url` 上传原始 `.likecheng` 二进制资产。
 4. 资产上传成功后把 Release 发布，避免恢复列表出现没有资产的半成品。
 5. 单个备份上限 100 MB。
 
 ## 恢复
 
-1. 列出当前私有仓库最近 100 个 Release。
+1. 请求一次最近 30 个 Release 的列表元数据。GitHub 会在每个 Release 的
+   assets 中返回资产 ID、文件名、大小和 digest，不会下载资产内容。
 2. 只识别带梨课程 Release 正文标记和 `.likecheng` 资产的版本。
-3. 使用 GitHub Release Asset API 下载二进制内容。
-4. 校验文件长度和 SHA-256。
+3. 用户选中版本后，才使用 GitHub Release Asset API 下载这一份二进制内容。
+4. 使用 API 返回的资产大小和 `digest` 校验下载结果。
 5. 回到现有本地备份口令与恢复策略流程。
 
 ## 安全

@@ -280,6 +280,7 @@ void main() {
             'name': request.url.queryParameters['name'],
             'size': bytes.length,
             'state': 'uploaded',
+            'digest': 'sha256:${sha256.convert(bytes)}',
           }, status: 201);
         }
         if (request.url.path ==
@@ -297,6 +298,7 @@ void main() {
                 'name': 'LiKeCheng-20261115-080000.likecheng',
                 'size': bytes.length,
                 'state': 'uploaded',
+                'digest': 'sha256:${sha256.convert(bytes)}',
               },
             ],
           });
@@ -316,7 +318,7 @@ void main() {
     expect(published, isTrue);
     expect(version.assetId, 200);
     expect(version.passwordProtected, isTrue);
-    expect(version.sha256, sha256.convert(bytes).toString());
+    expect(version.digest, 'sha256:${sha256.convert(bytes)}');
   });
 
   test('恢复时读取版本并通过 API 下载私有 Release 资产', () async {
@@ -324,7 +326,7 @@ void main() {
     final digest = sha256.convert(bytes).toString();
     final body =
         '${GitHubReleaseBackupService.releaseMarkerPrefix}'
-        '2026-11-15T08:00:00.000Z|LiKeCheng-backup.likecheng|0|$digest|${bytes.length}';
+        '2026-11-15T08:00:00.000Z|0';
     final service = GitHubReleaseBackupService(
       storage: _authorizedStorage(repository: _repository),
       client: MockClient((request) async {
@@ -342,6 +344,7 @@ void main() {
                   'name': 'LiKeCheng-backup.likecheng',
                   'size': bytes.length,
                   'state': 'uploaded',
+                  'digest': 'sha256:$digest',
                 },
               ],
             },
