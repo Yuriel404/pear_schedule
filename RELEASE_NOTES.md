@@ -63,6 +63,10 @@
   用户也可以不设置备份口令，但会明确提示无口令风险；文件名保持普通版本名，
   按秒记录并自动保留多个时间点版本。授权网关固定为
   `oauth-gateway.njust.wiki`，用户只需点击百度网盘图标，不需要配置地址。
+- ⭐ **GitHub Gist 备份**：梨课程通过自建 GitHub App 的 OAuth Device Flow 授权，
+  用户只需在 GitHub 输入一次性代码。加密备份保存到用户自己的 secret Gist，并
+  保留多个历史版本。备份按小于 1 MB 的分片存储，恢复时校验 SHA-256；客户端只
+  包含公开 Client ID，不保存 Client Secret。
 
 ### 优化与调整
 
