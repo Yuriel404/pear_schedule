@@ -6,6 +6,7 @@ import '../repositories/account_repository.dart';
 import '../repositories/course_teacher_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
+import '../repositories/score_simulation_repository.dart';
 import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/diagnostic/diagnostic_level.dart';
@@ -20,9 +21,11 @@ class SessionActions extends ChangeNotifier {
     this._exams,
     this._settings, {
     CourseTeacherRepository? courseTeachers,
+    ScoreSimulationRepository? scoreSimulations,
     ExamScoreAlertService? alerts,
     DiagnosticLog? diagnostics,
   }) : _courseTeachers = courseTeachers,
+       _scoreSimulations = scoreSimulations,
        _alerts = alerts,
        _diagnostics = diagnostics;
   final AccountRepository _account;
@@ -33,6 +36,7 @@ class SessionActions extends ChangeNotifier {
 
   /// 课程号 → 教师对照（成绩页显示教师用）；可空，便于测试只关心其余部分。
   final CourseTeacherRepository? _courseTeachers;
+  final ScoreSimulationRepository? _scoreSimulations;
   final ExamScoreAlertService? _alerts;
   final DiagnosticLog? _diagnostics;
   bool _running = false;
@@ -68,6 +72,7 @@ class SessionActions extends ChangeNotifier {
       _scores.restore(),
       _exams.restore(),
       if (_courseTeachers != null) _courseTeachers.restore(),
+      if (_scoreSimulations != null) _scoreSimulations.restore(),
     ]);
     // 缓存刚恢复完、还没联网：把"本地已经有的"登记成提醒基线（详见
     // ExamScoreAlertService.seedBaseline）。新生 / 清过数据的设备此刻是空的，

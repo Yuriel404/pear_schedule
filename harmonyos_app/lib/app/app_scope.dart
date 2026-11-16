@@ -28,6 +28,7 @@ import '../services/image_picker_service.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
+import '../repositories/score_simulation_repository.dart';
 import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../repositories/semester_sync_repository.dart';
@@ -99,6 +100,7 @@ class AppDependencies {
       accountKeyProvider: () => account.lastLoginStudentId,
     );
     scoresRepository = LocalScoresRepository(_api, preferences);
+    scoreSimulationRepository = LocalScoreSimulationRepository(preferences);
     examsRepository = LocalExamsRepository(_api, preferences);
     settingsRepository = LocalSettingsRepository(
       preferences,
@@ -137,6 +139,7 @@ class AppDependencies {
       examsRepository,
       settingsRepository,
       courseTeachers: courseTeachers,
+      scoreSimulations: scoreSimulationRepository,
       alerts: alerts,
       diagnostics: diagnostics,
     );
@@ -230,6 +233,8 @@ class AppDependencies {
       scoresRepository,
       session,
       courseTeachers,
+      scheduleRepository,
+      scoreSimulationRepository,
     );
     exams = ExamsViewModel(
       account,
@@ -373,6 +378,9 @@ class AppDependencies {
   late final LoginViewModel login;
   late final ScheduleViewModel schedule;
   late final ScoresViewModel scores;
+
+  /// 成绩学分页的模拟成绩存档（与真实成绩完全独立）。
+  late final ScoreSimulationRepository scoreSimulationRepository;
   late final ExamsViewModel exams;
   late final CustomCoursesViewModel customCourses;
   late final SettingsViewModel settings;
@@ -412,6 +420,7 @@ class AppDependencies {
     account.dispose();
     scheduleRepository.dispose();
     scoresRepository.dispose();
+    scoreSimulationRepository.dispose();
     examsRepository.dispose();
     settingsRepository.dispose();
     teacherScheduleRepository.dispose();

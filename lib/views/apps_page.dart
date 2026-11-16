@@ -192,7 +192,7 @@ class _AppsPageState extends State<AppsPage> {
 
   String _subtitle(String label) {
     switch (label) {
-      case '成绩查询':
+      case '成绩学分':
         return viewModel.scores.isEmpty
             ? '登录后按学期查看成绩'
             : viewModel.isLoggedIn
@@ -357,7 +357,7 @@ class _AppsPageState extends State<AppsPage> {
       }
     }
 
-    if (label == '成绩查询') {
+    if (label == '成绩学分') {
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
         blocked('未登录且无缓存，已提示先登录');
         ScaffoldMessenger.of(
@@ -392,7 +392,7 @@ class _AppsPageState extends State<AppsPage> {
     }
 
     if (label == '选课情况汇总') {
-      // 与成绩查询同一套拦截：需要教务成绩，未登录时只允许看缓存。
+      // 与成绩学分同一套拦截：需要教务成绩，未登录时只允许看缓存。
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
         blocked('未登录且无缓存，已提示先登录');
         ScaffoldMessenger.of(

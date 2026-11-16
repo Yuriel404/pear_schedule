@@ -68,6 +68,24 @@ class ScoreEntry {
     );
   }
 
+  /// 仅用于界面展示的「模拟成绩」副本，不写回仓储、不影响真实成绩。
+  ScoreEntry withSimulatedScore(String value) {
+    return ScoreEntry(
+      semester: semester,
+      courseCode: courseCode,
+      courseName: courseName,
+      score: value.trim(),
+      scoreFlag: scoreFlag,
+      credit: credit,
+      totalHours: totalHours,
+      assessmentMethod: assessmentMethod,
+      courseAttribute: courseAttribute,
+      courseNature: courseNature,
+      teacher: teacher,
+      recordCount: recordCount,
+    );
+  }
+
   Map<String, dynamic> toJson() {
     return {
       'semester': semester,

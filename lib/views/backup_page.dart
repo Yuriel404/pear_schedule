@@ -11,6 +11,7 @@ import '../app/app_scope.dart';
 import '../models/remote_feature_flags.dart';
 import '../services/backup_service.dart';
 import '../services/dev_mode_service.dart';
+import '../services/external_link_service.dart';
 import '../widgets/cloud_backup_restore_sheet.dart';
 import 'baidu_cloud_backup_card.dart';
 import 'github_release_backup_card.dart';
@@ -51,6 +52,10 @@ class _BackupPageState extends State<BackupPage> {
   /// 由 feature_flags.json 显式打开；读取失败也维持关闭。
   bool _cloudBaiduEnabled = false;
 
+  /// 云端推广位配置。默认展示 + 内置文案 / 链接（fail-open），
+  /// 云端下发 false 即隐藏，文案 / 链接也可在 JSON 里替换。
+  RemoteFeatureFlags _cloudFlags = const RemoteFeatureFlags();
+
   /// 开发模式状态（长按「备份包含」标题可切换）。
   DevModeService? _devMode;
 
@@ -58,6 +63,14 @@ class _BackupPageState extends State<BackupPage> {
   bool get _baiduEnabled =>
       _devMode?.overrideFor(RemoteFeatureFlags.baiduNetdiskKey) ??
       _cloudBaiduEnabled;
+
+  /// 推广位是否展示：同样支持开发模式覆盖。
+  bool get _promoEnabled =>
+      _devMode?.overrideFor(RemoteFeatureFlags.baiduPromoKey) ??
+      _cloudFlags.baiduPromoEnabled;
+
+  String get _promoText => _cloudFlags.baiduPromoText;
+  String get _promoUrl => _cloudFlags.baiduPromoUrl;
 
   @override
   void initState() {
@@ -97,7 +110,10 @@ class _BackupPageState extends State<BackupPage> {
     try {
       final value = await flags.loadCloud(force: force);
       if (!mounted) return;
-      setState(() => _cloudBaiduEnabled = value.baiduNetdiskEnabled);
+      setState(() {
+        _cloudBaiduEnabled = value.baiduNetdiskEnabled;
+        _cloudFlags = value;
+      });
     } catch (_) {
       // 开关只是旁路信息，读不到就维持关闭，不影响备份页其他功能。
     }
@@ -172,6 +188,7 @@ class _BackupPageState extends State<BackupPage> {
                 ),
                 const SizedBox(height: 8),
                 SegmentedButton<_FlagChoice>(
+                  key: const ValueKey('dev-mode-baidu'),
                   segments: const [
                     ButtonSegment(
                       value: _FlagChoice.followCloud,
@@ -191,6 +208,59 @@ class _BackupPageState extends State<BackupPage> {
                   onSelectionChanged: (selection) {
                     devMode.setOverride(
                       RemoteFeatureFlags.baiduNetdiskKey,
+                      switch (selection.single) {
+                        _FlagChoice.followCloud => null,
+                        _FlagChoice.forceOn => true,
+                        _FlagChoice.forceOff => false,
+                      },
+                    );
+                    setSheetState(() {});
+                  },
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '百度网盘推广位',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '云端：${_cloudFlags.baiduPromoEnabled ? '开启' : '关闭'}',
+                      style: TextStyle(fontSize: 11.5, color: secondary),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<_FlagChoice>(
+                  key: const ValueKey('dev-mode-promo'),
+                  segments: const [
+                    ButtonSegment(
+                      value: _FlagChoice.followCloud,
+                      label: Text('跟随云端'),
+                    ),
+                    ButtonSegment(
+                      value: _FlagChoice.forceOn,
+                      label: Text('开启'),
+                    ),
+                    ButtonSegment(
+                      value: _FlagChoice.forceOff,
+                      label: Text('关闭'),
+                    ),
+                  ],
+                  selected: {
+                    _choiceOf(
+                      devMode.overrideFor(RemoteFeatureFlags.baiduPromoKey),
+                    ),
+                  },
+                  showSelectedIcon: false,
+                  onSelectionChanged: (selection) {
+                    devMode.setOverride(
+                      RemoteFeatureFlags.baiduPromoKey,
                       switch (selection.single) {
                         _FlagChoice.followCloud => null,
                         _FlagChoice.forceOn => true,
@@ -524,18 +594,20 @@ class _BackupPageState extends State<BackupPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                '自定义课程、课程备注、手动调整与覆盖、'
-                '课表背景图、外观设置、同学课表、开学日期。',
-                style: TextStyle(fontSize: 12, height: 1.6, color: secondary),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                '不包含账号密码，也不包含教务课表、成绩和考试——'
-                '这些重新登录就能拉回来。',
+                '备份保存本机产生的设置与内容：自定义课程、课程备注、手动调整与配色、'
+                '课表背景图、外观设置、同学课表、开学日期，'
+                '以及成绩与考试提醒的本机记录。',
                 style: TextStyle(fontSize: 12, height: 1.6, color: secondary),
               ),
             ],
           ),
+          // 百度网盘推广位：运营内容，默认展示，云端可关 / 可改文案与链接。
+          // 放在百度网盘备份卡上方；Web 端不渲染（下面整块云备份都依赖
+          // 浏览器给不了的能力），推广也随之下线。
+          if (!kIsWeb && _promoEnabled) ...[
+            const SizedBox(height: 12),
+            _promoCard(context),
+          ],
           // 三张云备份卡都依赖浏览器给不了的能力：百度网盘与 GitHub 靠
           // 自定义 scheme 回调 OAuth，WebDAV 直连用户填的地址会被 CORS 预检
           // 拦掉（对方不会回 Access-Control-Allow-Origin）。Web 端整块不渲染，
@@ -657,6 +729,72 @@ class _BackupPageState extends State<BackupPage> {
         ],
       ),
     );
+  }
+
+  /// 百度网盘推广卡片：整行可点，用系统浏览器打开云端下发的链接。
+  Widget _promoCard(BuildContext context) {
+    return _card(
+      context,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => unawaited(_openPromo()),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryTint,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    '推广',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryDeep,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _promoText,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.open_in_new_rounded,
+                  size: 15,
+                  color: AppColors.textSecondary(context),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openPromo() async {
+    final uri = Uri.tryParse(_promoUrl);
+    if (uri == null || !uri.hasScheme) return;
+    try {
+      await ExternalLinkService().open(uri);
+    } catch (_) {
+      // 外链打不开时静默失败，不影响备份页其余功能。
+    }
   }
 
   Widget _card(BuildContext context, {required List<Widget> children}) {

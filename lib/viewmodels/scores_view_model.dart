@@ -1,4 +1,7 @@
+import '../models/course_block_data.dart';
 import '../repositories/course_teacher_repository.dart';
+import '../repositories/schedule_repository.dart';
+import '../repositories/score_simulation_repository.dart';
 import '../repositories/scores_repository.dart';
 import '../repositories/settings_repository.dart';
 import 'session_actions.dart';
@@ -16,13 +19,25 @@ class ScoresViewModel extends ViewModel {
   final SessionActions _session;
   final CourseTeacherRepository _courseTeachers;
   final SettingsRepository _settings;
+  final ScheduleRepository _schedule;
+  final ScoreSimulationRepository _simulations;
   ScoresViewModel(
     this._account,
     this._scores,
     this._session,
     this._courseTeachers,
     this._settings,
-  ) : super([_session, _account, _scores, _courseTeachers, _settings]) {
+    this._schedule,
+    this._simulations,
+  ) : super([
+      _session,
+      _account,
+      _scores,
+      _courseTeachers,
+      _settings,
+      _schedule,
+      _simulations,
+    ]) {
     _syncSelectedEntries(notify: false);
   }
   final AccountRepository _account;
@@ -54,18 +69,114 @@ class ScoresViewModel extends ViewModel {
 
   /// 展示与统计用视图。
   ///
+  /// 在教务真实成绩之上做两件事：
+  /// 1. 把当前学期课表里「还没出分」的课程补进来（按课程号去重、不重复已有成绩）；
+  /// 2. 套用模拟成绩覆盖（只影响展示与统计，绝不写回 [scores]）。
+  ///
   /// 默认把同一学期、同一课程的多条记录合并成一条（`recordCount` 保留次数）；
   /// 用户在成绩页切到「显示全部」时原样返回每条记录。原始 [scores] 始终全量保留。
   List<ScoreEntry> get displayScores {
     final cached = _displayCache;
     if (cached != null) return cached;
-    final all = _scores.scores;
+    final merged = _mergeCurrentSemesterCourses(_scores.scores);
+    if (!_simulations.simulationVisible) {
+      // 关闭模拟显示：保留「本学期未出分课程」的补齐，但不套用任何模拟值。
+      return _displayCache = showAllScoreRecords
+          ? merged
+          : collapseScoreEntries(merged);
+    }
+    final simulated = [
+      for (final entry in merged)
+        switch (_simulations.scoreFor(entry.groupKey)) {
+          null => entry,
+          final value => entry.withSimulatedScore(value),
+        },
+    ];
     return _displayCache = showAllScoreRecords
-        ? all
-        : collapseScoreEntries(all);
+        ? simulated
+        : collapseScoreEntries(simulated);
   }
 
   List<ScoreEntry>? _displayCache;
+
+  /// 当前学期的课程身份集合：课程号优先，缺失时退回课程名。
+  String _courseIdentity(String code, String name) {
+    final trimmed = code.trim();
+    return trimmed.isNotEmpty ? 'code:$trimmed' : 'name:${name.trim()}';
+  }
+
+  /// 把当前学期课表里尚未出分的课程补成占位成绩条目。
+  ///
+  /// 只取教务来源的课程（自定义课程 / 考试本来就进不了成绩系统）；同一门课
+  /// 在一周里有多个时段，按课程身份去重。已有成绩的课程不重复添加。
+  List<ScoreEntry> _mergeCurrentSemesterCourses(List<ScoreEntry> scores) {
+    final semester = _schedule.semesterName?.trim() ?? '';
+    if (semester.isEmpty) return scores;
+    final courses = _schedule.scheduleCourses;
+    if (courses.isEmpty) return scores;
+
+    final seen = <String>{};
+    for (final entry in scores) {
+      if (entry.semester.trim() == semester) {
+        seen.add(_courseIdentity(entry.courseCode, entry.courseName));
+      }
+    }
+
+    final additions = <ScoreEntry>[];
+    for (final course in courses) {
+      if (course.source != CourseDataSource.remote) continue;
+      final identity = _courseIdentity(course.courseCode, course.title);
+      if (seen.contains(identity)) continue;
+      seen.add(identity);
+      additions.add(
+        ScoreEntry(
+          semester: semester,
+          courseCode: course.courseCode.trim(),
+          courseName: course.title.trim(),
+          score: '',
+          scoreFlag: '',
+          credit: course.credit.trim(),
+          totalHours: '',
+          assessmentMethod: '',
+          courseAttribute: '',
+          courseNature: '',
+          teacher: course.teacher.trim(),
+        ),
+      );
+    }
+    if (additions.isEmpty) return scores;
+    return [...scores, ...additions];
+  }
+
+  // ---- 模拟成绩（仅供测试「如果这门课考了 X 分」）----
+
+  /// 当前显示的分数：模拟显示开启且有模拟就用模拟值，否则用教务原值（无成绩时为空串）。
+  String scoreOf(ScoreEntry entry) {
+    if (!_simulations.simulationVisible) return entry.score;
+    return _simulations.scoreFor(entry.groupKey) ?? entry.score;
+  }
+
+  /// 模拟层是否正在套用到展示与统计（仅本次启动有效，不落盘）。
+  bool get simulationVisible => _simulations.simulationVisible;
+  set simulationVisible(bool value) => _simulations.simulationVisible = value;
+
+  bool hasSimulatedScore(ScoreEntry entry) =>
+      _simulations.scoreFor(entry.groupKey) != null;
+
+  bool isSimulationPending(ScoreEntry entry) =>
+      _simulations.isPending(entry.groupKey);
+
+  bool get hasPendingSimulations => _simulations.hasPending;
+  bool get hasAnySimulation => _simulations.hasAnySimulation;
+
+  void setSimulatedScore(ScoreEntry entry, String value) =>
+      _simulations.setScore(entry.groupKey, value);
+
+  void clearSimulatedScore(ScoreEntry entry) =>
+      _simulations.removeScore(entry.groupKey);
+
+  Future<void> saveSimulations() => _simulations.save();
+  Future<void> clearAllSimulations() => _simulations.clearAll();
 
   bool get isLoading => _account.isLoading || _session.running;
   Set<String> _selectedEntryKeys = <String>{};

@@ -43,7 +43,7 @@ class _AppsPageState extends State<AppsPage> {
       builder: (context, child) {
         // 图标底色/前景统一走 AppColors，卡片本身不再携带各自的色值。
         final cards = [
-          const QuickEntryData('成绩查询', Icons.query_stats_rounded),
+          const QuickEntryData('成绩学分', Icons.query_stats_rounded),
           const QuickEntryData('自定义课程', Icons.edit_calendar_outlined),
           const QuickEntryData('校园工具', Icons.explore_rounded),
           const QuickEntryData('常用链接', Icons.link_rounded),
@@ -188,7 +188,7 @@ class _AppsPageState extends State<AppsPage> {
 
   String _subtitle(String label) {
     switch (label) {
-      case '成绩查询':
+      case '成绩学分':
         return viewModel.scores.isEmpty
             ? '登录后按学期查看成绩'
             : viewModel.isLoggedIn
@@ -312,7 +312,7 @@ class _AppsPageState extends State<AppsPage> {
     void blocked(String reason) =>
         diagnostics.addAction('打开 $label', detail: reason, isError: true);
 
-    if (label == '成绩查询') {
+    if (label == '成绩学分') {
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
         blocked('未登录且无缓存，已提示先登录');
         ScaffoldMessenger.of(

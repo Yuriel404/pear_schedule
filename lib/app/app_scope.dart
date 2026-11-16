@@ -35,6 +35,7 @@ import '../services/image_picker_service.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
+import '../repositories/score_simulation_repository.dart';
 import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../repositories/semester_sync_repository.dart';
@@ -134,6 +135,11 @@ class AppDependencies {
       preferences,
       demoSession: demoSession,
     );
+    // 模拟成绩是独立存档：只在用户点「保存」时落盘，与真实成绩完全分开。
+    scoreSimulationRepository = LocalScoreSimulationRepository(
+      preferences,
+      demoSession: demoSession,
+    );
     examsRepository = LocalExamsRepository(
       _api,
       preferences,
@@ -194,6 +200,7 @@ class AppDependencies {
       examsRepository,
       settingsRepository,
       courseTeachers: courseTeachers,
+      scoreSimulations: scoreSimulationRepository,
       alerts: alerts,
       diagnostics: diagnostics,
     );
@@ -301,6 +308,8 @@ class AppDependencies {
       session,
       courseTeachers,
       settingsRepository,
+      scheduleRepository,
+      scoreSimulationRepository,
     );
     // 选课情况汇总：成绩复用 scoresRepository 的缓存与请求通路，这里只多一个
     // 「课程号/课程名 → 选修类别」的远端分类表。
@@ -517,6 +526,9 @@ class AppDependencies {
   late final LoginViewModel login;
   late final ScheduleViewModel schedule;
   late final ScoresViewModel scores;
+
+  /// 成绩学分页的模拟成绩存档（与真实成绩完全独立）。
+  late final ScoreSimulationRepository scoreSimulationRepository;
 
   /// 选修课分类表（课程号 / 课程名 → 类别）。
   late final CourseCategoryService courseCategories;

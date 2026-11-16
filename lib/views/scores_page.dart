@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../services/screenshot_watch.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../models/cet_score_entry.dart';
@@ -11,6 +12,7 @@ import '../models/score_entry.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
 import '../widgets/screenshot_privacy_hint.dart';
+import '../widgets/score_edit_dialog.dart';
 import 'score_report_page.dart';
 
 class ScoresPage extends StatefulWidget {
@@ -35,6 +37,65 @@ class _ScoresPageState extends State<ScoresPage> {
   void dispose() {
     ScreenshotWatch.instance.remove(_handleScreenshot);
     super.dispose();
+  }
+
+  /// 临时切换「显示模拟 / 查看教务原始成绩」。
+  ///
+  /// 只改展示层的内存开关，不碰存档；关闭后分数、绩点、统计全部回到教务原值，
+  /// 再打开即恢复模拟，方便对比。
+  void _toggleSimulationVisibility() {
+    final next = !viewModel.simulationVisible;
+    setState(() => viewModel.simulationVisible = next);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(next ? '已显示模拟成绩' : '已切回教务原始成绩（模拟数据已保留）'),
+        ),
+      );
+  }
+
+  /// 保存模拟成绩到独立存档；重启 App 后仍然有效。
+  Future<void> _saveSimulations() async {
+    final messenger = ScaffoldMessenger.of(context);
+    await viewModel.saveSimulations();
+    if (!mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('模拟成绩已保存，重启后仍有效')));
+  }
+
+  /// 清除全部模拟成绩（含已保存的），回到教务原始数据。
+  Future<void> _clearSimulations() async {
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '清除模拟成绩',
+      message: '将撤销全部模拟分数，恢复到教务原始成绩。此操作不可撤销。',
+      confirmLabel: '清除',
+    );
+    if (!confirmed || !mounted) return;
+    await viewModel.clearAllSimulations();
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('已清除全部模拟成绩')));
+  }
+
+  /// 点击某一行的笔：编辑 / 撤销该门课的模拟成绩。
+  Future<void> _editSimulation(ScoreEntry entry) async {
+    final result = await showScoreEditDialog(
+      context: context,
+      courseTitle: entry.title,
+      initialScore: viewModel.scoreOf(entry),
+      hasSimulation: viewModel.hasSimulatedScore(entry),
+      isPending: viewModel.isSimulationPending(entry),
+    );
+    if (result == null || !mounted) return;
+    if (result.action == ScoreEditAction.clear) {
+      viewModel.clearSimulatedScore(entry);
+    } else {
+      viewModel.setSimulatedScore(entry, result.value);
+    }
   }
 
   /// 截屏时提醒：这一页在最上层、且屏幕上确实有成绩才提示。
@@ -87,9 +148,34 @@ class _ScoresPageState extends State<ScoresPage> {
 
         return Scaffold(
           appBar: AppBar(
-            title: Text(hasCachedScores ? '成绩查询（缓存）' : '成绩查询'),
+            title: Text(hasCachedScores ? '成绩学分（缓存）' : '成绩学分'),
             backgroundColor: Colors.transparent,
             actions: [
+              // 模拟成绩：未保存的编辑只在本次运行生效；保存后写入独立存档。
+              if (viewModel.hasAnySimulation) ...[
+                IconButton(
+                  tooltip: viewModel.simulationVisible
+                      ? '查看教务原始成绩（暂不删除模拟）'
+                      : '恢复显示模拟成绩',
+                  icon: Icon(
+                    viewModel.simulationVisible
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                  ),
+                  onPressed: _toggleSimulationVisibility,
+                ),
+                if (viewModel.hasPendingSimulations)
+                  IconButton(
+                    tooltip: '保存模拟成绩（当前未保存，重启会失效）',
+                    icon: const Icon(Icons.save_outlined),
+                    onPressed: _saveSimulations,
+                  ),
+                IconButton(
+                  tooltip: '清除全部模拟成绩',
+                  icon: const Icon(Icons.restore_outlined),
+                  onPressed: _clearSimulations,
+                ),
+              ],
               // 同一门课的正考 / 补考 / 重修可以合并成一条，也可以原样列出。
               // 默认合并（只显示最高分），避免成绩页被多次记录撑散。
               PopupMenuButton<bool>(
@@ -111,13 +197,6 @@ class _ScoresPageState extends State<ScoresPage> {
                     child: const Text('显示全部记录'),
                   ),
                 ],
-              ),
-              // 教师对照表平时用本地缓存；这里给一个手动重抓的入口，
-              // 用户主动操作必须回显结果（成功给条数、失败给原因）。
-              IconButton(
-                tooltip: '重新同步课程教师',
-                icon: const Icon(Icons.sync_rounded),
-                onPressed: _syncingTeachers ? null : _syncCourseTeachers,
               ),
               IconButton(
                 tooltip: '生成成绩单图片',
@@ -160,18 +239,20 @@ class _ScoresPageState extends State<ScoresPage> {
     required Map<String, List<ScoreEntry>> groupedScores,
     required SemesterStats globalStats,
   }) {
-    if (!viewModel.isLoggedIn && viewModel.scores.isEmpty) {
+    // 用 displayScores 判空：当前学期课表里有未出分课程时也要展示，不能因为
+    // 教务还没出分就说「暂无成绩数据」。
+    if (!viewModel.isLoggedIn && viewModel.displayScores.isEmpty) {
       return const _ScoresPlaceholder(
         title: '尚未登录',
-        message: '先在登录页连接教务系统，再进入成绩查询。',
+        message: '先在登录页连接教务系统，再进入成绩学分。',
       );
     }
 
-    if (viewModel.isLoading && viewModel.scores.isEmpty) {
+    if (viewModel.isLoading && viewModel.displayScores.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    if (viewModel.scores.isEmpty) {
+    if (viewModel.displayScores.isEmpty) {
       return const _ScoresPlaceholder(
         title: '暂无成绩数据',
         message: '当前没有可展示的成绩记录。',
@@ -200,6 +281,37 @@ class _ScoresPageState extends State<ScoresPage> {
             ),
           ),
         ],
+        if (viewModel.hasAnySimulation && !viewModel.simulationVisible) ...[
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.placeholderTint(context),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.visibility_off_outlined,
+                  size: 16,
+                  color: AppColors.primaryDeep,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '当前显示教务原始成绩（模拟数据已保留，可随时切回）',
+                    style: TextStyle(
+                      color: AppColors.textSecondary(context),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (!viewModel.isGraduateAccount) ...[
           _GlobalStatsPanel(
             stats: globalStats,
@@ -217,21 +329,28 @@ class _ScoresPageState extends State<ScoresPage> {
           const SizedBox(height: 14),
         ],
         Expanded(
-          child: ListView.builder(
-            itemCount: semesters.length,
-            itemBuilder: (context, index) {
-              final semester = semesters[index];
-              final entries = groupedScores[semester] ?? const <ScoreEntry>[];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 20),
-                child: _SemesterSection(
-                  semester: semester,
-                  entries: entries,
-                  isSelected: viewModel.isSelected,
-                  onChanged: viewModel.setEntrySelected,
-                ),
-              );
-            },
+          // 教师对照表平时用本地缓存；下拉列表即手动重抓当前学期课表
+          // （结果由 _syncCourseTeachers 用提示条回显：成功给条数、失败给原因）。
+          child: RefreshIndicator(
+            onRefresh: _syncCourseTeachers,
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              itemCount: semesters.length,
+              itemBuilder: (context, index) {
+                final semester = semesters[index];
+                final entries = groupedScores[semester] ?? const <ScoreEntry>[];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 20),
+                  child: _SemesterSection(
+                    semester: semester,
+                    entries: entries,
+                    isSelected: viewModel.isSelected,
+                    onChanged: viewModel.setEntrySelected,
+                    onEdit: _editSimulation,
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ],
@@ -245,12 +364,14 @@ class _SemesterSection extends StatefulWidget {
     required this.entries,
     required this.isSelected,
     required this.onChanged,
+    required this.onEdit,
   });
 
   final String semester;
   final List<ScoreEntry> entries;
   final bool Function(ScoreEntry entry) isSelected;
   final void Function(ScoreEntry entry, bool selected) onChanged;
+  final Future<void> Function(ScoreEntry entry) onEdit;
 
   @override
   State<_SemesterSection> createState() => _SemesterSectionState();
@@ -428,6 +549,7 @@ class _SemesterSectionState extends State<_SemesterSection> {
                 onChanged: (selected) {
                   widget.onChanged(widget.entries[index], selected);
                 },
+                onEdit: () => widget.onEdit(widget.entries[index]),
               ),
             ],
           ],
@@ -442,20 +564,30 @@ class _ScoreRow extends StatelessWidget {
     required this.entry,
     required this.onChanged,
     required this.selected,
+    required this.onEdit,
   });
 
   final ScoreEntry entry;
   final ValueChanged<bool> onChanged;
   final bool selected;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
     final viewModel = AppScope.of(context).scores;
     final isGraduateAccount = viewModel.isGraduateAccount;
+    final textSecondary = AppColors.textSecondary(context);
     // 「改革开放史  （张娜）」：教师按课程号从对照表里查；查不到就只显示课程名。
     final teacher = viewModel.teacherOf(entry)?.trim();
-    final numericScore = parseScoreNumber(entry.score);
+    // 展示与算绩点都用模拟后的值；模拟层不存在时就是教务原值。
+    final displayScore = viewModel.scoreOf(entry);
+    // 隐藏模拟时整行按教务原值呈现：不显示「模拟」标记、不高亮分数、笔恢复普通色。
+    final hasSimulation =
+        viewModel.simulationVisible && viewModel.hasSimulatedScore(entry);
+    final isPending = viewModel.isSimulationPending(entry);
+    final numericScore = parseScoreNumber(displayScore);
     final metaItems = <String>[
+      if (hasSimulation) (isPending ? '模拟·未保存' : '模拟·已保存'),
       if (!isGraduateAccount && numericScore != null)
         '绩点 ${gpaFromNumericScore(numericScore).toStringAsFixed(1)}',
       if (entry.credit.isNotEmpty) '学分 ${entry.credit}',
@@ -536,16 +668,32 @@ class _ScoreRow extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(width: 12),
-        if (entry.score.isNotEmpty)
+        const SizedBox(width: 8),
+        // 笔：编辑这一门课的模拟成绩；未出分的课程也能点。
+        IconButton(
+          tooltip: hasSimulation ? '编辑 / 撤销模拟成绩' : '模拟这门课的成绩',
+          icon: Icon(
+            hasSimulation ? Icons.edit_note_rounded : Icons.edit_outlined,
+            size: 18,
+            color: hasSimulation ? AppColors.primaryDeep : textSecondary,
+          ),
+          visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
+          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+          padding: EdgeInsets.zero,
+          onPressed: onEdit,
+        ),
+        const SizedBox(width: 4),
+        if (displayScore.isNotEmpty)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: AppColors.primaryTint,
+              color: hasSimulation
+                  ? AppColors.placeholderTint(context)
+                  : AppColors.primaryTint,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
-              entry.score,
+              displayScore,
               style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,

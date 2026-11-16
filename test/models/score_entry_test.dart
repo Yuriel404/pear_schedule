@@ -74,4 +74,29 @@ void main() {
       expect(collapsed.single.recordCount, 2);
     });
   });
+
+  group('模拟成绩副本', () {
+    test('groupKey 不含分数，改分后仍是同一门课', () {
+      final original = _entry(score: '70');
+      final simulated = original.withSimulatedScore('95');
+      expect(simulated.groupKey, original.groupKey);
+      expect(original.score, '70');
+      expect(simulated.score, '95');
+    });
+
+    test('课程号缺失时 groupKey 退回课程名', () {
+      final entry = _entry(code: '', name: '自然辩证法');
+      expect(entry.groupKey, '2022-2023-1|name:自然辩证法');
+    });
+
+    test('模拟副本保留学分与记录次数，只改分数', () {
+      final original = _entry(score: '60', credit: '3').withRecordCount(2);
+      final simulated = original.withSimulatedScore(' 88 ');
+      expect(simulated.score, '88');
+      expect(simulated.credit, '3');
+      expect(simulated.recordCount, 2);
+      // 折算用于统计的绩点跟着模拟分数走。
+      expect(parseScoreNumber(simulated.score), 88);
+    });
+  });
 }

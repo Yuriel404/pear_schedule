@@ -23,7 +23,7 @@ void main() {
     });
 
     test('没有官方替代页的功能返回 null', () {
-      expect(featureWebUrl('成绩查询'), isNull);
+      expect(featureWebUrl('成绩学分'), isNull);
       expect(featureWebUrl('不存在的入口'), isNull);
     });
 

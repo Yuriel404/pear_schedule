@@ -55,7 +55,7 @@ const String zxzxPortalUrl =
 /// 加功能只改这里，页面只负责渲染；UI 重构时也不需要搬动业务列表。
 /// 副标题与点击行为仍留在页面，因为它们依赖登录态与延迟加载。
 const featureEntries = <FeatureEntry>[
-  FeatureEntry(data: QuickEntryData('成绩查询', Icons.query_stats_rounded)),
+  FeatureEntry(data: QuickEntryData('成绩学分', Icons.query_stats_rounded)),
   FeatureEntry(
     data: QuickEntryData('选课情况汇总', Icons.checklist_rounded),
     kind: FeatureEntryKind.undergraduateOnly,

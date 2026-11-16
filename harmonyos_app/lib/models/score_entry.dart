@@ -32,6 +32,34 @@ class ScoreEntry {
 
   String get title => courseName.isEmpty ? '未命名课程' : courseName;
 
+  /// 课程身份：学期 + 课程号（缺课程号时退回课程名），不含分数。
+  ///
+  /// 模拟成绩以它为键，因此改分不会让一门课变成另一门。
+  String get groupKey {
+    final code = courseCode.trim();
+    return [
+      semester.trim(),
+      code.isEmpty ? 'name:${courseName.trim()}' : code,
+    ].join('|');
+  }
+
+  /// 仅用于界面展示的「模拟成绩」副本，不写回仓储、不影响真实成绩。
+  ScoreEntry withSimulatedScore(String value) {
+    return ScoreEntry(
+      semester: semester,
+      courseCode: courseCode,
+      courseName: courseName,
+      score: value.trim(),
+      scoreFlag: scoreFlag,
+      credit: credit,
+      totalHours: totalHours,
+      assessmentMethod: assessmentMethod,
+      courseAttribute: courseAttribute,
+      courseNature: courseNature,
+      teacher: teacher,
+    );
+  }
+
   Map<String, dynamic> toJson() {
     return {
       'semester': semester,

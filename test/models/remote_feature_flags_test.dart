@@ -47,6 +47,66 @@ void main() {
     });
   });
 
+  group('百度网盘推广位（默认展示 / fail-open）', () {
+    test('默认展示，只有明确 false 才隐藏', () {
+      expect(const RemoteFeatureFlags().baiduPromoEnabled, isTrue);
+      expect(RemoteFeatureFlags.tryParse(null).baiduPromoEnabled, isTrue);
+      expect(RemoteFeatureFlags.tryParse({}).baiduPromoEnabled, isTrue);
+      expect(
+        RemoteFeatureFlags.tryParse({'baiduPromo': false}).baiduPromoEnabled,
+        isFalse,
+      );
+      expect(
+        RemoteFeatureFlags.tryParse({'baiduPromo': true}).baiduPromoEnabled,
+        isTrue,
+      );
+      // 非布尔值不当成关闭。
+      expect(
+        RemoteFeatureFlags.tryParse({'baiduPromo': 'false'}).baiduPromoEnabled,
+        isTrue,
+      );
+    });
+
+    test('文案与链接缺省用内置值，空串 / 非字符串忽略', () {
+      const fallbackText = RemoteFeatureFlags.defaultBaiduPromoText;
+      const fallbackUrl = RemoteFeatureFlags.defaultBaiduPromoUrl;
+      expect(RemoteFeatureFlags.tryParse({}).baiduPromoText, fallbackText);
+      expect(RemoteFeatureFlags.tryParse({}).baiduPromoUrl, fallbackUrl);
+      final parsed = RemoteFeatureFlags.tryParse({
+        'baiduPromoText': ' 新文案 ',
+        'baiduPromoUrl': ' https://example.com/promo ',
+      });
+      expect(parsed.baiduPromoText, '新文案');
+      expect(parsed.baiduPromoUrl, 'https://example.com/promo');
+      expect(
+        RemoteFeatureFlags.tryParse({'baiduPromoText': 123}).baiduPromoText,
+        fallbackText,
+      );
+    });
+
+    test('features 包一层也能解析推广位', () {
+      final parsed = RemoteFeatureFlags.tryParse({
+        'features': {'baiduPromo': false, 'baiduPromoText': '学SVIP'},
+      });
+      expect(parsed.baiduPromoEnabled, isFalse);
+      expect(parsed.baiduPromoText, '学SVIP');
+    });
+
+    test('开发模式覆盖推广位且不影响文案 / 链接', () {
+      const cloud = RemoteFeatureFlags(
+        baiduPromoEnabled: true,
+        baiduPromoText: 'A',
+        baiduPromoUrl: 'https://a.example',
+      );
+      final hidden = cloud.withOverrides({
+        RemoteFeatureFlags.baiduPromoKey: false,
+      });
+      expect(hidden.baiduPromoEnabled, isFalse);
+      expect(hidden.baiduPromoText, 'A');
+      expect(hidden.baiduPromoUrl, 'https://a.example');
+    });
+  });
+
   group('开发模式覆盖', () {
     test('覆盖优先于云端值', () {
       const cloud = RemoteFeatureFlags(baiduNetdiskEnabled: false);

@@ -1,4 +1,7 @@
+import '../models/course_block_data.dart';
 import '../repositories/course_teacher_repository.dart';
+import '../repositories/schedule_repository.dart';
+import '../repositories/score_simulation_repository.dart';
 import '../repositories/scores_repository.dart';
 import 'session_actions.dart';
 import '../models/cet_score_entry.dart';
@@ -10,12 +13,23 @@ class ScoresViewModel extends ViewModel {
   final ScoresRepository _scores;
   final SessionActions _session;
   final CourseTeacherRepository _courseTeachers;
+  final ScheduleRepository _schedule;
+  final ScoreSimulationRepository _simulations;
   ScoresViewModel(
     this._account,
     this._scores,
     this._session,
     this._courseTeachers,
-  ) : super([_session, _account, _scores, _courseTeachers]) {
+    this._schedule,
+    this._simulations,
+  ) : super([
+      _session,
+      _account,
+      _scores,
+      _courseTeachers,
+      _schedule,
+      _simulations,
+    ]) {
     _syncSelectedEntries(notify: false);
   }
   final AccountRepository _account;
@@ -41,6 +55,100 @@ class ScoresViewModel extends ViewModel {
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
   List<ScoreEntry> get scores => _scores.scores;
+
+  /// 展示用成绩：真实成绩 + 当前学期未出分课程 + 模拟成绩覆盖。
+  ///
+  /// 只影响界面与统计，不写回 [_scores]。
+  List<ScoreEntry> get displayScores {
+    final cached = _displayCache;
+    if (cached != null) return cached;
+    final merged = _mergeCurrentSemesterCourses(_scores.scores);
+    if (!_simulations.simulationVisible) {
+      // 关闭模拟显示：保留「本学期未出分课程」补齐，但不套用模拟值。
+      return _displayCache = merged;
+    }
+    return _displayCache = [
+      for (final entry in merged)
+        switch (_simulations.scoreFor(entry.groupKey)) {
+          null => entry,
+          final value => entry.withSimulatedScore(value),
+        },
+    ];
+  }
+
+  List<ScoreEntry>? _displayCache;
+
+  String _courseIdentity(String code, String name) {
+    final trimmed = code.trim();
+    return trimmed.isNotEmpty ? 'code:$trimmed' : 'name:${name.trim()}';
+  }
+
+  List<ScoreEntry> _mergeCurrentSemesterCourses(List<ScoreEntry> scores) {
+    final semester = _schedule.semesterName?.trim() ?? '';
+    if (semester.isEmpty) return scores;
+    final courses = _schedule.scheduleCourses;
+    if (courses.isEmpty) return scores;
+
+    final seen = <String>{};
+    for (final entry in scores) {
+      if (entry.semester.trim() == semester) {
+        seen.add(_courseIdentity(entry.courseCode, entry.courseName));
+      }
+    }
+    final additions = <ScoreEntry>[];
+    for (final course in courses) {
+      if (course.source != CourseDataSource.remote) continue;
+      final identity = _courseIdentity(course.courseCode, course.title);
+      if (seen.contains(identity)) continue;
+      seen.add(identity);
+      additions.add(
+        ScoreEntry(
+          semester: semester,
+          courseCode: course.courseCode.trim(),
+          courseName: course.title.trim(),
+          score: '',
+          scoreFlag: '',
+          credit: course.credit.trim(),
+          totalHours: '',
+          assessmentMethod: '',
+          courseAttribute: '',
+          courseNature: '',
+          teacher: course.teacher.trim(),
+        ),
+      );
+    }
+    if (additions.isEmpty) return scores;
+    return [...scores, ...additions];
+  }
+
+  // ---- 模拟成绩 ----
+  String scoreOf(ScoreEntry entry) {
+    if (!_simulations.simulationVisible) return entry.score;
+    return _simulations.scoreFor(entry.groupKey) ?? entry.score;
+  }
+
+  /// 模拟层是否正在套用到展示与统计（仅本次启动有效，不落盘）。
+  bool get simulationVisible => _simulations.simulationVisible;
+  set simulationVisible(bool value) => _simulations.simulationVisible = value;
+
+  bool hasSimulatedScore(ScoreEntry entry) =>
+      _simulations.scoreFor(entry.groupKey) != null;
+
+  bool isSimulationPending(ScoreEntry entry) =>
+      _simulations.isPending(entry.groupKey);
+
+  bool get hasPendingSimulations => _simulations.hasPending;
+  bool get hasAnySimulation => _simulations.hasAnySimulation;
+
+  void setSimulatedScore(ScoreEntry entry, String value) =>
+      _simulations.setScore(entry.groupKey, value);
+
+  void clearSimulatedScore(ScoreEntry entry) =>
+      _simulations.removeScore(entry.groupKey);
+
+  Future<void> saveSimulations() => _simulations.save();
+  Future<void> clearAllSimulations() => _simulations.clearAll();
+
   bool get isLoading => _account.isLoading || _session.running;
   Set<String> _selectedEntryKeys = <String>{};
   Set<String> _knownEntryKeys = <String>{};
@@ -53,17 +161,18 @@ class ScoresViewModel extends ViewModel {
   }
 
   void _syncSelectedEntries({bool notify = true}) {
-    final validKeys = {for (final entry in scores) _scoreEntryKey(entry)};
+    final entries = displayScores;
+    final validKeys = {for (final entry in entries) entry.groupKey};
     if (_setEquals(_knownEntryKeys, validKeys)) {
       return;
     }
     final previousKeys = _knownEntryKeys;
     _knownEntryKeys = validKeys;
     final nextSelected = _selectedEntryKeys.intersection(validKeys);
-    for (final entry in scores) {
-      if (!previousKeys.contains(_scoreEntryKey(entry)) &&
+    for (final entry in entries) {
+      if (!previousKeys.contains(entry.groupKey) &&
           _shouldSelectScoreByDefault(entry)) {
-        nextSelected.add(_scoreEntryKey(entry));
+        nextSelected.add(entry.groupKey);
       }
     }
     if (_setEquals(_selectedEntryKeys, nextSelected)) {
@@ -91,14 +200,14 @@ class ScoresViewModel extends ViewModel {
   }
 
   bool isSelected(ScoreEntry entry) {
-    return _selectedEntryKeys.contains(_scoreEntryKey(entry));
+    return _selectedEntryKeys.contains(entry.groupKey);
   }
 
   void setEntrySelected(ScoreEntry entry, bool selected) {
     if (isDisposed) {
       return;
     }
-    final key = _scoreEntryKey(entry);
+    final key = entry.groupKey;
     updateState(() {
       if (selected) {
         _selectedEntryKeys.add(key);
@@ -198,6 +307,7 @@ class ScoresViewModel extends ViewModel {
 
   @override
   void onDataChanged() {
+    _displayCache = null;
     _syncSelectedEntries();
     super.onDataChanged();
   }
@@ -267,18 +377,6 @@ bool _shouldSelectScoreByDefault(ScoreEntry entry) {
   return !(entry.courseNature.trim() == '通识教育选修课' ||
       entry.courseName.contains('专用英语') ||
       entry.courseName.contains('通用英语'));
-}
-
-String _scoreEntryKey(ScoreEntry entry) {
-  return [
-    entry.semester,
-    entry.courseCode,
-    entry.courseName,
-    entry.score,
-    entry.credit,
-    entry.courseAttribute,
-    entry.courseNature,
-  ].join('|');
 }
 
 class SemesterStats {

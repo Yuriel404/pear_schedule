@@ -30,10 +30,26 @@ void main() {
       expect(find.text('开发模式'), findsOneWidget);
       // 「百度网盘备份」同时出现在卡片标题与面板里。
       expect(find.text('百度网盘备份'), findsWidgets);
+      expect(find.text('百度网盘推广位'), findsOneWidget);
+      // 面板里现在有两个分段按钮（网盘入口 / 推广位），按 key 区分。
       expect(find.text('云端：关闭'), findsOneWidget);
-      expect(find.text('跟随云端'), findsOneWidget);
-      expect(find.text('开启'), findsOneWidget);
-      expect(find.text('关闭'), findsOneWidget);
+      expect(find.text('云端：开启'), findsOneWidget);
+      for (final key in const ['dev-mode-baidu', 'dev-mode-promo']) {
+        final button = find.byKey(ValueKey(key));
+        expect(button, findsOneWidget);
+        expect(
+          find.descendant(of: button, matching: find.text('跟随云端')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: button, matching: find.text('开启')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: button, matching: find.text('关闭')),
+          findsOneWidget,
+        );
+      }
 
       await tester.tap(find.text('完成'));
       await tester.pumpAndSettle();
@@ -59,7 +75,10 @@ void main() {
 
       await tester.longPress(find.text('备份包含'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('开启'));
+      final baiduButton = find.byKey(const ValueKey('dev-mode-baidu'));
+      await tester.tap(
+        find.descendant(of: baiduButton, matching: find.text('开启')),
+      );
       await tester.pumpAndSettle();
 
       expect(
@@ -70,7 +89,9 @@ void main() {
       expect(find.text('即将开放'), findsNothing);
 
       // 面板保持打开，可以继续切回跟随云端
-      await tester.tap(find.text('跟随云端'));
+      await tester.tap(
+        find.descendant(of: baiduButton, matching: find.text('跟随云端')),
+      );
       await tester.pumpAndSettle();
 
       expect(devMode.hasOverrides, isFalse);
