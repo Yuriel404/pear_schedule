@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:pointycastle/api.dart';
 import 'package:pointycastle/block/aes.dart';
 import 'package:pointycastle/block/modes/gcm.dart';
@@ -83,11 +84,15 @@ class BackupService {
   /// 生成加密备份。口令由用户设定，忘记即无法恢复。
   Future<({Uint8List bytes, BackupReport report})> export({
     required String password,
+    bool includeBackgroundBytes = true,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final data = <String, Object?>{};
     for (final key in prefs.getKeys()) {
       if (_skip(key)) continue;
+      if (!includeBackgroundBytes && key == 'schedule_background_base64') {
+        continue;
+      }
       final value = prefs.get(key);
       if (_isSupported(value)) data[key] = value;
     }
@@ -96,8 +101,10 @@ class BackupService {
       'entries': data.length,
       'data': data,
     };
-    final plain = utf8.encode(jsonEncode(payload));
-    final bytes = _encrypt(Uint8List.fromList(plain), password);
+    final bytes = await compute(_encodeBackupInBackground, {
+      'payload': payload,
+      'password': password,
+    });
     return (
       bytes: bytes,
       report: BackupReport(
@@ -117,13 +124,14 @@ class BackupService {
     BackupRestorePolicy policy = BackupRestorePolicy.overwrite,
     bool restoreBackground = true,
   }) async {
-    final plain = _decrypt(bytes, password);
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(utf8.decode(plain));
-    } catch (_) {
-      throw const BackupException('备份内容已损坏');
+    final decodedResult = await compute(_decryptBackupInBackground, {
+      'bytes': bytes,
+      'password': password,
+    });
+    if (decodedResult['ok'] != true) {
+      throw BackupException(decodedResult['error']?.toString() ?? '备份内容已损坏');
     }
+    final decoded = decodedResult['payload'];
     if (decoded is! Map<String, dynamic>) {
       throw const BackupException('备份内容格式不正确');
     }
@@ -185,7 +193,32 @@ class BackupService {
       (value is List && value.every((item) => item is String));
 
   /// 文件结构：magic(5) + version(1) + salt(16) + nonce(12) + 密文(含 16 字节 tag)。
-  Uint8List _encrypt(Uint8List plain, String password) {
+  static Uint8List _encodeBackupInBackground(Map<String, Object?> args) {
+    final payload = args['payload'] as Map<String, Object?>;
+    final password = args['password'] as String;
+    final plain = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
+    return _encrypt(plain, password);
+  }
+
+  static Map<String, Object?> _decryptBackupInBackground(
+    Map<String, Object?> args,
+  ) {
+    try {
+      final plain = _decrypt(
+        args['bytes'] as Uint8List,
+        args['password'] as String,
+      );
+      final payload = jsonDecode(utf8.decode(plain));
+      return {'ok': true, 'payload': payload};
+    } catch (error) {
+      return {
+        'ok': false,
+        'error': error is BackupException ? error.message : '备份内容已损坏',
+      };
+    }
+  }
+
+  static Uint8List _encrypt(Uint8List plain, String password) {
     final random = Random.secure();
     final salt = Uint8List.fromList(
       List.generate(_saltLength, (_) => random.nextInt(256)),
@@ -214,7 +247,7 @@ class BackupService {
     return out.toBytes();
   }
 
-  Uint8List _decrypt(Uint8List bytes, String password) {
+  static Uint8List _decrypt(Uint8List bytes, String password) {
     final headerLength = _magic.length + 1 + _saltLength + _nonceLength;
     if (bytes.length <= headerLength) {
       throw const BackupException('这不是有效的备份文件');
@@ -252,7 +285,7 @@ class BackupService {
     }
   }
 
-  Uint8List _deriveKey(String password, Uint8List salt) {
+  static Uint8List _deriveKey(String password, Uint8List salt) {
     final derivator = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))
       ..init(Pbkdf2Parameters(salt, _iterations, _keyLength));
     return derivator.process(Uint8List.fromList(utf8.encode(password)));

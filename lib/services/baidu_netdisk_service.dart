@@ -1,12 +1,34 @@
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'credential_obfuscation.dart';
 import 'preferences_service.dart';
+
+Map<String, Object?> _hashBaiduUpload(Uint8List bytes) {
+  final blocks = <String>[];
+  for (
+    var offset = 0;
+    offset < bytes.length;
+    offset += BaiduNetdiskService.chunkSize
+  ) {
+    final end = min(offset + BaiduNetdiskService.chunkSize, bytes.length);
+    blocks.add(
+      md5.convert(Uint8List.sublistView(bytes, offset, end)).toString(),
+    );
+  }
+  final sliceLength = min(bytes.length, 256 * 1024);
+  return {
+    'blocks': blocks,
+    'whole': md5.convert(bytes).toString(),
+    'slice': md5
+        .convert(Uint8List.sublistView(bytes, 0, sliceLength))
+        .toString(),
+  };
+}
 
 class BaiduNetdiskException implements Exception {
   const BaiduNetdiskException(this.message, {this.errno});
@@ -143,6 +165,16 @@ class BaiduRestoreCatalog {
   final List<BaiduCloudFile> backgrounds;
 }
 
+class BaiduUploadProgress {
+  const BaiduUploadProgress(this.label, this.fraction);
+
+  final String label;
+  final double? fraction;
+}
+
+typedef BaiduUploadProgressCallback =
+    void Function(BaiduUploadProgress progress);
+
 /// 百度网盘加密备份。
 ///
 /// OAuth 的 client_secret 只在用户的 serverless 网关中存在；App 只接收
@@ -273,12 +305,22 @@ class BaiduNetdiskService {
   Future<String> uploadBackup({
     required Uint8List bytes,
     required String fileName,
-  }) => _uploadCloudFile(bytes: bytes, fileName: fileName);
+    BaiduUploadProgressCallback? onProgress,
+  }) => _uploadCloudFile(
+    bytes: bytes,
+    fileName: fileName,
+    onProgress: onProgress,
+  );
 
   Future<String> uploadBackground({
     required Uint8List bytes,
     required String fileName,
-  }) => _uploadCloudFile(bytes: bytes, fileName: fileName);
+    BaiduUploadProgressCallback? onProgress,
+  }) => _uploadCloudFile(
+    bytes: bytes,
+    fileName: fileName,
+    onProgress: onProgress,
+  );
 
   Future<String> uploadBackupMetadata({
     required String backupFileName,
@@ -293,6 +335,7 @@ class BaiduNetdiskService {
   Future<String> _uploadCloudFile({
     required Uint8List bytes,
     required String fileName,
+    BaiduUploadProgressCallback? onProgress,
   }) {
     if (bytes.isEmpty) {
       throw const BaiduNetdiskException('备份内容为空，无法上传');
@@ -307,8 +350,14 @@ class BaiduNetdiskService {
         throw const BaiduNetdiskException('备份文件名无效');
       }
       final path = '${config.rootPath}/$safeName';
+      onProgress?.call(const BaiduUploadProgress('正在准备网盘目录', 0.02));
       await _ensureRootDirectory(config.rootPath, token);
-      await _uploadFile(token: token, path: path, bytes: bytes);
+      await _uploadFile(
+        token: token,
+        path: path,
+        bytes: bytes,
+        onProgress: onProgress,
+      );
       return path;
     });
   }
@@ -564,15 +613,15 @@ class BaiduNetdiskService {
     required String token,
     required String path,
     required Uint8List bytes,
+    BaiduUploadProgressCallback? onProgress,
   }) async {
     final blocks = _splitBlocks(bytes);
-    final blockMd5 = [
-      for (final block in blocks) md5.convert(block).toString(),
-    ];
-    final wholeMd5 = md5.convert(bytes).toString();
-    final slice = bytes.length <= 256 * 1024
-        ? bytes
-        : Uint8List.sublistView(bytes, 0, 256 * 1024);
+    onProgress?.call(const BaiduUploadProgress('正在校验备份内容', null));
+    final hashes = await compute(_hashBaiduUpload, bytes);
+    final blockMd5 = (hashes['blocks'] as List).cast<String>();
+    final wholeMd5 = hashes['whole'] as String;
+    final sliceMd5 = hashes['slice'] as String;
+    onProgress?.call(const BaiduUploadProgress('正在创建上传任务', 0.1));
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final precreate = await _postFormJson(
       Uri.https('pan.baidu.com', '/rest/2.0/xpan/file', {
@@ -587,7 +636,7 @@ class BaiduNetdiskService {
         'rtype': '3',
         'block_list': jsonEncode(blockMd5),
         'content-md5': wholeMd5,
-        'slice-md5': md5.convert(slice).toString(),
+        'slice-md5': sliceMd5,
         'local_ctime': now.toString(),
         'local_mtime': now.toString(),
       },
@@ -614,7 +663,16 @@ class BaiduNetdiskService {
       precreate['block_list'],
       blocks.length,
     );
-    for (final index in required) {
+    onProgress?.call(const BaiduUploadProgress('正在获取上传节点', 0.16));
+    for (var position = 0; position < required.length; position++) {
+      final index = required[position];
+      final fraction = 0.2 + 0.72 * (position / required.length);
+      onProgress?.call(
+        BaiduUploadProgress(
+          '正在上传分片 ${position + 1}/${required.length}',
+          fraction,
+        ),
+      );
       await _uploadBlock(
         token: token,
         host: host,
@@ -623,8 +681,15 @@ class BaiduNetdiskService {
         index: index,
         bytes: blocks[index],
       );
+      onProgress?.call(
+        BaiduUploadProgress(
+          '已上传分片 ${position + 1}/${required.length}',
+          0.2 + 0.72 * ((position + 1) / required.length),
+        ),
+      );
     }
 
+    onProgress?.call(const BaiduUploadProgress('正在完成云端备份', 0.96));
     final created = await _postFormJson(
       Uri.https('pan.baidu.com', '/rest/2.0/xpan/file', {
         'method': 'create',
@@ -643,6 +708,7 @@ class BaiduNetdiskService {
       operation: '完成百度网盘备份上传',
     );
     _ensureApiOk(created, operation: '完成百度网盘备份上传');
+    onProgress?.call(const BaiduUploadProgress('云端备份已完成', 1));
   }
 
   Future<void> _uploadBlock({
@@ -653,18 +719,6 @@ class BaiduNetdiskService {
     required int index,
     required Uint8List bytes,
   }) async {
-    final boundary =
-        '----LiKeChengBaidu${DateTime.now().microsecondsSinceEpoch}';
-    final body = BytesBuilder(copy: false)
-      ..add(
-        utf8.encode(
-          '--$boundary\r\n'
-          'Content-Disposition: form-data; name="file"; filename="part-$index"\r\n'
-          'Content-Type: application/octet-stream\r\n\r\n',
-        ),
-      )
-      ..add(bytes)
-      ..add(utf8.encode('\r\n--$boundary--\r\n'));
     final uri = host.replace(
       path: '/rest/2.0/pcs/superfile2',
       queryParameters: {
@@ -676,13 +730,13 @@ class BaiduNetdiskService {
         'partseq': '$index',
       },
     );
-    final response = await _client.post(
-      uri,
-      headers: {
-        'User-Agent': _userAgent,
-        'Content-Type': 'multipart/form-data; boundary=$boundary',
-      },
-      body: body.takeBytes(),
+    final request = http.MultipartRequest('POST', uri)
+      ..headers['User-Agent'] = _userAgent
+      ..files.add(
+        http.MultipartFile.fromBytes('file', bytes, filename: 'part-$index'),
+      );
+    final response = await http.Response.fromStream(
+      await _client.send(request),
     );
     final data = _decodeMap(response.bodyBytes);
     if (response.statusCode != 200) {

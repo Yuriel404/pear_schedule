@@ -57,6 +57,19 @@
 - `release.yml` 的产物与 GitHub Release 资产加入公告、校历 JSON，便于随后同步
   到 CDN。App 运行时仍只读 CDN，仓库文件不会直接改变线上内容。
 
+## 百度网盘上传性能
+
+- 导出备份的 JSON 编码、PBKDF2 密钥派生与 AES-GCM 加密统一通过 `compute`
+  放到后台 isolate，避免备份较大时阻塞 Flutter 主线程。
+- 百度整包 MD5、分片 MD5 与 slice MD5 同样在后台 isolate 计算。上传分片改用
+  `MultipartRequest` 流式发送，不再在主 isolate 同步拼接 4 MB 的 multipart
+  内存体。
+- 百度渠道把背景图作为独立文件上传，因此主加密备份排除
+  `schedule_background_base64`，但继续保留变换、透明度和其它背景设置。GitHub
+  与 WebDAV 仍使用包含背景图字节的完整备份。
+- `BaiduUploadProgress` 提供目录准备、创建任务、分片上传和完成阶段；备份卡片
+  只显示确定性进度与阶段文字，避免用户把正常网络等待误判为界面卡死。
+
 ## 官方课程大纲 WebVPN
 
 - 根因一：`webvpn.njust.edu.cn/login` 会跳转到 `http://ids.njust.edu.cn`。

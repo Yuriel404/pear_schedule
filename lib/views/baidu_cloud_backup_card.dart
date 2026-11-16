@@ -16,6 +16,7 @@ class BaiduCloudBackupCard extends StatefulWidget {
     super.key,
     required this.createBackup,
     required this.onRestoreBackup,
+    this.createBackupWithoutBackground,
     this.service,
   });
 
@@ -23,6 +24,11 @@ class BaiduCloudBackupCard extends StatefulWidget {
   final Future<({Uint8List bytes, String name, bool passwordProtected})?>
   Function()
   createBackup;
+
+  /// 百度渠道会把背景图单独上传，主备份因此不再重复携带背景图字节。
+  final Future<({Uint8List bytes, String name, bool passwordProtected})?>
+  Function()?
+  createBackupWithoutBackground;
 
   /// 云端备份下载完成后，由备份页询问口令并立即按选定策略恢复。
   final Future<void> Function(
@@ -51,6 +57,8 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
   bool _loading = true;
   bool _busy = false;
   bool _waitingForOAuth = false;
+  String? _progressLabel;
+  double? _progress;
 
   bool get _supported =>
       !kIsWeb &&
@@ -161,24 +169,55 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
     try {
       appVersion = await dependencies.about.localVersion();
     } catch (_) {}
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _progressLabel = '正在生成加密备份…';
+      _progress = null;
+    });
     try {
-      final backup = await widget.createBackup();
+      final backup =
+          await (widget.createBackupWithoutBackground ?? widget.createBackup)();
       if (backup == null) {
-        if (mounted) setState(() => _busy = false);
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _progressLabel = null;
+          });
+        }
         return;
       }
-      await _service.uploadBackup(bytes: backup.bytes, fileName: backup.name);
+      _setProgress('正在上传完整备份', 0);
+      await _service.uploadBackup(
+        bytes: backup.bytes,
+        fileName: backup.name,
+        onProgress: (progress) {
+          _setProgress(
+            progress.label,
+            progress.fraction?.clamp(0, 0.76).toDouble(),
+          );
+        },
+      );
       final background = settings.scheduleBackgroundBytes;
       String? backgroundFileName;
       if (background != null) {
         backgroundFileName = _backgroundFileName(background);
+        _setProgress('正在上传独立背景图', 0.78);
         await _service.uploadBackground(
           bytes: background,
           fileName: backgroundFileName,
+          onProgress: (progress) {
+            final fraction = progress.fraction;
+            _setProgress(
+              '背景图：${progress.label}',
+              fraction == null
+                  ? null
+                  : 0.78 + fraction.clamp(0, 1).toDouble() * 0.18,
+            );
+          },
         );
       }
       try {
+        _setProgress('正在写入备份版本信息', 0.98);
         await _service.uploadBackupMetadata(
           backupFileName: backup.name,
           metadata: buildBaiduBackupMetadata(
@@ -193,12 +232,18 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
         // 元数据只影响列表展示，不能因此丢掉已经上传成功的备份本体。
       }
       if (!mounted) return;
-      setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        _progressLabel = null;
+        _progress = null;
+      });
       _toast(background == null ? '备份已上传到百度网盘' : '备份与独立背景图已上传');
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _busy = false;
+        _progressLabel = null;
+        _progress = null;
         _error = _describe(error);
       });
     }
@@ -206,11 +251,18 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
 
   Future<void> _restore() async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _progressLabel = '正在读取云端备份列表…';
+      _progress = null;
+    });
     try {
       final catalog = await _service.listRestoreCatalog();
       if (!mounted) return;
-      setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        _progressLabel = null;
+      });
       if (catalog.versions.isEmpty) {
         _toast('百度网盘里还没有梨课程备份');
         return;
@@ -249,7 +301,10 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
         ),
       );
       if (options == null || !mounted) return;
-      setState(() => _busy = true);
+      setState(() {
+        _busy = true;
+        _progressLabel = '正在下载备份…';
+      });
       final bytes = await _service.downloadFile(version.file);
       if (!mounted) return;
       await widget.onRestoreBackup(
@@ -259,11 +314,17 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
         options.restoreBackground,
       );
       if (!mounted) return;
-      setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        _progressLabel = null;
+        _progress = null;
+      });
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _busy = false;
+        _progressLabel = null;
+        _progress = null;
         _error = _describe(error);
       });
     }
@@ -284,6 +345,14 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _setProgress(String label, double? fraction) {
+    if (!mounted) return;
+    setState(() {
+      _progressLabel = label;
+      _progress = fraction;
+    });
   }
 
   String _describe(Object error) =>
@@ -426,7 +495,14 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
               ),
             if (_busy) ...[
               const SizedBox(height: 10),
-              const LinearProgressIndicator(minHeight: 2),
+              if (_progressLabel != null) ...[
+                Text(
+                  _progressLabel!,
+                  style: TextStyle(fontSize: 11.5, color: secondary),
+                ),
+                const SizedBox(height: 5),
+              ],
+              LinearProgressIndicator(value: _progress, minHeight: 2),
             ],
           ],
         ],

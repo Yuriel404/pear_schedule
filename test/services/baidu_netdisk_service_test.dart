@@ -237,14 +237,19 @@ void main() {
       throw StateError('unexpected request ${request.method} ${request.url}');
     });
     final service = BaiduNetdiskService(client: client, storage: storage);
+    final progress = <BaiduUploadProgress>[];
 
     final path = await service.uploadBackup(
       bytes: Uint8List.fromList(utf8.encode('encrypted-backup')),
       fileName: 'backup.likecheng',
+      onProgress: progress.add,
     );
 
     expect(path, '/apps/LiKeCheng/backup.likecheng');
     expect(operations, ['root', 'precreate', 'locate', 'upload', 'create']);
+    expect(progress, isNotEmpty);
+    expect(progress.last.fraction, 1);
+    expect(progress.last.label, '云端备份已完成');
   });
 
   test('云端列表区分加密备份与单独背景图', () async {

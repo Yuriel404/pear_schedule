@@ -94,12 +94,25 @@ class _BackupPageState extends State<BackupPage> {
 
   Future<({Uint8List bytes, String name, bool passwordProtected})?>
   _createBackupForCloud() async {
+    return _createCloudBackup(includeBackgroundBytes: true);
+  }
+
+  Future<({Uint8List bytes, String name, bool passwordProtected})?>
+  _createBackupForBaiduCloud() async {
+    return _createCloudBackup(includeBackgroundBytes: false);
+  }
+
+  Future<({Uint8List bytes, String name, bool passwordProtected})?>
+  _createCloudBackup({required bool includeBackgroundBytes}) async {
     final choice = await _promptBackupPassword(cloud: true);
     if (choice == null || !mounted) return null;
     final password = choice.password;
     setState(() => _busy = true);
     try {
-      final result = await _service.export(password: password);
+      final result = await _service.export(
+        password: password,
+        includeBackgroundBytes: includeBackgroundBytes,
+      );
       if (!mounted) return null;
       return (
         bytes: result.bytes,
@@ -334,6 +347,7 @@ class _BackupPageState extends State<BackupPage> {
           const SizedBox(height: 12),
           BaiduCloudBackupCard(
             createBackup: _createBackupForCloud,
+            createBackupWithoutBackground: _createBackupForBaiduCloud,
             onRestoreBackup: _restoreCloudBackup,
           ),
           const SizedBox(height: 12),

@@ -117,6 +117,27 @@ void main() {
     expect(prefs.getString('schedule_background_transform'), '{"scale":1}');
   });
 
+  test('百度云主备份排除背景图字节但保留背景显示参数', () async {
+    SharedPreferences.setMockInitialValues({
+      'schedule_background_base64': 'large-background-image',
+      'schedule_background_transform': '{"scale":2}',
+      'schedule_background_opacity': 0.72,
+    });
+    final service = BackupService();
+    final exported = await service.export(
+      password: '',
+      includeBackgroundBytes: false,
+    );
+
+    SharedPreferences.setMockInitialValues({});
+    await service.restore(bytes: exported.bytes, password: '');
+    final prefs = await SharedPreferences.getInstance();
+
+    expect(prefs.getString('schedule_background_base64'), isNull);
+    expect(prefs.getString('schedule_background_transform'), '{"scale":2}');
+    expect(prefs.getDouble('schedule_background_opacity'), 0.72);
+  });
+
   test('导出后能原样恢复用户数据', () async {
     final service = BackupService();
     final exported = await service.export(password: '123456');
