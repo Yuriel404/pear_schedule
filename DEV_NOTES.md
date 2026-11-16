@@ -70,6 +70,21 @@
 - `BaiduUploadProgress` 提供目录准备、创建任务、分片上传和完成阶段；备份卡片
   只显示确定性进度与阶段文字，避免用户把正常网络等待误判为界面卡死。
 
+## WebDAV 备份
+
+- 客户端直接连接用户填写的 WebDAV 目录，不使用梨课程网关。协议只依赖标准
+  `PROPFIND`、`PUT`、`GET` 和 `DELETE`，目录地址统一补齐末尾斜杠。
+- WebDAV 账号密码保存在本机 SharedPreferences。密码写入前使用现有
+  `obfuscateCredential` 做本地混淆，读取时兼容历史明文；界面仍明确提示建议使用
+  网盘应用密码，而不是账号登录密码。
+- `WebDavBackupService` 可注入 `http.Client`。目录解析只保留
+  `.likecheng` 文件，跳过目录和其它文件，按修改时间倒序；RFC1123、RFC850、
+  asctime 与 ISO 8601 时间格式都有测试。
+- 上传前立即锁定按钮，避免用户以为没有响应而重复点击。上传和恢复共用云端恢复
+  面板；WebDAV 没有独立背景图文件，因此恢复时会询问是否恢复主备份内的背景图。
+- `tool/webdav_test_server.py` 提供零依赖本地联调服务器，`tool/_webdav_root/`
+  仅是本地产物并已忽略。
+
 ## 官方课程大纲 WebVPN
 
 - 根因一：`webvpn.njust.edu.cn/login` 会跳转到 `http://ids.njust.edu.cn`。

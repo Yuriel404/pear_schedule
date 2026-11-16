@@ -109,4 +109,57 @@ void main() {
     expect(result?.policy, BackupRestorePolicy.overwrite);
     expect(result?.restoreBackground, isFalse);
   });
+
+  testWidgets('本地文件模式无元数据时也能勾选恢复背景图', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    CloudBackupRestoreOptions? result;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () async {
+                  result =
+                      await showModalBottomSheet<CloudBackupRestoreOptions>(
+                        context: context,
+                        isScrollControlled: true,
+                        useSafeArea: true,
+                        builder: (_) => CloudBackupRestoreSheet(
+                          fileName: '本地备份.zip',
+                          createdAt: DateTime(2026, 11, 16, 9, 5),
+                          fileSizeBytes: 2048,
+                          allowBackgroundRestore: true,
+                          title: '从备份恢复',
+                        ),
+                      );
+                },
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    // 显示了背景图勾选项（无缩略图、无体积），且标题为本地语境。
+    expect(find.text('从备份恢复'), findsOneWidget);
+    expect(find.text('同时恢复背景图'), findsOneWidget);
+    expect(find.textContaining('2.0 KB'), findsOneWidget);
+
+    await tester.tap(find.text('仅补齐缺失项'));
+    await tester.pump();
+    await tester.tap(find.text('继续恢复'));
+    await tester.pumpAndSettle();
+
+    expect(result?.policy, BackupRestorePolicy.keepExisting);
+    expect(result?.restoreBackground, isTrue);
+  });
 }

@@ -80,3 +80,9 @@ tool/_probe_out/
 
 # Android 构建产物（含 Gradle 报告），不入库
 /android/build/
+
+# WebDAV 本地测试服务的数据目录（tool/webdav_test_server.py）
+/tool/_webdav_root/
+
+# WebDAV 本地联调截图与 UI 层级转储
+/_wb_*

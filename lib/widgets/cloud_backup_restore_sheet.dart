@@ -94,12 +94,25 @@ class CloudBackupRestoreSheet extends StatefulWidget {
     required this.createdAt,
     this.passwordProtected,
     this.background,
+    this.fileSizeBytes,
+    this.allowBackgroundRestore = false,
+    this.title = '选择恢复方式',
   });
 
   final String fileName;
   final DateTime createdAt;
   final bool? passwordProtected;
   final CloudBackupBackgroundInfo? background;
+
+  /// 本地文件恢复时没有云端元数据，仍可展示备份体积（若已知）。
+  final int? fileSizeBytes;
+
+  /// 备份可能带背景图、但无法给出缩略图/体积时（如本地文件），设为 true 以
+  /// 显示不带缩略图的「恢复背景图」勾选项。云端有 [background] 时无需设此项。
+  final bool allowBackgroundRestore;
+
+  /// 面板标题。云端统一为「选择恢复方式」，本地沿用「从备份恢复」的语境。
+  final String title;
 
   @override
   State<CloudBackupRestoreSheet> createState() =>
@@ -125,7 +138,7 @@ class _CloudBackupRestoreSheetState extends State<CloudBackupRestoreSheet> {
           padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
           children: [
             Text(
-              '选择恢复方式',
+              widget.title,
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
@@ -140,6 +153,7 @@ class _CloudBackupRestoreSheetState extends State<CloudBackupRestoreSheet> {
             const SizedBox(height: 3),
             Text(
               '${formatCloudBackupTime(widget.createdAt)}'
+              '${widget.fileSizeBytes != null ? '  ${formatCloudBackupBytes(widget.fileSizeBytes!)}' : ''}'
               '${_passwordLabel(widget.passwordProtected)}',
               style: TextStyle(fontSize: 12, height: 1.45, color: secondary),
             ),
@@ -161,14 +175,15 @@ class _CloudBackupRestoreSheetState extends State<CloudBackupRestoreSheet> {
               onTap: () =>
                   setState(() => _policy = BackupRestorePolicy.keepExisting),
             ),
-            if (background != null) ...[
+            if (background != null || widget.allowBackgroundRestore) ...[
               const SizedBox(height: 8),
               Material(
                 color: AppColors.cardSoft(context),
                 borderRadius: BorderRadius.circular(14),
                 child: Column(
                   children: [
-                    if (background.thumbnailUrl.isNotEmpty)
+                    if (background != null &&
+                        background.thumbnailUrl.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
                         child: ClipRRect(
@@ -209,8 +224,10 @@ class _CloudBackupRestoreSheetState extends State<CloudBackupRestoreSheet> {
                         ),
                       ),
                       subtitle: Text(
-                        '${formatCloudBackupBytes(background.sizeBytes)}'
-                        '  位置、缩放和旋转会随备份一起恢复',
+                        background == null
+                            ? '若备份含背景图，位置、缩放和旋转会一起恢复'
+                            : '${formatCloudBackupBytes(background.sizeBytes)}'
+                                  '  位置、缩放和旋转会随备份一起恢复',
                         style: TextStyle(fontSize: 11.5, color: secondary),
                       ),
                     ),
@@ -228,7 +245,9 @@ class _CloudBackupRestoreSheetState extends State<CloudBackupRestoreSheet> {
                         CloudBackupRestoreOptions(
                           policy: _policy!,
                           restoreBackground:
-                              background != null && _restoreBackground,
+                              (background != null ||
+                                  widget.allowBackgroundRestore) &&
+                              _restoreBackground,
                         ),
                       ),
                 child: const Text('继续恢复'),
