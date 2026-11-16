@@ -752,24 +752,7 @@ class _ConsultCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    // 咨询区（部门）+ 状态徽标 + 时间：都不可无限伸展，
-                    // 长名称 + 大字体时靠 Expanded 与省略号兜底。
-                    if (item.zoneName.isNotEmpty) ...[
-                      _ZoneBadge(name: item.zoneName),
-                      const SizedBox(width: 6),
-                    ],
-                    _StateBadge(item: item),
-                    const Spacer(),
-                    Text(
-                      item.displayTime,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 10.5, color: secondary),
-                    ),
-                  ],
-                ),
+                ConsultMetaHeader(item: item),
                 const SizedBox(height: 6),
                 Text(
                   item.displayTitle,
@@ -838,6 +821,48 @@ class _ConsultCard extends StatelessWidget {
 }
 
 /// 咨询区（部门）徽标。
+class ConsultMetaHeader extends StatelessWidget {
+  const ConsultMetaHeader({super.key, required this.item, this.compact = true});
+
+  final ZxzxConsultItem item;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 3,
+          child: item.zoneName.isEmpty
+              ? const SizedBox.shrink()
+              : Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: _ZoneBadge(name: item.zoneName),
+                ),
+        ),
+        const SizedBox(width: 6),
+        _StateBadge(item: item),
+        const SizedBox(width: 8),
+        Flexible(
+          flex: 2,
+          child: Text(
+            item.displayTime,
+            maxLines: 1,
+            textAlign: TextAlign.right,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: compact ? 10.5 : 11.5,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 咨询区（部门）徽标。
 class _ZoneBadge extends StatelessWidget {
   const _ZoneBadge({required this.name});
 
@@ -846,7 +871,6 @@ class _ZoneBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      constraints: const BoxConstraints(maxWidth: 160),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: AppColors.primaryDeep.withValues(alpha: 0.12),
@@ -854,7 +878,8 @@ class _ZoneBadge extends StatelessWidget {
       ),
       child: Text(
         name,
-        maxLines: 1,
+        maxLines: 2,
+        softWrap: true,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(
           fontSize: 10.5,
@@ -1022,7 +1047,6 @@ class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
   @override
   Widget build(BuildContext context) {
     final titleColor = AppColors.textPrimary(context);
-    final secondary = AppColors.textSecondary(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -1044,20 +1068,7 @@ class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
-                Row(
-                  children: [
-                    if (_detail!.item.zoneName.isNotEmpty) ...[
-                      _ZoneBadge(name: _detail!.item.zoneName),
-                      const SizedBox(width: 6),
-                    ],
-                    _StateBadge(item: _detail!.item),
-                    const Spacer(),
-                    Text(
-                      _detail!.item.displayTime,
-                      style: TextStyle(fontSize: 11.5, color: secondary),
-                    ),
-                  ],
-                ),
+                ConsultMetaHeader(item: _detail!.item, compact: false),
                 const SizedBox(height: 10),
                 Text(
                   _detail!.item.displayTitle,

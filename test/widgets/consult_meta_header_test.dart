@@ -1,0 +1,40 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:njust_schedule/models/zxzx_consult.dart';
+import 'package:njust_schedule/views/zxzx_consult_page.dart';
+
+void main() {
+  testWidgets('咨询浏览元信息行允许长部门名折行且不溢出', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final item = ZxzxConsultItem.fromJson({
+      'WID': 'test',
+      'ZXBT': '测试咨询',
+      'ZXQMC': '计算机科学与工程学院智能科学与技术系联合培养办公室',
+      'ZT': '等待相关部门处理',
+      'TWSJ': '2026-11-16 09:30:00',
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 260,
+                child: ConsultMetaHeader(item: item, compact: false),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text(item.displayTime), findsOneWidget);
+  });
+}
