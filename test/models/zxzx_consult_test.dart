@@ -79,7 +79,7 @@ void main() {
       expect(item.title, '校园网怎么连');
       expect(item.content, '宿舍区连不上校园网');
       expect(item.asker, '张三');
-      expect(item.displayTime, '2026-10-31 21:05:00');
+      expect(item.displayTime, '2026/10/31 21:05');
       expect(item.replied, isTrue);
       expect(item.stateLabel, '已回复');
       expect(item.zoneName, '信息化建设与管理处');
@@ -87,7 +87,7 @@ void main() {
       expect(item.typeName, '咨询');
       expect(item.replyContent, '请查看设置里的校园网指南');
       expect(item.replier, '信息办');
-      expect(item.displayReplyTime, '2026-11-01 09:30:00');
+      expect(item.displayReplyTime, '2026/11/01 09:30');
       expect(item.imageToken, 'token123');
     });
 
@@ -174,7 +174,7 @@ void main() {
       expect(detail, isNotNull);
       expect(detail!.replies, hasLength(1));
       expect(detail.replies.first.content, '答复内容');
-      expect(detail.replies.first.displayTime, '2026-11-01 08:00:00');
+      expect(detail.replies.first.displayTime, '2026/11/01 08:00');
     });
 
     test('嵌套对象里的回复列表也能识别', () {
@@ -275,7 +275,7 @@ void main() {
       expect(item.replyContent, '同学您好！你反映的情况已核实，学校已计划对第二教学楼进行维修');
       expect(item.replier, '夏阳');
       expect(item.replierId, '22011044');
-      expect(item.displayReplyTime, '2026-05-14 19:46:21');
+      expect(item.displayReplyTime, '2026/05/14 19:46');
       expect(item.replied, isTrue);
     });
 
@@ -362,6 +362,34 @@ void main() {
       expect(item.replier, isEmpty);
       expect(item.replierId, '22021155');
       expect(item.replied, isTrue);
+    });
+  });
+
+  group('时间展示格式', () {
+    ZxzxConsultItem withAskedAt(String value) =>
+        ZxzxConsultItem.fromJson({'WID': 't', 'ZXBT': '标题', 'TWSJ': value});
+
+    test('统一排成 yyyy/MM/dd HH:mm', () {
+      // 学校接口实际出现过的几种形态。
+      const cases = {
+        '2026-11-04 09:12:33': '2026/11/04 09:12',
+        '2026-11-04 09:12:33.0': '2026/11/04 09:12',
+        '2026-11-04T09:12:33': '2026/11/04 09:12',
+        '2026/11/04 09:12': '2026/11/04 09:12',
+        '2026-11-04': '2026/11/04',
+      };
+      cases.forEach((raw, expected) {
+        expect(withAskedAt(raw).displayTime, expected, reason: raw);
+      });
+    });
+
+    test('缺位补零，单数字月日与小时也补齐', () {
+      expect(withAskedAt('2026-1-4 9:05:00').displayTime, '2026/01/04 09:05');
+    });
+
+    test('认不出的形态退回原文，不吞掉时间', () {
+      expect(withAskedAt('昨晚 21:05').displayTime, '昨晚 21:05');
+      expect(withAskedAt('').displayTime, isEmpty);
     });
   });
 }

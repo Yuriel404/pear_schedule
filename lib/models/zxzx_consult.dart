@@ -150,6 +150,36 @@ String _trimMillis(String value) {
   return dot > 0 ? value.substring(0, dot) : value;
 }
 
+/// 展示用时间：统一排版成 `yyyy/MM/dd HH:mm`。
+///
+/// 服务端返回的时间形态并不统一（`2026-11-04 09:12:33`、带毫秒 `.0`、
+/// ISO 的 `T` 分隔、`/` 分隔都出现过），这里解析后按同一种写法排版。
+/// 认不出的形态退回原文（仅去掉毫秒）——宁可显示原样，也不要把时间吞掉。
+String _formatDisplayTime(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  final parts = trimmed.replaceFirst('T', ' ').split(RegExp(r'\s+'));
+  final dateParts = parts.first.split(RegExp(r'[-/]'));
+  if (dateParts.length != 3) return _trimMillis(trimmed);
+  final year = int.tryParse(dateParts[0]);
+  final month = int.tryParse(dateParts[1]);
+  final day = int.tryParse(dateParts[2]);
+  if (year == null || month == null || day == null) {
+    return _trimMillis(trimmed);
+  }
+  final date =
+      '${_padNumber(year, 4)}/${_padNumber(month, 2)}/${_padNumber(day, 2)}';
+  if (parts.length < 2) return date;
+  final timeParts = parts[1].split(':');
+  final hour = int.tryParse(timeParts.first);
+  if (hour == null) return date;
+  final minute = timeParts.length > 1 ? int.tryParse(timeParts[1]) : null;
+  return '$date ${_padNumber(hour, 2)}:${_padNumber(minute ?? 0, 2)}';
+}
+
+String _padNumber(int value, int width) =>
+    value.toString().padLeft(width, '0');
+
 /// 咨询区（部门）：提问要选一个区，浏览按区过滤。
 class ZxzxZone {
   const ZxzxZone({required this.wid, required this.name});
@@ -355,8 +385,8 @@ class ZxzxConsultItem {
   }
 
   String get displayTitle => title.isEmpty ? content : title;
-  String get displayTime => _trimMillis(askedAt);
-  String get displayReplyTime => _trimMillis(repliedAt);
+  String get displayTime => _formatDisplayTime(askedAt);
+  String get displayReplyTime => _formatDisplayTime(repliedAt);
 
   static bool _isNumeric(String value) => num.tryParse(value) != null;
 
@@ -437,7 +467,7 @@ class ZxzxReply {
     );
   }
 
-  String get displayTime => _trimMillis(repliedAt);
+  String get displayTime => _formatDisplayTime(repliedAt);
 }
 
 /// 咨询详情：提问本体 + 回复记录列表。

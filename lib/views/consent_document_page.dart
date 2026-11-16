@@ -4,53 +4,60 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 
 /// 阅读并确认长文本的返回值。
+///
+/// [accepted] 为 false 表示用户拒绝（或直接返回），调用方应退出功能入口。
 class ConsentDocumentResult {
-  const ConsentDocumentResult({
-    required this.accepted,
-    this.dontRemind = false,
-  });
+  const ConsentDocumentResult({required this.accepted, this.dontRemind = false});
 
   final bool accepted;
   final bool dontRemind;
 }
 
-/// 展示一份必须阅读到底才能确认的长文本。
+/// 以全屏路由页展示一份必须阅读到底才能确认的长文本。
 ///
-/// 适合免责声明、管理办法、隐私政策这类不能只靠一个 AlertDialog 承载的
-/// 内容。正文按空行和小标题分段，底部固定显示阅读状态与操作按钮。
-Future<ConsentDocumentResult?> showConsentDocumentDialog(
+/// 适合免责声明、管理办法、隐私政策这类正文动辄上千字、要滚到底才能确认的
+/// 文档。**不要用 Dialog 承载**：全屏弹窗既拿不到标题栏与页面转场，系统返回
+/// 键也容易被 `PopScope` 吞掉，用户按返回毫无反应。
+///
+/// 语义仍是模态的——路由用 `fullscreenDialog: true` 推入，AppBar 显示关闭按钮，
+/// 返回或关闭都等价于「不同意」，返回值 `null`。
+Future<ConsentDocumentResult?> showConsentDocumentPage(
   BuildContext context, {
   required String title,
   required String content,
   String? subtitle,
+  String appBarTitle = '免责声明',
   String acceptLabel = '同意并继续',
   String declineLabel = '不同意并退出',
   bool allowDontRemind = false,
   String dontRemindTitle = '不再提醒',
   String? dontRemindDescription,
 }) {
-  return showDialog<ConsentDocumentResult>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => ConsentDocumentDialog(
-      title: title,
-      subtitle: subtitle,
-      content: content,
-      acceptLabel: acceptLabel,
-      declineLabel: declineLabel,
-      allowDontRemind: allowDontRemind,
-      dontRemindTitle: dontRemindTitle,
-      dontRemindDescription: dontRemindDescription,
+  return Navigator.of(context).push<ConsentDocumentResult>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => ConsentDocumentPage(
+        title: title,
+        subtitle: subtitle,
+        appBarTitle: appBarTitle,
+        content: content,
+        acceptLabel: acceptLabel,
+        declineLabel: declineLabel,
+        allowDontRemind: allowDontRemind,
+        dontRemindTitle: dontRemindTitle,
+        dontRemindDescription: dontRemindDescription,
+      ),
     ),
   );
 }
 
-class ConsentDocumentDialog extends StatefulWidget {
-  const ConsentDocumentDialog({
+class ConsentDocumentPage extends StatefulWidget {
+  const ConsentDocumentPage({
     super.key,
     required this.title,
     required this.content,
     this.subtitle,
+    this.appBarTitle = '免责声明',
     this.acceptLabel = '同意并继续',
     this.declineLabel = '不同意并退出',
     this.allowDontRemind = false,
@@ -58,8 +65,12 @@ class ConsentDocumentDialog extends StatefulWidget {
     this.dontRemindDescription,
   });
 
+  /// 正文大标题（导航栏只放短标题，避免长标题被省略号截断）。
   final String title;
   final String? subtitle;
+
+  /// 导航栏标题。
+  final String appBarTitle;
   final String content;
   final String acceptLabel;
   final String declineLabel;
@@ -68,10 +79,10 @@ class ConsentDocumentDialog extends StatefulWidget {
   final String? dontRemindDescription;
 
   @override
-  State<ConsentDocumentDialog> createState() => _ConsentDocumentDialogState();
+  State<ConsentDocumentPage> createState() => _ConsentDocumentPageState();
 }
 
-class _ConsentDocumentDialogState extends State<ConsentDocumentDialog> {
+class _ConsentDocumentPageState extends State<ConsentDocumentPage> {
   final ScrollController _scroll = ScrollController();
   final ValueNotifier<bool> _readToEnd = ValueNotifier<bool>(false);
   bool _dontRemind = false;
@@ -116,76 +127,69 @@ class _ConsentDocumentDialogState extends State<ConsentDocumentDialog> {
   @override
   Widget build(BuildContext context) {
     final blocks = _parseConsentBlocks(widget.content);
-    return PopScope(
-      canPop: false,
-      child: Dialog.fullscreen(
-        backgroundColor: AppColors.scheduleGridBackground(context),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.only(
-                  top: MediaQuery.paddingOf(context).top + 18,
-                ),
-                child: _Header(title: widget.title, subtitle: widget.subtitle),
-              ),
-              Expanded(
-                child: NotificationListener<ScrollMetricsNotification>(
-                  onNotification: (_) {
-                    WidgetsBinding.instance.addPostFrameCallback(
-                      (_) => _updateReadingProgress(),
-                    );
-                    return false;
-                  },
-                  child: Scrollbar(
-                    controller: _scroll,
-                    thumbVisibility: true,
-                    child: SingleChildScrollView(
-                      controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(22, 4, 22, 24),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 760),
-                          child: SelectionArea(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (
-                                  var index = 0;
-                                  index < blocks.length;
-                                  index++
-                                )
-                                  _ConsentBlockView(
-                                    block: blocks[index],
-                                    isLast: index == blocks.length - 1,
-                                  ),
-                              ],
-                            ),
-                          ),
+    return Scaffold(
+      backgroundColor: AppColors.scheduleGridBackground(context),
+      appBar: AppBar(title: Text(widget.appBarTitle)),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 10, 22, 14),
+            child: _Header(title: widget.title, subtitle: widget.subtitle),
+          ),
+          Expanded(
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (_) {
+                WidgetsBinding.instance.addPostFrameCallback(
+                  (_) => _updateReadingProgress(),
+                );
+                return false;
+              },
+              child: Scrollbar(
+                controller: _scroll,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(22, 4, 22, 24),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: SelectionArea(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (
+                              var index = 0;
+                              index < blocks.length;
+                              index++
+                            )
+                              _ConsentBlockView(
+                                block: blocks[index],
+                                isLast: index == blocks.length - 1,
+                              ),
+                          ],
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-              _Footer(
-                readToEnd: _readToEnd,
-                allowDontRemind: widget.allowDontRemind,
-                dontRemind: _dontRemind,
-                dontRemindTitle: widget.dontRemindTitle,
-                dontRemindDescription: widget.dontRemindDescription,
-                acceptLabel: widget.acceptLabel,
-                declineLabel: widget.declineLabel,
-                onDontRemindChanged: (value) {
-                  setState(() => _dontRemind = value);
-                },
-                onDecline: () => _finish(false),
-                onAccept: () => _finish(true),
-              ),
-            ],
+            ),
           ),
-        ),
+          _Footer(
+            readToEnd: _readToEnd,
+            allowDontRemind: widget.allowDontRemind,
+            dontRemind: _dontRemind,
+            dontRemindTitle: widget.dontRemindTitle,
+            dontRemindDescription: widget.dontRemindDescription,
+            acceptLabel: widget.acceptLabel,
+            declineLabel: widget.declineLabel,
+            onDontRemindChanged: (value) {
+              setState(() => _dontRemind = value);
+            },
+            onDecline: () => _finish(false),
+            onAccept: () => _finish(true),
+          ),
+        ],
       ),
     );
   }
@@ -199,33 +203,30 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 0, 22, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 21,
+            height: 1.35,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary(context),
+          ),
+        ),
+        if (subtitle?.trim().isNotEmpty ?? false) ...[
+          const SizedBox(height: 5),
           Text(
-            title,
+            subtitle!.trim(),
             style: TextStyle(
-              fontSize: 21,
-              height: 1.35,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary(context),
+              fontSize: 12.5,
+              height: 1.45,
+              color: AppColors.textSecondary(context),
             ),
           ),
-          if (subtitle?.trim().isNotEmpty ?? false) ...[
-            const SizedBox(height: 5),
-            Text(
-              subtitle!.trim(),
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.45,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 }

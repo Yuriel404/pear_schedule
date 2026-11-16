@@ -9,8 +9,8 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
-import '../widgets/consent_document_dialog.dart';
 import '../widgets/list_skeleton.dart';
+import 'consent_document_page.dart';
 import 'zxzx_consult_ask_page.dart';
 
 /// 师生服务平台（ehall 微应用 zxzxapp，在线咨询）。
@@ -78,7 +78,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       // 本地存储异常时照常展示：声明不能因为读不到设置被跳过。
     }
     if (!mounted) return false;
-    final result = await showConsentDocumentDialog(
+    final result = await showConsentDocumentPage(
       context,
       title: '梨课程「师生服务平台」功能免责声明',
       subtitle: '使用本功能前，请完整阅读并确认以下说明',
@@ -832,8 +832,9 @@ class ConsultMetaHeader extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // 左边（部门 + 状态）吃剩余宽度：长学院名在这里折行，
+        // 该被压缩的是它，不是右边的日期。
         Expanded(
-          flex: 3,
           child: item.zoneName.isEmpty
               ? const SizedBox.shrink()
               : Align(
@@ -844,16 +845,23 @@ class ConsultMetaHeader extends StatelessWidget {
         const SizedBox(width: 6),
         _StateBadge(item: item),
         const SizedBox(width: 8),
+        // 时间是定长信息，以前给 Flexible(flex: 2) + ellipsis，遇到长学院名
+        // 就被挤成「2026/11/1…」，末端时间直接看不见。
+        // 现在给足份额，空间实在不够时用 FittedBox 等比缩小——
+        // 宁可字小一点，也不要把时间裁掉一半。
         Flexible(
-          flex: 2,
-          child: Text(
-            item.displayTime,
-            maxLines: 1,
-            textAlign: TextAlign.right,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: compact ? 10.5 : 11.5,
-              color: AppColors.textSecondary(context),
+          flex: 1,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerEnd,
+            child: Text(
+              item.displayTime,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontSize: compact ? 10.5 : 11.5,
+                color: AppColors.textSecondary(context),
+              ),
             ),
           ),
         ),
