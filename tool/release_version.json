@@ -6,7 +6,8 @@
     "1.1.6": 10107,
     "1.1.7": 10110,
     "1.1.8": 10112,
-    "1.1.8-preview": 10117
+    "1.1.8-preview": 10117,
+    "1.2.0": 10118
   },
   "history": [
     {
@@ -462,6 +463,18 @@
       "action": "保持当前编号",
       "at": "2026-10-23T18:33:37.522981",
       "commit": "cf1e1b9"
+    },
+    {
+      "versionName": "1.2.0",
+      "versionCode": 10118,
+      "action": "保持当前编号",
+      "at": "2026-11-17T00:06:04.783500",
+      "commit": "43cddd8",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 52026362,
+      "verified": "ok",
+      "sha256": "0d9317b3dc077fa57e0fecd80ddb49cf771138e93653a04905300305c8b756d9"
     }
   ]
 }
