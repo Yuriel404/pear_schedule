@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../models/common_links.dart';
 import '../models/remote_notice.dart';
 import '../models/semester_date_catalog.dart';
 import 'diagnostic_log.dart';
@@ -33,6 +34,9 @@ class RemoteContentService {
     RemoteEndpoints.semesterDatesUrl,
   );
 
+  /// 常用链接表：分组、条目与地址，可随时在 CDN 上增删替换。
+  static final Uri commonLinksUri = Uri.parse(RemoteEndpoints.commonLinksUrl);
+
   /// 外部传入的 HTTP 客户端；为空时每次请求自建并及时关闭（便于测试注入）。
   final http.Client? _client;
 
@@ -54,6 +58,13 @@ class RemoteContentService {
     final payload = await _getJson(noticeUri, '公告');
     if (payload == null) return const [];
     return RemoteNotice.tryParseList(payload);
+  }
+
+  /// 拉取常用链接表。请求失败、响应为空、或解析不出 → 内置兜底表。
+  Future<CommonLinksCatalog> fetchCommonLinks() async {
+    final payload = await _getJson(commonLinksUri, '常用链接');
+    if (payload == null) return CommonLinksCatalog.builtIn;
+    return CommonLinksCatalog.tryParse(payload);
   }
 
   /// 拉取云端校历。请求失败、响应为空、或解析不出 → null。

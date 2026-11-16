@@ -1,4 +1,5 @@
 import '../repositories/notice_repository.dart';
+import '../repositories/common_links_repository.dart';
 import '../repositories/feature_flag_repository.dart';
 import '../repositories/update_repository.dart';
 import '../repositories/links_repository.dart';
@@ -220,6 +221,10 @@ class AppDependencies {
       devMode: devMode,
     );
     links = LinksViewModel(LinksRepository(ExternalLinkService()));
+    // 常用链接表：与公告 / 开关同源的 CDN，拉取失败由仓储回落到内置表。
+    commonLinks = CommonLinksRepository(
+      RemoteContentService(diagnostics: diagnostics, clock: serverClock),
+    );
     buildInfo = BuildInfoService();
     // 存储清理：清掉之后都能自动恢复的项目（图片缓存、日志、安装包、教务缓存、
     // 临时文件）。清空教务缓存要走仓库自己的 clearRemoteState，界面才能同步变空。
@@ -443,6 +448,9 @@ class AppDependencies {
   /// 存储与清理：统计并清理各类缓存与临时文件。
   late final StorageCleanupService storageCleanup;
   late final LinksViewModel links;
+
+  /// 常用链接表（云端 JSON + 内置兜底）。
+  late final CommonLinksRepository commonLinks;
 
   /// 更新提示与公告。
   late final NoticeViewModel notices;

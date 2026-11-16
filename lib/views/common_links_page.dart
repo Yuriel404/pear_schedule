@@ -2,20 +2,52 @@ import 'package:flutter/material.dart';
 import '../app/app_scope.dart';
 
 import '../app/app_colors.dart';
+import '../models/common_links.dart';
+import '../repositories/common_links_repository.dart';
 import '../services/favicon_url.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
+import '../widgets/cet_ticket_guide_dialog.dart';
 
-/// 常用链接页：按服务类型分组展示。
+/// 常用链接页：按服务类型分组展示，数据来自云端 JSON，内置表兜底。
 ///
-/// 分组口径：
-/// - 校园服务：校内自有服务（`*.njust.edu.cn`，含统一身份认证、校园网认证等）；
-/// - 考试与证书：四六级、计算机等级、普通话、CCF 等考试报名/成绩查询；
-/// - 学习与资源：在线课程平台与校园知识库/经验站点。
-/// 注：`neea.edu.cn`（四六级、计算机等级成绩）虽是 edu.cn 域名，
-/// 但属全国性考试服务而非校内服务，因此归入「考试与证书」。
-class CommonLinksPage extends StatelessWidget {
-  const CommonLinksPage({super.key});
+/// 分组口径由 CDN 上的 `common_links.json` 决定；内置表保留同一套默认分组，
+/// 云端故障或字段缺失时用它渲染，效果等同于没有云端功能。
+///
+/// 顶层分组本身也是默认收起的卡片，展开后才看到组内链接；「考试与证书」
+/// 里的 CET 三项再单独收一层子组——报名站停用「快速打印准考证」后，准考证
+/// 入口改成流程导览，平铺会占据整屏，收进子组更克制。
+class CommonLinksPage extends StatefulWidget {
+  const CommonLinksPage({super.key, this.repository});
+
+  /// 供测试注入；正式运行时从 [AppScope] 取全局仓储。
+  final CommonLinksRepository? repository;
+
+  @override
+  State<CommonLinksPage> createState() => _CommonLinksPageState();
+}
+
+class _CommonLinksPageState extends State<CommonLinksPage> {
+  final _expandedGroups = <String>{};
+  final _expandedSubgroups = <String>{};
+
+  /// 先渲染内置表，云端到达后再替换——首帧不空白，也不显示 loading 闪烁。
+  CommonLinksCatalog _catalog = CommonLinksCatalog.builtIn;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final repository =
+        widget.repository ?? AppScope.maybeOf(context)?.commonLinks;
+    if (repository == null) return;
+    final catalog = await repository.load();
+    if (!mounted) return;
+    setState(() => _catalog = catalog);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,101 +64,230 @@ class CommonLinksPage extends StatelessWidget {
           24 + bottomSafePadding(context),
         ),
         children: [
-          for (final group in _linkGroups) ...[
-            _GroupHeader(title: group.title),
-            for (final link in group.links)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: _LinkCard(title: link.title, url: link.url),
-              ),
-            const SizedBox(height: 4),
-          ],
+          for (final group in _catalog.groups) ..._buildGroup(group),
         ],
+      ),
+    );
+  }
+
+  List<Widget> _buildGroup(CommonLinkGroup group) {
+    final expanded = _expandedGroups.contains(group.title);
+    final children = <Widget>[
+      _CollapsibleGroupCard(
+        title: group.title,
+        icon: _iconForName(group.icon),
+        count: group.links.length + (group.subgroup?.links.length ?? 0),
+        expanded: expanded,
+        onTap: () => setState(() {
+          if (expanded) {
+            _expandedGroups.remove(group.title);
+          } else {
+            _expandedGroups.add(group.title);
+          }
+        }),
+      ),
+    ];
+    if (!expanded) return children;
+
+    final sub = group.subgroup;
+    if (sub != null) {
+      final subExpanded = _expandedSubgroups.contains(sub.title);
+      children.add(
+        _CollapsibleSubgroupHeader(
+          title: sub.title,
+          count: sub.links.length,
+          expanded: subExpanded,
+          onTap: () => setState(() {
+            if (subExpanded) {
+              _expandedSubgroups.remove(sub.title);
+            } else {
+              _expandedSubgroups.add(sub.title);
+            }
+          }),
+        ),
+      );
+      if (subExpanded) {
+        for (final link in sub.links) {
+          children.add(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: _LinkCard(
+                title: link.title,
+                url: link.url,
+                guide: link.guide,
+              ),
+            ),
+          );
+        }
+      }
+    }
+    for (final link in group.links) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: _LinkCard(title: link.title, url: link.url, guide: link.guide),
+        ),
+      );
+    }
+    children.add(const SizedBox(height: 12));
+    return children;
+  }
+}
+
+/// 把云端图标名映射成 Material 图标；未知名字回退到通用链接图标。
+IconData _iconForName(String name) => switch (name) {
+  'account_balance' => Icons.account_balance_rounded,
+  'fact_check' => Icons.fact_check_rounded,
+  'menu_book' => Icons.menu_book_rounded,
+  'school' => Icons.school_outlined,
+  'link' => Icons.link_rounded,
+  _ => Icons.link_rounded,
+};
+
+/// 可折叠子组标题：默认收起，点开才展示组内链接。
+class _CollapsibleSubgroupHeader extends StatelessWidget {
+  const _CollapsibleSubgroupHeader({
+    required this.title,
+    required this.count,
+    required this.expanded,
+    required this.onTap,
+  });
+
+  final String title;
+  final int count;
+  final bool expanded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.school_outlined,
+                  size: 18,
+                  color: AppColors.primaryDeep,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                ),
+                Text('$count 项', style: TextStyle(fontSize: 12, color: secondary)),
+                const SizedBox(width: 8),
+                Icon(
+                  expanded
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded,
+                  size: 20,
+                  color: secondary,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
-class _LinkGroup {
-  const _LinkGroup({required this.title, required this.links});
+/// 顶层分组卡片：默认收起，点整张卡展开/收起。
+///
+/// 用带阴影的实体卡片而不是纯文字标题，是为了让「这一层可以展开」在视觉上
+/// 一眼可辨—— subgroups 用浅色卡片，两层层级不会混淆。
+class _CollapsibleGroupCard extends StatelessWidget {
+  const _CollapsibleGroupCard({
+    required this.title,
+    required this.icon,
+    required this.count,
+    required this.expanded,
+    required this.onTap,
+  });
 
   final String title;
-  final List<_LinkItem> links;
-}
-
-class _LinkItem {
-  const _LinkItem(this.title, this.url);
-
-  final String title;
-  final String url;
-}
-
-const _linkGroups = <_LinkGroup>[
-  _LinkGroup(
-    title: '校园服务',
-    links: [
-      _LinkItem('南京理工大学/官网', 'https://www.njust.edu.cn/'),
-      _LinkItem('南京理工大学/统一身份认证平台', 'https://ehall2.njust.edu.cn/'),
-      _LinkItem('南京理工大学/研究生院', 'https://gs.njust.edu.cn/'),
-      _LinkItem('南京理工大学/教务处', 'https://jwc.njust.edu.cn/'),
-      _LinkItem('南京理工大学/图书馆', 'https://lib.njust.edu.cn/'),
-      _LinkItem('南京理工大学/WebVPN', 'https://webvpn.njust.edu.cn/'),
-      _LinkItem('校园网认证服务', 'https://m.njust.edu.cn'),
-      _LinkItem('南京理工大学/学校邮箱', 'https://mail.njust.edu.cn/'),
-      _LinkItem(
-        '南京理工大学/缴费平台',
-        'https://cwcmh.njust.edu.cn/payment/pay/payment.jsp',
-      ),
-      _LinkItem('南京理工大学/智慧团委', 'https://zhtw.njust.edu.cn/'),
-      _LinkItem('南京理工大学/XSpace', 'https://xspace.njust.edu.cn/main.htm'),
-    ],
-  ),
-  _LinkGroup(
-    title: '考试与证书',
-    links: [
-      _LinkItem('四六级报名', 'http://cet-bm.neea.edu.cn/'),
-      _LinkItem('四六级准考证', 'http://cet-bm.neea.edu.cn/Home/QueryTestTicke'),
-      _LinkItem('四六级成绩', 'http://cet.neea.edu.cn/cet/'),
-      _LinkItem(
-        '计算机等级考试报名&准考证',
-        'http://www.sdzk.cn/floadup/ncrebm/ncrebm.htm',
-      ),
-      _LinkItem(
-        '计算机等级考试成绩',
-        'https://cjcx.neea.edu.cn/html1/folder/22014/5476-1.htm',
-      ),
-      _LinkItem('普通话成绩', 'http://www.cltt.org/studentscore'),
-      _LinkItem('CCF计算机专业资格认证', 'https://cspro.org/'),
-    ],
-  ),
-  _LinkGroup(
-    title: '学习与资源',
-    links: [
-      _LinkItem('超星学习通', 'http://i.mooc.chaoxing.com/space/index'),
-      _LinkItem('中国大学MOOC', 'https://www.icourse163.org/'),
-      _LinkItem('NJUST开放知识库', 'https://njust.wiki/'),
-      _LinkItem('南京理工大学生存手册', 'https://manual.njust.wiki'),
-      _LinkItem('梨课程官网', 'https://m.njust.store'),
-    ],
-  ),
-];
-
-class _GroupHeader extends StatelessWidget {
-  const _GroupHeader({required this.title});
-
-  final String title;
+  final IconData icon;
+  final int count;
+  final bool expanded;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.5,
-          color: AppColors.textSecondary(context),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(22),
+        elevation: 0,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: onTap,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: AppColors.divider(context)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryTint,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(icon, size: 22, color: AppColors.primaryDeep),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary(context),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '$count 项链接',
+                        style: TextStyle(fontSize: 12, color: secondary),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  expanded
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded,
+                  size: 24,
+                  color: secondary,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -176,10 +337,15 @@ class _FaviconFallback extends StatelessWidget {
 }
 
 class _LinkCard extends StatelessWidget {
-  const _LinkCard({required this.title, required this.url});
+  const _LinkCard({
+    required this.title,
+    required this.url,
+    this.guide = CommonLinkGuide.none,
+  });
 
   final String title;
   final String url;
+  final CommonLinkGuide guide;
 
   @override
   Widget build(BuildContext context) {
@@ -248,6 +414,11 @@ class _LinkCard extends StatelessWidget {
   Future<void> _openLink(BuildContext context) async {
     final dependencies = AppScope.of(context);
     final diagnostics = dependencies.diagnostics;
+    if (guide == CommonLinkGuide.cetTicket) {
+      // 官方「快速查询准考证」已停用，先给用户看完整打印路径，再决定是否开网站。
+      final openSite = await showCetTicketGuideDialog(context);
+      if (!context.mounted || !openSite) return;
+    }
     diagnostics.addAction('打开链接', detail: '$title  $url');
     final ok = await dependencies.links.open(url);
     if (!context.mounted || ok) {

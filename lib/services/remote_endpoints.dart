@@ -43,6 +43,16 @@ class RemoteEndpoints {
         'https://course-cdn.njust.store/NJUSTSchedule/releases/download/{new_version}/app-release.apk',
   );
 
+  /// 常用链接表（分组 / 条目 / 地址）。
+  ///
+  /// 整份表都放在这里，方便运营随时增删链接、替换失效地址而不必发版。
+  /// 拉取失败时页面用内置表兜底（详见 CommonLinksRepository）。
+  static const String commonLinksUrl = String.fromEnvironment(
+    'COMMON_LINKS_URL',
+    defaultValue:
+        'https://course-cdn.njust.store/NJUSTSchedule/common_links.json',
+  );
+
   /// 功能开关（灰度 / 审核中功能的远程启停）。
   ///
   /// 拉取失败或字段缺失一律按「关闭」处理——新功能默认不可见，

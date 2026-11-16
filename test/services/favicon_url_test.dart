@@ -23,8 +23,8 @@ void main() {
 
     test('http 条目升级为 https，避免明文请求', () {
       expect(
-        faviconUrlFor('http://cet-bm.neea.edu.cn/Home/QueryTestTicke'),
-        'https://cet-bm.neea.edu.cn/favicon.ico',
+        faviconUrlFor('http://www.cltt.org/studentscore'),
+        'https://www.cltt.org/favicon.ico',
       );
       expect(
         faviconUrlFor('http://i.mooc.chaoxing.com/space/index'),

@@ -36,6 +36,15 @@ class RemoteEndpoints {
         'https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json',
   );
 
+  /// 常用链接表（分组 / 条目 / 地址）。
+  ///
+  /// 拉取失败时页面用内置表兜底（详见 CommonLinksRepository）。
+  static const String commonLinksUrl = String.fromEnvironment(
+    'COMMON_LINKS_URL',
+    defaultValue:
+        'https://course-cdn.njust.store/NJUSTSchedule/common_links.json',
+  );
+
   /// 安装包下载地址模板；支持 `{new_version}` 与 `{versionCode}` 占位符。
   static const String apkUrlTemplate = String.fromEnvironment(
     'UPDATE_APK_URL',

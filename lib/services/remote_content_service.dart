@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../models/common_links.dart';
 import '../models/remote_feature_flags.dart';
 import '../models/remote_notice.dart';
 import '../models/semester_date_catalog.dart';
@@ -38,6 +39,9 @@ class RemoteContentService {
     RemoteEndpoints.semesterDatesUrl,
   );
 
+  /// 常用链接表：分组、条目与地址，可随时在 CDN 上增删替换。
+  static final Uri commonLinksUri = Uri.parse(RemoteEndpoints.commonLinksUrl);
+
   /// 功能开关：控制审核中 / 灰度功能是否对用户可见。
   static final Uri featureFlagsUri = Uri.parse(
     RemoteEndpoints.featureFlagsUrl,
@@ -73,6 +77,15 @@ class RemoteContentService {
     final payload = await _getJson(noticeUri, '公告');
     if (payload == null) return const [];
     return RemoteNotice.tryParseList(payload);
+  }
+
+  /// 拉取常用链接表。请求失败、响应为空、或解析不出 → 内置兜底表。
+  ///
+  /// 这里只负责「远端有什么」，缓存与兜底策略在 CommonLinksRepository。
+  Future<CommonLinksCatalog> fetchCommonLinks() async {
+    final payload = await _getJson(commonLinksUri, '常用链接');
+    if (payload == null) return CommonLinksCatalog.builtIn;
+    return CommonLinksCatalog.tryParse(payload);
   }
 
   /// 拉取功能开关。请求失败、响应为空、或解析不出 → 全关。
