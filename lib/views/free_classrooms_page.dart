@@ -335,10 +335,11 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
                             ),
-                            textStyle: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                            ),
+                            textStyle: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
                           ),
                           child: viewModel.isRefreshing
                               ? const AnimatedEllipsis(text: '查询中')

@@ -82,7 +82,7 @@ class CourseCodeLink extends StatelessWidget {
             alignment: Alignment.centerLeft,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             visualDensity: VisualDensity.compact,
-            textStyle: TextStyle(
+            textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
               fontSize: compact ? 10.5 : 13,
               fontWeight: FontWeight.w700,
               decoration: TextDecoration.underline,

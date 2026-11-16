@@ -2799,7 +2799,9 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                 style: FilledButton.styleFrom(
                   minimumSize: const Size(0, 42),
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  textStyle: const TextStyle(fontSize: 13),
+                  textStyle: Theme.of(
+                    context,
+                  ).textTheme.labelLarge?.copyWith(fontSize: 13),
                 ),
                 onPressed: typed == null ? null : () => _apply(typed),
                 child: const Text('应用'),

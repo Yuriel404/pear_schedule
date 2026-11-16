@@ -429,7 +429,9 @@ class _ColorSetRow extends StatelessWidget {
         minimumSize: const Size(0, 30),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         foregroundColor: AppColors.textSecondary(context),
-        textStyle: const TextStyle(fontSize: 11.5),
+        textStyle: Theme.of(
+          context,
+        ).textTheme.labelLarge?.copyWith(fontSize: 11.5),
       ),
       onPressed: onPressed,
       icon: Icon(icon, size: 15),
