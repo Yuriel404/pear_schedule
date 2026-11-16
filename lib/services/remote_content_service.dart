@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../models/remote_feature_flags.dart';
 import '../models/remote_notice.dart';
 import '../models/semester_date_catalog.dart';
 import 'app_user_agent.dart';
@@ -37,6 +38,11 @@ class RemoteContentService {
     RemoteEndpoints.semesterDatesUrl,
   );
 
+  /// 功能开关：控制审核中 / 灰度功能是否对用户可见。
+  static final Uri featureFlagsUri = Uri.parse(
+    RemoteEndpoints.featureFlagsUrl,
+  );
+
   /// 外部传入的 HTTP 客户端；为空时每次请求自建并及时关闭（便于测试注入）。
   final http.Client? _client;
 
@@ -67,6 +73,16 @@ class RemoteContentService {
     final payload = await _getJson(noticeUri, '公告');
     if (payload == null) return const [];
     return RemoteNotice.tryParseList(payload);
+  }
+
+  /// 拉取功能开关。请求失败、响应为空、或解析不出 → 全关。
+  ///
+  /// 与其他接口一样静默失败：拿不到配置就把所有功能当作未开启，
+  /// 宁可让新功能暂时不可见，也不能因为 CDN 故障意外放开审核中的功能。
+  Future<RemoteFeatureFlags> fetchFeatureFlags() async {
+    final payload = await _getJson(featureFlagsUri, '功能开关');
+    if (payload == null) return RemoteFeatureFlags.disabled;
+    return RemoteFeatureFlags.tryParse(payload);
   }
 
   /// 拉取云端校历。请求失败、响应为空、或解析不出 → null。

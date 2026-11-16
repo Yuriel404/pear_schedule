@@ -6,7 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_scope.dart';
+import '../models/remote_feature_flags.dart';
 import '../services/backup_service.dart';
+import '../services/dev_mode_service.dart';
+import '../widgets/cloud_backup_restore_sheet.dart';
 import 'baidu_cloud_backup_card.dart';
 import 'github_release_backup_card.dart';
 import 'webdav_backup_card.dart';
@@ -16,11 +20,19 @@ import 'webdav_backup_card.dart';
 /// 只备份「重装后拿不回来」的东西；教务课表、成绩、考试都能重新拉取，
 /// 账号密码不随备份流转。
 class BackupPage extends StatefulWidget {
-  const BackupPage({super.key, this.initialBytes, this.initialName});
+  const BackupPage({
+    super.key,
+    this.initialBytes,
+    this.initialName,
+    this.devMode,
+  });
 
   /// 从系统「用梨课程打开」进入时直接带入的备份内容。
   final Uint8List? initialBytes;
   final String? initialName;
+
+  /// 开发模式状态；为空时从 [AppScope] 取。测试直接注入以便脱离依赖树。
+  final DevModeService? devMode;
 
   @override
   State<BackupPage> createState() => _BackupPageState();
@@ -33,11 +45,27 @@ class _BackupPageState extends State<BackupPage> {
   Uint8List? _pickedBytes;
   String _pickedName = '';
   bool _busy = false;
-  BackupRestorePolicy _localRestorePolicy = BackupRestorePolicy.overwrite;
+
+  /// 云端下发的百度网盘开关原值。默认关闭（fail-closed），审核通过后
+  /// 由 feature_flags.json 显式打开；读取失败也维持关闭。
+  bool _cloudBaiduEnabled = false;
+
+  /// 开发模式状态（长按「备份包含」标题可切换）。
+  DevModeService? _devMode;
+
+  /// 实际是否显示百度网盘入口：开发模式覆盖优先，未覆盖时跟随云端。
+  bool get _baiduEnabled =>
+      _devMode?.overrideFor(RemoteFeatureFlags.baiduNetdiskKey) ??
+      _cloudBaiduEnabled;
 
   @override
   void initState() {
     super.initState();
+    _devMode = widget.devMode ?? AppScope.maybeOf(context)?.devMode;
+    _devMode?.addListener(_onDevModeChanged);
+    // 开关是旁路信息：拿不到依赖或拉取失败都只是让入口保持关闭，
+    // 不能影响备份页其余功能，因此用 maybeOf 并静默处理异常。
+    unawaited(_loadCloudFlags());
     _pickedBytes = widget.initialBytes;
     _pickedName = widget.initialName ?? '';
     if (_pickedBytes != null) {
@@ -49,6 +77,7 @@ class _BackupPageState extends State<BackupPage> {
 
   @override
   void dispose() {
+    _devMode?.removeListener(_onDevModeChanged);
     _restorePassword.dispose();
     super.dispose();
   }
@@ -58,6 +87,138 @@ class _BackupPageState extends State<BackupPage> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
   }
+
+  /// 读取云端开关原值（不含开发模式覆盖），供面板展示「云端：开启 / 关闭」。
+  Future<void> _loadCloudFlags({bool force = false}) async {
+    final flags = AppScope.maybeOf(context)?.featureFlags;
+    if (flags == null) return;
+    try {
+      final value = await flags.loadCloud(force: force);
+      if (!mounted) return;
+      setState(() => _cloudBaiduEnabled = value.baiduNetdiskEnabled);
+    } catch (_) {
+      // 开关只是旁路信息，读不到就维持关闭，不影响备份页其他功能。
+    }
+  }
+
+  void _onDevModeChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// 长按「备份包含」标题：打开开发模式面板，按功能覆盖云端开关。
+  ///
+  /// 面板列出所有受云端控制的功能，每项可选「跟随云端 / 开启 / 关闭」，
+  /// 选择立即生效；状态只存内存，重启 App 后自动恢复。
+  Future<void> _openDevModePanel() async {
+    final devMode = _devMode;
+    if (devMode == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final override = devMode.overrideFor(
+            RemoteFeatureFlags.baiduNetdiskKey,
+          );
+          final secondary = AppColors.textSecondary(context);
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.developer_mode_rounded,
+                      size: 20,
+                      color: AppColors.primaryDeep,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      '开发模式',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '直接覆盖云端功能开关，仅本次运行有效，重启 App 后自动恢复。',
+                  style: TextStyle(fontSize: 12, height: 1.5, color: secondary),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '百度网盘备份',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '云端：${_cloudBaiduEnabled ? '开启' : '关闭'}',
+                      style: TextStyle(fontSize: 11.5, color: secondary),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<_FlagChoice>(
+                  segments: const [
+                    ButtonSegment(
+                      value: _FlagChoice.followCloud,
+                      label: Text('跟随云端'),
+                    ),
+                    ButtonSegment(
+                      value: _FlagChoice.forceOn,
+                      label: Text('开启'),
+                    ),
+                    ButtonSegment(
+                      value: _FlagChoice.forceOff,
+                      label: Text('关闭'),
+                    ),
+                  ],
+                  selected: {_choiceOf(override)},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (selection) {
+                    devMode.setOverride(
+                      RemoteFeatureFlags.baiduNetdiskKey,
+                      switch (selection.single) {
+                        _FlagChoice.followCloud => null,
+                        _FlagChoice.forceOn => true,
+                        _FlagChoice.forceOff => false,
+                      },
+                    );
+                    setSheetState(() {});
+                  },
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    child: const Text('完成'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  _FlagChoice _choiceOf(bool? value) => switch (value) {
+    null => _FlagChoice.followCloud,
+    true => _FlagChoice.forceOn,
+    false => _FlagChoice.forceOff,
+  };
 
   Future<void> _export() async {
     final choice = await _promptBackupPassword(cloud: false);
@@ -179,6 +340,22 @@ class _BackupPageState extends State<BackupPage> {
       _toast('先选一个备份文件');
       return;
     }
+    // 与云端备份共用同一套恢复面板：策略单选 + 背景图勾选项。
+    // 本地文件没有云端元数据，按已知信息（文件名、体积）填充即可。
+    final options = await showModalBottomSheet<CloudBackupRestoreOptions>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => CloudBackupRestoreSheet(
+        fileName: _pickedName.isEmpty ? '本地备份文件' : _pickedName,
+        createdAt: DateTime.now(),
+        fileSizeBytes: bytes.length,
+        allowBackgroundRestore: true,
+        title: '从备份恢复',
+      ),
+    );
+    if (options == null || !mounted) return;
     if (_restorePassword.text.isEmpty) {
       final proceed = await showDialog<bool>(
         context: context,
@@ -206,7 +383,8 @@ class _BackupPageState extends State<BackupPage> {
     await _restoreBytes(
       bytes: bytes,
       password: _restorePassword.text,
-      policy: _localRestorePolicy,
+      policy: options.policy,
+      restoreBackground: options.restoreBackground,
     );
   }
 
@@ -323,12 +501,17 @@ class _BackupPageState extends State<BackupPage> {
           _card(
             context,
             children: [
-              Text(
-                '备份包含',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: textPrimary,
+              // 隐藏入口：长按标题打开开发模式面板（按功能覆盖云端开关）。
+              GestureDetector(
+                onLongPress: () => unawaited(_openDevModePanel()),
+                behavior: HitTestBehavior.opaque,
+                child: Text(
+                  '备份包含',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: textPrimary,
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -350,6 +533,7 @@ class _BackupPageState extends State<BackupPage> {
             createBackup: _createBackupForCloud,
             createBackupWithoutBackground: _createBackupForBaiduCloud,
             onRestoreBackup: _restoreCloudBackup,
+            enabled: _baiduEnabled,
           ),
           const SizedBox(height: 12),
           GitHubReleaseBackupCard(
@@ -426,46 +610,6 @@ class _BackupPageState extends State<BackupPage> {
                 ),
               ),
               const SizedBox(height: 10),
-              Text(
-                '恢复方式',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: textPrimary,
-                ),
-              ),
-              const SizedBox(height: 7),
-              SegmentedButton<BackupRestorePolicy>(
-                segments: const [
-                  ButtonSegment(
-                    value: BackupRestorePolicy.overwrite,
-                    icon: Icon(Icons.sync_alt_rounded, size: 17),
-                    label: Text('覆盖'),
-                  ),
-                  ButtonSegment(
-                    value: BackupRestorePolicy.keepExisting,
-                    icon: Icon(Icons.playlist_add_check_rounded, size: 17),
-                    label: Text('仅补齐'),
-                  ),
-                ],
-                selected: {_localRestorePolicy},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) {
-                  setState(() => _localRestorePolicy = selection.single);
-                },
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _localRestorePolicy == BackupRestorePolicy.overwrite
-                    ? '备份中的设置和内容会覆盖本机同名项目。'
-                    : '保留本机已有设置，只写入当前缺少的项目。',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.45,
-                  color: secondary,
-                ),
-              ),
-              const SizedBox(height: 10),
               TextField(
                 controller: _restorePassword,
                 obscureText: true,
@@ -516,6 +660,9 @@ class _BackupPageState extends State<BackupPage> {
     );
   }
 }
+
+/// 开发模式面板里的三态选择：跟随云端 / 强制开启 / 强制关闭。
+enum _FlagChoice { followCloud, forceOn, forceOff }
 
 class _BackupPasswordChoice {
   const _BackupPasswordChoice(this.password);

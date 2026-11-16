@@ -208,16 +208,29 @@ dart run tool/release.dart --verify           # 校验 pubspec 与状态是否�
 
 ### 版本指针（发布给用户）
 
-用户端检测更新、公告与云端校历分别读 CDN 上的 `package_info.json`、
-`notice.json` 与 `semester_dates.json`（**App 运行时只认 CDN，不读仓库**）：
+用户端检测更新、公告、云端校历与功能开关分别读 CDN 上的 `package_info.json`、
+`notice.json`、`semester_dates.json` 与 `feature_flags.json`（**App 运行时只认 CDN，不读仓库**）：
 
 ```text
 https://course-cdn.njust.store/NJUSTSchedule/package_info.json
 https://course-cdn.njust.store/NJUSTSchedule/notice.json
 https://course-cdn.njust.store/NJUSTSchedule/semester_dates.json
+https://course-cdn.njust.store/NJUSTSchedule/feature_flags.json
 ```
 
-这三个文件的**源副本**放在仓库 `release/` 下：它们是人工维护、随版本提交的发布输入（便于追溯公告与校历改动），发布时改完再上传到 CDN。发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把 `release/package_info.json` 的 `version` 改成新版本（例如 `v1.1.5`），上传公告与校历文件，并**刷新 CDN 缓存**。版本指针响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。`deploy/`（已被忽略）只用于临时存放构建出来的 APK。
+这些文件的**源副本**放在仓库 `release/` 下：它们是人工维护、随版本提交的发布输入（便于追溯公告与校历改动），发布时改完再上传到 CDN。发布时除了把 APK 上传到 `.../releases/download/<版本>/app-release.apk`，还要把 `release/package_info.json` 的 `version` 改成新版本（例如 `v1.1.5`），上传公告与校历文件，并**刷新 CDN 缓存**。版本指针响应为 `Cache-Control: max-age=3600`，不刷新时用户可能一小时后才看得到新版本。`deploy/`（已被忽略）只用于临时存放构建出来的 APK。
+
+#### `feature_flags.json` 的功能开关
+
+控制审核中 / 灰度功能是否对用户可见。当前只有一个开关：
+
+| 字段 | 作用 | 说明 |
+| --- | --- | --- |
+| `baiduNetdisk` | 百度网盘备份入口 | `true` 才开放；缺省 / `false` / 拉取失败一律置灰提示「即将开放」 |
+
+百度网盘 OAuth 应用审核通过、CDN 文件改为 `true` 并**刷新缓存**后，用户重开备份页即可使用，无需发版。App 端有 10 分钟进程内缓存，开关变更不是秒级生效。
+
+审核期需要验收功能时不必改 CDN：在「备份与恢复」页**长按「备份包含」标题**打开开发模式面板，把「百度网盘备份」切成「开启 / 关闭 / 跟随云端」即可，选择立即生效。面板同时显示云端当前值（「云端：开启 / 关闭」），方便判断是否被覆盖。开发模式只存在内存里，重启 App 自动恢复；正式包同样可用，入口是隐藏长按，避免普通用户误触。
 
 #### `notice.json` 的字段
 

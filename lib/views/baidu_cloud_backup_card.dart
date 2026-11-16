@@ -18,6 +18,7 @@ class BaiduCloudBackupCard extends StatefulWidget {
     required this.onRestoreBackup,
     this.createBackupWithoutBackground,
     this.service,
+    this.enabled = true,
   });
 
   /// 由备份页校验口令并生成与本地导出一致的加密包。
@@ -41,6 +42,12 @@ class BaiduCloudBackupCard extends StatefulWidget {
 
   final BaiduNetdiskService? service;
 
+  /// 云端功能开关：关闭时整卡置灰、不可操作，仅提示功能即将开放。
+  ///
+  /// 默认 true 是为了让单测 / 直接实例化的调用方保持原行为；
+  /// 正式页面由备份页按云端功能开关显式传入。
+  final bool enabled;
+
   @override
   State<BaiduCloudBackupCard> createState() => _BaiduCloudBackupCardState();
 }
@@ -57,6 +64,7 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
   bool _loading = true;
   bool _busy = false;
   bool _waitingForOAuth = false;
+  bool _bootstrapped = false;
   String? _progressLabel;
   double? _progress;
 
@@ -68,14 +76,27 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
   @override
   void initState() {
     super.initState();
-    if (!_supported) {
+    // 功能开关未放开时完全不初始化 OAuth / 网关，避免审核期产生无谓的连接。
+    if (!_supported || !widget.enabled) {
       _loading = false;
       return;
     }
     unawaited(_bootstrap());
   }
 
+  @override
+  void didUpdateWidget(covariant BaiduCloudBackupCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 开关由云端异步拉取，可能在本卡片已挂载后才从关变开；此时补做初始化，
+    // 否则用户会看到一张永远停在「即将开放」的卡片。
+    if (!oldWidget.enabled && widget.enabled && _supported && !_bootstrapped) {
+      _loading = true;
+      unawaited(_bootstrap());
+    }
+  }
+
   Future<void> _bootstrap() async {
+    _bootstrapped = true;
     await _oauth.start();
     _oauthSubscription = _oauth.links.listen(_handleOAuthCallback);
     final pending = await _oauth.consumeInitial();
@@ -370,6 +391,65 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
     final titleColor = AppColors.textPrimary(context);
     final secondary = AppColors.textSecondary(context);
     final connected = _account != null;
+    // 云端开关关闭：整卡置灰、不可点击，只提示功能即将开放。
+    if (!widget.enabled) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        decoration: BoxDecoration(
+          color: AppColors.cardSoft(context),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.cloud_outlined,
+                  color: AppColors.textSecondary(context),
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '百度网盘备份',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.divider(context),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '即将开放',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '百度网盘备份正在审核中，暂时无法使用；审核通过后会自动开放。'
+              '你仍可使用下方其他备份方式。',
+              style: TextStyle(fontSize: 12, height: 1.6, color: secondary),
+            ),
+          ],
+        ),
+      );
+    }
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),

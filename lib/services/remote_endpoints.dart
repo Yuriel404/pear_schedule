@@ -43,6 +43,16 @@ class RemoteEndpoints {
         'https://course-cdn.njust.store/NJUSTSchedule/releases/download/{new_version}/app-release.apk',
   );
 
+  /// 功能开关（灰度 / 审核中功能的远程启停）。
+  ///
+  /// 拉取失败或字段缺失一律按「关闭」处理——新功能默认不可见，
+  /// 只有云端明确打开才放行（详见 RemoteFeatureFlags）。
+  static const String featureFlagsUrl = String.fromEnvironment(
+    'FEATURE_FLAGS_URL',
+    defaultValue:
+        'https://course-cdn.njust.store/NJUSTSchedule/feature_flags.json',
+  );
+
   /// 选修课分类表（课程号 / 课程名 → 类别）。
   ///
   /// 这份数据由学生维护在 `enhance.njust.store`（非学校系统），Web 端该站

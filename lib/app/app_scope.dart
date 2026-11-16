@@ -1,4 +1,5 @@
 import '../repositories/notice_repository.dart';
+import '../repositories/feature_flag_repository.dart';
 import '../repositories/update_repository.dart';
 import '../repositories/links_repository.dart';
 import '../services/app_metadata_service.dart';
@@ -10,6 +11,7 @@ import '../services/diagnostic/alert_center.dart';
 import '../services/diagnostic_log.dart';
 import '../services/diagnostic_store.dart';
 import '../services/demo_session.dart';
+import '../services/dev_mode_service.dart';
 import '../services/external_link_service.dart';
 import '../services/storage_cleanup.dart';
 import '../services/session_persistence.dart';
@@ -209,6 +211,14 @@ class AppDependencies {
     // 判断"有没有更新"的口径处处一致，不会一处说有、另一处说没有。
     about = AboutViewModel(updates, noticeRepository);
     notices = NoticeViewModel(noticeRepository, updates);
+    // 开发模式：备份页长按「备份包含」标题开启，仅本次运行有效。
+    // 必须先于 featureFlags 赋值，后者读它决定是否绕过云端开关。
+    devMode = DevModeService();
+    // 云端功能开关（如百度网盘审核期置灰）：与公告同源的 CDN，各自独立请求。
+    featureFlags = FeatureFlagRepository(
+      RemoteContentService(diagnostics: diagnostics, clock: serverClock),
+      devMode: devMode,
+    );
     links = LinksViewModel(LinksRepository(ExternalLinkService()));
     buildInfo = BuildInfoService();
     // 存储清理：清掉之后都能自动恢复的项目（图片缓存、日志、安装包、教务缓存、
@@ -436,6 +446,12 @@ class AppDependencies {
 
   /// 更新提示与公告。
   late final NoticeViewModel notices;
+
+  /// 开发模式：打开后忽略云端功能开关，仅本次运行有效。
+  late final DevModeService devMode;
+
+  /// 云端功能开关（审核中 / 灰度功能的远程启停，默认全关）。
+  late final FeatureFlagRepository featureFlags;
 
   /// 隐藏的构建信息读取（长按应用页「设置」卡片触发）。
   late final BuildInfoService buildInfo;
