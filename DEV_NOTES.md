@@ -57,11 +57,26 @@
 - `release.yml` 的产物与 GitHub Release 资产加入公告、校历 JSON，便于随后同步
   到 CDN。App 运行时仍只读 CDN，仓库文件不会直接改变线上内容。
 
+## 官方课程大纲 WebVPN
+
+- 根因一：`webvpn.njust.edu.cn/login` 会跳转到 `http://ids.njust.edu.cn`。
+  通用 CookieJar 按规范不会把 HTTPS 的 CAS Cookie 发到 HTTP，因此看似拿到了
+  WebVPN 票据，门户实际仍是 `userType=out`。WebVPN 登录改为手动跟随跳转，
+  只允许 WebVPN 与 IDS 域名，并把 IDS 跳转升级为 HTTPS。
+- 根因二：WebVPN 代理后的本科教务仍使用独立 Cookie 作用域，不能直接复用
+  直连 CAS 的浏览器 Cookie。现在先向直连 CAS 申请本科教务 service ticket，
+  再把带 ticket 的教务地址转换成 WebVPN URL 交给门户消费，避免依赖代理版
+  CAS 的自动 SSO。
+- 代理版 CAS 表单登录保留为兜底。密码按页面 salt 加密，诊断日志只记录
+  “请求体已脱敏”，不写账号密码表单。
+
 ## 发布说明与界面约定
 
 - 发布说明标题与正文不再使用中点作为视觉分隔符，改用空格、斜杠或自然语言。
 - 课程配色入口保持在「设置 → 课表显示 → 课程卡片」，不再放到主题页；提示条样式
   预览仍留在主题页，因为它与主题视觉直接相关。
+- 师生服务平台的咨询区 / 部门下拉框使用可折行的通用表单字段，长学院名最多
+  显示两行，弹出菜单最多四行，窄屏不再依赖横向压缩。
 
 # v1.1.8
 

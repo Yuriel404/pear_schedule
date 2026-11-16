@@ -101,6 +101,7 @@ class NjustSession {
     bool followRedirects = true,
     String label = '',
     bool redactResponse = false,
+    bool redactRequestBody = false,
   }) {
     return _send(
       'POST',
@@ -113,6 +114,7 @@ class NjustSession {
       followRedirects: followRedirects,
       label: label,
       redactResponse: redactResponse,
+      redactRequestBody: redactRequestBody,
     );
   }
 
@@ -125,6 +127,7 @@ class NjustSession {
     required bool followRedirects,
     String label = '',
     bool redactResponse = false,
+    bool redactRequestBody = false,
   }) {
     return _send(
       method,
@@ -134,6 +137,7 @@ class NjustSession {
       followRedirects: followRedirects,
       label: label,
       redactResponse: redactResponse,
+      redactRequestBody: redactRequestBody,
     );
   }
 
@@ -150,6 +154,7 @@ class NjustSession {
     required bool followRedirects,
     String label = '',
     bool redactResponse = false,
+    bool redactRequestBody = false,
   }) async {
     final canAutoRetry = method.toUpperCase() == 'GET';
     var attempts = 1;
@@ -162,6 +167,7 @@ class NjustSession {
         followRedirects: followRedirects,
         label: label,
         redactResponse: redactResponse,
+        redactRequestBody: redactRequestBody,
       ),
       attempts: canAutoRetry ? defaultNetworkAttempts : 1,
       shouldRetry: isTransientNetworkError,
@@ -192,6 +198,7 @@ class NjustSession {
     required bool followRedirects,
     String label = '',
     bool redactResponse = false,
+    bool redactRequestBody = false,
   }) async {
     final stopwatch = Stopwatch()..start();
     // 诊断时可通过 --dart-define=WEB_USE_PROXY=false 临时直连；
@@ -212,6 +219,7 @@ class NjustSession {
         stopwatch: stopwatch,
         label: label,
         redactResponse: redactResponse,
+        redactRequestBody: redactRequestBody,
       );
       return response;
     }
@@ -261,6 +269,7 @@ class NjustSession {
       stopwatch: stopwatch,
       label: label,
       redactResponse: redactResponse,
+      redactRequestBody: redactRequestBody,
     );
     return targetResponse;
   }
@@ -274,12 +283,15 @@ class NjustSession {
     required Stopwatch stopwatch,
     required String label,
     bool redactResponse = false,
+    bool redactRequestBody = false,
   }) {
     _diagnostics?.addHttp(
       method: method,
       url: uri.toString(),
       requestHeaders: headers,
-      requestBody: bodyBytes == null
+      requestBody: redactRequestBody
+          ? '（请求体已脱敏：不记录账号密码表单）'
+          : bodyBytes == null
           ? ''
           : utf8.decode(bodyBytes, allowMalformed: true),
       responseHeaders: response.headers,

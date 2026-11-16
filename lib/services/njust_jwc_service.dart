@@ -1835,30 +1835,39 @@ class NjustJwcService {
 
   Future<String?> _bootstrapWebVpnCourseOutline() async {
     final session = _requireSession();
-    final webVpnHome = Uri.parse(WebVpnService.homeUrl);
-    final loginResponse = await session.get(
-      webVpnHome.resolve('/login'),
-      headers: _buildHeaders(referer: WebVpnService.homeUrl),
-      label: 'WebVPN登录',
-    );
+    final loginResponse = await _openWebVpnLogin(session);
     final loginBody = _decodeResponseBody(loginResponse.bodyBytes);
     if (_isLoginPageBody(loginBody)) return null;
 
-    final ssoUrl = WebVpnService.convert(_undergraduateSsoUrl);
-    if (ssoUrl == null) return null;
-    final ssoResponse = await _get(
-      ssoUrl,
-      referer: WebVpnService.homeUrl,
-      label: 'WebVPN教务SSO',
-    );
-    final ssoBody = _decodeResponseBody(ssoResponse.bodyBytes);
-    if (!ssoBody.contains('Top1_divLoginName')) return null;
+    var ssoResult = await _openWebVpnSsoWithCasTicket(session);
+    if (ssoResult == null) {
+      final ssoUrl = WebVpnService.convert(_undergraduateSsoUrl);
+      if (ssoUrl == null) return null;
+      ssoResult = await _followWebVpnRedirects(
+        session,
+        Uri.parse(ssoUrl),
+        referer: WebVpnService.homeUrl,
+        label: 'WebVPN教务SSO',
+      );
+      var ssoBody = _decodeResponseBody(ssoResult.response.bodyBytes);
+      if (_isLoginPageBody(ssoBody)) {
+        final authenticated = await _loginWebVpnCas(
+          session,
+          loginResponse: ssoResult.response,
+          loginUri: ssoResult.uri,
+        );
+        if (authenticated == null) return null;
+        ssoResult = authenticated;
+        ssoBody = _decodeResponseBody(ssoResult.response.bodyBytes);
+      }
+      if (!ssoBody.contains('Top1_divLoginName')) return null;
+    }
 
     final catalogUrl = WebVpnService.convert(_officialCourseCatalogUrl);
     if (catalogUrl == null) return null;
     final catalogResponse = await _get(
       catalogUrl,
-      referer: ssoUrl,
+      referer: ssoResult.uri.toString(),
       label: '课程总库入口',
     );
     final catalogBody = _decodeResponseBody(catalogResponse.bodyBytes);
@@ -1889,6 +1898,222 @@ class NjustJwcService {
     _webVpnOutlineSession = session;
     _webVpnOutlineBasePath = basePath;
     return basePath;
+  }
+
+  /// 用当前统一认证会话直接换取本科教务票据，再交给 WebVPN 消费。
+  ///
+  /// WebVPN 的“代理版 CAS”与直连 CAS 使用不同 Cookie 作用域。依赖门户自动
+  /// SSO 时会在代理版登录页打转；显式提交代理版表单又被学校网关返回 500。
+  /// 更稳的路径是先向直连 CAS 申请本科教务 service ticket，再把带 ticket 的
+  /// 教务 URL 转成 WebVPN 代理 URL，让 WebVPN 自己完成业务会话建立。
+  Future<({http.Response response, Uri uri})?> _openWebVpnSsoWithCasTicket(
+    NjustSession session,
+  ) async {
+    final serviceUrl = _undergraduateSsoUrl;
+    final casUri = Uri.parse(
+      '$_authserverBase/login',
+    ).replace(queryParameters: {'service': serviceUrl});
+    final ticketResponse = await session.get(
+      casUri,
+      headers: _buildIdsHeaders(),
+      followRedirects: false,
+      label: 'WebVPN教务SSO',
+    );
+    final ticketBody = _decodeResponseBody(ticketResponse.bodyBytes);
+    if (_isLoginPageBody(ticketBody)) {
+      throw SessionExpiredException('统一身份认证会话已失效');
+    }
+    final location = ticketResponse.headers['location'] ?? '';
+    final ticketUri = Uri.tryParse(location);
+    if (ticketUri == null ||
+        ticketUri.host != 'bkjw.njust.edu.cn' ||
+        !ticketUri.queryParameters.containsKey('ticket')) {
+      return null;
+    }
+    final proxied = WebVpnService.convert(ticketUri.toString());
+    if (proxied == null) return null;
+    final result = await _followWebVpnRedirects(
+      session,
+      Uri.parse(proxied),
+      referer: WebVpnService.homeUrl,
+      label: 'WebVPN教务SSO',
+    );
+    final body = _decodeResponseBody(result.response.bodyBytes);
+    return body.contains('Top1_divLoginName') ? result : null;
+  }
+
+  Future<({http.Response response, Uri uri})> _followWebVpnRedirects(
+    NjustSession session,
+    Uri initialUri, {
+    required String referer,
+    required String label,
+  }) async {
+    final response = await session.get(
+      initialUri,
+      headers: _buildHeaders(referer: referer),
+      followRedirects: false,
+      label: label,
+    );
+    return _continueWebVpnRedirects(
+      session,
+      response: response,
+      uri: initialUri,
+      referer: referer,
+      label: label,
+    );
+  }
+
+  Future<({http.Response response, Uri uri})> _continueWebVpnRedirects(
+    NjustSession session, {
+    required http.Response response,
+    required Uri uri,
+    required String referer,
+    required String label,
+  }) async {
+    var currentUri = uri;
+    var currentReferer = referer;
+    for (var hop = 0; hop < 15; hop++) {
+      final location = response.headers['location'];
+      if (location == null || !_isRedirectStatusCode(response.statusCode)) {
+        return (response: response, uri: currentUri);
+      }
+      final next = currentUri.resolve(location);
+      if (next.host != WebVpnService.host) {
+        throw Exception('WebVPN 跳转到了未知地址：${next.host}');
+      }
+      currentReferer = currentUri.toString();
+      currentUri = next;
+      response = await session.get(
+        currentUri,
+        headers: _buildHeaders(referer: currentReferer),
+        followRedirects: false,
+        label: label,
+      );
+    }
+    throw Exception('WebVPN 跳转次数过多');
+  }
+
+  /// 在 WebVPN 代理后的统一身份认证页面完成一次显式登录。
+  ///
+  /// WebVPN 门户自己的 CAS 回调可能只让代理会话可用，不会把 CAS 身份带进
+  /// 被代理的本科教务。这里复用用户已保存的账号密码，在代理页面提交同一套
+  /// CAS 表单，密码字段按页面 salt 加密，诊断日志不记录请求体。
+  Future<({http.Response response, Uri uri})?> _loginWebVpnCas(
+    NjustSession session, {
+    required http.Response loginResponse,
+    required Uri loginUri,
+  }) async {
+    final credentials = silentReloginCredentialsProvider?.call();
+    if (credentials == null || credentials.isGraduateAccount) return null;
+    final body = _decodeResponseBody(loginResponse.bodyBytes);
+    if (isIdsSingleSessionPage(body)) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'login',
+        step: 'WebVPN统一身份认证需要先处理单处登录',
+      );
+      return null;
+    }
+    final document = html_parser.parse(body);
+    final form = document.querySelector('form#pwdFromId');
+    final execution =
+        form
+            ?.querySelector('input[name="execution"]')
+            ?.attributes['value']
+            ?.trim() ??
+        '';
+    final passwordSalt =
+        document
+            .querySelector('#pwdEncryptSalt')
+            ?.attributes['value']
+            ?.trim() ??
+        '';
+    final action = form?.attributes['action']?.trim() ?? '';
+    if (execution.isEmpty || passwordSalt.isEmpty || action.isEmpty) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'login',
+        step: 'WebVPN统一身份认证页面无法解析',
+      );
+      return null;
+    }
+    final postUri = loginUri.resolve(action);
+    final response = await session.postForm(
+      postUri,
+      headers: {
+        ..._buildIdsHeaders(referer: loginUri.toString()),
+        'Origin': WebVpnService.homeOrigin,
+      },
+      fields: {
+        'username': credentials.username,
+        'password': _encryptIdsPassword(credentials.password, passwordSalt),
+        'execution': execution,
+        '_eventId': 'submit',
+        'captcha': '',
+        'lt': '',
+        'cllt': 'userNameLogin',
+        'dllt': 'generalLogin',
+        'rememberMe': 'true',
+      },
+      followRedirects: false,
+      label: 'WebVPN统一身份认证',
+      redactRequestBody: true,
+    );
+    final result = await _continueWebVpnRedirects(
+      session,
+      response: response,
+      uri: postUri,
+      referer: loginUri.toString(),
+      label: 'WebVPN统一身份认证',
+    );
+    final resultBody = _decodeResponseBody(result.response.bodyBytes);
+    if (isIdsSingleSessionPage(resultBody) ||
+        !resultBody.contains('Top1_divLoginName')) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'login',
+        step: 'WebVPN统一身份认证未完成',
+        detail: response.statusCode.toString(),
+      );
+      return null;
+    }
+    return result;
+  }
+
+  /// 手动跟随 WebVPN 登录跳转。
+  ///
+  /// 不能交给通用 HTTP 会话自动跟随：学校登录入口会先跳到 HTTP 版 IDS，
+  /// 而通用会话会按规范跳过 Secure Cookie。这里在每一跳都做域名白名单，
+  /// 并把 IDS 跳转升级为 HTTPS。
+  Future<http.Response> _openWebVpnLogin(NjustSession session) async {
+    var uri = Uri.parse(WebVpnService.homeUrl).resolve('/login');
+    var referer = WebVpnService.homeUrl;
+    var response = await session.get(
+      uri,
+      headers: _buildHeaders(referer: referer),
+      followRedirects: false,
+      label: 'WebVPN登录',
+    );
+    for (var hop = 0; hop < 10; hop++) {
+      final location = response.headers['location'];
+      if (location == null ||
+          ![301, 302, 303, 307, 308].contains(response.statusCode)) {
+        return response;
+      }
+      final next = WebVpnService.resolveLoginRedirect(uri, location);
+      if (next == null) {
+        throw Exception('WebVPN 登录跳转到了未知地址：${Uri.parse(location).host}');
+      }
+      referer = uri.toString();
+      uri = next;
+      response = await session.get(
+        uri,
+        headers: _buildHeaders(referer: referer),
+        followRedirects: false,
+        label: 'WebVPN登录',
+      );
+    }
+    throw Exception('WebVPN 登录跳转次数过多');
   }
 
   Future<String?> _loadWebVpnCourseOutline(

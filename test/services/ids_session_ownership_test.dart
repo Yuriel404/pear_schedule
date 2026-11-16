@@ -202,7 +202,9 @@ class _FakeWorld {
     }
     // 研究生门户：先换 serviceUrl，再进站，最后读左侧菜单。
     if (url.startsWith(_graduateServiceShowPrefix)) {
-      return _json('{"data":{"grantData":[{"serviceUrl":"$_graduateSsoUrl"}]}}');
+      return _json(
+        '{"data":{"grantData":[{"serviceUrl":"$_graduateSsoUrl"}]}}',
+      );
     }
     if (url == _graduateSsoUrl) {
       return _html('<html><body>研究生系统</body></html>');
@@ -364,6 +366,7 @@ class _FakeSession extends NjustSession {
     bool followRedirects = true,
     String label = '',
     bool redactResponse = false,
+    bool redactRequestBody = false,
   }) async {
     world.log.add('POST $uri');
     return world.handle('POST', uri, followRedirects);

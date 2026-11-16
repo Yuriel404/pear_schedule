@@ -16,6 +16,7 @@ class WebVpnService {
   static const String host = 'webvpn.njust.edu.cn';
   static const String homeUrl = 'https://$host/';
   static const String homeOrigin = 'https://$host';
+  static const String idsHost = 'ids.njust.edu.cn';
 
   static const String _cryptoKey = 'wrdvpnisthebest!';
   static const String _cryptoIv = 'wrdvpnisthebest!';
@@ -41,6 +42,23 @@ class WebVpnService {
     }
     if (uri.scheme != 'http' && uri.scheme != 'https') return null;
     return uri;
+  }
+
+  /// 处理 WebVPN 登录过程中的跳转。
+  ///
+  /// 学校当前会把 `webvpn/login` 跳到 `http://ids.njust.edu.cn/...`。CAS 的
+  /// 登录 Cookie 只在 HTTPS 下发送，若照常跟随 HTTP 跳转，看似拿到了票据，
+  /// 实际 WebVPN 门户仍会处于未登录状态。这里只允许在 WebVPN 与 IDS 之间
+  /// 跳转，并把 IDS 的 HTTP 地址升级为 HTTPS；其它域名返回 null。
+  static Uri? resolveLoginRedirect(Uri current, String location) {
+    final next = current.resolve(location.trim());
+    if (next.host == idsHost) {
+      return next.scheme == 'http'
+          ? next.replace(scheme: 'https', port: 443)
+          : next;
+    }
+    if (next.host == host) return next;
+    return null;
   }
 
   /// 转成 WebVPN 代理链接；输入非法时返回 null。
@@ -71,10 +89,7 @@ class WebVpnService {
   static String _encryptHex(String plain) {
     try {
       final aes = AESEngine()
-        ..init(
-          true,
-          KeyParameter(Uint8List.fromList(utf8.encode(_cryptoKey))),
-        );
+        ..init(true, KeyParameter(Uint8List.fromList(utf8.encode(_cryptoKey))));
       final input = Uint8List.fromList(utf8.encode(plain));
       final output = Uint8List(input.length);
       // 只用 AES 的 ECB 单块能力，自己按 CFB128 推进：
@@ -145,19 +160,31 @@ const webVpnEntries = <WebVpnEntry>[
     title: '图书馆数据库导航',
     target: 'https://lib.njust.edu.cn/sjk/list.htm',
   ),
-  WebVpnEntry(group: _groupLibrary, title: '万方', target: 'https://www.wanfangdata.com.cn/index.html'),
+  WebVpnEntry(
+    group: _groupLibrary,
+    title: '万方',
+    target: 'https://www.wanfangdata.com.cn/index.html',
+  ),
   WebVpnEntry(
     group: _groupLibrary,
     title: 'Web of Science',
     target: 'https://webofscience.clarivate.cn/wos/woscc/basic-search',
   ),
-  WebVpnEntry(group: _groupLibrary, title: 'Springer', target: 'https://link.springer.com/'),
+  WebVpnEntry(
+    group: _groupLibrary,
+    title: 'Springer',
+    target: 'https://link.springer.com/',
+  ),
   WebVpnEntry(
     group: _groupLibrary,
     title: 'Wiley',
     target: 'https://onlinelibrary.wiley.com/',
   ),
-  WebVpnEntry(group: _groupLibrary, title: 'nature', target: 'https://www.nature.com/'),
+  WebVpnEntry(
+    group: _groupLibrary,
+    title: 'nature',
+    target: 'https://www.nature.com/',
+  ),
   WebVpnEntry(
     group: _groupLibrary,
     title: '论文管理系统',
@@ -168,7 +195,11 @@ const webVpnEntries = <WebVpnEntry>[
     title: '馆藏数字化借阅服务平台',
     target: 'http://202.119.83.31:8080/',
   ),
-  WebVpnEntry(group: _groupLibrary, title: '知网', target: 'https://www.cnki.net/'),
+  WebVpnEntry(
+    group: _groupLibrary,
+    title: '知网',
+    target: 'https://www.cnki.net/',
+  ),
   WebVpnEntry(
     group: _groupSystems,
     title: '本科教务',
@@ -224,7 +255,11 @@ const webVpnEntries = <WebVpnEntry>[
     title: '大学生创新创业计划管理系统',
     target: 'https://bqw.njust.edu.cn:81/CXCY/NJUST',
   ),
-  WebVpnEntry(group: _groupSystems, title: 'C++课程设计', target: 'program.njust.edu.cn'),
+  WebVpnEntry(
+    group: _groupSystems,
+    title: 'C++课程设计',
+    target: 'program.njust.edu.cn',
+  ),
   WebVpnEntry(
     group: _groupSystems,
     title: 'chatplus访问',

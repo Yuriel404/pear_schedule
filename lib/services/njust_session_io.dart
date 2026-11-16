@@ -78,6 +78,7 @@ class NjustSession {
     bool followRedirects = true,
     String label = '',
     bool redactResponse = false,
+    bool redactRequestBody = false,
   }) {
     final requestHeaders = <String, String>{
       ...headers,
@@ -92,6 +93,7 @@ class NjustSession {
       followRedirects: followRedirects,
       label: label,
       redactResponse: redactResponse,
+      redactRequestBody: redactRequestBody,
     );
   }
 
@@ -107,6 +109,8 @@ class NjustSession {
     RedirectPolicy? redirectPolicy,
     // 响应正文含他人联系方式时不落盘（见诊断日志 addHttp 的 responseNote）。
     bool redactResponse = false,
+    // 登录密码等敏感字段不写入诊断日志。
+    bool redactRequestBody = false,
   }) async {
     final stopwatch = Stopwatch()..start();
 
@@ -148,7 +152,9 @@ class NjustSession {
       method: method,
       url: uri.toString(),
       requestHeaders: headers,
-      requestBody: bodyBytes == null
+      requestBody: redactRequestBody
+          ? '（请求体已脱敏：不记录账号密码表单）'
+          : bodyBytes == null
           ? ''
           : utf8.decode(bodyBytes, allowMalformed: true),
       responseHeaders: responseHeaders,
@@ -157,9 +163,7 @@ class NjustSession {
       reasonPhrase: response.reasonPhrase,
       durationMs: stopwatch.elapsedMilliseconds,
       label: label,
-      responseNote: redactResponse
-          ? '（响应正文已脱敏：该接口响应可能包含他人联系方式，不记录原文）'
-          : null,
+      responseNote: redactResponse ? '（响应正文已脱敏：该接口响应可能包含他人联系方式，不记录原文）' : null,
     );
 
     final location = response.headers.value(HttpHeaders.locationHeader);
@@ -191,6 +195,7 @@ class NjustSession {
         label: label,
         redirectPolicy: redirectPolicy,
         redactResponse: redactResponse,
+        redactRequestBody: redactRequestBody,
       );
     }
 
