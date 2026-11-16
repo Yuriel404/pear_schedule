@@ -1376,24 +1376,6 @@ class _LoginCardState extends State<LoginCard> {
                                     url: _idsPortalUrl,
                                     onOpen: _openIdsPortal,
                                   ),
-                                  const SizedBox(height: 8),
-                                  Center(
-                                    child: TextButton(
-                                      onPressed: viewModel.isLoading
-                                          ? null
-                                          : () {
-                                              _isRestoringInputs = true;
-                                              _usernameController.text = 'demo';
-                                              _passwordController.text = 'demo';
-                                              _captchaController.clear();
-                                              _isRestoringInputs = false;
-                                              viewModel.loginInputChanged(
-                                                'demo',
-                                              );
-                                            },
-                                      child: const Text('填入本地演示账号 demo / demo'),
-                                    ),
-                                  ),
                                   // 免密登录是「另一种登录方式」，不该和主操作平级抢权重：
                                   // 用带「或」的分隔线隔开，符合 Material 的替代操作写法。
                                   Row(
