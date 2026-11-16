@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/feature_entries.dart';
+import '../services/external_link_service.dart';
 import 'schedule_share_page.dart';
 import 'semester_report_page.dart';
 import 'webvpn_page.dart';
@@ -336,6 +338,25 @@ class _AppsPageState extends State<AppsPage> {
     void blocked(String reason) =>
         diagnostics.addAction('打开 $label', detail: reason, isError: true);
 
+    // 失物招领与师生服务平台跑在 ehall 上：接口不带 CORS 头、登录态又是
+    // ehall 域的 Cookie，浏览器里直连不了（同源代理的白名单也没有放行它们）。
+    // Web 端直接把人送到学校官方页面，由那边自己完成 CAS 登录。
+    if (kIsWeb) {
+      final webUrl = featureWebUrl(label);
+      if (webUrl != null) {
+        final messenger = ScaffoldMessenger.of(context);
+        diagnostics.addAction('打开 $label', detail: 'Web 端改为打开官方页面');
+        unawaited(() async {
+          final ok = await ExternalLinkService().open(Uri.parse(webUrl));
+          if (ok) return;
+          messenger.showSnackBar(
+            const SnackBar(content: Text('没有打开官方页面，请允许浏览器打开新标签页')),
+          );
+        }());
+        return;
+      }
+    }
+
     if (label == '成绩查询') {
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
         blocked('未登录且无缓存，已提示先登录');
@@ -606,9 +627,9 @@ class _AppsPageState extends State<AppsPage> {
     if (label == 'WebVPN') {
       opened();
       unawaited(
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const WebVpnPage()),
-        ),
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const WebVpnPage())),
       );
       return;
     }
@@ -618,9 +639,7 @@ class _AppsPageState extends State<AppsPage> {
       opened();
       unawaited(
         Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const SemesterReportPage(),
-          ),
+          MaterialPageRoute<void>(builder: (_) => const SemesterReportPage()),
         ),
       );
       return;

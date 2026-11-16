@@ -20,11 +20,35 @@ enum FeatureEntryKind {
 
 /// 应用页的一个功能入口。
 class FeatureEntry {
-  const FeatureEntry({required this.data, this.kind = FeatureEntryKind.always});
+  const FeatureEntry({
+    required this.data,
+    this.kind = FeatureEntryKind.always,
+    this.webUrl,
+  });
 
   final QuickEntryData data;
   final FeatureEntryKind kind;
+
+  /// Web 端改为打开的学校官方页面（null 表示该功能在 Web 端照常可用）。
+  ///
+  /// 依赖 ehall 的两个功能在浏览器里直连不了：接口不带 CORS 头，且登录态
+  /// 是 ehall 域的 Cookie。与其在网页里摆一个必然失败的列表，不如把用户
+  /// 送到官方入口，由学校页面自己完成 CAS 登录。
+  final String? webUrl;
 }
+
+/// 失物招领的官方入口：ehall2 门户的服务页。
+///
+/// 不能用微应用内部页 `.../swzlxt/mobile/lostFound/index.html`——那个页面
+/// 靠外部门户注入上下文与参数，浏览器直接打开是缺参数的空壳。门户的服务
+/// 路由按 `wid` 定位，才是能独立打开的形态。
+const String lostFoundPortalUrl =
+    'https://ehall2.njust.edu.cn/index.html#/ServiceShow'
+    '?isMobile=2&wid=854314152415199232';
+
+/// 师生服务平台的官方入口：ehall 旧门户的微应用首页。
+const String zxzxPortalUrl =
+    'https://ehall.njust.edu.cn/publicappnew/sys/zxzxapp/index.do';
 
 /// 「有哪些功能」的唯一清单。
 ///
@@ -40,11 +64,11 @@ const featureEntries = <FeatureEntry>[
   FeatureEntry(data: QuickEntryData('馆藏检索', Icons.local_library_outlined)),
   FeatureEntry(
     data: QuickEntryData('失物招领', Icons.volunteer_activism_outlined),
-    kind: FeatureEntryKind.nativeOnly,
+    webUrl: lostFoundPortalUrl,
   ),
   FeatureEntry(
     data: QuickEntryData('师生服务平台', Icons.support_agent_rounded),
-    kind: FeatureEntryKind.nativeOnly,
+    webUrl: zxzxPortalUrl,
   ),
   FeatureEntry(data: QuickEntryData('校园工具', Icons.explore_rounded)),
   FeatureEntry(data: QuickEntryData('常用链接', Icons.link_rounded)),
@@ -88,4 +112,12 @@ bool isFeatureVisible(FeatureEntry entry, {required bool isGraduate}) {
     case FeatureEntryKind.nativeOnly:
       return !kIsWeb;
   }
+}
+
+/// 该功能在 Web 端应打开的官方页面；null 表示 Web 端照常进 App 内页面。
+String? featureWebUrl(String label) {
+  for (final entry in featureEntries) {
+    if (entry.data.label == label) return entry.webUrl;
+  }
+  return null;
 }

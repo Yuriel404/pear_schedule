@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -65,7 +66,8 @@ class _BackupPageState extends State<BackupPage> {
     _devMode?.addListener(_onDevModeChanged);
     // 开关是旁路信息：拿不到依赖或拉取失败都只是让入口保持关闭，
     // 不能影响备份页其余功能，因此用 maybeOf 并静默处理异常。
-    unawaited(_loadCloudFlags());
+    // Web 端不渲染任何云端备份入口，也就不必再发这次 CDN 请求。
+    if (!kIsWeb) unawaited(_loadCloudFlags());
     _pickedBytes = widget.initialBytes;
     _pickedName = widget.initialName ?? '';
     if (_pickedBytes != null) {
@@ -239,6 +241,9 @@ class _BackupPageState extends State<BackupPage> {
             ),
           ],
           fileNameOverrides: [name],
+          // 浏览器里没有可用的分享目标时（桌面 Chrome / Edge），
+          // 让 share_plus 退回「下载文件」，否则导出会什么都不发生。
+          downloadFallbackEnabled: true,
         ),
       );
       if (!mounted) return;
@@ -502,8 +507,11 @@ class _BackupPageState extends State<BackupPage> {
             context,
             children: [
               // 隐藏入口：长按标题打开开发模式面板（按功能覆盖云端开关）。
+              // Web 端没有任何云端受控功能（见下方三张卡的平台条件），入口随之停用。
               GestureDetector(
-                onLongPress: () => unawaited(_openDevModePanel()),
+                onLongPress: kIsWeb
+                    ? null
+                    : () => unawaited(_openDevModePanel()),
                 behavior: HitTestBehavior.opaque,
                 child: Text(
                   '备份包含',
@@ -528,23 +536,29 @@ class _BackupPageState extends State<BackupPage> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          BaiduCloudBackupCard(
-            createBackup: _createBackupForCloud,
-            createBackupWithoutBackground: _createBackupForBaiduCloud,
-            onRestoreBackup: _restoreCloudBackup,
-            enabled: _baiduEnabled,
-          ),
-          const SizedBox(height: 12),
-          GitHubReleaseBackupCard(
-            createBackup: _createBackupForCloud,
-            onRestoreBackup: _restoreCloudBackup,
-          ),
-          const SizedBox(height: 12),
-          WebDavBackupCard(
-            createBackup: _createBackupForCloud,
-            onRestoreBackup: _restoreCloudBackup,
-          ),
+          // 三张云备份卡都依赖浏览器给不了的能力：百度网盘与 GitHub 靠
+          // 自定义 scheme 回调 OAuth，WebDAV 直连用户填的地址会被 CORS 预检
+          // 拦掉（对方不会回 Access-Control-Allow-Origin）。Web 端整块不渲染，
+          // 保留下面真正可用的本地导出与「从备份恢复」。
+          if (!kIsWeb) ...[
+            const SizedBox(height: 12),
+            BaiduCloudBackupCard(
+              createBackup: _createBackupForCloud,
+              createBackupWithoutBackground: _createBackupForBaiduCloud,
+              onRestoreBackup: _restoreCloudBackup,
+              enabled: _baiduEnabled,
+            ),
+            const SizedBox(height: 12),
+            GitHubReleaseBackupCard(
+              createBackup: _createBackupForCloud,
+              onRestoreBackup: _restoreCloudBackup,
+            ),
+            const SizedBox(height: 12),
+            WebDavBackupCard(
+              createBackup: _createBackupForCloud,
+              onRestoreBackup: _restoreCloudBackup,
+            ),
+          ],
           const SizedBox(height: 12),
           _card(
             context,

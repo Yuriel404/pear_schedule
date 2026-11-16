@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/feature_entries.dart';
 import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
 import '../widgets/list_skeleton.dart';
@@ -130,9 +131,9 @@ class _LostFoundPageState extends State<LostFoundPage> {
   }
 
   Future<void> _openInBrowser(BuildContext context) async {
-    final uri = Uri.parse(
-      'https://ehall.njust.edu.cn/publicappnew/sys/swzlxt/index.do?THEME=magenta&EMAP_LANG=zh',
-    );
+    // 用 ehall2 门户的服务页，而不是微应用内部的 mobile/lostFound/index.html：
+    // 后者需要外部门户注入参数，浏览器单独打开是空的。
+    final uri = Uri.parse(lostFoundPortalUrl);
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened && context.mounted) {
       ScaffoldMessenger.of(context)

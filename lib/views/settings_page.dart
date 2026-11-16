@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -332,20 +333,24 @@ class SettingsPage extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    _buildNavCard(
-                      context,
-                      title: '桌面组件与实时通知',
-                      description: '今日课程、下一节、周课表与状态栏实时通知',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const WidgetSettingsPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/widgets',
+                    // 桌面小组件与系统通知都是 Android 能力，浏览器里没有；
+                    // 入口留着只会让人点进一页全禁用的开关。
+                    if (!kIsWeb) ...[
+                      const SizedBox(height: 16),
+                      _buildNavCard(
+                        context,
+                        title: '桌面组件与实时通知',
+                        description: '今日课程、下一节、周课表与状态栏实时通知',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const WidgetSettingsPage(),
+                            settings: const RouteSettings(
+                              name: '/settings/widgets',
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 16),
                     _buildNavCard(
                       context,

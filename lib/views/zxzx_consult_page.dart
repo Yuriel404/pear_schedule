@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/feature_entries.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
 import '../widgets/list_skeleton.dart';
@@ -120,9 +121,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
   }
 
   Future<void> _openInBrowser(BuildContext context) async {
-    final uri = Uri.parse(
-      'https://ehall.njust.edu.cn/publicappnew/sys/zxzxapp/index.do',
-    );
+    final uri = Uri.parse(zxzxPortalUrl);
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened && context.mounted) {
       _snack('没有找到可用的浏览器');

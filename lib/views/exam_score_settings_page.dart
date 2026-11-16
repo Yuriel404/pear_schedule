@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -77,6 +78,9 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                     value: settings.examAlertPopupEnabled,
                     onChanged: settings.setExamAlertPopupEnabled,
                   ),
+                  // 系统通知靠 flutter_local_notifications，插件没有 Web 实现：
+                  // 浏览器里开关能点但什么也不会发生，直接不展示。
+                  if (!kIsWeb)
                   _SwitchRow(
                     title: '系统通知',
                     subtitle: '通过系统通知栏提醒',
@@ -90,18 +94,24 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                     value: settings.scoreAlertPopupEnabled,
                     onChanged: settings.setScoreAlertPopupEnabled,
                   ),
+                  if (!kIsWeb)
                   _SwitchRow(
                     title: '系统通知',
                     subtitle: '通过系统通知栏提醒',
                     value: settings.scoreAlertNotificationEnabled,
                     onChanged: settings.setScoreAlertNotificationEnabled,
                   ),
+                  if (!kIsWeb)
                   _Footnote('系统通知需要获得设备通知权限。'),
                 ],
               ),
-              const SizedBox(height: 16),
-              _SectionCard(
-                title: '后台自动检查',
+              // 后台检查依赖 WorkManager 一类的系统调度；Web 端是空实现，
+              // 开关打开也不会跑，连「立即检查」都会因两项开关默认关而直接返回
+              // 「后台检查未开启」，整块没有可用内容。
+              if (!kIsWeb) ...[
+                const SizedBox(height: 16),
+                _SectionCard(
+                  title: '后台自动检查',
                 description:
                     '应用关闭后，系统将根据设备状态定期检查考试安排和成绩。'
                     '实际检查时间由系统调度。不保证一定可用。',
@@ -165,6 +175,7 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                   ),
                 ],
               ),
+              ],
             ],
           ),
         );

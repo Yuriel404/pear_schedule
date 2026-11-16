@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -656,6 +657,10 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                   ),
             ],
           ),
+          // 蓝牙直传靠 flutter_blue_plus / flutter_ble_peripheral，
+          // 两个插件都没有 Web 实现，浏览器里点「授权蓝牙」只会失败。
+          // 上面的文本码与分享图不依赖蓝牙，Web 端保留。
+          if (!kIsWeb)
           _section(
             context,
             title: '蓝牙直传 可选',
