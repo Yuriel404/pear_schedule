@@ -73,6 +73,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       ..showSnackBar(
         SnackBar(
           content: Text(message),
+          // 带按钮时 persist 默认是 true（= 永不自动消失），这里显式关掉。
+          persist: false,
           action: copyFallback == null
               ? null
               : SnackBarAction(

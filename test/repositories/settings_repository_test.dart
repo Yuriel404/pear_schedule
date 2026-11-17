@@ -13,34 +13,66 @@ import 'package:njust_schedule/services/preferences_service.dart';
 class _MemoryStorage implements PreferencesService {
   final Map<String, Object?> values = {};
 
+  /// 读这个键时抛异常：用来模拟 `restore()` 中途失败（例如背景视频文件检查
+  /// 或某个键读到坏数据）。
+  String? throwOnKey;
+
+  /// false 表示存储整体不可用：`open()` 直接失败，写也写不进去。
+  bool writable = true;
+
+  void _guard(String? key) {
+    if (!writable) throw StateError('storage unavailable');
+    if (key != null && key == throwOnKey) throw StateError('bad value: $key');
+  }
+
   @override
-  Future<PreferencesService> open() async => this;
+  Future<PreferencesService> open() async {
+    _guard(null);
+    return this;
+  }
+
   @override
-  String? getString(String key) => values[key] as String?;
+  String? getString(String key) {
+    _guard(key);
+    return values[key] as String?;
+  }
+
   @override
-  bool? getBool(String key) => values[key] as bool?;
+  bool? getBool(String key) {
+    _guard(key);
+    return values[key] as bool?;
+  }
+
   @override
-  double? getDouble(String key) => (values[key] as num?)?.toDouble();
+  double? getDouble(String key) {
+    _guard(key);
+    return (values[key] as num?)?.toDouble();
+  }
+
   @override
   Future<bool> setString(String key, String value) async {
+    _guard(key);
     values[key] = value;
     return true;
   }
 
   @override
   Future<bool> setBool(String key, bool value) async {
+    _guard(key);
     values[key] = value;
     return true;
   }
 
   @override
   Future<bool> setDouble(String key, double value) async {
+    _guard(key);
     values[key] = value;
     return true;
   }
 
   @override
   Future<bool> remove(String key) async {
+    _guard(key);
     values.remove(key);
     return true;
   }
@@ -135,8 +167,58 @@ void main() {
     expect(settings.needsPolicyConsent, isTrue);
   });
 
-  test('设置页开关单独改动授权：立即生效并持久化', () async {
+  test('半写存档（版本号是当前版、同意布尔却是 false）仍要重新弹政策', () async {
     final storage = _MemoryStorage();
+    // 写入只成功了一半：版本号落盘了，同意布尔没有。
+    storage.values['user_agreement_accepted'] = false;
+    storage.values['user_agreement_version'] = '2';
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+
+    // 只按版本号判断会认为「不用再问」，界面却因为布尔为 false 进不去——
+    // 用户既看不到弹窗，也永远出不了「未同意无法使用」那句提示。
+    expect(settings.hasAcceptedUserAgreement, isFalse);
+    expect(settings.needsPolicyConsent, isTrue);
+  });
+
+  test('同意后即使恢复设置抛异常，也按已同意放行', () async {
+    // 让 restore() 在中途（读完同意状态之后）抛异常，模拟背景视频检查 /
+    // 某个键读到坏数据这类失败。
+    final storage = _MemoryStorage()..throwOnKey = 'background_sync_enabled';
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    var notified = 0;
+    settings.addListener(() => notified++);
+
+    await settings.acceptCurrentPolicy(dataCollection: false);
+
+    expect(settings.hasAcceptedUserAgreement, isTrue);
+    expect(settings.needsPolicyConsent, isFalse);
+    // 界面必须收到通知，否则会停在「未同意」页面上不动。
+    expect(notified, greaterThan(0));
+    // 写盘本身是成功的：下次启动照样读得回来。
+    expect(
+      storage.values[LocalSettingsRepository.userAgreementAcceptedKey],
+      isTrue,
+    );
+  });
+
+  test('存储完全不可写时，本次会话仍按已同意放行', () async {
+    final storage = _MemoryStorage()..writable = false;
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    // 存储不可用时启动阶段的 restore() 本来就会失败。
+    try {
+      await settings.restore();
+    } catch (_) {}
+
+    await settings.acceptCurrentPolicy(dataCollection: true);
+
+    // 存不进去是存储的问题，不该让用户看到「点了同意还是未同意」；
+    // 下次启动会重新问一次（那才与存档一致）。
+    expect(settings.hasAcceptedUserAgreement, isTrue);
+    expect(settings.dataCollectionEnabled, isTrue);
+  });
+
+  test('设置页开关单独改动授权：立即生效并持久化', () async {    final storage = _MemoryStorage();
     final settings = LocalSettingsRepository(storage, ImagePickerService());
     await settings.restore();
     await settings.acceptCurrentPolicy(dataCollection: false);

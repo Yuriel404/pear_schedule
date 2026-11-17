@@ -467,6 +467,38 @@ class _RootPageState extends State<RootPage> {
   }
 
   Widget _buildAgreementBlockedPage(BuildContext context) {
+    return _buildConsentPage(
+      context,
+      icon: Icons.gpp_bad_outlined,
+      title: '你选择了不同意《使用协议与隐私政策》，当前无法使用应用。',
+      hint: '改主意了可以重新同意；也可以直接退出应用。',
+      primaryLabel: '重新阅读协议',
+    );
+  }
+
+  /// 「还没做出选择」时挡在应用前面的页面。
+  ///
+  /// 与 [_buildAgreementBlockedPage]（明确拒绝）分开：这句提示只在用户真的
+  /// 拒绝过时出现。之前两者共用同一句「未同意使用协议，当前无法使用应用」，
+  /// 于是存档读不到、同意没写进去、弹窗还没来得及弹……任何情况都会显示这句
+  /// 话，用户自然觉得「无论同不同意都这么说」。
+  Widget _buildConsentRequiredPage(BuildContext context) {
+    return _buildConsentPage(
+      context,
+      icon: Icons.gpp_maybe_outlined,
+      title: '使用前请先阅读并同意《使用协议与隐私政策》。',
+      hint: '同意后即可正常使用；你随时可以在「设置 → 隐私」里调整。',
+      primaryLabel: '阅读协议',
+    );
+  }
+
+  Widget _buildConsentPage(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String hint,
+    required String primaryLabel,
+  }) {
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -475,14 +507,10 @@ class _RootPageState extends State<RootPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.gpp_maybe_outlined,
-                  size: 44,
-                  color: AppColors.textSecondary(context),
-                ),
+                Icon(icon, size: 44, color: AppColors.textSecondary(context)),
                 const SizedBox(height: 16),
                 Text(
-                  '未同意使用协议，当前无法使用应用。',
+                  title,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 16,
@@ -490,8 +518,23 @@ class _RootPageState extends State<RootPage> {
                     color: AppColors.textPrimary(context),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 10),
+                Text(
+                  hint,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.5,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+                const SizedBox(height: 20),
                 FilledButton(
+                  onPressed: _retryPolicyConsent,
+                  child: Text(primaryLabel),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
                   onPressed: SystemNavigator.pop,
                   child: const Text('退出应用'),
                 ),
@@ -501,6 +544,18 @@ class _RootPageState extends State<RootPage> {
         ),
       ),
     );
+  }
+
+  /// 在被拒绝后的死页面上给用户一条回来的路。
+  ///
+  /// 之前这里只有「退出应用」，而 `SystemNavigator.pop()` 在 iOS / Web 上并不
+  /// 真的退出：用户点了「不同意」就再也回不到弹窗，只能杀进程。拒绝是用户的
+  /// 权利，但不是单行道。
+  void _retryPolicyConsent() {
+    setState(() {
+      _agreementDeclined = false;
+    });
+    _maybeShowPolicyDialog();
   }
 
   Widget _currentPage() {
@@ -527,8 +582,16 @@ class _RootPageState extends State<RootPage> {
         if (!viewModel.hasCheckedStartup) {
           return const Scaffold();
         }
-        if (!viewModel.hasAcceptedUserAgreement || _agreementDeclined) {
+        // 只有「用户明确拒绝」才进拒绝页；「还没作答 / 存档里读不到已同意」
+        // 一律走请求页，不再显示「未同意使用协议，当前无法使用应用」这句
+        // 判决式文案。曾经两者共用同一个判据（只看同意布尔），任何让存档读到
+        // false 的情形都会直接落到那句话上，而政策弹窗的判据是版本号——两边
+        // 不同步时弹窗不再出现，用户无论同意与否都被这句话挡在外面。
+        if (_agreementDeclined) {
           return _buildAgreementBlockedPage(context);
+        }
+        if (!viewModel.hasAcceptedUserAgreement) {
+          return _buildConsentRequiredPage(context);
         }
         return Scaffold(
           body: SafeArea(

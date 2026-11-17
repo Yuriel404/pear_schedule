@@ -41,6 +41,10 @@ void showClockSkewNotice(
         content: Text(text),
         // 文案比一般提示长，给足阅读时间。
         duration: const Duration(seconds: 6),
+        // 带按钮时 persist 默认是 true（= 永不自动消失），这里显式关掉：
+        // 「知道了」只是提前划掉，不该因为用户没点就永久占着屏幕。
+        // 偏差还在的事实由设置页那张常驻警告卡负责展示。
+        persist: false,
         action: SnackBarAction(
           label: '知道了',
           onPressed: () {

@@ -123,93 +123,101 @@ class _PolicyDialogState extends State<_PolicyDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      title: const Text('使用协议与隐私政策'),
-      // 正文自带右侧留白（滚动条位置），这里只控制整体内边距。
-      contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 只让协议正文滚动，两个复选框固定在底部：文字再长也不会把复选框
-            // 顶出屏幕，用户不必先滚到底才知道要勾什么。
-            //
-            // 滚动条**常显**：这段文字一定超出可视区，给一个"下面还有、可以继续
-            // 读"的视觉提示，比让用户自己猜能不能滑要好。
-            //
-            // 样式用 ScrollbarTheme 显式覆盖：主题默认的滚动条是一条很淡的灰线，
-            // 在浅色卡片上几乎看不见（Scrollbar 本身没有 thumbColor 参数）。
-            Flexible(
-              child: ScrollbarTheme(
-                data: ScrollbarThemeData(
-                  thickness: const WidgetStatePropertyAll(5.0),
-                  radius: const Radius.circular(3),
-                  thumbColor: WidgetStatePropertyAll(
-                    AppColors.primaryDeep.withValues(alpha: 0.45),
+    // 系统返回键也不能关掉它：这是必须明确做出的一次选择。允许返回的话，
+    // 弹窗会以 null 收场（被当成「不同意」），用户没做任何决定就被推进
+    // 「不同意并退出」的结局——那正是很多人反馈的「怎么点都提示未同意」。
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        backgroundColor: AppColors.card(context),
+        title: const Text('使用协议与隐私政策'),
+        // 正文自带右侧留白（滚动条位置），这里只控制整体内边距。
+        contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 只让协议正文滚动，两个复选框固定在底部：文字再长也不会把复选框
+              // 顶出屏幕，用户不必先滚到底才知道要勾什么。
+              //
+              // 滚动条**常显**：这段文字一定超出可视区，给一个"下面还有、可以继续
+              // 读"的视觉提示，比让用户自己猜能不能滑要好。
+              //
+              // 样式用 ScrollbarTheme 显式覆盖：主题默认的滚动条是一条很淡的灰线，
+              // 在浅色卡片上几乎看不见（Scrollbar 本身没有 thumbColor 参数）。
+              Flexible(
+                child: ScrollbarTheme(
+                  data: ScrollbarThemeData(
+                    thickness: const WidgetStatePropertyAll(5.0),
+                    radius: const Radius.circular(3),
+                    thumbColor: WidgetStatePropertyAll(
+                      AppColors.primaryDeep.withValues(alpha: 0.45),
+                    ),
                   ),
-                ),
-                child: Scrollbar(
-                  controller: _scrollController,
-                  thumbVisibility: true,
-                  child: SingleChildScrollView(
+                  child: Scrollbar(
                     controller: _scrollController,
-                    // 右侧留出滚动条的位置，免得它压住正文最后几个字。
-                    padding: const EdgeInsets.only(right: 12),
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          const TextSpan(text: policyBodyHead),
-                          WidgetSpan(
-                            alignment: PlaceholderAlignment.baseline,
-                            baseline: TextBaseline.alphabetic,
-                            child: _buildPolicyLink(context),
-                          ),
-                          const TextSpan(text: '。'),
-                        ],
+                    thumbVisibility: true,
+                    child: SingleChildScrollView(
+                      controller: _scrollController,
+                      // 右侧留出滚动条的位置，免得它压住正文最后几个字。
+                      padding: const EdgeInsets.only(right: 12),
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            const TextSpan(text: policyBodyHead),
+                            WidgetSpan(
+                              alignment: PlaceholderAlignment.baseline,
+                              baseline: TextBaseline.alphabetic,
+                              child: _buildPolicyLink(context),
+                            ),
+                            const TextSpan(text: '。'),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            const Divider(height: 18, thickness: 0.5),
-            _buildPolicyCheckbox(
-              title: '我已阅读并接受《使用协议与隐私政策》',
-              value: _acceptedAgreement,
-              onChanged: (value) => setState(() => _acceptedAgreement = value),
-            ),
-            _buildPolicyCheckbox(
-              title: '参加用户体验改进计划',
-              subtitle:
-                  '可选。收集不包含隐私信息的匿名使用情况用于改进应用；'
-                  '可随时在设置中修改偏好',
-              value: _joinedImprovement,
-              onChanged: (value) => setState(() => _joinedImprovement = value),
-            ),
-          ],
+              const Divider(height: 18, thickness: 0.5),
+              _buildPolicyCheckbox(
+                title: '我已阅读并接受《使用协议与隐私政策》',
+                value: _acceptedAgreement,
+                onChanged: (value) =>
+                    setState(() => _acceptedAgreement = value),
+              ),
+              _buildPolicyCheckbox(
+                title: '参加用户体验改进计划',
+                subtitle:
+                    '可选。收集不包含隐私信息的匿名使用情况用于改进应用；'
+                    '可随时在设置中修改偏好',
+                value: _joinedImprovement,
+                onChanged: (value) =>
+                    setState(() => _joinedImprovement = value),
+              ),
+            ],
+          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(PolicyDecision.declined),
+            child: const Text('不同意并退出'),
+          ),
+          FilledButton(
+            // 未勾选「接受使用协议」时按钮禁用：禁用本身就是「还差一步」的
+            // 提示，比让用户点一次再弹提示更省事。
+            onPressed: _acceptedAgreement
+                ? () => Navigator.of(context).pop(
+                    _joinedImprovement
+                        ? PolicyDecision.agreedWithData
+                        : PolicyDecision.agreedWithoutData,
+                  )
+                : null,
+            child: const Text('同意并继续'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(PolicyDecision.declined),
-          child: const Text('不同意并退出'),
-        ),
-        FilledButton(
-          // 未勾选「接受使用协议」时按钮禁用：禁用本身就是「还差一步」的
-          // 提示，比让用户点一次再弹提示更省事。
-          onPressed: _acceptedAgreement
-              ? () => Navigator.of(context).pop(
-                  _joinedImprovement
-                      ? PolicyDecision.agreedWithData
-                      : PolicyDecision.agreedWithoutData,
-                )
-              : null,
-          child: const Text('同意并继续'),
-        ),
-      ],
     );
   }
 

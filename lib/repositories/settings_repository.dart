@@ -380,6 +380,10 @@ abstract class SettingsRepository extends Repository {
   int get acceptedPolicyVersion;
 
   /// 是否需要向用户展示政策弹窗（从未同意，或同意的版本低于当前版本）。
+  ///
+  /// 两个条件都要看，缺一不可：只看版本号会漏掉「版本号写进去了、同意布尔
+  /// 却没落盘」的半写存档——那种状态下界面是「未同意无法使用」，而判据却说
+  /// 「不用再问」，用户就永远卡死、连弹窗都等不到。详见实现里的注释。
   bool get needsPolicyConsent;
 
   /// 记录一次政策同意：写入版本号与协议状态，同时记录用户对数据收集的选择。
@@ -553,6 +557,7 @@ class LocalSettingsRepository extends SettingsRepository {
 
   @override
   bool get needsPolicyConsent =>
+      !_hasAcceptedUserAgreement ||
       _acceptedPolicyVersion < SettingsRepository.currentPolicyVersion;
 
   LocalSettingsRepository(
@@ -852,15 +857,44 @@ class LocalSettingsRepository extends SettingsRepository {
 
   @override
   Future<void> acceptCurrentPolicy({required bool dataCollection}) async {
-    final prefs = await _storage.open();
-    await prefs.setBool(userAgreementAcceptedKey, true);
-    await prefs.setString(
-      _userAgreementVersionKey,
-      '${SettingsRepository.currentPolicyVersion}',
-    );
-    // 数据收集不跟协议绑定：用户可以同意协议却拒绝收集。
-    await prefs.setBool(dataCollectionEnabledKey, dataCollection);
-    await restore();
+    // 先把内存状态落定并通知界面，再去写盘。
+    //
+    // 写盘与读盘都可能失败：存储不可写（Android 存储异常 / 浏览器禁用
+    // localStorage）、restore() 里背景视频文件检查抛异常……一旦失败发生在
+    // 「写完之后」，界面就会一直停在「未同意使用协议，当前无法使用应用」，
+    // 而版本号可能已经写进存档，弹窗从此不再出现——用户怎么点都出不来。
+    // 用户此刻确实做出了选择，界面状态不该由某一次 IO 决定。
+    _hasAcceptedUserAgreement = true;
+    _acceptedPolicyVersion = SettingsRepository.currentPolicyVersion;
+    _dataCollectionEnabled = dataCollection;
+    notifyListeners();
+    try {
+      final prefs = await _storage.open();
+      await prefs.setBool(userAgreementAcceptedKey, true);
+      await prefs.setString(
+        _userAgreementVersionKey,
+        '${SettingsRepository.currentPolicyVersion}',
+      );
+      // 数据收集不跟协议绑定：用户可以同意协议却拒绝收集。
+      await prefs.setBool(dataCollectionEnabledKey, dataCollection);
+    } catch (error) {
+      debugPrint('[settings] 政策同意落盘失败：$error');
+    }
+    // 读盘只为把「同意之后才该恢复的个人设置」补上，它失败不能推翻上面这次同意。
+    try {
+      await restore();
+    } catch (error) {
+      debugPrint('[settings] 同意协议后恢复设置失败：$error');
+    }
+    if (!_hasAcceptedUserAgreement) {
+      // 读回来仍是「未同意」= 这次同意没落到存档里（不可写 / 写失败）。
+      // 本次会话照样放行：用户已经同意，不能把他关在死页面上；下次启动会
+      // 重新问一次，那才是与存档一致的诚实结果。
+      _hasAcceptedUserAgreement = true;
+      _acceptedPolicyVersion = SettingsRepository.currentPolicyVersion;
+      _dataCollectionEnabled = dataCollection;
+      notifyListeners();
+    }
   }
 
   @override
