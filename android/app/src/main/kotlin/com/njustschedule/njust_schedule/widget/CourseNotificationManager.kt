@@ -96,7 +96,7 @@ object CourseNotificationManager {
                 dedupKey = "debug|preclass",
                 courseId = "debug",
                 startAt = 0L,
-                title = "即将上课 大学物理",
+                title = "大学物理 即将上课",
                 summary = "08:00-09:40  第四教学楼 402\n第1-2节",
                 subText = "08:00 上课",
                 detail = "08:00-09:40  第四教学楼 402\n第1-2节\n教师：测试教师",
@@ -173,7 +173,7 @@ object CourseNotificationManager {
                     dedupKey = decision.dedupKey,
                     courseId = active.stableId,
                     startAt = active.startAt,
-                    title = "即将下课 ${active.title}",
+                    title = "${active.title} 即将下课",
                     summary = detail,
                     subText = "${active.end} 下课",
                     detail = detail,
@@ -192,7 +192,9 @@ object CourseNotificationManager {
                     dedupKey = decision.dedupKey,
                     courseId = next.stableId,
                     startAt = next.startAt,
-                    title = "即将上课 ${next.title}",
+                    // 课程名放前面：熄屏 / AOD / 锁屏上标题很窄，前面若先占掉
+                    // 「即将上课」，截断后就只剩状态、看不到上的是什么课。
+                    title = "${next.title} 即将上课",
                     summary = "${next.timeRangeText}  ${locationOf(next)}\n${next.sectionRangeText}",
                     subText = "${next.start} 上课",
                     detail = "${next.timeRangeText}  ${locationOf(next)}\n" +
