@@ -993,6 +993,8 @@ class NjustJwcService {
     final emitted = <String>{};
     var sectionRangeMisses = 0;
     final sectionRangeMissExamples = <String>[];
+    var unknownDayDrops = 0;
+    var unknownSectionDrops = 0;
 
     for (final group in groupKeys.entries) {
       final keys = group.value
@@ -1002,9 +1004,6 @@ class NjustJwcService {
         );
       final tableKeys = keys
           .where(sectionRangesByKey.containsKey)
-          .toList(growable: false);
-      final xlsKeys = keys
-          .where(lessonsByKey.containsKey)
           .toList(growable: false);
 
       // 明细列表是节次的权威。同一天里它只给了一个时段时，导出里落在该
@@ -1017,26 +1016,32 @@ class NjustJwcService {
         if (targetRanges != null && targetRanges.isNotEmpty) {
           final covered = unionSectionRange(targetRanges);
           final absorbed = <String>[];
-          var allInside = true;
-          for (final key in xlsKeys) {
+          // 逐格求交，而不是要求整格落在明细时段内：明细给「1-9 节」时，
+          // 导出画的第 8-10 节格子只有 8-9 在范围内，整格判定会拒绝吸收，
+          // 同一段课就裂成两块。
+          for (final key in keys) {
             if (key == target) continue;
             final bigRange = _sectionRangeForBigSection(key.split('|')[2]);
-            if (bigRange == null ||
-                bigRange.$1 < covered.$1 ||
-                bigRange.$2 > covered.$2) {
-              // 这一格落在明细时段之外，说明是另一节课，不能吞。
-              allInside = false;
-              break;
+            if (bigRange == null) continue;
+            if (math.min(bigRange.$2, covered.$2) <
+                math.max(bigRange.$1, covered.$1)) {
+              // 与明细时段完全没有重叠，是另一节课，保留成独立块。
+              continue;
             }
             absorbed.add(key);
           }
-          if (allInside && absorbed.isNotEmpty) {
-            for (final key in absorbed) {
-              final moved = lessonsByKey.remove(key);
-              if (moved == null) continue;
-              lessonsByKey.putIfAbsent(target, () => []).addAll(moved);
-              dropped.add(key);
+          for (final key in absorbed) {
+            final movedLessons = lessonsByKey.remove(key);
+            if (movedLessons != null) {
+              lessonsByKey.putIfAbsent(target, () => []).addAll(movedLessons);
             }
+            // 网格条目一起并过去：只在网格里出现的格子（导出模板不画中午
+            // 第 14 节）同样属于这一段课。target 自己已有网格项时以它为准。
+            final movedGrid = gridByKey.remove(key);
+            if (movedGrid != null) {
+              gridByKey.putIfAbsent(target, () => movedGrid);
+            }
+            dropped.add(key);
           }
         }
       }
@@ -1047,6 +1052,12 @@ class NjustJwcService {
         final name = parts[0];
         final day = parts[1];
         final bigSection = parts[2];
+        // 认不出星期就丢掉：画到错误的列上比不画更误导。
+        final dayIndex = _dayIndex(day);
+        if (dayIndex == null) {
+          unknownDayDrops++;
+          continue;
+        }
         final lessons = lessonsByKey[key] ?? const <XlsScheduleLesson>[];
         final gridItem = gridByKey[key];
         final tableRanges = sectionRangesByKey[key];
@@ -1057,7 +1068,14 @@ class NjustJwcService {
           range = unionSectionRange(tableRanges);
         }
         if (range == null) {
-          range = _sectionRangeForBigSection(bigSection) ?? (1, 1);
+          final bigRange = _sectionRangeForBigSection(bigSection);
+          if (bigRange == null) {
+            // 明细没给时段、大节名也认不出来：这块没有任何位置信息，
+            // 落到 (1, 1) 只会盖住周一第 1 节的课。丢掉并计数。
+            unknownSectionDrops++;
+            continue;
+          }
+          range = bigRange;
           sectionRangeMisses++;
           if (sectionRangeMissExamples.length < 3) {
             sectionRangeMissExamples.add(
@@ -1138,7 +1156,7 @@ class NjustJwcService {
               courseCode: info?.courseCode ?? '',
               credit: info?.credit ?? '',
               groupName: groupName,
-              dayIndex: _dayIndex(day),
+              dayIndex: dayIndex,
               startSection: resolvedRange.$1 - 1,
               sectionCount: resolvedRange.$2 - resolvedRange.$1 + 1,
               color: allocateCourseColor(
@@ -1168,6 +1186,22 @@ class NjustJwcService {
             '明细列表里 $sectionRangeMisses 个时段没有精确小节写法，'
             '已按大节起点显示（$examples'
             '${sectionRangeMisses > sectionRangeMissExamples.length ? ' 等' : ''}）',
+      );
+    }
+    if (unknownDayDrops > 0) {
+      _recordEvent(
+        module: LogModule.parse,
+        eventType: 'parse_incomplete',
+        step: '课表星期无法识别',
+        detail: '$unknownDayDrops 个时段没解析出星期，已跳过（不会强行画到周一）',
+      );
+    }
+    if (unknownSectionDrops > 0) {
+      _recordEvent(
+        module: LogModule.parse,
+        eventType: 'parse_incomplete',
+        step: '课表节次无法识别',
+        detail: '$unknownSectionDrops 个时段既没有明细小节、大节名也认不出来，已跳过',
       );
     }
     return blocks;
@@ -6229,7 +6263,11 @@ class NjustJwcService {
     }
   }
 
-  int _dayIndex(String day) {
+  /// 星期名 → 0 基下标；认不出来时返回 null。
+  ///
+  /// 这里刻意不给兜底值：默认 0 会把课悄悄画到周一那一列，用户看到的是
+  /// 「课跑错天」，比少显示一块更难排查。调用方发现 null 就丢弃该块并计入告警。
+  int? _dayIndex(String day) {
     const mapping = {
       '星期一': 0,
       '星期二': 1,
@@ -6239,7 +6277,7 @@ class NjustJwcService {
       '星期六': 5,
       '星期日': 6,
     };
-    return mapping[day] ?? 0;
+    return mapping[day];
   }
 
   List<int> _parseWeeks(String raw) {

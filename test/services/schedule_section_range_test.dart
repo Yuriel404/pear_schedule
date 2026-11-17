@@ -197,6 +197,51 @@ void main() {
       expect(blocks.single.location, 'IV-B303');
     });
 
+    test('明细给 1-9 节：导出画的第 8-10 节格子只有一半在内，也要并进同一块', () {
+      // 整格判定（要求 8-10 完全落在 1-9 内）会拒绝吸收，于是同一段课裂成
+      // 「1-9 节」和「8-10 节」两块，后一块还顶着大节默认节次。
+      final blocks = service.debugMergeScheduleSources(
+        xlsLessons: [
+          for (var big = 0; big < 4; big++)
+            lesson(name: '工程训练', bigSectionIndex: big, weeks: const [5]),
+        ],
+        sectionRangesByKey: {
+          '工程训练|星期一|第一大节': [(1, 9)],
+        },
+      );
+
+      expect(blocks, hasLength(1));
+      expect(blocks.single.startSection, 0);
+      expect(blocks.single.sectionCount, 9);
+    });
+
+    test('只有网格数据的格子也并进明细那一段：不会多出一块假课', () {
+      // 打印导出模板不画某些格子（常见于跨全天的集中实践），这时骨架里只剩
+      // 网格键，节次只能照大节默认算——并进明细时段才是对的。
+      final blocks = service.debugMergeScheduleSources(
+        sectionRangesByKey: {
+          '工程训练|星期一|第一大节': [(1, 10)],
+        },
+        gridItems: [
+          for (final section in const ['第一大节', '第二大节', '第三大节'])
+            (
+              name: '工程训练',
+              day: '星期一',
+              bigSection: section,
+              weeks: '5-6(周)',
+              classroom: '工培中心',
+              teacher: '王老师',
+              groupName: '',
+            ),
+        ],
+      );
+
+      expect(blocks, hasLength(1));
+      expect(blocks.single.sectionCount, 10);
+      expect(blocks.single.activeWeeks, [5, 6]); // 周次从网格读
+      expect(blocks.single.location, '工培中心');
+    });
+
     test('同一天上午一节、下午一节：明细只给上午时，下午不会被并掉', () {
       final blocks = service.debugMergeScheduleSources(
         xlsLessons: [

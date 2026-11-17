@@ -89,16 +89,20 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // （例如系统把 App 杀掉又恢复），这里补一次，重复注册是幂等的。
     // 仍要先等本地恢复完成，避免启动早期的 resumed 用空状态覆盖真实配置。
     unawaited(_syncBackgroundAfterStartup());
-    // 后台同步可能已经把最新的考试 / 成绩写进本地存档：先读回内存再联网，
-    // 这样即便这次联网被 TTL 跳过，用户看到的也不是旧数据。
-    unawaited(dependencies.restoreRemoteCachesIfUpdatedByBackground());
-    unawaited(dependencies.session.refreshIfStale());
-    // 更新与公告也顺带看一眼：拉不到、没有新内容都只是「什么都不做」，
-    // 真的有待展示的内容时由 RootPage 负责弹窗。
-    unawaited(dependencies.notices.refreshIfStale());
-    // 回到前台时额外校验「还有没有可用更新」：这一步不受上面 30 分钟 TTL
-    // 影响，用户装完新版本回到应用后，「发现新版本」胶囊会立刻消失。
-    unawaited(dependencies.notices.refreshAvailableUpdate());
+    // 未同意《使用协议与隐私政策》之前不联网：更新、公告与会话续期都属于
+    // 联网行为，用户还没做出选择时不该发出去。本地任务的同步不受影响。
+    if (dependencies.root.hasAcceptedUserAgreement) {
+      // 后台同步可能已经把最新的考试 / 成绩写进本地存档：先读回内存再联网，
+      // 这样即便这次联网被 TTL 跳过，用户看到的也不是旧数据。
+      unawaited(dependencies.restoreRemoteCachesIfUpdatedByBackground());
+      unawaited(dependencies.session.refreshIfStale());
+      // 更新与公告也顺带看一眼：拉不到、没有新内容都只是「什么都不做」，
+      // 真的有待展示的内容时由 RootPage 负责弹窗。
+      unawaited(dependencies.notices.refreshIfStale());
+      // 回到前台时额外校验「还有没有可用更新」：这一步不受上面 30 分钟 TTL
+      // 影响，用户装完新版本回到应用后，「发现新版本」胶囊会立刻消失。
+      unawaited(dependencies.notices.refreshAvailableUpdate());
+    }
     unawaited(dependencies.courseNotification.sync());
   }
 

@@ -59,6 +59,12 @@ class _RootPageState extends State<RootPage> {
   /// 提醒检查是否正在跑：数据层每变一次都会触发，别并发跑两遍。
   bool _alertsChecking = false;
 
+  /// 启动后的远端内容（更新 / 公告 / 云端校历）是否已经拉过。
+  ///
+  /// 「启动检查完成」与「已同意协议」可能谁先到，所以拉取由首帧、登录态回调
+  /// 与同意回调三处共同驱动，靠这个标志保证只跑第一次。
+  bool _remotePromptsStarted = false;
+
   @override
   void initState() {
     super.initState();
@@ -74,8 +80,10 @@ class _RootPageState extends State<RootPage> {
     ).notifications.tapPayload.addListener(_handleNotificationTap);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowPolicyDialog();
-      _refreshRemotePrompts();
-      unawaited(_prefetchSemesterDates());
+      // 没同意《使用协议与隐私政策》之前不发任何网络请求：更新、公告、
+      // 云端校历都属于「用了才需要」的能力，在用户做出选择前拉取既没必要，
+      // 也不合规。同意之后由 [_maybeStartRemotePrompts] 补上这一次。
+      _maybeStartRemotePrompts();
       // 本地缓存也先过一遍：此时只为建立「已读基线」，不会弹任何东西。
       unawaited(_checkDataAlerts());
       // App 是被通知拉起来的：直接进对应页面。
@@ -271,6 +279,8 @@ class _RootPageState extends State<RootPage> {
       unawaited(AppScope.of(context).syncBackgroundSchedule());
     }
     _maybeShowPolicyDialog();
+    // 启动检查完成 / 刚同意协议，都可能让「可以拉远端内容」从假变真。
+    _maybeStartRemotePrompts();
     // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
     unawaited(_presentPendingPrompt());
     // 刚登录成功时考试 / 成绩可能已经在仓库里了，但仓库自身的通知早于本页
@@ -336,6 +346,23 @@ class _RootPageState extends State<RootPage> {
   Future<void> _refreshRemotePrompts() async {
     if (!mounted) return;
     await _notices.refreshIfStale(ttl: Duration.zero);
+  }
+
+  /// 首次启动时拉一次远端内容：更新 / 公告 + 云端校历。
+  ///
+  /// 两个前置条件缺一不可：启动检查完成（存档读出来了，才知道有没有同意过）、
+  /// 已同意《使用协议与隐私政策》。同意本身是一次网络请求之外的用户决定，
+  /// 没做完决定就去拉更新与公告并不合适。
+  void _maybeStartRemotePrompts() {
+    if (_remotePromptsStarted ||
+        !mounted ||
+        !viewModel.hasCheckedStartup ||
+        !viewModel.hasAcceptedUserAgreement) {
+      return;
+    }
+    _remotePromptsStarted = true;
+    _refreshRemotePrompts();
+    unawaited(_prefetchSemesterDates());
   }
 
   /// 提前把云端校历拉到内存。
@@ -462,7 +489,7 @@ class _RootPageState extends State<RootPage> {
         dataCollection: decision == PolicyDecision.agreedWithData,
       );
       // 同意之后才去拉更新与公告：应用还用不了的时候不该弹窗打扰。
-      await _refreshRemotePrompts();
+      _maybeStartRemotePrompts();
     });
   }
 
