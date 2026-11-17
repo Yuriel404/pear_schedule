@@ -1,5 +1,6 @@
 import '../repositories/exams_repository.dart';
 import '../repositories/schedule_repository.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart' show Color;
 import '../data/schedule_data.dart';
 import '../models/course_adjustment.dart';
@@ -179,6 +180,27 @@ class ScheduleViewModel extends ViewModel {
     if (isGraduateAccount) {
       return const [];
     }
+    return buildExamCourses(
+      exams: exams,
+      semesterStartDate: semesterStartDate,
+      minWeek: minWeek,
+      maxWeek: maxWeek,
+    );
+  }
+
+  /// 把考试安排折成课表条目。
+  ///
+  /// 位置只能近似：教务给的 `13:30~15:30` 不对应任何上课节次，只能折到「包含
+  /// 起始时刻的那一节」（→ 第 6 节 14:00）。那个节次范围**只用于画格子**；
+  /// 考试时间以 [CourseBlockData.examTimeText] 里的教务原文为准，否则详情页
+  /// 会显示 14:00-15:35，与教务说的 13:30~15:30 对不上。
+  @visibleForTesting
+  static List<CourseBlockData> buildExamCourses({
+    required List<ExamEntry> exams,
+    required DateTime? semesterStartDate,
+    required int minWeek,
+    required int maxWeek,
+  }) {
     final startDate = semesterStartDate;
     if (startDate == null || exams.isEmpty) {
       return const [];
@@ -228,8 +250,9 @@ class ScheduleViewModel extends ViewModel {
         continue;
       }
 
+      // 备注里不再抄一遍考试时间：时间由 examTimeText 按教务原文展示，
+      // 两处都写反而会因为格式（~ / -、有没有日期）不一致而对不上。
       final noteParts = <String>[
-        '考试时间 ${parsed.rawTimeRange}',
         if (exam.seatNumber.isNotEmpty) '座位 ${exam.seatNumber}',
       ];
       examCourses.add(
@@ -246,6 +269,7 @@ class ScheduleViewModel extends ViewModel {
           sectionCount: endSection - startSection + 1,
           color: _examCardColor,
           activeWeeks: [week],
+          examTimeText: exam.examTime,
         ),
       );
     }
@@ -269,7 +293,7 @@ class ScheduleViewModel extends ViewModel {
     return examCourses;
   }
 
-  _ParsedExamSchedule? _parseExamSchedule(String value) {
+  static _ParsedExamSchedule? _parseExamSchedule(String value) {
     final normalized = value
         .replaceAll('：', ':')
         .replaceAll('～', '~')
@@ -306,12 +330,10 @@ class ScheduleViewModel extends ViewModel {
       startMinute: startMinute,
       endHour: endHour,
       endMinute: endMinute,
-      rawTimeRange:
-          '${match.group(4)!.padLeft(2, '0')}:${match.group(5)}-${match.group(6)!.padLeft(2, '0')}:${match.group(7)}',
     );
   }
 
-  int? _sectionIndexForTime(int hour, int minute) {
+  static int? _sectionIndexForTime(int hour, int minute) {
     final target = hour * 60 + minute;
     for (var index = 0; index < scheduleTimes.length - 1; index++) {
       final sectionEnd = _timeToMinutes(scheduleEndTimes[index]);
@@ -325,7 +347,7 @@ class ScheduleViewModel extends ViewModel {
     return scheduleTimes.length >= 2 ? scheduleTimes.length - 2 : null;
   }
 
-  int? _sectionIndexForEndTime(int hour, int minute) {
+  static int? _sectionIndexForEndTime(int hour, int minute) {
     final target = hour * 60 + minute;
     for (var index = scheduleEndTimes.length - 2; index >= 0; index--) {
       final sectionStart = _timeToMinutes(scheduleTimes[index]);
@@ -339,7 +361,7 @@ class ScheduleViewModel extends ViewModel {
     return 0;
   }
 
-  int? _timeToMinutes(String value) {
+  static int? _timeToMinutes(String value) {
     final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(value.trim());
     if (match == null) {
       return null;
@@ -476,7 +498,6 @@ class _ParsedExamSchedule {
     required this.startMinute,
     required this.endHour,
     required this.endMinute,
-    required this.rawTimeRange,
   });
 
   final DateTime date;
@@ -484,5 +505,4 @@ class _ParsedExamSchedule {
   final int startMinute;
   final int endHour;
   final int endMinute;
-  final String rawTimeRange;
 }

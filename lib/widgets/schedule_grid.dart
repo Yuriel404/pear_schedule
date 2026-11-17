@@ -546,8 +546,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             const DetailRow(label: '本地编辑', value: '已整体修改课程信息（「还原」可恢复教务原值）'),
           DetailRow(
             label: isExamItem ? '考试时间' : '上课时间',
-            value:
-                '${widget.days[item.dayIndex]}  ${_formatSectionRange(item)}\n${_formatClockRange(item)}',
+            // 考试：直接给教务原文，与「考试安排」页、提醒弹窗里的那串字完全
+            // 一致。按节次反算出来的 14:00-15:35 只是画格子用的近似（13:30
+            // 的考试只能落在第 6 节上），拿它当考试时间显示就会和备注对不上。
+            value: isExamItem && item.examTimeText.isNotEmpty
+                ? item.examTimeText
+                : '${widget.days[item.dayIndex]}  ${_formatSectionRange(item)}\n'
+                      '${_formatClockRange(item)}',
           ),
           DetailRow(
             label: isExamItem ? '考试周次' : '上课周次',

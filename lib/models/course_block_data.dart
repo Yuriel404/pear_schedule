@@ -22,6 +22,7 @@ class CourseBlockData {
     required this.activeWeeks,
     this.weeksUnconfirmed = false,
     this.sectionRangeUnconfirmed = false,
+    this.examTimeText = '',
   });
 
   final String id;
@@ -75,6 +76,14 @@ class CourseBlockData {
   /// 对不上时只能退回「大节起点」（第一大节 = 第 1-3 节），此时课的起止
   /// 时间可能整体偏早。界面据此标明「节次待确认」，不要让它静默错下去。
   final bool sectionRangeUnconfirmed;
+
+  /// 考试的**教务原文**时间，形如 `2026-11-18 13:30~15:30`；非考试条目为空串。
+  ///
+  /// 考试条目在课表里要占格子，位置只能按「最接近的节次」折出来（13:30 的
+  /// 考试落在第 6 节 14:00 上）。那个节次范围是用来画图的近似值，**不是**教务
+  /// 给的时间——详情里若拿它当「考试时间」显示，就会和备注里抄来的原话对不上。
+  /// 所以原文单独存一份，展示时以它为准。
+  final String examTimeText;
 
   int get endSection => startSection + sectionCount;
 
@@ -142,6 +151,7 @@ class CourseBlockData {
     List<int>? activeWeeks,
     bool? weeksUnconfirmed,
     bool? sectionRangeUnconfirmed,
+    String? examTimeText,
   }) {
     return CourseBlockData(
       id: id ?? this.id,
@@ -165,6 +175,7 @@ class CourseBlockData {
       weeksUnconfirmed: weeksUnconfirmed ?? this.weeksUnconfirmed,
       sectionRangeUnconfirmed:
           sectionRangeUnconfirmed ?? this.sectionRangeUnconfirmed,
+      examTimeText: examTimeText ?? this.examTimeText,
     );
   }
 
@@ -192,6 +203,7 @@ class CourseBlockData {
       'activeWeeks': activeWeeks,
       if (weeksUnconfirmed) 'weeksUnconfirmed': true,
       if (sectionRangeUnconfirmed) 'sectionRangeUnconfirmed': true,
+      if (examTimeText.isNotEmpty) 'examTimeText': examTimeText,
     };
   }
 
@@ -220,6 +232,7 @@ class CourseBlockData {
           .toList(),
       weeksUnconfirmed: json['weeksUnconfirmed'] == true,
       sectionRangeUnconfirmed: json['sectionRangeUnconfirmed'] == true,
+      examTimeText: json['examTimeText']?.toString() ?? '',
     );
   }
 
