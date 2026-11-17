@@ -26,6 +26,7 @@ import 'course_text_display.dart';
 import 'detail_row.dart';
 import 'hsv_color_picker.dart';
 import 'schedule_row_height.dart';
+import 'schedule_time_axis.dart';
 import 'text_fit.dart';
 import 'transformed_background_image.dart';
 
@@ -144,40 +145,25 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     required List<String> times,
     required List<String> endTimes,
     required List<double> sectionUnits,
+    required List<double> gapUnits,
     required double rowHeight,
     required double headerHeight,
     required DateTime now,
   }) {
-    final anchors = <({int minute, double y})>[];
-    var top = headerHeight;
-    for (var index = 0; index < times.length; index++) {
-      final height = sectionUnits[index] * rowHeight;
-      final start = _parseMinutes(times[index]);
-      final end = index < endTimes.length
-          ? _parseMinutes(endTimes[index])
-          : null;
-      if (start != null && end != null && end > start) {
-        anchors.add((minute: start, y: top));
-        anchors.add((minute: end, y: top + height));
-      }
-      top += height;
-    }
-    if (anchors.isEmpty) return null;
+    final axis = ScheduleTimeAxis.build(
+      times: times,
+      endTimes: endTimes,
+      sectionUnits: sectionUnits,
+      gapUnits: gapUnits,
+      rowHeight: rowHeight,
+      headerHeight: headerHeight,
+    );
+    if (!axis.isUsable) return null;
 
     final nowMinute = now.hour * 60 + now.minute;
-    if (nowMinute <= anchors.first.minute) return anchors.first.y;
-    if (nowMinute >= anchors.last.minute) return null;
-    for (var index = 0; index + 1 < anchors.length; index++) {
-      final left = anchors[index];
-      final right = anchors[index + 1];
-      if (nowMinute >= left.minute && nowMinute <= right.minute) {
-        if (right.minute == left.minute) return left.y;
-        final fraction =
-            (nowMinute - left.minute) / (right.minute - left.minute);
-        return left.y + (right.y - left.y) * fraction;
-      }
-    }
-    return null;
+    if (nowMinute <= axis.firstMinute) return axis.firstOffset;
+    if (nowMinute >= axis.lastMinute) return null;
+    return axis.yForMinute(nowMinute);
   }
 
   /// 今天列一侧的紫色描边。
@@ -210,17 +196,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               child: box,
             ),
     );
-  }
-
-  int? _parseMinutes(String value) {
-    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(value.trim());
-    if (match == null) return null;
-    final hour = int.tryParse(match.group(1)!);
-    final minute = int.tryParse(match.group(2)!);
-    if (hour == null || minute == null || hour > 23 || minute > 59) {
-      return null;
-    }
-    return hour * 60 + minute;
   }
 
   void _showCourseDetails(CourseBlockData course) {
@@ -766,6 +741,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   }
 
   String _formatCardSectionRange(CourseBlockData course) {
+    // 带钟点锚定的块（考试）不属于某一节：卡片上反而要写真实起止时刻，
+    // 写「6-7节」既和它的实际位置不符，也会让人以为那是课程。
+    if (course.hasClockAnchor) {
+      return formatClockRange(course.clockStartMinute!, course.clockEndMinute!);
+    }
     final start = course.startSection + 1;
     final end = course.startSection + course.sectionCount;
     return '$start-$end节';
@@ -834,7 +814,22 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   }
 
   /// 一门课占多少个「节高单位」（连堂按实际跨度累加，"网课"行算 1.8）。
-  double _unitsOf(List<double> sectionUnits, CourseBlockData course) {
+  ///
+  /// 带真实钟点的条目（考试）按时间轴量：它的位置已经不由节次决定，用节次
+  /// 跨度算出来的高度会和实际画出来的卡片对不上，自适应行高就会算错。
+  double _unitsOf(
+    List<double> sectionUnits,
+    CourseBlockData course, {
+    ScheduleTimeAxis? axis,
+    double rowHeight = 0,
+  }) {
+    if (axis != null && axis.isUsable && course.hasClockAnchor) {
+      return axis.unitsBetween(
+        course.clockStartMinute!,
+        course.clockEndMinute!,
+        rowHeight,
+      );
+    }
     var units = 0.0;
     final end = (course.startSection + course.sectionCount).clamp(
       0,
@@ -854,14 +849,31 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   List<ScheduleCardFitRequest> _fitRequests(
     List<double> sectionUnits, {
     required bool compactMode,
+    required double baseRowHeight,
   }) {
+    // 自适应行高还没算出来，先用基准行高建时间轴：这里只要「占多少节」这个
+    // 比值，而比值与行高无关（跨度与行高等比缩放），换行高不影响结论。
+    final axis = ScheduleTimeAxis.build(
+      times: widget.times,
+      endTimes: widget.endTimes,
+      sectionUnits: sectionUnits,
+      gapUnits: gapUnitsBetweenSections(widget.times, widget.endTimes),
+      rowHeight: baseRowHeight,
+      headerHeight: 0,
+    );
     final settings = AppScope.of(context).settings;
     final halfWidth = settings.halfWidthBracketsInSchedule;
     final hideJiangyin = settings.hideJiangyinInSchedule;
     final useAbbreviations = settings.useCourseAbbreviations;
     return [
       for (final course in widget.courses)
-        if (_unitsOf(sectionUnits, course) > 0)
+        if (_unitsOf(
+              sectionUnits,
+              course,
+              axis: axis,
+              rowHeight: baseRowHeight,
+            ) >
+            0)
           ScheduleCardFitRequest(
             title: scheduleCardText(
               courseDisplayName(
@@ -877,7 +889,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               ),
               halfWidthBrackets: halfWidth,
             ),
-            units: _unitsOf(sectionUnits, course),
+            units: _unitsOf(
+              sectionUnits,
+              course,
+              axis: axis,
+              rowHeight: baseRowHeight,
+            ),
             hasOverlap: _hasOverlappingCourse(course),
             // 备注行只在非紧凑模式下显示（与卡片渲染的判断保持一致）。
             hasNote: !compactMode && course.hasNoteForWeek(widget.currentWeek),
@@ -914,6 +931,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     double dy, {
     required double headerHeight,
     required List<double> sectionUnits,
+    required List<double> gapUnits,
     required double rowHeight,
   }) {
     if (dy < headerHeight) {
@@ -926,6 +944,16 @@ class _ScheduleGridState extends State<ScheduleGrid> {
       if (relativeY < accumulatedHeight) {
         return index;
       }
+      final gap = (index < gapUnits.length ? gapUnits[index] : 0) * rowHeight;
+      if (gap <= 0) {
+        continue;
+      }
+      accumulatedHeight += gap;
+      if (relativeY < accumulatedHeight) {
+        // 长按落在午休那段留白里：算作下一节的开头，否则会在下午的空档上
+        // 建出一节上午的课。
+        return index + 1 < sectionUnits.length ? index + 1 : index;
+      }
     }
     return null;
   }
@@ -936,6 +964,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     required double dayColumnWidth,
     required double headerHeight,
     required List<double> sectionUnits,
+    required List<double> gapUnits,
     required double rowHeight,
   }) {
     final callback = widget.onEmptySlotLongPress;
@@ -954,6 +983,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
       localPosition.dy,
       headerHeight: headerHeight,
       sectionUnits: sectionUnits,
+      gapUnits: gapUnits,
       rowHeight: rowHeight,
     );
     if (sectionIndex == null || _hasCourseAtSlot(dayIndex, sectionIndex)) {
@@ -1015,10 +1045,16 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final sectionUnits = [
           for (final time in widget.times) time == '网课' ? 1.8 : 1.0,
         ];
-        final totalSectionUnits = sectionUnits.fold<double>(
-          0,
-          (sum, value) => sum + value,
+        // 空档留白也占高度，所以要一起进总高度与行位置。行高按总高度反推，
+        // 因此每节会被等比压掉一点点——这是留白方案必然的代价，不看这一项
+        // 就会把课表撑出视口。
+        final gapUnits = gapUnitsBetweenSections(
+          widget.times,
+          widget.endTimes,
         );
+        final totalSectionUnits =
+            sectionUnits.fold<double>(0, (sum, value) => sum + value) +
+            gapUnits.fold<double>(0, (sum, value) => sum + value);
         final headerHeight =
             (viewportHeight *
                     (hasHeaderDates
@@ -1057,7 +1093,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           ScheduleRowHeightMode.even => baseRowHeight,
           // 自适应：内容放得下就完全不动，放不下才等比拉长。
           ScheduleRowHeightMode.adaptive => requiredRowHeightForFullContent(
-            cards: _fitRequests(sectionUnits, compactMode: compactMode),
+            cards: _fitRequests(
+              sectionUnits,
+              compactMode: compactMode,
+              baseRowHeight: baseRowHeight,
+            ),
             baseRowHeight: baseRowHeight,
             dayColumnWidth: dayColumnWidth,
             titleFontSize: titleFontSize,
@@ -1079,6 +1119,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             index++
           ) {
             unitsBefore += sectionUnits[index];
+            if (index < gapUnits.length) {
+              unitsBefore += gapUnits[index];
+            }
           }
           return headerHeight + unitsBefore * rowHeight;
         }
@@ -1091,8 +1134,48 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           );
           for (var index = sectionIndex; index < end; index++) {
             units += sectionUnits[index];
+            // 连堂跨过空档（罕见）时把留白算进来，块才盖得住；末节之后的
+            // 空档不属于这一块。
+            if (index + 1 < end && index < gapUnits.length) {
+              units += gapUnits[index];
+            }
           }
           return units * rowHeight;
+        }
+
+        // 真实钟点 → 像素。考试这类不落在整节上的块靠它定位：13:30 的考试
+        // 画在 13:30 该在的高度，而不是被折进第 6 节（14:00）的格子。
+        final timeAxis = ScheduleTimeAxis.build(
+          times: widget.times,
+          endTimes: widget.endTimes,
+          sectionUnits: sectionUnits,
+          gapUnits: gapUnits,
+          rowHeight: rowHeight,
+          headerHeight: headerHeight,
+        );
+
+        double courseTop(CourseBlockData course) {
+          final start = course.clockStartMinute;
+          if (start != null && timeAxis.isUsable) {
+            return timeAxis.yForMinute(start);
+          }
+          return sectionTop(course.startSection);
+        }
+
+        double courseHeight(CourseBlockData course) {
+          final start = course.clockStartMinute;
+          final end = course.clockEndMinute;
+          if (start != null && end != null && timeAxis.isUsable) {
+            final span = timeAxis.yForMinute(end) - timeAxis.yForMinute(start);
+            // 落在午休这类被压成 0 高度的空档里时，至少留出能看清标题的一格高；
+            // 同时不许顶出课表底部。
+            final top = courseTop(course);
+            return math.min(
+              math.max(span, rowHeight * 0.8),
+              math.max(totalHeight - top, rowHeight * 0.8),
+            );
+          }
+          return sectionHeight(course.startSection, course.sectionCount);
         }
 
         final courseInset = (math.min(dayColumnWidth, rowHeight) * 0.06).clamp(
@@ -1139,6 +1222,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 times: widget.times,
                 endTimes: widget.endTimes,
                 sectionUnits: sectionUnits,
+                gapUnits: gapUnits,
                 rowHeight: rowHeight,
                 headerHeight: headerHeight,
                 now: _now,
@@ -1176,6 +1260,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     dayColumnWidth: dayColumnWidth,
                     headerHeight: headerHeight,
                     sectionUnits: sectionUnits,
+                    gapUnits: gapUnits,
                     rowHeight: rowHeight,
                   );
                 },
@@ -1571,10 +1656,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                             ) *
                                             overlapStep,
                                     top:
-                                        sectionTop(
-                                          widget
-                                              .courses[courseIndex]
-                                              .startSection,
+                                        courseTop(
+                                          widget.courses[courseIndex],
                                         ) +
                                         courseInset +
                                         math.min(
@@ -1584,13 +1667,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                             overlapStep,
                                     width: dayColumnWidth - courseInset * 2,
                                     height:
-                                        sectionHeight(
-                                          widget
-                                              .courses[courseIndex]
-                                              .startSection,
-                                          widget
-                                              .courses[courseIndex]
-                                              .sectionCount,
+                                        courseHeight(
+                                          widget.courses[courseIndex],
                                         ) -
                                         courseInset * 2,
                                     child: Builder(

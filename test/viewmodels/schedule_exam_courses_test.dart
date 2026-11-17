@@ -60,6 +60,13 @@ void main() {
       expect(course.sectionCount, 2); // 覆盖到第 7 节，15:35
     });
 
+    test('带真实起止钟点：13:30 → 810，15:30 → 930', () {
+      final course = build([exam()]).single;
+      expect(course.clockStartMinute, 13 * 60 + 30);
+      expect(course.clockEndMinute, 15 * 60 + 30);
+      expect(course.hasClockAnchor, isTrue);
+    });
+
     test('日期换算成周次与星期：2026-11-18 是第 13 周星期三', () {
       final course = build([exam()]).single;
       expect(course.activeWeeks, [13]);
@@ -123,6 +130,78 @@ void main() {
         activeWeeks: const [1],
       );
       expect(course.examTimeText, isEmpty);
+    });
+  });
+
+  group('真实钟点锚定', () {
+    CourseBlockData course({
+      required int dayIndex,
+      required int startSection,
+      required int sectionCount,
+      int? clockStart,
+      int? clockEnd,
+      String title = '课',
+    }) => CourseBlockData(
+      title: title,
+      location: '',
+      teacher: '',
+      dayIndex: dayIndex,
+      startSection: startSection,
+      sectionCount: sectionCount,
+      color: const Color(0xFF8FD3C7),
+      activeWeeks: const [13],
+      clockStartMinute: clockStart,
+      clockEndMinute: clockEnd,
+    );
+
+    test('普通课程没有钟点锚定，位置仍由节次决定', () {
+      final plain = course(dayIndex: 2, startSection: 5, sectionCount: 2);
+      expect(plain.hasClockAnchor, isFalse);
+      final json = plain.toJson();
+      expect(json.containsKey('clockStartMinute'), isFalse);
+      expect(json.containsKey('clockEndMinute'), isFalse);
+    });
+
+    test('钟点随 JSON 往返保留', () {
+      final examCourse = build([exam()]).single;
+      final restored = CourseBlockData.fromJson(examCourse.toJson());
+      expect(restored.clockStartMinute, 810);
+      expect(restored.clockEndMinute, 930);
+    });
+
+    test('copyWith 改备注不会把钟点洗掉', () {
+      final examCourse = build([exam()]).single;
+      final edited = examCourse.copyWith(note: '带计算器');
+      expect(edited.clockStartMinute, 810);
+      expect(edited.clockEndMinute, 930);
+    });
+
+    test('两个带钟点的块按时间求交，不看节次', () {
+      // 10:00-11:00 与 10:30-12:00 重叠
+      final early = course(
+        dayIndex: 0,
+        startSection: 0,
+        sectionCount: 1,
+        clockStart: 600,
+        clockEnd: 660,
+      );
+      final late = course(
+        dayIndex: 0,
+        startSection: 0,
+        sectionCount: 1,
+        clockStart: 630,
+        clockEnd: 720,
+      );
+      expect(early.overlapsWith(late), isTrue);
+      // 首尾相接不算重叠
+      final adjacent = course(
+        dayIndex: 0,
+        startSection: 0,
+        sectionCount: 1,
+        clockStart: 660,
+        clockEnd: 700,
+      );
+      expect(early.overlapsWith(adjacent), isFalse);
     });
   });
 }

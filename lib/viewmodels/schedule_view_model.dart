@@ -190,10 +190,11 @@ class ScheduleViewModel extends ViewModel {
 
   /// 把考试安排折成课表条目。
   ///
-  /// 位置只能近似：教务给的 `13:30~15:30` 不对应任何上课节次，只能折到「包含
-  /// 起始时刻的那一节」（→ 第 6 节 14:00）。那个节次范围**只用于画格子**；
-  /// 考试时间以 [CourseBlockData.examTimeText] 里的教务原文为准，否则详情页
-  /// 会显示 14:00-15:35，与教务说的 13:30~15:30 对不上。
+  /// 位置按真实钟点：教务给的 `13:30~15:30` 不对应任何上课节次，所以条目带
+  /// [CourseBlockData.clockStartMinute] / [CourseBlockData.clockEndMinute]，
+  /// 课表用时间轴把它摆在 13:30 该在的高度，而不是硬折到第 6 节 14:00 的
+  /// 格子里（那会盖住 14:00 真正在上的课）。`startSection` 只在拿不到节次
+  /// 时间表时兜底。
   @visibleForTesting
   static List<CourseBlockData> buildExamCourses({
     required List<ExamEntry> exams,
@@ -270,6 +271,10 @@ class ScheduleViewModel extends ViewModel {
           color: _examCardColor,
           activeWeeks: [week],
           examTimeText: exam.examTime,
+          // 位置按真实钟点摆，节次只是拿不到时间轴时的兜底：13:30 的考试
+          // 折到「第 6 节」是 14:00 起，画进格子会同时盖住 14:00 的课。
+          clockStartMinute: parsed.startHour * 60 + parsed.startMinute,
+          clockEndMinute: parsed.endHour * 60 + parsed.endMinute,
         ),
       );
     }

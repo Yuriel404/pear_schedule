@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../data/schedule_data.dart';
+import '../data/schedule_time_format.dart';
 import '../models/course_block_data.dart';
 import 'calendar_file_open.dart' as file_open;
 
@@ -253,27 +254,42 @@ class CalendarExportService {
       Duration(days: (week - 1) * 7 + dayIndex),
     );
 
-    final startSection = course.startSection
-        .clamp(0, scheduleTimes.length - 1)
-        .toInt();
-    final lastSection = (course.startSection + course.sectionCount - 1)
-        .clamp(0, scheduleEndTimes.length - 1)
-        .toInt();
-    final startMinutes = _timeToMinutes(scheduleTimes[startSection]);
-    final endMinutes = _timeToMinutes(scheduleEndTimes[lastSection]);
+    // 带真实钟点的条目（考试）直接用教务给的时刻。按节次反算会得到「第 6 节
+    // 14:00」，比教务说的 13:30 晚半小时，导出到日历就成了一个错的日程——
+    // 提醒也会晚半小时响。
+    int? startMinutes;
+    int? endMinutes;
+    String scheduleLabel;
+    if (course.hasClockAnchor) {
+      final clockStart = course.clockStartMinute!;
+      final clockEnd = course.clockEndMinute!;
+      startMinutes = clockStart;
+      endMinutes = clockEnd;
+      scheduleLabel = formatClockRange(clockStart, clockEnd);
+    } else {
+      final startSection = course.startSection
+          .clamp(0, scheduleTimes.length - 1)
+          .toInt();
+      final lastSection = (course.startSection + course.sectionCount - 1)
+          .clamp(0, scheduleEndTimes.length - 1)
+          .toInt();
+      startMinutes = _timeToMinutes(scheduleTimes[startSection]);
+      endMinutes = _timeToMinutes(scheduleEndTimes[lastSection]);
+      final sectionStart = startSection + 1;
+      final sectionEnd = startSection + course.sectionCount;
+      final lastSectionLabel = sectionEnd > sectionStart
+          ? sectionEnd
+          : sectionStart;
+      scheduleLabel = '第 $sectionStart-$lastSectionLabel 节';
+    }
     // 第 14 小节是「网课」，没有起止钟点：退化成全天日程，
     // 至少能在日历上看到当天有课，也好过写成一个不存在的 00:00。
     final allDay = startMinutes == null || endMinutes == null;
 
-    final sectionStart = startSection + 1;
-    final sectionEnd = startSection + course.sectionCount;
-    final lastSectionLabel = sectionEnd > sectionStart
-        ? sectionEnd
-        : sectionStart;
     final note = course.noteForWeek(week).trim();
     final details = <String>[
       '第 $week 周 ${scheduleDays[dayIndex]}',
-      '第 $sectionStart-$lastSectionLabel 节',
+      scheduleLabel,
       if (course.teacher.isNotEmpty) '教师：${course.teacher}',
       if (course.location.isNotEmpty) '地点：${course.location}',
       if (note.isNotEmpty) '备注：$note',
