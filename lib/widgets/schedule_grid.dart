@@ -813,6 +813,23 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     );
   }
 
+  /// 当前展示这一周里带真实钟点的条目（考试等）占用的时间区间。
+  ///
+  /// 空档留白只对它们让步：别的周有考试不该把这一周压矮。
+  List<({int start, int end})> _anchoredSpans() {
+    return [
+      for (final course in widget.courses)
+        if (course.hasClockAnchor)
+          (start: course.clockStartMinute!, end: course.clockEndMinute!),
+    ];
+  }
+
+  List<double> _gapUnits() => gapUnitsBetweenSections(
+    widget.times,
+    widget.endTimes,
+    anchoredSpans: _anchoredSpans(),
+  );
+
   /// 一门课占多少个「节高单位」（连堂按实际跨度累加，"网课"行算 1.8）。
   ///
   /// 带真实钟点的条目（考试）按时间轴量：它的位置已经不由节次决定，用节次
@@ -857,7 +874,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
       times: widget.times,
       endTimes: widget.endTimes,
       sectionUnits: sectionUnits,
-      gapUnits: gapUnitsBetweenSections(widget.times, widget.endTimes),
+      gapUnits: _gapUnits(),
       rowHeight: baseRowHeight,
       headerHeight: 0,
     );
@@ -1048,10 +1065,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         // 空档留白也占高度，所以要一起进总高度与行位置。行高按总高度反推，
         // 因此每节会被等比压掉一点点——这是留白方案必然的代价，不看这一项
         // 就会把课表撑出视口。
-        final gapUnits = gapUnitsBetweenSections(
-          widget.times,
-          widget.endTimes,
-        );
+        final gapUnits = _gapUnits();
         final totalSectionUnits =
             sectionUnits.fold<double>(0, (sum, value) => sum + value) +
             gapUnits.fold<double>(0, (sum, value) => sum + value);

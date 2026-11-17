@@ -4,29 +4,45 @@ import '../data/schedule_time_format.dart';
 
 export '../data/schedule_time_format.dart';
 
+/// 空档被占用时展开多少节高：一张卡片至少要有这么高才看得清标题，
+/// 见 `courseHeight` 里的最小高度。
+const double _occupiedGapUnits = 0.8;
+
 /// 相邻两节之间「空档」要留多少节高（长度与 [times] 对齐，最后一项为 0）。
 ///
-/// 5 分钟、15 分钟的正常课间不给高度——一周十几处缝隙，课表会被撑得很碎。
-/// 晚休（45 分钟）与午休（105 分钟）各留一小段：全压成 0 像素的话，13:30
-/// 的考试只能贴在 14:00 那条线上，看不出它不是第 6 节的课。
+/// 默认**全留 0**：课表每一节等高，留白会把整周等比压矮，没有东西要落在
+/// 空档里的时候那纯属白白牺牲可读性。
+///
+/// 只有当一个空档真的被 [anchoredSpans]（带真实起止钟点的条目，如考试）占用
+/// 时才展开一段：5 分钟、15 分钟的正常课间仍然不动，午休 / 晚休这类长空档
+/// 展开成一张卡片高，落在里面的块才有地方待。
+///
+/// [anchoredSpans] 只该传**当前正在展示的那一周**的条目：别的周有考试不该
+/// 影响这一周的布局。
 List<double> gapUnitsBetweenSections(
   List<String> times,
-  List<String> endTimes,
-) {
+  List<String> endTimes, {
+  List<({int start, int end})> anchoredSpans = const [],
+}) {
   final result = List<double>.filled(times.length, 0);
+  if (anchoredSpans.isEmpty) {
+    return result;
+  }
   for (var index = 0; index + 1 < times.length; index++) {
     final end = index < endTimes.length
         ? parseClockMinutes(endTimes[index])
         : null;
     final start = parseClockMinutes(times[index + 1]);
-    if (end == null || start == null || start <= end) {
+    if (end == null || start == null || start <= end || start - end <= 20) {
       continue;
     }
-    final gap = start - end;
-    if (gap > 60) {
-      result[index] = 0.45;
-    } else if (gap > 20) {
-      result[index] = 0.3;
+    // 与空档有真正的交集才算占用：端点相接（13:00 结束、14:00 开始）不算，
+    // 落在空档里的块被完全包住也算。
+    final occupied = anchoredSpans.any(
+      (span) => span.start < start && span.end > end,
+    );
+    if (occupied) {
+      result[index] = _occupiedGapUnits;
     }
   }
   return result;
