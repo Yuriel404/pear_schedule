@@ -9,6 +9,7 @@ void main() {
   double requiredOf(
     List<ScheduleCardFitRequest> cards, {
     double base = baseRowHeight,
+    double? maxRowHeight,
   }) => requiredRowHeightForFullContent(
     cards: cards,
     baseRowHeight: base,
@@ -19,6 +20,7 @@ void main() {
     compactMode: false,
     showCardSectionRange: true,
     textScaler: TextScaler.noScaling,
+    maxRowHeight: maxRowHeight,
   );
 
   ScheduleCardFitRequest card({
@@ -82,6 +84,52 @@ void main() {
     ]);
     // 多的那几门放得下，不该把行高再往上顶。
     expect(many, closeTo(one, 1.0));
+  });
+
+
+  group('行高封顶：1 节高的长名课程不该把整表拉成两三屏', () {
+    const longName = '毛泽东思想和中国特色社会主义理论体系概论（实践环节）';
+
+    test('内容需求远超上限时按上限返回', () {
+      final raw = requiredOf([card(title: longName, units: 1)]);
+      expect(raw, greaterThan(baseRowHeight * 2));
+
+      final capped = requiredOf(
+        [card(title: longName, units: 1)],
+        maxRowHeight: baseRowHeight * adaptiveMaxRowHeightScale,
+      );
+      expect(capped, closeTo(baseRowHeight * adaptiveMaxRowHeightScale, 0.001));
+    });
+
+    test('本来就放得下时不受上限影响', () {
+      final capped = requiredOf(
+        [card()],
+        maxRowHeight: baseRowHeight * adaptiveMaxRowHeightScale,
+      );
+      expect(capped, baseRowHeight);
+    });
+
+    test('上限低于基准行高时不会把课表压得比「均分」还矮', () {
+      final capped = requiredOf(
+        [card(title: longName, units: 1)],
+        maxRowHeight: 10,
+      );
+      expect(capped, baseRowHeight);
+    });
+
+    test('长教室名不再参与推高行高（渲染端本来就会压缩它）', () {
+      final short = requiredOf([
+        card(title: '专业综合实践', location: 'Ⅳ-101', units: 1),
+      ]);
+      final long = requiredOf([
+        card(
+          title: '专业综合实践',
+          location: '江阴校区格物楼C103机房（东区）（新楼）',
+          units: 1,
+        ),
+      ]);
+      expect(long, closeTo(short, 0.001));
+    });
   });
 
   test('模式与倍率的取值边界', () {

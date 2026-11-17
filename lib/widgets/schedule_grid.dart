@@ -813,6 +813,59 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     );
   }
 
+  /// 卡片标题：放得下就排成一行（`高数（Ⅰ）-B`），放不下就把分组名整体挪到
+  /// 下一行，从标题的可用行数里借一行给它。
+  ///
+  /// 原来是硬截断（clip），裁断点落在分组名中间，于是「橄榄球」只剩「橄」。
+  /// 字符层插 WORD JOINER 禁止断行的办法实测无效（中文可以在任意两字间断，
+  /// Skia 不认 U+2060），只能在布局上给分组名单独一行。总行数不变，所以
+  /// 卡片高度与自适应行高的计算结果也都不变。
+  Widget _buildTitleText({
+    required String displayTitle,
+    required String groupName,
+    required int maxLines,
+    required int neededLines,
+    required TextStyle style,
+  }) {
+    final split = maxLines >= 2 && maxLines < neededLines
+        ? splitCardTitleGroup(displayTitle, groupName)
+        : null;
+    if (split == null) {
+      return Text(
+        displayTitle,
+        // 超出最后一行的部分硬截断（clip）而不是打省略号：「…」自己会占掉
+        // 一个多字的宽度，截断能把这点宽度还给真正要显示的字。
+        maxLines: maxLines,
+        overflow: TextOverflow.clip,
+        style: style,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            split.subject,
+            maxLines: maxLines - 1,
+            overflow: TextOverflow.clip,
+            style: style,
+          ),
+        ),
+        Text(
+          '-${split.group}',
+          maxLines: 1,
+          overflow: TextOverflow.clip,
+          // 比课程名小半号、稍细一点：它是后缀信息，不该和课程名抢注意力。
+          style: style.copyWith(
+            fontSize: (style.fontSize ?? 13) - 1.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
   /// 当前展示这一周里带真实钟点的条目（考试等）占用的时间区间。
   ///
   /// 空档留白只对它们让步：别的周有考试不该把这一周压矮。
@@ -1121,6 +1174,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             showCardSectionRange: viewModel.showCardSectionRange,
             textScaler: MediaQuery.textScalerOf(context),
             textDirection: Directionality.of(context),
+            // 封顶在 1.7 屏：反推用的「内容高度 ÷ 节数」对 1 节的卡特别敏感
+            // （同一份内容占 2 节只要一半行高），自定义课程几乎都是 1 节，
+            // 不封顶加一门课就能把课表拉成三屏。超出部分由卡片内部按优先级
+            // 让步（课程名优先，教室、节次行依次压缩）。
+            maxRowHeight: baseRowHeight * adaptiveMaxRowHeightScale,
           ),
         };
         final totalWidth = viewportWidth;
@@ -2102,17 +2160,18 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                             CrossAxisAlignment.start,
                                                                         children: [
                                                                           Flexible(
-                                                                            child: Text(
-                                                                              displayTitle,
-                                                                              // 行数由可用空间与文本实际需要共同决定
-                                                                              // （见 resolveTextLines）：空间够时不再被
-                                                                              // 3 行截断。
-                                                                              // 超出最后一行的部分硬截断（clip）而不是打省略号：
-                                                                              // 「…」自己会占掉一个多字的宽度，截断能把这点宽度
-                                                                              // 还给真正要显示的字。
-                                                                              maxLines: titleLines,
-                                                                              overflow: TextOverflow.clip,
-                                                                              style: titleStyle,
+                                                                            child: _buildTitleText(
+                                                                              displayTitle:
+                                                                                  displayTitle,
+                                                                              groupName:
+                                                                                  course
+                                                                                      .groupName,
+                                                                              maxLines:
+                                                                                  titleLines,
+                                                                              neededLines:
+                                                                                  neededTitleLines,
+                                                                              style:
+                                                                                  titleStyle,
                                                                             ),
                                                                           ),
                                                                           if (!compactMode &&

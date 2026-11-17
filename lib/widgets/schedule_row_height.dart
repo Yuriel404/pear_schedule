@@ -68,6 +68,7 @@ double requiredRowHeightForFullContent({
   required bool showCardSectionRange,
   required TextScaler textScaler,
   TextDirection textDirection = TextDirection.ltr,
+  double? maxRowHeight,
 }) {
   if (cards.isEmpty || baseRowHeight <= 0 || dayColumnWidth <= 0) {
     return baseRowHeight;
@@ -155,12 +156,12 @@ double requiredRowHeightForFullContent({
 
       double textNeeded;
       if (card.hasLocation && neededLocationLines > 0) {
-        // 渲染端是「课程名优先」：课程名按需给足，教室能放几行放几行。
-        // 这里按两者都完整保留来算，宁可行高略高，也不让内容被裁掉。
+        // 渲染端是「课程名优先」：课程名按需给足，教室能放几行放几行
+        // （allocateLines 的 titleFirst）。所以这里只保课程名完整 + 教室一行，
+        // 不再把长教室名（「江阴校区格物楼C103机房（东区）」）全量算进来——
+        // 那会让整张课表为了一行副文本等比拉长，而画出来教室本来就会被压缩。
         textNeeded =
-            locationGap +
-            neededTitleLines * lineHeight +
-            neededLocationLines * metaLineHeight;
+            locationGap + neededTitleLines * lineHeight + metaLineHeight;
       } else {
         textNeeded = neededTitleLines * lineHeight;
       }
@@ -193,7 +194,20 @@ double requiredRowHeightForFullContent({
   }
   // 半像素余量：抵消测量与真实排版之间那一点舍入差异，宁可多一点点空白，
   // 也不要"算着正好、画出来还是省略"。
-  return rowHeight <= baseRowHeight ? baseRowHeight : rowHeight + _safetySlack;
+  final result = rowHeight <= baseRowHeight
+      ? baseRowHeight
+      : rowHeight + _safetySlack;
+  // 封顶：反推出来的行高是「全部内容都完整显示」的理想值，而它是按
+  // `内容高度 ÷ 占的节数` 算的，对小节次极其敏感——同样一份内容，占 2 节
+  // 只需要一半行高，占 1 节就要求整表翻倍。自定义课程、体育、选修几乎都是
+  // 1 节，于是加一门课就把课表拉成两三屏。
+  //
+  // 到了上限就停手，超出的部分由渲染端按优先级让步（课程名优先、教室与节次
+  // 行依次压缩，见 allocateLines），整表最多长到 maxRowHeight 对应的屏数。
+  if (maxRowHeight != null && result > maxRowHeight) {
+    return math.max(maxRowHeight, baseRowHeight);
+  }
+  return result;
 }
 
 /// 课表卡片左右内边距的下限（像素）。
@@ -211,3 +225,10 @@ double _overlapIndicatorInset(double courseInset) =>
     math.min(6.0, math.max(courseInset * 0.65, 3.0));
 
 const double _safetySlack = 0.5;
+
+/// 自适应行高的上限倍数（相对「刚好铺满一屏」的基准行高）。
+///
+/// 1.7 表示整表最多长到 1.7 屏。再往上就说明有卡片的内容在当前列宽下根本
+/// 放不下（1 节高的格子里要挤三四行字），继续等比拉长只会让整张课表失去
+/// 可扫读性；不如到此为止，让那张卡自己按优先级让步。
+const double adaptiveMaxRowHeightScale = 1.7;
