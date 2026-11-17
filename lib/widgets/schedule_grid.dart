@@ -560,6 +560,15 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               label: '周次待确认',
               value: '教务课表里没有该时段，周次无法确定，已按每周显示；请以教务系统为准。',
             ),
+          // 打印导出只按大节给格子：拿不到精确小节时整块按大节起点显示，
+          // 起止时间会偏早（08:50 的课显示成 08:00）。不能让用户误以为
+          // 这就是教务给的时间。
+          if (item.sectionRangeUnconfirmed)
+            const DetailRow(
+              label: '节次待确认',
+              value: '教务只给出了大节，具体小节范围查不到，已按大节起点显示；'
+                  '上课时间请以教务系统为准。',
+            ),
           if (!isExamItem) ...[
             const SizedBox(height: 4),
             Row(

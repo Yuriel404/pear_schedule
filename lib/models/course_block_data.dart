@@ -14,12 +14,14 @@ class CourseBlockData {
     this.courseCode = '',
     this.credit = '',
     this.className = '',
+    this.groupName = '',
     required this.dayIndex,
     required this.startSection,
     required this.sectionCount,
     required this.color,
     required this.activeWeeks,
     this.weeksUnconfirmed = false,
+    this.sectionRangeUnconfirmed = false,
   });
 
   final String id;
@@ -46,6 +48,13 @@ class CourseBlockData {
   /// 只有蹭课查询（按教师 / 按课程名）拿得到——学生本人课表里没有这一项，
   /// 因此默认是空串，界面按"没有"处理。
   final String className;
+
+  /// 教务的**分班 / 分组名**（如 `B`、`橄榄球`、`游泳1`），没有则为空串。
+  ///
+  /// 只出现在课表页网格「放大」后的完整格子里，打印导出与明细列表都没有。
+  /// 它被拼进 [title] 一起展示，但也要单独留一份：备注与课程覆盖的稳定键
+  /// 需要「去掉分班后缀的课名主体」，否则分班一加上，老备注就全对不上了。
+  final String groupName;
   final int dayIndex;
   final int startSection;
   final int sectionCount;
@@ -58,6 +67,14 @@ class CourseBlockData {
   /// 列表补上，但那份数据没有周次。此时按「每周都有」显示，并在界面上标明
   /// 「周次待确认」，让用户知道该以教务为准。
   final bool weeksUnconfirmed;
+
+  /// 节次范围无法从教务数据确认。
+  ///
+  /// 打印导出（`xskb_print.do`）的模板只按五大节画格子，格子里不写真实小节；
+  /// 精确范围要从课程明细列表（`星期一(2-3节)`）对齐过来。明细列表缺失或
+  /// 对不上时只能退回「大节起点」（第一大节 = 第 1-3 节），此时课的起止
+  /// 时间可能整体偏早。界面据此标明「节次待确认」，不要让它静默错下去。
+  final bool sectionRangeUnconfirmed;
 
   int get endSection => startSection + sectionCount;
 
@@ -117,11 +134,14 @@ class CourseBlockData {
     String? courseCode,
     String? credit,
     String? className,
+    String? groupName,
     int? dayIndex,
     int? startSection,
     int? sectionCount,
     Color? color,
     List<int>? activeWeeks,
+    bool? weeksUnconfirmed,
+    bool? sectionRangeUnconfirmed,
   }) {
     return CourseBlockData(
       id: id ?? this.id,
@@ -134,11 +154,17 @@ class CourseBlockData {
       courseCode: courseCode ?? this.courseCode,
       credit: credit ?? this.credit,
       className: className ?? this.className,
+      groupName: groupName ?? this.groupName,
       dayIndex: dayIndex ?? this.dayIndex,
       startSection: startSection ?? this.startSection,
       sectionCount: sectionCount ?? this.sectionCount,
       color: color ?? this.color,
       activeWeeks: activeWeeks ?? this.activeWeeks,
+      // 这两个标记以前在 copyWith 里被吞掉：改个备注就把「待确认」洗成确定，
+      // 界面提示跟着消失。必须原样带上。
+      weeksUnconfirmed: weeksUnconfirmed ?? this.weeksUnconfirmed,
+      sectionRangeUnconfirmed:
+          sectionRangeUnconfirmed ?? this.sectionRangeUnconfirmed,
     );
   }
 
@@ -158,12 +184,14 @@ class CourseBlockData {
       'courseCode': courseCode,
       'credit': credit,
       'className': className,
+      if (groupName.isNotEmpty) 'groupName': groupName,
       'dayIndex': dayIndex,
       'startSection': startSection,
       'sectionCount': sectionCount,
       'color': color.toARGB32(),
       'activeWeeks': activeWeeks,
       if (weeksUnconfirmed) 'weeksUnconfirmed': true,
+      if (sectionRangeUnconfirmed) 'sectionRangeUnconfirmed': true,
     };
   }
 
@@ -182,6 +210,7 @@ class CourseBlockData {
       courseCode: json['courseCode']?.toString() ?? '',
       credit: json['credit']?.toString() ?? '',
       className: json['className']?.toString() ?? '',
+      groupName: json['groupName']?.toString() ?? '',
       dayIndex: (json['dayIndex'] as num?)?.toInt() ?? 0,
       startSection: (json['startSection'] as num?)?.toInt() ?? 0,
       sectionCount: (json['sectionCount'] as num?)?.toInt() ?? 1,
@@ -190,6 +219,7 @@ class CourseBlockData {
           .map((value) => (value as num).toInt())
           .toList(),
       weeksUnconfirmed: json['weeksUnconfirmed'] == true,
+      sectionRangeUnconfirmed: json['sectionRangeUnconfirmed'] == true,
     );
   }
 
