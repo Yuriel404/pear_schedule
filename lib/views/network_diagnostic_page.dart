@@ -136,7 +136,7 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
               icon: const Icon(Icons.refresh_rounded, size: 18),
               label: Text(running ? '正在检测…' : '重新检测'),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDeep,
+                backgroundColor: AppColors.accentDeep(context),
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
             ),

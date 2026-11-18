@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/widgets/semester_start_date_sync.dart';
 
@@ -39,5 +40,19 @@ void main() {
     // 没有日期时说不清具体值（该场景由 missing / 弹窗路径负责）。
     expect(text(syncEnabled: false), isNull);
     expect(text(hasDate: false), isNull);
+  });
+
+  test('提示条到点自动消失：带按钮也不能常驻', () {
+    // 坑：Flutter 3.4x 起 `SnackBar.persist` 默认取 `action != null`，
+    // 于是带「不再提醒」的这条提示**永不自动消失**，一直挂在屏幕底部
+    // （用户实测：提示「已读取 2026-2027-1 学期课表和开学日期」不会自己走）。
+    // 「设置 → 同步完成提示」开关只能让它下次不再弹，对已经在屏幕上这条无效。
+    final snackBar = buildSyncNoticeSnackBar(
+      text: '已读取 2026-2027-1 学期课表和开学日期 2026-08-24（云端同步）',
+      duration: const Duration(seconds: 5),
+      action: SnackBarAction(label: '不再提醒', onPressed: () {}),
+    );
+    expect(snackBar.persist, isFalse);
+    expect(snackBar.duration, const Duration(seconds: 5));
   });
 }

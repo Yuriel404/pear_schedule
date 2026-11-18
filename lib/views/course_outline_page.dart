@@ -51,10 +51,15 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
 
   Future<CourseOutlineData> _load() async {
     final mirror = await _service.fetch(widget.courseCode);
-    if (_dataSource == CourseOutlineDataSource.mirror) return mirror;
     final officialService = _officialService;
-    if (officialService == null) return mirror;
-    if (mirror.isOfficial) return mirror;
+    // 官方会陆续新录入大纲，镜像同步有延迟。镜像只表示「课程存在」而没有正文时，
+    // 即使当前偏好是镜像，也去官方补一次——否则同一门课会出现两种结论：
+    // 停在默认源看到「暂无大纲」，手动切一下数据源又能看到。用户不该靠试出来。
+    final needsOfficial =
+        _dataSource == CourseOutlineDataSource.official || !mirror.hasOutline;
+    if (!needsOfficial || officialService == null || mirror.isOfficial) {
+      return mirror;
+    }
     final official = await officialService.fetch(mirror);
     if (official != null) return official;
     return mirror;
@@ -444,7 +449,7 @@ class _NoOutlineNotice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.description_outlined, color: AppColors.primaryDeep),
+          Icon(Icons.description_outlined, color: AppColors.accentDeep(context)),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -489,7 +494,7 @@ class _Section extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 19, color: AppColors.primaryDeep),
+              Icon(icon, size: 19, color: AppColors.accentDeep(context)),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -553,15 +558,15 @@ class _NumberedParagraph extends StatelessWidget {
               height: 24,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: AppColors.primaryTint,
+                color: AppColors.accentTint(context),
                 borderRadius: BorderRadius.circular(7),
               ),
               child: Text(
                 '$number',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
-                  color: AppColors.primaryDeep,
+                  color: AppColors.accentDeep(context),
                 ),
               ),
             ),
@@ -786,7 +791,9 @@ class _StatusChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: emphasized ? AppColors.primaryTint : AppColors.cardSoft(context),
+        color: emphasized
+            ? AppColors.appIconBackground(context)
+            : AppColors.cardSoft(context),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
@@ -795,7 +802,7 @@ class _StatusChip extends StatelessWidget {
           fontSize: 11.5,
           fontWeight: FontWeight.w700,
           color: emphasized
-              ? AppColors.primaryDeep
+              ? AppColors.appIconForeground(context)
               : AppColors.textSecondary(context),
         ),
       ),
@@ -847,10 +854,10 @@ class _ErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.cloud_off_rounded,
               size: 42,
-              color: AppColors.primaryDeep,
+              color: AppColors.accentDeep(context),
             ),
             const SizedBox(height: 14),
             Text(

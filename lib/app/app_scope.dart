@@ -25,6 +25,7 @@ import '../services/exam_score_alerts.dart';
 import '../services/notification_service.dart';
 import '../services/today_widget_sync.dart';
 import '../services/course_notification_sync.dart';
+import '../services/course_week_change_reminder.dart';
 import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
@@ -97,11 +98,14 @@ class AppDependencies {
     // 设备时钟校准：公告的投放时间窗由客户端判断，判断用的"现在"以 CDN 响应头
     // 的 `Date` 为准（详见 ServerClock）。它只是旁路——校准不上就退回设备时间。
     serverClock = ServerClock(diagnostics: diagnostics);
+    // 会话 Cookie 落盘：教务与研讨室（换 WebVPN 门票）共用同一份，
+    // 研讨室那边靠它拿到 CASTGC 静默换票，不用再输一次密码。
+    sessionPersistence = PreferencesSessionPersistence(preferences);
     _api =
         api ??
         NjustJwcService(
           diagnostics: diagnostics,
-          sessionPersistence: PreferencesSessionPersistence(preferences),
+          sessionPersistence: sessionPersistence,
           demoSession: demoSession,
         );
     officialCourseOutlines = OfficialCourseOutlineService(_api, demoSession);
@@ -192,6 +196,13 @@ class AppDependencies {
     courseNotification = CourseNotificationSync(
       schedule: scheduleRepository,
       settings: settingsRepository,
+    );
+    // 周次变化提醒：自己监听课表与设置，变化后防抖重算；这里只负责构造。
+    weekChangeReminder = CourseWeekChangeReminder(
+      schedule: scheduleRepository,
+      settings: settingsRepository,
+      notifications: notifications,
+      storage: preferences,
     );
     session = SessionActions(
       account,
@@ -479,6 +490,9 @@ class AppDependencies {
   late final ServerClock serverClock;
   late final NjustJwcService _api;
   late final DemoSession demoSession;
+
+  /// 落盘的会话 Cookie（教务登录态），研讨室换 WebVPN 门票时也要用。
+  late final SessionPersistence sessionPersistence;
   late final PreferencesService _preferences;
   late final BackgroundSyncStateStore _backgroundSyncState;
 
@@ -500,6 +514,9 @@ class AppDependencies {
 
   /// Android 状态栏 / 锁屏课程实时通知。
   late final CourseNotificationSync courseNotification;
+
+  /// 「下周课表变化」提醒（判定 + 指纹去重 + 通知）。
+  late final CourseWeekChangeReminder weekChangeReminder;
 
   /// 考试 / 成绩的新增提醒（判定 + 已读去重）。
   late final ExamScoreAlertService alerts;
@@ -592,6 +609,7 @@ class AppDependencies {
     notices.dispose();
     todayWidget.dispose();
     courseNotification.dispose();
+    weekChangeReminder.dispose();
     session.dispose();
     account.dispose();
     scheduleRepository.dispose();

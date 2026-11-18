@@ -879,18 +879,18 @@ class NjustJwcService {
     final usedColorValues = <int>{};
     final sectionRangesByKey = _parseDataListSectionMap(dataList);
     final courseInfoByName = _parseDataListCourseInfo(dataList);
-    final blocks = <CourseBlockData>[];
 
-    // 主数据源：课表打印导出（xls）。它是教务系统唯一同时给出
-    // 「课程 + 时间 + 周次 + 教室」且包含单周调课的接口——网格会漏掉调课
-    // 格子（例如 2026-2027-1 第 11 周周三第四大节的「11[单周]」调课，
-    // 网格 21 周全无）。导出不可用时回退网格解析（旧行为），同步不因此失败。
+    // 三份数据各补一块，缺一不可：
+    // · 打印导出（xskb_print.do）：唯一给出精确周次（含单周调课）与集中实践
+    //   的接口——网格会漏掉调课格子（例如 2026-2027-1 第 11 周周三第四大节的
+    //   「11[单周]」调课，网格 21 周全无）；
+    // · 明细列表（#dataList）：唯一给出精确小节（「星期一(2-3节)」）与
+    //   课程号 / 学分的地方；
+    // · 页面网格（#kbtable）：周次、教师、教室的兜底来源，还包含导出模板
+    //   不画的中午（第 14 节）。
+    // 导出不可用时同步不能失败：此时骨架退化成「网格 ∪ 明细列表」。
     final printExport = await _tryFetchSchedulePrintExport(selectedSemester);
-
-    // 已覆盖的课程名+星期、课程名+星期+大节两种键，供下方用明细列表
-    // 补漏时判断「哪些时段两种来源都没给」。
-    final coveredKeys = <String>{};
-    final coveredNameDays = <String>{};
+    final kbItems = _parseKbTable(document.outerHtml);
 
     // 集中实践课名 → 实践周次。明细列表只写「全周」不写周次，周次要从
     // 打印导出的实践区取，否则补出来的实践块会铺到整学期每一周。
@@ -899,146 +899,19 @@ class NjustJwcService {
         _normalizeCourseName(practice.name): practice.weeks,
     };
 
-    // 网格始终解析一次：打印导出（主数据源）的模板只画五大节，中午（第 14
-    // 节）的课只存在于网格与明细列表里。xls 主路径下，网格用来给「明细列表
-    // 补出来」的块找周次、教师与教室——列表只有节次、课程号和学分，网格恰好
-    // 有周次和任课信息，两边按「课程名 + 星期 + 大节」对齐后互相补齐。
-    final kbItems = _parseKbTable(document.outerHtml);
-    final gridItemsByKey = <String, _KbScheduleItem>{
-      for (final item in kbItems)
-        _scheduleKey(item.name, item.day, item.bigSection): item,
-    };
-
-    if (printExport != null) {
-      for (final lesson in printExport.lessons) {
-        final day = _dayName(lesson.dayIndex);
-        final bigSection = _bigSectionName(lesson.bigSectionIndex);
-        coveredKeys.add(_scheduleKey(lesson.courseName, day, bigSection));
-        coveredNameDays.add('${_normalizeCourseName(lesson.courseName)}|$day');
-        final info = courseInfoByName[_normalizeCourseName(lesson.courseName)];
-        blocks.add(
-          CourseBlockData(
-            title: lesson.courseName,
-            note: '',
-            location: lesson.classroom.isEmpty ? '未知' : lesson.classroom,
-            teacher: lesson.teacher.isEmpty ? '未知' : lesson.teacher,
-            courseCode: info?.courseCode ?? '',
-            credit: info?.credit ?? '',
-            dayIndex: lesson.dayIndex,
-            startSection: lesson.startSection,
-            sectionCount: lesson.sectionCount,
-            color: allocateCourseColor(
-              lesson.courseName,
-              assignedColors: colorAssignments,
-              usedColorValues: usedColorValues,
-            ),
-            // 打印导出自带每块的精确周次（含单周调课），不用猜。
-            activeWeeks: lesson.weeks.isEmpty ? _unknownWeeks() : lesson.weeks,
-          ),
-        );
-      }
-    } else {
-      for (final item in kbItems) {
-        final itemKey = _scheduleKey(item.name, item.day, item.bigSection);
-        coveredKeys.add(itemKey);
-        coveredNameDays.add('${_normalizeCourseName(item.name)}|${item.day}');
-        final info = courseInfoByName[_normalizeCourseName(item.name)];
-        final sectionRanges =
-            sectionRangesByKey[itemKey] ??
-            (() {
-              final range = _sectionRangeForBigSection(item.bigSection);
-              return range == null ? <(int, int)>[] : <(int, int)>[range];
-            })();
-        for (final sectionRange in sectionRanges) {
-          blocks.add(
-            CourseBlockData(
-              title: item.displayName,
-              note: '',
-              location: item.classroom.isEmpty ? '未知' : item.classroom,
-              teacher: item.teacher.isEmpty ? '未知' : item.teacher,
-              courseCode: info?.courseCode ?? '',
-              credit: info?.credit ?? '',
-              dayIndex: _dayIndex(item.day),
-              startSection: sectionRange.$1 - 1,
-              sectionCount: sectionRange.$2 - sectionRange.$1 + 1,
-              color: allocateCourseColor(
-                item.name,
-                assignedColors: colorAssignments,
-                usedColorValues: usedColorValues,
-              ),
-              activeWeeks: _parseWeeks(item.weeks),
-            ),
-          );
-        }
-      }
-    }
-
-    for (final entry in sectionRangesByKey.entries) {
-      if (coveredKeys.contains(entry.key)) {
-        continue;
-      }
-      final parts = entry.key.split('|');
-      if (parts.length != 3) {
-        continue;
-      }
-      final name = parts[0];
-      final day = parts[1];
-      // 同一门课同一天已在主数据源里、只是大节映射对不上时不再重复补：
-      // 大节换算两套口径容易差一节，重复块比漏块更难解释。
-      if (coveredNameDays.contains('$name|$day')) {
-        continue;
-      }
-      // 集中实践课在明细列表里被记成「星期一 1-10 节」并重复到每一天，
-      // 这是教务把「全周做实践」摊到整周的预期写法，照常生成课块。
-      // 区别只在周次：打印导出给了准确的实践周次，不能拿「周次未知」兜底
-      // ——否则一门只在第 1 周做的实践会显示成整学期每周都有。
-      final practiceWeeks = practiceWeeksByName[name];
-      final hasPracticeWeeks =
-          practiceWeeks != null && practiceWeeks.isNotEmpty;
-
-      // 网格里同名同天的条目能补三样列表没有的东西：周次、教师、教室。
-      // 中午（第 14 节）的课就是这样：列表给出「星期四 14-14 小节」，
-      // 网格给出「9-12(周) 刘琳 线上」，合并后才是完整的一条课。
-      final gridItem = gridItemsByKey[entry.key];
-      final gridWeekRaw = gridItem?.weeks.trim() ?? '';
-      final gridWeeks = (gridWeekRaw.isEmpty || gridWeekRaw.contains('未知'))
-          ? const <int>[]
-          : _parseWeeks(gridWeekRaw);
-      final hasGridWeeks = gridWeeks.isNotEmpty;
-      final gridTeacher = gridItem?.teacher.trim() ?? '';
-      final gridClassroom = gridItem?.classroom.trim() ?? '';
-
-      final info = courseInfoByName[name];
-      for (final sectionRange in entry.value) {
-        blocks.add(
-          CourseBlockData(
-            title: name,
-            note: '',
-            location: gridClassroom.isEmpty ? '未知' : gridClassroom,
-            teacher: gridTeacher.isEmpty ? '未知' : gridTeacher,
-            courseCode: info?.courseCode ?? '',
-            credit: info?.credit ?? '',
-            dayIndex: _dayIndex(day),
-            startSection: sectionRange.$1 - 1,
-            sectionCount: sectionRange.$2 - sectionRange.$1 + 1,
-            color: allocateCourseColor(
-              name,
-              assignedColors: colorAssignments,
-              usedColorValues: usedColorValues,
-            ),
-            activeWeeks: hasPracticeWeeks
-                ? practiceWeeks
-                : (hasGridWeeks ? gridWeeks : _unknownWeeks()),
-            // 周次有来源（实践区或网格）就是确定的，两处都没有才标未知。
-            weeksUnconfirmed: !hasPracticeWeeks && !hasGridWeeks,
-          ),
-        );
-      }
-    }
+    final blocks = _mergeScheduleSources(
+      xlsLessons: printExport?.lessons ?? const <XlsScheduleLesson>[],
+      gridItems: kbItems,
+      sectionRangesByKey: sectionRangesByKey,
+      courseInfoByName: courseInfoByName,
+      practiceWeeksByName: practiceWeeksByName,
+      colorAssignments: colorAssignments,
+      usedColorValues: usedColorValues,
+    );
 
     final courses = _dedupeCourses(_mergeContiguousCourses(blocks));
     final courseTitles = _uniqueTitles(courses.map((course) => course.title));
-    final source = printExport == null ? '课表网格' : '打印导出';
+    final source = printExport == null ? '明细列表+课表网格（无打印导出）' : '打印导出+明细列表+课表网格';
     _recordParsed(
       '解析课表',
       '学期 $selectedSemester（可选 ${semesterNames.length} 个） '
@@ -1059,6 +932,422 @@ class NjustJwcService {
       // 没有具体节次，交由界面单独展示，不混进课时网格。
       practiceCourses: printExport?.practices ?? const [],
     );
+  }
+
+  /// 三源合一：把教务课表页上的三份数据拼成一份尽可能完整的课块列表。
+  ///
+  /// 骨架键是「规范化课程名 | 星期 | 大节」，取三者的**并集**：
+  /// - 打印导出 [xlsLessons]：精确周次（含单周调课）、教室、教师；
+  /// - 明细列表 [sectionRangesByKey]：精确小节、课程号与学分；
+  /// - 页面网格 [gridItems]：周次 / 教师 / 教室的兜底，以及导出模板不画的
+  ///   中午（第 14 节）。
+  ///
+  /// 字段优先级（高 → 低）：
+  /// - 节次：明细列表 > 大节默认（只有这时才标「节次待确认」）
+  /// - 周次：打印导出 > 页面网格 > 集中实践周次 > 未知（标「周次待确认」）
+  /// - 教室 / 教师：打印导出 > 页面网格
+  ///
+  /// 打印导出不可用时 [xlsLessons] 为空，流程照样成立：骨架退化成
+  /// 「网格 ∪ 明细列表」，只是周次要从网格里读、常常标成待确认。
+  List<CourseBlockData> _mergeScheduleSources({
+    required List<XlsScheduleLesson> xlsLessons,
+    required List<_KbScheduleItem> gridItems,
+    required Map<String, List<(int, int)>> sectionRangesByKey,
+    required Map<String, _CourseListInfo> courseInfoByName,
+    required Map<String, List<int>> practiceWeeksByName,
+    required Map<String, Color> colorAssignments,
+    required Set<int> usedColorValues,
+  }) {
+    // 1) 三源各自按骨架键分组
+    final lessonsByKey = <String, List<XlsScheduleLesson>>{};
+    for (final lesson in xlsLessons) {
+      final key = _scheduleKey(
+        lesson.courseName,
+        _dayName(lesson.dayIndex),
+        _bigSectionName(lesson.bigSectionIndex),
+      );
+      lessonsByKey.putIfAbsent(key, () => []).add(lesson);
+    }
+    // 同一格可能挂多门课，也可能挂着**同一门课的多段不同周次**
+    // （如周六晚上《AI大模型原理与应用》同时有「13(周)」和「14-19(周)」）。
+    // 这些段落必须全部留下：只存第一条会把后面几段的周次整片吞掉。
+    final gridByKey = <String, List<_KbScheduleItem>>{};
+    for (final item in gridItems) {
+      gridByKey
+          .putIfAbsent(
+            _scheduleKey(item.name, item.day, item.bigSection),
+            () => <_KbScheduleItem>[],
+          )
+          .add(item);
+    }
+
+    // 2) 按「课程名 | 星期」归组：同一天的大节写法要在组内对齐
+    final groupKeys = <String, List<String>>{};
+    for (final key in <String>{
+      ...lessonsByKey.keys,
+      ...gridByKey.keys,
+      ...sectionRangesByKey.keys,
+    }) {
+      final parts = key.split('|');
+      if (parts.length != 3) continue;
+      groupKeys.putIfAbsent('${parts[0]}|${parts[1]}', () => []).add(key);
+    }
+
+    final blocks = <CourseBlockData>[];
+    final emitted = <String>{};
+    var sectionRangeMisses = 0;
+    final sectionRangeMissExamples = <String>[];
+    var unknownDayDrops = 0;
+    var unknownSectionDrops = 0;
+
+    for (final group in groupKeys.entries) {
+      final keys = group.value
+        ..sort(
+          (left, right) =>
+              _bigSectionRank(left).compareTo(_bigSectionRank(right)),
+        );
+      final tableKeys = keys
+          .where(sectionRangesByKey.containsKey)
+          .toList(growable: false);
+
+      // 明细列表是节次的权威。同一天里它只给了一个时段时，导出里落在该
+      // 时段范围内的那些大节格子（集中实践「1-10 节」会把五大节都占上）
+      // 统统并到这个键上，别让同一个时段出好几块。
+      final dropped = <String>{};
+      if (tableKeys.length == 1) {
+        final target = tableKeys.single;
+        final targetRanges = sectionRangesByKey[target];
+        if (targetRanges != null && targetRanges.isNotEmpty) {
+          final covered = unionSectionRange(targetRanges);
+          final absorbed = <String>[];
+          // 逐格求交，而不是要求整格落在明细时段内：明细给「1-9 节」时，
+          // 导出画的第 8-10 节格子只有 8-9 在范围内，整格判定会拒绝吸收，
+          // 同一段课就裂成两块。
+          for (final key in keys) {
+            if (key == target) continue;
+            final bigRange = _sectionRangeForBigSection(key.split('|')[2]);
+            if (bigRange == null) continue;
+            if (math.min(bigRange.$2, covered.$2) <
+                math.max(bigRange.$1, covered.$1)) {
+              // 与明细时段完全没有重叠，是另一节课，保留成独立块。
+              continue;
+            }
+            absorbed.add(key);
+          }
+          for (final key in absorbed) {
+            final movedLessons = lessonsByKey.remove(key);
+            if (movedLessons != null) {
+              lessonsByKey.putIfAbsent(target, () => []).addAll(movedLessons);
+            }
+            // 网格条目一起并过去：只在网格里出现的格子（导出模板不画中午
+            // 第 14 节）同样属于这一段课。target 自己已有网格项时以它为准。
+            final movedGrid = gridByKey.remove(key);
+            if (movedGrid != null) {
+              gridByKey.putIfAbsent(target, () => <_KbScheduleItem>[]).addAll(
+                movedGrid,
+              );
+            }
+            dropped.add(key);
+          }
+        }
+      }
+
+      for (final key in keys) {
+        if (dropped.contains(key)) continue;
+        final parts = key.split('|');
+        final name = parts[0];
+        final day = parts[1];
+        final bigSection = parts[2];
+        // 认不出星期就丢掉：画到错误的列上比不画更误导。
+        final dayIndex = _dayIndex(day);
+        if (dayIndex == null) {
+          unknownDayDrops++;
+          continue;
+        }
+        final lessons = lessonsByKey[key] ?? const <XlsScheduleLesson>[];
+        final gridItemsOfKey = gridByKey[key] ?? const <_KbScheduleItem>[];
+        // 补字段（分组名 / 教室 / 教师）用第一段；周次要逐段处理，见下方。
+        final gridItem = gridItemsOfKey.isEmpty ? null : gridItemsOfKey.first;
+        final tableRanges = sectionRangesByKey[key];
+
+        // 节次：明细列表原话优先，包括「1-10 节」这种直接铺满全天的写法。
+        (int, int)? range;
+        if (tableRanges != null && tableRanges.isNotEmpty) {
+          range = unionSectionRange(tableRanges);
+        }
+        if (range == null) {
+          final bigRange = _sectionRangeForBigSection(bigSection);
+          if (bigRange == null) {
+            // 明细没给时段、大节名也认不出来：这块没有任何位置信息，
+            // 落到 (1, 1) 只会盖住周一第 1 节的课。丢掉并计数。
+            unknownSectionDrops++;
+            continue;
+          }
+          range = bigRange;
+          sectionRangeMisses++;
+          if (sectionRangeMissExamples.length < 3) {
+            sectionRangeMissExamples.add(
+              lessons.isNotEmpty ? lessons.first.courseName : name,
+            );
+          }
+        }
+        final resolvedRange = range;
+
+        final gridClassroom = gridItem?.classroom.trim() ?? '';
+        final gridTeacher = gridItem?.teacher.trim() ?? '';
+        final practiceWeeks = practiceWeeksByName[name];
+        final hasPracticeWeeks =
+            practiceWeeks != null && practiceWeeks.isNotEmpty;
+
+        // 周次与随周次一起变的信息（单周调课可能换教室、换老师）。
+        final variants =
+            <
+              ({
+                List<int> weeks,
+                bool weeksUnconfirmed,
+                String classroom,
+                String teacher,
+              })
+            >[];
+        if (lessons.isNotEmpty) {
+          for (final lesson in lessons) {
+            variants.add((
+              weeks: lesson.weeks.isEmpty ? _unknownWeeks() : lesson.weeks,
+              weeksUnconfirmed: lesson.weeks.isEmpty,
+              classroom: lesson.classroom.isEmpty
+                  ? gridClassroom
+                  : lesson.classroom,
+              teacher: lesson.teacher.isEmpty ? gridTeacher : lesson.teacher,
+            ));
+          }
+        }
+        // 网格里同一格可能连着写同一门课的几段**不同周次**（周六晚上
+        // 「13(周)」+「14-19(周)」就是这样）。打印导出有时只画其中一段，
+        // 另一段就只存在于网格——不能因为「这格已经有导出的课了」而整段丢掉，
+        // 否则那几周的课在 App 里彻底消失。
+        //
+        // 只在两个前提下补：① 这一格确实挂了多段（单段的格子与导出不一致时
+        // 仍以导出为准，那是老规则）；② 还有导出没覆盖到的周次。
+        final needsGridFallback = lessons.isEmpty && !hasPracticeWeeks;
+        if (needsGridFallback || gridItemsOfKey.length > 1) {
+          for (final item in gridItemsOfKey) {
+            final weeks = _weeksFromGridText(item.weeks);
+            if (weeks == null || weeks.isEmpty) continue;
+            final remaining = _uncoveredWeeks(variants, weeks);
+            if (remaining.isEmpty) continue;
+            variants.add((
+              weeks: remaining,
+              weeksUnconfirmed: false,
+              classroom: item.classroom.trim().isEmpty
+                  ? gridClassroom
+                  : item.classroom.trim(),
+              teacher: item.teacher.trim().isEmpty
+                  ? gridTeacher
+                  : item.teacher.trim(),
+            ));
+          }
+        }
+        if (variants.isEmpty) {
+          variants.add((
+            weeks: hasPracticeWeeks ? practiceWeeks : _unknownWeeks(),
+            weeksUnconfirmed: !hasPracticeWeeks,
+            classroom: gridClassroom,
+            teacher: gridTeacher,
+          ));
+        }
+
+        // 标题要带上「分组名」，也就是教务的**分班**信息（高等数学（Ⅰ）-B、
+        // 体育（Ⅲ）-橄榄球）。这一项只有课表网格「放大」后的完整格子
+        // （`.kbcontent` 里的 `<font title='分组名'>`）才有：打印导出与明细列表
+        // 都只给课程名。主数据源换成打印导出后曾直接取 `courseName`，分班后缀
+        // 因此整片消失——学生看不出自己上的是 A 班还是 B 班。
+        final title = composeCourseTitle(
+          name: lessons.isNotEmpty
+              ? lessons.first.courseName
+              : (gridItem?.name ?? name),
+          groupName: gridItem?.groupName ?? '',
+        );
+        // 分班名单独留一份：备注 / 课程覆盖的稳定键要用「去掉分班后缀的课名
+        // 主体」，只靠 title 反推的话，以后改了拼接规则就再也拆不开。
+        final groupName = gridItem?.groupName.trim() ?? '';
+        final info = courseInfoByName[name];
+
+        for (final variant in variants) {
+          // 同一课程 + 同一天 + 同一段 + 同一批周次只出一个块：集中实践那条
+          // 「1-10 节」会被好几个大节各写一遍，不去重就会叠好几层。
+          final emitKey =
+              '$name|$day|${resolvedRange.$1}-${resolvedRange.$2}'
+              '|${variant.weeks.join(',')}';
+          if (!emitted.add(emitKey)) continue;
+          blocks.add(
+            CourseBlockData(
+              title: title,
+              note: '',
+              location: variant.classroom.isEmpty ? '未知' : variant.classroom,
+              teacher: variant.teacher.isEmpty ? '未知' : variant.teacher,
+              courseCode: info?.courseCode ?? '',
+              credit: info?.credit ?? '',
+              groupName: groupName,
+              dayIndex: dayIndex,
+              startSection: resolvedRange.$1 - 1,
+              sectionCount: resolvedRange.$2 - resolvedRange.$1 + 1,
+              color: allocateCourseColor(
+                name,
+                assignedColors: colorAssignments,
+                usedColorValues: usedColorValues,
+              ),
+              activeWeeks: variant.weeks,
+              weeksUnconfirmed: variant.weeksUnconfirmed,
+              // 明细列表里真的没有这个时段时，节次只能按大节起点算，
+              // 界面要如实标「节次待确认」。
+              sectionRangeUnconfirmed: tableRanges == null,
+            ),
+          );
+        }
+      }
+    }
+
+    // 提示不能只躺在日志里：计入 WARN 告警流，诊断页与报告都能看见。
+    if (sectionRangeMisses > 0) {
+      final examples = sectionRangeMissExamples.join('、');
+      _recordEvent(
+        module: LogModule.parse,
+        eventType: 'parse_incomplete',
+        step: '课表节次范围不精确',
+        detail:
+            '明细列表里 $sectionRangeMisses 个时段没有精确小节写法，'
+            '已按大节起点显示（$examples'
+            '${sectionRangeMisses > sectionRangeMissExamples.length ? ' 等' : ''}）',
+      );
+    }
+    if (unknownDayDrops > 0) {
+      _recordEvent(
+        module: LogModule.parse,
+        eventType: 'parse_incomplete',
+        step: '课表星期无法识别',
+        detail: '$unknownDayDrops 个时段没解析出星期，已跳过（不会强行画到周一）',
+      );
+    }
+    if (unknownSectionDrops > 0) {
+      _recordEvent(
+        module: LogModule.parse,
+        eventType: 'parse_incomplete',
+        step: '课表节次无法识别',
+        detail: '$unknownSectionDrops 个时段既没有明细小节、大节名也认不出来，已跳过',
+      );
+    }
+    return blocks;
+  }
+
+  /// 供测试直接跑「三源合一」，不用拼 HTML、不用联网。
+  ///
+  /// 入参刻意用简单类型（record / Map），把私有的 [_KbScheduleItem]、
+  /// [_CourseListInfo] 挡在测试外面。
+  @visibleForTesting
+  List<CourseBlockData> debugMergeScheduleSources({
+    List<XlsScheduleLesson> xlsLessons = const [],
+    List<
+          ({
+            String name,
+            String day,
+            String bigSection,
+            String weeks,
+            String classroom,
+            String teacher,
+            String groupName,
+          })
+        >
+        gridItems =
+        const [],
+    Map<String, List<(int, int)>> sectionRangesByKey = const {},
+    Map<String, ({String courseCode, String credit})> courseInfoByName =
+        const {},
+    Map<String, List<int>> practiceWeeksByName = const {},
+  }) {
+    return _mergeScheduleSources(
+      xlsLessons: xlsLessons,
+      gridItems: [
+        for (final item in gridItems)
+          _KbScheduleItem(
+            name: item.name,
+            groupName: item.groupName,
+            day: item.day,
+            bigSection: item.bigSection,
+            weeks: item.weeks,
+            classroom: item.classroom,
+            teacher: item.teacher,
+          ),
+      ],
+      sectionRangesByKey: sectionRangesByKey,
+      courseInfoByName: {
+        for (final entry in courseInfoByName.entries)
+          entry.key: _CourseListInfo(
+            courseCode: entry.value.courseCode,
+            credit: entry.value.credit,
+          ),
+      },
+      practiceWeeksByName: practiceWeeksByName,
+      colorAssignments: {},
+      usedColorValues: {},
+    );
+  }
+
+  /// 课表卡片标题 = 课程名 + 分组名（教务里的**分班**信息）。
+  ///
+  /// 分班信息只存在于课表页网格「放大」后的完整格子里
+  /// （`.kbcontent` 的 `<font title='分组名'>`，实测取值就是 `A` / `B` /
+  /// `游泳1` / `橄榄球`），打印导出与明细列表都只有课程名。因此必须从网格补，
+  /// 否则「高等数学（Ⅰ）-B」会退化成「高等数学（Ⅰ）」，学生看不出自己在哪个班。
+  ///
+  /// 三种写法都要照顾到：
+  /// - 分组名是纯后缀（`高等数学（Ⅰ）` + `B`）→ `高等数学（Ⅰ）-B`；
+  /// - 分组名已把课程名包进去（`高等数学（Ⅰ）A`）→ 直接用分组名，别拼成
+  ///   `高等数学（Ⅰ）-高等数学（Ⅰ）A`；
+  /// - 课程名本身已带这段后缀 → 保持原样，不重复拼。
+  @visibleForTesting
+  static String composeCourseTitle({
+    required String name,
+    String groupName = '',
+  }) {
+    final base = name.trim();
+    final group = groupName.trim();
+    if (group.isEmpty || group == base) return base;
+    if (base.isEmpty) return group;
+    if (base.contains(group)) return base;
+    if (group.contains(base)) return group;
+    return '$base-$group';
+  }
+
+  /// 明细列表的多段写法收成一段：取最小起点与最大终点。
+  ///
+  /// 有意保留「铺满」语义：集中实践在明细列表里就是「1-10 节」，单双周拆成
+  /// 两段的课（单周 1-2 节、双周 2-3 节）收成 1-3 节也正好落回大节范围。
+  @visibleForTesting
+  static (int, int) unionSectionRange(List<(int, int)> ranges) {
+    var start = ranges.first.$1;
+    var end = ranges.first.$2;
+    for (final range in ranges) {
+      if (range.$1 < start) start = range.$1;
+      if (range.$2 > end) end = range.$2;
+    }
+    return (start, end);
+  }
+
+  /// 网格格子里的周次文本（如「9-12(周)」「11[单周]」）→ 周次集合。
+  /// 文本缺失或写着「未知」时返回 null，表示这一源给不出周次。
+  List<int>? _weeksFromGridText(String? raw) {
+    final text = raw?.trim() ?? '';
+    if (text.isEmpty || text.contains('未知')) return null;
+    final weeks = _parseWeeks(text);
+    return weeks.isEmpty ? null : weeks;
+  }
+
+  /// 骨架键在大节上的先后，只用于让同一天多个时段的输出顺序稳定。
+  int _bigSectionRank(String key) {
+    final parts = key.split('|');
+    if (parts.length != 3) return 99;
+    final index = _bigSectionNames.indexOf(parts[2]);
+    return index >= 0 ? index : _bigSectionNames.length;
   }
 
   static const _semesterSelectSelector = 'select[name="xnxq01id"] option';
@@ -1101,8 +1390,8 @@ class NjustJwcService {
         eventType: 'decision',
         step: '打印导出解析成功',
         detail:
-            '本次课表以打印导出为准（${data.lessons.length} 个课块、'
-            '${data.practices.length} 门集中实践），不再解析页面网格',
+            '本次课表以三源合一构建（${data.lessons.length} 个导出课块、'
+            '${data.practices.length} 门集中实践，另叠加明细列表与页面网格）',
       );
       return data;
     } catch (error) {
@@ -1787,6 +2076,140 @@ class NjustJwcService {
         '&jx02id=${Uri.encodeQueryComponent(outlineId.trim())}'
         '&isentering\$00';
   }
+
+  /// 培养方案（执行计划）页：整表列着每门课的「课程大纲查看」链接。
+  static const _pyfaQueryUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/pyfa/pyfa_query';
+
+  /// 课程号 → 官方大纲 `jx02id` 的整表索引缓存。
+  Map<String, String>? _outlineIdIndex;
+  Future<Map<String, String>>? _outlineIdIndexLoading;
+
+  /// 按课程号查官方大纲的 `jx02id`。
+  ///
+  /// 镜像没收录这门课（或收录了但没带 source）时，官方页就没有 ID 可用。
+  /// 培养方案页的每一行都挂着 `kcdgView('32位ID')`，而整表只有约 100 门、
+  /// 每页 20 条、共 5 页，翻一遍就能反查出来，之后查任何课都只是内存查找。
+  ///
+  /// 未登录或页面不可用时返回空表 / null，由调用方按「没有大纲」处理。
+  Future<Map<String, String>> courseOutlineIdIndex({bool force = false}) async {
+    if (isDemoSession) return const {};
+    if (!force) {
+      final cached = _outlineIdIndex;
+      if (cached != null) return cached;
+    }
+    final pending = _outlineIdIndexLoading;
+    if (pending != null) return pending;
+    final future = _loadCourseOutlineIdIndex();
+    _outlineIdIndexLoading = future;
+    try {
+      final index = await future;
+      _outlineIdIndex = index;
+      return index;
+    } finally {
+      _outlineIdIndexLoading = null;
+    }
+  }
+
+  Future<String?> courseOutlineIdFor(String courseCode) async {
+    final code = courseCode.trim().toUpperCase();
+    if (code.isEmpty) return null;
+    try {
+      final hit = (await courseOutlineIdIndex())[code];
+      if (hit != null) return hit;
+      // 一次没命中就重扫：用户可能刚换过培养方案，缓存还是上一版的课表。
+      return (await courseOutlineIdIndex(force: true))[code];
+    } catch (error) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'request_failed',
+        step: '培养方案大纲索引读取失败',
+        detail: '$error',
+      );
+      return null;
+    }
+  }
+
+  Future<Map<String, String>> _loadCourseOutlineIdIndex() async {
+    final session = _requireSession();
+    final index = <String, String>{};
+    var pageCount = 1;
+    for (var page = 1; page <= pageCount && page <= 40; page++) {
+      final response = await session.postForm(
+        Uri.parse(_pyfaQueryUrl),
+        fields: {'pageIndex': '$page', 'xnxq': '', 'kctxs': '', 'kcsx': ''},
+        headers: {
+          'Referer': _pyfaQueryUrl,
+          'Origin': 'https://bkjw.njust.edu.cn',
+        },
+        label: '培养方案第 $page 页',
+      );
+      final html = _decodeResponseBody(response.bodyBytes);
+      if (page == 1) {
+        pageCount = parsePyfaPageCount(html);
+      }
+      final parsed = parseCourseOutlineIdIndex(html);
+      if (parsed.isEmpty) break;
+      index.addAll(parsed);
+    }
+    return index;
+  }
+
+  /// 解析培养方案页里的「课程号 → 大纲 ID」。
+  ///
+  /// 行结构（实测）：序号 | 学期 | 课程号 | 课程名 | 学院 | 学分 | 学时 |
+  /// 考核方式 | 性质 | 是否有 | 课程大纲查看，链接形如
+  /// `<a href="#" onclick="kcdgView('5A1FC66005D2432EAFF9E674E4F06B76')">`。
+  ///
+  /// 括号里**不一定是 32 位 ID**：有一部分课程直接拿课程号当 `jx02id`
+  /// （实测 `kcdgView('11123301')` 对应高等数学）。所以这里只要参数非空就收，
+  /// **参数为空才表示这门课没有大纲**。
+  static Map<String, String> parseCourseOutlineIdIndex(String html) {
+    final index = <String, String>{};
+    final rowPattern = RegExp(
+      r'<tr[^>]*>(.*?)</tr>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    final linkPattern = RegExp(r"kcdgView\('([^']*)'\)");
+    final cellPattern = RegExp(
+      r'<td[^>]*>(.*?)</td>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    for (final row in rowPattern.allMatches(html)) {
+      final segment = row.group(1) ?? '';
+      final id = (linkPattern.firstMatch(segment)?.group(1) ?? '').trim();
+      // 空参数 = 教务没有为这门课录大纲，不要拿空串去请求大纲页。
+      if (id.isEmpty) continue;
+      for (final cell in cellPattern.allMatches(segment)) {
+        final text = _plainCellText(cell.group(1) ?? '').toUpperCase();
+        if (!_courseCodePattern.hasMatch(text)) continue;
+        // 同一门课可能在多个学期各出现一次，保留第一次的 ID 即可。
+        index.putIfAbsent(text, () => id);
+        break;
+      }
+    }
+    return index;
+  }
+
+  /// 课程号：5 位以上数字开头，可带最多 5 位字母/数字后缀（如 `1312060D`）。
+  ///
+  /// 学分、学时是 1~2 位、学期带横线、序号是 1~3 位，都不会误命中。
+  static final RegExp _courseCodePattern = RegExp(r'^[0-9]{5,}[0-9A-Z]{0,5}$');
+
+  /// 解析分页文本「共5页」。
+  static int parsePyfaPageCount(String html) {
+    final match = RegExp(r'共\s*(\d+)\s*页').firstMatch(html);
+    final count = int.tryParse(match?.group(1) ?? '');
+    return count == null || count < 1 ? 1 : count;
+  }
+
+  static String _plainCellText(String html) => html
+      .replaceAll(RegExp(r'<[^>]+>'), ' ')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
 
   /// 使用当前本科教务会话读取官方课程大纲 HTML。
   ///
@@ -5896,25 +6319,28 @@ class NjustJwcService {
       }
       final timeLines = _extractLines(cells[5].innerHtml);
       for (final line in timeLines) {
-        final match = RegExp(r'(星期[一二三四五六日])\(([^)]*)\)').firstMatch(line);
-        if (match == null) {
-          continue;
-        }
-        final day = match.group(1)!;
-        final smallSection = match.group(2)!;
-        final bigSection = _getBigSection(smallSection);
-        if (bigSection.isEmpty) {
-          continue;
-        }
-        final key = _scheduleKey(name, day, bigSection);
-        final ranges = _parseSectionRanges(smallSection);
-        if (ranges.isEmpty) {
-          continue;
-        }
-        final target = result.putIfAbsent(key, () => []);
-        for (final range in ranges) {
-          if (!target.contains(range)) {
-            target.add(range);
+        // 一行里可能挤着多个时段（教务偶尔用空格而不是 <br> 分隔），只取
+        // 第一个会漏数据，被漏掉的时段就只能退回大节起点。
+        final matches = RegExp(
+          r'(星期[一二三四五六日])\s*[（(]([^)）]*)[)）]',
+        ).allMatches(line);
+        for (final match in matches) {
+          final day = match.group(1)!;
+          final smallSection = match.group(2)!;
+          final bigSection = _getBigSection(smallSection);
+          if (bigSection.isEmpty) {
+            continue;
+          }
+          final key = _scheduleKey(name, day, bigSection);
+          final ranges = _parseSectionRanges(smallSection);
+          if (ranges.isEmpty) {
+            continue;
+          }
+          final target = result.putIfAbsent(key, () => []);
+          for (final range in ranges) {
+            if (!target.contains(range)) {
+              target.add(range);
+            }
           }
         }
       }
@@ -6003,7 +6429,11 @@ class NjustJwcService {
     }
   }
 
-  int _dayIndex(String day) {
+  /// 星期名 → 0 基下标；认不出来时返回 null。
+  ///
+  /// 这里刻意不给兜底值：默认 0 会把课悄悄画到周一那一列，用户看到的是
+  /// 「课跑错天」，比少显示一块更难排查。调用方发现 null 就丢弃该块并计入告警。
+  int? _dayIndex(String day) {
     const mapping = {
       '星期一': 0,
       '星期二': 1,
@@ -6013,7 +6443,7 @@ class NjustJwcService {
       '星期六': 5,
       '星期日': 6,
     };
-    return mapping[day] ?? 0;
+    return mapping[day];
   }
 
   List<int> _parseWeeks(String raw) {
@@ -6163,6 +6593,22 @@ class NjustJwcService {
       }
     }
     return true;
+  }
+
+  /// [weeks] 里还没有被现有任一组合覆盖的那些周次。
+  ///
+  /// 用于「网格补段」：同一格里同一门课的多段周次互不相交（13 周 / 14-19 周），
+  /// 导出漏画的那段整段补回来；与导出有重叠时只补差集，不重复出块。
+  List<int> _uncoveredWeeks(
+    List<({List<int> weeks, bool weeksUnconfirmed, String classroom, String teacher})>
+    variants,
+    List<int> weeks,
+  ) {
+    final covered = <int>{for (final variant in variants) ...variant.weeks};
+    return [
+      for (final week in weeks)
+        if (!covered.contains(week)) week,
+    ];
   }
 
   String _cellText(List<dom.Element> cells, int index) {
@@ -6340,15 +6786,57 @@ class NjustJwcService {
     return '$normalizedName|$day|$bigSection';
   }
 
+  /// 课名归一化：只抹平「排版差异」，供解析期做跨数据源的临时索引。
+  ///
+  /// 三个约束，改之前先想清楚：
+  /// - **只换圆括号，不碰方括号**。`【英】` 是双语课的语义标记，教学大纲站点
+  ///   里它还有 `[英]` / `（英）` / `(英)` 三种同义写法，但那是不同课程条目，
+  ///   不是同一门课的排版差异。显示层的「全角括号转半角」同样只换圆括号
+  ///   （见 `scheduleCardText`），两处口径保持一致。
+  /// - **罗马数字要折叠**。教务对同一门课在不同数据源里可能一处写 `（Ⅰ）`、
+  ///   另一处写 `(I)`；`_scheduleKey` 靠这个函数分组，不折叠就会把同一门课
+  ///   拆成两组，三源合并不上、明细列表里的课程号也查不到。
+  /// - **不落盘**。这里的结果只当内存里的 map key，`normalizeCourseName`
+  ///   （models 那份）才是配色偏好与课程类别目录的存档格式，两者不要合并。
   String _normalizeCourseName(String name) {
-    final normalized = _normalizeWhitespace(
+    var normalized = _normalizeWhitespace(
       name.replaceAll('（', '(').replaceAll('）', ')').replaceAll('\u00a0', ' '),
     );
+    for (final entry in _romanNumeralAliases.entries) {
+      normalized = normalized.replaceAll(entry.key, entry.value);
+    }
 
     const aliases = {'思想道德与法制': '思想道德与法治'};
 
     return aliases[normalized] ?? normalized;
   }
+
+  /// Unicode 罗马数字 → 拉丁字母。教务两种写法都在用，语义相同。
+  ///
+  /// key 全是 U+2160–U+217F 区段的独立字符，**不是**拉丁字母 `I`/`X`，所以
+  /// `MIX`、`VISUAL C++` 这类正常英文课名不会被误折叠。
+  static const Map<String, String> _romanNumeralAliases = {
+    'Ⅰ': 'I',
+    'Ⅱ': 'II',
+    'Ⅲ': 'III',
+    'Ⅳ': 'IV',
+    'Ⅴ': 'V',
+    'Ⅵ': 'VI',
+    'Ⅶ': 'VII',
+    'Ⅷ': 'VIII',
+    'Ⅸ': 'IX',
+    'Ⅹ': 'X',
+    'ⅰ': 'I',
+    'ⅱ': 'II',
+    'ⅲ': 'III',
+    'ⅳ': 'IV',
+    'ⅴ': 'V',
+    'ⅵ': 'VI',
+    'ⅶ': 'VII',
+    'ⅷ': 'VIII',
+    'ⅸ': 'IX',
+    'ⅹ': 'X',
+  };
 
   String? _extractCetLevel(String examName) {
     final upperName = examName.toUpperCase();
@@ -6388,15 +6876,9 @@ class _KbScheduleItem {
   final String classroom;
   final String teacher;
 
-  /// 课表上实际展示的课程名：体育课等带分组时拼成“体育（Ⅳ）-足球2”。
-  String get displayName {
-    final courseName = name.trim();
-    final group = groupName.trim();
-    if (group.isEmpty || group == courseName) {
-      return courseName;
-    }
-    return '$courseName-$group';
-  }
+  /// 课表上实际展示的课程名：带分组（分班）时拼成“体育（Ⅳ）-足球2”。
+  String get displayName =>
+      NjustJwcService.composeCourseTitle(name: name, groupName: groupName);
 }
 
 enum _PortalType { undergraduate, graduate }

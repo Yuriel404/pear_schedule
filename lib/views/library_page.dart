@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../models/library_book.dart';
 import '../services/library_opac_service.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 馆藏检索：查学校图书馆有什么书、在哪一层哪个阅览室、能不能借。
@@ -36,6 +37,18 @@ class _LibraryPageState extends State<LibraryPage> {
   String? _error;
   LibrarySearchResult _result = LibrarySearchResult.empty;
   String _appliedKeyword = '';
+
+  /// 高级检索接口报的错（服务端原文），降级后仍然要展示给用户。
+  String? _failureMessage;
+
+  /// 当前结果是否来自降级通道；是的话不再每翻一页都去撞一次坏接口。
+  bool _degraded = false;
+
+  /// 用户对「是否自动尝试基础检索」的选择；null 表示这次进页面还没问过。
+  ///
+  /// 只在本页生命周期内记住：问一次就够，之后同一个页面里再失败不再弹窗，
+  /// 但横幅一直挂着，用户随时知道现在是哪条链路。
+  bool? _fallbackConsent;
 
   /// 当前展开馆藏的书目下标；null 表示都收起。
   int? _expandedIndex;
@@ -119,6 +132,12 @@ class _LibraryPageState extends State<LibraryPage> {
       _expandedIndex = null;
       _holdings = const [];
     });
+    // 翻页时不必每页都去撞一次坏接口；但换关键词（page 回到 1）要重新试高级
+    // 检索——图书馆修好索引之后，用户下次搜索就自动回到正常链路。
+    if (_degraded && page > 1) {
+      await _searchLegacy(keyword, page: page);
+      return;
+    }
     try {
       final result = await _service.search(
         keyword: keyword,
@@ -132,12 +151,99 @@ class _LibraryPageState extends State<LibraryPage> {
       setState(() {
         _result = result;
         _loading = false;
+        _degraded = false;
+        _failureMessage = null;
+      });
+    } on LibrarySearchFailure catch (failure) {
+      // 服务端索引挂了。先把「哪个接口、返回了什么、可能是哪里的问题」讲清楚，
+      // 再问用户要不要自动改走老通道——静默降级会让人以为搜到的就是全部结果。
+      if (!mounted) return;
+      _failureMessage = failure.message;
+      var consent = _fallbackConsent;
+      if (consent == null) {
+        // 弹窗期间不该在后面转圈，先把 loading 收掉。
+        setState(() => _loading = false);
+        consent = await _askFallback(failure.message);
+        if (!mounted) return;
+        _fallbackConsent = consent;
+      }
+      if (consent) {
+        setState(() => _loading = true);
+        await _searchLegacy(keyword, page: page);
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _error = '高级检索接口检索失败，返回内容：${failure.message}\n'
+            '这通常是图书馆检索服务（索引）的问题，与网络无关。';
       });
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _error = '$error';
         _loading = false;
+      });
+    }
+  }
+
+  /// 问用户要不要改走基础检索。
+  ///
+  /// 返回 true 表示用户同意降级。文案刻意把「接口名 + 服务端原文 + 常见原因」
+  /// 都写全：这类故障用户没法自己修，但报修时要能一眼说清是哪一环出的问题。
+  Future<bool> _askFallback(String message) async {
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      icon: Icons.sync_problem_rounded,
+      iconColor: const Color(0xFFB26A00),
+      title: '高级检索失败',
+      content: Text(
+        '高级检索接口检索失败，返回内容：\n$message\n\n'
+        '这通常是图书馆检索服务（索引）的问题，与网络无关。\n'
+        '是否自动尝试基础检索？',
+        style: const TextStyle(fontSize: 13.5, height: 1.6),
+      ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '自动尝试',
+          variant: AppDialogActionVariant.primary,
+          autofocus: true,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
+    );
+    return confirmed ?? false;
+  }
+
+  /// 降级检索：走老的 `openlink.php`（服务端渲染 HTML），参数映射见
+  /// [LibraryOpacService.searchLegacy]。失败时把两条链路的错误一起显示，
+  /// 免得用户只看到「基础检索失败」却不知道根因。
+  Future<void> _searchLegacy(String keyword, {required int page}) async {
+    try {
+      final result = await _service.searchLegacy(
+        keyword: keyword,
+        fieldCode: _fieldCode,
+        page: page,
+        pageSize: _pageSize,
+        sortField: _sortField,
+        campus: _campus,
+      );
+      if (!mounted) return;
+      setState(() {
+        _result = result;
+        _loading = false;
+        _degraded = true;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _degraded = false;
+        _error = '高级检索接口检索失败，返回内容：'
+            '${_failureMessage ?? '未知错误'}\n基础检索也失败：$error';
       });
     }
   }
@@ -192,6 +298,7 @@ class _LibraryPageState extends State<LibraryPage> {
               const SizedBox(height: 8),
               _buildFilters(context),
               const SizedBox(height: 10),
+              _buildFallbackNotice(context),
               Expanded(child: _buildBody(context)),
               _buildPager(context),
             ],
@@ -226,7 +333,7 @@ class _LibraryPageState extends State<LibraryPage> {
         FilledButton(
           onPressed: _loading ? null : () => unawaited(_search()),
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primaryDeep,
+            backgroundColor: AppColors.accentDeep(context),
             minimumSize: const Size(64, 44),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
@@ -287,6 +394,57 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
         if (_result.total > 0) Text('共 ${_result.total} 条', style: style),
       ],
+    );
+  }
+
+  /// 降级后的常驻提示：说清现在走的是哪条链路、能力差在哪。
+  ///
+  /// 弹窗只问一次，横幅要一直挂着——降级结果没有相关度排序与分类筛选，
+  /// 不能让人以为看到的是完整的高级检索结果。
+  String? get _fallbackNotice {
+    if (_failureMessage == null) return null;
+    if (_degraded) {
+      // 降级通道没有「相关度」这个排序，选了它也只会退化成入藏日期。
+      final sortNote = _sortField == 'relevance'
+          ? '结果按入藏日期排列'
+          : '结果按所选字段排序';
+      return '已切换到基础检索（openlink.php）：$sortNote，'
+          '没有相关度排序与分类筛选。';
+    }
+    if (_loading) return '正在通过基础检索查询…';
+    return null;
+  }
+
+  Widget _buildFallbackNotice(BuildContext context) {
+    final text = _fallbackNotice;
+    if (text == null || text.isEmpty) return const SizedBox.shrink();
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final foreground = dark
+        ? const Color(0xFFFFD8A8)
+        : const Color(0xFF7A4A00);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: dark ? const Color(0xFF3A2A12) : const Color(0xFFFFF4E2),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: dark ? const Color(0xFF6B4E24) : const Color(0xFFF0C88F),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.sync_problem_rounded, size: 16, color: foreground),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 12, height: 1.45, color: foreground),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

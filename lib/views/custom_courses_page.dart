@@ -30,7 +30,7 @@ class CustomCoursesPage extends StatelessWidget {
             padding: EdgeInsets.only(bottom: bottomSafePadding(context)),
             child: FloatingActionButton.extended(
               onPressed: () => openCustomCourseEditor(context),
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
               foregroundColor: Colors.white,
               icon: const Icon(Icons.add_rounded),
               label: const Text('添加课程'),
@@ -183,7 +183,7 @@ class _CustomCourseCard extends StatelessWidget {
                 onPressed: () => _confirmDelete(context),
                 icon: Icon(
                   Icons.delete_outline_rounded,
-                  color: AppColors.primaryDeep,
+                  color: AppColors.accentDeep(context),
                 ),
                 tooltip: '删除',
               ),
@@ -270,7 +270,7 @@ class _InfoChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: AppColors.primaryDeep),
+          Icon(icon, size: 16, color: AppColors.accentDeep(context)),
           const SizedBox(width: 6),
           Text(
             label,
@@ -309,10 +309,10 @@ class _EmptyCustomCourseView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.edit_calendar_outlined,
               size: 40,
-              color: AppColors.primaryDeep,
+              color: AppColors.accentDeep(context),
             ),
             const SizedBox(height: 14),
             Text(
@@ -746,7 +746,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
           child: FilledButton(
             onPressed: _submit,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
             child: const Text('保存课程'),

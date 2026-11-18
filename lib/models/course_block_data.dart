@@ -14,12 +14,17 @@ class CourseBlockData {
     this.courseCode = '',
     this.credit = '',
     this.className = '',
+    this.groupName = '',
     required this.dayIndex,
     required this.startSection,
     required this.sectionCount,
     required this.color,
     required this.activeWeeks,
     this.weeksUnconfirmed = false,
+    this.sectionRangeUnconfirmed = false,
+    this.examTimeText = '',
+    this.clockStartMinute,
+    this.clockEndMinute,
   });
 
   final String id;
@@ -46,6 +51,13 @@ class CourseBlockData {
   /// 只有蹭课查询（按教师 / 按课程名）拿得到——学生本人课表里没有这一项，
   /// 因此默认是空串，界面按"没有"处理。
   final String className;
+
+  /// 教务的**分班 / 分组名**（如 `B`、`橄榄球`、`游泳1`），没有则为空串。
+  ///
+  /// 只出现在课表页网格「放大」后的完整格子里，打印导出与明细列表都没有。
+  /// 它被拼进 [title] 一起展示，但也要单独留一份：备注与课程覆盖的稳定键
+  /// 需要「去掉分班后缀的课名主体」，否则分班一加上，老备注就全对不上了。
+  final String groupName;
   final int dayIndex;
   final int startSection;
   final int sectionCount;
@@ -58,6 +70,36 @@ class CourseBlockData {
   /// 列表补上，但那份数据没有周次。此时按「每周都有」显示，并在界面上标明
   /// 「周次待确认」，让用户知道该以教务为准。
   final bool weeksUnconfirmed;
+
+  /// 节次范围无法从教务数据确认。
+  ///
+  /// 打印导出（`xskb_print.do`）的模板只按五大节画格子，格子里不写真实小节；
+  /// 精确范围要从课程明细列表（`星期一(2-3节)`）对齐过来。明细列表缺失或
+  /// 对不上时只能退回「大节起点」（第一大节 = 第 1-3 节），此时课的起止
+  /// 时间可能整体偏早。界面据此标明「节次待确认」，不要让它静默错下去。
+  final bool sectionRangeUnconfirmed;
+
+  /// 考试的**教务原文**时间，形如 `2026-11-18 13:30~15:30`；非考试条目为空串。
+  ///
+  /// 这个时段不对应任何上课节次，所以课表里的位置不能按节次摆（13:30 折到
+  /// 第 6 节就变成 14:00 起，既盖住 14:00 真正在上的课，位置也是假的）。
+  /// 真实起止时刻存在 [clockStartMinute] / [clockEndMinute] 里，课表按它们
+  /// 精确定位；[startSection] 只在拿不到时间轴时兜底。
+  final String examTimeText;
+
+  /// 真实起止时刻（距零点分钟数），例：13:30 → 810。
+  ///
+  /// 非空时课表**不再按节次**摆放这一块，而是按钟点浮在对应的纵向位置。
+  /// 目前只有考试条目会带，普通课程恒为 null（它们的节次就是权威时间）。
+  final int? clockStartMinute;
+  final int? clockEndMinute;
+
+  /// 是否带真实钟点锚定（两个时刻都有且结束晚于开始）。
+  bool get hasClockAnchor {
+    final start = clockStartMinute;
+    final end = clockEndMinute;
+    return start != null && end != null && end > start;
+  }
 
   int get endSection => startSection + sectionCount;
 
@@ -103,6 +145,13 @@ class CourseBlockData {
     if (dayIndex != other.dayIndex) {
       return false;
     }
+    // 两边都有真实钟点时按时间求交：考试块的位置已经不由节次决定，拿节次
+    // 比较会得出错误的结论（考试 13:30-15:30 与第 6 节 14:00-14:45 其实重叠，
+    // 但它与第 5 节 11:30-12:15 并不重叠，而节次区间却可能说它们挨着）。
+    if (hasClockAnchor && other.hasClockAnchor) {
+      return clockStartMinute! < other.clockEndMinute! &&
+          other.clockStartMinute! < clockEndMinute!;
+    }
     return startSection < other.endSection && other.startSection < endSection;
   }
 
@@ -117,11 +166,17 @@ class CourseBlockData {
     String? courseCode,
     String? credit,
     String? className,
+    String? groupName,
     int? dayIndex,
     int? startSection,
     int? sectionCount,
     Color? color,
     List<int>? activeWeeks,
+    bool? weeksUnconfirmed,
+    bool? sectionRangeUnconfirmed,
+    String? examTimeText,
+    int? clockStartMinute,
+    int? clockEndMinute,
   }) {
     return CourseBlockData(
       id: id ?? this.id,
@@ -134,11 +189,20 @@ class CourseBlockData {
       courseCode: courseCode ?? this.courseCode,
       credit: credit ?? this.credit,
       className: className ?? this.className,
+      groupName: groupName ?? this.groupName,
       dayIndex: dayIndex ?? this.dayIndex,
       startSection: startSection ?? this.startSection,
       sectionCount: sectionCount ?? this.sectionCount,
       color: color ?? this.color,
       activeWeeks: activeWeeks ?? this.activeWeeks,
+      // 这两个标记以前在 copyWith 里被吞掉：改个备注就把「待确认」洗成确定，
+      // 界面提示跟着消失。必须原样带上。
+      weeksUnconfirmed: weeksUnconfirmed ?? this.weeksUnconfirmed,
+      sectionRangeUnconfirmed:
+          sectionRangeUnconfirmed ?? this.sectionRangeUnconfirmed,
+      examTimeText: examTimeText ?? this.examTimeText,
+      clockStartMinute: clockStartMinute ?? this.clockStartMinute,
+      clockEndMinute: clockEndMinute ?? this.clockEndMinute,
     );
   }
 
@@ -158,12 +222,17 @@ class CourseBlockData {
       'courseCode': courseCode,
       'credit': credit,
       'className': className,
+      if (groupName.isNotEmpty) 'groupName': groupName,
       'dayIndex': dayIndex,
       'startSection': startSection,
       'sectionCount': sectionCount,
       'color': color.toARGB32(),
       'activeWeeks': activeWeeks,
       if (weeksUnconfirmed) 'weeksUnconfirmed': true,
+      if (sectionRangeUnconfirmed) 'sectionRangeUnconfirmed': true,
+      if (examTimeText.isNotEmpty) 'examTimeText': examTimeText,
+      if (clockStartMinute != null) 'clockStartMinute': clockStartMinute,
+      if (clockEndMinute != null) 'clockEndMinute': clockEndMinute,
     };
   }
 
@@ -182,6 +251,7 @@ class CourseBlockData {
       courseCode: json['courseCode']?.toString() ?? '',
       credit: json['credit']?.toString() ?? '',
       className: json['className']?.toString() ?? '',
+      groupName: json['groupName']?.toString() ?? '',
       dayIndex: (json['dayIndex'] as num?)?.toInt() ?? 0,
       startSection: (json['startSection'] as num?)?.toInt() ?? 0,
       sectionCount: (json['sectionCount'] as num?)?.toInt() ?? 1,
@@ -190,6 +260,10 @@ class CourseBlockData {
           .map((value) => (value as num).toInt())
           .toList(),
       weeksUnconfirmed: json['weeksUnconfirmed'] == true,
+      sectionRangeUnconfirmed: json['sectionRangeUnconfirmed'] == true,
+      examTimeText: json['examTimeText']?.toString() ?? '',
+      clockStartMinute: (json['clockStartMinute'] as num?)?.toInt(),
+      clockEndMinute: (json['clockEndMinute'] as num?)?.toInt(),
     );
   }
 

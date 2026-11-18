@@ -148,10 +148,10 @@ class _BackupPageState extends State<BackupPage> {
               children: [
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.developer_mode_rounded,
                       size: 20,
-                      color: AppColors.primaryDeep,
+                      color: AppColors.accentDeep(context),
                     ),
                     const SizedBox(width: 8),
                     const Text(
@@ -555,7 +555,7 @@ class _BackupPageState extends State<BackupPage> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
             ),
             child: const Text('知道了'),
           ),
@@ -654,7 +654,7 @@ class _BackupPageState extends State<BackupPage> {
                 child: FilledButton.icon(
                   onPressed: _busy ? null : () => unawaited(_export()),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryDeep,
+                    backgroundColor: AppColors.accentDeep(context),
                     padding: const EdgeInsets.symmetric(vertical: 13),
                   ),
                   icon: const Icon(Icons.ios_share_rounded, size: 18),
@@ -681,7 +681,7 @@ class _BackupPageState extends State<BackupPage> {
                 child: OutlinedButton.icon(
                   onPressed: _busy ? null : () => unawaited(_pickFile()),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.primaryDeep,
+                    foregroundColor: AppColors.accentDeep(context),
                     backgroundColor: AppColors.cardSoft(context),
                     side: BorderSide.none,
                     padding: const EdgeInsets.symmetric(vertical: 13),
@@ -711,7 +711,7 @@ class _BackupPageState extends State<BackupPage> {
                 child: OutlinedButton.icon(
                   onPressed: _busy ? null : () => unawaited(_restore()),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.primaryDeep,
+                    foregroundColor: AppColors.accentDeep(context),
                     padding: const EdgeInsets.symmetric(vertical: 13),
                   ),
                   icon: const Icon(Icons.restore_rounded, size: 18),
@@ -749,7 +749,7 @@ class _BackupPageState extends State<BackupPage> {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.primaryTint,
+                    color: AppColors.accentTint(context),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -757,7 +757,7 @@ class _BackupPageState extends State<BackupPage> {
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.primaryDeep,
+                      color: AppColors.accentDeep(context),
                     ),
                   ),
                 ),

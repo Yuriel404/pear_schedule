@@ -345,7 +345,7 @@ class _CloudRestorePolicyOption extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: selected
-          ? AppColors.primaryDeep.withValues(alpha: 0.08)
+          ? AppColors.accentDeep(context).withValues(alpha: 0.08)
           : AppColors.cardSoft(context),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
@@ -362,11 +362,11 @@ class _CloudRestorePolicyOption extends StatelessWidget {
                     : Icons.radio_button_off_rounded,
                 size: 20,
                 color: selected
-                    ? AppColors.primaryDeep
+                    ? AppColors.accentDeep(context)
                     : AppColors.textSecondary(context),
               ),
               const SizedBox(width: 10),
-              Icon(icon, size: 19, color: AppColors.primaryDeep),
+              Icon(icon, size: 19, color: AppColors.accentDeep(context)),
               const SizedBox(width: 9),
               Expanded(
                 child: Column(

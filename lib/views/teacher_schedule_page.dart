@@ -136,13 +136,13 @@ class _DirectorySyncRow extends StatelessWidget {
                   height: 14,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: AppColors.primaryDeep,
+                    color: AppColors.accentDeep(context),
                   ),
                 )
               : const Icon(Icons.sync_rounded, size: 18),
           label: Text(viewModel.isSyncingDirectory ? '同步中' : '同步名单'),
           style: TextButton.styleFrom(
-            foregroundColor: AppColors.primaryDeep,
+            foregroundColor: AppColors.accentDeep(context),
             minimumSize: const Size(0, 34),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -203,7 +203,7 @@ class _TeacherSearchResults extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
             ),
           ),

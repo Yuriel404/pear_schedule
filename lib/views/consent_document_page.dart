@@ -280,7 +280,7 @@ class _Footer extends StatelessWidget {
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
                         color: ready
-                            ? AppColors.primaryDeep
+                            ? AppColors.accentDeep(context)
                             : AppColors.textSecondary(context),
                       ),
                     ),

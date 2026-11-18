@@ -83,6 +83,9 @@ Future<void> _saveCampusImageToGallery(
       SnackBar(
         content: Text(result.message),
         duration: const Duration(seconds: 5),
+        // 带按钮时 persist 默认是 true（= 永不自动消失），这里显式关掉：
+        // 保存结果只是回执，不该一直占着屏幕底部。
+        persist: false,
         action: result.canOpen
             ? SnackBarAction(
                 label: '打开',

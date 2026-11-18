@@ -338,7 +338,7 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
               Icon(
                 Icons.cloud_queue_rounded,
                 size: 18,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
               const SizedBox(width: 6),
               Text(
@@ -430,7 +430,7 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
             FilledButton(
               onPressed: _busy ? null : () => unawaited(_connect()),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDeep,
+                backgroundColor: AppColors.accentDeep(context),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 18,
                   vertical: 12,
@@ -500,7 +500,7 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
             FilledButton.icon(
               onPressed: _busy ? null : () => unawaited(_upload()),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDeep,
+                backgroundColor: AppColors.accentDeep(context),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 11,
@@ -514,7 +514,7 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
             OutlinedButton.icon(
               onPressed: _busy ? null : () => unawaited(_refresh()),
               style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primaryDeep,
+                foregroundColor: AppColors.accentDeep(context),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 11,
@@ -594,7 +594,7 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
                     icon: Icon(
                       Icons.restore_rounded,
                       size: 18,
-                      color: AppColors.primaryDeep,
+                      color: AppColors.accentDeep(context),
                     ),
                   ),
                   IconButton(

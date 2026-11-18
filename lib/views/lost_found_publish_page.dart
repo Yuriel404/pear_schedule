@@ -282,7 +282,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
       floatingLabelStyle: TextStyle(
         fontSize: 12.5,
         fontWeight: FontWeight.w600,
-        color: AppColors.primaryDeep,
+        color: AppColors.accentDeep(context),
       ),
       hintStyle: TextStyle(fontSize: 12.5, color: secondary),
       helperStyle: TextStyle(fontSize: 11, height: 1.4, color: secondary),
@@ -290,7 +290,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: border(Colors.transparent, 0),
       enabledBorder: border(Colors.transparent, 0),
-      focusedBorder: border(AppColors.primaryDeep, 1.2),
+      focusedBorder: border(AppColors.accentDeep(context), 1.2),
       errorBorder: border(const Color(0xFFB42318), 1),
       focusedErrorBorder: border(const Color(0xFFB42318), 1.2),
     );
@@ -350,10 +350,10 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                 style: SegmentedButton.styleFrom(
                   backgroundColor: AppColors.cardSoft(context),
                   foregroundColor: textPrimary,
-                  selectedBackgroundColor: AppColors.primaryDeep.withValues(
+                  selectedBackgroundColor: AppColors.accentDeep(context).withValues(
                     alpha: 0.12,
                   ),
-                  selectedForegroundColor: AppColors.primaryDeep,
+                  selectedForegroundColor: AppColors.accentDeep(context),
                   side: BorderSide.none,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -411,7 +411,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                       selected: _campus.text.trim() == preset,
                       showCheckmark: false,
                       visualDensity: VisualDensity.compact,
-                      selectedColor: AppColors.primaryDeep.withValues(
+                      selectedColor: AppColors.accentDeep(context).withValues(
                         alpha: 0.12,
                       ),
                       backgroundColor: AppColors.cardSoft(context),
@@ -419,7 +419,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: _campus.text.trim() == preset
-                            ? AppColors.primaryDeep
+                            ? AppColors.accentDeep(context)
                             : secondary,
                       ),
                       side: BorderSide.none,
@@ -628,7 +628,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                   child: OutlinedButton.icon(
                     onPressed: _pickImage,
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.primaryDeep,
+                      foregroundColor: AppColors.accentDeep(context),
                       backgroundColor: AppColors.cardSoft(context),
                       side: BorderSide.none,
                       shape: RoundedRectangleBorder(
@@ -659,7 +659,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
           child: FilledButton(
             onPressed: _submitting ? null : _submit,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),

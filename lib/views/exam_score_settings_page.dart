@@ -316,7 +316,7 @@ class _GroupLabel extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          color: AppColors.primaryDeep,
+          color: AppColors.accentDeep(context),
           fontSize: 13,
           fontWeight: FontWeight.w700,
         ),
@@ -379,7 +379,7 @@ class _SwitchRow extends StatelessWidget {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeThumbColor: AppColors.primaryDeep,
+            activeThumbColor: AppColors.accentDeep(context),
           ),
         ],
       ),

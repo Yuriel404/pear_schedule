@@ -11,6 +11,7 @@ import '../viewmodels/schedule_view_model.dart';
 // 主 chunk（课表网格本身在首屏）。调用前先 loadLibrary，见 _editCourse。
 import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
+import '../app/motion_spec.dart';
 import '../data/course_abbreviations.dart';
 import '../data/course_color_sets.dart';
 import '../models/background_image_transform.dart';
@@ -24,8 +25,9 @@ import 'app_confirm_dialog.dart';
 import 'course_code_link.dart';
 import 'course_text_display.dart';
 import 'detail_row.dart';
-import 'hsv_color_picker.dart';
+import 'app_color_picker.dart';
 import 'schedule_row_height.dart';
+import 'schedule_time_axis.dart';
 import 'text_fit.dart';
 import 'transformed_background_image.dart';
 
@@ -47,6 +49,7 @@ class ScheduleGrid extends StatefulWidget {
     this.transitionDirection = 1,
     this.onEmptySlotLongPress,
     this.peerOverlayCourses = const [],
+    this.bottomScrollPadding = 0,
     required this.onRefresh,
   });
 
@@ -71,12 +74,23 @@ class ScheduleGrid extends StatefulWidget {
   /// 叠加显示的「同学的课」。画在自己的课程下面，所以重叠处仍以我的课为准。
   final List<PeerOverlayCourse> peerOverlayCourses;
 
+  /// 底部被悬浮导航条盖住的那一段高度。
+  ///
+  /// 课表体积上要**铺到屏幕最底**（胶囊浮在它上面，不留白缝），但最下面一两
+  /// 节不能被胶囊永久遮死。做法：视口高度照旧（行高按它反推），把这层高度
+  /// 作为**额外的滚动区间**垫在内容末尾——初始位置看得到日期表头，往上滑一点
+  /// 就能把最后几节挪到胶囊上方。
+  ///
+  /// 传 0（默认）时行为与以前完全一致：内容高度 = 视口高度、滚动范围为 0。
+  final double bottomScrollPadding;
+
   /// 下拉刷新回调：课表区域的下拉手势最终交给它处理。
   ///
-  /// 课表内容的高度恒等于视口高度（rowHeight 由视口高度反推，见下方推导），
-  /// 因此滚动范围始终是 0：滚动视图换成 [AlwaysScrollableScrollPhysics] 后，
-  /// 下拉只产生 overscroll（课表内容不会真的被滚走），正好由 RefreshIndicator
-  /// 接管，也不存在与课表自身滚动抢手势的问题。
+  /// 没有 [bottomScrollPadding] 时内容高度 = 视口高度（rowHeight 由视口高度
+  /// 反推，见下方推导），滚动范围是 0：滚动视图换成
+  /// [AlwaysScrollableScrollPhysics] 后下拉只产生 overscroll（课表内容不会被
+  /// 滚走），正好由 RefreshIndicator 接管。垫了底部滚动区之后多出一小段可滚动
+  /// 区间，但起点仍在顶部，下拉照样先走 overscroll。
   final Future<void> Function() onRefresh;
 
   @override
@@ -144,40 +158,25 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     required List<String> times,
     required List<String> endTimes,
     required List<double> sectionUnits,
+    required List<double> gapUnits,
     required double rowHeight,
     required double headerHeight,
     required DateTime now,
   }) {
-    final anchors = <({int minute, double y})>[];
-    var top = headerHeight;
-    for (var index = 0; index < times.length; index++) {
-      final height = sectionUnits[index] * rowHeight;
-      final start = _parseMinutes(times[index]);
-      final end = index < endTimes.length
-          ? _parseMinutes(endTimes[index])
-          : null;
-      if (start != null && end != null && end > start) {
-        anchors.add((minute: start, y: top));
-        anchors.add((minute: end, y: top + height));
-      }
-      top += height;
-    }
-    if (anchors.isEmpty) return null;
+    final axis = ScheduleTimeAxis.build(
+      times: times,
+      endTimes: endTimes,
+      sectionUnits: sectionUnits,
+      gapUnits: gapUnits,
+      rowHeight: rowHeight,
+      headerHeight: headerHeight,
+    );
+    if (!axis.isUsable) return null;
 
     final nowMinute = now.hour * 60 + now.minute;
-    if (nowMinute <= anchors.first.minute) return anchors.first.y;
-    if (nowMinute >= anchors.last.minute) return null;
-    for (var index = 0; index + 1 < anchors.length; index++) {
-      final left = anchors[index];
-      final right = anchors[index + 1];
-      if (nowMinute >= left.minute && nowMinute <= right.minute) {
-        if (right.minute == left.minute) return left.y;
-        final fraction =
-            (nowMinute - left.minute) / (right.minute - left.minute);
-        return left.y + (right.y - left.y) * fraction;
-      }
-    }
-    return null;
+    if (nowMinute <= axis.firstMinute) return axis.firstOffset;
+    if (nowMinute >= axis.lastMinute) return null;
+    return axis.yForMinute(nowMinute);
   }
 
   /// 今天列一侧的紫色描边。
@@ -210,17 +209,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               child: box,
             ),
     );
-  }
-
-  int? _parseMinutes(String value) {
-    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(value.trim());
-    if (match == null) return null;
-    final hour = int.tryParse(match.group(1)!);
-    final minute = int.tryParse(match.group(2)!);
-    if (hour == null || minute == null || hour > 23 || minute > 59) {
-      return null;
-    }
-    return hour * 60 + minute;
   }
 
   void _showCourseDetails(CourseBlockData course) {
@@ -510,7 +498,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.primaryDeep,
+                      color: AppColors.accentDeep(context),
                     ),
                   ),
                 ),
@@ -546,8 +534,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             const DetailRow(label: '本地编辑', value: '已整体修改课程信息（「还原」可恢复教务原值）'),
           DetailRow(
             label: isExamItem ? '考试时间' : '上课时间',
-            value:
-                '${widget.days[item.dayIndex]}  ${_formatSectionRange(item)}\n${_formatClockRange(item)}',
+            // 考试：直接给教务原文，与「考试安排」页、提醒弹窗里的那串字完全
+            // 一致。按节次反算出来的 14:00-15:35 只是画格子用的近似（13:30
+            // 的考试只能落在第 6 节上），拿它当考试时间显示就会和备注对不上。
+            value: isExamItem && item.examTimeText.isNotEmpty
+                ? item.examTimeText
+                : '${widget.days[item.dayIndex]}  ${_formatSectionRange(item)}\n'
+                      '${_formatClockRange(item)}',
           ),
           DetailRow(
             label: isExamItem ? '考试周次' : '上课周次',
@@ -559,6 +552,15 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             const DetailRow(
               label: '周次待确认',
               value: '教务课表里没有该时段，周次无法确定，已按每周显示；请以教务系统为准。',
+            ),
+          // 打印导出只按大节给格子：拿不到精确小节时整块按大节起点显示，
+          // 起止时间会偏早（08:50 的课显示成 08:00）。不能让用户误以为
+          // 这就是教务给的时间。
+          if (item.sectionRangeUnconfirmed)
+            const DetailRow(
+              label: '节次待确认',
+              value: '教务只给出了大节，具体小节范围查不到，已按大节起点显示；'
+                  '上课时间请以教务系统为准。',
             ),
           if (!isExamItem) ...[
             const SizedBox(height: 4),
@@ -583,7 +585,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       minimumSize: const Size(0, 36),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      foregroundColor: AppColors.primaryDeep,
+                      foregroundColor: AppColors.accentDeep(context),
                     ),
                     onPressed: () => _deleteCustomCourse(item),
                     icon: const Icon(Icons.delete_outline_rounded, size: 18),
@@ -613,7 +615,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     size: 19,
                     color: customColorValue == null
                         ? AppColors.textSecondary(context)
-                        : AppColors.primaryDeep,
+                        : AppColors.accentDeep(context),
                   ),
                 ),
                 TextButton.icon(
@@ -629,9 +631,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     }
                     onCourseUpdated(updatedCourse);
                   },
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.edit_rounded,
-                    color: AppColors.primaryDeep,
+                    color: AppColors.accentDeep(context),
                   ),
                   label: const Text('编辑'),
                 ),
@@ -640,8 +642,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             // 调色区就展开在按钮行下方，不再开第二层弹层：不叠遮罩、不盖住
             // 卡片，改完抬头就能看到标题旁那块颜色已经变了。
             AnimatedSize(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
+              duration: MotionSpec.durationOf(context, MotionSpec.state),
+              curve: MotionSpec.decelerate,
               alignment: Alignment.topCenter,
               child: _expandedColorIdentity == colorIdentity
                   ? _CourseColorPanel(
@@ -752,6 +754,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   }
 
   String _formatCardSectionRange(CourseBlockData course) {
+    // 带钟点锚定的块（考试）不属于某一节：卡片上反而要写真实起止时刻，
+    // 写「6-7节」既和它的实际位置不符，也会让人以为那是课程。
+    if (course.hasClockAnchor) {
+      return formatClockRange(course.clockStartMinute!, course.clockEndMinute!);
+    }
     final start = course.startSection + 1;
     final end = course.startSection + course.sectionCount;
     return '$start-$end节';
@@ -819,8 +826,93 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     );
   }
 
+  /// 卡片标题：放得下就排成一行（`高数（Ⅰ）-B`），放不下就把分组名整体挪到
+  /// 下一行，从标题的可用行数里借一行给它。
+  ///
+  /// 原来是硬截断（clip），裁断点落在分组名中间，于是「橄榄球」只剩「橄」。
+  /// 字符层插 WORD JOINER 禁止断行的办法实测无效（中文可以在任意两字间断，
+  /// Skia 不认 U+2060），只能在布局上给分组名单独一行。总行数不变，所以
+  /// 卡片高度与自适应行高的计算结果也都不变。
+  Widget _buildTitleText({
+    required String displayTitle,
+    required String groupName,
+    required int maxLines,
+    required int neededLines,
+    required TextStyle style,
+  }) {
+    final split = maxLines >= 2 && maxLines < neededLines
+        ? splitCardTitleGroup(displayTitle, groupName)
+        : null;
+    if (split == null) {
+      return Text(
+        displayTitle,
+        // 超出最后一行的部分硬截断（clip）而不是打省略号：「…」自己会占掉
+        // 一个多字的宽度，截断能把这点宽度还给真正要显示的字。
+        maxLines: maxLines,
+        overflow: TextOverflow.clip,
+        style: style,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            split.subject,
+            maxLines: maxLines - 1,
+            overflow: TextOverflow.clip,
+            style: style,
+          ),
+        ),
+        Text(
+          '-${split.group}',
+          maxLines: 1,
+          overflow: TextOverflow.clip,
+          // 比课程名小半号、稍细一点：它是后缀信息，不该和课程名抢注意力。
+          style: style.copyWith(
+            fontSize: (style.fontSize ?? 13) - 1.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 当前展示这一周里带真实钟点的条目（考试等）占用的时间区间。
+  ///
+  /// 空档留白只对它们让步：别的周有考试不该把这一周压矮。
+  List<({int start, int end})> _anchoredSpans() {
+    return [
+      for (final course in widget.courses)
+        if (course.hasClockAnchor)
+          (start: course.clockStartMinute!, end: course.clockEndMinute!),
+    ];
+  }
+
+  List<double> _gapUnits() => gapUnitsBetweenSections(
+    widget.times,
+    widget.endTimes,
+    anchoredSpans: _anchoredSpans(),
+  );
+
   /// 一门课占多少个「节高单位」（连堂按实际跨度累加，"网课"行算 1.8）。
-  double _unitsOf(List<double> sectionUnits, CourseBlockData course) {
+  ///
+  /// 带真实钟点的条目（考试）按时间轴量：它的位置已经不由节次决定，用节次
+  /// 跨度算出来的高度会和实际画出来的卡片对不上，自适应行高就会算错。
+  double _unitsOf(
+    List<double> sectionUnits,
+    CourseBlockData course, {
+    ScheduleTimeAxis? axis,
+    double rowHeight = 0,
+  }) {
+    if (axis != null && axis.isUsable && course.hasClockAnchor) {
+      return axis.unitsBetween(
+        course.clockStartMinute!,
+        course.clockEndMinute!,
+        rowHeight,
+      );
+    }
     var units = 0.0;
     final end = (course.startSection + course.sectionCount).clamp(
       0,
@@ -840,14 +932,31 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   List<ScheduleCardFitRequest> _fitRequests(
     List<double> sectionUnits, {
     required bool compactMode,
+    required double baseRowHeight,
   }) {
+    // 自适应行高还没算出来，先用基准行高建时间轴：这里只要「占多少节」这个
+    // 比值，而比值与行高无关（跨度与行高等比缩放），换行高不影响结论。
+    final axis = ScheduleTimeAxis.build(
+      times: widget.times,
+      endTimes: widget.endTimes,
+      sectionUnits: sectionUnits,
+      gapUnits: _gapUnits(),
+      rowHeight: baseRowHeight,
+      headerHeight: 0,
+    );
     final settings = AppScope.of(context).settings;
     final halfWidth = settings.halfWidthBracketsInSchedule;
     final hideJiangyin = settings.hideJiangyinInSchedule;
     final useAbbreviations = settings.useCourseAbbreviations;
     return [
       for (final course in widget.courses)
-        if (_unitsOf(sectionUnits, course) > 0)
+        if (_unitsOf(
+              sectionUnits,
+              course,
+              axis: axis,
+              rowHeight: baseRowHeight,
+            ) >
+            0)
           ScheduleCardFitRequest(
             title: scheduleCardText(
               courseDisplayName(
@@ -863,7 +972,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               ),
               halfWidthBrackets: halfWidth,
             ),
-            units: _unitsOf(sectionUnits, course),
+            units: _unitsOf(
+              sectionUnits,
+              course,
+              axis: axis,
+              rowHeight: baseRowHeight,
+            ),
             hasOverlap: _hasOverlappingCourse(course),
             // 备注行只在非紧凑模式下显示（与卡片渲染的判断保持一致）。
             hasNote: !compactMode && course.hasNoteForWeek(widget.currentWeek),
@@ -900,6 +1014,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     double dy, {
     required double headerHeight,
     required List<double> sectionUnits,
+    required List<double> gapUnits,
     required double rowHeight,
   }) {
     if (dy < headerHeight) {
@@ -912,6 +1027,16 @@ class _ScheduleGridState extends State<ScheduleGrid> {
       if (relativeY < accumulatedHeight) {
         return index;
       }
+      final gap = (index < gapUnits.length ? gapUnits[index] : 0) * rowHeight;
+      if (gap <= 0) {
+        continue;
+      }
+      accumulatedHeight += gap;
+      if (relativeY < accumulatedHeight) {
+        // 长按落在午休那段留白里：算作下一节的开头，否则会在下午的空档上
+        // 建出一节上午的课。
+        return index + 1 < sectionUnits.length ? index + 1 : index;
+      }
     }
     return null;
   }
@@ -922,6 +1047,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     required double dayColumnWidth,
     required double headerHeight,
     required List<double> sectionUnits,
+    required List<double> gapUnits,
     required double rowHeight,
   }) {
     final callback = widget.onEmptySlotLongPress;
@@ -940,6 +1066,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
       localPosition.dy,
       headerHeight: headerHeight,
       sectionUnits: sectionUnits,
+      gapUnits: gapUnits,
       rowHeight: rowHeight,
     );
     if (sectionIndex == null || _hasCourseAtSlot(dayIndex, sectionIndex)) {
@@ -1001,10 +1128,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final sectionUnits = [
           for (final time in widget.times) time == '网课' ? 1.8 : 1.0,
         ];
-        final totalSectionUnits = sectionUnits.fold<double>(
-          0,
-          (sum, value) => sum + value,
-        );
+        // 空档留白也占高度，所以要一起进总高度与行位置。行高按总高度反推，
+        // 因此每节会被等比压掉一点点——这是留白方案必然的代价，不看这一项
+        // 就会把课表撑出视口。
+        final gapUnits = _gapUnits();
+        final totalSectionUnits =
+            sectionUnits.fold<double>(0, (sum, value) => sum + value) +
+            gapUnits.fold<double>(0, (sum, value) => sum + value);
         final headerHeight =
             (viewportHeight *
                     (hasHeaderDates
@@ -1043,7 +1173,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           ScheduleRowHeightMode.even => baseRowHeight,
           // 自适应：内容放得下就完全不动，放不下才等比拉长。
           ScheduleRowHeightMode.adaptive => requiredRowHeightForFullContent(
-            cards: _fitRequests(sectionUnits, compactMode: compactMode),
+            cards: _fitRequests(
+              sectionUnits,
+              compactMode: compactMode,
+              baseRowHeight: baseRowHeight,
+            ),
             baseRowHeight: baseRowHeight,
             dayColumnWidth: dayColumnWidth,
             titleFontSize: titleFontSize,
@@ -1053,10 +1187,17 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             showCardSectionRange: viewModel.showCardSectionRange,
             textScaler: MediaQuery.textScalerOf(context),
             textDirection: Directionality.of(context),
+            // 封顶在 1.7 屏：反推用的「内容高度 ÷ 节数」对 1 节的卡特别敏感
+            // （同一份内容占 2 节只要一半行高），自定义课程几乎都是 1 节，
+            // 不封顶加一门课就能把课表拉成三屏。超出部分由卡片内部按优先级
+            // 让步（课程名优先，教室、节次行依次压缩）。
+            maxRowHeight: baseRowHeight * adaptiveMaxRowHeightScale,
           ),
         };
         final totalWidth = viewportWidth;
         final totalHeight = headerHeight + totalSectionUnits * rowHeight;
+        // 内容比课表本身多出来的那一段：只为让「被胶囊盖住的底部」能滑上来。
+        final contentHeight = totalHeight + widget.bottomScrollPadding;
         double sectionTop(int sectionIndex) {
           var unitsBefore = 0.0;
           for (
@@ -1065,6 +1206,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             index++
           ) {
             unitsBefore += sectionUnits[index];
+            if (index < gapUnits.length) {
+              unitsBefore += gapUnits[index];
+            }
           }
           return headerHeight + unitsBefore * rowHeight;
         }
@@ -1077,8 +1221,48 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           );
           for (var index = sectionIndex; index < end; index++) {
             units += sectionUnits[index];
+            // 连堂跨过空档（罕见）时把留白算进来，块才盖得住；末节之后的
+            // 空档不属于这一块。
+            if (index + 1 < end && index < gapUnits.length) {
+              units += gapUnits[index];
+            }
           }
           return units * rowHeight;
+        }
+
+        // 真实钟点 → 像素。考试这类不落在整节上的块靠它定位：13:30 的考试
+        // 画在 13:30 该在的高度，而不是被折进第 6 节（14:00）的格子。
+        final timeAxis = ScheduleTimeAxis.build(
+          times: widget.times,
+          endTimes: widget.endTimes,
+          sectionUnits: sectionUnits,
+          gapUnits: gapUnits,
+          rowHeight: rowHeight,
+          headerHeight: headerHeight,
+        );
+
+        double courseTop(CourseBlockData course) {
+          final start = course.clockStartMinute;
+          if (start != null && timeAxis.isUsable) {
+            return timeAxis.yForMinute(start);
+          }
+          return sectionTop(course.startSection);
+        }
+
+        double courseHeight(CourseBlockData course) {
+          final start = course.clockStartMinute;
+          final end = course.clockEndMinute;
+          if (start != null && end != null && timeAxis.isUsable) {
+            final span = timeAxis.yForMinute(end) - timeAxis.yForMinute(start);
+            // 落在午休这类被压成 0 高度的空档里时，至少留出能看清标题的一格高；
+            // 同时不许顶出课表底部。
+            final top = courseTop(course);
+            return math.min(
+              math.max(span, rowHeight * 0.8),
+              math.max(totalHeight - top, rowHeight * 0.8),
+            );
+          }
+          return sectionHeight(course.startSection, course.sectionCount);
         }
 
         final courseInset = (math.min(dayColumnWidth, rowHeight) * 0.06).clamp(
@@ -1095,12 +1279,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final primaryTextColor = AppColors.textPrimary(context);
         final secondaryTextColor = AppColors.textSecondary(context);
         final dividerColor = AppColors.divider(context);
-        final highlightColor = AppColors.isDark(context)
-            ? const Color(0x223E8ED0)
-            : const Color(0x709A8AE6);
-        final highlightEdgeColor = AppColors.isDark(context)
-            ? const Color(0xAA7EC8FF)
-            : const Color(0x908F7BFF);
+        final accent = AppColors.accentDeep(context);
+        final highlightColor = accent.withValues(
+          alpha: AppColors.isDark(context) ? 0.13 : 0.44,
+        );
+        final highlightEdgeColor = accent.withValues(
+          alpha: AppColors.isDark(context) ? 0.67 : 0.56,
+        );
         // 重叠课程逐层错开几像素，保证下层卡片始终露出一角可点可见。
         // 设置里关掉后回到原始的完全重叠排布。
         final overlapLayers = _overlapLayers();
@@ -1125,6 +1310,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 times: widget.times,
                 endTimes: widget.endTimes,
                 sectionUnits: sectionUnits,
+                gapUnits: gapUnits,
                 rowHeight: rowHeight,
                 headerHeight: headerHeight,
                 now: _now,
@@ -1162,12 +1348,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     dayColumnWidth: dayColumnWidth,
                     headerHeight: headerHeight,
                     sectionUnits: sectionUnits,
+                    gapUnits: gapUnits,
                     rowHeight: rowHeight,
                   );
                 },
                 child: SizedBox(
                   width: totalWidth,
-                  height: totalHeight,
+                  height: contentHeight,
                   child: Stack(
                     children: [
                       Positioned.fill(
@@ -1194,7 +1381,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                           Positioned(
                             left: timeColumnWidth + index * dayColumnWidth,
                             top: 0,
-                            bottom: 0,
+                            // 列描边到课表真实底边为止，不跟着滚动垫底往下延伸。
+                            bottom: widget.bottomScrollPadding,
                             child: Container(width: 0.5, color: dividerColor),
                           ),
                       if (showGridHorizontal)
@@ -1354,9 +1542,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                         ),
                       Positioned.fill(
                         child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 260),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
+                          duration:
+                              MotionSpec.durationOf(context, MotionSpec.state),
+                          switchInCurve: MotionSpec.decelerate,
+                          switchOutCurve: MotionSpec.accelerate,
                           layoutBuilder: (currentChild, previousChildren) {
                             return Stack(
                               fit: StackFit.expand,
@@ -1557,10 +1746,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                             ) *
                                             overlapStep,
                                     top:
-                                        sectionTop(
-                                          widget
-                                              .courses[courseIndex]
-                                              .startSection,
+                                        courseTop(
+                                          widget.courses[courseIndex],
                                         ) +
                                         courseInset +
                                         math.min(
@@ -1570,13 +1757,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                             overlapStep,
                                     width: dayColumnWidth - courseInset * 2,
                                     height:
-                                        sectionHeight(
-                                          widget
-                                              .courses[courseIndex]
-                                              .startSection,
-                                          widget
-                                              .courses[courseIndex]
-                                              .sectionCount,
+                                        courseHeight(
+                                          widget.courses[courseIndex],
                                         ) -
                                         courseInset * 2,
                                     child: Builder(
@@ -1996,17 +2178,18 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                             CrossAxisAlignment.start,
                                                                         children: [
                                                                           Flexible(
-                                                                            child: Text(
-                                                                              displayTitle,
-                                                                              // 行数由可用空间与文本实际需要共同决定
-                                                                              // （见 resolveTextLines）：空间够时不再被
-                                                                              // 3 行截断。
-                                                                              // 超出最后一行的部分硬截断（clip）而不是打省略号：
-                                                                              // 「…」自己会占掉一个多字的宽度，截断能把这点宽度
-                                                                              // 还给真正要显示的字。
-                                                                              maxLines: titleLines,
-                                                                              overflow: TextOverflow.clip,
-                                                                              style: titleStyle,
+                                                                            child: _buildTitleText(
+                                                                              displayTitle:
+                                                                                  displayTitle,
+                                                                              groupName:
+                                                                                  course
+                                                                                      .groupName,
+                                                                              maxLines:
+                                                                                  titleLines,
+                                                                              neededLines:
+                                                                                  neededTitleLines,
+                                                                              style:
+                                                                                  titleStyle,
                                                                             ),
                                                                           ),
                                                                           if (!compactMode &&
@@ -2406,8 +2589,8 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
       );
       controller.animateTo(
         next,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+        duration: MotionSpec.durationOf(context, MotionSpec.state),
+        curve: MotionSpec.decelerate,
       );
     });
   }
@@ -2470,7 +2653,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
   }
 
   Future<void> _openPicker(Color initial) async {
-    final picked = await showHsvColorPicker(
+    final picked = await showAppColorPicker(
       context,
       initial: initial,
       title: '选择课程颜色',
@@ -2584,7 +2767,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                       minimumSize: const Size(0, 34),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       foregroundColor: _showHex
-                          ? AppColors.primaryDeep
+                          ? AppColors.accentDeep(context)
                           : AppColors.textSecondary(context),
                     ),
                     onPressed: _toggleHex,
@@ -2638,7 +2821,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                       fontSize: 12.5,
                       fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
                       color: isActive
-                          ? AppColors.primaryDeep
+                          ? AppColors.accentDeep(context)
                           : AppColors.textSecondary(context),
                     ),
                   ),
@@ -2649,7 +2832,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.primaryDeep.withValues(alpha: 0.75),
+                        color: AppColors.accentDeep(context).withValues(alpha: 0.75),
                       ),
                     ),
                   ],
@@ -2850,7 +3033,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
         : '这一次 §${widget.course.startSection + 1}';
     return Material(
       color: selected
-          ? AppColors.primaryDeep.withValues(alpha: 0.14)
+          ? AppColors.accentDeep(context).withValues(alpha: 0.14)
           : Colors.transparent,
       borderRadius: BorderRadius.circular(7),
       child: InkWell(
@@ -2865,7 +3048,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
             borderRadius: BorderRadius.circular(7),
             border: Border.all(
               color: selected
-                  ? AppColors.primaryDeep.withValues(alpha: 0.55)
+                  ? AppColors.accentDeep(context).withValues(alpha: 0.55)
                   : AppColors.divider(context),
             ),
           ),
@@ -2876,7 +3059,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
               height: 1.2,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               color: selected
-                  ? AppColors.primaryDeep
+                  ? AppColors.accentDeep(context)
                   : AppColors.textSecondary(context),
             ),
           ),
@@ -2931,9 +3114,9 @@ class _CourseColorSwatch extends StatelessWidget {
               borderRadius: BorderRadius.circular(9),
               border: Border.all(
                 color: selected
-                    ? AppColors.primaryDeep
+                    ? AppColors.accentDeep(context)
                     : inherited
-                    ? AppColors.primaryDeep.withValues(alpha: 0.45)
+                    ? AppColors.accentDeep(context).withValues(alpha: 0.45)
                     : const Color(0x22000000),
                 width: selected ? 2.2 : (inherited ? 1.6 : 0.8),
               ),

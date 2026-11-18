@@ -224,7 +224,13 @@ class NjustSession {
     }
     request.cookies.addAll(_cookies.forUri(uri));
 
-    if (bodyBytes != null) request.add(bodyBytes);
+    // 显式给 Content-Length：不设的话 Dart 会改用 chunked，而 WebVPN 网关
+    // （nginx/wengine）不认 chunked 的表单体，会把 POST 当成空表单——研讨室
+    // 登录因此一直提示「请输入用户名！」。
+    if (bodyBytes != null) {
+      request.contentLength = bodyBytes.length;
+      request.add(bodyBytes);
+    }
 
     return request.close();
   }

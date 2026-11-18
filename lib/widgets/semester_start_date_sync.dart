@@ -32,6 +32,28 @@ String? syncReadyNoticeText({
       '（$sourceLabel）';
 }
 
+/// 构造这条流程里的提示条。
+///
+/// **必须显式写 `persist: false`**：Flutter 3.4x 起 `SnackBar.persist` 的默认值
+/// 是 `action != null`（见 SDK 的 `snack_bar.dart`），带按钮的提示条因此**永不自动
+/// 消失**，会一直挂在屏幕底部，直到用户点按钮或手动划走。这些提示条都是旁路通知
+/// （已经写进诊断日志），不该占着屏幕，停留时间到了就走。
+///
+/// 抽成函数是为了让单测能直接断言这条约定，不必搭起整个 AppDependencies。
+@visibleForTesting
+SnackBar buildSyncNoticeSnackBar({
+  required String text,
+  Duration duration = const Duration(seconds: 3),
+  SnackBarAction? action,
+}) {
+  return SnackBar(
+    content: Text(text),
+    duration: duration,
+    action: action,
+    persist: false,
+  );
+}
+
 /// 开学日期同步的整条交互流程。
 ///
 /// 触发场景分两级：
@@ -72,8 +94,8 @@ Future<void> syncSemesterStartDate(
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(text),
+        buildSyncNoticeSnackBar(
+          text: text,
           // 带按钮时给更长的停留时间：3 秒来不及看清并点中按钮。
           duration: Duration(seconds: offerDisable ? 5 : 3),
           action: offerDisable

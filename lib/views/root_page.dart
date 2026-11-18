@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
+import '../app/motion_spec.dart';
 import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
 import '../viewmodels/notice_view_model.dart';
@@ -13,17 +14,21 @@ import '../viewmodels/root_view_model.dart';
 import '../widgets/clock_skew_notice.dart';
 import '../widgets/data_collection_consent.dart';
 import '../widgets/exam_score_alert_dialog.dart';
+import '../widgets/floating_nav_bar.dart';
 import '../widgets/notice_dialog.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/notification_service.dart';
 import 'apps_page.dart';
+// 诊断日志页也走延迟加载：只在隐藏入口或「关于」里打开，平时不该进首屏包。
+import 'diagnostic_page.dart' deferred as diagnostic_page;
 // 成绩与考试页只由「点通知」进入，改成 deferred：Web 端切出主 chunk，加载与
 // 压栈统一走 pushDeferredPage（见 _openNotificationTarget）。
 import 'exams_page.dart' deferred as exams_page;
 import 'login_page.dart';
 import 'schedule_page.dart';
+import 'week_change_settings_page.dart';
 import 'scores_page.dart' deferred as scores_page;
 
 class RootPage extends StatefulWidget {
@@ -53,11 +58,31 @@ class _RootPageState extends State<RootPage> {
   /// 记录上次点击底部「课表」的时间，用于检测双击。
   DateTime? _lastScheduleTap;
 
+  /// 上一次的 tab 下标：切页动画要靠它判断「往左还是往右滑」。
+  int _lastTabIndex = 0;
+
+  /// 「个人」连点计数与上一次点击时间：隐藏入口用，超过 [_tapWindow] 重新计数。
+  int _personalTapCount = 0;
+  DateTime? _lastPersonalTap;
+
+  /// **必须连续点击**：相邻两次的间隔超过这个值就从头数。
+  ///
+  /// 800ms 大约是「手指抬起再落下」的两倍时长：正常连点（间隔 120–300ms）
+  /// 轻松通过，而「点一下、看一眼、再点」会被判成重新开始。窗口放得比这更宽，
+  /// 用户零散点几次也会凑够 7 次，入口就不算隐藏了。
+  static const _personalTapWindow = Duration(milliseconds: 800);
+
   /// 考试 / 成绩提醒弹窗是否正在展示（与公告弹窗互斥，避免叠窗口）。
   bool _alertPromptVisible = false;
 
   /// 提醒检查是否正在跑：数据层每变一次都会触发，别并发跑两遍。
   bool _alertsChecking = false;
+
+  /// 启动后的远端内容（更新 / 公告 / 云端校历）是否已经拉过。
+  ///
+  /// 「启动检查完成」与「已同意协议」可能谁先到，所以拉取由首帧、登录态回调
+  /// 与同意回调三处共同驱动，靠这个标志保证只跑第一次。
+  bool _remotePromptsStarted = false;
 
   @override
   void initState() {
@@ -74,8 +99,10 @@ class _RootPageState extends State<RootPage> {
     ).notifications.tapPayload.addListener(_handleNotificationTap);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowPolicyDialog();
-      _refreshRemotePrompts();
-      unawaited(_prefetchSemesterDates());
+      // 没同意《使用协议与隐私政策》之前不发任何网络请求：更新、公告、
+      // 云端校历都属于「用了才需要」的能力，在用户做出选择前拉取既没必要，
+      // 也不合规。同意之后由 [_maybeStartRemotePrompts] 补上这一次。
+      _maybeStartRemotePrompts();
       // 本地缓存也先过一遍：此时只为建立「已读基线」，不会弹任何东西。
       unawaited(_checkDataAlerts());
       // App 是被通知拉起来的：直接进对应页面。
@@ -138,7 +165,83 @@ class _RootPageState extends State<RootPage> {
             builder: () => exams_page.ExamsPage(),
           ),
         );
+      case AppNotificationService.weekChangePayload:
+        // 周次变化点进来直接看清单：变化本身比设置项更值得先看到。
+        unawaited(
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const WeekChangeSettingsPage(),
+              settings: const RouteSettings(name: '/settings/week-change'),
+            ),
+          ),
+        );
     }
+  }
+
+  /// 底部「个人」的隐藏入口。
+  ///
+  /// 日志收集默认关闭，入口不做成可见按钮（普通用户不需要，也不该误碰）：
+  /// - 未开启：**连续**连点 7 次直接开启采集，并提示入口位置；
+  /// - 已开启：**连续**连点 4 次直接进日志页，省去「关于 → 诊断日志」两步。
+  ///
+  /// 相邻点击间隔超过 [_personalTapWindow] 就重新计数，中途停一下就得从头来。
+  void _handlePersonalTap() {
+    final now = DateTime.now();
+    final continued =
+        _lastPersonalTap != null &&
+        now.difference(_lastPersonalTap!) < _personalTapWindow;
+    _personalTapCount = continued ? _personalTapCount + 1 : 1;
+    _lastPersonalTap = now;
+
+    final diagnostics = AppScope.of(context).diagnostics;
+    if (diagnostics.isEnabled) {
+      if (_personalTapCount < 4) return;
+      _resetPersonalTapCount();
+      diagnostics.addAction('连点「个人」', detail: '打开日志收集');
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: diagnostic_page.loadLibrary,
+          path: '/diagnostic',
+          builder: () => diagnostic_page.DiagnosticPage(),
+        ),
+      );
+      return;
+    }
+
+    if (_personalTapCount < 7) {
+      // 第 3 次给个路标：还差 4 次，免得用户点到一半不知道还要点几下。
+      // 提示只停留 2 秒，不挡住底部导航栏。
+      if (_personalTapCount == 3) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('再点击 4 次即可开启日志'),
+              duration: Duration(seconds: 2),
+            ),
+          );
+      }
+      return;
+    }
+    _resetPersonalTapCount();
+    unawaited(_enableLogCollection());
+  }
+
+  void _resetPersonalTapCount() {
+    _personalTapCount = 0;
+    _lastPersonalTap = null;
+  }
+
+  Future<void> _enableLogCollection() async {
+    final diagnostics = AppScope.of(context).diagnostics;
+    await diagnostics.setEnabled(true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(content: Text('日志功能已开启！可从个人右上角进入')),
+      );
   }
 
   @override
@@ -271,6 +374,8 @@ class _RootPageState extends State<RootPage> {
       unawaited(AppScope.of(context).syncBackgroundSchedule());
     }
     _maybeShowPolicyDialog();
+    // 启动检查完成 / 刚同意协议，都可能让「可以拉远端内容」从假变真。
+    _maybeStartRemotePrompts();
     // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
     unawaited(_presentPendingPrompt());
     // 刚登录成功时考试 / 成绩可能已经在仓库里了，但仓库自身的通知早于本页
@@ -336,6 +441,23 @@ class _RootPageState extends State<RootPage> {
   Future<void> _refreshRemotePrompts() async {
     if (!mounted) return;
     await _notices.refreshIfStale(ttl: Duration.zero);
+  }
+
+  /// 首次启动时拉一次远端内容：更新 / 公告 + 云端校历。
+  ///
+  /// 两个前置条件缺一不可：启动检查完成（存档读出来了，才知道有没有同意过）、
+  /// 已同意《使用协议与隐私政策》。同意本身是一次网络请求之外的用户决定，
+  /// 没做完决定就去拉更新与公告并不合适。
+  void _maybeStartRemotePrompts() {
+    if (_remotePromptsStarted ||
+        !mounted ||
+        !viewModel.hasCheckedStartup ||
+        !viewModel.hasAcceptedUserAgreement) {
+      return;
+    }
+    _remotePromptsStarted = true;
+    _refreshRemotePrompts();
+    unawaited(_prefetchSemesterDates());
   }
 
   /// 提前把云端校历拉到内存。
@@ -462,11 +584,43 @@ class _RootPageState extends State<RootPage> {
         dataCollection: decision == PolicyDecision.agreedWithData,
       );
       // 同意之后才去拉更新与公告：应用还用不了的时候不该弹窗打扰。
-      await _refreshRemotePrompts();
+      _maybeStartRemotePrompts();
     });
   }
 
   Widget _buildAgreementBlockedPage(BuildContext context) {
+    return _buildConsentPage(
+      context,
+      icon: Icons.gpp_bad_outlined,
+      title: '你选择了不同意《使用协议与隐私政策》，当前无法使用应用。',
+      hint: '改主意了可以重新同意；也可以直接退出应用。',
+      primaryLabel: '重新阅读协议',
+    );
+  }
+
+  /// 「还没做出选择」时挡在应用前面的页面。
+  ///
+  /// 与 [_buildAgreementBlockedPage]（明确拒绝）分开：这句提示只在用户真的
+  /// 拒绝过时出现。之前两者共用同一句「未同意使用协议，当前无法使用应用」，
+  /// 于是存档读不到、同意没写进去、弹窗还没来得及弹……任何情况都会显示这句
+  /// 话，用户自然觉得「无论同不同意都这么说」。
+  Widget _buildConsentRequiredPage(BuildContext context) {
+    return _buildConsentPage(
+      context,
+      icon: Icons.gpp_maybe_outlined,
+      title: '使用前请先阅读并同意《使用协议与隐私政策》。',
+      hint: '同意后即可正常使用；你随时可以在「设置 → 隐私」里调整。',
+      primaryLabel: '阅读协议',
+    );
+  }
+
+  Widget _buildConsentPage(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String hint,
+    required String primaryLabel,
+  }) {
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -475,14 +629,10 @@ class _RootPageState extends State<RootPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.gpp_maybe_outlined,
-                  size: 44,
-                  color: AppColors.textSecondary(context),
-                ),
+                Icon(icon, size: 44, color: AppColors.textSecondary(context)),
                 const SizedBox(height: 16),
                 Text(
-                  '未同意使用协议，当前无法使用应用。',
+                  title,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 16,
@@ -490,8 +640,23 @@ class _RootPageState extends State<RootPage> {
                     color: AppColors.textPrimary(context),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 10),
+                Text(
+                  hint,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.5,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+                const SizedBox(height: 20),
                 FilledButton(
+                  onPressed: _retryPolicyConsent,
+                  child: Text(primaryLabel),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
                   onPressed: SystemNavigator.pop,
                   child: const Text('退出应用'),
                 ),
@@ -501,6 +666,18 @@ class _RootPageState extends State<RootPage> {
         ),
       ),
     );
+  }
+
+  /// 在被拒绝后的死页面上给用户一条回来的路。
+  ///
+  /// 之前这里只有「退出应用」，而 `SystemNavigator.pop()` 在 iOS / Web 上并不
+  /// 真的退出：用户点了「不同意」就再也回不到弹窗，只能杀进程。拒绝是用户的
+  /// 权利，但不是单行道。
+  void _retryPolicyConsent() {
+    setState(() {
+      _agreementDeclined = false;
+    });
+    _maybeShowPolicyDialog();
   }
 
   Widget _currentPage() {
@@ -516,6 +693,74 @@ class _RootPageState extends State<RootPage> {
     }
   }
 
+  /// 底部导航条的点击。
+  ///
+  /// 除切页外还挂着两个隐藏交互：双击「课表」回到当前周、连点「个人」开日志，
+  /// 两者都依赖这里的时间戳计数。
+  void _handleNavTap(int index) {
+    // 双击底部「课表」标签：快速回到开学日期推算的当前周。
+    if (index == 1) {
+      final now = DateTime.now();
+      final isDoubleTap =
+          _lastScheduleTap != null &&
+          viewModel.currentIndex == 1 &&
+          now.difference(_lastScheduleTap!).inMilliseconds < 300;
+      _lastScheduleTap = now;
+      if (isDoubleTap) {
+        AppScope.of(context).schedule.jumpToCurrentWeek();
+        AppScope.of(context).diagnostics.addAction('双击「课表」', detail: '回到当前周');
+        _lastScheduleTap = null;
+        return;
+      }
+    } else {
+      _lastScheduleTap = null;
+    }
+    // 连点底部「个人」是日志收集的隐藏入口，见 _handlePersonalTap。
+    if (index == 2) {
+      _handlePersonalTap();
+    } else {
+      // 切到别的 tab 也算"夹杂了其他操作"，前面的连点作废。
+      _resetPersonalTapCount();
+    }
+    // 先记下「从哪来」，转场才知道该往哪边滑。
+    if (index != viewModel.currentIndex) _lastTabIndex = viewModel.currentIndex;
+    viewModel.selectTab(index);
+  }
+
+  /// 连点计数期间在页面里点了任何东西（卡片、按钮、空白）就从头数。
+  ///
+  /// 只有底部导航条上的点击不算打断——那正是连点本身，而且导航条浮在 body
+  /// 之上，它的点击不会冒泡到这里。
+  void _handleBodyPointerDown(PointerDownEvent event) {
+    if (_personalTapCount == 0) return;
+    _resetPersonalTapCount();
+  }
+
+  /// 悬浮导航条（外壳、宽度上限、键盘让位都在 widget 里）。
+  Widget _buildFloatingNav(BuildContext context) {
+    return FloatingNavBarSlot(
+      currentIndex: viewModel.currentIndex,
+      onTap: _handleNavTap,
+      items: const [
+        FloatingNavBarItem(
+          icon: Icons.apps_outlined,
+          activeIcon: Icons.apps_rounded,
+          label: '应用',
+        ),
+        FloatingNavBarItem(
+          icon: Icons.calendar_view_week_outlined,
+          activeIcon: Icons.calendar_view_week_rounded,
+          label: '课表',
+        ),
+        FloatingNavBarItem(
+          icon: Icons.person_outline_rounded,
+          activeIcon: Icons.person_rounded,
+          label: '个人',
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -527,87 +772,105 @@ class _RootPageState extends State<RootPage> {
         if (!viewModel.hasCheckedStartup) {
           return const Scaffold();
         }
-        if (!viewModel.hasAcceptedUserAgreement || _agreementDeclined) {
+        // 只有「用户明确拒绝」才进拒绝页；「还没作答 / 存档里读不到已同意」
+        // 一律走请求页，不再显示「未同意使用协议，当前无法使用应用」这句
+        // 判决式文案。曾经两者共用同一个判据（只看同意布尔），任何让存档读到
+        // false 的情形都会直接落到那句话上，而政策弹窗的判据是版本号——两边
+        // 不同步时弹窗不再出现，用户无论同意与否都被这句话挡在外面。
+        if (_agreementDeclined) {
           return _buildAgreementBlockedPage(context);
         }
+        if (!viewModel.hasAcceptedUserAgreement) {
+          return _buildConsentRequiredPage(context);
+        }
         return Scaffold(
+          // 页面铺满整屏，导航条浮在上面：这才有「内容从条子身后穿过」的观感。
+          // 各 tab 页自己用 floatingNavBarInset() 留出底部空间（见浮条 widget）。
+          extendBody: true,
           body: SafeArea(
             bottom: false,
-            child: Column(
-              children: [
-                // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
-                SizedBox(
-                  height: 2,
-                  child: viewModel.isAutoSyncing
-                      ? const LinearProgressIndicator(minHeight: 2)
-                      : null,
-                ),
-                Expanded(
-                  child: KeyedSubtree(
-                    key: ValueKey(viewModel.currentIndex),
-                    child: _currentPage(),
+            child: Listener(
+              // 连点「个人」的过程中，只要在页面里点了任何东西（卡片、按钮、
+              // 空白处）就从头数：这个入口要求"连续且不夹杂其他操作"。
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: _handleBodyPointerDown,
+              child: Column(
+                children: [
+                  // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
+                  SizedBox(
+                    height: 2,
+                    child: viewModel.isAutoSyncing
+                        ? const LinearProgressIndicator(minHeight: 2)
+                        : null,
                   ),
-                ),
-              ],
-            ),
-          ),
-          bottomNavigationBar: SafeArea(
-            top: false,
-            minimum: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(32),
-              child: BottomNavigationBar(
-                currentIndex: viewModel.currentIndex,
-                type: BottomNavigationBarType.fixed,
-                backgroundColor: AppColors.navBackground(context),
-                selectedItemColor: AppColors.primaryDeep,
-                unselectedItemColor: AppColors.textSecondary(context),
-                selectedFontSize: 12,
-                unselectedFontSize: 12,
-                onTap: (index) {
-                  // 双击底部「课表」标签：快速回到开学日期推算的当前周。
-                  if (index == 1) {
-                    final now = DateTime.now();
-                    final isDoubleTap =
-                        _lastScheduleTap != null &&
-                        viewModel.currentIndex == 1 &&
-                        now.difference(_lastScheduleTap!).inMilliseconds < 300;
-                    _lastScheduleTap = now;
-                    if (isDoubleTap) {
-                      AppScope.of(context).schedule.jumpToCurrentWeek();
-                      AppScope.of(
+                  Expanded(
+                    // 切页像「换一张纸」：新页淡入 + 轻微横移，旧页朝反方向淡出。
+                    // 方向由 [_lastTabIndex] 决定；系统开了「减少动态效果」时时长
+                    // 归零，退化成原来的瞬时切换。
+                    child: AnimatedSwitcher(
+                      duration: MotionSpec.durationOf(context, MotionSpec.state),
+                      reverseDuration: MotionSpec.durationOf(
                         context,
-                      ).diagnostics.addAction('双击「课表」', detail: '回到当前周');
-                      _lastScheduleTap = null;
-                      return;
-                    }
-                  } else {
-                    _lastScheduleTap = null;
-                  }
-                  viewModel.selectTab(index);
-                },
-                items: const [
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.apps_outlined),
-                    activeIcon: Icon(Icons.apps_rounded),
-                    label: '应用',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.calendar_view_week_outlined),
-                    activeIcon: Icon(Icons.calendar_view_week_rounded),
-                    label: '课表',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.person_outline_rounded),
-                    activeIcon: Icon(Icons.person_rounded),
-                    label: '个人',
+                        MotionSpec.short,
+                      ),
+                      switchInCurve: MotionSpec.emphasizedDecelerate,
+                      switchOutCurve: MotionSpec.emphasizedAccelerate,
+                      layoutBuilder: (current, previous) => Stack(
+                        // expand：不这样 Stack 的松散约束会让页面按内容收缩，
+                        // 页面里的 Expanded / 全宽卡片就全乱了。
+                        fit: StackFit.expand,
+                        children: [...previous, ?current],
+                      ),
+                      transitionBuilder: (child, animation) {
+                        final index = child is _TabPage
+                            ? child.index
+                            : viewModel.currentIndex;
+                        final incoming = index == viewModel.currentIndex;
+                        final forward = viewModel.currentIndex >= _lastTabIndex;
+                        // 新页从侧前方滑进来，旧页往反方向退——两页朝同一边
+                        // 移动，看起来才像「换页」而不是「弹出」。
+                        final shift = incoming
+                            ? (forward ? 0.06 : -0.06)
+                            : (forward ? -0.06 : 0.06);
+                        return FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: Offset(shift, 0),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: child,
+                          ),
+                        );
+                      },
+                      child: _TabPage(
+                        key: ValueKey<int>(viewModel.currentIndex),
+                        index: viewModel.currentIndex,
+                        child: _currentPage(),
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
           ),
+          bottomNavigationBar: _buildFloatingNav(context),
         );
       },
     );
   }
+}
+
+/// 带下标的 tab 页包装。
+///
+/// [AnimatedSwitcher] 的 `transitionBuilder` 只拿得到「这个孩子」，拿不到「它排第
+/// 几」；可切页动画必须知道方向。把下标挂在页面上，转场时直接读，比去猜 key 稳。
+class _TabPage extends StatelessWidget {
+  const _TabPage({super.key, required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
 }

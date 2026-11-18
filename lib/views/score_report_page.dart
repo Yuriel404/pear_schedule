@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/score_entry.dart';
 import '../viewmodels/scores_view_model.dart';
@@ -38,12 +39,10 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
   @override
   Widget build(BuildContext context) {
     final scores = AppScope.of(context).scores;
-    final all = scores.scores;
-    // 与成绩页保持同一口径：选「显示最高分」时合并，选「显示全部记录」
-    // 时保留正考 / 补考 / 重修的每一条。
-    final entries = scores.showAllScoreRecords
-        ? all
-        : collapseScoreEntries(all);
+    // 与成绩页同一口径、同一套记录身份：一门课只显示勾选的那条（默认最高分），
+    // 「显示全部记录」时逐条列出。用 officialScores 而不是 displayScores，
+    // 是为了不把「模拟成绩」印进要分享的图片里。
+    final entries = scores.officialScores;
     final grouped = scores.groupBySemester(entries);
     final semesters = grouped.keys.toList()
       ..sort(scores.compareSemesterDescending);
@@ -225,8 +224,15 @@ class _ReportContent extends StatelessWidget {
   static const _subColor = Color(0xFF6B7280);
   static const _lineColor = Color(0xFFE9EAF0);
   static const _softFill = Color(0xFFF7F7FB);
-  static const _accent = Color(0xFF7C6BD6);
-  static const _accentSoft = Color(0xFFF0EDFB);
+
+  /// 成绩单强调色跟随当前主题色。
+  ///
+  /// 分享图片会被转发，强调色若写死紫会和用户的主题色不一致。
+  static Color accent(BuildContext context) =>
+      AppColors.accentDeep(context);
+
+  static Color accentSoft(BuildContext context) =>
+      AppColors.accentTint(context);
 
   @override
   Widget build(BuildContext context) {
@@ -263,7 +269,7 @@ class _ReportContent extends StatelessWidget {
                         width: 18,
                         height: 3,
                         decoration: BoxDecoration(
-                          color: _accent,
+                          color: accent(context),
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -291,7 +297,7 @@ class _ReportContent extends StatelessWidget {
             Container(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
               decoration: BoxDecoration(
-                color: _accentSoft,
+                color: accentSoft(context),
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Column(
@@ -299,20 +305,20 @@ class _ReportContent extends StatelessWidget {
                 children: [
                   Text(
                     stats.gpa?.toStringAsFixed(2) ?? '--',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.w800,
-                      color: _accent,
+                      color: accent(context),
                       height: 1.0,
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     'GPA',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
-                      color: _accent,
+                      color: accent(context),
                       letterSpacing: 1.2,
                     ),
                   ),
@@ -480,7 +486,7 @@ class _CourseLine extends StatelessWidget {
                   courseCode: entry.courseCode,
                   courseName: entry.title,
                   compact: true,
-                  color: _ReportContent._accent,
+                  color: _ReportContent.accent(context),
                 ),
                 if (meta.isNotEmpty) ...[
                   const SizedBox(height: 3),
@@ -500,15 +506,15 @@ class _CourseLine extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: _ReportContent._accentSoft,
+              color: _ReportContent.accentSoft(context),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
               entry.score.isEmpty ? '—' : entry.score,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
-                color: _ReportContent._accent,
+                color: _ReportContent.accent(context),
                 height: 1.0,
               ),
             ),

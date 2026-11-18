@@ -42,7 +42,7 @@ class _CetTicketGuideDialog extends StatelessWidget {
       actionsPadding: const EdgeInsets.fromLTRB(16, 12, 24, 16),
       title: Row(
         children: [
-          Icon(Icons.print_rounded, size: 22, color: AppColors.primaryDeep),
+          Icon(Icons.print_rounded, size: 22, color: AppColors.accentDeep(context)),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -73,7 +73,7 @@ class _CetTicketGuideDialog extends StatelessWidget {
                   Icon(
                     Icons.info_outline_rounded,
                     size: 18,
-                    color: AppColors.primaryDeep,
+                    color: AppColors.accentDeep(context),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -107,7 +107,7 @@ class _CetTicketGuideDialog extends StatelessWidget {
         ),
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primaryDeep,
+            backgroundColor: AppColors.accentDeep(context),
             foregroundColor: Colors.white,
           ),
           onPressed: () => Navigator.of(context).pop(true),
@@ -144,8 +144,8 @@ class _GuideStep extends StatelessWidget {
                   width: 24,
                   height: 24,
                   alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                    color: AppColors.primary,
+                  decoration: BoxDecoration(
+                    color: AppColors.accentDeep(context),
                     shape: BoxShape.circle,
                   ),
                   child: Text(

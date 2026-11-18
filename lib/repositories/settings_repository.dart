@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../data/course_color_sets.dart';
 import '../models/course_color_override.dart';
+import '../models/course_week_change.dart';
 import '../models/background_image_transform.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../services/preferences_service.dart';
+import '../services/credential_obfuscation.dart';
 import '../services/image_picker_service.dart';
 import '../services/demo_session.dart';
 import '../services/background_video_store.dart';
@@ -41,6 +43,37 @@ enum ScheduleSyncInterval {
   }
 }
 
+/// 桌面小组件倒计时的呈现方式。
+///
+/// 小组件只能靠系统边界刷新（课程起止、课前窗口起点、次日 00:05），写死
+/// "15 分钟后"这类分钟数会在两次刷新之间持续失真。因此默认 [off]，只由状态
+/// 标签表达「即将上课」；需要精确秒数时改用 [clock]，交给桌面进程的
+/// `Chronometer` 自己走秒，不依赖后台唤醒。
+enum WidgetCountdownStyle {
+  off('off', '不显示时间'),
+  clock('clock', '秒级倒计时'),
+  custom('custom', '自定义格式');
+
+  const WidgetCountdownStyle(this.storageValue, this.label);
+
+  /// 持久化用的稳定字符串值（不随文案变化）。
+  final String storageValue;
+
+  /// 设置页展示文案。
+  final String label;
+
+  /// 自定义格式的占位示例，`%s` 会被替换成 `MM:SS`。
+  static const String defaultCustomFormat = '距上课 %s';
+
+  /// 把存档里的字符串还原为枚举；未知值一律回退到 [off]。
+  static WidgetCountdownStyle fromStorage(String? raw) {
+    for (final value in values) {
+      if (value.storageValue == raw) return value;
+    }
+    return off;
+  }
+}
+
 abstract class SettingsRepository extends Repository {
   /// 当前《使用协议与隐私政策》版本。
   ///
@@ -62,6 +95,10 @@ abstract class SettingsRepository extends Repository {
   /// 全局即时生效；当前生效的是哪一侧由界面层结合 Theme 亮度判断。
   String get themeMode;
   Future<void> setThemeMode(String value);
+
+  /// 不透明 ARGB 主题种子色；null 使用应用默认色。
+  int? get themeSeedColor;
+  Future<void> setThemeSeedColor(int? value);
 
   /// 提示条是否使用悬浮的 **Toast** 形态（对应 `SnackBarBehavior.floating`）。
   ///
@@ -98,6 +135,36 @@ abstract class SettingsRepository extends Repository {
   /// 是否无条件开启下课前提醒；关闭时仍会在下一节间隔不超过 15 分钟时提醒。
   bool get courseNearEndNotificationEnabled;
   Future<void> setCourseNearEndNotificationEnabled(bool value);
+
+  /// 「周次变化提醒」总开关。
+  ///
+  /// 关闭时**不做任何计算**：不读课表、不套用本地调整、不显示卡片、不发通知，
+  /// 并撤下已经发出去的周次变化通知。已记录的播报指纹保留，重开时不会把
+  /// 旧变化再推一遍。
+  bool get weekChangeReminderEnabled;
+  Future<void> setWeekChangeReminderEnabled(bool value);
+
+  /// 对比基准：本周（目标周 - 1）或上一周（目标周 - 2）。
+  CourseWeekBaseline get weekChangeBaseline;
+  Future<void> setWeekChangeBaseline(CourseWeekBaseline value);
+
+  /// 是否允许周次变化提醒进系统通知栏；关闭后只在 App 内展示。
+  bool get weekChangeSystemNotification;
+  Future<void> setWeekChangeSystemNotification(bool value);
+
+  /// 桌面小组件倒计时样式，默认 [WidgetCountdownStyle.off]。
+  WidgetCountdownStyle get widgetCountdownStyle;
+  Future<void> setWidgetCountdownStyle(WidgetCountdownStyle value);
+
+  /// [WidgetCountdownStyle.custom] 使用的格式串，必须包含 `%s`。
+  String get widgetCountdownFormat;
+  Future<void> setWidgetCountdownFormat(String value);
+
+  /// 图书馆研讨室系统的密码（独立于 CAS，初始为空）。
+  ///
+  /// 与教务密码分开存：两者可能不同，且失效周期不一致。
+  String? get studyRoomPassword;
+  Future<void> setStudyRoomPassword(String? value);
 
   /// 是否该弹「设备时间异常」提示条：**同一天最多一次**（[now] 传校准后的时间，
   /// 设备时钟本身可能就是错的，不能拿它算"今天是哪天"）。
@@ -380,6 +447,10 @@ abstract class SettingsRepository extends Repository {
   int get acceptedPolicyVersion;
 
   /// 是否需要向用户展示政策弹窗（从未同意，或同意的版本低于当前版本）。
+  ///
+  /// 两个条件都要看，缺一不可：只看版本号会漏掉「版本号写进去了、同意布尔
+  /// 却没落盘」的半写存档——那种状态下界面是「未同意无法使用」，而判据却说
+  /// 「不用再问」，用户就永远卡死、连弹窗都等不到。详见实现里的注释。
   bool get needsPolicyConsent;
 
   /// 记录一次政策同意：写入版本号与协议状态，同时记录用户对数据收集的选择。
@@ -415,6 +486,9 @@ class LocalSettingsRepository extends SettingsRepository {
   String get themeMode => _themeMode;
 
   @override
+  int? get themeSeedColor => _themeSeedColor;
+
+  @override
   bool get floatingSnackBar => _floatingSnackBar;
 
   @override
@@ -429,6 +503,24 @@ class LocalSettingsRepository extends SettingsRepository {
   @override
   bool get courseNearEndNotificationEnabled =>
       _courseNearEndNotificationEnabled;
+
+  @override
+  bool get weekChangeReminderEnabled => _weekChangeReminderEnabled;
+
+  @override
+  CourseWeekBaseline get weekChangeBaseline => _weekChangeBaseline;
+
+  @override
+  bool get weekChangeSystemNotification => _weekChangeSystemNotification;
+
+  @override
+  WidgetCountdownStyle get widgetCountdownStyle => _widgetCountdownStyle;
+
+  @override
+  String get widgetCountdownFormat => _widgetCountdownFormat;
+
+  @override
+  String? get studyRoomPassword => _studyRoomPassword;
 
   @override
   bool get courseQueryViewHintShown => _courseQueryViewHintShown;
@@ -553,6 +645,7 @@ class LocalSettingsRepository extends SettingsRepository {
 
   @override
   bool get needsPolicyConsent =>
+      !_hasAcceptedUserAgreement ||
       _acceptedPolicyVersion < SettingsRepository.currentPolicyVersion;
 
   LocalSettingsRepository(
@@ -564,12 +657,21 @@ class LocalSettingsRepository extends SettingsRepository {
   final ImagePickerService _images;
   final DemoSession? _demoSession;
   String _themeMode = 'system';
+  int? _themeSeedColor;
   bool _floatingSnackBar = true;
   bool _showSyncReadyNotice = true;
   // 课程提醒默认关闭：实时通知和下课提醒都必须由用户明确开启。
   bool _courseNotificationEnabled = false;
   int _courseReminderLeadMinutes = 25;
   bool _courseNearEndNotificationEnabled = false;
+
+  // 周次变化提醒：默认关闭；开启后默认与「本周」对比，并允许进通知栏。
+  bool _weekChangeReminderEnabled = false;
+  CourseWeekBaseline _weekChangeBaseline = CourseWeekBaseline.current;
+  bool _weekChangeSystemNotification = true;
+  WidgetCountdownStyle _widgetCountdownStyle = WidgetCountdownStyle.off;
+  String _widgetCountdownFormat = WidgetCountdownStyle.defaultCustomFormat;
+  String? _studyRoomPassword;
   String? _clockSkewPromptedOn;
   bool _courseQueryViewHintShown = false;
   bool _hasAcceptedUserAgreement = false;
@@ -646,6 +748,8 @@ class LocalSettingsRepository extends SettingsRepository {
             : legacyDark
             ? 'dark'
             : 'light');
+    final seed = int.tryParse(prefs.getString(_themeSeedColorKey) ?? '');
+    _themeSeedColor = seed != null && _validThemeSeedColor(seed) ? seed : null;
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
     _courseNotificationEnabled =
@@ -657,6 +761,22 @@ class LocalSettingsRepository extends SettingsRepository {
             .toInt();
     _courseNearEndNotificationEnabled =
         prefs.getBool(_courseNearEndNotificationEnabledKey) ?? false;
+    _weekChangeReminderEnabled =
+        prefs.getBool(_weekChangeReminderEnabledKey) ?? false;
+    _weekChangeBaseline = CourseWeekBaseline.fromStorage(
+      prefs.getString(_weekChangeBaselineKey),
+    );
+    _weekChangeSystemNotification =
+        prefs.getBool(_weekChangeSystemNotificationKey) ?? true;
+    _widgetCountdownStyle = WidgetCountdownStyle.fromStorage(
+      prefs.getString(_widgetCountdownStyleKey),
+    );
+    _widgetCountdownFormat = _normalizeCountdownFormat(
+      prefs.getString(_widgetCountdownFormatKey),
+    );
+    _studyRoomPassword = deobfuscateCredential(
+      prefs.getString(_studyRoomPasswordKey),
+    );
     _clockSkewPromptedOn = prefs.getString(_clockSkewPromptedOnKey);
     _hasAcceptedUserAgreement =
         prefs.getBool(userAgreementAcceptedKey) ?? false;
@@ -852,15 +972,44 @@ class LocalSettingsRepository extends SettingsRepository {
 
   @override
   Future<void> acceptCurrentPolicy({required bool dataCollection}) async {
-    final prefs = await _storage.open();
-    await prefs.setBool(userAgreementAcceptedKey, true);
-    await prefs.setString(
-      _userAgreementVersionKey,
-      '${SettingsRepository.currentPolicyVersion}',
-    );
-    // 数据收集不跟协议绑定：用户可以同意协议却拒绝收集。
-    await prefs.setBool(dataCollectionEnabledKey, dataCollection);
-    await restore();
+    // 先把内存状态落定并通知界面，再去写盘。
+    //
+    // 写盘与读盘都可能失败：存储不可写（Android 存储异常 / 浏览器禁用
+    // localStorage）、restore() 里背景视频文件检查抛异常……一旦失败发生在
+    // 「写完之后」，界面就会一直停在「未同意使用协议，当前无法使用应用」，
+    // 而版本号可能已经写进存档，弹窗从此不再出现——用户怎么点都出不来。
+    // 用户此刻确实做出了选择，界面状态不该由某一次 IO 决定。
+    _hasAcceptedUserAgreement = true;
+    _acceptedPolicyVersion = SettingsRepository.currentPolicyVersion;
+    _dataCollectionEnabled = dataCollection;
+    notifyListeners();
+    try {
+      final prefs = await _storage.open();
+      await prefs.setBool(userAgreementAcceptedKey, true);
+      await prefs.setString(
+        _userAgreementVersionKey,
+        '${SettingsRepository.currentPolicyVersion}',
+      );
+      // 数据收集不跟协议绑定：用户可以同意协议却拒绝收集。
+      await prefs.setBool(dataCollectionEnabledKey, dataCollection);
+    } catch (error) {
+      debugPrint('[settings] 政策同意落盘失败：$error');
+    }
+    // 读盘只为把「同意之后才该恢复的个人设置」补上，它失败不能推翻上面这次同意。
+    try {
+      await restore();
+    } catch (error) {
+      debugPrint('[settings] 同意协议后恢复设置失败：$error');
+    }
+    if (!_hasAcceptedUserAgreement) {
+      // 读回来仍是「未同意」= 这次同意没落到存档里（不可写 / 写失败）。
+      // 本次会话照样放行：用户已经同意，不能把他关在死页面上；下次启动会
+      // 重新问一次，那才是与存档一致的诚实结果。
+      _hasAcceptedUserAgreement = true;
+      _acceptedPolicyVersion = SettingsRepository.currentPolicyVersion;
+      _dataCollectionEnabled = dataCollection;
+      notifyListeners();
+    }
   }
 
   @override
@@ -941,6 +1090,24 @@ class LocalSettingsRepository extends SettingsRepository {
 
   static const _themeModeKey = 'is_dark_theme';
   static const _themeModeValueKey = 'theme_mode';
+  static const _themeSeedColorKey = 'theme_seed_color';
+
+  static bool _validThemeSeedColor(int value) =>
+      value >= 0xFF000000 && value <= 0xFFFFFFFF;
+
+  @override
+  Future<void> setThemeSeedColor(int? value) async {
+    if (value != null && !_validThemeSeedColor(value)) {
+      throw ArgumentError.value(value, 'value', '主题色必须是不透明 ARGB 色值');
+    }
+    final prefs = await _storage.open();
+    final saved = value == null
+        ? await prefs.remove(_themeSeedColorKey)
+        : await prefs.setString(_themeSeedColorKey, '$value');
+    if (!saved) throw StateError('主题色保存失败');
+    _themeSeedColor = value;
+    notifyListeners();
+  }
   static const _floatingSnackBarKey = 'snackbar_floating';
   static const _showSyncReadyNoticeKey = 'sync_ready_notice_enabled';
   static const _courseNotificationEnabledKey =
@@ -948,6 +1115,20 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _courseReminderLeadMinutesKey = 'course_reminder_lead_minutes';
   static const _courseNearEndNotificationEnabledKey =
       'course_near_end_notification_enabled';
+
+  /// 周次变化提醒（「下周课表变化」）。
+  static const _weekChangeReminderEnabledKey = 'week_change_reminder_enabled';
+  static const _weekChangeBaselineKey = 'week_change_baseline';
+  static const _weekChangeSystemNotificationKey =
+      'week_change_system_notification';
+
+  /// 桌面小组件倒计时样式与自定义格式。原生 `WidgetConfigStore` 读取时
+  /// 实际键名带 `flutter.` 前缀。
+  static const _widgetCountdownStyleKey = 'widget_countdown_style';
+  static const _widgetCountdownFormatKey = 'widget_countdown_format';
+
+  /// 研讨室密码：混淆后存储，与教务密码互不影响。
+  static const _studyRoomPasswordKey = 'study_room_password';
 
   /// 「设备时间异常」提示条上次弹出的日期（`yyyy-MM-dd`）。键名会被单测钉住。
   static const _clockSkewPromptedOnKey = 'clock_skew_prompted_on';
@@ -1113,6 +1294,81 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_courseNearEndNotificationEnabledKey, value);
+  }
+
+  @override
+  Future<void> setWeekChangeReminderEnabled(bool value) async {
+    if (_weekChangeReminderEnabled == value) return;
+    _weekChangeReminderEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_weekChangeReminderEnabledKey, value);
+  }
+
+  @override
+  Future<void> setWeekChangeBaseline(CourseWeekBaseline value) async {
+    if (_weekChangeBaseline == value) return;
+    _weekChangeBaseline = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_weekChangeBaselineKey, value.storageValue);
+  }
+
+  @override
+  Future<void> setWeekChangeSystemNotification(bool value) async {
+    if (_weekChangeSystemNotification == value) return;
+    _weekChangeSystemNotification = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_weekChangeSystemNotificationKey, value);
+  }
+
+  @override
+  Future<void> setWidgetCountdownStyle(WidgetCountdownStyle value) async {
+    if (_widgetCountdownStyle == value) return;
+    _widgetCountdownStyle = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_widgetCountdownStyleKey, value.storageValue);
+  }
+
+  @override
+  Future<void> setWidgetCountdownFormat(String value) async {
+    final normalized = _normalizeCountdownFormat(value);
+    if (_widgetCountdownFormat == normalized) return;
+    _widgetCountdownFormat = normalized;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_widgetCountdownFormatKey, normalized);
+  }
+
+  /// 格式串必须含 `%s`，否则 `Chronometer` 会显示成一个不动的固定文本。
+  /// 用户忘了写占位符时补在末尾，空串回退到默认模板。
+  static String _normalizeCountdownFormat(String? raw) {
+    final text = raw?.trim() ?? '';
+    if (text.isEmpty) return WidgetCountdownStyle.defaultCustomFormat;
+    return text.contains('%s') ? text : '$text %s';
+  }
+
+  @override
+  Future<void> setStudyRoomPassword(String? value) async {
+    // null 与空串是两种状态：null=没记录过（下次要提示输入），
+    // 空串=用户确认密码就是空的（馆方初始密码如此），不能混为一谈。
+    if (_studyRoomPassword == value) return;
+    _studyRoomPassword = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    if (value == null) {
+      await prefs.remove(_studyRoomPasswordKey);
+    } else {
+      await prefs.setString(_studyRoomPasswordKey, obfuscateCredential(value));
+    }
   }
 
   @override

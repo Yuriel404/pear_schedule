@@ -109,7 +109,7 @@ class SemesterSyncDialog extends StatelessWidget {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.of(context).pop(
@@ -131,7 +131,7 @@ class SemesterSyncDialog extends StatelessWidget {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
               foregroundColor: Colors.white,
             ),
             onPressed: () =>
@@ -173,7 +173,7 @@ class _PlanRow extends StatelessWidget {
             fontSize: 14,
             fontWeight: FontWeight.w700,
             color: isHighlight
-                ? AppColors.primaryDeep
+                ? AppColors.accentDeep(context)
                 : AppColors.textPrimary(context),
           ),
         ),

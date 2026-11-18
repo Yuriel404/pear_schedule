@@ -1,0 +1,300 @@
+import 'package:flutter/material.dart';
+
+import '../app/app_colors.dart';
+import '../app/motion_spec.dart';
+import 'bottom_safe_area.dart';
+import 'press_scale.dart';
+
+/// 胶囊与屏幕边缘的间距。
+///
+/// 左右与底部取同一个值：三边等距才是「浮在内容上方」的观感，贴着屏幕边
+/// 就退化回一条底部栏了。
+const double kFloatingNavBarMargin = 12;
+
+/// 胶囊本体的基础高度（正常字号下）。
+const double kFloatingNavBarHeight = 64;
+
+/// 宽屏下胶囊的宽度上限。
+///
+/// 三颗按钮铺满 900dp 会拉成一条长带，看不出「胶囊」；真正的平板形态
+/// （`NavigationRail`）还没做，先封顶。
+const double kFloatingNavBarMaxWidth = 420;
+
+/// 胶囊实际高度：系统字体放大时跟着长高，避免标签被压扁或溢出。
+double floatingNavBarHeight(BuildContext context) {
+  final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+  return kFloatingNavBarHeight + (scale - 1).clamp(0.0, 0.8) * 26;
+}
+
+/// 悬浮导航条压住的高度，页面底部留白用它。
+///
+/// 与 [BottomNavigationBar] 不同，悬浮条已经不再占布局空间（Scaffold 打开了
+/// `extendBody`），内容会从它身后穿过。所以页面**必须自己**留出这一整块：
+/// 胶囊高度 + 上下外边距 + 系统导航栏，否则最后一项会永远藏在胶囊下面。
+double floatingNavBarInset(BuildContext context) =>
+    floatingNavBarHeight(context) +
+    kFloatingNavBarMargin * 2 +
+    bottomSafePadding(context) +
+    4;
+
+/// 从屏幕底边到胶囊上沿的距离（不含上方的呼吸位）。
+///
+/// 内容想让卡片**铺到最底、由胶囊浮在上面**时用这个值：它比
+/// [floatingNavBarInset] 少一圈呼吸位，是纯粹的遮挡高度。课表就是拿它算
+/// 「需要额外让出多少可滚动区间」的（见 `ScheduleGrid.bottomScrollPadding`）。
+double floatingNavBarCoverHeight(BuildContext context) =>
+    bottomSafePadding(context) +
+    kFloatingNavBarMargin +
+    floatingNavBarHeight(context);
+
+/// 悬浮导航条的一项。
+class FloatingNavBarItem {
+  const FloatingNavBarItem({
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+  });
+
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+}
+
+/// 悬浮在页面内容上方的胶囊导航条。
+///
+/// 不用 [BottomNavigationBar]：它自带 Material 背景与矩形裁剪，套上圆角后
+/// 阴影会被一起裁掉，只剩一圈「贴底的色带」。这里自己画：
+/// 圆角胶囊 + 双层柔和投影 + 选中项淡色胶囊底，才有真正浮起来的层次。
+class FloatingNavBar extends StatelessWidget {
+  const FloatingNavBar({
+    super.key,
+    required this.currentIndex,
+    required this.onTap,
+    required this.items,
+  });
+
+  final int currentIndex;
+  final ValueChanged<int> onTap;
+  final List<FloatingNavBarItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = AppColors.isDark(context);
+    final radius = BorderRadius.circular(28);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [
+          // 大而淡的一层负责「离地感」，小的一层负责贴合处的实边。
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.38 : 0.10),
+            blurRadius: 26,
+            spreadRadius: -4,
+            offset: const Offset(0, 10),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.22 : 0.05),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Material(
+        color: AppColors.navBackground(context),
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: DecoratedBox(
+          // 深色下底色与页面背景太接近，补一圈极淡的描边把轮廓托出来。
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(
+              color: AppColors.divider(context).withValues(alpha: 0.5),
+              width: 0.8,
+            ),
+          ),
+          child: Row(
+            children: [
+              for (var i = 0; i < items.length; i++)
+                _NavItem(
+                  item: items[i],
+                  selected: i == currentIndex,
+                  onTap: () => onTap(i),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 把胶囊装进 `Scaffold.bottomNavigationBar` 插槽。
+///
+/// **这个插槽的约束是 loose 的**（`maxHeight` = 整屏高度），Scaffold 只是量一下
+/// 子节点的实际高度。所以壳子上不能出现 `Center` / `Align` / `SizedBox.expand`
+/// 这类默认「填满可用空间」的容器——它们会把插槽撑成整屏高，胶囊随之被摆到屏幕
+/// 正中间，看着就像飘在半空中。这里唯一的尺寸来源是 [SizedBox] 的定高，
+/// `Center` 只能出现在它**内部**（此时高度已经被收紧）。
+///
+/// 键盘升起时整条淡出并下沉：登录页本身就是三个 tab 之一，条会跟着键盘浮到
+/// 表单下方，倒不如让位。
+class FloatingNavBarSlot extends StatelessWidget {
+  const FloatingNavBarSlot({
+    super.key,
+    required this.currentIndex,
+    required this.onTap,
+    required this.items,
+  });
+
+  final int currentIndex;
+  final ValueChanged<int> onTap;
+  final List<FloatingNavBarItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return IgnorePointer(
+      ignoring: keyboardVisible,
+      child: AnimatedSlide(
+        offset: keyboardVisible ? const Offset(0, 1.2) : Offset.zero,
+        duration: MotionSpec.durationOf(context, MotionSpec.short),
+        curve: MotionSpec.decelerate,
+        child: AnimatedOpacity(
+          opacity: keyboardVisible ? 0 : 1,
+          duration: MotionSpec.durationOf(context, MotionSpec.micro),
+          child: SafeArea(
+            top: false,
+            minimum: const EdgeInsets.fromLTRB(
+              kFloatingNavBarMargin,
+              0,
+              kFloatingNavBarMargin,
+              kFloatingNavBarMargin,
+            ),
+            child: SizedBox(
+              height: floatingNavBarHeight(context),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: kFloatingNavBarMaxWidth,
+                  ),
+                  child: FloatingNavBar(
+                    currentIndex: currentIndex,
+                    onTap: onTap,
+                    items: items,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatefulWidget {
+  const _NavItem({
+    required this.item,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final FloatingNavBarItem item;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_NavItem> createState() => _NavItemState();
+}
+
+class _NavItemState extends State<_NavItem> {
+  /// 涟漪只圈在图标 + 文字这颗胶囊里（M3 NavigationBar 的做法）。
+  ///
+  /// 必须是每个实例自己的 key：共用一个 key 会直接报
+  /// 「Multiple widgets used the same GlobalKey」。
+  final GlobalKey _capsuleKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final selected = widget.selected;
+    final dark = AppColors.isDark(context);
+    final color = selected
+        ? AppColors.accentDeep(context)
+        : AppColors.textSecondary(context);
+    return Expanded(
+      child: PressScale(
+        onTap: widget.onTap,
+        haptic: true,
+        scale: 0.94,
+        borderRadius: BorderRadius.circular(20),
+        // 涟漪收在胶囊里：形状跟胶囊一致、颜色取内容的 10%（M3 按下状态层），
+        // 按下不留高亮块。整条栏不再因为一次快速点击而整体压暗。
+        inkRectKey: _capsuleKey,
+        overlayColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed) ||
+              states.contains(WidgetState.focused)) {
+            return color.withValues(alpha: 0.10);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return color.withValues(alpha: 0.08);
+          }
+          return null;
+        }),
+        child: Center(
+          child: AnimatedContainer(
+            key: _capsuleKey,
+            duration: MotionSpec.durationOf(context, MotionSpec.state),
+            curve: MotionSpec.decelerate,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              // 选中项包一层淡色胶囊：不靠换底色，靠「一小块被点亮」来指示位置。
+              color: selected
+                  ? AppColors.accentTint(context).withValues(alpha: dark ? 0.34 : 0.9)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedSwitcher(
+                  duration: MotionSpec.durationOf(context, MotionSpec.state),
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.82, end: 1).animate(
+                        CurvedAnimation(
+                          parent: animation,
+                          curve: MotionSpec.decelerate,
+                        ),
+                      ),
+                      child: child,
+                    ),
+                  ),
+                  child: Icon(
+                    selected ? item.activeIcon : item.icon,
+                    key: ValueKey<bool>(selected),
+                    size: 22,
+                    color: color,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  item.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.15,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

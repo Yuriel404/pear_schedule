@@ -1,8 +1,10 @@
 import '../repositories/exams_repository.dart';
 import '../repositories/schedule_repository.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart' show Color;
 import '../data/schedule_data.dart';
 import '../models/course_adjustment.dart';
+import '../models/course_adjustment_resolver.dart';
 import '../models/background_image_transform.dart';
 import '../models/exam_entry.dart';
 import '../models/course_block_data.dart';
@@ -27,6 +29,11 @@ class ScheduleViewModel extends ViewModel {
   }
   final AccountRepository _account;
   final SettingsRepository _settings;
+
+  /// 本地调整的命中与套用规则（与周次变化提醒共用同一份实现）。
+  late final CourseAdjustmentResolver _adjustments = CourseAdjustmentResolver(
+    (course) => _schedule.adjustmentsFor(course),
+  );
   List<ExamEntry> get exams => _exams.exams;
   bool get hasLiveData => _schedule.hasLiveData;
 
@@ -115,35 +122,15 @@ class ScheduleViewModel extends ViewModel {
   }
 
   CourseBlockData _effective(CourseBlockData course, int? week) {
-    // 只对教务返回的课程生效：考试块与自定义课程不参与调整。
-    if (course.source != CourseDataSource.remote) return course;
-    final adjustment = _matchAdjustment(course, week);
-    if (adjustment == null) return course;
-    return course.copyWith(
-      startSection: adjustment.startSection ?? course.startSection,
-      sectionCount: adjustment.sectionCount ?? course.sectionCount,
-      location: adjustment.changesLocation
-          ? adjustment.location!.trim()
-          : course.location,
-    );
+    // 命中与套用规则在 CourseAdjustmentResolver 里：周次变化提醒要在同一份
+    // 「用户实际看到的课表」上做对比，两处必须共用一套，不能各写一遍。
+    return _adjustments.effective(course, week);
   }
 
   /// 命中规则：星期一致且周次匹配；指定周次的调整优先于全学期调整，
   /// 多条命中时取最近编辑的一条。
   CourseAdjustment? _matchAdjustment(CourseBlockData course, int? week) {
-    final candidates =
-        _schedule
-            .adjustmentsFor(course)
-            .where((item) => item.dayIndex == course.dayIndex)
-            .where(
-              (item) =>
-                  week == null ? item.isPermanent : item.appliesToWeek(week),
-            )
-            .toList()
-          ..sort((left, right) => right.updatedAt.compareTo(left.updatedAt));
-    if (candidates.isEmpty) return null;
-    final specific = candidates.where((item) => !item.isPermanent).toList();
-    return specific.isEmpty ? candidates.first : specific.first;
+    return _adjustments.match(course, week);
   }
 
   /// 详情页用：当前正作用于该卡片的调整（无则 null）。
@@ -179,6 +166,28 @@ class ScheduleViewModel extends ViewModel {
     if (isGraduateAccount) {
       return const [];
     }
+    return buildExamCourses(
+      exams: exams,
+      semesterStartDate: semesterStartDate,
+      minWeek: minWeek,
+      maxWeek: maxWeek,
+    );
+  }
+
+  /// 把考试安排折成课表条目。
+  ///
+  /// 位置按真实钟点：教务给的 `13:30~15:30` 不对应任何上课节次，所以条目带
+  /// [CourseBlockData.clockStartMinute] / [CourseBlockData.clockEndMinute]，
+  /// 课表用时间轴把它摆在 13:30 该在的高度，而不是硬折到第 6 节 14:00 的
+  /// 格子里（那会盖住 14:00 真正在上的课）。`startSection` 只在拿不到节次
+  /// 时间表时兜底。
+  @visibleForTesting
+  static List<CourseBlockData> buildExamCourses({
+    required List<ExamEntry> exams,
+    required DateTime? semesterStartDate,
+    required int minWeek,
+    required int maxWeek,
+  }) {
     final startDate = semesterStartDate;
     if (startDate == null || exams.isEmpty) {
       return const [];
@@ -228,8 +237,9 @@ class ScheduleViewModel extends ViewModel {
         continue;
       }
 
+      // 备注里不再抄一遍考试时间：时间由 examTimeText 按教务原文展示，
+      // 两处都写反而会因为格式（~ / -、有没有日期）不一致而对不上。
       final noteParts = <String>[
-        '考试时间 ${parsed.rawTimeRange}',
         if (exam.seatNumber.isNotEmpty) '座位 ${exam.seatNumber}',
       ];
       examCourses.add(
@@ -246,6 +256,11 @@ class ScheduleViewModel extends ViewModel {
           sectionCount: endSection - startSection + 1,
           color: _examCardColor,
           activeWeeks: [week],
+          examTimeText: exam.examTime,
+          // 位置按真实钟点摆，节次只是拿不到时间轴时的兜底：13:30 的考试
+          // 折到「第 6 节」是 14:00 起，画进格子会同时盖住 14:00 的课。
+          clockStartMinute: parsed.startHour * 60 + parsed.startMinute,
+          clockEndMinute: parsed.endHour * 60 + parsed.endMinute,
         ),
       );
     }
@@ -269,7 +284,7 @@ class ScheduleViewModel extends ViewModel {
     return examCourses;
   }
 
-  _ParsedExamSchedule? _parseExamSchedule(String value) {
+  static _ParsedExamSchedule? _parseExamSchedule(String value) {
     final normalized = value
         .replaceAll('：', ':')
         .replaceAll('～', '~')
@@ -306,12 +321,10 @@ class ScheduleViewModel extends ViewModel {
       startMinute: startMinute,
       endHour: endHour,
       endMinute: endMinute,
-      rawTimeRange:
-          '${match.group(4)!.padLeft(2, '0')}:${match.group(5)}-${match.group(6)!.padLeft(2, '0')}:${match.group(7)}',
     );
   }
 
-  int? _sectionIndexForTime(int hour, int minute) {
+  static int? _sectionIndexForTime(int hour, int minute) {
     final target = hour * 60 + minute;
     for (var index = 0; index < scheduleTimes.length - 1; index++) {
       final sectionEnd = _timeToMinutes(scheduleEndTimes[index]);
@@ -325,7 +338,7 @@ class ScheduleViewModel extends ViewModel {
     return scheduleTimes.length >= 2 ? scheduleTimes.length - 2 : null;
   }
 
-  int? _sectionIndexForEndTime(int hour, int minute) {
+  static int? _sectionIndexForEndTime(int hour, int minute) {
     final target = hour * 60 + minute;
     for (var index = scheduleEndTimes.length - 2; index >= 0; index--) {
       final sectionStart = _timeToMinutes(scheduleTimes[index]);
@@ -339,7 +352,7 @@ class ScheduleViewModel extends ViewModel {
     return 0;
   }
 
-  int? _timeToMinutes(String value) {
+  static int? _timeToMinutes(String value) {
     final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(value.trim());
     if (match == null) {
       return null;
@@ -476,7 +489,6 @@ class _ParsedExamSchedule {
     required this.startMinute,
     required this.endHour,
     required this.endMinute,
-    required this.rawTimeRange,
   });
 
   final DateTime date;
@@ -484,5 +496,4 @@ class _ParsedExamSchedule {
   final int startMinute;
   final int endHour;
   final int endMinute;
-  final String rawTimeRange;
 }

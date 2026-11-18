@@ -7,6 +7,7 @@ import '../repositories/settings_repository.dart';
 import 'session_actions.dart';
 import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
+import '../models/score_selection.dart';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
 
@@ -69,35 +70,84 @@ class ScoresViewModel extends ViewModel {
 
   /// 展示与统计用视图。
   ///
-  /// 在教务真实成绩之上做两件事：
+  /// 在教务真实成绩之上做三件事：
   /// 1. 把当前学期课表里「还没出分」的课程补进来（按课程号去重、不重复已有成绩）；
-  /// 2. 套用模拟成绩覆盖（只影响展示与统计，绝不写回 [scores]）。
+  /// 2. 给每条记录编一个稳定身份（[ScoreEntry.recordId]），供勾选状态落位；
+  /// 3. 套用模拟成绩覆盖（只影响展示与统计，绝不写回 [scores]）。
   ///
-  /// 默认把同一学期、同一课程的多条记录合并成一条（`recordCount` 保留次数）；
-  /// 用户在成绩页切到「显示全部」时原样返回每条记录。原始 [scores] 始终全量保留。
-  List<ScoreEntry> get displayScores {
-    final cached = _displayCache;
-    if (cached != null) return cached;
-    final merged = _mergeCurrentSemesterCourses(_scores.scores);
-    if (!_simulations.simulationVisible) {
-      // 关闭模拟显示：保留「本学期未出分课程」的补齐，但不套用任何模拟值。
-      return _displayCache = showAllScoreRecords
-          ? merged
-          : collapseScoreEntries(merged);
+  /// 默认把同一学期、同一课程的多条记录合并成一条（`recordCount` 保留次数），
+  /// 合并行显示的是**当前勾选的那条**（默认最高分），所以手动改选低分后列表
+  /// 和统计给的是同一个数。用户在成绩页切到「显示全部」时原样返回每条记录，
+  /// 每条都能单独勾选。原始 [scores] 始终全量保留。
+  List<ScoreEntry> get displayScores => _displayCache ??= _buildRows(withSimulation: true);
+
+  /// 与 [displayScores] 同一套行，但不套用模拟成绩（分享用的成绩单图片拿它，
+  /// 免得把「模拟」的分数印进图片里）。
+  List<ScoreEntry> get officialScores =>
+      _officialCache ??= _buildRows(withSimulation: false);
+
+  List<ScoreEntry>? _displayCache;
+  List<ScoreEntry>? _officialCache;
+  List<ScoreEntry>? _indexedCache;
+
+  /// 带记录身份的原始行（含本学期未出分的占位课程）。
+  ///
+  /// 勾选状态与展示行都从这里派生：先编号、再决定哪条计入，顺序不能反。
+  List<ScoreEntry> get _indexedRows =>
+      _indexedCache ??= assignScoreRecordIds(
+        _mergeCurrentSemesterCourses(_scores.scores),
+      );
+
+  List<ScoreEntry> _buildRows({required bool withSimulation}) {
+    final indexed = _indexedRows;
+    // 先补齐默认勾选（新课程勾最高分），再让「合并行」显示被勾选的那条。
+    _syncSelectedEntries(notify: false);
+    final rows = showAllScoreRecords ? indexed : _mergeRows(indexed);
+    if (!withSimulation || !_simulations.simulationVisible) {
+      return rows;
     }
-    final simulated = [
-      for (final entry in merged)
+    return [
+      for (final entry in rows)
         switch (_simulations.scoreFor(entry.groupKey)) {
           null => entry,
           final value => entry.withSimulatedScore(value),
         },
     ];
-    return _displayCache = showAllScoreRecords
-        ? simulated
-        : collapseScoreEntries(simulated);
   }
 
-  List<ScoreEntry>? _displayCache;
+  /// 「显示最高分」模式：同一学期内的正考 / 补考 / 重修合成一行。
+  ///
+  /// 行里放的是这门课**当前勾选**的那条记录（没勾就是该学期的最高分），
+  /// 因此勾了低分以后列表和统计不会各说各话。跨学期的重修仍各占一行，
+  /// 原学期挂掉的那次不会被藏起来。
+  List<ScoreEntry> _mergeRows(List<ScoreEntry> indexed) {
+    final groups = <String, List<ScoreEntry>>{};
+    for (final entry in indexed) {
+      groups.putIfAbsent(entry.groupKey, () => <ScoreEntry>[]).add(entry);
+    }
+    return [
+      for (final group in groups.values)
+        _withGroupSize(_chosenRecord(group), group.length),
+    ];
+  }
+
+  ScoreEntry _chosenRecord(List<ScoreEntry> group) {
+    for (final entry in group) {
+      if (_selection.isSelected(entry)) {
+        return entry;
+      }
+    }
+    return highestScoreEntry(group);
+  }
+
+  ScoreEntry _withGroupSize(ScoreEntry entry, int size) =>
+      size <= 1 ? entry : entry.withRecordCount(size);
+
+  void _invalidateScores() {
+    _indexedCache = null;
+    _displayCache = null;
+    _officialCache = null;
+  }
 
   /// 当前学期的课程身份集合：课程号优先，缺失时退回课程名。
   String _courseIdentity(String code, String name) {
@@ -179,8 +229,10 @@ class ScoresViewModel extends ViewModel {
   Future<void> clearAllSimulations() => _simulations.clearAll();
 
   bool get isLoading => _account.isLoading || _session.running;
-  Set<String> _selectedEntryKeys = <String>{};
-  Set<String> _knownEntryKeys = <String>{};
+
+  /// 勾选簿：一门课（跨学期）最多勾一条记录，默认勾最高分。
+  final ScoreSelection _selection = ScoreSelection();
+
   bool _includeCetScore = true;
   bool get includeCetScore => _includeCetScore;
   set includeCetScore(bool value) {
@@ -189,60 +241,46 @@ class ScoresViewModel extends ViewModel {
     notifyListeners();
   }
 
+  /// 是否存在「同一门课不止一条成绩」（补考 / 重修），界面据此提示勾选规则。
+  bool get hasMultiRecordCourses {
+    final seen = <String>{};
+    for (final entry in _indexedRows) {
+      if (!seen.add(entry.courseKey)) return true;
+    }
+    return false;
+  }
+
   void _syncSelectedEntries({bool notify = true}) {
-    final entries = displayScores;
-    final validKeys = {for (final entry in entries) entry.groupKey};
-    if (_setEquals(_knownEntryKeys, validKeys)) {
+    final changed = _selection.sync(
+      _indexedRows,
+      selectByDefault: _shouldSelectScoreByDefault,
+    );
+    if (!changed || !notify || isDisposed) {
       return;
     }
-    final previousKeys = _knownEntryKeys;
-    _knownEntryKeys = validKeys;
-    final nextSelected = _selectedEntryKeys.intersection(validKeys);
-    for (final entry in entries) {
-      if (!previousKeys.contains(entry.groupKey) &&
-          _shouldSelectScoreByDefault(entry)) {
-        nextSelected.add(entry.groupKey);
-      }
-    }
-    if (_setEquals(_selectedEntryKeys, nextSelected)) {
-      return;
-    }
-    if (!notify || isDisposed) {
-      _selectedEntryKeys = nextSelected;
-      return;
-    }
-    updateState(() {
-      _selectedEntryKeys = nextSelected;
-    });
+    updateState(() {});
   }
 
-  bool _setEquals(Set<String> left, Set<String> right) {
-    if (left.length != right.length) {
-      return false;
-    }
-    for (final item in left) {
-      if (!right.contains(item)) {
-        return false;
-      }
-    }
-    return true;
-  }
+  bool isSelected(ScoreEntry entry) => _selection.isSelected(entry);
 
-  bool isSelected(ScoreEntry entry) {
-    return _selectedEntryKeys.contains(entry.groupKey);
-  }
-
+  /// 勾选 / 取消一门课的一次成绩。
+  ///
+  /// 同一门课只能勾一个：勾了低分那条，高分那条自动取消；取消勾选则这门课
+  /// 整体不计入统计。合并行显示的就是被勾选的那条，所以缓存要跟着失效。
   void setEntrySelected(ScoreEntry entry, bool selected) {
-    if (isDisposed) {
+    if (isDisposed || entry.recordId.isEmpty) {
       return;
     }
-    final key = entry.groupKey;
+    if (_selection.isSelected(entry) == selected) {
+      return;
+    }
     updateState(() {
       if (selected) {
-        _selectedEntryKeys.add(key);
+        _selection.select(entry);
       } else {
-        _selectedEntryKeys.remove(key);
+        _selection.deselect(entry);
       }
+      _invalidateScores();
     });
   }
 
@@ -260,10 +298,14 @@ class ScoresViewModel extends ViewModel {
     var weightedGpaSum = 0.0;
     var totalWeight = 0.0;
 
-    // 统计始终按课程去重：显示全部记录时同一门课会有多行，学分与 GPA
-    // 只能算一次。
-    for (final entry in collapseScoreEntries(entries)) {
+    // 只累加被勾选的那条记录：同一门课的补考 / 重修即使分散在几个学期、
+    // 在「显示全部记录」里各占一行，也只会被计入一次。
+    final countedCourses = <String>{};
+    for (final entry in entries) {
       if (!isSelected(entry)) {
+        continue;
+      }
+      if (!countedCourses.add(entry.courseKey)) {
         continue;
       }
       final score = parseScoreNumber(entry.score);
@@ -308,37 +350,24 @@ class ScoresViewModel extends ViewModel {
     return result;
   }
 
-  int compareSemesterDescending(String left, String right) {
-    final graduateLeft = RegExp(r'^第\s*(\d+)\s*学期$').firstMatch(left.trim());
-    final graduateRight = RegExp(r'^第\s*(\d+)\s*学期$').firstMatch(right.trim());
-    if (graduateLeft != null || graduateRight != null) {
-      final leftValue = graduateLeft == null
-          ? 0
-          : int.tryParse(graduateLeft.group(1)!) ?? 0;
-      final rightValue = graduateRight == null
-          ? 0
-          : int.tryParse(graduateRight.group(1)!) ?? 0;
-      if (leftValue != rightValue) {
-        return rightValue.compareTo(leftValue);
-      }
-      return right.compareTo(left);
-    }
+  int compareSemesterDescending(String left, String right) =>
+      compareSemesterNames(left, right);
 
-    final leftParts = left.split('-').map(int.tryParse).toList();
-    final rightParts = right.split('-').map(int.tryParse).toList();
-    for (var i = 0; i < 3; i++) {
-      final leftValue = i < leftParts.length ? (leftParts[i] ?? 0) : 0;
-      final rightValue = i < rightParts.length ? (rightParts[i] ?? 0) : 0;
-      if (leftValue != rightValue) {
-        return rightValue.compareTo(leftValue);
-      }
-    }
-    return right.compareTo(left);
-  }
+  /// 这门课**后来重修通过**的那条记录；没重修过、或者还没通过时返回 null。
+  ///
+  /// 教务把重修成绩挂在重修所在学期，原学期只剩那条不及格。成绩页按学期
+  /// 分组，用户只看得到红着的那行，容易以为教务没登记通过——界面用这个
+  /// 结果在那行标注「已重修通过」。
+  ScoreEntry? retakePassOf(ScoreEntry entry) =>
+      findLaterPassedAttempt(_scores.scores, entry);
+
+  /// 这条及格记录是跨学期重修得来的（更早学期里挂过）。
+  bool isRetakeEntry(ScoreEntry entry) =>
+      isRetakePass(_scores.scores, entry);
 
   @override
   void onDataChanged() {
-    _displayCache = null;
+    _invalidateScores();
     _syncSelectedEntries();
     super.onDataChanged();
   }

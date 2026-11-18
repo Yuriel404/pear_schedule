@@ -445,7 +445,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     }
     final busy = viewModel.isLoadingSchedule;
     return Material(
-      color: busy ? AppColors.divider(context) : AppColors.primaryDeep,
+      color: busy ? AppColors.divider(context) : AppColors.accentDeep(context),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -576,7 +576,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     child: FilledButton(
                       onPressed: () => Navigator.of(context).pop(true),
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primaryDeep,
+                        backgroundColor: AppColors.accentDeep(context),
                         minimumSize: const Size.fromHeight(42),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
@@ -683,7 +683,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                           child: FilledButton(
                             onPressed: () => Navigator.of(context).pop('apply'),
                             style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.primaryDeep,
+                              backgroundColor: AppColors.accentDeep(context),
                             ),
                             child: const Text('确定'),
                           ),
@@ -720,7 +720,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         context,
         CourseDetailSheetData(
           title: course.courseName,
-          color: AppColors.primaryDeep,
+          color: AppColors.accentDeep(context),
           customColorValue: resolveCourseColorOverrideValue(
             settings.courseColorOverrides,
             colorIdentity,
@@ -838,7 +838,7 @@ class _SmallFieldButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     final foreground = enabled
-        ? AppColors.primaryDeep
+        ? AppColors.accentDeep(context)
         : AppColors.textSecondary(context).withValues(alpha: 0.5);
     return Tooltip(
       message: tooltip,
@@ -858,7 +858,7 @@ class _SmallFieldButton extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: enabled
-                    ? AppColors.primaryDeep
+                    ? AppColors.accentDeep(context)
                     : AppColors.divider(context),
               ),
             ),
@@ -908,7 +908,7 @@ class _QuickModeButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: selected
-                  ? AppColors.primaryDeep
+                  ? AppColors.accentDeep(context)
                   : AppColors.divider(context),
             ),
           ),
@@ -918,7 +918,7 @@ class _QuickModeButton extends StatelessWidget {
               fontSize: 12.5,
               fontWeight: FontWeight.w700,
               color: selected
-                  ? AppColors.primaryDeep
+                  ? AppColors.accentDeep(context)
                   : AppColors.textPrimary(context),
             ),
           ),
@@ -938,7 +938,7 @@ class _FilterButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = active
-        ? AppColors.primaryDeep
+        ? AppColors.accentDeep(context)
         : AppColors.textSecondary(context);
     return Material(
       color: active ? AppColors.placeholderTint(context) : Colors.transparent,
@@ -952,7 +952,7 @@ class _FilterButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: active
-                  ? AppColors.primaryDeep
+                  ? AppColors.accentDeep(context)
                   : AppColors.divider(context),
             ),
           ),
@@ -1026,19 +1026,19 @@ class _RoomTile extends StatelessWidget {
                           maxLines: 2,
                           textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12.5,
                             height: 1.15,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.primaryDeep,
+                            color: AppColors.accentDeep(context),
                           ),
                         ),
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.chevron_right_rounded,
                       size: 14,
-                      color: AppColors.primaryDeep,
+                      color: AppColors.accentDeep(context),
                     ),
                   ],
                 ),

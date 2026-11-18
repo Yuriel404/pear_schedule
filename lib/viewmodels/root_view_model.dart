@@ -90,6 +90,12 @@ class AppViewModel extends ViewModel {
         _semesterSync.restore(),
       ]);
       if (_settings.hasAcceptedUserAgreement) await _restoreLocalState();
+    } catch (error) {
+      // 恢复失败也要把启动流程走完：hasCheckedStartup 仍在 finally 置位，
+      // 否则界面会一直停在空白首帧。设置没读全时 hasAcceptedUserAgreement
+      // 是 false，而 needsPolicyConsent 同时看布尔与版本号，会照常弹政策弹窗
+      // ——用户有路可走，不会只剩「未同意无法使用」一句提示。
+      _diagnostics?.add(step: '启动本地恢复失败', detail: '$error', isError: true);
     } finally {
       hasCheckedStartup = true;
       notifyListeners();
@@ -139,7 +145,16 @@ class AppViewModel extends ViewModel {
   /// 与启动同步的时序保持不变（同意之后才恢复个人设置、才发起启动同步）。
   Future<void> acceptPolicy({required bool dataCollection}) async {
     await _settings.acceptCurrentPolicy(dataCollection: dataCollection);
-    await _restoreLocalState();
+    // 先通知一次：同意已经落定在设置仓库里，界面此刻就该离开「未同意」页面，
+    // 不要被下面可能失败的账号 / 缓存恢复拦住。
+    notifyListeners();
+    try {
+      await _restoreLocalState();
+    } catch (error) {
+      // 账号信息读不出来（安全存储异常等）不该等于"协议没同意"：记录后继续，
+      // 用户仍然可以进入应用（登录信息稍后可以重新输入）。
+      _diagnostics?.add(step: '同意协议后恢复本地状态失败', detail: '$error', isError: true);
+    }
     notifyListeners();
     unawaited(_syncAfterStartup());
   }

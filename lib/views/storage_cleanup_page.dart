@@ -212,7 +212,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                         ? null
                         : () => _clear(Set<StorageCleanupTarget>.of(_selected)),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primaryDeep,
+                      backgroundColor: AppColors.accentDeep(context),
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
@@ -234,7 +234,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                               if (item.clearable && item.bytes > 0) item.target,
                           }),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.primaryDeep,
+                      foregroundColor: AppColors.accentDeep(context),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     child: const Text('一键清理全部'),
@@ -272,7 +272,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
               });
             }
           : null,
-      activeColor: AppColors.primaryDeep,
+      activeColor: AppColors.accentDeep(context),
       title: Row(
         children: [
           Expanded(
@@ -289,7 +289,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
           Text(
             formatStorageBytes(item.bytes),
             style: TextStyle(
-              color: enabled ? AppColors.primaryDeep : textSecondary,
+              color: enabled ? AppColors.accentDeep(context) : textSecondary,
               fontSize: 14,
               fontWeight: FontWeight.w700,
             ),

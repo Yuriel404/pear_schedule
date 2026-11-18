@@ -20,9 +20,10 @@ class WeekSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dropdownColor = AppColors.isDark(context)
-        ? const Color(0xFF4A4170)
-        : AppColors.primaryDeep;
+    // 下拉面板挂在顶部 Hero 上，底色与它同源，跟随主题色；深色模式不再写死紫。
+    final dropdownColor = AppColors.heroSurface(context);
+    // 文字与箭头按 Hero 底色亮度自动选白/深，亮色主题下也不会看不清。
+    final onDropdown = AppColors.heroOnSurface(context);
 
     return Container(
       padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
@@ -33,10 +34,10 @@ class WeekSelector extends StatelessWidget {
         child: DropdownButton<int>(
           value: value,
           dropdownColor: dropdownColor,
-          iconEnabledColor: Colors.white,
+          iconEnabledColor: onDropdown,
           borderRadius: BorderRadius.circular(18),
           style: TextStyle(
-            color: Colors.white,
+            color: onDropdown,
             fontSize: compact ? 13 : 15,
             fontWeight: FontWeight.w700,
           ),

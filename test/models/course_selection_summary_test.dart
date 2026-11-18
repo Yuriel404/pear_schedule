@@ -241,6 +241,77 @@ void main() {
       );
     });
 
+    test('跨学期重修通过只算一门、只算一次学分', () {
+      // 24-25-1 挂两次（正考 45 / 补考 42），24-25-2 重修 60 通过。
+      final summary = buildCourseSelectionSummary(
+        entries: collapseScoreEntriesByCourse([
+          _score(
+            courseCode: 'P1',
+            courseName: '大学物理（Ⅱ）',
+            score: '45',
+            credit: '3.5',
+            courseNature: '通识教育课',
+            semester: '2024-2025-1',
+          ),
+          _score(
+            courseCode: 'P1',
+            courseName: '大学物理（Ⅱ）',
+            score: '42',
+            credit: '3.5',
+            courseNature: '通识教育课',
+            semester: '2024-2025-1',
+          ),
+          _score(
+            courseCode: 'P1',
+            courseName: '大学物理（Ⅱ）',
+            score: '60',
+            credit: '3.5',
+            courseNature: '通识教育课',
+            semester: '2024-2025-2',
+          ),
+        ]),
+        catalog: null,
+      );
+
+      final group = summary.groups.single;
+      expect(group.courseCount, 1);
+      expect(group.passedCount, 1);
+      expect(group.failedCount, 0);
+      // 学分只能出现一次，否则「课程学分合计」会被重修那次撑大。
+      expect(group.totalCredits, 3.5);
+      expect(group.earnedCredits, 3.5);
+    });
+
+    test('跨学期重修仍未通过时，计一门未通过', () {
+      final summary = buildCourseSelectionSummary(
+        entries: collapseScoreEntriesByCourse([
+          _score(
+            courseCode: 'P2',
+            courseName: '高等数学（Ⅱ）',
+            score: '34',
+            credit: '6',
+            courseNature: '通识教育课',
+            semester: '2023-2024-2',
+          ),
+          _score(
+            courseCode: 'P2',
+            courseName: '高等数学（Ⅱ）',
+            score: '31',
+            credit: '6',
+            courseNature: '通识教育课',
+            semester: '2024-2025-1',
+          ),
+        ]),
+        catalog: null,
+      );
+
+      final group = summary.groups.single;
+      expect(group.courseCount, 1);
+      expect(group.failedCount, 1);
+      expect(group.totalCredits, 6);
+      expect(group.earnedCredits, 0);
+    });
+
     test('学分格式：整数不带小数，小数保留一位', () {
       expect(formatCredits(2), '2');
       expect(formatCredits(0.5), '0.5');

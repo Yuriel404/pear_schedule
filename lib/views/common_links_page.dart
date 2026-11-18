@@ -176,7 +176,7 @@ class _CollapsibleSubgroupHeader extends StatelessWidget {
                 Icon(
                   Icons.school_outlined,
                   size: 18,
-                  color: AppColors.primaryDeep,
+                  color: AppColors.accentDeep(context),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -251,10 +251,10 @@ class _CollapsibleGroupCard extends StatelessWidget {
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    color: AppColors.primaryTint,
+                    color: AppColors.accentTint(context),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Icon(icon, size: 22, color: AppColors.primaryDeep),
+                  child: Icon(icon, size: 22, color: AppColors.accentDeep(context)),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -314,7 +314,7 @@ class _LinkFavicon extends StatelessWidget {
       height: 48,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppColors.primaryTint,
+        color: AppColors.accentTint(context),
         borderRadius: BorderRadius.circular(16),
       ),
       child: CachedNetworkImage(
@@ -332,7 +332,7 @@ class _FaviconFallback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Icon(Icons.public_rounded, color: AppColors.primaryDeep);
+    return Icon(Icons.public_rounded, color: AppColors.accentDeep(context));
   }
 }
 
@@ -401,7 +401,7 @@ class _LinkCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.primaryDeep,
+                  color: AppColors.accentDeep(context),
                 ),
               ),
             ],

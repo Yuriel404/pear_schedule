@@ -227,13 +227,13 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
       floatingLabelStyle: TextStyle(
         fontSize: 12.5,
         fontWeight: FontWeight.w600,
-        color: AppColors.primaryDeep,
+        color: AppColors.accentDeep(context),
       ),
       hintStyle: TextStyle(fontSize: 12.5, color: secondary),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: border(Colors.transparent, 0),
       enabledBorder: border(Colors.transparent, 0),
-      focusedBorder: border(AppColors.primaryDeep, 1.2),
+      focusedBorder: border(AppColors.accentDeep(context), 1.2),
     );
   }
 
@@ -398,16 +398,16 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppColors.primaryTint.withValues(alpha: 0.72),
+                      color: AppColors.accentTint(context).withValues(alpha: 0.72),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.assignment_outlined,
                           size: 18,
-                          color: AppColors.primaryDeep,
+                          color: AppColors.accentDeep(context),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -482,7 +482,7 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
                     child: OutlinedButton.icon(
                       onPressed: _pickImage,
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.primaryDeep,
+                        foregroundColor: AppColors.accentDeep(context),
                         backgroundColor: AppColors.cardSoft(context),
                         side: BorderSide.none,
                         shape: RoundedRectangleBorder(
@@ -592,7 +592,7 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
             child: FilledButton(
               onPressed: _submitting ? null : _submit,
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDeep,
+                backgroundColor: AppColors.accentDeep(context),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),

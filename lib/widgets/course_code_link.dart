@@ -65,7 +65,7 @@ class CourseCodeLink extends StatelessWidget {
       );
     }
 
-    final color = this.color ?? AppColors.primaryDeep;
+    final color = this.color ?? AppColors.accentDeep(context);
     final label = showLabel && !compact ? '课程编号 $code' : code;
     return Tooltip(
       message: '查看课程大纲',

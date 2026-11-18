@@ -240,12 +240,41 @@ void main() {
     expect(selected.map((course) => course.id), ['remote', 'exam']);
   });
 
-  test('日程数量等于每门课的有效周次数之和', () {
-    final courses = [
+  test('日程数量等于每门课的有效周次数之和', () {    final courses = [
       buildCourse(weeks: const [1, 2, 3]),
       buildCourse(weeks: const [1], id: 'course-2'),
     ];
     expect(service.eventCountOf(courses), 4);
+  });
+
+  test('考试按教务钟点导出，不按节次反算（13:30 不该变成 14:00）', () {
+    final exam = buildCourse(
+      weeks: const [1],
+      dayIndex: 2,
+      startSection: 5,
+      sectionCount: 2,
+      id: 'exam|11123301|2026-09-09 13:30~15:30',
+      title: '高等数学（Ⅰ）（考试）',
+      location: '江阴格物C103',
+      source: CourseDataSource.exam,
+    ).copyWith(
+      examTimeText: '2026-09-09 13:30~15:30',
+      clockStartMinute: 13 * 60 + 30,
+      clockEndMinute: 15 * 60 + 30,
+    );
+
+    final ics = service.buildIcs(
+      courses: [exam],
+      semesterStart: semesterStart,
+      remindBeforeMinutes: 15,
+    );
+
+    // 第 1 周星期三 = 2026-09-09
+    expect(ics, contains('DTSTART;TZID=Asia/Shanghai:20260909T133000'));
+    expect(ics, contains('DTEND;TZID=Asia/Shanghai:20260909T153000'));
+    // 描述里写钟点，不写「第 6-7 节」——那个范围是画格子用的近似值
+    expect(ics, contains('13:30-15:30'));
+    expect(ics, isNot(contains('第 6-7 节')));
   });
 
   test('文件名使用 .ics 扩展名', () {

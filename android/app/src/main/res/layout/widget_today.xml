@@ -48,10 +48,23 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="15分钟后"
             android:textColor="@color/widget_brand"
             android:textSize="13sp"
             android:textStyle="bold" />
+
+        <!-- 秒级倒计时：由桌面进程自己走秒，不需要 App 唤醒。与上面的文本互斥显示。 -->
+        <Chronometer
+            android:id="@+id/widget_focus_chronometer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="@color/widget_brand"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <TextView
             android:layout_width="1dp"

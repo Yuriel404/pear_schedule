@@ -48,7 +48,9 @@ class CourseSelectionViewModel extends ViewModel {
 
   CourseSelectionSummary buildSummary() => buildCourseSelectionSummary(
     // 同一课程的正考 / 补考 / 重修必须合并，否则学分与“已通过”会重复计算。
-    entries: collapseScoreEntries(scores),
+    // 这里按**课程号跨学期**合并：重修通过后成绩挂在重修所在学期，只按学期
+    // 合并会把它当成另一门课，学分加两次、「未通过」也多算一门。
+    entries: collapseScoreEntriesByCourse(scores),
     catalog: _catalog,
   );
 

@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../repositories/settings_repository.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 桌面小组件与 Android 课程实时通知设置。
@@ -71,6 +72,8 @@ class WidgetSettingsPage extends StatelessWidget {
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+              _CountdownPanel(enabled: isAndroid),
               const SizedBox(height: 12),
               _Panel(
                 title: '课程提醒',
@@ -312,11 +315,11 @@ class _WidgetPreview extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
-        color: AppColors.primaryDeep,
+        color: AppColors.accentDeep(context),
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primaryDeep.withValues(alpha: 0.24),
+            color: AppColors.accentDeep(context).withValues(alpha: 0.24),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -326,7 +329,7 @@ class _WidgetPreview extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '下一节',
+            '即将上课',
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
@@ -345,15 +348,6 @@ class _WidgetPreview extends StatelessWidget {
               color: Colors.white,
             ),
           ),
-          SizedBox(height: 5),
-          Text(
-            '15分钟后',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFFEDE9FF),
-            ),
-          ),
           SizedBox(height: 12),
           Text(
             '08:00-09:40  第1-2节',
@@ -366,6 +360,137 @@ class _WidgetPreview extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _CountdownPanel extends StatefulWidget {
+  const _CountdownPanel({required this.enabled});
+
+  final bool enabled;
+
+  @override
+  State<_CountdownPanel> createState() => _CountdownPanelState();
+}
+
+class _CountdownPanelState extends State<_CountdownPanel> {
+  late final TextEditingController _formatController;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _formatController = TextEditingController();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    _formatController.text =
+        AppScope.of(context).settings.widgetCountdownFormat;
+  }
+
+  @override
+  void dispose() {
+    _formatController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _applyStyle(WidgetCountdownStyle style) async {
+    final dependencies = AppScope.of(context);
+    await dependencies.settings.setWidgetCountdownStyle(style);
+    await dependencies.todayWidget.sync();
+  }
+
+  Future<void> _applyFormat() async {
+    final dependencies = AppScope.of(context);
+    await dependencies.settings.setWidgetCountdownFormat(
+      _formatController.text,
+    );
+    // 设置层会把不含 %s 的输入补成合法模板，回填一次让输入框和实际生效值一致。
+    final normalized = dependencies.settings.widgetCountdownFormat;
+    if (_formatController.text != normalized) {
+      _formatController.text = normalized;
+    }
+    await dependencies.todayWidget.sync();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('格式已保存')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = AppScope.of(context).settings;
+    final style = settings.widgetCountdownStyle;
+    final secondaryStyle = TextStyle(
+      fontSize: 11.5,
+      height: 1.5,
+      color: AppColors.textSecondary(context),
+    );
+    return _Panel(
+      title: '倒计时显示',
+      children: [
+        Text(
+          '小组件只在课程开始、下课、课前窗口这些边界刷新，'
+          '写死的分钟数在两次刷新之间会越偏越多，所以默认只显示'
+          '「即将上课」「即将下课」这类状态标签。'
+          '需要准确秒数时可切换到秒级倒计时：它由桌面自己走秒，'
+          '休眠和后台清理都不影响，也不会额外唤醒 App。',
+          style: secondaryStyle,
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            const Expanded(child: Text('显示方式')),
+            DropdownButton<WidgetCountdownStyle>(
+              value: style,
+              underline: const SizedBox.shrink(),
+              items: WidgetCountdownStyle.values
+                  .map(
+                    (value) => DropdownMenuItem(
+                      value: value,
+                      child: Text(value.label),
+                    ),
+                  )
+                  .toList(growable: false),
+              onChanged: widget.enabled
+                  ? (value) {
+                      if (value != null) unawaited(_applyStyle(value));
+                    }
+                  : null,
+            ),
+          ],
+        ),
+        if (style == WidgetCountdownStyle.custom) ...[
+          const SizedBox(height: 4),
+          TextField(
+            controller: _formatController,
+            enabled: widget.enabled,
+            decoration: const InputDecoration(
+              labelText: '自定义格式',
+              hintText: WidgetCountdownStyle.defaultCustomFormat,
+              helperText: '必须包含 %s，会被替换成 MM:SS 形式的剩余时间',
+              isDense: true,
+            ),
+            onSubmitted: (_) => unawaited(_applyFormat()),
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.tonal(
+              onPressed: widget.enabled ? () => unawaited(_applyFormat()) : null,
+              child: const Text('保存格式'),
+            ),
+          ),
+        ],
+        if (!widget.enabled) ...[
+          const SizedBox(height: 4),
+          Text('倒计时样式目前仅在 Android 小组件生效。', style: secondaryStyle),
+        ],
+      ],
     );
   }
 }

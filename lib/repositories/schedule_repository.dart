@@ -1,5 +1,6 @@
 import 'repository.dart';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import '../models/course_adjustment.dart';
 import '../models/course_block_data.dart';
 import '../services/demo_data.dart';
@@ -195,6 +196,26 @@ class LocalScheduleRepository extends ScheduleRepository {
     }
 
     _onlineCourses = _decodeCourses(prefs.getString(_onlineCoursesKey));
+    // 本地缓存也跑一次迁移：不自动同步课表的用户，靠这一步才能在自己书写的
+    // 备注上看到它们，而不必等到下一次联网。
+    await _migrateLegacyIdentities(_onlineCourses);
+    if (_onlineCourses.isNotEmpty) {
+      // 缓存里的 id 还是旧键，而课程覆盖是按 id 查的（`_courseOverrides[id]`），
+      // 必须一起换成稳定键，否则用户手改过的课程信息同样「消失」。
+      // 备注以存档为权威（存档才是清缓存后仍能恢复的那份），顺手回填到课块上。
+      // 幂等，且不必写盘：下次 restore 会重新算一遍。
+      _onlineCourses = _onlineCourses.map((course) {
+        final key = noteKeyOf(course);
+        final stored = _courseNotes[key];
+        return stored == null
+            ? course.copyWith(id: key)
+            : course.copyWith(
+                id: key,
+                note: stored.note,
+                weekNotes: stored.weekNotes,
+              );
+      }).toList();
+    }
     _semesterName = prefs.getString(semesterStorageKey);
     _semesterNames = _decodeStringList(prefs.getString(_semesterNamesKey));
     _studentName = prefs.getString(_studentNameKey);
@@ -590,27 +611,31 @@ class LocalScheduleRepository extends ScheduleRepository {
     final requestedSemester = requestedTerm ?? _semesterName;
 
     try {
-      // 备注优先取“备注存档”，其次才是上一次的在线课表：这样即使远程缓存
-      // 刚被清空过（换账号 / 换学期），用户写过的备注仍能回填到新课表上。
-      final storedNotes = _courseNotes;
-      final existingNotes = <String, String>{
-        for (final course in _onlineCourses)
-          _courseIdentityKey(course): course.note,
-      };
-      final existingWeekNotes = <String, Map<int, String>>{
-        for (final course in _onlineCourses)
-          _courseIdentityKey(course): course.weekNotes,
-      };
       final result = await _service.fetchSchedule(
         semesterName: requestedSemester,
         jitter: jitter,
       );
+      // 换数据源后「8 字段快照」式的旧键会整体失配（标题多了分班后缀、节次
+      // 精确化、周次变精确）。先把旧键搬到稳定键上，再回填备注，否则用户在
+      // 旧版本里写过的备注与课程覆盖会整片看不见。
+      await _migrateLegacyIdentities(result.courses);
+
+      // 备注优先取“备注存档”，其次才是上一次的在线课表：这样即使远程缓存
+      // 刚被清空过（换账号 / 换学期），用户写过的备注仍能回填到新课表上。
+      final storedNotes = _courseNotes;
+      final existingNotes = <String, String>{
+        for (final course in _onlineCourses) noteKeyOf(course): course.note,
+      };
+      final existingWeekNotes = <String, Map<int, String>>{
+        for (final course in _onlineCourses)
+          noteKeyOf(course): course.weekNotes,
+      };
       _studentName = result.studentName;
       _semesterName = result.semesterName;
       _semesterNames = result.semesterNames;
       _courseTeachers = result.courseTeachers;
       _onlineCourses = result.courses.map((course) {
-        final identityKey = _courseIdentityKey(course);
+        final identityKey = noteKeyOf(course);
         final stored = storedNotes[identityKey];
         return course.copyWith(
           id: identityKey,
@@ -660,9 +685,149 @@ class LocalScheduleRepository extends ScheduleRepository {
     );
   }
 
+  /// 把旧版「8 字段快照」键迁移到稳定键 [noteKeyOf]。
+  ///
+  /// 旧键长这样（`jsonEncode` 出来的数组，所以一定以 `[` 开头）：
+  ///
+  /// ```json
+  /// ["电路","Ⅳ-C106","张老师",0,0,3,[1,2,3],"remote"]
+  /// ```
+  ///
+  /// 里面有四个字段会随教务更新而变（标题、地点/教师、节次、周次），新版课表
+  /// 算不出同样的键，所以只能「反解旧键 → 在新课表里找同一节课 → 搬过去」。
+  ///
+  /// 匹配条件：同一天 + 同一大节 + 标题兼容（前缀互相包含，兼容分班后缀有无）。
+  /// 多个候选时按周次交集挑最像的。**找不到就原样保留旧键**——宁可留脏数据，
+  /// 也不能静默删掉用户写的字。
+  ///
+  /// 迁移是幂等的：跑完旧键就不存在了，下次进来直接跳过。
+  Future<void> _migrateLegacyIdentities(List<CourseBlockData> fresh) async {
+    if (fresh.isEmpty) return;
+    final legacyKeys = <String>{
+      ..._courseNotes.keys.where(_isLegacyIdentityKey),
+      ..._courseOverrides.keys.where(_isLegacyIdentityKey),
+    };
+    if (legacyKeys.isEmpty) return;
+
+    var changed = false;
+    for (final legacyKey in legacyKeys) {
+      final parsed = _parseLegacyIdentityKey(legacyKey);
+      if (parsed == null) continue;
+      final target = _matchLegacyCourse(fresh, parsed);
+      if (target == null) continue;
+      final newKey = noteKeyOf(target);
+      if (newKey == legacyKey) continue;
+
+      final note = _courseNotes[legacyKey];
+      // 新键已经有内容（用户在新版里写过）就以新版为准，旧键留着不删。
+      if (note != null && !_courseNotes.containsKey(newKey)) {
+        _courseNotes.remove(legacyKey);
+        _courseNotes[newKey] = note;
+        changed = true;
+      }
+
+      final override = _courseOverrides[legacyKey];
+      if (override != null && !_courseOverrides.containsKey(newKey)) {
+        _courseOverrides.remove(legacyKey);
+        _courseOverrides[newKey] = override.copyWith(id: newKey);
+        changed = true;
+      }
+    }
+
+    if (!changed) return;
+    await _persistNotes();
+    await _persistOverrides();
+  }
+
+  /// 旧键是 `jsonEncode([...])` 的产物，新键以 `code:` / `name:` 开头。
+  static bool _isLegacyIdentityKey(String key) => key.startsWith('[');
+
+  static ({String title, int dayIndex, int startSection, List<int> weeks})?
+  _parseLegacyIdentityKey(String key) {
+    if (!_isLegacyIdentityKey(key)) return null;
+    try {
+      final list = jsonDecode(key);
+      if (list is! List || list.length < 7) return null;
+      return (
+        title: list[0]?.toString().trim() ?? '',
+        dayIndex: (list[3] as num?)?.toInt() ?? -1,
+        startSection: (list[4] as num?)?.toInt() ?? -1,
+        weeks: [
+          for (final week in (list[6] as List? ?? const <Object>[]))
+            if (week is num) week.toInt(),
+        ],
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  CourseBlockData? _matchLegacyCourse(
+    List<CourseBlockData> fresh,
+    ({String title, int dayIndex, int startSection, List<int> weeks}) legacy,
+  ) {
+    if (legacy.dayIndex < 0 || legacy.startSection < 0) return null;
+    final bigSection = _bigSectionIndex(legacy.startSection);
+    final candidates = fresh
+        .where(
+          (course) =>
+              course.dayIndex == legacy.dayIndex &&
+              _bigSectionIndex(course.startSection) == bigSection &&
+              _titleCompatible(course, legacy.title),
+        )
+        .toList();
+    if (candidates.isEmpty) return null;
+    if (candidates.length == 1) return candidates.first;
+    // 同一天同一大节有多门课时，先看周次重合多少，再看标题是否完全一致。
+    candidates.sort((left, right) {
+      final overlap = _weekOverlap(
+        right,
+        legacy.weeks,
+      ).compareTo(_weekOverlap(left, legacy.weeks));
+      if (overlap != 0) return overlap;
+      return _exactTitleScore(
+        right,
+        legacy.title,
+      ).compareTo(_exactTitleScore(left, legacy.title));
+    });
+    return candidates.first;
+  }
+
+  /// 判定新旧标题是不是同一门课。
+  ///
+  /// 分班后缀只会让标题变长（`高等数学（Ⅰ）` → `高等数学（Ⅰ）-B`），所以用
+  /// 前缀互相包含；反过来也照顾「教务把后缀去掉了」的情况。空标题一律不匹配，
+  /// 否则 `startsWith('')` 会把所有课都命中。
+  static bool _titleCompatible(CourseBlockData course, String legacyTitle) {
+    final legacy = legacyTitle.trim();
+    final title = course.title.trim();
+    if (legacy.isEmpty || title.isEmpty) return false;
+    if (title == legacy) return true;
+    if (title.startsWith(legacy) || legacy.startsWith(title)) return true;
+    final subject = courseSubject(course);
+    if (subject.isEmpty) return false;
+    return subject == legacy ||
+        subject.startsWith(legacy) ||
+        legacy.startsWith(subject);
+  }
+
+  static int _weekOverlap(CourseBlockData course, List<int> legacyWeeks) {
+    if (course.activeWeeks.isEmpty || legacyWeeks.isEmpty) return 0;
+    final weeks = legacyWeeks.toSet();
+    var count = 0;
+    for (final week in course.activeWeeks) {
+      if (weeks.contains(week)) count++;
+    }
+    return count;
+  }
+
+  static int _exactTitleScore(CourseBlockData course, String legacyTitle) {
+    return course.title.trim() == legacyTitle.trim() ? 1 : 0;
+  }
+
   /// 把某门远程课程当前的备注写入存档；备注被清空时移除对应条目。
   void _rememberNote(CourseBlockData course) {
-    final key = _courseIdentityKey(course);
+    final key = noteKeyOf(course);
     if (course.note.trim().isEmpty && course.weekNotes.isEmpty) {
       _courseNotes.remove(key);
       return;
@@ -678,7 +843,7 @@ class LocalScheduleRepository extends ScheduleRepository {
     var changed = false;
     for (final course in _onlineCourses) {
       if (course.note.trim().isEmpty && course.weekNotes.isEmpty) continue;
-      final key = _courseIdentityKey(course);
+      final key = noteKeyOf(course);
       if (_courseNotes.containsKey(key)) continue;
       _courseNotes[key] = _CourseNote(
         note: course.note,
@@ -771,24 +936,63 @@ class LocalScheduleRepository extends ScheduleRepository {
     return DateTime.now().microsecondsSinceEpoch.toString();
   }
 
-  String _courseIdentityKey(CourseBlockData course) {
-    return jsonEncode([
-      course.title,
-      course.location,
-      course.teacher,
-      course.dayIndex,
-      course.startSection,
-      course.sectionCount,
-      course.activeWeeks,
-      course.source.name,
-    ]);
+  /// 备注 / 课程覆盖的**稳定键**。
+  ///
+  /// 这里曾经是「8 字段快照」：标题 + 地点 + 教师 + 星期 + 起点小节 + 节数 +
+  /// 周次 + 数据源。那是错的——只要教务侧任何一项变化，键就变，用户写过的
+  /// 备注从此再也匹配不上。2026-11 把课表主数据源从页面网格换成打印导出后，
+  /// 标题多了分班后缀（`高等数学（Ⅰ）` → `高等数学（Ⅰ）-B`）、节次从「大节
+  /// 起点」变成精确小节（08:00 的块变 08:50）、周次变成含单周调课的精确值，
+  /// 三项同时变，于是老用户的自定义备注与课程覆盖整片失效。
+  ///
+  /// 现在的键只保留「换数据源也不会变」的东西：
+  /// - 课程号优先（明细列表提供，教务内部最稳定的标识）；
+  /// - 没有课程号时才退回「去掉分班后缀的课名主体」；
+  /// - 星期 + **大节**（由小节起点换算，节次精确化不会跨大节）。
+  ///
+  /// 与 [courseKeyOf] 同一套思路——那边早就不含地点与节次，注释里写着「教务侧
+  /// 一旦更新，调整就会失联」。备注这边当时没遵守，才留下这个坑。
+  @visibleForTesting
+  static String noteKeyOf(CourseBlockData course) {
+    final code = course.courseCode.trim();
+    final subject = code.isNotEmpty
+        ? 'code:$code'
+        : 'name:${courseSubject(course)}';
+    return '$subject|d${course.dayIndex}'
+        '|b${_bigSectionIndex(course.startSection)}';
+  }
+
+  /// 去掉分班后缀的课名主体（`高等数学（Ⅰ）-B` → `高等数学（Ⅰ）`）。
+  ///
+  /// 分班后缀是「教务附加信息」，不属于课程本身；把它算进键里，教务一分班
+  /// 用户备注就丢。没有 [CourseBlockData.groupName] 的老数据会原样返回。
+  @visibleForTesting
+  static String courseSubject(CourseBlockData course) {
+    final title = course.title.trim();
+    final group = course.groupName.trim();
+    if (group.isEmpty) return title;
+    final suffix = '-$group';
+    return title.endsWith(suffix)
+        ? title.substring(0, title.length - suffix.length).trim()
+        : title;
+  }
+
+  /// 小节起点（0 基）→ 大节序号：1-3→0、4-5→1、6-7→2、8-10→3、11-13→4、14→5。
+  static int _bigSectionIndex(int startSection) {
+    final section = startSection + 1;
+    if (section <= 3) return 0;
+    if (section <= 5) return 1;
+    if (section <= 7) return 2;
+    if (section <= 10) return 3;
+    if (section <= 13) return 4;
+    return 5;
   }
 
   bool _sameCourseIdentity(CourseBlockData left, CourseBlockData right) {
-    if (left.id.isNotEmpty && right.id.isNotEmpty) {
-      return left.id == right.id;
+    if (left.id.isNotEmpty && left.id == right.id) {
+      return true;
     }
-    return _courseIdentityKey(left) == _courseIdentityKey(right);
+    return noteKeyOf(left) == noteKeyOf(right);
   }
 
   void _clearRemoteState() {
@@ -818,7 +1022,7 @@ class LocalScheduleRepository extends ScheduleRepository {
 
 /// 独立存档的课程备注：只存用户填写的内容，不依赖课程本体。
 ///
-/// 键是课程身份指纹（见 [_courseIdentityKey]），因此换账号/重新同步后，
+/// 键是稳定的课程身份指纹（见 [noteKeyOf]），换数据源 / 重新同步后仍能匹配，
 /// 只要还是同一门课，备注就能按指纹重新挂回去。
 class _CourseNote {
   const _CourseNote({required this.note, required this.weekNotes});

@@ -17,7 +17,25 @@ const Map<String, String> courseNameAbbreviations = {
 };
 
 /// 按用户设置决定是否把课程名替换成简写。
+///
+/// 缩写表是按**裸课名**维护的（`高等数学`），但教务给的课名几乎都带罗马数字
+/// 序号与分班后缀（`高等数学（Ⅰ）-B`、`大学英语（Ⅱ）`）。只做整名匹配的话，
+/// 公共课一条都命中不了——开关打开了也全是长名字。所以整名没命中时按**最长
+/// 前缀**替换，把尾巴原样接回去：`高等数学（Ⅰ）-B` → `高数（Ⅰ）-B`。
+///
+/// 序号刻意保留：`高数（Ⅰ）` 与 `高数（Ⅱ）` 是两门课，全压成「高数」会分不清。
 String courseDisplayName(String courseName, {required bool useAbbreviations}) {
   if (!useAbbreviations) return courseName;
-  return courseNameAbbreviations[courseName.trim()] ?? courseName;
+  final name = courseName.trim();
+  if (name.isEmpty) return courseName;
+  final exact = courseNameAbbreviations[name];
+  if (exact != null) return exact;
+  String? longest;
+  for (final key in courseNameAbbreviations.keys) {
+    if (!name.startsWith(key)) continue;
+    if (longest == null || key.length > longest.length) longest = key;
+  }
+  if (longest == null) return courseName;
+  return '${courseNameAbbreviations[longest]}'
+      '${name.substring(longest.length)}';
 }

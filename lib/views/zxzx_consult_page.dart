@@ -717,7 +717,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       contentPadding: const EdgeInsets.symmetric(vertical: 12),
       border: border(Colors.transparent, 0),
       enabledBorder: border(Colors.transparent, 0),
-      focusedBorder: border(AppColors.primaryDeep, 1.2),
+      focusedBorder: border(AppColors.accentDeep(context), 1.2),
     );
   }
 }
@@ -880,7 +880,7 @@ class _ZoneBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: AppColors.primaryDeep.withValues(alpha: 0.12),
+        color: AppColors.accentDeep(context).withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
@@ -888,10 +888,10 @@ class _ZoneBadge extends StatelessWidget {
         maxLines: 2,
         softWrap: true,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 10.5,
           fontWeight: FontWeight.w600,
-          color: AppColors.primaryDeep,
+          color: AppColors.accentDeep(context),
         ),
       ),
     );
@@ -950,14 +950,14 @@ class _CardAction extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: AppColors.primaryDeep),
+            Icon(icon, size: 14, color: AppColors.accentDeep(context)),
             const SizedBox(width: 3),
             Text(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
             ),
           ],
@@ -1410,10 +1410,10 @@ class _ReplyCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.primaryDeep.withValues(alpha: 0.08),
+        color: AppColors.accentDeep(context).withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: AppColors.primaryDeep.withValues(alpha: 0.18),
+          color: AppColors.accentDeep(context).withValues(alpha: 0.18),
         ),
       ),
       child: Column(
@@ -1424,7 +1424,7 @@ class _ReplyCard extends StatelessWidget {
               Icon(
                 Icons.verified_outlined,
                 size: 15,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
               const SizedBox(width: 4),
               Expanded(
@@ -1432,10 +1432,10 @@ class _ReplyCard extends StatelessWidget {
                   reply.displayAuthor,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.primaryDeep,
+                    color: AppColors.accentDeep(context),
                   ),
                 ),
               ),

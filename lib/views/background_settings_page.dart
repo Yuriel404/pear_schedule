@@ -289,7 +289,7 @@ class _BackgroundContent extends StatelessWidget {
                 child: FilledButton(
                   onPressed: onPick,
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryDeep,
+                    backgroundColor: AppColors.accentDeep(context),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   child: Text(hasImage ? '更换背景' : '选择背景'),
@@ -371,7 +371,7 @@ class _BackgroundContent extends StatelessWidget {
               min: 0.0,
               max: 1.0,
               divisions: 25,
-              activeColor: AppColors.primaryDeep,
+              activeColor: AppColors.accentDeep(context),
               onChanged: onOpacityChanged,
             ),
           ],

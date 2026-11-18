@@ -126,6 +126,8 @@ class SettingsViewModel extends ViewModel {
       _settings.setProgressFillStyle;
   Future<void> Function(String) get setTodayColumnEdge =>
       _settings.setTodayColumnEdge;
+  int? get themeSeedColor => _settings.themeSeedColor;
+  Future<void> Function(int?) get setThemeSeedColor => _settings.setThemeSeedColor;
   String get themeMode => _settings.themeMode;
   Future<void> Function(String) get setThemeMode => _settings.setThemeMode;
   bool get floatingSnackBar => _settings.floatingSnackBar;
@@ -148,6 +150,18 @@ class SettingsViewModel extends ViewModel {
       _settings.courseNearEndNotificationEnabled;
   Future<void> Function(bool) get setCourseNearEndNotificationEnabled =>
       _settings.setCourseNearEndNotificationEnabled;
+
+  WidgetCountdownStyle get widgetCountdownStyle =>
+      _settings.widgetCountdownStyle;
+  Future<void> Function(WidgetCountdownStyle) get setWidgetCountdownStyle =>
+      _settings.setWidgetCountdownStyle;
+  String get widgetCountdownFormat => _settings.widgetCountdownFormat;
+  Future<void> Function(String) get setWidgetCountdownFormat =>
+      _settings.setWidgetCountdownFormat;
+
+  String? get studyRoomPassword => _settings.studyRoomPassword;
+  Future<void> Function(String?) get setStudyRoomPassword =>
+      _settings.setStudyRoomPassword;
 
   /// 「设备时间异常」提示条是否该弹（每天最多一次；[now] 传校准后的时间）。
   bool shouldPromptClockSkew(DateTime now) =>

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
+import '../app/course_color_shading.dart';
 import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
 import '../models/schedule_snapshot.dart';
@@ -80,7 +81,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     await showAppDialog<void>(
       context: context,
       icon: Icons.science_outlined,
-      iconColor: AppColors.primaryDeep,
+      iconColor: AppColors.accentDeep(context),
       title: '课表协作（实验性）',
       content: StatefulBuilder(
         builder: (context, setLocal) => Column(
@@ -224,7 +225,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
               _toast('课表码已复制');
             },
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
             ),
             child: const Text('复制'),
           ),
@@ -261,7 +262,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
             ),
             child: const Text('导入'),
           ),
@@ -678,7 +679,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                         ? null
                         : () => unawaited(_authorizeBluetooth()),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primaryDeep,
+                      backgroundColor: AppColors.accentDeep(context),
                       padding: const EdgeInsets.symmetric(vertical: 13),
                     ),
                     icon: const Icon(Icons.bluetooth_rounded, size: 18),
@@ -707,11 +708,11 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                         const SizedBox(width: 10),
                         Text(
                           _myCode,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 22,
                             letterSpacing: 5,
                             fontWeight: FontWeight.w800,
-                            color: AppColors.primaryDeep,
+                            color: AppColors.accentDeep(context),
                           ),
                         ),
                         const Spacer(),
@@ -732,7 +733,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                             ? null
                             : () => unawaited(_startReceiving()),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primaryDeep,
+                          foregroundColor: AppColors.accentDeep(context),
                           side: BorderSide.none,
                           backgroundColor: AppColors.cardSoft(context),
                           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -748,7 +749,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                             ? null
                             : () => unawaited(_scanAndSend()),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primaryDeep,
+                          foregroundColor: AppColors.accentDeep(context),
                           side: BorderSide.none,
                           backgroundColor: AppColors.cardSoft(context),
                           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -802,14 +803,19 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
             }
             return right.startSection < left.startSection ? right : left;
           });
+    final cardColor = AppColors.accentDeep(context);
+    // 卡片底色跟随主题色，前景按底色亮度智能选白/深色，并保留三级层次。
+    final onCard = onDarkCourseSurface(cardColor);
+    final onCardSoft = onCard.withValues(alpha: 0.82);
+    final onCardFaint = onCard.withValues(alpha: 0.66);
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
-        color: AppColors.primaryDeep,
+        color: cardColor,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primaryDeep.withValues(alpha: 0.22),
+            color: cardColor.withValues(alpha: 0.22),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -820,10 +826,10 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
         children: [
           Text(
             '第 $week 周  $participantCount 人协作',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: Color(0xFFEDE9FF),
+              color: onCardSoft,
             ),
           ),
           const SizedBox(height: 8),
@@ -831,11 +837,11 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
             best == null ? '没有符合条件的共同空闲' : _slotLabel(best, includeTime: false),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 23,
               height: 1.2,
               fontWeight: FontWeight.w800,
-              color: Colors.white,
+              color: onCard,
             ),
           ),
           const SizedBox(height: 4),
@@ -845,16 +851,16 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                 : '${scheduleTimes[best.startSection]}-'
                       '${scheduleEndTimes[best.endSection]}  '
                       '共 ${slots.length} 段可选',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               height: 1.45,
-              color: Color(0xFFEDE9FF),
+              color: onCardSoft,
             ),
           ),
           const SizedBox(height: 8),
           Text(
             '课表码只包含课程名与时间，课表只保存在本机。',
-            style: const TextStyle(fontSize: 11, color: Color(0xFFDCD5FA)),
+            style: TextStyle(fontSize: 11, color: onCardFaint),
           ),
         ],
       ),
@@ -958,7 +964,7 @@ class _PeerRow extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(2, 2, 2, 2),
       decoration: BoxDecoration(
         color: included
-            ? AppColors.primaryDeep.withValues(alpha: 0.08)
+            ? AppColors.accentDeep(context).withValues(alpha: 0.08)
             : AppColors.cardSoft(context),
         borderRadius: BorderRadius.circular(12),
       ),
@@ -1051,7 +1057,7 @@ class _DaySlots extends StatelessWidget {
                     width: 4,
                     height: 15,
                     decoration: BoxDecoration(
-                      color: AppColors.primaryDeep,
+                      color: AppColors.accentDeep(context),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),

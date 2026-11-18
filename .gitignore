@@ -86,3 +86,9 @@ tool/_probe_out/
 
 # WebDAV 本地联调截图与 UI 层级转储
 /_wb_*
+
+# CAS 会话缓存（等价于登录态，绝不入库）
+/tool/.cas_session.json
+
+# 研讨室/校内页面抓取产物（含个人预约与身份信息）
+/tool/_xabseat/

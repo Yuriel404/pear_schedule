@@ -5,8 +5,31 @@ import java.util.Calendar
 
 enum class WidgetMode {
     FOCUS_NEXT,
+
+    /// 今天最后一节课正在上：没有"下一节"可显示，也不能说"今日课程已结束"。
+    FOCUS_CURRENT,
     FOCUS_NEAR_END,
     FREE,
+}
+
+/** 桌面小组件倒计时的呈现方式，与 Flutter 侧 `WidgetCountdownStyle` 一一对应。 */
+enum class WidgetCountdownStyle {
+    /** 只由状态标签表达临近，不显示任何时间数字（默认）。 */
+    OFF,
+
+    /** 桌面进程自走的秒级数字，格式交给 `Chronometer` 默认的 `MM:SS`。 */
+    CLOCK,
+
+    /** 桌面进程自走的秒级数字，外面套一层用户自定义格式串。 */
+    CUSTOM;
+
+    companion object {
+        fun fromStorage(raw: String?): WidgetCountdownStyle = when (raw) {
+            "clock" -> CLOCK
+            "custom" -> CUSTOM
+            else -> OFF
+        }
+    }
 }
 
 data class WidgetConfig(
@@ -14,15 +37,23 @@ data class WidgetConfig(
     val nearEndThresholdMin: Int = 10,
     val nearEndNotifyEnabled: Boolean = false,
     val nearEndGapThresholdMin: Int = 15,
+    val countdownStyle: WidgetCountdownStyle = WidgetCountdownStyle.OFF,
+    val countdownFormat: String = "",
 )
 
 data class WidgetPrimary(
     val label: String,
     val title: String,
     val subtitle: String = "",
+    /** 刷新时刻的固定文案；只在没有可用计时目标时显示的兜底。 */
     val countdownText: String = "",
     val timeRangeText: String = "",
     val sectionRangeText: String = "",
+    /**
+     * 计时目标时刻（毫秒时间戳）。非 0 时绑定层可交给 `Chronometer` 自己走秒，
+     * 不依赖后台刷新；为 0 表示没有可倒计时的目标。
+     */
+    val countdownTargetAt: Long = 0L,
 )
 
 data class WidgetSecondary(
@@ -38,6 +69,8 @@ data class WidgetState(
     val secondaryLabel: String = "随后",
     val nextRefreshAt: List<Long> = emptyList(),
     val focusCourseId: String? = null,
+    val countdownStyle: WidgetCountdownStyle = WidgetCountdownStyle.OFF,
+    val countdownFormat: String = "",
 )
 
 enum class CourseReminderKind {
@@ -157,7 +190,9 @@ fun computeWidgetState(
                     label = "即将下课",
                     title = active.title,
                     subtitle = locationOf(active),
-                    countdownText = WidgetCountdown.toEnd(active.endAt, now),
+                    // 分钟数会被系统刷新延迟拉长成假消息，交给 Chronometer 自己走秒。
+                    countdownText = "",
+                    countdownTargetAt = active.endAt,
                     timeRangeText = active.timeRangeText,
                     sectionRangeText = active.sectionRangeText,
                 ),
@@ -166,16 +201,45 @@ fun computeWidgetState(
                 focusCourseId = active.stableId,
             )
         }
+
+        // 今天最后一节正在上：既没到下课前窗口，也没有"下一节"可换。
+        // 这里必须显式返回，否则会掉到最底下的 FREE 分支，文案变成
+        // 「今日课程已结束」——课明明还在上。
+        if (next == null) {
+            // 最后一节没有"下一节"可衔接，所以 nearEndTriggered 默认不会成立；
+            // 但临近下课时标签仍该是「即将下课」，比「上课中」有信息量。
+            // 只改 widget 文案，不影响下课提醒通知的开关语义。
+            val nearingEnd = remainingMillis <= config.nearEndThresholdMin * 60_000L
+            return WidgetState(
+                mode = WidgetMode.FOCUS_CURRENT,
+                primary = WidgetPrimary(
+                    label = if (nearingEnd) "即将下课" else "上课中",
+                    title = active.title,
+                    subtitle = locationOf(active),
+                    countdownText = "",
+                    countdownTargetAt = active.endAt,
+                    timeRangeText = active.timeRangeText,
+                    sectionRangeText = active.sectionRangeText,
+                ),
+                nextRefreshAt = refreshPoints,
+                focusCourseId = active.stableId,
+            )
+        }
     }
 
     if (next != null) {
+        // 窗口起点与 refreshPoints 里的 `startAt - preClass` 完全重合，所以标签一
+        // 换就换对，不存在"显示即将上课但其实还早"的空窗。
+        val inPreClassWindow =
+            next.startAt - now <= config.preClassThresholdMin.coerceIn(10, 60) * 60_000L
         return WidgetState(
             mode = WidgetMode.FOCUS_NEXT,
             primary = WidgetPrimary(
-                label = "下一节",
+                label = if (inPreClassWindow) "即将上课" else "下一节",
                 title = next.title,
                 subtitle = locationOf(next),
-                countdownText = WidgetCountdown.toStart(next.startAt, now),
+                countdownText = "",
+                countdownTargetAt = next.startAt,
                 timeRangeText = next.timeRangeText,
                 sectionRangeText = next.sectionRangeText,
             ),
@@ -291,13 +355,16 @@ object WidgetStateResolver {
         config: WidgetConfig = WidgetConfig(),
         now: Long = System.currentTimeMillis(),
     ): WidgetState {
-        if (data == null) {
-            return setupState("尚未导入课程表", "打开梨课程同步课表")
+        val base = when {
+            data == null -> setupState("尚未导入课程表", "打开梨课程同步课表")
+            !data.hasStartDate -> setupState("先设置开学日期", "打开梨课程完成学期设置")
+            else -> computeWidgetState(now, data.allCourses(), config)
         }
-        if (!data.hasStartDate) {
-            return setupState("先设置开学日期", "打开梨课程完成学期设置")
-        }
-        return computeWidgetState(now, data.allCourses(), config)
+        // 样式只决定"怎么显示"，不参与状态判定，统一在出口注入一次。
+        return base.copy(
+            countdownStyle = config.countdownStyle,
+            countdownFormat = config.countdownFormat,
+        )
     }
 
     fun resolve(
@@ -325,6 +392,8 @@ object WidgetConfigStore {
     private const val PREFS_NAME = "FlutterSharedPreferences"
     private const val LEAD_KEY = "flutter.course_reminder_lead_minutes"
     private const val NEAR_END_KEY = "flutter.course_near_end_notification_enabled"
+    private const val COUNTDOWN_STYLE_KEY = "flutter.widget_countdown_style"
+    private const val COUNTDOWN_FORMAT_KEY = "flutter.widget_countdown_format"
 
     fun load(context: Context): WidgetConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -334,6 +403,10 @@ object WidgetConfigStore {
                 ?.coerceIn(10, 60)
                 ?: 25,
             nearEndNotifyEnabled = prefs.getBoolean(NEAR_END_KEY, false),
+            countdownStyle = WidgetCountdownStyle.fromStorage(
+                prefs.getString(COUNTDOWN_STYLE_KEY, null),
+            ),
+            countdownFormat = prefs.getString(COUNTDOWN_FORMAT_KEY, null).orEmpty(),
         )
     }
 }

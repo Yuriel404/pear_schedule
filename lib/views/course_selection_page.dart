@@ -147,10 +147,10 @@ class _OverviewCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.checklist_rounded,
                 size: 20,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -248,7 +248,7 @@ class _OverviewCard extends StatelessWidget {
                   TextButton(
                     onPressed: catalogLoading ? null : onRetry,
                     style: TextButton.styleFrom(
-                      foregroundColor: AppColors.primaryDeep,
+                      foregroundColor: AppColors.accentDeep(context),
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
@@ -294,7 +294,7 @@ class _NatureCard extends StatelessWidget {
           leading: Icon(
             isElective ? Icons.checklist_rounded : Icons.menu_book_outlined,
             size: 18,
-            color: isElective ? AppColors.primaryDeep : textSecondary,
+            color: isElective ? AppColors.accentDeep(context) : textSecondary,
           ),
           title: Row(
             children: [
@@ -325,7 +325,7 @@ class _NatureCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: isElective ? AppColors.primaryDeep : textSecondary,
+                  color: isElective ? AppColors.accentDeep(context) : textSecondary,
                 ),
               ),
             ],
@@ -389,7 +389,7 @@ class _CategoryBlock extends StatelessWidget {
     // 又不需要引入新的色系。
     final accent = category.isUnclassified
         ? textSecondary
-        : AppColors.primaryDeep;
+        : AppColors.accentDeep(context);
     return _SectionShell(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -490,10 +490,10 @@ class _CourseRow extends StatelessWidget {
     final textSecondary = AppColors.textSecondary(context);
     final errorColor = Theme.of(context).colorScheme.error;
     final scoreBackground = passed
-        ? AppColors.primaryTint
+        ? AppColors.accentTint(context)
         : Theme.of(context).colorScheme.errorContainer;
     final scoreForeground = passed
-        ? AppColors.primaryDeep
+        ? AppColors.accentDeep(context)
         : Theme.of(context).colorScheme.onErrorContainer;
     final meta = <String>[if (entry.semester.isNotEmpty) entry.semester];
     return Row(
@@ -576,6 +576,7 @@ class _DataNotesCard extends StatelessWidget {
       '匹配规则：先按课程号精确匹配，再按课程名称匹配；名称比较忽略全半角括号、空白、罗马数字与大小写。',
       '如果学校调整了公选课的课程性质名称，只要课程号或名称能在分类表里查到，仍会归入「通识教育选修课」并参与细分。',
       '「已获学分」只累加已通过课程（成绩 ≥ 60，或 优 / 良 / 中 / 及格 等合格等级）；未通过课程只计入课程门数与课程学分合计。',
+      '同一门课的多次记录（正考 / 补考 / 重修）只算一门：跨学期重修通过后，教务会把及格那条登记到重修所在学期，这里按课程号合并、取折算分最高的一条，不重复累加学分，也不会再算成一门未通过的课。',
       '分类表覆盖不到的通识选修课归入该组的「未分类」，不丢弃；分类表加载失败时全部归入未分类，一级分组不受影响。',
       '专业选修课单独成组，不计入顶部「通识选修汇总」的学分。',
       '分类表由第三方维护，可能滞后于教务系统的最新开课数据。',
@@ -606,7 +607,7 @@ class _DataNotesCard extends StatelessWidget {
                       width: 4,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: AppColors.primaryDeep,
+                        color: AppColors.accentDeep(context),
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -655,7 +656,7 @@ class _Metric extends StatelessWidget {
             fontSize: emphasized ? 24 : 20,
             fontWeight: FontWeight.w700,
             color: emphasized
-                ? AppColors.primaryDeep
+                ? AppColors.accentDeep(context)
                 : AppColors.textPrimary(context),
             height: 1.1,
           ),
@@ -812,7 +813,7 @@ class _EmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 40, color: AppColors.primaryDeep),
+              Icon(icon, size: 40, color: AppColors.accentDeep(context)),
               const SizedBox(height: 14),
               Text(
                 title,
