@@ -1,6 +1,10 @@
 import 'course_category_catalog.dart';
 import 'score_entry.dart';
 
+// 「是否通过」的判定与 `parseScoreNumber` 放在一起（score_entry.dart），
+// 这里原样导出，页面的 import 不需要改。
+export 'score_entry.dart' show isPassedScore;
+
 /// 教务「课程性质」里代表公选课的取值。
 ///
 /// 分类表（xxk.json）覆盖的正是这一类。学校偶尔会调整性质名称，所以判定
@@ -286,21 +290,6 @@ int _compareCategories(
     return byCount;
   }
   return left.label.compareTo(right.label);
-}
-
-/// 成绩文本是否代表通过（>= 60 或明确的合格等级）。
-bool isPassedScore(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) {
-    return false;
-  }
-  final numeric = parseScoreNumber(trimmed);
-  if (numeric != null) {
-    return numeric >= 60;
-  }
-  // 少数课程只给「合格 / 通过」，`parseScoreNumber` 不认识这两种文本，
-  // 但它们在语义上就是通过。
-  return trimmed == '合格' || trimmed == '通过';
 }
 
 /// 解析学分文本（教务用 `0.5` 这类小数，偶见逗号小数点）。

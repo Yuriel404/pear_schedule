@@ -153,7 +153,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                     thickness: const WidgetStatePropertyAll(5.0),
                     radius: const Radius.circular(3),
                     thumbColor: WidgetStatePropertyAll(
-                      AppColors.primaryDeep.withValues(alpha: 0.45),
+                      AppColors.accentDeep(context).withValues(alpha: 0.45),
                     ),
                   ),
                   child: Scrollbar(
@@ -251,7 +251,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                 onChanged: (checked) => onChanged(checked ?? false),
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
-                activeColor: AppColors.primaryDeep,
+                activeColor: AppColors.accentDeep(context),
               ),
             ),
             const SizedBox(width: 8),
@@ -306,10 +306,10 @@ Widget _buildPolicyLink(BuildContext context) {
     child: Text(
       '《隐私政策》',
       style: baseStyle.copyWith(
-        color: AppColors.primaryDeep,
+        color: AppColors.accentDeep(context),
         fontWeight: FontWeight.w600,
         decoration: TextDecoration.underline,
-        decorationColor: AppColors.primaryDeep,
+        decorationColor: AppColors.accentDeep(context),
       ),
     ),
   );

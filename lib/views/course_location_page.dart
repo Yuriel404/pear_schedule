@@ -158,7 +158,7 @@ class _CourseSearchPane extends StatelessWidget {
                     ? null
                     : () => _search(context),
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primaryDeep,
+                  backgroundColor: AppColors.accentDeep(context),
                   disabledBackgroundColor: AppColors.divider(context),
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -263,7 +263,7 @@ class _AdvancedSearchButton extends StatelessWidget {
                 height: 16,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: AppColors.primaryDeep,
+                  color: AppColors.accentDeep(context),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
@@ -304,7 +304,7 @@ class _FilterSummaryRow extends StatelessWidget {
         TextButton(
           onPressed: viewModel.clearCourseFilters,
           style: TextButton.styleFrom(
-            foregroundColor: AppColors.primaryDeep,
+            foregroundColor: AppColors.accentDeep(context),
             minimumSize: const Size(0, 28),
             padding: const EdgeInsets.symmetric(horizontal: 8),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -339,10 +339,10 @@ class _FilterChip extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
             ),
           ),
@@ -351,12 +351,12 @@ class _FilterChip extends StatelessWidget {
             radius: 16,
             containedInkWell: true,
             customBorder: const CircleBorder(),
-            child: const Padding(
-              padding: EdgeInsets.all(4),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
               child: Icon(
                 Icons.close_rounded,
                 size: 14,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
             ),
           ),
@@ -438,7 +438,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                           () => _draft = CourseLocationFilters.empty,
                         ),
                         style: TextButton.styleFrom(
-                          foregroundColor: AppColors.primaryDeep,
+                          foregroundColor: AppColors.accentDeep(context),
                           minimumSize: const Size(0, 30),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -569,7 +569,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                             Navigator.of(context).pop();
                           },
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primaryDeep,
+                            backgroundColor: AppColors.accentDeep(context),
                             minimumSize: const Size(0, 44),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
@@ -606,7 +606,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
             height: 14,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: AppColors.primaryDeep,
+              color: AppColors.accentDeep(context),
             ),
           ),
           const SizedBox(width: 8),
@@ -642,7 +642,7 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
             icon: const Icon(Icons.refresh_rounded, size: 16),
             label: const Text('重试'),
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.primaryDeep,
+              foregroundColor: AppColors.accentDeep(context),
               minimumSize: const Size(0, 30),
               padding: const EdgeInsets.symmetric(horizontal: 8),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,

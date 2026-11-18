@@ -659,13 +659,22 @@ class BackgroundSyncService {
 /// 待提醒的考试按「新增 / 调整」分开。
 typedef _ExamDiff = ({List<ExamEntry> added, List<ExamEntry> updated});
 
-/// 一场考试的"身份"：课程号 + 名称。
+/// 一场考试的"身份"：课程号优先，课程号为空才退回课程名。
 ///
-/// 教务没有给考试 ID，用这两个字段认人；课程号为空时退回课程名。
-/// 时间、地点、座位**不进身份**：它们变了才叫调整，否则会误判成一场新考试。
-String _examIdentity(ExamEntry exam) => exam.courseCode.trim().isEmpty
-    ? exam.courseName.trim()
-    : '${exam.courseCode.trim()}|${exam.courseName.trim()}';
+/// 教务没有给考试 ID。课程号是唯一稳定的标识——`kcdg.njust.store` 的全量课程
+/// 清单里 12,990 个课程号没有一个对应两个课名，反过来 2,056 个课名对应多个
+/// 课程号，所以「同名不同课」很常见、「同号不同名」不存在。
+///
+/// 课程名**不进身份串**：同一门课在教务各处的写法会在 `（Ⅰ）` / `(I)`、
+/// `【英】` / `[英]` 之间摇摆，把课名拼进去等于让排版差异参与判定——课名改个
+/// 写法，这场考试就会被当成"新增"，重新弹一次提醒。课程号为空（少部分课程
+/// 没有）时才退回课名，此时宁可判得粗一点也不能漏提醒。
+///
+/// 时间、地点、座位同样**不进身份**：它们变了才叫调整，否则会误判成一场新考试。
+String _examIdentity(ExamEntry exam) {
+  final code = exam.courseCode.trim();
+  return code.isEmpty ? exam.courseName.trim() : code;
+}
 
 _ExamDiff _diffExams(List<ExamEntry> pending, List<ExamEntry> previous) {
   final previousByIdentity = {

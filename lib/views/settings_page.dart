@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/motion_spec.dart';
 import '../models/schedule_row_height_mode.dart';
 import 'backup_page.dart';
 import 'calendar_export_page.dart';
@@ -13,12 +14,15 @@ import 'course_color_sets_page.dart';
 import 'exam_score_settings_page.dart';
 import 'storage_cleanup_page.dart';
 import 'widget_settings_page.dart';
+import 'week_change_settings_page.dart';
 import '../repositories/settings_repository.dart';
 import '../widgets/clock_skew_notice.dart';
 import '../widgets/data_collection_consent.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/semester_start_date_sync.dart';
+import '../widgets/app_color_picker.dart';
+import '../data/theme_preset_colors.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -138,13 +142,13 @@ class SettingsPage extends StatelessWidget {
                                   Icon(
                                     Icons.calendar_month_rounded,
                                     size: 14,
-                                    color: AppColors.primaryDeep,
+                                    color: AppColors.accent(context),
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
                                     '查看校历',
                                     style: TextStyle(
-                                      color: AppColors.primaryDeep,
+                                      color: AppColors.accent(context),
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -174,7 +178,7 @@ class SettingsPage extends StatelessWidget {
                                 initialDate: startDate,
                               ),
                               style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.primaryDeep,
+                                backgroundColor: AppColors.accent(context),
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 14,
                                 ),
@@ -195,7 +199,7 @@ class SettingsPage extends StatelessWidget {
                                   manual: true,
                                 ),
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppColors.primaryDeep,
+                                  foregroundColor: AppColors.accent(context),
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 14,
                                   ),
@@ -351,6 +355,20 @@ class SettingsPage extends StatelessWidget {
                         ),
                       ),
                     ],
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
+                      title: '周次变化提醒',
+                      description: '下周新开课、结课与调课',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const WeekChangeSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/week-change',
+                          ),
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     _buildNavCard(
                       context,
@@ -792,7 +810,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeThumbColor: AppColors.primaryDeep,
+            activeThumbColor: AppColors.accent(context),
           ),
         ],
       ),
@@ -958,7 +976,7 @@ Widget _buildSwitchCard(
         Switch(
           value: value,
           onChanged: onChanged,
-          activeThumbColor: AppColors.primaryDeep,
+          activeThumbColor: AppColors.accent(context),
         ),
       ],
     ),
@@ -1082,7 +1100,7 @@ Widget _rowHeightChips(BuildContext context) {
           label: Text(mode.label),
           selected: settings.scheduleRowHeightMode == mode,
           onSelected: (_) => settings.setScheduleRowHeightMode(mode),
-          selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
+          selectedColor: AppColors.accent(context).withValues(alpha: 0.18),
         ),
     ],
   );
@@ -1208,7 +1226,7 @@ Widget _progressFillChips(BuildContext context) {
               AppScope.of(context).settings.progressFillStyle == option.$1,
           onSelected: (_) =>
               AppScope.of(context).settings.setProgressFillStyle(option.$1),
-          selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
+          selectedColor: AppColors.accent(context).withValues(alpha: 0.18),
         ),
     ],
   );
@@ -1230,7 +1248,7 @@ Widget _edgeChips(BuildContext context) {
           selected: AppScope.of(context).settings.todayColumnEdge == option.$1,
           onSelected: (_) =>
               AppScope.of(context).settings.setTodayColumnEdge(option.$1),
-          selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
+          selectedColor: AppColors.accent(context).withValues(alpha: 0.18),
         ),
     ],
   );
@@ -1330,10 +1348,10 @@ class LocationDisplaySettingsPage extends StatelessWidget {
 
 /// 「主题」二级设置页。
 ///
-/// 目前包含两项外观设置：深色模式与提示条的弹出形态。
-/// 提示条样式写进主题（snackBarTheme）全局生效——Toast 悬浮于内容上方，
-/// SnackBar 贴底并撑满宽度；两项都即时生效并持久化。
-/// 后续再有主题相关的选项（配色、字号等）也放进这一页。
+/// 包含三项外观设置：深浅色模式、主题色与提示条的弹出形态。
+/// 主题色与提示条样式都写进主题（ColorScheme / snackBarTheme）全局生效，
+/// 所有项都即时生效并持久化。
+/// 后续再有主题相关的选项（字号等）也放进这一页。
 class ThemeSettingsPage extends StatelessWidget {
   const ThemeSettingsPage({super.key});
 
@@ -1396,6 +1414,8 @@ class ThemeSettingsPage extends StatelessWidget {
                       child: _themeModeChips(context),
                     ),
                     const SizedBox(height: 16),
+                    _buildThemeColorCard(context),
+                    const SizedBox(height: 16),
                     _buildSettingCard(
                       context,
                       title: '提示条样式',
@@ -1416,6 +1436,128 @@ class ThemeSettingsPage extends StatelessWidget {
   }
 }
 
+/// 「主题色」卡片：预设色板 + 任意取色 + 恢复默认。
+///
+/// 数据管道已由 `themeSeedColor` 接通：选中即写入，app.dart 监听 settings
+/// 后用这颗 seed 重建 ColorScheme，全局立即生效。只有一份 seed，浅色与深色
+/// 主题各自 fromSeed 生成自己的方案。
+Widget _buildThemeColorCard(BuildContext context) {
+  final settings = AppScope.of(context).settings;
+  final seed = settings.themeSeedColor;
+  final isDefault = seed == null;
+  final effectiveColor = isDefault ? AppColors.primary : Color(seed);
+  final isPreset =
+      !isDefault && themePresetColors.any((preset) => preset.value == seed);
+  final currentLabel = isDefault
+      ? '默认'
+      : isPreset
+      ? themePresetColors.firstWhere((preset) => preset.value == seed).label
+      : '自定义';
+
+  return _buildSettingCard(
+    context,
+    title: '主题色',
+    description: '更改后立即生效并记住选择。',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '浅色与深色主题会基于同一颜色分别生成主题方案。',
+          style: TextStyle(
+            color: AppColors.textSecondary(context),
+            fontSize: 13,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _themeColorSwatch(
+              context,
+              color: AppColors.primary,
+              label: '默认',
+              selected: isDefault,
+              onTap: () => settings.setThemeSeedColor(null),
+            ),
+            for (final preset in themePresetColors)
+              _themeColorSwatch(
+                context,
+                color: Color(preset.value),
+                label: preset.label,
+                selected: seed == preset.value,
+                onTap: () => settings.setThemeSeedColor(preset.value),
+              ),
+            ActionChip(
+              avatar: const Icon(Icons.colorize_rounded, size: 16),
+              label: const Text('自定义'),
+              onPressed: () async {
+                final picked = await showAppColorPicker(
+                  context,
+                  initial: effectiveColor,
+                  title: '自定义主题色',
+                );
+                if (picked != null && context.mounted) {
+                  await settings.setThemeSeedColor(picked.toARGB32());
+                }
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text(
+          '当前：$currentLabel · '
+          '#${effectiveColor.toARGB32().toRadixString(16).padLeft(8, '0').toUpperCase()}',
+          style: TextStyle(
+            color: AppColors.textSecondary(context),
+            fontSize: 11.5,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// 单个圆形色块；勾选标记按底色亮度自动取黑/白，保证任何色值都看得清。
+Widget _themeColorSwatch(
+  BuildContext context, {
+  required Color color,
+  required String label,
+  required bool selected,
+  required VoidCallback onTap,
+}) {
+  final onColor = ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+      ? Colors.white
+      : Colors.black87;
+  return Tooltip(
+    message: label,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: AnimatedContainer(
+        duration: MotionSpec.durationOf(context, MotionSpec.micro),
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selected
+                ? AppColors.textPrimary(context)
+                : AppColors.divider(context),
+            width: selected ? 2.5 : 1,
+          ),
+        ),
+        child: selected
+            ? Icon(Icons.check_rounded, size: 18, color: onColor)
+            : null,
+      ),
+    ),
+  );
+}
+
 /// 深浅色模式的三个选项。
 Widget _themeModeChips(BuildContext context) {
   return Wrap(
@@ -1432,7 +1574,7 @@ Widget _themeModeChips(BuildContext context) {
           selected: AppScope.of(context).settings.themeMode == option.$1,
           onSelected: (_) =>
               AppScope.of(context).settings.setThemeMode(option.$1),
-          selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
+          selectedColor: AppColors.accent(context).withValues(alpha: 0.18),
         ),
     ],
   );
@@ -1455,7 +1597,7 @@ Widget _snackBarStyleChips(BuildContext context) {
               (option.$1 == 'floating'),
           onSelected: (_) =>
               _applySnackBarStyle(context, option.$1 == 'floating'),
-          selectedColor: AppColors.primaryDeep.withValues(alpha: 0.18),
+          selectedColor: AppColors.accent(context).withValues(alpha: 0.18),
         ),
     ],
   );
@@ -1803,7 +1945,7 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
                               selected: settings.scheduleSyncInterval == option,
                               onSelected: (_) =>
                                   settings.setScheduleSyncInterval(option),
-                              selectedColor: AppColors.primaryDeep.withValues(
+                              selectedColor: AppColors.accent(context).withValues(
                                 alpha: 0.18,
                               ),
                             ),

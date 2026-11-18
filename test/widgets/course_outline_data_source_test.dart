@@ -42,6 +42,23 @@ class _MissingOfficialService extends OfficialCourseOutlineService {
   }
 }
 
+/// 镜像里有这门课、但还没有正文（官方新录入、镜像尚未同步）。
+class _EmptyMirrorService extends CourseOutlineService {
+  _EmptyMirrorService() : super(baseUrl: 'https://mirror.test');
+
+  int calls = 0;
+
+  @override
+  Future<CourseOutlineData> fetch(String rawCode) async {
+    calls++;
+    return CourseOutlineData.fromJson({
+      'code': rawCode,
+      'name': '测试课程',
+      'source': 'https://bkjw.njust.edu.cn/kcdgView?jx02id=test',
+    });
+  }
+}
+
 CourseOutlineData _course(
   String code, {
   required String intro,
@@ -119,5 +136,45 @@ void main() {
     expect(find.text('官方课程简介'), findsNothing);
     expect(find.text('官方完整大纲暂时不可用，当前已自动使用镜像内容。'), findsOneWidget);
     expect(official.calls, 1);
+  });
+
+  testWidgets('镜像没有正文时自动去官方补，不用手动切数据源', (tester) async {
+    // 官方陆续新录入大纲，镜像同步有延迟：停在默认源不该看到「暂无大纲」。
+    final mirror = _EmptyMirrorService();
+    final official = _FakeOfficialService();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CourseOutlinePage(
+          courseCode: '10063001',
+          service: mirror,
+          officialService: official,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(mirror.calls, 1);
+    expect(official.calls, 1);
+    expect(find.text('官方课程简介'), findsOneWidget);
+    expect(find.text('暂无大纲'), findsNothing);
+  });
+
+  testWidgets('镜像没有正文且官方也没录入时保持「暂无大纲」', (tester) async {
+    final mirror = _EmptyMirrorService();
+    final official = _MissingOfficialService();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CourseOutlinePage(
+          courseCode: '10063001',
+          service: mirror,
+          officialService: official,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(official.calls, 1);
+    expect(find.text('官方课程简介'), findsNothing);
+    expect(find.text('暂无大纲'), findsOneWidget);
   });
 }

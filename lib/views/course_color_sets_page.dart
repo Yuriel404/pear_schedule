@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/motion_spec.dart';
 import '../data/course_color_sets.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/bottom_safe_area.dart';
-import '../widgets/hsv_color_picker.dart';
+import '../widgets/app_color_picker.dart';
 
 /// 课程配色集管理页。
 ///
@@ -277,7 +278,7 @@ class _ColorSetRow extends StatelessWidget {
                       fontSize: 15,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                       color: selected
-                          ? AppColors.primaryDeep
+                          ? AppColors.accentDeep(context)
                           : AppColors.textPrimary(context),
                     ),
                   ),
@@ -289,7 +290,7 @@ class _ColorSetRow extends StatelessWidget {
                         vertical: 1,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.primaryDeep.withValues(alpha: 0.14),
+                        color: AppColors.accentDeep(context).withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(5),
                       ),
                       child: Text(
@@ -297,7 +298,7 @@ class _ColorSetRow extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.primaryDeep,
+                          color: AppColors.accentDeep(context),
                         ),
                       ),
                     ),
@@ -326,8 +327,8 @@ class _ColorSetRow extends StatelessWidget {
           ),
         ),
         AnimatedSize(
-          duration: const Duration(milliseconds: 150),
-          curve: Curves.easeOutCubic,
+          duration: MotionSpec.durationOf(context, MotionSpec.micro),
+          curve: MotionSpec.decelerate,
           alignment: Alignment.topCenter,
           child: expanded
               ? Padding(
@@ -564,13 +565,13 @@ class _CourseColorSetEditorPageState extends State<CourseColorSetEditorPage> {
   }
 
   Future<void> _pickColor(int index) async {
-    final picked = await showHsvColorPicker(context, initial: _colors[index]);
+    final picked = await showAppColorPicker(context, initial: _colors[index]);
     if (picked == null || !mounted) return;
     setState(() => _colors[index] = picked);
   }
 
   Future<void> _addColor() async {
-    final picked = await showHsvColorPicker(
+    final picked = await showAppColorPicker(
       context,
       initial: _colors.isEmpty ? AppColors.primary : _colors.last,
       title: '添加颜色',

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'app_colors.dart';
+import 'motion_spec.dart';
 import '../services/opened_backup_service.dart';
 import '../views/backup_page.dart';
 import '../views/root_page.dart';
@@ -76,6 +77,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     await dependencies.syncBackgroundSchedule();
     await dependencies.todayWidget.sync();
     await dependencies.courseNotification.sync();
+    // 周次变化提醒：算一次「下周 vs 基准周」，决定要不要显示卡片 / 发通知。
+    await dependencies.weekChangeReminder.refresh();
   }
 
   /// 回到前台时按 TTL 决定是否静默刷新数据（课程/成绩更新）。
@@ -104,6 +107,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       unawaited(dependencies.notices.refreshAvailableUpdate());
     }
     unawaited(dependencies.courseNotification.sync());
+    // 跨过零点后「下一周」会变，回前台必须重算一次。
+    unawaited(dependencies.weekChangeReminder.refresh());
   }
 
   Future<void> _syncBackgroundAfterStartup() async {
@@ -137,6 +142,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 ? SnackBarBehavior.floating
                 : SnackBarBehavior.fixed,
           );
+          final seed = dependencies.settings.themeSeedColor;
+          final lightColors = ColorScheme.fromSeed(
+            seedColor: seed == null ? AppColors.primary : Color(seed),
+            brightness: Brightness.light,
+          );
+          final darkColors = ColorScheme.fromSeed(
+            seedColor: seed == null ? AppColors.primary : Color(seed),
+            brightness: Brightness.dark,
+          );
           return MaterialApp(
             debugShowCheckedModeBanner: false,
             title: '梨课程',
@@ -151,12 +165,18 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             ],
             supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
             themeMode: materialThemeMode,
+            // 主题色/深浅色切换走统一渐变，不再瞬间跳变。
+            themeAnimationDuration: MotionSpec.medium,
+            themeAnimationCurve: MotionSpec.standard,
+            // 全局页面转场配置在 ThemeData 里（MaterialApp 不接受该参数）。
             theme: ThemeData(
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: AppColors.primary,
-                brightness: Brightness.light,
-              ),
-              scaffoldBackgroundColor: const Color(0xFFF8F4FF),
+              colorScheme: lightColors,
+              pageTransitionsTheme: MotionSpec.pageTransitionsTheme,
+              scaffoldBackgroundColor: seed == null
+                  // 默认紫沿用 1.1.8 的页面底色；M3 从同一颗种子生成的
+                  // surface 偏粉紫，和原来手写的底色不是一回事。
+                  ? const Color(0xFFF8F4FF)
+                  : lightColors.surface,
               snackBarTheme: snackBarTheme,
               filledButtonTheme: FilledButtonThemeData(
                 style: FilledButton.styleFrom(
@@ -186,8 +206,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(
-                    color: AppColors.primaryDeep,
+                  borderSide: BorderSide(
+                    color: lightColors.primary,
                     width: 1.2,
                   ),
                 ),
@@ -204,11 +224,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               useMaterial3: true,
             ),
             darkTheme: ThemeData(
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: AppColors.primary,
-                brightness: Brightness.dark,
-              ),
-              scaffoldBackgroundColor: const Color(0xFF2A263D),
+              colorScheme: darkColors,
+              pageTransitionsTheme: MotionSpec.pageTransitionsTheme,
+              scaffoldBackgroundColor: seed == null
+                  ? const Color(0xFF2A263D)
+                  : darkColors.surface,
               snackBarTheme: snackBarTheme,
               filledButtonTheme: FilledButtonThemeData(
                 style: FilledButton.styleFrom(
@@ -238,8 +258,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(
-                    color: AppColors.primary,
+                  borderSide: BorderSide(
+                    color: darkColors.primary,
                     width: 1.2,
                   ),
                 ),

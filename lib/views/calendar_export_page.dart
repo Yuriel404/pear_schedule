@@ -150,7 +150,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                           selected: remindMinutes == minutes,
                           onSelected: (_) =>
                               setState(() => remindMinutes = minutes),
-                          selectedColor: AppColors.primaryDeep.withValues(
+                          selectedColor: AppColors.accentDeep(context).withValues(
                             alpha: 0.18,
                           ),
                         ),
@@ -177,7 +177,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                           () => descriptionStyle =
                               CalendarDescriptionStyle.newline,
                         ),
-                        selectedColor: AppColors.primaryDeep.withValues(
+                        selectedColor: AppColors.accentDeep(context).withValues(
                           alpha: 0.18,
                         ),
                       ),
@@ -189,7 +189,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                           () => descriptionStyle =
                               CalendarDescriptionStyle.inline,
                         ),
-                        selectedColor: AppColors.primaryDeep.withValues(
+                        selectedColor: AppColors.accentDeep(context).withValues(
                           alpha: 0.18,
                         ),
                       ),
@@ -430,7 +430,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeThumbColor: AppColors.primaryDeep,
+            activeThumbColor: AppColors.accentDeep(context),
           ),
         ],
       ),

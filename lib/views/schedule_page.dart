@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -17,7 +20,12 @@ import '../data/schedule_data.dart';
 // 见 lib/widgets/schedule_grid.dart）。
 import 'custom_courses_page.dart' deferred as custom_courses_page;
 import 'settings_page.dart' deferred as settings_page;
+import 'schedule_fullscreen_page.dart';
+import '../widgets/app_dialog.dart';
+import '../widgets/course_week_change_card.dart';
+import '../widgets/floating_nav_bar.dart';
 import '../widgets/schedule_grid.dart';
+import '../widgets/schedule_share_card.dart';
 import '../widgets/screenshot_privacy_hint.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/week_selector.dart';
@@ -35,6 +43,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
 
   /// 本机保存的同学课表；为空表示还没用过协作功能，不显示叠加入口。
   List<ScheduleSnapshot> _peers = const [];
+
+  /// 分享图正在生成：避免连点叠出好几张离屏画布。
+  bool _sharingSchedule = false;
 
   @override
   void initState() {
@@ -185,6 +196,232 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     showScreenshotPrivacyHint(context);
   }
 
+  /// 进全屏：把此刻正在画的这份课表原样交给全屏页。
+  ///
+  /// 顶部学期卡片与底部导航条都在 RootPage 的 Scaffold 里，推一张新路由过去
+  /// 天然把它们盖住，不用为此在页面之间传递「要不要显示导航条」的状态。
+  void _openFullscreen() {
+    AppScope.of(context).diagnostics.addAction('全屏查看课表');
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ScheduleFullscreenPage(
+            weekLabel: viewModel.showWholeSemester
+                ? '整学期 · 全部课程'
+                : '第 ${viewModel.selectedWeek} 周',
+            buildCourses: () => viewModel.visibleCourses([
+              ...viewModel.scheduleCourses,
+              ...viewModel.examCourses(),
+            ]),
+            headerDates: viewModel.showWholeSemester
+                ? null
+                : viewModel.headerDates(),
+            currentWeek: viewModel.showWholeSemester
+                ? null
+                : viewModel.selectedWeek,
+            backgroundImageBytes: viewModel.scheduleBackgroundBytes,
+            backgroundVideoPath: viewModel.scheduleBackgroundVideoPath,
+            backgroundImageOpacity: viewModel.scheduleBackgroundOpacity,
+            backgroundImageTransform: viewModel.scheduleBackgroundTransform,
+            peerOverlayCourses: _overlayCourses(),
+            onRefresh: _handleRefresh,
+            onEmptySlotLongPress: _openCustomCourseEditorAtSlot,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 分享前先问一句：这次带不带自定义背景、带不带学号姓名。
+  ///
+  /// 这两样都是「发出去就收不回」的东西，**不替用户做默认决定**。背景与身份
+  /// 都没有可选项时不弹窗，直接出图。
+  Future<void> _openShareOptions() async {
+    if (_sharingSchedule || !mounted) return;
+    final hasBackground =
+        viewModel.scheduleBackgroundBytes != null ||
+        (viewModel.scheduleBackgroundVideoPath?.isNotEmpty ?? false);
+    // 顶部已经点了「隐藏姓名」就不提供这一项：那是用户对外的表态，分享图
+    // 不该绕过它。
+    final identity = viewModel.hideStudentName
+        ? null
+        : viewModel.studentName;
+    final hasIdentity = identity != null && identity.trim().isNotEmpty;
+
+    if (!hasBackground && !hasIdentity) {
+      await _shareScheduleImage(
+        const _ScheduleShareOptions(withBackground: false, withIdentity: false),
+      );
+      return;
+    }
+
+    var withBackground = hasBackground;
+    var withIdentity = hasIdentity;
+    final options = await showAppDialog<_ScheduleShareOptions>(
+      context: context,
+      icon: Icons.ios_share_rounded,
+      title: '分享课表图片',
+      content: StatefulBuilder(
+        builder: (context, setDialogState) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (hasBackground)
+              SwitchListTile(
+                value: withBackground,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('带上自定义背景'),
+                subtitle: Text(
+                  viewModel.scheduleBackgroundBytes != null
+                      ? '图片背景会原样画进分享图。'
+                      : '视频背景在截图里画不出来，会自动退回纯色底。',
+                ),
+                onChanged: (value) =>
+                    setDialogState(() => withBackground = value),
+              ),
+            if (hasIdentity)
+              SwitchListTile(
+                value: withIdentity,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('印上姓名学号'),
+                subtitle: Text(identity),
+                onChanged: (value) =>
+                    setDialogState(() => withIdentity = value),
+              ),
+            const SizedBox(height: 4),
+            Text(
+              '分享图只含学期、周次与整张课表，不含顶部卡片和底部导航栏。',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        AppDialogAction(
+          label: '生成图片',
+          variant: AppDialogActionVariant.primary,
+          autofocus: true,
+          onPressed: () => Navigator.of(context).pop(
+            _ScheduleShareOptions(
+              withBackground: withBackground,
+              withIdentity: withIdentity,
+            ),
+          ),
+        ),
+      ],
+      barrierDismissible: true,
+    );
+    if (options == null || !mounted) return;
+    await _shareScheduleImage(options);
+  }
+
+  /// 把当前课表截成一张图并交给系统分享。
+  ///
+  /// 和学期报告用的是同一套离屏渲染：把卡片插进 Overlay 再挪到屏幕外，既能被
+  /// 完整布局绘制，用户又看不见；直接在页面里抓只能抓到一屏，滚出视口的部分
+  /// 会被裁掉。分享图只含「学期 + 周次（+ 姓名学号）+ 课表 + 梨课程水印」，
+  /// 不带顶部卡片与底部导航条。
+  Future<void> _shareScheduleImage(_ScheduleShareOptions options) async {
+    if (_sharingSchedule || !mounted) return;
+    _sharingSchedule = true;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final boundaryKey = GlobalKey();
+    final media = MediaQuery.of(context);
+    final courses = viewModel.visibleCourses([
+      ...viewModel.scheduleCourses,
+      ...viewModel.examCourses(),
+    ]);
+    final entry = OverlayEntry(
+      builder: (_) => Positioned(
+        left: -2000,
+        top: 0,
+        child: Material(
+          type: MaterialType.transparency,
+          child: MediaQuery(
+            // 固定画布 + 固定字号：360 宽里排下的东西必须处处一致，跟随系统
+            // 字号会直接把卡片撑破。
+            data: media.copyWith(textScaler: TextScaler.noScaling),
+            child: RepaintBoundary(
+              key: boundaryKey,
+              child: ScheduleShareCard(
+                semester: viewModel.semesterName ?? '未知学期',
+                weekLabel: viewModel.showWholeSemester
+                    ? '整学期 · 全部课程'
+                    : '第 ${viewModel.selectedWeek} 周',
+                identity: options.withIdentity ? viewModel.studentName : null,
+                days: scheduleDays,
+                headerDates: viewModel.showWholeSemester
+                    ? null
+                    : viewModel.headerDates(),
+                times: scheduleTimes,
+                endTimes: scheduleEndTimes,
+                courses: courses,
+                currentWeek: viewModel.showWholeSemester
+                    ? null
+                    : viewModel.selectedWeek,
+                backgroundImageBytes: options.withBackground
+                    ? viewModel.scheduleBackgroundBytes
+                    : null,
+                backgroundVideoPath: options.withBackground
+                    ? viewModel.scheduleBackgroundVideoPath
+                    : null,
+                backgroundImageOpacity: viewModel.scheduleBackgroundOpacity,
+                backgroundImageTransform: viewModel.scheduleBackgroundTransform,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    overlay.insert(entry);
+    try {
+      // 插进去之后要等一帧完成布局，字体与课程卡片才有内容可截。
+      await WidgetsBinding.instance.endOfFrame;
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      if (!mounted) return;
+      final boundary =
+          boundaryKey.currentContext?.findRenderObject()
+              as RenderRepaintBoundary?;
+      if (boundary == null) return;
+      // 部分 GPU 最大纹理边长只有 8192，超了整个导出会失败，按最长边收口。
+      final ratio = (8192 / boundary.size.longestSide).clamp(1.0, 3.0);
+      final image = await boundary.toImage(pixelRatio: ratio);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      if (data == null || !mounted) return;
+      final box = context.findRenderObject() as RenderBox?;
+      AppScope.of(context).diagnostics.addAction('分享课表图片');
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              data.buffer.asUint8List(),
+              name: '梨课程课表.png',
+              mimeType: 'image/png',
+            ),
+          ],
+          subject: '${viewModel.semesterName ?? ''} 课表'.trim(),
+          sharePositionOrigin: box == null
+              ? null
+              : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+    } catch (_) {
+      // 分享失败（用户取消、系统没装分享面板）不打断浏览。
+    } finally {
+      entry.remove();
+      _sharingSchedule = false;
+    }
+  }
+
   void _changeWeek(int delta) {
     if (delta == 0) {
       return;
@@ -321,20 +558,25 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
             final cardRadius = compact ? 22.0 : 28.0;
             final semesterLabel = viewModel.semesterName ?? '未知学期';
             final cardColor = AppColors.card(context);
+            // 课表要铺到屏幕最底（胶囊浮在它上面），所以底部只留与左右一致的
+            // pagePadding；被胶囊盖住的那一段改成课表自己的可滚动区间，
+            // 往上滑一点就能把最后几节挪出来看（见 ScheduleGrid.bottomScrollPadding）。
+            final bottomCovered =
+                (floatingNavBarCoverHeight(context) - pagePadding + 8).clamp(
+                  0.0,
+                  200.0,
+                );
 
             return Padding(
-              padding: EdgeInsets.fromLTRB(
-                pagePadding,
-                pagePadding,
-                pagePadding,
-                10,
-              ),
+              padding: EdgeInsets.all(pagePadding),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
                     padding: EdgeInsets.all(heroPadding),
                     decoration: BoxDecoration(
+                      // 1.1.8 是亮紫渐变，1.2.0 压成单色暗紫。现在统一走纯色，
+                      // 颜色取老版本渐变的起点，观感与老版本一致。
                       color: AppColors.heroSurface(context),
                       borderRadius: BorderRadius.circular(heroRadius),
                     ),
@@ -356,9 +598,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                         ? '$semesterLabel（缓存）'
                                         : '本地自定义课表',
                                     style: TextStyle(
-                                      // 与「第 X 周」同为主标题，统一用纯白，
-                                      // 避免一个纯白一个浅紫的色差。
-                                      color: Colors.white,
+                                      // 与「第 X 周」同为主标题，统一走 Hero 智能前景色：
+                                      // 按底色亮度自动选白/深色，跟随主题色且始终可读。
+                                      color: AppColors.heroOnSurface(context),
                                       fontSize: compact ? 14 : 16,
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -395,7 +637,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                                       ? Icons.layers_outlined
                                                       : Icons.layers_rounded,
                                                   color:
-                                                      AppColors.placeholderTint(
+                                                      AppColors.heroOnSurface(
                                                         context,
                                                       ),
                                                   size: compact ? 15 : 16,
@@ -434,7 +676,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                                           .visibility_off_outlined
                                                     : Icons.visibility_outlined,
                                                 color:
-                                                    AppColors.placeholderTint(
+                                                    AppColors.heroOnSurface(
                                                       context,
                                                     ),
                                                 size: compact ? 15 : 16,
@@ -453,7 +695,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              color: AppColors.placeholderTint(
+                                              color: AppColors.heroOnSurface(
                                                 context,
                                               ),
                                               fontSize: compact ? 12 : 14,
@@ -466,82 +708,109 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                 ],
                               ),
                             ),
-                            Row(
+                            Column(
                               mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Container(
-                                  margin: const EdgeInsets.only(right: 8),
-                                  height: compact ? 40 : 48,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(
-                                      compact ? 14 : 18,
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      margin: const EdgeInsets.only(right: 8),
+                                      height: compact ? 40 : 48,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(
+                                          compact ? 14 : 18,
+                                        ),
+                                      ),
+                                      child: IconButton(
+                                        onPressed: showLoginHint
+                                            ? null
+                                            : () {
+                                                setState(() {
+                                                  viewModel.showWholeSemester =
+                                                      !viewModel.showWholeSemester;
+                                                });
+                                                AppScope.of(
+                                                  context,
+                                                ).diagnostics.addAction(
+                                                  viewModel.showWholeSemester
+                                                      ? '切换为整学期课表'
+                                                      : '切换为单周课表',
+                                                );
+                                                // 切换后给一句即时确认：两种视图
+                                                // 的差别不一定一眼能看出来（整学
+                                                // 期视图要滚动才能察觉），提示文
+                                                // 案与诊断日志保持同口径。
+                                                ScaffoldMessenger.maybeOf(context)
+                                                  ?..hideCurrentSnackBar()
+                                                  ..showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        viewModel.showWholeSemester
+                                                            ? '已切换为整学期课表'
+                                                            : '已切换为单周课表',
+                                                      ),
+                                                      duration: const Duration(
+                                                        seconds: 2,
+                                                      ),
+                                                    ),
+                                                  );
+                                              },
+                                        tooltip: viewModel.showWholeSemester
+                                            ? '切换到单周课表'
+                                            : '切换到整学期课表',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(
+                                          viewModel.showWholeSemester
+                                              ? Icons.view_week_outlined
+                                              : Icons.calendar_view_month_rounded,
+                                          color: AppColors.heroOnSurface(context),
+                                          size: compact ? 18 : 20,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                  child: IconButton(
-                                    onPressed: showLoginHint
-                                        ? null
-                                        : () {
-                                            setState(() {
-                                              viewModel.showWholeSemester =
-                                                  !viewModel.showWholeSemester;
-                                            });
-                                            AppScope.of(
-                                              context,
-                                            ).diagnostics.addAction(
-                                              viewModel.showWholeSemester
-                                                  ? '切换为整学期课表'
-                                                  : '切换为单周课表',
-                                            );
-                                            // 切换后给一句即时确认：两种视图
-                                            // 的差别不一定一眼能看出来（整学
-                                            // 期视图要滚动才能察觉），提示文
-                                            // 案与诊断日志保持同口径。
-                                            ScaffoldMessenger.maybeOf(context)
-                                              ?..hideCurrentSnackBar()
-                                              ..showSnackBar(
-                                                SnackBar(
-                                                  content: Text(
-                                                    viewModel.showWholeSemester
-                                                        ? '已切换为整学期课表'
-                                                        : '已切换为单周课表',
-                                                  ),
-                                                  duration: const Duration(
-                                                    seconds: 2,
-                                                  ),
+                                    Opacity(
+                                      opacity: viewModel.showWholeSemester
+                                          ? 0.55
+                                          : 1,
+                                      child: IgnorePointer(
+                                        ignoring: viewModel.showWholeSemester,
+                                        child: WeekSelector(
+                                          compact: compact,
+                                          value: viewModel.selectedWeek,
+                                          minWeek: ScheduleViewModel.minWeek,
+                                          maxWeek: ScheduleViewModel.maxWeek,
+                                          onChanged: showLoginHint
+                                              ? null
+                                              : (week) => _changeWeek(
+                                                  week - viewModel.selectedWeek,
                                                 ),
-                                              );
-                                          },
-                                    tooltip: viewModel.showWholeSemester
-                                        ? '切换到单周课表'
-                                        : '切换到整学期课表',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(
-                                      viewModel.showWholeSemester
-                                          ? Icons.view_week_outlined
-                                          : Icons.calendar_view_month_rounded,
-                                      color: Colors.white,
-                                      size: compact ? 18 : 20,
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ),
-                                Opacity(
-                                  opacity: viewModel.showWholeSemester
-                                      ? 0.55
-                                      : 1,
-                                  child: IgnorePointer(
-                                    ignoring: viewModel.showWholeSemester,
-                                    child: WeekSelector(
+                                const SizedBox(height: 2),
+                                // 分享与全屏放在周次下面一行：标题行本来就紧，
+                                // 再塞两个按钮会把学期名挤成省略号。
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _HeroIconAction(
+                                      tooltip: '分享课表图片',
+                                      icon: Icons.ios_share_rounded,
                                       compact: compact,
-                                      value: viewModel.selectedWeek,
-                                      minWeek: ScheduleViewModel.minWeek,
-                                      maxWeek: ScheduleViewModel.maxWeek,
-                                      onChanged: showLoginHint
-                                          ? null
-                                          : (week) => _changeWeek(
-                                              week - viewModel.selectedWeek,
-                                            ),
+                                      onTap: _openShareOptions,
                                     ),
-                                  ),
+                                    const SizedBox(width: 2),
+                                    _HeroIconAction(
+                                      tooltip: '全屏查看',
+                                      icon: Icons.fullscreen_rounded,
+                                      compact: compact,
+                                      onTap: _openFullscreen,
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -552,7 +821,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                           Text(
                             '当前未登录，可在应用中添加自定义课程。',
                             style: TextStyle(
-                              color: AppColors.placeholderTint(context),
+                              color: AppColors.heroOnSurface(context),
                             ),
                           ),
                         ] else if (hasCachedOnlineSchedule) ...[
@@ -565,7 +834,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                   height: 12,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 1.8,
-                                    color: AppColors.placeholderTint(context),
+                                    color: AppColors.heroOnSurface(context),
                                   ),
                                 ),
                                 const SizedBox(width: 6),
@@ -573,7 +842,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                   child: Text(
                                     '正在尝试从远程获取最新课表…',
                                     style: TextStyle(
-                                      color: AppColors.placeholderTint(context),
+                                      color: AppColors.heroOnSurface(context),
                                     ),
                                   ),
                                 ),
@@ -583,7 +852,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                             Text(
                               '账号未登录，显示缓存内容',
                               style: TextStyle(
-                                color: AppColors.placeholderTint(context),
+                                color: AppColors.heroOnSurface(context),
                               ),
                             ),
                         ],
@@ -598,7 +867,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                         child: OutlinedButton.icon(
                           onPressed: _openSemesterStartDateSettings,
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.primaryDeep,
+                            foregroundColor: AppColors.accentDeep(context),
                             padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
                           icon: const Icon(
@@ -609,6 +878,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                         ),
                       ),
                     ),
+                  const CourseWeekChangeCard(),
                   SizedBox(height: sectionGap),
                   Expanded(
                     child: Container(
@@ -662,6 +932,8 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                   times: scheduleTimes,
                                   endTimes: scheduleEndTimes,
                                   courses: visibleCourses,
+                                  // 让出「被胶囊盖住」的那一段，往上滑就能看见。
+                                  bottomScrollPadding: bottomCovered,
                                   // 整学期视图没有单一周次，此时备注按“全部周次”处理。
                                   currentWeek: viewModel.showWholeSemester
                                       ? null
@@ -702,6 +974,59 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   }
 }
 
+/// 分享图的导出选项：这两样都由用户在弹窗里勾选，代码不预设立场。
+class _ScheduleShareOptions {
+  const _ScheduleShareOptions({
+    required this.withBackground,
+    required this.withIdentity,
+  });
+
+  /// 是否把用户的自定义背景（图片 / 视频）画进分享图。
+  final bool withBackground;
+
+  /// 是否在图上印姓名学号。
+  final bool withIdentity;
+}
+
+/// Hero 卡片上的小图标动作。
+///
+/// 与「叠加显示」「隐藏姓名」同一套观感（同尺寸、同圆角热区），顶部卡片里
+/// 的图标不会一大一小。
+class _HeroIconAction extends StatelessWidget {
+  const _HeroIconAction({
+    required this.tooltip,
+    required this.icon,
+    required this.compact,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkResponse(
+        onTap: onTap,
+        radius: compact ? 14 : 16,
+        containedInkWell: false,
+        highlightShape: BoxShape.circle,
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Icon(
+            icon,
+            color: AppColors.heroOnSurface(context),
+            size: compact ? 16 : 18,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SchedulePlaceholder extends StatelessWidget {
   const _SchedulePlaceholder({
     required this.icon,
@@ -737,7 +1062,7 @@ class _SchedulePlaceholder extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(icon, size: 42, color: AppColors.primaryDeep),
+                        Icon(icon, size: 42, color: AppColors.accentDeep(context)),
                         const SizedBox(height: 14),
                         Text(
                           title,

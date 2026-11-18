@@ -74,7 +74,7 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
                   Switch(
                     value: settings.receiveBetaUpdates,
                     onChanged: settings.setReceiveBetaUpdates,
-                    activeThumbColor: AppColors.primaryDeep,
+                    activeThumbColor: AppColors.accentDeep(context),
                   ),
                 ],
               ),

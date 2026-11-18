@@ -247,7 +247,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
                 contentPadding: const EdgeInsets.symmetric(vertical: 12),
                 border: _searchBorder(Colors.transparent, 0),
                 enabledBorder: _searchBorder(Colors.transparent, 0),
-                focusedBorder: _searchBorder(AppColors.primaryDeep, 1.2),
+                focusedBorder: _searchBorder(AppColors.accentDeep(context), 1.2),
               ),
             ),
           ),
@@ -672,14 +672,14 @@ class _CardAction extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: AppColors.primaryDeep),
+            Icon(icon, size: 14, color: AppColors.accentDeep(context)),
             const SizedBox(width: 3),
             Text(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
             ),
           ],
@@ -923,7 +923,7 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.primaryDeep.withValues(
+                            color: AppColors.accentDeep(context).withValues(
                               alpha: 0.12,
                             ),
                             borderRadius: BorderRadius.circular(6),
@@ -932,10 +932,10 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
                             _detail!.categoryLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.primaryDeep,
+                              color: AppColors.accentDeep(context),
                             ),
                           ),
                         ),
@@ -1045,7 +1045,7 @@ class _InfoRow extends StatelessWidget {
                 value.isEmpty ? '—' : value,
                 style: TextStyle(
                   fontSize: 14,
-                  color: onTap == null ? primary : AppColors.primaryDeep,
+                  color: onTap == null ? primary : AppColors.accentDeep(context),
                   height: 1.4,
                 ),
               ),

@@ -81,7 +81,7 @@ class SemesterStartRuleDialog extends StatelessWidget {
           Icon(
             Icons.calendar_month_outlined,
             size: 18,
-            color: AppColors.primaryDeep,
+            color: AppColors.accentDeep(context),
           ),
           const SizedBox(width: 8),
           Text(
@@ -116,7 +116,7 @@ class SemesterStartRuleDialog extends StatelessWidget {
       actions: [
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primaryDeep,
+            backgroundColor: AppColors.accentDeep(context),
             foregroundColor: Colors.white,
           ),
           onPressed: () => Navigator.of(context).pop(),
@@ -139,7 +139,7 @@ class SemesterStartRuleDialog extends StatelessWidget {
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
-            color: AppColors.primaryDeep,
+            color: AppColors.accentDeep(context),
           ),
         ),
         const SizedBox(width: 8),

@@ -295,7 +295,7 @@ class _ScoresPageState extends State<ScoresPage> {
                 Icon(
                   Icons.visibility_off_outlined,
                   size: 16,
-                  color: AppColors.primaryDeep,
+                  color: AppColors.accentDeep(context),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -317,6 +317,7 @@ class _ScoresPageState extends State<ScoresPage> {
             stats: globalStats,
             cetScore: viewModel.cetScore,
             includeCetScore: viewModel.includeCetScore,
+            multiRecordHint: viewModel.hasMultiRecordCourses,
             onCetChanged: (value) {
               if (!mounted) {
                 return;
@@ -415,10 +416,10 @@ class _SemesterSectionState extends State<_SemesterSection> {
             borderRadius: BorderRadius.circular(22),
           ),
           initiallyExpanded: false,
-          leading: const Icon(
+          leading: Icon(
             Icons.school_rounded,
             size: 17,
-            color: AppColors.primaryDeep,
+            color: AppColors.accentDeep(context),
           ),
           title: Row(
             children: [
@@ -586,8 +587,20 @@ class _ScoreRow extends StatelessWidget {
         viewModel.simulationVisible && viewModel.hasSimulatedScore(entry);
     final isPending = viewModel.isSimulationPending(entry);
     final numericScore = parseScoreNumber(displayScore);
+    // 这门课在更晚的学期里补考 / 重修通过了：教务把及格那条登记在新学期，
+    // 原学期只留不及格。按学期看只会看到红着的那行，容易被当成"教务没登记
+    // 通过"，所以直接把这句写进这行的说明里。
+    final retakePass = isPassedScore(displayScore)
+        ? null
+        : viewModel.retakePassOf(entry);
+    // 反过来，新学期的及格那条也要说明它是重修来的：它出现的学期往往不是
+    // 这门课正常排课的学期。
+    final isRetake = viewModel.isRetakeEntry(entry);
     final metaItems = <String>[
       if (hasSimulation) (isPending ? '模拟·未保存' : '模拟·已保存'),
+      if (retakePass != null)
+        '已重修通过 ${retakePass.semester}（${retakePass.score}）',
+      if (isRetake) '重修',
       if (!isGraduateAccount && numericScore != null)
         '绩点 ${gpaFromNumericScore(numericScore).toStringAsFixed(1)}',
       if (entry.credit.isNotEmpty) '学分 ${entry.credit}',
@@ -675,7 +688,7 @@ class _ScoreRow extends StatelessWidget {
           icon: Icon(
             hasSimulation ? Icons.edit_note_rounded : Icons.edit_outlined,
             size: 18,
-            color: hasSimulation ? AppColors.primaryDeep : textSecondary,
+            color: hasSimulation ? AppColors.accentDeep(context) : textSecondary,
           ),
           visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
           constraints: const BoxConstraints.tightFor(width: 32, height: 32),
@@ -689,15 +702,15 @@ class _ScoreRow extends StatelessWidget {
             decoration: BoxDecoration(
               color: hasSimulation
                   ? AppColors.placeholderTint(context)
-                  : AppColors.primaryTint,
+                  : AppColors.accentTint(context),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
               displayScore,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
                 height: 1.0,
               ),
             ),
@@ -739,12 +752,16 @@ class _GlobalStatsPanel extends StatelessWidget {
     required this.cetScore,
     required this.includeCetScore,
     required this.onCetChanged,
+    this.multiRecordHint = false,
   });
 
   final SemesterStats stats;
   final CetScoreEntry? cetScore;
   final bool includeCetScore;
   final ValueChanged<bool> onCetChanged;
+
+  /// 有补考 / 重修的课程时才提示勾选规则，平时不多占一行。
+  final bool multiRecordHint;
 
   @override
   Widget build(BuildContext context) {
@@ -796,6 +813,18 @@ class _GlobalStatsPanel extends StatelessWidget {
               ),
             ],
           ),
+          if (multiRecordHint) ...[
+            const SizedBox(height: 8),
+            Text(
+              '补考 / 重修：同一门课只按勾选的一条计入（默认最高分），一次只能勾一个。',
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+          ],
           if (cetScore != null) ...[
             const SizedBox(height: 12),
             Container(
@@ -885,10 +914,10 @@ class _ScoresPlaceholder extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.query_stats_rounded,
               size: 40,
-              color: AppColors.primaryDeep,
+              color: AppColors.accentDeep(context),
             ),
             const SizedBox(height: 14),
             Text(

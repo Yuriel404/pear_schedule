@@ -272,6 +272,29 @@ void main() {
     expect(notifications.examUpdatedFlags, [true]);
   });
 
+  test('课名写法变了、课程号没变 → 不重复提醒，也不说成新考试', () async {
+    await alerts.seedBaseline(exams: const []);
+    // 本地存档是教务上一版写法（Unicode 罗马数字序号）。
+    await _writeExams(storage, [exam(name: '高等数学（Ⅰ）')]);
+    // 教务换了个写法（拉丁字母），课程号一个字符都没动 —— 还是同一场考试。
+    // 身份串里若拼上课名，这里会被判成"新增"，重新弹一次提醒。
+    api.exams = [exam(name: '高等数学(I)')];
+
+    await build().run();
+    expect(notifications.examCalls, isEmpty);
+  });
+
+  test('没有课程号的考试退回课名认人：课名一变仍算新考试', () async {
+    // 少部分课程不给课程号，此时只能用课名。宁可判得粗一点，也不能漏提醒。
+    await alerts.seedBaseline(exams: const []);
+    await _writeExams(storage, [exam(code: '', name: '高等数学（Ⅰ）')]);
+    api.exams = [exam(code: '', name: '高等数学(I)')];
+
+    await build().run();
+    expect(notifications.examCalls, hasLength(1));
+    expect(notifications.examUpdatedFlags, [false]);
+  });
+
   test('首次运行只建立成绩基线，不通知；之后新增与改分都通知', () async {
     // 第一次：教务还没有成绩，本次运行把空表登记为基线。
     await build().run();

@@ -100,12 +100,12 @@ class _ExamsPageState extends State<ExamsPage> {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: AppColors.primaryTint,
+                  color: AppColors.accentTint(context),
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.fact_check_outlined,
-                  color: AppColors.primaryDeep,
+                  color: AppColors.accentDeep(context),
                 ),
               ),
               const SizedBox(width: 14),
@@ -201,15 +201,15 @@ class _ExamCard extends StatelessWidget {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.primaryTint,
+                    color: AppColors.accentTint(context),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Text(
                     '座位 ${exam.seatNumber}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.primaryDeep,
+                      color: AppColors.accentDeep(context),
                     ),
                   ),
                 ),
@@ -252,7 +252,7 @@ class _ExamChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: AppColors.primaryDeep),
+          Icon(icon, size: 16, color: AppColors.accentDeep(context)),
           const SizedBox(width: 6),
           Text(
             label,
@@ -294,10 +294,10 @@ class _ExamPlaceholder extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.fact_check_outlined,
               size: 40,
-              color: AppColors.primaryDeep,
+              color: AppColors.accentDeep(context),
             ),
             const SizedBox(height: 14),
             Text(

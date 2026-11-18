@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/course_color_sets.dart';
+import 'app_scope.dart';
 import 'course_color_shading.dart';
 
 class AppColors {
@@ -11,68 +12,167 @@ class AppColors {
   static bool isDark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
 
-  static Color card(BuildContext context) =>
-      isDark(context) ? const Color(0xFF322E48) : Colors.white;
+  /// 主色。默认紫返回 1.1.8 的品牌紫；自定义主题色时跟随 `colorScheme.primary`。
+  static Color accent(BuildContext context) {
+    if (_hasCustomSeed(context)) return Theme.of(context).colorScheme.primary;
+    return primary;
+  }
 
-  static Color cardSoft(BuildContext context) =>
-      isDark(context) ? const Color(0xFF3B3655) : const Color(0xFFF7F4FF);
+  /// 深主色（按钮、链接、图标线条）。默认紫返回 1.1.8 的 [primaryDeep]。
+  ///
+  /// 不能直接用 `colorScheme.primary`：M3 会在浅色下取 tone 40，比原来的
+  /// `#7F6DCE` 暗一大截，个人页的按钮和链接会明显「变了一个紫」。
+  static Color accentDeep(BuildContext context) {
+    if (_hasCustomSeed(context)) return Theme.of(context).colorScheme.primary;
+    return primaryDeep;
+  }
 
-  static Color navBackground(BuildContext context) =>
-      isDark(context) ? const Color(0xFF302C45) : Colors.white;
+  /// 跟随当前主题色的浅色调，替代原先写死的 [primaryTint]。
+  ///
+  /// 自定义主题色时与应用中心图标底色共用一套低饱和减淡算法，避免出现
+  /// M3 `primaryContainer` 那种鲜亮浅蓝；未设置主题色时保持默认紫原样。
+  /// 深色主题下会压暗，保证配 M3 浅色 primary 文字仍可读。
+  static Color accentTint(BuildContext context) => _secondarySurface(context);
 
-  static Color textPrimary(BuildContext context) =>
-      isDark(context) ? const Color(0xFFF7F4FF) : const Color(0xFF30264C);
+  /// 用户是否设过自定义主题色。
+  ///
+  /// 默认紫必须和 1.1.8 完全一致：M3 从同一颗种子生成的 surface / onSurface
+  /// 偏中性灰紫，和原来手写的「纯白卡片 + 紫黑字」明显不同，老用户一升级就会
+  /// 觉得整块界面换了颜色。所以只有设过主题色时才走 colorScheme 派生。
+  static bool _hasCustomSeed(BuildContext context) =>
+      _themeSeedOrNull(context) != null;
 
-  static Color textSecondary(BuildContext context) =>
-      isDark(context) ? const Color(0xFFD2CBE8) : const Color(0xFF7E719C);
+  static Color card(BuildContext context) {
+    if (_hasCustomSeed(context)) {
+      return Theme.of(context).colorScheme.surfaceContainerLow;
+    }
+    return isDark(context) ? const Color(0xFF322E48) : Colors.white;
+  }
 
-  static Color divider(BuildContext context) =>
-      isDark(context) ? const Color(0xFF4B4566) : const Color(0xFFE7E0F6);
+  static Color cardSoft(BuildContext context) {
+    if (_hasCustomSeed(context)) {
+      return Theme.of(context).colorScheme.surfaceContainer;
+    }
+    return isDark(context) ? const Color(0xFF3B3655) : const Color(0xFFF7F4FF);
+  }
+
+  static Color navBackground(BuildContext context) {
+    if (_hasCustomSeed(context)) {
+      return Theme.of(context).colorScheme.surfaceContainer;
+    }
+    return isDark(context) ? const Color(0xFF302C45) : Colors.white;
+  }
+
+  static Color textPrimary(BuildContext context) {
+    if (_hasCustomSeed(context)) {
+      return Theme.of(context).colorScheme.onSurface;
+    }
+    return isDark(context) ? const Color(0xFFF7F4FF) : const Color(0xFF30264C);
+  }
+
+  static Color textSecondary(BuildContext context) {
+    if (_hasCustomSeed(context)) {
+      return Theme.of(context).colorScheme.onSurfaceVariant;
+    }
+    return isDark(context) ? const Color(0xFFD2CBE8) : const Color(0xFF7E719C);
+  }
+
+  static Color divider(BuildContext context) {
+    if (_hasCustomSeed(context)) {
+      return Theme.of(context).colorScheme.outlineVariant;
+    }
+    return isDark(context) ? const Color(0xFF4B4566) : const Color(0xFFE7E0F6);
+  }
 
   static Color shadow(BuildContext context) =>
       isDark(context) ? const Color(0x22000000) : const Color(0x120F172A);
 
-  static Color placeholderTint(BuildContext context) =>
-      isDark(context) ? const Color(0xFFE5DDF8) : const Color(0xFFEDE7FF);
+  static Color placeholderTint(BuildContext context) {
+    if (_hasCustomSeed(context)) return _secondarySurface(context);
+    return isDark(context) ? const Color(0xFFE5DDF8) : const Color(0xFFEDE7FF);
+  }
 
-  static Color dropdownSurface(BuildContext context) =>
-      isDark(context) ? const Color(0xFF433D61) : const Color(0xFFF7F4FF);
+  static Color dropdownSurface(BuildContext context) {
+    if (_hasCustomSeed(context)) {
+      return Theme.of(context).colorScheme.surfaceContainerHigh;
+    }
+    return isDark(context) ? const Color(0xFF433D61) : const Color(0xFFF7F4FF);
+  }
+
+  /// 当前自定义主题色 seed；没有 AppScope（如脱离 App 的组件测试）时按
+  /// 「未设置」处理，退化到默认紫色。颜色查询属于可以安全降级的展示逻辑。
+  static int? _themeSeedOrNull(BuildContext context) =>
+      AppScope.maybeOf(context)?.settings.themeSeedColor;
+
+  /// 全局统一的淡底。默认紫沿用 1.1.8 的 `primaryTint`；
+  /// 自定义主题色时才走应用图标同款减淡派生。
+  static Color _secondarySurface(BuildContext context) {
+    final seed = _themeSeedOrNull(context);
+    if (seed == null) return primaryTint;
+    return secondarySurfaceFromAccent(Color(seed), dark: isDark(context));
+  }
 
   /// 应用中心入口图标块的统一底色。
   ///
-  /// 以前每个入口自带一个相近但不同的淡紫，浅色模式下直接当底色用，十张卡片
-  /// 摆在一起深浅肉眼可辨，像是色值没对齐。这里收敛成品牌浅紫一个色值，
-  /// 入口之间只靠图标形状和文字区分。
+  /// **默认紫色不受自定义主题色影响**：没设过主题色时沿用原品牌淡紫
+  /// （浅色 `primaryTint`，深色按原配方叠在深底上）。用户选了自定义主题色
+  /// 才从 seed 派生「主题色减淡」的淡底，让图标颜色明确跟着主题色走。
   static Color appIconBackground(BuildContext context) {
-    if (!isDark(context)) {
-      return primaryTint;
+    final seed = _themeSeedOrNull(context);
+    if (seed == null) {
+      if (!isDark(context)) return primaryTint;
+      return Color.alphaBlend(
+        primaryTint.withValues(alpha: 0.16),
+        const Color(0xFF433D61),
+      );
     }
-    return Color.alphaBlend(
-      primaryTint.withValues(alpha: 0.16),
-      const Color(0xFF433D61),
-    );
+    return appIconTintFromAccent(Color(seed));
   }
 
-  /// 应用中心入口图标的前景色，与统一底色配套，全部入口共用一个色值。
-  static Color appIconForeground(BuildContext context) {
-    if (!isDark(context)) {
-      return const Color(0xFF4B3B82);
-    }
-    return Color.lerp(primaryTint, const Color(0xFFD8CDF8), 0.55)!;
-  }
-
-  /// 顶部信息区底色：取原渐变里最深的一端，保留品牌观感但不再使用渐变。
+  /// 应用中心入口图标的前景色（线条色），与统一底色配套。
   ///
-  /// Material 3 的大面积容器用纯色表面表达层级，渐变既不属于 surface 层级，
-  /// 也会让同一行文字的对比度随位置变化，故这里收敛成单一色值。
-  static Color heroSurface(BuildContext context) =>
-      isDark(context) ? const Color(0xFF6F61A8) : const Color(0xFF9988E6);
+  /// 默认紫色沿用原深紫；自定义主题色时从 seed 派生「主题色加深」的深线条。
+  static Color appIconForeground(BuildContext context) {
+    final seed = _themeSeedOrNull(context);
+    if (seed == null) {
+      if (!isDark(context)) return const Color(0xFF4B3B82);
+      return Color.lerp(primaryTint, const Color(0xFFD8CDF8), 0.55)!;
+    }
+    return appIconInkFromAccent(Color(seed));
+  }
 
-  static Color scheduleOverlay(BuildContext context) =>
-      isDark(context) ? const Color(0x84322E48) : const Color(0x8CFBF8FF);
+  /// 顶部信息区（Hero）的底色。
+  ///
+  /// 默认紫取 1.1.8 的亮紫 `#9988E6`（原本是 `#9988E6 → #B5A8F3` 渐变，现在
+  /// 统一用纯色，取渐变起点）。**不要用 M3 的 primary**：那是 tone 40 的深紫，
+  /// 整块 Hero 会明显发暗。自定义主题色时才走色相派生。
+  static Color heroSurface(BuildContext context) {
+    final seed = _themeSeedOrNull(context);
+    if (seed == null) {
+      return isDark(context)
+          ? const Color(0xFF6F61A8)
+          : const Color(0xFF9988E6);
+    }
+    return heroSurfaceFromAccent(Color(seed), dark: isDark(context));
+  }
 
-  static Color scheduleGridBackground(BuildContext context) =>
-      isDark(context) ? const Color(0xFF322E48) : const Color(0xFFFBF8FF);
+  /// Hero 上的前景色（标题、图标、脚注）。
+  ///
+  /// 底色压在中深亮度带，正常是白字；主题色极亮时自动转深色兜底。
+  static Color heroOnSurface(BuildContext context) =>
+      onDarkCourseSurface(heroSurface(context));
+
+  static Color scheduleOverlay(BuildContext context) {
+    if (_hasCustomSeed(context)) {
+      return Theme.of(context).colorScheme.surface.withValues(alpha: 0.55);
+    }
+    return isDark(context) ? const Color(0x84322E48) : const Color(0x8CFBF8FF);
+  }
+
+  static Color scheduleGridBackground(BuildContext context) {
+    if (_hasCustomSeed(context)) return Theme.of(context).colorScheme.surface;
+    return isDark(context) ? const Color(0xFF322E48) : const Color(0xFFFBF8FF);
+  }
 
   /// 课程卡片底色。
   ///

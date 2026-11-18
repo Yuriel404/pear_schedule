@@ -49,12 +49,18 @@ class AppNotificationService {
   /// 正式包永远不出现（见 `BackgroundSyncService._traceRunIfDevBuild`）。
   static const int backgroundSyncTraceNotificationId = 3705;
 
+  /// 「下周课表变化」单独占一个 id：一周最多一条，关掉开关时能整条撤下。
+  static const int weekChangeNotificationId = 3706;
+
   /// 点击通知时要去的页面：考试页 / 成绩页。
   ///
   /// 通知只在通知栏里说"有新的考试"，点进去应该直接落在对应页面上，
   /// 而不是让用户自己在应用里找。
   static const String examPayload = 'exams';
   static const String scorePayload = 'scores';
+
+  /// 点开「下周课表变化」通知要去的页面（周次变化提醒设置页，含完整清单）。
+  static const String weekChangePayload = 'week_change';
 
   /// App 正在前台时点击通知的回调（payload 只会在前台 isolate 里收到）。
   ///
@@ -81,6 +87,49 @@ class AppNotificationService {
     name: '后台同步记录（开发版）',
     description: '开发包记录后台每次同步的结果，正式包不会出现',
   );
+
+  static const _weekChangeChannel = (
+    id: 'week_change_alerts',
+    name: '下周课表变化',
+    description: '每周提醒下周新开课、结课与调课',
+  );
+
+  /// 发一条「下周课表变化」通知。
+  ///
+  /// 文案（标题与正文）由 `course_week_change_copy.dart` 统一产出，这里只负责
+  /// 投递——避免通知与卡片各长一套措辞。
+  Future<bool> notifyWeekChange({
+    required String title,
+    required String body,
+  }) {
+    if (title.trim().isEmpty || body.trim().isEmpty) {
+      return Future.value(false);
+    }
+    return _show(
+      id: weekChangeNotificationId,
+      channel: _weekChangeChannel,
+      title: title,
+      body: body,
+      payload: weekChangePayload,
+      step: '发送周次变化通知',
+    );
+  }
+
+  /// 撤下已经发出的「下周课表变化」通知。
+  ///
+  /// 开关的语义是「别再提醒我」，通知栏里留一条残影等于没关。
+  Future<void> cancelWeekChange() async {
+    if (!await _ensureReady()) return;
+    try {
+      await _plugin.cancel(id: weekChangeNotificationId);
+    } catch (error) {
+      _diagnostics?.addAction(
+        '撤下周次变化通知  失败',
+        detail: '$error',
+        isError: true,
+      );
+    }
+  }
 
   /// 发一条后台同步记录（开发包专用）。
   ///

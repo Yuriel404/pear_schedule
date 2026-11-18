@@ -214,7 +214,7 @@ class CourseQueryResultPanel extends StatelessWidget {
                     label: Text(option.label),
                     selected: viewModel.conflictFilter == option,
                     onSelected: (_) => viewModel.setConflictFilter(option),
-                    selectedColor: AppColors.primaryDeep.withValues(
+                    selectedColor: AppColors.accentDeep(context).withValues(
                       alpha: 0.18,
                     ),
                   ),
@@ -230,7 +230,7 @@ class CourseQueryResultPanel extends StatelessWidget {
   Widget _buildBody(BuildContext context) {
     if (isLoading) {
       return Center(
-        child: CircularProgressIndicator(color: AppColors.primaryDeep),
+        child: CircularProgressIndicator(color: AppColors.accentDeep(context)),
       );
     }
     final error = errorMessage;
@@ -282,7 +282,7 @@ class _ViewSwitchButton extends StatelessWidget {
       duration: const Duration(milliseconds: 220),
       decoration: BoxDecoration(
         color: highlighted
-            ? AppColors.primaryDeep.withValues(alpha: 0.18)
+            ? AppColors.accentDeep(context).withValues(alpha: 0.18)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
       ),
@@ -292,7 +292,7 @@ class _ViewSwitchButton extends StatelessWidget {
               ? Icons.view_list_rounded
               : Icons.grid_on_rounded,
           size: 20,
-          color: highlighted ? AppColors.primaryDeep : null,
+          color: highlighted ? AppColors.accentDeep(context) : null,
         ),
         tooltip: viewModel.showScheduleGrid ? '列表视图' : '课表视图',
         onPressed: viewModel.toggleResultView,
@@ -425,10 +425,10 @@ class CourseQueryLessonTile extends StatelessWidget {
                         ),
                         child: Text(
                           canAudit ? '可蹭' : '冲突',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.primaryDeep,
+                            color: AppColors.accentDeep(context),
                           ),
                         ),
                       ),
@@ -796,9 +796,9 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                       child: IgnorePointer(
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: AppColors.isDark(context)
-                                ? const Color(0x223E8ED0)
-                                : const Color(0x509A8AE6),
+                            color: AppColors.accentDeep(context).withValues(
+                              alpha: AppColors.isDark(context) ? 0.13 : 0.31,
+                            ),
                           ),
                         ),
                       ),
@@ -821,7 +821,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
                                 color: highlightedDayIndex == index
-                                    ? AppColors.primaryDeep
+                                    ? AppColors.accentDeep(context)
                                     : AppColors.textPrimary(context),
                               ),
                             ),

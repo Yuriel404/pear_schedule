@@ -61,7 +61,7 @@ const featureEntries = <FeatureEntry>[
     kind: FeatureEntryKind.undergraduateOnly,
   ),
   FeatureEntry(data: QuickEntryData('自定义课程', Icons.edit_calendar_outlined)),
-  FeatureEntry(data: QuickEntryData('馆藏检索', Icons.local_library_outlined)),
+  FeatureEntry(data: QuickEntryData('i图书馆', Icons.local_library_outlined)),
   FeatureEntry(
     data: QuickEntryData('失物招领', Icons.volunteer_activism_outlined),
     webUrl: lostFoundPortalUrl,

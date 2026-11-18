@@ -65,7 +65,7 @@ class FeedbackGroupPage extends StatelessWidget {
                     Icon(
                       Icons.forum_outlined,
                       size: 20,
-                      color: AppColors.primaryDeep,
+                      color: AppColors.accentDeep(context),
                     ),
                     const SizedBox(width: 8),
                     Text(
@@ -94,7 +94,7 @@ class FeedbackGroupPage extends StatelessWidget {
                   child: FilledButton.icon(
                     onPressed: () => _open(context),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primaryDeep,
+                      backgroundColor: AppColors.accentDeep(context),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     icon: const Icon(Icons.open_in_new_rounded, size: 18),

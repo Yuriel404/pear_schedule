@@ -149,7 +149,7 @@ class _WebVpnPageState extends State<WebVpnPage> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
             ),
             child: const Text('添加'),
           ),
@@ -187,7 +187,7 @@ class _WebVpnPageState extends State<WebVpnPage> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
             ),
             child: const Text('移除'),
           ),
@@ -234,7 +234,7 @@ class _WebVpnPageState extends State<WebVpnPage> {
               icon: const Icon(Icons.add_rounded, size: 18),
               label: const Text('添加常用服务'),
               style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primaryDeep,
+                foregroundColor: AppColors.accentDeep(context),
                 minimumSize: const Size.fromHeight(40),
               ),
             ),
@@ -372,7 +372,7 @@ class _WebVpnPageState extends State<WebVpnPage> {
             child: FilledButton(
               onPressed: _convert,
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDeep,
+                backgroundColor: AppColors.accentDeep(context),
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
               child: const Text('生成 WebVPN 链接'),
@@ -419,7 +419,7 @@ class _WebVpnPageState extends State<WebVpnPage> {
                         child: FilledButton(
                           onPressed: () => unawaited(_openUrl(_resultUrl!)),
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primaryDeep,
+                            backgroundColor: AppColors.accentDeep(context),
                           ),
                           child: const Text('打开'),
                         ),

@@ -11,6 +11,7 @@ import '../viewmodels/schedule_view_model.dart';
 // 主 chunk（课表网格本身在首屏）。调用前先 loadLibrary，见 _editCourse。
 import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
+import '../app/motion_spec.dart';
 import '../data/course_abbreviations.dart';
 import '../data/course_color_sets.dart';
 import '../models/background_image_transform.dart';
@@ -24,7 +25,7 @@ import 'app_confirm_dialog.dart';
 import 'course_code_link.dart';
 import 'course_text_display.dart';
 import 'detail_row.dart';
-import 'hsv_color_picker.dart';
+import 'app_color_picker.dart';
 import 'schedule_row_height.dart';
 import 'schedule_time_axis.dart';
 import 'text_fit.dart';
@@ -48,6 +49,7 @@ class ScheduleGrid extends StatefulWidget {
     this.transitionDirection = 1,
     this.onEmptySlotLongPress,
     this.peerOverlayCourses = const [],
+    this.bottomScrollPadding = 0,
     required this.onRefresh,
   });
 
@@ -72,12 +74,23 @@ class ScheduleGrid extends StatefulWidget {
   /// 叠加显示的「同学的课」。画在自己的课程下面，所以重叠处仍以我的课为准。
   final List<PeerOverlayCourse> peerOverlayCourses;
 
+  /// 底部被悬浮导航条盖住的那一段高度。
+  ///
+  /// 课表体积上要**铺到屏幕最底**（胶囊浮在它上面，不留白缝），但最下面一两
+  /// 节不能被胶囊永久遮死。做法：视口高度照旧（行高按它反推），把这层高度
+  /// 作为**额外的滚动区间**垫在内容末尾——初始位置看得到日期表头，往上滑一点
+  /// 就能把最后几节挪到胶囊上方。
+  ///
+  /// 传 0（默认）时行为与以前完全一致：内容高度 = 视口高度、滚动范围为 0。
+  final double bottomScrollPadding;
+
   /// 下拉刷新回调：课表区域的下拉手势最终交给它处理。
   ///
-  /// 课表内容的高度恒等于视口高度（rowHeight 由视口高度反推，见下方推导），
-  /// 因此滚动范围始终是 0：滚动视图换成 [AlwaysScrollableScrollPhysics] 后，
-  /// 下拉只产生 overscroll（课表内容不会真的被滚走），正好由 RefreshIndicator
-  /// 接管，也不存在与课表自身滚动抢手势的问题。
+  /// 没有 [bottomScrollPadding] 时内容高度 = 视口高度（rowHeight 由视口高度
+  /// 反推，见下方推导），滚动范围是 0：滚动视图换成
+  /// [AlwaysScrollableScrollPhysics] 后下拉只产生 overscroll（课表内容不会被
+  /// 滚走），正好由 RefreshIndicator 接管。垫了底部滚动区之后多出一小段可滚动
+  /// 区间，但起点仍在顶部，下拉照样先走 overscroll。
   final Future<void> Function() onRefresh;
 
   @override
@@ -485,7 +498,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.primaryDeep,
+                      color: AppColors.accentDeep(context),
                     ),
                   ),
                 ),
@@ -572,7 +585,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       minimumSize: const Size(0, 36),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      foregroundColor: AppColors.primaryDeep,
+                      foregroundColor: AppColors.accentDeep(context),
                     ),
                     onPressed: () => _deleteCustomCourse(item),
                     icon: const Icon(Icons.delete_outline_rounded, size: 18),
@@ -602,7 +615,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     size: 19,
                     color: customColorValue == null
                         ? AppColors.textSecondary(context)
-                        : AppColors.primaryDeep,
+                        : AppColors.accentDeep(context),
                   ),
                 ),
                 TextButton.icon(
@@ -618,9 +631,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     }
                     onCourseUpdated(updatedCourse);
                   },
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.edit_rounded,
-                    color: AppColors.primaryDeep,
+                    color: AppColors.accentDeep(context),
                   ),
                   label: const Text('编辑'),
                 ),
@@ -629,8 +642,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             // 调色区就展开在按钮行下方，不再开第二层弹层：不叠遮罩、不盖住
             // 卡片，改完抬头就能看到标题旁那块颜色已经变了。
             AnimatedSize(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
+              duration: MotionSpec.durationOf(context, MotionSpec.state),
+              curve: MotionSpec.decelerate,
               alignment: Alignment.topCenter,
               child: _expandedColorIdentity == colorIdentity
                   ? _CourseColorPanel(
@@ -1183,6 +1196,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         };
         final totalWidth = viewportWidth;
         final totalHeight = headerHeight + totalSectionUnits * rowHeight;
+        // 内容比课表本身多出来的那一段：只为让「被胶囊盖住的底部」能滑上来。
+        final contentHeight = totalHeight + widget.bottomScrollPadding;
         double sectionTop(int sectionIndex) {
           var unitsBefore = 0.0;
           for (
@@ -1264,12 +1279,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final primaryTextColor = AppColors.textPrimary(context);
         final secondaryTextColor = AppColors.textSecondary(context);
         final dividerColor = AppColors.divider(context);
-        final highlightColor = AppColors.isDark(context)
-            ? const Color(0x223E8ED0)
-            : const Color(0x709A8AE6);
-        final highlightEdgeColor = AppColors.isDark(context)
-            ? const Color(0xAA7EC8FF)
-            : const Color(0x908F7BFF);
+        final accent = AppColors.accentDeep(context);
+        final highlightColor = accent.withValues(
+          alpha: AppColors.isDark(context) ? 0.13 : 0.44,
+        );
+        final highlightEdgeColor = accent.withValues(
+          alpha: AppColors.isDark(context) ? 0.67 : 0.56,
+        );
         // 重叠课程逐层错开几像素，保证下层卡片始终露出一角可点可见。
         // 设置里关掉后回到原始的完全重叠排布。
         final overlapLayers = _overlapLayers();
@@ -1338,7 +1354,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 },
                 child: SizedBox(
                   width: totalWidth,
-                  height: totalHeight,
+                  height: contentHeight,
                   child: Stack(
                     children: [
                       Positioned.fill(
@@ -1365,7 +1381,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                           Positioned(
                             left: timeColumnWidth + index * dayColumnWidth,
                             top: 0,
-                            bottom: 0,
+                            // 列描边到课表真实底边为止，不跟着滚动垫底往下延伸。
+                            bottom: widget.bottomScrollPadding,
                             child: Container(width: 0.5, color: dividerColor),
                           ),
                       if (showGridHorizontal)
@@ -1525,9 +1542,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                         ),
                       Positioned.fill(
                         child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 260),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
+                          duration:
+                              MotionSpec.durationOf(context, MotionSpec.state),
+                          switchInCurve: MotionSpec.decelerate,
+                          switchOutCurve: MotionSpec.accelerate,
                           layoutBuilder: (currentChild, previousChildren) {
                             return Stack(
                               fit: StackFit.expand,
@@ -2571,8 +2589,8 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
       );
       controller.animateTo(
         next,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+        duration: MotionSpec.durationOf(context, MotionSpec.state),
+        curve: MotionSpec.decelerate,
       );
     });
   }
@@ -2635,7 +2653,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
   }
 
   Future<void> _openPicker(Color initial) async {
-    final picked = await showHsvColorPicker(
+    final picked = await showAppColorPicker(
       context,
       initial: initial,
       title: '选择课程颜色',
@@ -2749,7 +2767,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                       minimumSize: const Size(0, 34),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       foregroundColor: _showHex
-                          ? AppColors.primaryDeep
+                          ? AppColors.accentDeep(context)
                           : AppColors.textSecondary(context),
                     ),
                     onPressed: _toggleHex,
@@ -2803,7 +2821,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                       fontSize: 12.5,
                       fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
                       color: isActive
-                          ? AppColors.primaryDeep
+                          ? AppColors.accentDeep(context)
                           : AppColors.textSecondary(context),
                     ),
                   ),
@@ -2814,7 +2832,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.primaryDeep.withValues(alpha: 0.75),
+                        color: AppColors.accentDeep(context).withValues(alpha: 0.75),
                       ),
                     ),
                   ],
@@ -3015,7 +3033,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
         : '这一次 §${widget.course.startSection + 1}';
     return Material(
       color: selected
-          ? AppColors.primaryDeep.withValues(alpha: 0.14)
+          ? AppColors.accentDeep(context).withValues(alpha: 0.14)
           : Colors.transparent,
       borderRadius: BorderRadius.circular(7),
       child: InkWell(
@@ -3030,7 +3048,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
             borderRadius: BorderRadius.circular(7),
             border: Border.all(
               color: selected
-                  ? AppColors.primaryDeep.withValues(alpha: 0.55)
+                  ? AppColors.accentDeep(context).withValues(alpha: 0.55)
                   : AppColors.divider(context),
             ),
           ),
@@ -3041,7 +3059,7 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
               height: 1.2,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               color: selected
-                  ? AppColors.primaryDeep
+                  ? AppColors.accentDeep(context)
                   : AppColors.textSecondary(context),
             ),
           ),
@@ -3096,9 +3114,9 @@ class _CourseColorSwatch extends StatelessWidget {
               borderRadius: BorderRadius.circular(9),
               border: Border.all(
                 color: selected
-                    ? AppColors.primaryDeep
+                    ? AppColors.accentDeep(context)
                     : inherited
-                    ? AppColors.primaryDeep.withValues(alpha: 0.45)
+                    ? AppColors.accentDeep(context).withValues(alpha: 0.45)
                     : const Color(0x22000000),
                 width: selected ? 2.2 : (inherited ? 1.6 : 0.8),
               ),

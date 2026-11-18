@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart' show Color;
 import '../data/schedule_data.dart';
 import '../models/course_adjustment.dart';
+import '../models/course_adjustment_resolver.dart';
 import '../models/background_image_transform.dart';
 import '../models/exam_entry.dart';
 import '../models/course_block_data.dart';
@@ -28,6 +29,11 @@ class ScheduleViewModel extends ViewModel {
   }
   final AccountRepository _account;
   final SettingsRepository _settings;
+
+  /// 本地调整的命中与套用规则（与周次变化提醒共用同一份实现）。
+  late final CourseAdjustmentResolver _adjustments = CourseAdjustmentResolver(
+    (course) => _schedule.adjustmentsFor(course),
+  );
   List<ExamEntry> get exams => _exams.exams;
   bool get hasLiveData => _schedule.hasLiveData;
 
@@ -116,35 +122,15 @@ class ScheduleViewModel extends ViewModel {
   }
 
   CourseBlockData _effective(CourseBlockData course, int? week) {
-    // 只对教务返回的课程生效：考试块与自定义课程不参与调整。
-    if (course.source != CourseDataSource.remote) return course;
-    final adjustment = _matchAdjustment(course, week);
-    if (adjustment == null) return course;
-    return course.copyWith(
-      startSection: adjustment.startSection ?? course.startSection,
-      sectionCount: adjustment.sectionCount ?? course.sectionCount,
-      location: adjustment.changesLocation
-          ? adjustment.location!.trim()
-          : course.location,
-    );
+    // 命中与套用规则在 CourseAdjustmentResolver 里：周次变化提醒要在同一份
+    // 「用户实际看到的课表」上做对比，两处必须共用一套，不能各写一遍。
+    return _adjustments.effective(course, week);
   }
 
   /// 命中规则：星期一致且周次匹配；指定周次的调整优先于全学期调整，
   /// 多条命中时取最近编辑的一条。
   CourseAdjustment? _matchAdjustment(CourseBlockData course, int? week) {
-    final candidates =
-        _schedule
-            .adjustmentsFor(course)
-            .where((item) => item.dayIndex == course.dayIndex)
-            .where(
-              (item) =>
-                  week == null ? item.isPermanent : item.appliesToWeek(week),
-            )
-            .toList()
-          ..sort((left, right) => right.updatedAt.compareTo(left.updatedAt));
-    if (candidates.isEmpty) return null;
-    final specific = candidates.where((item) => !item.isPermanent).toList();
-    return specific.isEmpty ? candidates.first : specific.first;
+    return _adjustments.match(course, week);
   }
 
   /// 详情页用：当前正作用于该卡片的调整（无则 null）。

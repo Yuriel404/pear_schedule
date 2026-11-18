@@ -71,7 +71,7 @@ class _ScreenshotHintBanner extends StatelessWidget {
                 Icon(
                   Icons.shield_outlined,
                   size: 18,
-                  color: AppColors.primaryDeep,
+                  color: AppColors.accentDeep(context),
                 ),
                 const SizedBox(width: 10),
                 Expanded(

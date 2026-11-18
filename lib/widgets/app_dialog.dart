@@ -12,7 +12,7 @@
 /// - **结构**：可选图标 + 标题区 + 内容区 + 操作按钮区 + 可选右上角关闭按钮。
 /// - **交互状态**：所有按钮都是 MD 按钮（[FilledButton] / [TextButton]），悬停
 ///   8%、聚焦 12%、按下 12%、禁用 38% 的状态层由 Material 内置实现，不需要自己
-///   画；动效用 MD3 的 emphasized 曲线（见 [_md3EmphasizedDecelerate]）。
+///   画；动效用 MD3 的 emphasized 曲线（见 [MotionSpec]）。
 /// - **响应式**：宽度取 `min(560, 屏幕宽 - 48)`（MD3 建议 280~560dp、左右各
 ///   24dp 边距）；操作按钮在窄屏改为纵向堆叠，且主操作排在最后（MD3 规范：
 ///   堆叠时主要动作在最下方，符合拇指触达习惯）。
@@ -69,6 +69,8 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../app/motion_spec.dart';
 
 /// MD3 动作按钮的语义级别，决定用哪种 MD 按钮与颜色。
 enum AppDialogActionVariant {
@@ -333,23 +335,12 @@ class AppDialog extends StatelessWidget {
   }
 }
 
-/// MD3 标准动效令牌：`emphasizedDecelerate`，cubic-bezier(0.05, 0.7, 0.1, 1.0)。
-///
-/// Flutter 没有内建这条曲线（只有 easeOutCubic 之类的近似），但 MD3 的动效
-/// 规范给了确切控制点，这里照抄，保证「进场快、收尾稳」的手感。
-const Curve _md3EmphasizedDecelerate = Cubic(0.05, 0.7, 0.1, 1.0);
-
-/// MD3 标准动效令牌：`emphasizedAccelerate`，cubic-bezier(0.3, 0.0, 0.8, 0.15)。
-///
-/// 用于退出：起步慢、结尾快，让弹窗「干脆地离开」。
-const Curve _md3EmphasizedAccelerate = Cubic(0.3, 0.0, 0.8, 0.15);
-
 /// 打开一个 MD3 弹窗，返回结果由调用方通过 `Navigator.pop(value)` 决定。
 ///
 /// 参数见 [AppDialog]；这里额外处理的是**遮罩**与**动效**：
 /// - 遮罩色取 `ColorScheme.scrim` 的 32% 不透明度（MD3 规范值）；
-/// - 进入 250ms（MD3 `medium1`）、退出 200ms（MD3 `short4`），配合上面的
-///   emphasized 曲线；
+/// - 进出统一 250ms（[MotionSpec.medium]），配合 emphasized 曲线：
+///   进场「快进稳停」，退场「干脆利落」；
 /// - `barrierLabel` 是无障碍必需项：读屏用户需要知道「点击这块区域会发生什么」。
 Future<T?> showAppDialog<T>({
   required BuildContext context,
@@ -370,12 +361,12 @@ Future<T?> showAppDialog<T>({
     barrierDismissible: barrierDismissible,
     barrierLabel: barrierLabel,
     barrierColor: colors.scrim.withValues(alpha: 0.32),
-    transitionDuration: const Duration(milliseconds: 250),
+    transitionDuration: MotionSpec.medium,
     transitionBuilder: (context, animation, secondaryAnimation, child) {
       final curved = CurvedAnimation(
         parent: animation,
-        curve: _md3EmphasizedDecelerate,
-        reverseCurve: _md3EmphasizedAccelerate,
+        curve: MotionSpec.emphasizedDecelerate,
+        reverseCurve: MotionSpec.emphasizedAccelerate,
       );
       return FadeTransition(
         opacity: curved,

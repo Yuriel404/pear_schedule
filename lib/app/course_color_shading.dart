@@ -28,19 +28,82 @@ const _luminanceTolerance = 0.008;
 
 final _cache = <int, Color>{};
 
-Color _solveLightness(double hue, double saturation) {
+/// 应用中心入口图标的「减淡底色」：保留主题色色相，提亮、降饱和成淡色块。
+///
+/// 比直接用 `primaryContainer` 更贴主题色——后者经过 M3 色调板映射，某些
+/// seed（如红、青）会偏灰或偏粉，看不出是「主题色的淡版」。这里固定取
+/// hue，明度锁 0.90、饱和度压到 0.35，得到一族稳定的淡色底。
+Color appIconTintFromAccent(Color accent) {
+  final hsl = HSLColor.fromColor(accent);
+  return HSLColor.fromAHSL(1, hsl.hue, 0.35, 0.90).toColor();
+}
+
+/// 全局统一的「次要色 / 淡底」：与应用中心图标底色使用同一套减淡算法。
+///
+/// 以前用 M3 `primaryContainer`，某些 seed（如青）会被色调板映射成高饱和的
+/// 鲜亮浅蓝，和图标那种低饱和淡底放在一起明显不是一族。这里直接复用
+/// [appIconTintFromAccent] 的 hue + 固定饱和/明度配方，让导航选中胶囊、
+/// 占位底、序号底等所有淡底都跟图标同步。
+///
+/// 深色主题下浅底会让 M3 的浅色 primary 文字看不清，因此再过一遍
+/// [darkCourseSurface] 压到低亮度带（色相仍来自同一套派生）。
+Color secondarySurfaceFromAccent(Color accent, {required bool dark}) {
+  final tint = appIconTintFromAccent(accent);
+  return dark ? darkCourseSurface(tint) : tint;
+}
+
+/// 应用中心入口图标的「加深线条色」：保留主题色色相，压暗、提饱和成深线条。
+///
+/// 与原淡底配对的深紫（0xFF4B3B82）相对：明度锁 0.32、饱和度 0.55，
+/// 任意主题色都能得到同色系的深线条，且在淡底上有足够对比度。
+Color appIconInkFromAccent(Color accent) {
+  final hsl = HSLColor.fromColor(accent);
+  return HSLColor.fromAHSL(1, hsl.hue, 0.55, 0.32).toColor();
+}
+
+/// 把任意主题色投影成课表顶部 Hero 的表面色。
+///
+/// 保留色相、压到中低饱和（避免亮黄/荧光绿刺眼），再把相对亮度锁到
+/// 原品牌紫所在的亮度带：浅色约 0.28、深色约 0.15。
+Color heroSurfaceFromAccent(Color accent, {required bool dark}) {
+  final hsl = HSLColor.fromColor(accent);
+  final saturation = (hsl.saturation * 0.55 + 0.20).clamp(0.20, 0.55);
+  return _solveLightness(hsl.hue, saturation, target: dark ? 0.15 : 0.28);
+}
+
+/// 扫码登录卡头部的品牌渐变：从主题色派生同色相的一深一浅两色。
+///
+/// 两端都锁在中低亮度带（0.12 / 0.18），比 Hero 表面更深一档。这样无论
+/// 用户选什么主题色（含亮黄），头部固定用的白色标题都有 >= 4.5:1 的对比度。
+List<Color> brandGradientFromAccent(Color accent) {
+  final hsl = HSLColor.fromColor(accent);
+  final saturation = (hsl.saturation * 0.6 + 0.20).clamp(0.20, 0.60);
+  return [
+    _solveLightness(hsl.hue, saturation, target: 0.12),
+    _solveLightness(hsl.hue, saturation, target: 0.18),
+  ];
+}
+
+Color _solveLightness(
+  double hue,
+  double saturation, {
+  double target = _targetLuminance,
+}) {
+  // 上限要够高：紫色这类色相在 lightness=0.55 时相对亮度仅约 0.12，
+  // 够不到 Hero 浅色目标 0.28；放宽到 0.95 二分才能收敛到目标亮度带。
+  // 二分对亮度单调，放宽上限不影响原课程卡片 0.085 目标的收敛结果。
   var low = 0.05;
-  var high = 0.55;
+  var high = 0.95;
   var best = HSLColor.fromAHSL(1, hue, saturation, low).toColor();
   for (var i = 0; i < 18; i++) {
     final mid = (low + high) / 2;
     final candidate = HSLColor.fromAHSL(1, hue, saturation, mid).toColor();
     best = candidate;
     final luminance = candidate.computeLuminance();
-    if ((luminance - _targetLuminance).abs() <= _luminanceTolerance) {
+    if ((luminance - target).abs() <= _luminanceTolerance) {
       return candidate;
     }
-    if (luminance > _targetLuminance) {
+    if (luminance > target) {
       high = mid;
     } else {
       low = mid;

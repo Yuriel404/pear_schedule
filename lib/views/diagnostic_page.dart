@@ -223,7 +223,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       margin: const EdgeInsets.only(bottom: 4),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.primaryTint.withValues(
+        color: AppColors.accentTint(context).withValues(
           alpha: AppColors.isDark(context) ? 0.16 : 0.6,
         ),
         borderRadius: BorderRadius.circular(12),
@@ -237,7 +237,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               Icon(
                 Icons.warning_amber_rounded,
                 size: 18,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
               const SizedBox(width: 6),
               Text(
@@ -360,7 +360,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             icon: const Icon(Icons.ios_share_rounded, size: 18),
             label: const Text('导出并分享全部日志'),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
           ),
@@ -431,7 +431,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
         ? const Color(0xFF3A6EA5)
         : entry.isResult
         ? const Color(0xFF2E9E6B)
-        : AppColors.primaryDeep;
+        : AppColors.accentDeep(context);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -568,7 +568,7 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
                   icon: const Icon(Icons.open_in_full_rounded, size: 14),
                   label: const Text('查看完整内容'),
                   style: TextButton.styleFrom(
-                    foregroundColor: AppColors.primaryDeep,
+                    foregroundColor: AppColors.accentDeep(context),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     visualDensity: VisualDensity.compact,
                   ),

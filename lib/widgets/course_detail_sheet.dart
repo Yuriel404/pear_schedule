@@ -133,10 +133,10 @@ Future<void> showCourseDetailSheet(
                               ),
                               child: Text(
                                 data.badgeLabel!,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.primaryDeep,
+                                  color: AppColors.accentDeep(context),
                                 ),
                               ),
                             ),

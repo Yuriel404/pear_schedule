@@ -283,7 +283,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                                             viewModel.selectedSections.contains(
                                               section,
                                             )
-                                            ? AppColors.primaryDeep
+                                            ? AppColors.accentDeep(context)
                                             : AppColors.divider(context),
                                       ),
                                       labelStyle: TextStyle(
@@ -292,7 +292,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                                             viewModel.selectedSections.contains(
                                               section,
                                             )
-                                            ? AppColors.primaryDeep
+                                            ? AppColors.accentDeep(context)
                                             : AppColors.textPrimary(context),
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -328,7 +328,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                                   viewModel.refreshFreeClassrooms();
                                 },
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primaryDeep,
+                            backgroundColor: AppColors.accentDeep(context),
                             disabledBackgroundColor: AppColors.divider(context),
                             minimumSize: const Size.fromHeight(42),
                             padding: const EdgeInsets.symmetric(vertical: 10),
@@ -414,7 +414,7 @@ class _DateModeSwitch extends StatelessWidget {
     final textColor = !enabled
         ? AppColors.textSecondary(context).withValues(alpha: 0.5)
         : selected
-        ? AppColors.primaryDeep
+        ? AppColors.accentDeep(context)
         : AppColors.textSecondary(context);
     return Material(
       color: selected ? AppColors.placeholderTint(context) : Colors.transparent,
@@ -517,7 +517,7 @@ class _QuickDateButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: selected
-                  ? AppColors.primaryDeep
+                  ? AppColors.accentDeep(context)
                   : AppColors.divider(context),
             ),
           ),
@@ -527,7 +527,7 @@ class _QuickDateButton extends StatelessWidget {
               fontSize: 12.5,
               fontWeight: FontWeight.w700,
               color: selected
-                  ? AppColors.primaryDeep
+                  ? AppColors.accentDeep(context)
                   : AppColors.textPrimary(context),
             ),
           ),

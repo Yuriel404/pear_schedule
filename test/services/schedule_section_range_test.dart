@@ -136,6 +136,170 @@ void main() {
       expect(block.sectionRangeUnconfirmed, isFalse);
     });
 
+    test('同一格里的多段周次全部保留：导出只画了 13 周，14-19 周从网格补', () {
+      // 实测 2026-2027-1：周六晚上《AI大模型原理与应用》教务挂了
+      // 「13(周)」和「14-19(周)」两段，打印导出常只画其中一段。
+      final blocks = service.debugMergeScheduleSources(
+        xlsLessons: [
+          lesson(
+            name: 'AI大模型原理与应用',
+            dayIndex: 5,
+            bigSectionIndex: 4,
+            weeks: const [13],
+            classroom: 'Ⅳ-C209',
+            teacher: '肖咪咪,古晓宇',
+          ),
+        ],
+        sectionRangesByKey: {
+          'AI大模型原理与应用|星期六|第五大节': [(11, 13)],
+        },
+        gridItems: [
+          (
+            name: 'AI大模型原理与应用',
+            day: '星期六',
+            bigSection: '第五大节',
+            weeks: '13(周)',
+            classroom: 'Ⅳ-C209',
+            teacher: '肖咪咪,古晓宇',
+            groupName: '',
+          ),
+          (
+            name: 'AI大模型原理与应用',
+            day: '星期六',
+            bigSection: '第五大节',
+            weeks: '14-19(周)',
+            classroom: 'Ⅳ-C209',
+            teacher: '肖咪咪,古晓宇',
+            groupName: '',
+          ),
+        ],
+      );
+
+      expect(blocks, hasLength(2));
+      expect(
+        blocks.map((block) => block.activeWeeks).toList(),
+        [
+          [13],
+          [14, 15, 16, 17, 18, 19],
+        ],
+      );
+      // 位置与字段都照旧，补出来的那段不是无主课块。
+      expect(blocks.every((block) => block.dayIndex == 5), isTrue);
+      expect(blocks.every((block) => block.startSection == 10), isTrue);
+      expect(blocks.every((block) => block.location == 'Ⅳ-C209'), isTrue);
+    });
+
+    test('网格多段与导出周次重复时只出一块，不会叠出重复卡片', () {
+      final blocks = service.debugMergeScheduleSources(
+        xlsLessons: [
+          lesson(
+            name: '体育（Ⅲ）',
+            dayIndex: 3,
+            bigSectionIndex: 2,
+            weeks: const [4, 5, 7, 8, 9, 10],
+          ),
+        ],
+        gridItems: [
+          (
+            name: '体育（Ⅲ）',
+            day: '星期四',
+            bigSection: '第三大节',
+            weeks: '4-5,7-10(周)',
+            classroom: '二运篮球场',
+            teacher: '崔浩然',
+            groupName: '',
+          ),
+        ],
+      );
+
+      expect(blocks, hasLength(1));
+      expect(blocks.single.activeWeeks, [4, 5, 7, 8, 9, 10]);
+    });
+
+    test('同一格里同一门课的多段周次（没有打印导出）也都能出来', () {
+      final blocks = service.debugMergeScheduleSources(
+        gridItems: [
+          (
+            name: 'AI大模型原理与应用',
+            day: '星期日',
+            bigSection: '第三大节',
+            weeks: '13(周)',
+            classroom: 'Ⅳ-C209',
+            teacher: '肖咪咪,古晓宇',
+            groupName: '',
+          ),
+          (
+            name: 'AI大模型原理与应用',
+            day: '星期日',
+            bigSection: '第三大节',
+            weeks: '10(周)',
+            classroom: 'Ⅳ-C209',
+            teacher: '肖咪咪,古晓宇',
+            groupName: '',
+          ),
+        ],
+      );
+
+      expect(blocks, hasLength(2));
+      expect(
+        blocks.map((block) => block.activeWeeks).toList(),
+        [
+          [13],
+          [10],
+        ],
+      );
+    });
+
+    test('罗马数字与拉丁字母写法不一致：仍合并成一块，课程号照拿', () {
+      // 教务对同一门课的不同数据源会摇摆：打印导出写「（Ⅰ）」（U+2160），
+      // 明细列表写「(I)」（拉丁字母）。归一化不折叠的话，`_scheduleKey` 会把
+      // 它们分成两个键，三源合并不上、明细里的课程号也查不到。
+      final blocks = service.debugMergeScheduleSources(
+        xlsLessons: [lesson(name: '高等数学（Ⅰ）', classroom: 'IV-106')],
+        sectionRangesByKey: {
+          '高等数学(I)|星期一|第一大节': [(1, 2)],
+        },
+        courseInfoByName: {
+          '高等数学(I)': (courseCode: '11210001', credit: '5'),
+        },
+      );
+
+      expect(blocks, hasLength(1));
+      final block = blocks.single;
+      expect(block.courseCode, '11210001'); // 明细列表里的课程号
+      expect(block.credit, '5');
+      expect(block.startSection, 0);
+      expect(block.sectionCount, 2); // 明细的 1-2 节覆盖整个大节
+      expect(block.sectionRangeUnconfirmed, isFalse);
+    });
+
+    test('归一化不碰【英】：双语课的标注照原样进卡片标题', () {
+      // 「使用英文括号」选项只换圆括号（见 scheduleCardText），归一化也只换
+      // 圆括号。`【英】` 是语义标记，不是排版差异，一旦被折成 `[英]` 就回不去了。
+      final blocks = service.debugMergeScheduleSources(
+        xlsLessons: [lesson(name: '机器人导论【英】')],
+        sectionRangesByKey: {
+          '机器人导论【英】|星期一|第一大节': [(1, 2)],
+        },
+      );
+
+      expect(blocks.single.title, '机器人导论【英】');
+    });
+
+    test('英文课名里的拉丁字母不会被当成罗马数字折叠', () {
+      // 罗马数字折叠只认 U+2160–U+217F 区段的独立字符，拉丁 I / V / X 不碰。
+      // 这条测试是给以后想「顺手把拉丁字母也归一化」的人看的。
+      final blocks = service.debugMergeScheduleSources(
+        xlsLessons: [lesson(name: 'MIX 信号处理')],
+        sectionRangesByKey: {
+          'MIX 信号处理|星期一|第一大节': [(1, 2)],
+        },
+      );
+
+      expect(blocks, hasLength(1));
+      expect(blocks.single.title, 'MIX 信号处理');
+    });
+
     test('集中实践 1-10 节直接铺满，覆盖到的四个大节格子只出一块', () {
       final blocks = service.debugMergeScheduleSources(
         xlsLessons: [

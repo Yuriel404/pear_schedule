@@ -80,10 +80,10 @@ class _NoticeItem extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (notice.warning) ...[
-              const Icon(
+              Icon(
                 Icons.error_outline_rounded,
                 size: 18,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
               const SizedBox(width: 6),
             ],
@@ -114,7 +114,7 @@ class _NoticeItem extends StatelessWidget {
             child: TextButton(
               onPressed: () => openLink(url),
               style: TextButton.styleFrom(
-                foregroundColor: AppColors.primaryDeep,
+                foregroundColor: AppColors.accentDeep(context),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 visualDensity: VisualDensity.compact,
               ),

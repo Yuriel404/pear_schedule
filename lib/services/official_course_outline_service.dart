@@ -20,7 +20,10 @@ class OfficialCourseOutlineService {
       return DemoData.courseOutline(mirror.code, isOfficial: true);
     }
     if (mirror.isOfficial) return mirror;
-    final outlineId = officialOutlineIdFromSource(mirror.source);
+    final outlineId = officialOutlineIdFromSource(mirror.source) ??
+        // 镜像没收录这门课（或收录了但没带 source）时，用课程号去培养方案页
+        // 反查 jx02id——官方会陆续新录入大纲，镜像同步总是慢一截。
+        await _api.courseOutlineIdFor(mirror.code);
     if (outlineId == null) return null;
     try {
       final html = await _api.fetchOfficialCourseOutlineHtml(outlineId);

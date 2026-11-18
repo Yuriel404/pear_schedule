@@ -132,7 +132,7 @@ class _AlertDialog extends StatelessWidget {
       backgroundColor: AppColors.card(context),
       title: Row(
         children: [
-          Icon(icon, size: 20, color: AppColors.primaryDeep),
+          Icon(icon, size: 20, color: AppColors.accentDeep(context)),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -236,15 +236,15 @@ class _AlertItem extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryTint,
+                  color: AppColors.accentTint(context),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   highlight!.trim(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.primaryDeep,
+                    color: AppColors.accentDeep(context),
                   ),
                 ),
               ),

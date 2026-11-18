@@ -122,10 +122,20 @@ class LibraryHotLists {
 
 /// 一次检索的结果：命中总数 + 当前页。
 class LibrarySearchResult {
-  const LibrarySearchResult({required this.total, required this.books});
+  const LibrarySearchResult({
+    required this.total,
+    required this.books,
+    this.degraded = false,
+  });
 
   final int total;
   final List<LibraryBook> books;
+
+  /// 是否来自降级通道（`openlink.php`）。
+  ///
+  /// 高级检索接口报错时会自动改走老通道，这时结果里没有相关度排序、
+  /// 也没有分面筛选，界面必须把这件事告诉用户，不能假装一切正常。
+  final bool degraded;
 
   bool get isEmpty => books.isEmpty;
 

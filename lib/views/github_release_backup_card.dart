@@ -488,9 +488,9 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.inventory_2_outlined,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
                 size: 20,
               ),
               const SizedBox(width: 8),
@@ -765,7 +765,7 @@ class _RepositoryPicker extends StatelessWidget {
             Container(
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
-                color: AppColors.primaryDeep.withValues(alpha: 0.08),
+                color: AppColors.accentDeep(context).withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: ListTile(

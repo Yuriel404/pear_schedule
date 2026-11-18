@@ -10,6 +10,8 @@ import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/course_color_shading.dart';
+import '../app/motion_spec.dart';
 import '../app/deferred_navigation.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/remote_notice.dart';
@@ -22,6 +24,7 @@ import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
 import '../widgets/collapsible_release_notes.dart';
+import '../widgets/floating_nav_bar.dart';
 import '../widgets/semester_selector.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
@@ -392,7 +395,7 @@ class _LoginPageState extends State<LoginPage> {
                 FilledButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryDeep,
+                    backgroundColor: AppColors.accentDeep(context),
                   ),
                   child: const Text('知道了'),
                 ),
@@ -415,7 +418,14 @@ class _LoginPageState extends State<LoginPage> {
         // 提示。不可滚动的话，矮屏或小字体设置下底部按钮会被挤出可视区，
         // 表现为「按钮被遮挡、点不到」，因此这里必须用滚动容器。
         return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          // 底部额外留出悬浮导航条压住的高度：退出登录按钮、一卡通等信息
+          // 都在页面最末，被胶囊盖住就点不到了。
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            24 + floatingNavBarInset(context),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -446,6 +456,37 @@ class _LoginPageState extends State<LoginPage> {
                       );
                     },
                   ),
+                  // 日志收集开启后，右上角常驻一个入口：连点「个人」开启过一次，
+                  // 之后从图标进；没开启时不占位，普通用户看不到这个按钮。
+                  ListenableBuilder(
+                    listenable: AppScope.of(context).diagnostics,
+                    builder: (context, _) {
+                      if (!AppScope.of(context).diagnostics.isEnabled) {
+                        return const SizedBox.shrink();
+                      }
+                      return IconButton(
+                        tooltip: '日志收集',
+                        onPressed: () {
+                          AppScope.of(context).diagnostics.addAction(
+                            '打开诊断日志',
+                            detail: '个人右上角',
+                          );
+                          unawaited(
+                            pushDeferredPage(
+                              context,
+                              load: diagnostic_page.loadLibrary,
+                              path: '/diagnostic',
+                              builder: () => diagnostic_page.DiagnosticPage(),
+                            ),
+                          );
+                        },
+                        icon: Icon(
+                          Icons.bug_report_outlined,
+                          color: headerColor,
+                        ),
+                      );
+                    },
+                  ),
                   IconButton(
                     tooltip: '关于',
                     onPressed: () => _showAboutDialog(context),
@@ -466,11 +507,9 @@ class _LoginPageState extends State<LoginPage> {
                 ],
               ),
               const SizedBox(height: 8),
-              Text(
-                viewModel.isLoggedIn
-                    ? '已登录，可在这里查看成绩、重新同步或退出登录。'
-                    : '登录教务系统以同步课表。',
-              ),
+              // 已登录时不再展示说明行，避免与账号卡片的标题重复。
+              if (!viewModel.isLoggedIn)
+                const Text('登录教务系统以同步课表。'),
               const SizedBox(height: 20),
               const LoginCard(),
             ],
@@ -493,7 +532,7 @@ class _UpdateCapsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.primaryDeep.withValues(alpha: 0.12),
+      color: AppColors.accentDeep(context).withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(999),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
@@ -506,7 +545,7 @@ class _UpdateCapsule extends StatelessWidget {
               Icon(
                 Icons.system_update_alt_rounded,
                 size: 15,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
               const SizedBox(width: 5),
               Text(
@@ -514,7 +553,7 @@ class _UpdateCapsule extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.primaryDeep,
+                  color: AppColors.accentDeep(context),
                 ),
               ),
             ],
@@ -592,9 +631,7 @@ class _AboutFeedbackLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final linkColor = AppColors.isDark(context)
-        ? AppColors.primary
-        : AppColors.primaryDeep;
+    final linkColor = AppColors.accentDeep(context);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -982,7 +1019,7 @@ class _LoginCardState extends State<LoginCard> {
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDeep,
+                backgroundColor: AppColors.accentDeep(context),
               ),
               child: const Text('知道了'),
             ),
@@ -1181,21 +1218,11 @@ class _LoginCardState extends State<LoginCard> {
       builder: (context, child) {
         _scheduleRestoreInputsFromStore();
 
-        return Container(
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.shadow(context),
-                blurRadius: 18,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        // 内容直接铺在页面背景上，不再套一层大卡片。
+        // 顶部标题行与这里共用页面左右留白（父级 SingleChildScrollView 已有
+        // 20px padding），故这里不再加水平 padding，避免内容比标题缩进一截。
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (viewModel.isLoggedIn)
                 _LoggedInPanel(
@@ -1218,13 +1245,13 @@ class _LoginCardState extends State<LoginCard> {
                 // 两种方式共用同一张卡片：AnimatedSize 让高度平滑变化，
                 // AnimatedSwitcher 负责内容淡入淡出，切换时不会跳一下。
                 AnimatedSize(
-                  duration: const Duration(milliseconds: 260),
-                  curve: Curves.easeInOutCubic,
+                  duration: MotionSpec.durationOf(context, MotionSpec.medium),
+                  curve: MotionSpec.balanced,
                   alignment: Alignment.topCenter,
                   child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
+                    duration: MotionSpec.durationOf(context, MotionSpec.state),
+                    switchInCurve: MotionSpec.decelerate,
+                    switchOutCurve: MotionSpec.accelerate,
                     layoutBuilder: (current, previous) => Stack(
                       alignment: Alignment.topCenter,
                       children: [...previous, ?current],
@@ -1271,21 +1298,14 @@ class _LoginCardState extends State<LoginCard> {
                                   ),
                                   if (viewModel.needsLoginCaptcha) ...[
                                     const SizedBox(height: 16),
-                                    Container(
-                                      width: double.infinity,
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.cardSoft(context),
-                                        borderRadius: BorderRadius.circular(18),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: _InputField(
-                                              label: '验证码',
-                                              controller: _captchaController,
-                                            ),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: _InputField(
+                                            label: '验证码',
+                                            controller: _captchaController,
                                           ),
+                                        ),
                                           const SizedBox(width: 12),
                                           Material(
                                             color: Colors.transparent,
@@ -1318,7 +1338,6 @@ class _LoginCardState extends State<LoginCard> {
                                           ),
                                         ],
                                       ),
-                                    ),
                                   ],
                                   _ForceSingleSessionOption(
                                     value: viewModel.forceSingleSessionLogin,
@@ -1351,7 +1370,7 @@ class _LoginCardState extends State<LoginCard> {
                                           ? null
                                           : _submit,
                                       style: FilledButton.styleFrom(
-                                        backgroundColor: AppColors.primaryDeep,
+                                        backgroundColor: AppColors.accentDeep(context),
                                         padding: const EdgeInsets.symmetric(
                                           vertical: 16,
                                         ),
@@ -1473,7 +1492,6 @@ class _LoginCardState extends State<LoginCard> {
                 ],
               ],
             ],
-          ),
         );
       },
     );
@@ -1527,12 +1545,12 @@ class _LoggedInPanel extends StatelessWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(
-                color: AppColors.primaryTint,
+                color: AppColors.appIconBackground(context),
                 borderRadius: BorderRadius.circular(18),
               ),
               child: Icon(
                 Icons.verified_user_rounded,
-                color: AppColors.primaryDeep,
+                color: AppColors.appIconForeground(context),
               ),
             ),
             const SizedBox(width: 14),
@@ -1564,8 +1582,14 @@ class _LoggedInPanel extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: AppColors.primaryTint.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(12),
+              color: AppColors.accentTint(context).withValues(alpha: 0.28),
+              borderRadius: BorderRadius.circular(14),
+              border: Border(
+                left: BorderSide(
+                  color: AppColors.accentDeep(context),
+                  width: 3,
+                ),
+              ),
             ),
             child: Text(
               '当前内容全部来自本机演示数据，不会连接统一身份认证、教务处或学校其他服务。',
@@ -1643,7 +1667,7 @@ class _LoggedInPanel extends StatelessWidget {
           child: FilledButton(
             onPressed: isLoading ? null : onRefresh,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDeep,
+              backgroundColor: AppColors.accentDeep(context),
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
             child: isLoading
@@ -1678,7 +1702,7 @@ class _LoggedInPanel extends StatelessWidget {
                       },
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 14),
-                  foregroundColor: AppColors.primaryDeep,
+                  foregroundColor: AppColors.accentDeep(context),
                 ),
                 child: const Text('退出登录'),
               ),
@@ -1765,11 +1789,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(top: 4, bottom: 4),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1897,7 +1917,7 @@ class _PersonalDataTile extends StatelessWidget {
               Icon(
                 Ehall2PersonalDataItem.displayIcon(item.wid),
                 size: 15,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
               const SizedBox(width: 6),
               Flexible(
@@ -1993,7 +2013,7 @@ class _CampusNetworkDialog extends StatelessWidget {
       actionsPadding: const EdgeInsets.fromLTRB(16, 12, 24, 16),
       title: Row(
         children: [
-          Icon(Icons.wifi_rounded, size: 20, color: AppColors.primaryDeep),
+          Icon(Icons.wifi_rounded, size: 20, color: AppColors.accentDeep(context)),
           const SizedBox(width: 8),
           Text(
             '校园网',
@@ -2074,7 +2094,7 @@ class _EmailDialog extends StatelessWidget {
           Icon(
             Icons.mail_outline_rounded,
             size: 20,
-            color: AppColors.primaryDeep,
+            color: AppColors.accentDeep(context),
           ),
           const SizedBox(width: 8),
           Text(
@@ -2162,7 +2182,7 @@ class _EmailDialogOption extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
-              Icon(icon, size: 18, color: AppColors.primaryDeep),
+              Icon(icon, size: 18, color: AppColors.accentDeep(context)),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -2213,11 +2233,12 @@ class _InfoTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      margin: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 14),
       decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
+        border: Border(
+          bottom: BorderSide(color: AppColors.divider(context), width: 0.8),
+        ),
       ),
       child: Row(
         children: [
@@ -2273,11 +2294,12 @@ class _SelectInfoTile extends StatelessWidget {
     }
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      margin: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 14),
       decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
+        border: Border(
+          bottom: BorderSide(color: AppColors.divider(context), width: 0.8),
+        ),
       ),
       child: Row(
         children: [
@@ -2406,9 +2428,7 @@ class _ForceSingleSessionOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textSecondary = AppColors.textSecondary(context);
-    final linkColor = AppColors.isDark(context)
-        ? AppColors.primary
-        : AppColors.primaryDeep;
+    final linkColor = AppColors.accentDeep(context);
     return Row(
       children: [
         InkWell(
@@ -2422,7 +2442,7 @@ class _ForceSingleSessionOption extends StatelessWidget {
                 onChanged: (checked) => onChanged(checked ?? false),
                 visualDensity: VisualDensity.compact,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                activeColor: AppColors.primaryDeep,
+                activeColor: AppColors.accentDeep(context),
               ),
               const SizedBox(width: 2),
               Text(
@@ -2489,7 +2509,7 @@ class _IdsFailureReminders extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark(context);
-    final linkColor = isDark ? AppColors.primary : AppColors.primaryDeep;
+    final linkColor = AppColors.accentDeep(context);
     final accent = const Color(0xFFB45309);
     final baseStyle = TextStyle(
       fontSize: 12,
@@ -2655,7 +2675,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
       backgroundColor: AppColors.card(context),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      icon: const Icon(Icons.login_outlined, color: AppColors.primaryDeep),
+      icon: Icon(Icons.login_outlined, color: AppColors.accentDeep(context)),
       title: const Text(IdsSingleSessionHint.title),
       content: Scrollbar(
         controller: _scrollController,
@@ -2724,7 +2744,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
                             setState(() => _remember = value ?? false),
                         visualDensity: VisualDensity.compact,
                         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        activeColor: AppColors.primaryDeep,
+                        activeColor: AppColors.accentDeep(context),
                       ),
                       const SizedBox(width: 4),
                       Expanded(
@@ -2761,9 +2781,7 @@ class _SingleSessionDialogState extends State<_SingleSessionDialog> {
 
 /// 句内链接「关闭单处登录」：「单处登录提示」与「强制登录」说明共用。
 InlineSpan _closeSingleSessionSpan(BuildContext context, VoidCallback onTap) {
-  final linkColor = AppColors.isDark(context)
-      ? AppColors.primary
-      : AppColors.primaryDeep;
+  final linkColor = AppColors.accentDeep(context);
   return WidgetSpan(
     alignment: PlaceholderAlignment.baseline,
     baseline: TextBaseline.alphabetic,
@@ -2887,7 +2905,7 @@ class _WebProxyFailureReminders extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark(context);
-    final linkColor = isDark ? AppColors.primary : AppColors.primaryDeep;
+    final linkColor = AppColors.accentDeep(context);
     final accent = const Color(0xFFB45309);
     final baseStyle = TextStyle(
       fontSize: 12,
@@ -3262,7 +3280,7 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
     final state = _stateOf(index);
     final color = state == 0
         ? AppColors.divider(context)
-        : AppColors.primaryDeep;
+        : AppColors.accentDeep(context);
     final textColor = state == 0
         ? textSecondary
         : (state == 1 ? AppColors.textPrimary(context) : textSecondary);
@@ -3388,7 +3406,7 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
                 child: FilledButton(
                   onPressed: _busy ? null : () => unawaited(_requestLink()),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryDeep,
+                    backgroundColor: AppColors.accentDeep(context),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   child: Text(
@@ -3487,6 +3505,9 @@ class _QrShareCard extends StatelessWidget {
       height: 1.5,
       color: const Color(0xFF5A6270),
     );
+    final brandGradient = brandGradientFromAccent(
+      Theme.of(context).colorScheme.primary,
+    );
     return Container(
       width: 320,
       clipBehavior: Clip.antiAlias,
@@ -3503,11 +3524,11 @@ class _QrShareCard extends StatelessWidget {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF6D5BD0), Color(0xFF9184EA)],
+                colors: brandGradient,
               ),
             ),
             child: Column(
@@ -3611,9 +3632,7 @@ class _IdsPortalHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final linkColor = AppColors.isDark(context)
-        ? AppColors.primary
-        : AppColors.primaryDeep;
+    final linkColor = AppColors.accentDeep(context);
     return Text.rich(
       TextSpan(
         style: TextStyle(

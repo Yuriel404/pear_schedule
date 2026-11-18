@@ -462,9 +462,9 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.cloud_outlined,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
                 size: 20,
               ),
               const SizedBox(width: 8),

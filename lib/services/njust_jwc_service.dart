@@ -968,13 +968,17 @@ class NjustJwcService {
       );
       lessonsByKey.putIfAbsent(key, () => []).add(lesson);
     }
-    final gridByKey = <String, _KbScheduleItem>{};
+    // 同一格可能挂多门课，也可能挂着**同一门课的多段不同周次**
+    // （如周六晚上《AI大模型原理与应用》同时有「13(周)」和「14-19(周)」）。
+    // 这些段落必须全部留下：只存第一条会把后面几段的周次整片吞掉。
+    final gridByKey = <String, List<_KbScheduleItem>>{};
     for (final item in gridItems) {
-      // 同一格偶尔挂多门课，第一节用于补字段，其余各自成条（下面的键并集）。
-      gridByKey.putIfAbsent(
-        _scheduleKey(item.name, item.day, item.bigSection),
-        () => item,
-      );
+      gridByKey
+          .putIfAbsent(
+            _scheduleKey(item.name, item.day, item.bigSection),
+            () => <_KbScheduleItem>[],
+          )
+          .add(item);
     }
 
     // 2) 按「课程名 | 星期」归组：同一天的大节写法要在组内对齐
@@ -1039,7 +1043,9 @@ class NjustJwcService {
             // 第 14 节）同样属于这一段课。target 自己已有网格项时以它为准。
             final movedGrid = gridByKey.remove(key);
             if (movedGrid != null) {
-              gridByKey.putIfAbsent(target, () => movedGrid);
+              gridByKey.putIfAbsent(target, () => <_KbScheduleItem>[]).addAll(
+                movedGrid,
+              );
             }
             dropped.add(key);
           }
@@ -1059,7 +1065,9 @@ class NjustJwcService {
           continue;
         }
         final lessons = lessonsByKey[key] ?? const <XlsScheduleLesson>[];
-        final gridItem = gridByKey[key];
+        final gridItemsOfKey = gridByKey[key] ?? const <_KbScheduleItem>[];
+        // 补字段（分组名 / 教室 / 教师）用第一段；周次要逐段处理，见下方。
+        final gridItem = gridItemsOfKey.isEmpty ? null : gridItemsOfKey.first;
         final tableRanges = sectionRangesByKey[key];
 
         // 节次：明细列表原话优先，包括「1-10 节」这种直接铺满全天的写法。
@@ -1087,7 +1095,6 @@ class NjustJwcService {
 
         final gridClassroom = gridItem?.classroom.trim() ?? '';
         final gridTeacher = gridItem?.teacher.trim() ?? '';
-        final gridWeeks = _weeksFromGridText(gridItem?.weeks);
         final practiceWeeks = practiceWeeksByName[name];
         final hasPracticeWeeks =
             practiceWeeks != null && practiceWeeks.isNotEmpty;
@@ -1113,12 +1120,37 @@ class NjustJwcService {
               teacher: lesson.teacher.isEmpty ? gridTeacher : lesson.teacher,
             ));
           }
-        } else {
+        }
+        // 网格里同一格可能连着写同一门课的几段**不同周次**（周六晚上
+        // 「13(周)」+「14-19(周)」就是这样）。打印导出有时只画其中一段，
+        // 另一段就只存在于网格——不能因为「这格已经有导出的课了」而整段丢掉，
+        // 否则那几周的课在 App 里彻底消失。
+        //
+        // 只在两个前提下补：① 这一格确实挂了多段（单段的格子与导出不一致时
+        // 仍以导出为准，那是老规则）；② 还有导出没覆盖到的周次。
+        final needsGridFallback = lessons.isEmpty && !hasPracticeWeeks;
+        if (needsGridFallback || gridItemsOfKey.length > 1) {
+          for (final item in gridItemsOfKey) {
+            final weeks = _weeksFromGridText(item.weeks);
+            if (weeks == null || weeks.isEmpty) continue;
+            final remaining = _uncoveredWeeks(variants, weeks);
+            if (remaining.isEmpty) continue;
+            variants.add((
+              weeks: remaining,
+              weeksUnconfirmed: false,
+              classroom: item.classroom.trim().isEmpty
+                  ? gridClassroom
+                  : item.classroom.trim(),
+              teacher: item.teacher.trim().isEmpty
+                  ? gridTeacher
+                  : item.teacher.trim(),
+            ));
+          }
+        }
+        if (variants.isEmpty) {
           variants.add((
-            weeks: hasPracticeWeeks
-                ? practiceWeeks
-                : (gridWeeks ?? _unknownWeeks()),
-            weeksUnconfirmed: !hasPracticeWeeks && gridWeeks == null,
+            weeks: hasPracticeWeeks ? practiceWeeks : _unknownWeeks(),
+            weeksUnconfirmed: !hasPracticeWeeks,
             classroom: gridClassroom,
             teacher: gridTeacher,
           ));
@@ -2044,6 +2076,140 @@ class NjustJwcService {
         '&jx02id=${Uri.encodeQueryComponent(outlineId.trim())}'
         '&isentering\$00';
   }
+
+  /// 培养方案（执行计划）页：整表列着每门课的「课程大纲查看」链接。
+  static const _pyfaQueryUrl =
+      'https://bkjw.njust.edu.cn/njlgdx/pyfa/pyfa_query';
+
+  /// 课程号 → 官方大纲 `jx02id` 的整表索引缓存。
+  Map<String, String>? _outlineIdIndex;
+  Future<Map<String, String>>? _outlineIdIndexLoading;
+
+  /// 按课程号查官方大纲的 `jx02id`。
+  ///
+  /// 镜像没收录这门课（或收录了但没带 source）时，官方页就没有 ID 可用。
+  /// 培养方案页的每一行都挂着 `kcdgView('32位ID')`，而整表只有约 100 门、
+  /// 每页 20 条、共 5 页，翻一遍就能反查出来，之后查任何课都只是内存查找。
+  ///
+  /// 未登录或页面不可用时返回空表 / null，由调用方按「没有大纲」处理。
+  Future<Map<String, String>> courseOutlineIdIndex({bool force = false}) async {
+    if (isDemoSession) return const {};
+    if (!force) {
+      final cached = _outlineIdIndex;
+      if (cached != null) return cached;
+    }
+    final pending = _outlineIdIndexLoading;
+    if (pending != null) return pending;
+    final future = _loadCourseOutlineIdIndex();
+    _outlineIdIndexLoading = future;
+    try {
+      final index = await future;
+      _outlineIdIndex = index;
+      return index;
+    } finally {
+      _outlineIdIndexLoading = null;
+    }
+  }
+
+  Future<String?> courseOutlineIdFor(String courseCode) async {
+    final code = courseCode.trim().toUpperCase();
+    if (code.isEmpty) return null;
+    try {
+      final hit = (await courseOutlineIdIndex())[code];
+      if (hit != null) return hit;
+      // 一次没命中就重扫：用户可能刚换过培养方案，缓存还是上一版的课表。
+      return (await courseOutlineIdIndex(force: true))[code];
+    } catch (error) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'request_failed',
+        step: '培养方案大纲索引读取失败',
+        detail: '$error',
+      );
+      return null;
+    }
+  }
+
+  Future<Map<String, String>> _loadCourseOutlineIdIndex() async {
+    final session = _requireSession();
+    final index = <String, String>{};
+    var pageCount = 1;
+    for (var page = 1; page <= pageCount && page <= 40; page++) {
+      final response = await session.postForm(
+        Uri.parse(_pyfaQueryUrl),
+        fields: {'pageIndex': '$page', 'xnxq': '', 'kctxs': '', 'kcsx': ''},
+        headers: {
+          'Referer': _pyfaQueryUrl,
+          'Origin': 'https://bkjw.njust.edu.cn',
+        },
+        label: '培养方案第 $page 页',
+      );
+      final html = _decodeResponseBody(response.bodyBytes);
+      if (page == 1) {
+        pageCount = parsePyfaPageCount(html);
+      }
+      final parsed = parseCourseOutlineIdIndex(html);
+      if (parsed.isEmpty) break;
+      index.addAll(parsed);
+    }
+    return index;
+  }
+
+  /// 解析培养方案页里的「课程号 → 大纲 ID」。
+  ///
+  /// 行结构（实测）：序号 | 学期 | 课程号 | 课程名 | 学院 | 学分 | 学时 |
+  /// 考核方式 | 性质 | 是否有 | 课程大纲查看，链接形如
+  /// `<a href="#" onclick="kcdgView('5A1FC66005D2432EAFF9E674E4F06B76')">`。
+  ///
+  /// 括号里**不一定是 32 位 ID**：有一部分课程直接拿课程号当 `jx02id`
+  /// （实测 `kcdgView('11123301')` 对应高等数学）。所以这里只要参数非空就收，
+  /// **参数为空才表示这门课没有大纲**。
+  static Map<String, String> parseCourseOutlineIdIndex(String html) {
+    final index = <String, String>{};
+    final rowPattern = RegExp(
+      r'<tr[^>]*>(.*?)</tr>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    final linkPattern = RegExp(r"kcdgView\('([^']*)'\)");
+    final cellPattern = RegExp(
+      r'<td[^>]*>(.*?)</td>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    for (final row in rowPattern.allMatches(html)) {
+      final segment = row.group(1) ?? '';
+      final id = (linkPattern.firstMatch(segment)?.group(1) ?? '').trim();
+      // 空参数 = 教务没有为这门课录大纲，不要拿空串去请求大纲页。
+      if (id.isEmpty) continue;
+      for (final cell in cellPattern.allMatches(segment)) {
+        final text = _plainCellText(cell.group(1) ?? '').toUpperCase();
+        if (!_courseCodePattern.hasMatch(text)) continue;
+        // 同一门课可能在多个学期各出现一次，保留第一次的 ID 即可。
+        index.putIfAbsent(text, () => id);
+        break;
+      }
+    }
+    return index;
+  }
+
+  /// 课程号：5 位以上数字开头，可带最多 5 位字母/数字后缀（如 `1312060D`）。
+  ///
+  /// 学分、学时是 1~2 位、学期带横线、序号是 1~3 位，都不会误命中。
+  static final RegExp _courseCodePattern = RegExp(r'^[0-9]{5,}[0-9A-Z]{0,5}$');
+
+  /// 解析分页文本「共5页」。
+  static int parsePyfaPageCount(String html) {
+    final match = RegExp(r'共\s*(\d+)\s*页').firstMatch(html);
+    final count = int.tryParse(match?.group(1) ?? '');
+    return count == null || count < 1 ? 1 : count;
+  }
+
+  static String _plainCellText(String html) => html
+      .replaceAll(RegExp(r'<[^>]+>'), ' ')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
 
   /// 使用当前本科教务会话读取官方课程大纲 HTML。
   ///
@@ -6429,6 +6595,22 @@ class NjustJwcService {
     return true;
   }
 
+  /// [weeks] 里还没有被现有任一组合覆盖的那些周次。
+  ///
+  /// 用于「网格补段」：同一格里同一门课的多段周次互不相交（13 周 / 14-19 周），
+  /// 导出漏画的那段整段补回来；与导出有重叠时只补差集，不重复出块。
+  List<int> _uncoveredWeeks(
+    List<({List<int> weeks, bool weeksUnconfirmed, String classroom, String teacher})>
+    variants,
+    List<int> weeks,
+  ) {
+    final covered = <int>{for (final variant in variants) ...variant.weeks};
+    return [
+      for (final week in weeks)
+        if (!covered.contains(week)) week,
+    ];
+  }
+
   String _cellText(List<dom.Element> cells, int index) {
     if (index < 0 || index >= cells.length) {
       return '';
@@ -6604,15 +6786,57 @@ class NjustJwcService {
     return '$normalizedName|$day|$bigSection';
   }
 
+  /// 课名归一化：只抹平「排版差异」，供解析期做跨数据源的临时索引。
+  ///
+  /// 三个约束，改之前先想清楚：
+  /// - **只换圆括号，不碰方括号**。`【英】` 是双语课的语义标记，教学大纲站点
+  ///   里它还有 `[英]` / `（英）` / `(英)` 三种同义写法，但那是不同课程条目，
+  ///   不是同一门课的排版差异。显示层的「全角括号转半角」同样只换圆括号
+  ///   （见 `scheduleCardText`），两处口径保持一致。
+  /// - **罗马数字要折叠**。教务对同一门课在不同数据源里可能一处写 `（Ⅰ）`、
+  ///   另一处写 `(I)`；`_scheduleKey` 靠这个函数分组，不折叠就会把同一门课
+  ///   拆成两组，三源合并不上、明细列表里的课程号也查不到。
+  /// - **不落盘**。这里的结果只当内存里的 map key，`normalizeCourseName`
+  ///   （models 那份）才是配色偏好与课程类别目录的存档格式，两者不要合并。
   String _normalizeCourseName(String name) {
-    final normalized = _normalizeWhitespace(
+    var normalized = _normalizeWhitespace(
       name.replaceAll('（', '(').replaceAll('）', ')').replaceAll('\u00a0', ' '),
     );
+    for (final entry in _romanNumeralAliases.entries) {
+      normalized = normalized.replaceAll(entry.key, entry.value);
+    }
 
     const aliases = {'思想道德与法制': '思想道德与法治'};
 
     return aliases[normalized] ?? normalized;
   }
+
+  /// Unicode 罗马数字 → 拉丁字母。教务两种写法都在用，语义相同。
+  ///
+  /// key 全是 U+2160–U+217F 区段的独立字符，**不是**拉丁字母 `I`/`X`，所以
+  /// `MIX`、`VISUAL C++` 这类正常英文课名不会被误折叠。
+  static const Map<String, String> _romanNumeralAliases = {
+    'Ⅰ': 'I',
+    'Ⅱ': 'II',
+    'Ⅲ': 'III',
+    'Ⅳ': 'IV',
+    'Ⅴ': 'V',
+    'Ⅵ': 'VI',
+    'Ⅶ': 'VII',
+    'Ⅷ': 'VIII',
+    'Ⅸ': 'IX',
+    'Ⅹ': 'X',
+    'ⅰ': 'I',
+    'ⅱ': 'II',
+    'ⅲ': 'III',
+    'ⅳ': 'IV',
+    'ⅴ': 'V',
+    'ⅵ': 'VI',
+    'ⅶ': 'VII',
+    'ⅷ': 'VIII',
+    'ⅸ': 'IX',
+    'ⅹ': 'X',
+  };
 
   String? _extractCetLevel(String examName) {
     final upperName = examName.toUpperCase();

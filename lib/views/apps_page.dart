@@ -15,6 +15,7 @@ import '../app/deferred_navigation.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../models/quick_entry_data.dart';
 import '../widgets/build_info_dialog.dart';
+import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
 // 下面这些页面只有点进去才用得到，改成 deferred 导入：Web 端 dart2js 会把它们
 // 切到独立 chunk，首屏的 main.dart.js 因此少下一块（移动端无 chunk，loadLibrary
@@ -31,7 +32,7 @@ import 'course_selection_page.dart' deferred as course_selection_page;
 import 'custom_courses_page.dart' deferred as custom_courses_page;
 import 'exams_page.dart' deferred as exams_page;
 import 'free_classrooms_page.dart' deferred as free_classrooms_page;
-import 'library_page.dart' deferred as library_page;
+import 'ilibrary_page.dart' deferred as ilibrary_page;
 import 'lost_found_page.dart' deferred as lost_found_page;
 import 'scores_page.dart' deferred as scores_page;
 import 'settings_page.dart' deferred as settings_page;
@@ -117,6 +118,11 @@ class _AppsPageState extends State<AppsPage> {
 
                     return GridView.builder(
                       itemCount: cards.length,
+                      // 悬浮导航条不占布局空间，网格要自己把最后一行顶上来，
+                      // 否则滚到底时最后一排卡片会被压在胶囊下面。
+                      padding: EdgeInsets.only(
+                        bottom: floatingNavBarInset(context),
+                      ),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: estimatedCount,
                         mainAxisSpacing: 16,
@@ -214,8 +220,8 @@ class _AppsPageState extends State<AppsPage> {
         return '校外访问校内资源';
       case '课表协作':
         return '和同学互换课表，找共同空闲';
-      case '馆藏检索':
-        return '查图书馆藏书与馆藏位置';
+      case 'i图书馆':
+        return '馆藏查询与研讨室预约';
       case '失物招领':
         return '看看最近丢了什么、捡到什么';
       case '师生服务平台':
@@ -377,15 +383,15 @@ class _AppsPageState extends State<AppsPage> {
       return;
     }
 
-    if (label == '馆藏检索') {
-      // 图书馆 OPAC 不需要登录，任何账号（含研究生）都能查。
+    if (label == 'i图书馆') {
+      // 图书馆相关的工具收在一个入口下：馆藏查询 + 研讨室预约。
       opened();
       unawaited(
         pushDeferredPage(
           context,
-          load: library_page.loadLibrary,
+          load: ilibrary_page.loadLibrary,
           path: '/library',
-          builder: () => library_page.LibraryPage(),
+          builder: () => ilibrary_page.ILibraryPage(),
         ),
       );
       return;

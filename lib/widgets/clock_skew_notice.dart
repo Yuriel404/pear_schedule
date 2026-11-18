@@ -75,7 +75,7 @@ class ClockSkewWarningCard extends StatelessWidget {
         color: AppColors.card(context),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: AppColors.primaryDeep.withValues(alpha: 0.45),
+          color: AppColors.accentDeep(context).withValues(alpha: 0.45),
         ),
         boxShadow: [
           BoxShadow(
@@ -93,7 +93,7 @@ class ClockSkewWarningCard extends StatelessWidget {
               Icon(
                 Icons.warning_amber_rounded,
                 size: 20,
-                color: AppColors.primaryDeep,
+                color: AppColors.accentDeep(context),
               ),
               const SizedBox(width: 8),
               Text(
