@@ -1069,9 +1069,9 @@ class NjustJwcService {
             // 第 14 节）同样属于这一段课。target 自己已有网格项时以它为准。
             final movedGrid = gridByKey.remove(key);
             if (movedGrid != null) {
-              gridByKey.putIfAbsent(target, () => <_KbScheduleItem>[]).addAll(
-                movedGrid,
-              );
+              gridByKey
+                  .putIfAbsent(target, () => <_KbScheduleItem>[])
+                  .addAll(movedGrid);
             }
             dropped.add(key);
           }
@@ -4597,13 +4597,27 @@ class NjustJwcService {
     String phone = '',
     String complaintRequest = '',
     String imageToken = '',
-  }) {
+  }) async {
     if (isDemoSession) return Future.value();
-    return _withSessionRecovery(() async {
+    // 提问人学号 / 姓名：PC 端表单里是两个**由页面自动填充**的输入框，服务端
+    // 不会按会话回填。不传的话记录里 `TWRXM` 为 null，列表会显示成
+    // 「学号（学号）」，网页端因为页面帮用户填了所以看不到这个问题。
+    // 取不到用户信息时照常发布，只是署名退化成学号。
+    var askerId = '';
+    var askerName = '';
+    try {
+      final user = await fetchEhallUser();
+      askerId = user.id;
+      askerName = user.name;
+    } catch (_) {
+      // 用户信息是署名用的附加信息，失败不该拦住发布本身。
+    }
+    await _withSessionRecovery(() async {
       final session = _requireSession();
       await _ensureEhallSession(session);
       // PC 端的发布接口是 emapForm 表单，字段名与移动端完全不同：
-      // ZXBT 标题 / WT 正文 / ZXLXID 类型 / ZXQID 咨询区 / LXFS 联系方式。
+      // ZXBT 标题 / WT 正文 / ZXLXID 类型 / ZXQID 咨询区 / LXFS 联系方式 /
+      // TWR 提问人学号 / TWRXM 提问人姓名。
       final uri = Uri.parse('$_ehallZxzxPcApi/saveConsultInfo.do');
       final response = await _zxzxSend(
         session,
@@ -4616,6 +4630,8 @@ class NjustJwcService {
           'LY': '0',
           'GK': 'YES',
           'XXTX': '1',
+          if (askerId.isNotEmpty) 'TWR': askerId,
+          if (askerName.isNotEmpty) 'TWRXM': askerName,
           if (phone.isNotEmpty) 'LXFS': phone,
           if (complaintRequest.isNotEmpty) 'HOW_TODO': complaintRequest,
           if (imageToken.isNotEmpty) 'TP': imageToken,
@@ -6686,7 +6702,14 @@ class NjustJwcService {
   /// 用于「网格补段」：同一格里同一门课的多段周次互不相交（13 周 / 14-19 周），
   /// 导出漏画的那段整段补回来；与导出有重叠时只补差集，不重复出块。
   List<int> _uncoveredWeeks(
-    List<({List<int> weeks, bool weeksUnconfirmed, String classroom, String teacher})>
+    List<
+      ({
+        List<int> weeks,
+        bool weeksUnconfirmed,
+        String classroom,
+        String teacher,
+      })
+    >
     variants,
     List<int> weeks,
   ) {
