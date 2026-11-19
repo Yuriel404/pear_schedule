@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../models/app_credits.dart';
 import '../models/common_links.dart';
 import '../models/remote_feature_flags.dart';
 import '../models/remote_notice.dart';
@@ -47,6 +48,9 @@ class RemoteContentService {
     RemoteEndpoints.featureFlagsUrl,
   );
 
+  /// 感谢名单：分组与成员（头像可选）。
+  static final Uri creditsUri = Uri.parse(RemoteEndpoints.creditsUrl);
+
   /// 外部传入的 HTTP 客户端；为空时每次请求自建并及时关闭（便于测试注入）。
   final http.Client? _client;
 
@@ -86,6 +90,16 @@ class RemoteContentService {
     final payload = await _getJson(commonLinksUri, '常用链接');
     if (payload == null) return CommonLinksCatalog.builtIn;
     return CommonLinksCatalog.tryParse(payload);
+  }
+
+  /// 拉取感谢名单。请求失败、响应为空、或解析不出 → 内置名单。
+  ///
+  /// 与其他远端内容一样静默失败：名单只是致谢，拉不到也不该在「关于」里冒出
+  /// 一条网络错误。缓存策略在 CreditsRepository。
+  Future<AppCreditsCatalog> fetchCredits() async {
+    final payload = await _getJson(creditsUri, '感谢名单');
+    if (payload == null) return AppCreditsCatalog.builtIn;
+    return AppCreditsCatalog.tryParse(payload);
   }
 
   /// 拉取功能开关。请求失败、响应为空、或解析不出 → 全关。

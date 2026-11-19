@@ -53,6 +53,16 @@ class RemoteEndpoints {
         'https://course-cdn.njust.store/NJUSTSchedule/common_links.json',
   );
 
+  /// 感谢名单（「关于」弹窗里那几组人）。
+  ///
+  /// 整份名单由 headless CMS 维护，App 只读、不写；拉取失败时用内置名单兜底
+  /// （详见 AppCreditsCatalog.builtIn）。
+  static const String creditsUrl = String.fromEnvironment(
+    'CREDITS_URL',
+    defaultValue:
+        'https://course-cdn.njust.store/NJUSTSchedule/credits.json',
+  );
+
   /// 功能开关（灰度 / 审核中功能的远程启停）。
   ///
   /// 拉取失败或字段缺失一律按「关闭」处理——新功能默认不可见，
