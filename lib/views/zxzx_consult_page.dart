@@ -1217,8 +1217,11 @@ class _QuestionCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   // 姓名（学号）：公开咨询里同名很多，学号才能定位到人。
-                  '${detail.item.asker.isEmpty ? '提问' : detail.item.asker}'
-                  '${detail.item.askerId.isEmpty ? '' : '（${detail.item.askerId}）'}',
+                  // 拼接与去重都在 displayAsker 里做：服务端缺姓名时会退成
+                  // 「学号（学号）」，不能靠这行临时判断。
+                  detail.item.displayAsker.isEmpty
+                      ? '提问'
+                      : detail.item.displayAsker,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: secondary),

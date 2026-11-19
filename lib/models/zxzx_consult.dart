@@ -177,8 +177,7 @@ String _formatDisplayTime(String raw) {
   return '$date ${_padNumber(hour, 2)}:${_padNumber(minute ?? 0, 2)}';
 }
 
-String _padNumber(int value, int width) =>
-    value.toString().padLeft(width, '0');
+String _padNumber(int value, int width) => value.toString().padLeft(width, '0');
 
 /// 咨询区（部门）：提问要选一个区，浏览按区过滤。
 class ZxzxZone {
@@ -320,7 +319,9 @@ class ZxzxConsultItem {
         'CONTENT',
         'content',
       ]),
-      asker: zxzxField(json, const ['TWRXM', 'TWR', 'XM', 'NAME']),
+      // `TWR` 是学号 / 工号，不是姓名：姓名缺失时当兜底会把署名拼成
+      // 「20220101（20220101）」。与下面 `replier` 的 `HFR` 是同一类坑。
+      asker: zxzxField(json, const ['TWRXM', 'XM', 'NAME']),
       askerId: zxzxField(json, const ['TWR', 'TWRGH', 'TWRID']),
       askedAt: zxzxField(json, const ['TWSJ', 'FBSJ', 'SJ', 'TIME']),
       state: zxzxField(json, const ['ZT', 'STATE', 'ZHUANGTAI']),
@@ -385,6 +386,18 @@ class ZxzxConsultItem {
   }
 
   String get displayTitle => title.isEmpty ? content : title;
+
+  /// 提问人署名：「姓名（学号）」，学号只作补充标识。
+  ///
+  /// 服务端对部分记录不返回姓名（`TWRXM` 为 null），也可能两列同值；
+  /// 不做判等就会显示成「20220101（20220101）」。姓名为空时只留学号，
+  /// 两者都空时返回空串，由界面退回「提问」。
+  String get displayAsker {
+    if (asker.isEmpty) return askerId;
+    if (askerId.isEmpty || askerId == asker) return asker;
+    return '$asker（$askerId）';
+  }
+
   String get displayTime => _formatDisplayTime(askedAt);
   String get displayReplyTime => _formatDisplayTime(repliedAt);
 
@@ -434,7 +447,8 @@ class ZxzxReply {
   /// 正文署名：「姓名（工号）」；只有一项就只显示该项，都没有返回空。
   String get displayReplier {
     if (replier.isEmpty) return replierId;
-    if (replierId.isEmpty) return replier;
+    // 工号与姓名同值时只显示一次，避免「22011044（22011044）」。
+    if (replierId.isEmpty || replierId == replier) return replier;
     return '$replier（$replierId）';
   }
 

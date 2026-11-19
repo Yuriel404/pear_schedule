@@ -91,6 +91,64 @@ void main() {
       expect(item.imageToken, 'token123');
     });
 
+    group('署名不再显示成「学号（学号）」', () {
+      // 真实反馈：不少记录显示成「20220101（20220101）」。
+      // 原因是提问人姓名的候选字段里塞了 `TWR`（学号），姓名缺失时兜底成学号，
+      // 界面再拼一次学号就成了两个一样的值。
+      test('姓名缺失时不再把学号当成姓名', () {
+        final item = ZxzxConsultItem.fromJson({
+          'WID': '9',
+          'ZXBT': '食堂卫生',
+          'TWRXM': null,
+          'TWR': '20220101',
+        });
+        expect(item.asker, isEmpty);
+        expect(item.askerId, '20220101');
+        // 只显示一次学号，而不是「20220101（20220101）」。
+        expect(item.displayAsker, '20220101');
+      });
+
+      test('姓名正常时仍是「姓名（学号）」', () {
+        final item = ZxzxConsultItem.fromJson({
+          'WID': '9',
+          'ZXBT': '食堂卫生',
+          'TWRXM': '李四',
+          'TWR': '20220102',
+        });
+        expect(item.displayAsker, '李四（20220102）');
+      });
+
+      test('姓名与学号同值时去重，姓名与学号都空时返回空串', () {
+        final duplicated = ZxzxConsultItem.fromJson({
+          'WID': '9',
+          'ZXBT': '食堂卫生',
+          'TWRXM': '20220103',
+          'TWR': '20220103',
+        });
+        expect(duplicated.displayAsker, '20220103');
+
+        final empty = ZxzxConsultItem.fromJson({'WID': '9', 'ZXBT': '食堂卫生'});
+        expect(empty.displayAsker, isEmpty);
+      });
+
+      test('回复人那边同一套规则', () {
+        final reply = ZxzxReply.fromJson({
+          'HFRXM': null,
+          'HFR': '22011044',
+          'HFSJ': '2026-11-01 09:30:00.0',
+          'HF': '已处理',
+        });
+        expect(reply.replier, isEmpty);
+        expect(reply.displayReplier, '22011044');
+
+        final duplicated = ZxzxReply.fromJson({
+          'HFRXM': '22011044',
+          'HFR': '22011044',
+        });
+        expect(duplicated.displayReplier, '22011044');
+      });
+    });
+
     test('数字状态字段不可信，以回复内容判断是否已回复', () {
       final item = ZxzxConsultItem.fromJson({
         'WID': '1',
