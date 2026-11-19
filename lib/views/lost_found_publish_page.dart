@@ -114,7 +114,8 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
     // 描述原样带回：它现在是用户自己写的内容，不该再被解析成字段。
     _description.text = detail.description;
     _contactName.text = detail.contactName;
-    _contactPhone.text = detail.contactPhone.replaceFirst('86-', '');
+    // 编辑时把存下来的国家码前缀剥掉，否则用户改完再发布会叠一层。
+    _contactPhone.text = stripPhoneCountryPrefix(detail.contactPhone);
     _category = _categoryCodeOf(detail.categoryLabel);
   }
 

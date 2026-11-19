@@ -964,10 +964,10 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
                         label: _detail!.contactTypeLabel.isEmpty
                             ? '联系方式'
                             : _detail!.contactTypeLabel,
-                        value: _detail!.contactPhone,
-                        onTap: _detail!.contactPhone.isEmpty
+                        value: _detail!.displayContactPhone,
+                        onTap: _detail!.displayContactPhone.isEmpty
                             ? null
-                            : () => _copy(_detail!.contactPhone),
+                            : () => _copy(_detail!.displayContactPhone),
                       ),
                       _InfoRow(
                         label: '领取地点',

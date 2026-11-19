@@ -299,7 +299,7 @@ class LostFoundViewModel extends ViewModel {
     return _api.fetchLostFoundOriginalImage(token);
   }
 
-  /// 发布表单预填用：学号、姓名、带 86- 前缀的手机号。
+  /// 发布表单预填用：学号、姓名、手机号（原值，可能带 `86-` 前缀）。
   Future<({String id, String name, String phone})> fetchUser() =>
       _api.fetchEhallUser();
 

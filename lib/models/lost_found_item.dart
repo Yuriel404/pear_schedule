@@ -142,6 +142,26 @@ class LostFoundDetail {
 
   String get displayTitle => title.isEmpty ? '未命名物品' : title;
   String get displayTime => _trimMillis(publishedAt);
+
+  /// 展示 / 复制用的联系方式，已剥掉 `86-` 国家码前缀。
+  String get displayContactPhone => stripPhoneCountryPrefix(contactPhone);
+}
+
+/// 去掉联系方式开头的手机国家码前缀（`86-` / `+86-`）。
+///
+/// 学校接口返回的手机号自带国家码（`LXFS: "86-15066168658"`）。联系方式
+/// 类型切成微信 / QQ 后，这个前缀并不会消失——它只是随原值存下来的一段
+/// 文本，于是前台会显示成「86-微信号」。所以联系方式原样存、展示时剥掉，
+/// 发布时也不再补（那正是历史数据里冒出前缀的来源）。
+///
+/// 只认带连字符的写法：`8613800000000` 这种连写既可能是手机号也可能是
+/// 以 86 开头的 QQ 号，不做猜测。
+String stripPhoneCountryPrefix(String value) {
+  final text = value.trim();
+  for (final prefix in const ['+86-', '86-']) {
+    if (text.startsWith(prefix)) return text.substring(prefix.length).trim();
+  }
+  return text;
 }
 
 /// 一条记录挂的附件。`WPZP` 不是文件 id，需要先查这个列表再按 URL 下载。

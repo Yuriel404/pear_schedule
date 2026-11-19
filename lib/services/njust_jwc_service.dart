@@ -3800,9 +3800,9 @@ class NjustJwcService {
       await _ensureEhallSession(session);
       await _assertOwnership(session, wid: detail.wid, ownerId: detail.ownerId);
       final user = await fetchEhallUser();
-      final phone = detail.contactPhone.startsWith('86-')
-          ? detail.contactPhone
-          : '86-${detail.contactPhone}';
+      // 联系方式原样回传，不再补 `86-`：前缀只是历史数据里的噪音，
+      // 微信 / QQ 类联系方式被加上去后前台会显示成「86-微信号」。
+      final phone = detail.contactPhone.trim();
       final uri = Uri.parse('$_ehallSwzlBase/saveOrUpdateItemInfo.do').replace(
         queryParameters: {
           'type': type.code,
@@ -3987,13 +3987,16 @@ class NjustJwcService {
     return fetchLostFoundImage(image.fileUrl);
   }
 
-  /// 发布者信息：学号、姓名、带 `86-` 前缀的手机号。
+  /// 发布者信息：学号、姓名、手机号。
+  ///
+  /// 手机号是接口原值，历史上带 `86-` 前缀；需要展示时走
+  /// `stripPhoneCountryPrefix` 剥掉。
   Future<({String id, String name, String phone})> fetchEhallUser() {
     if (isDemoSession) {
       return Future.value((
         id: DemoSession.studentId,
         name: DemoSession.studentName,
-        phone: '86-13800000000',
+        phone: '13800000000',
       ));
     }
     return _withSessionRecovery(() async {
@@ -4025,8 +4028,8 @@ class NjustJwcService {
 
   /// 发布一条失物 / 招领。
   ///
-  /// 接口是 GET，参数全部放在 query string；联系方式需要带 `86-` 前缀。
-  /// 返回新记录的 WID。
+  /// 接口是 GET，参数全部放在 query string；联系方式原样提交，不再补
+  /// `86-` 前缀。返回新记录的 WID。
   Future<String> publishLostFound({
     required LostFoundType type,
     required String title,
@@ -4054,10 +4057,9 @@ class NjustJwcService {
         await _assertOwnership(session, wid: wid, ownerId: ownerId ?? '');
       }
       final user = await fetchEhallUser();
-      final trimmedPhone = contactPhone.trim();
-      final phone = trimmedPhone.startsWith('86-')
-          ? trimmedPhone
-          : '86-$trimmedPhone';
+      // 联系方式按用户输入原样提交。早期版本会补 `86-` 前缀，结果微信 /
+      // QQ 这类非手机号也被加了国家码，详情页只能再剥一遍。
+      final phone = contactPhone.trim();
       final uri = Uri.parse('$_ehallSwzlBase/saveOrUpdateItemInfo.do').replace(
         queryParameters: {
           'type': type.code,
