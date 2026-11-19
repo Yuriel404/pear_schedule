@@ -24,7 +24,19 @@ import com.njustschedule.njust_schedule.R
 object CourseNotificationManager {
     private const val PREFS_NAME = "FlutterSharedPreferences"
     private const val ENABLED_KEY = "flutter.course_live_notification_enabled"
-    private const val FIRED_KEYS_KEY = "flutter.course_reminder_fired_keys"
+
+    /**
+     * 提醒去重键集（已发出的 dedupKey）。
+     *
+     * **前缀必须不是 `flutter.`**：`shared_preferences_android` 只处理 `flutter.` 前缀的键，
+     * 一旦发现值是 `Set` 就会做"Set → List"的兼容迁移，并把它 Java 序列化后写回。
+     * 1.2.0/1.2.1 用 `flutter.` 前缀写过这个键，在集合只有 1 个元素时被迁移成
+     * `java.util.Collections$SingletonList`，插件自己的白名单又拒收该类型，
+     * 导致 `SharedPreferences.getInstance()` 整体抛异常（见
+     * docs/SharedPreferences单元素列表故障分析.md）。搬到自己的命名空间后，
+     * 插件永远不会碰它，`putStringSet` 完全安全。旧键由 [LegacyPrefsSanitizer] 清理。
+     */
+    private const val FIRED_KEYS_KEY = "njust.course_reminder_fired_keys"
     private const val CHANNEL_ID = "course_reminders_v2"
     private const val PRE_CLASS_ID = 7301
     private const val NEAR_END_ID = 7302
@@ -59,11 +71,9 @@ object CourseNotificationManager {
             cancelId(context, PRE_CLASS_ID)
         }
         val fired = firedKeys(context)
-        if (desired.dedupKey in fired &&
-            isActive(context, desired.notificationId, desired.dedupKey)
-        ) {
-            return
-        }
+        // 每节课只提醒一次：fired 命中就跳过。原条件还要求通知仍在，结果重启后
+        // 或用户清掉通知后，同一节课在课前窗口里会再响一次，与去重键集的意图矛盾。
+        if (desired.dedupKey in fired) return
 
         post(
             context = context,
@@ -74,11 +84,14 @@ object CourseNotificationManager {
         updated.add(desired.dedupKey)
         desired.suppressPreClassKey?.let(updated::add)
         val bounded = if (updated.size > 120) {
-            updated.toList().takeLast(80).toSet()
+            // Set 无序，直接 takeLast 会随机丢键；按 key 排序后可复现，
+            // dedupKey 自带时间与课程标识，字典序靠后的就是最近的一批。
+            updated.sorted().takeLast(80).toSet()
         } else {
             updated
         }
-        prefs(context).edit().putStringSet(FIRED_KEYS_KEY, bounded).apply()
+        // 广播结束后进程随时可能被回收，关键去重记录同步落盘，避免重复提醒。
+        prefs(context).edit().putStringSet(FIRED_KEYS_KEY, bounded).commit()
     }
 
     /**
@@ -351,18 +364,16 @@ object CourseNotificationManager {
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private fun firedKeys(context: Context): Set<String> =
-        prefs(context).getStringSet(FIRED_KEYS_KEY, emptySet()).orEmpty()
-
-    private fun isActive(
-        context: Context,
-        notificationId: Int,
-        dedupKey: String,
-    ): Boolean {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        return manager.activeNotifications.any {
-            it.id == notificationId &&
-                it.notification.extras.getString(EXTRA_DEDUP_KEY) == dedupKey
+    private fun firedKeys(context: Context): Set<String> {
+        val prefs = prefs(context)
+        return try {
+            prefs.getStringSet(FIRED_KEYS_KEY, emptySet()).orEmpty()
+        } catch (e: Exception) {
+            // 防御：如果这个键被写成了非 Set 类型（例如第三方或历史版本写成字符串），
+            // getStringSet 会抛 ClassCastException，进而让整条提醒链路在广播里崩掉。
+            // 丢弃去重记录，代价最多是重复提醒一次，但不能崩。
+            prefs.edit().remove(FIRED_KEYS_KEY).apply()
+            emptySet()
         }
     }
 

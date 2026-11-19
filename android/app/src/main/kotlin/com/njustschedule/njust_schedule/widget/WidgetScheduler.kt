@@ -8,10 +8,11 @@ import android.os.Build
 import com.njustschedule.njust_schedule.MainActivity
 import java.util.Calendar
 
-/** 统一直新三个小组件，并重新预约下一个时刻。 */
+/** 统一直新四个小组件，并重新预约下一个时刻。 */
 object WidgetUpdater {
     fun updateAll(context: Context) {
         TodayScheduleWidgetProvider.renderAll(context)
+        TodayListWidgetProvider.renderAll(context)
         NextCourseWidgetProvider.renderAll(context)
         WeekOverviewWidgetProvider.renderAll(context)
         CourseNotificationManager.refresh(context)

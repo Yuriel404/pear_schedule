@@ -65,7 +65,7 @@
 
     <application
         android:label="梨课程"
-        android:name="${applicationName}"
+        android:name=".NjustScheduleApplication"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
         <activity
@@ -129,13 +129,15 @@
                     android:pathPattern=".*\\.licourse" />
             </intent-filter>
         </activity>
-        <!-- 三个桌面小组件共用一套本地课表与刷新调度：
-             4x2 状态卡、2x2 单课卡、4x4 本周概览。
+        <!-- 四个桌面小组件共用一套本地课表与刷新调度：
+             4x2 今日焦点、4x2 今日列表、2x2 下一节、4x4 本周课表。
              updatePeriodMillis 一律为 0，刷新交给 AlarmManager，避免系统
-             30 分钟周期刷新把精确调度覆盖掉。 -->
+             30 分钟周期刷新把精确调度覆盖掉。
+             两个 4x2 是同一尺寸的两种摆法，靠 android:label 在组件选择器里区分。 -->
         <receiver
             android:name=".widget.TodayScheduleWidgetProvider"
-            android:exported="false">
+            android:exported="false"
+            android:label="@string/widget_label_today">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -149,8 +151,25 @@
         </receiver>
 
         <receiver
+            android:name=".widget.TodayListWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_label_today_list">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_list_info" />
+        </receiver>
+
+        <receiver
             android:name=".widget.NextCourseWidgetProvider"
-            android:exported="false">
+            android:exported="false"
+            android:label="@string/widget_label_next">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -161,7 +180,8 @@
 
         <receiver
             android:name=".widget.WeekOverviewWidgetProvider"
-            android:exported="false">
+            android:exported="false"
+            android:label="@string/widget_label_week">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

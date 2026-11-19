@@ -8,15 +8,19 @@ import android.content.Intent
 import android.widget.RemoteViews
 import com.njustschedule.njust_schedule.R
 
-/** 4×2 课程状态卡：左侧焦点，右侧后续课程。 */
+/** 4×2 今日课程时间轴：头部日期 + 全天课程列表。 */
 class TodayScheduleWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        val views = buildViews(context)
-        for (id in appWidgetIds) appWidgetManager.updateAppWidget(id, views)
+        for (id in appWidgetIds) {
+            appWidgetManager.updateAppWidget(
+                id,
+                buildViews(context, WidgetSizing.heightDp(appWidgetManager, id)),
+            )
+        }
         WidgetScheduler.schedule(context)
     }
 
@@ -42,17 +46,18 @@ class TodayScheduleWidgetProvider : AppWidgetProvider() {
                 ComponentName(context, TodayScheduleWidgetProvider::class.java),
             )
             if (ids.isEmpty()) return
-            val views = buildViews(context)
-            for (id in ids) manager.updateAppWidget(id, views)
+            for (id in ids) {
+                manager.updateAppWidget(id, buildViews(context, WidgetSizing.heightDp(manager, id)))
+            }
         }
 
-        fun buildViews(context: Context): RemoteViews {
+        fun buildViews(context: Context, widgetHeightDp: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_today)
-            WidgetFocusBinder.bind(
+            WidgetTodayBinder.bind(
                 context = context,
                 views = views,
                 state = WidgetStateResolver.resolve(context),
-                includeFollowUps = true,
+                widgetHeightDp = widgetHeightDp,
             )
             return views
         }

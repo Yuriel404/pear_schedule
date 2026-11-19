@@ -81,6 +81,11 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
+        // RemoteViews 的渲染只在真机 / 模拟器上才会真正发生（launcher 侧 inflate），
+        // 普通 JVM 单测覆盖不到。这里挂上 instrumentation runner，供
+        // src/androidTest 下的「小组件布局能否 inflate」用例使用。
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
         ndk {
             // 默认只保留真实设备会用到的两种 ARM ABI。x86_64 只存在于模拟器，
             // 放进正式包会白占空间；需要单独产包时通过 scheduleAbiTargets 显式覆盖。
@@ -144,6 +149,10 @@ dependencies {
     // java.time 等 Java 8+ API（flutter_local_notifications 依赖它）。
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     testImplementation("junit:junit:4.13.2")
+    // 小组件布局的 inflate 校验（见 src/androidTest）。
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 
 flutter {

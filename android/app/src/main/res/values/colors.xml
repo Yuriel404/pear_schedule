@@ -8,6 +8,8 @@
     <color name="widget_surface_end">#FFFBFAFF</color>
     <color name="widget_soft">#FFF4F0FF</color>
     <color name="widget_stroke">#16000000</color>
+    <!-- 今日时间轴的竖线：紫灰的 22%，比描边略明显又不抢文字。 -->
+    <color name="widget_timeline">#3A74688F</color>
     <color name="widget_primary">#FF30264C</color>
     <color name="widget_secondary">#FF74688F</color>
     <color name="widget_brand">#FF7F6DCE</color>

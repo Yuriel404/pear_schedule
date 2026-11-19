@@ -386,6 +386,64 @@ class WidgetTimelineTest {
         assertTrue(first.contains(course.startAt.toString()))
     }
 
+    @Test
+    fun `today rows list every course with now and past flags`() {
+        // 故意逆序传入：时间轴必须按开始时间排好。
+        val first = course("a", "高等数学", section = 0, start = "08:00", end = "09:40")
+        val second = course("b", "大学物理", section = 2, start = "10:00", end = "11:40")
+        val state = computeWidgetState(
+            now = at("10:30"),
+            courses = listOf(second, first),
+            config = WidgetConfig(),
+        )
+
+        assertEquals(listOf("高等数学", "大学物理"), state.todayRows.map { it.title })
+        assertEquals("08:00", state.todayRows[0].startText)
+        assertEquals("09:40", state.todayRows[0].endText)
+        // 上午那节已上完：仍然列出来（今日全部课程），但标记为过去。
+        assertTrue(state.todayRows[0].isPast)
+        assertFalse(state.todayRows[0].isNow)
+        assertTrue(state.todayRows[1].isNow)
+        assertFalse(state.todayRows[1].isPast)
+    }
+
+    @Test
+    fun `today rows keep finished courses even after the last class`() {
+        val only = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
+        val state = computeWidgetState(
+            now = at("12:00"),
+            courses = listOf(only),
+            config = WidgetConfig(),
+        )
+
+        // 全部上完后列表仍有内容，只是每行都是 isPast——
+        // 渲染层据此切成「今日课程已结束 + 明日」。
+        assertEquals(1, state.todayRows.size)
+        assertTrue(state.todayRows.single().isPast)
+        assertEquals("今日课程已结束", state.primary.title)
+    }
+
+    @Test
+    fun `date label is month day plus weekday`() {
+        val state = computeWidgetState(
+            now = at("08:30"),
+            courses = listOf(course("a", "高等数学", section = 0, start = "08:00", end = "09:40")),
+            config = WidgetConfig(),
+        )
+
+        assertEquals("11/16 周一", state.dateLabel)
+    }
+
+    @Test
+    fun `row count follows widget height`() {
+        // 4×2 = 110dp：(110 - 24 - 18 - 4) / 26 = 2 行
+        assertEquals(2, WidgetTodayBinder.visibleRowCount(110))
+        // 4×4 ≈ 250dp：(250 - 24 - 18 - 4) / 26 = 7 行
+        assertEquals(7, WidgetTodayBinder.visibleRowCount(250))
+        // 无论多矮都至少给一行
+        assertEquals(1, WidgetTodayBinder.visibleRowCount(60))
+    }
+
     private fun course(
         id: String,
         title: String,

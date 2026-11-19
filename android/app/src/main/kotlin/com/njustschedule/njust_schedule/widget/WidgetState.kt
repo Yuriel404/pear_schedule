@@ -45,6 +45,8 @@ data class WidgetPrimary(
     val label: String,
     val title: String,
     val subtitle: String = "",
+    /** 焦点课程的存档色；为 0 时由绑定层退回品牌色。 */
+    val color: Int = 0,
     /** 刷新时刻的固定文案；只在没有可用计时目标时显示的兜底。 */
     val countdownText: String = "",
     val timeRangeText: String = "",
@@ -60,6 +62,24 @@ data class WidgetSecondary(
     val title: String,
     val startTimeText: String,
     val location: String = "",
+    /** 课程存档色，明日列表的色条用它；为 0 时用默认色。 */
+    val color: Int = 0,
+)
+
+/// 今日课程列表里的一行（时间轴形式）。
+data class WidgetTodayRow(
+    /// 开始时刻，如 `08:00`。
+    val startText: String,
+    /// 结束时刻，如 `09:40`。
+    val endText: String,
+    val title: String,
+    val location: String = "",
+    /// 这一节正在上：渲染时高亮。
+    val isNow: Boolean = false,
+    /// 已经上完：渲染时淡化，但仍然列出来（用户要「今日全部课程」）。
+    val isPast: Boolean = false,
+    /// 课程存档色，时间轴上的色条用它。
+    val color: Int = 0,
 )
 
 data class WidgetState(
@@ -71,6 +91,12 @@ data class WidgetState(
     val focusCourseId: String? = null,
     val countdownStyle: WidgetCountdownStyle = WidgetCountdownStyle.OFF,
     val countdownFormat: String = "",
+    /// 头部日期，形如 `11/17 周二`。
+    val dateLabel: String = "",
+    /// 教学周，形如 `第12周`；学期未开始时为空。
+    val weekLabel: String = "",
+    /// 今日全部课程，按开始时间排序；「今日」小组件按它画时间轴。
+    val todayRows: List<WidgetTodayRow> = emptyList(),
 )
 
 enum class CourseReminderKind {
@@ -146,6 +172,67 @@ fun computeWidgetState(
     config: WidgetConfig,
     todayDate: String = WidgetDates.dateOf(now),
 ): WidgetState {
+    val focus = computeFocusState(now, courses, config, todayDate)
+    // 头部日期与全天时间轴和「焦点是哪一节」无关：无论当前显示下一节、正在上
+    // 还是今日已结束，列表都要完整。所以统一在这一层补齐，避免 6 个 return
+    // 分支各写一遍、漏掉一个就出现空列表。
+    return focus.copy(
+        dateLabel = "${monthDayOf(todayDate)} ${WidgetDates.weekdayOf(todayDate)}".trim(),
+        todayRows = todayRowsOf(now, courses, todayDate),
+    )
+}
+
+/// 今天要显示的课程行，按开始时间排序。
+///
+/// 已上完的课程保留（[WidgetTodayRow.isPast]），用户要的是「今日全部课程」，
+/// 而不是「剩余课程」——少了一行会让人以为课表被动过。
+private fun todayRowsOf(
+    now: Long,
+    courses: List<WidgetCourse>,
+    todayDate: String,
+): List<WidgetTodayRow> = courses
+    .filter {
+        it.date == todayDate &&
+            !it.online &&
+            it.startAt > 0L &&
+            it.endAt > it.startAt
+    }
+    .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
+    .map { course ->
+        WidgetTodayRow(
+            startText = clockOf(course.startAt),
+            endText = clockOf(course.endAt),
+            title = course.title,
+            location = locationOf(course),
+            isNow = now >= course.startAt && now < course.endAt,
+            isPast = now >= course.endAt,
+            color = course.color,
+        )
+    }
+
+private fun clockOf(millis: Long): String {
+    val calendar = Calendar.getInstance().apply { timeInMillis = millis }
+    return String.format(
+        java.util.Locale.US,
+        "%02d:%02d",
+        calendar.get(Calendar.HOUR_OF_DAY),
+        calendar.get(Calendar.MINUTE),
+    )
+}
+
+/// `2026-11-17` → `11/17`；格式不认识时原样返回，宁可显示长日期也不留空。
+private fun monthDayOf(date: String): String {
+    val parts = date.split("-")
+    return if (parts.size >= 3) "${parts[1]}/${parts[2]}" else date
+}
+
+/// 焦点计算本体：决定显示下一节 / 正在上 / 即将下课 / 今日已结束。
+private fun computeFocusState(
+    now: Long,
+    courses: List<WidgetCourse>,
+    config: WidgetConfig,
+    todayDate: String,
+): WidgetState {
     val refreshPoints = refreshPoints(now, courses, config, todayDate)
     val todayTimed = courses
         .filter {
@@ -190,6 +277,7 @@ fun computeWidgetState(
                     label = "即将下课",
                     title = active.title,
                     subtitle = locationOf(active),
+                    color = active.color,
                     // 分钟数会被系统刷新延迟拉长成假消息，交给 Chronometer 自己走秒。
                     countdownText = "",
                     countdownTargetAt = active.endAt,
@@ -216,6 +304,7 @@ fun computeWidgetState(
                     label = if (nearingEnd) "即将下课" else "上课中",
                     title = active.title,
                     subtitle = locationOf(active),
+                    color = active.color,
                     countdownText = "",
                     countdownTargetAt = active.endAt,
                     timeRangeText = active.timeRangeText,
@@ -238,6 +327,7 @@ fun computeWidgetState(
                 label = if (inPreClassWindow) "即将上课" else "下一节",
                 title = next.title,
                 subtitle = locationOf(next),
+                color = next.color,
                 countdownText = "",
                 countdownTargetAt = next.startAt,
                 timeRangeText = next.timeRangeText,
@@ -276,6 +366,7 @@ fun computeWidgetState(
             label = "今天",
             title = freeTitle,
             subtitle = freeSubtitle,
+            color = tomorrowFirst?.color ?: 0,
             countdownText = freeCountdown,
             timeRangeText = tomorrowFirst?.timeRangeText.orEmpty(),
             sectionRangeText = tomorrowFirst?.sectionRangeText.orEmpty(),
@@ -364,7 +455,16 @@ object WidgetStateResolver {
         return base.copy(
             countdownStyle = config.countdownStyle,
             countdownFormat = config.countdownFormat,
+            weekLabel = weekLabelOf(data, now),
         )
+    }
+
+    /** 教学周。学期未开始或没设开学日期时留空，不猜一个数字。 */
+    private fun weekLabelOf(data: WidgetData?, now: Long): String {
+        if (data == null || !data.hasStartDate) return ""
+        val monday = WidgetDates.mondayOf(WidgetDates.dateOf(now))
+        val week = teachingWeekNumber(data.startDate, monday) ?: return ""
+        return "第${week}周"
     }
 
     fun resolve(
@@ -440,6 +540,7 @@ private fun secondaryOf(course: WidgetCourse) = WidgetSecondary(
     title = course.title,
     startTimeText = course.start.ifBlank { "线上" },
     location = locationOf(course),
+    color = course.color,
 )
 
 private fun locationOf(course: WidgetCourse): String = when {

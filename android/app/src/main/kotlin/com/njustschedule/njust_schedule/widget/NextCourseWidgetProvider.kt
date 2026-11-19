@@ -40,7 +40,6 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
                 context = context,
                 views = views,
                 state = WidgetStateResolver.resolve(context),
-                includeFollowUps = false,
             )
             return views
         }
