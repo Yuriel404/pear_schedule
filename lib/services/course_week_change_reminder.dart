@@ -66,19 +66,22 @@ class CourseWeekChangeReminder extends ChangeNotifier {
   /// 只在「有变化」或「数据不可用且用户能修」时出现。**无变化不出现**：
   /// 一条天天挂在课表顶上、写着「本周没有变化」的横幅，用户三天就会想关掉它。
   /// 用户想知道「有没有变化」时，设置页的状态行给结论。
+  ///
+  /// 目标周整周没课（`targetEmpty`）算「有话说」：上一周有课、下一周没有，
+  /// 这就是一句准确的事实——下周没有排课。**不推通知**，也不猜「是不是
+  /// 没同步」（课表是一次性拉回来的，没有课就是没有课）。
   bool get showCard {
     final diff = _diff;
     if (diff == null || !_enabled) return false;
-    // 课表还没恢复出来时不要急着说「下周没有排课」：冷启动的空集合是
-    // 加载中，不是事实。
+    // 课表还没恢复出来时不要急着下结论：冷启动的空集合是加载中，不是事实。
     if (!_schedule.hasScheduleCache) return false;
     if (_dismissedFingerprint != null && _dismissedFingerprint == _fingerprintOf(diff)) {
       return false;
     }
     if (diff.hasChanges) return true;
+    // 没设开学日期是用户自己能修的一步；目标周整周没课则是一句事实陈述。
     return diff.reliability == CourseWeekReliability.noSemester ||
-        diff.reliability == CourseWeekReliability.targetEmpty ||
-        diff.reliability == CourseWeekReliability.baselineEmpty;
+        diff.reliability == CourseWeekReliability.targetEmpty;
   }
 
   String? _dismissedFingerprint;
@@ -152,9 +155,14 @@ class CourseWeekChangeReminder extends ChangeNotifier {
   }
 
   /// 用户点「知道了」：本次变化不再显示卡片（通知已在窗口内发过）。
+  ///
+  /// **不能只对「有变化」生效**：「下周没有排课」「还没设开学日期」这两类
+  /// 卡片也带关闭按钮，点下去必须有反应，否则用户会以为按钮坏了。
+  /// 指纹由周次 + 变化项组成，没有变化项时就是 `周次-基准周-`，本周内稳定、
+  /// 换周自动失效。
   Future<void> dismissCard() async {
     final diff = _diff;
-    if (diff == null || !diff.hasChanges) return;
+    if (diff == null || !_enabled) return;
     final fingerprint = _fingerprintOf(diff);
     _dismissedFingerprint = fingerprint;
     notifyListeners();

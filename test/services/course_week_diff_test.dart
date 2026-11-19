@@ -244,14 +244,24 @@ void main() {
   });
 
   group('可信度闸门', () {
-    test('目标周没课 → 沉默，绝不推「全部结课」', () {
+    test('目标周没课但上一周有课 → 只说「下周没有排课」，绝不推「全部结课」', () {
       final courses = [_course(title: '高等数学', weeks: [1])];
       final diff = _diff(courses, target: 2, baseline: 1);
 
       expect(diff.reliability, CourseWeekReliability.targetEmpty);
       expect(diff.hasChanges, isFalse);
+      // 不发通知：这条只是陈述事实，没有需要立刻行动的内容。
       expect(weekChangeSummary(diff), '');
-      expect(weekChangeStatusText(diff), contains('可能还没同步'));
+      expect(weekChangeCardHeadline(diff), '下周没有排课');
+      expect(weekChangeStatusText(diff), '第 2 周整周没有课程');
+    });
+
+    test('目标周与上一周都没课 → 没有可对比的内容', () {
+      final courses = [_course(title: '高等数学', weeks: [1])];
+      final diff = _diff(courses, target: 3, baseline: 2);
+
+      expect(diff.reliability, CourseWeekReliability.baselineEmpty);
+      expect(weekChangeSummary(diff), '');
     });
 
     test('第 1 周没有基准周', () {

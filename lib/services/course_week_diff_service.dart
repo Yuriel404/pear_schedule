@@ -112,7 +112,13 @@ class CourseWeekDiffService {
 
     final targetMap = buildWeek(courses, targetWeek, resolver: resolver);
     if (targetMap.isEmpty) {
-      // 放假、未同步、半截数据都长这样。此时唯一的正确动作是闭嘴。
+      // 目标周整周没课。课表是一次性拉回来的，不存在「只同步到第 N 周」——
+      // 这一周没有课就是没有课。但仍要看上一周：上一周有课、这一周没有，
+      // 才值得说一句「下周没有排课」；两周都空说明本来就没课，没什么可讲。
+      final previousMap = buildWeek(courses, targetWeek - 1, resolver: resolver);
+      if (previousMap.isEmpty) {
+        return failed(CourseWeekReliability.baselineEmpty);
+      }
       return failed(CourseWeekReliability.targetEmpty);
     }
     final baselineMap = buildWeek(courses, baselineWeek, resolver: resolver);

@@ -28,12 +28,26 @@ class CourseWeekChangeCard extends StatelessWidget {
         final summary = weekChangeSummary(diff);
         final body = summary.isEmpty ? weekChangeStatusText(diff) : summary;
 
+        // 深色下不能直接用 accentTint：默认紫分支的 accentTint 是浅紫
+        // （#E9E3FF），而深色的 textPrimary 是近白色，白字压浅紫等于看不见。
+        // 这里改成「卡片底色 + 主色低透明度叠层」，文字与图标跟着主题走。
+        final dark = AppColors.isDark(context);
+        final background = dark
+            ? Color.alphaBlend(
+                AppColors.accent(context).withValues(alpha: 0.22),
+                AppColors.card(context),
+              )
+            : AppColors.accentTint(context);
+        final iconColor = dark
+            ? AppColors.accent(context)
+            : AppColors.accentDeep(context);
+
         return Container(
           width: double.infinity,
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
           decoration: BoxDecoration(
-            color: AppColors.accentTint(context),
+            color: background,
             borderRadius: BorderRadius.circular(14),
           ),
           child: Row(
@@ -44,7 +58,7 @@ class CourseWeekChangeCard extends StatelessWidget {
                 child: Icon(
                   Icons.campaign_outlined,
                   size: 18,
-                  color: AppColors.accentDeep(context),
+                  color: iconColor,
                 ),
               ),
               const SizedBox(width: 8),

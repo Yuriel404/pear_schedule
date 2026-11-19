@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/course_block_data.dart';
 import 'package:njust_schedule/repositories/schedule_repository.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
+import 'package:njust_schedule/services/course_week_change_copy.dart';
 import 'package:njust_schedule/services/course_week_change_reminder.dart';
 import 'package:njust_schedule/services/image_picker_service.dart';
 import 'package:njust_schedule/services/njust_jwc_service.dart';
@@ -195,6 +196,38 @@ void main() {
 
     expect(reminder.diff!.reliability.name, 'noSemester');
     expect(reminder.showCard, isTrue);
+    expect(notifications.sent, isEmpty);
+
+    reminder.dispose();
+  });
+
+  test('上一周有课、下一周整周没课：提示「下周没有排课」，不发通知', () async {
+    // 第 11 周是这门课的最后一周，目标周（第 12 周）整周空着。
+    await seed([_course(title: '高等数学', weeks: [11])]);
+    await settings.setWeekChangeReminderEnabled(true);
+    final reminder = build();
+
+    await reminder.refresh();
+
+    expect(reminder.diff!.reliability.name, 'targetEmpty');
+    expect(reminder.showCard, isTrue);
+    expect(weekChangeCardHeadline(reminder.diff!), '下周没有排课');
+    // 只是陈述事实，不值得占用通知栏。
+    expect(notifications.sent, isEmpty);
+
+    reminder.dispose();
+  });
+
+  test('连续两周都没课：没有可对比的内容，不显示卡片', () async {
+    // 第 10 周之后整学期都没课：第 11、12 周都空着。
+    await seed([_course(title: '高等数学', weeks: [10])]);
+    await settings.setWeekChangeReminderEnabled(true);
+    final reminder = build();
+
+    await reminder.refresh();
+
+    expect(reminder.diff!.reliability.name, 'baselineEmpty');
+    expect(reminder.showCard, isFalse);
     expect(notifications.sent, isEmpty);
 
     reminder.dispose();

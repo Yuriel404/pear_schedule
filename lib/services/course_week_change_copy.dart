@@ -341,7 +341,7 @@ String weekChangeStatusText(CourseWeekDiff diff) {
     case CourseWeekReliability.afterSemester:
       return '已到学期末，暂不提醒';
     case CourseWeekReliability.targetEmpty:
-      return '第 ${diff.targetWeek} 周没有排课，可能还没同步';
+      return '第 ${diff.targetWeek} 周整周没有课程';
     case CourseWeekReliability.baselineEmpty:
       return '第 ${diff.targetWeek} 周没有可对比的上一周';
     case CourseWeekReliability.ok:
