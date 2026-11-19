@@ -13,6 +13,11 @@ class CourseCategoryEntry {
 
 /// `xxk.json` 的解析结果与匹配入口。
 ///
+/// 注意：本类服务于**选课页**（远端 `xxk.json`），与
+/// `services/course_category_catalog.dart` 的同名类不是一份数据——后者从本地
+/// asset 读课程号→类别映射，供学期报告使用。两者仅靠 import 路径区分，改动时
+/// 先确认 import。
+///
 /// 远端结构是扁平的 `[{course_code, course_name, category}]`，首两行分别是
 /// 表头（`课程号 / 课程名 / 2026版分类`）和采集时间备注（`备注说明 / 采集时间 /
 /// 2026-09-08`）。这里按内容而不是行号剔除脏行——文件由人工导出，行数随时

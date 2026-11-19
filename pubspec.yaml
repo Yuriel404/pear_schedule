@@ -27,7 +27,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # 编号与历史记录保存在 tool/release_version.json。
 # 构建 APK 后脚本会自动把 version / versionCode / sha256 写入
 # release/package_info.json（版本指针源副本，保留 notes）。
-version: 1.2.1+10120
+version: 1.2.1+10121
 environment:
   sdk: ^3.11.4
 
@@ -119,6 +119,9 @@ flutter:
     # 列在这里会额外打进 flutter_assets 占 1.67MB。
     - assets/images/
     - assets/runtime_config.json
+    # 课程类别映射库：课程号 → 类别，由 tool/build_course_categories.py
+    # 从 kcdg.njust.store/index.json 的在用课程生成（约 148KB）。
+    - assets/course_categories.json
 
   # To add assets to your application, add an assets section, like this:
   # assets:
