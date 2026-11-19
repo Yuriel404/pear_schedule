@@ -49,6 +49,12 @@ void main() {
     test('只剥开头，前面出现 86- 不受影响', () {
       expect(stripPhoneCountryPrefix('wx86-abc'), 'wx86-abc');
     });
+
+    test('86- 出现在结尾 / 中间一律不动', () {
+      // 有人填的 QQ 号本身就可能带着「86-」字样，只有开头才算国家码。
+      expect(stripPhoneCountryPrefix('1234586-'), '1234586-');
+      expect(stripPhoneCountryPrefix('12386-45678'), '12386-45678');
+    });
   });
 
   group('LostFoundDetail.displayContactPhone', () {
