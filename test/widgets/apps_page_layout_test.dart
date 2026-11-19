@@ -1,0 +1,187 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:njust_schedule/app/app_scope.dart';
+import 'package:njust_schedule/models/app_center_layout.dart';
+import 'package:njust_schedule/services/preferences_service.dart';
+import 'package:njust_schedule/views/apps_page.dart';
+
+/// 内存版存档，与 `test/repositories/settings_repository_test.dart` 里的同款。
+class _MemoryStorage implements PreferencesService {
+  final Map<String, Object?> values = {};
+
+  @override
+  Future<PreferencesService> open() async => this;
+  @override
+  String? getString(String key) => values[key] as String?;
+  @override
+  bool? getBool(String key) => values[key] as bool?;
+  @override
+  double? getDouble(String key) => (values[key] as num?)?.toDouble();
+  @override
+  Future<bool> setString(String key, String value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setBool(String key, bool value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setDouble(String key, double value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    values.remove(key);
+    return true;
+  }
+}
+
+/// 设置一改，[TodayWidgetSync] 会排一个 2 秒的防抖任务去刷新桌面小组件。
+/// 测试里必须把这个定时器走完，否则框架会判定 "A Timer is still pending"。
+Future<void> _flushWidgetSync(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 3));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  Future<AppDependencies> pumpApps(
+    WidgetTester tester, {
+    // 360×800 逻辑像素，接近最常见的手机尺寸。
+    Size logicalSize = const Size(360, 800),
+    double textScale = 1.0,
+  }) async {
+    tester.view.physicalSize = logicalSize * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    final dependencies = AppDependencies(storage: _MemoryStorage());
+    // 依赖里带了定时器（诊断上报、会话落盘等），不释放会让测试框架报
+    // "A Timer is still pending"。
+    addTearDown(dependencies.dispose);
+    await dependencies.settingsRepository.restore();
+    await dependencies.settingsRepository.acceptCurrentPolicy(
+      dataCollection: false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AppScope(dependencies: dependencies, child: const AppsPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // 依赖里有一个 2 秒的一次性定时器（启动后的延迟任务），不把它走完，
+    // 测试结束时框架会判定 "A Timer is still pending"。
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    return dependencies;
+  }
+
+  testWidgets('默认是卡片布局，18 个入口渲染在网格里', (tester) async {
+    final dependencies = await pumpApps(tester);
+
+    expect(
+      dependencies.settingsRepository.appCenterLayout,
+      AppCenterLayout.card,
+    );
+    expect(find.text('应用中心'), findsOneWidget);
+    expect(find.text('编辑'), findsOneWidget);
+    // 没有收藏时不出现分区标题，保持升级前的观感。
+    expect(find.text('常用'), findsNothing);
+    expect(find.text('成绩学分'), findsOneWidget);
+  });
+
+  testWidgets('窄屏 + 大字号下三种布局都不溢出', (tester) async {
+    // 320dp 宽 + 系统字体 1.3 倍：最能暴露换行与固定高度算错的情况。
+    final dependencies = await pumpApps(
+      tester,
+      logicalSize: const Size(320, 640),
+      textScale: 1.3,
+    );
+
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+
+    for (final layout in AppCenterLayout.values) {
+      await tester.tap(find.text(layout.label));
+      await tester.pumpAndSettle();
+      expect(dependencies.settingsRepository.appCenterLayout, layout);
+      // 溢出会以 RenderFlex overflow 异常让本用例直接失败。
+      expect(tester.takeException(), isNull);
+    }
+    await _flushWidgetSync(tester);
+  });
+
+  testWidgets('编辑态可以切换三种布局，切换后立即生效并持久化', (tester) async {
+    final dependencies = await pumpApps(tester);
+
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('完成'), findsOneWidget);
+    expect(find.text('点星标加入常用，最多 8 个'), findsOneWidget);
+
+    for (final layout in [
+      AppCenterLayout.grid,
+      AppCenterLayout.list,
+      AppCenterLayout.card,
+    ]) {
+      await tester.tap(find.text(layout.label));
+      await tester.pumpAndSettle();
+      expect(dependencies.settingsRepository.appCenterLayout, layout);
+    }
+    await _flushWidgetSync(tester);
+  });
+
+  testWidgets('编辑态点入口等于收藏，退出编辑后入口置顶到「常用」', (tester) async {
+    final dependencies = await pumpApps(tester);
+
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+
+    // 编辑态下点击不跳转，只切换收藏。
+    await tester.tap(find.text('i图书馆'));
+    await tester.pumpAndSettle();
+    expect(dependencies.settingsRepository.appCenterFavorites, ['library']);
+    expect(find.text('常用'), findsOneWidget);
+    expect(find.text('全部'), findsOneWidget);
+
+    // 再点一次取消收藏，分区标题应当消失。
+    await tester.tap(find.text('i图书馆').last);
+    await tester.pumpAndSettle();
+    expect(dependencies.settingsRepository.appCenterFavorites, isEmpty);
+    expect(find.text('常用'), findsNothing);
+
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.text('编辑'), findsOneWidget);
+    await _flushWidgetSync(tester);
+  });
+
+  testWidgets('长按普通入口进入编辑态，长按「设置」保留构建信息入口', (tester) async {
+    await pumpApps(tester);
+
+    await tester.longPress(find.text('成绩学分'));
+    await tester.pumpAndSettle();
+    expect(find.text('完成'), findsOneWidget);
+
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+
+    // 「设置」卡片的隐藏入口优先级更高，不能被编辑态吃掉。
+    // 它在网格最后一行，先滚到可见位置再长按。
+    await tester.scrollUntilVisible(find.text('设置'), 300);
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('完成'), findsNothing);
+    await _flushWidgetSync(tester);
+  });
+}

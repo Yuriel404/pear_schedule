@@ -39,4 +39,27 @@ void main() {
       expect(zxzxPortalUrl, endsWith('/sys/zxzxapp/index.do'));
     });
   });
+
+  group('稳定 id', () {
+    test('每个入口都有非空且唯一的 id', () {
+      final ids = featureEntries.map((entry) => entry.id).toList();
+      expect(ids.every((id) => id.trim().isNotEmpty), isTrue);
+      // 收藏按 id 存档：重复的 id 会让两个入口互相顶掉收藏。
+      expect(ids.toSet().length, ids.length);
+    });
+
+    test('id 只用小写字母、数字与连字符', () {
+      // 允许改文案，但 id 一旦发布就不能再动，所以格式要稳定、不能塞中文。
+      final pattern = RegExp(r'^[a-z0-9]+(-[a-z0-9]+)*$');
+      for (final entry in featureEntries) {
+        expect(pattern.hasMatch(entry.id), isTrue, reason: entry.id);
+      }
+    });
+
+    test('按 id 能找回入口，未知 id 返回 null', () {
+      expect(featureEntryById('scores')?.data.label, '成绩学分');
+      expect(featureEntryById('settings')?.data.label, '设置');
+      expect(featureEntryById('no-longer-exists'), isNull);
+    });
+  });
 }

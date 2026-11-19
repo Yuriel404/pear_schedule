@@ -21,10 +21,17 @@ enum FeatureEntryKind {
 /// 应用页的一个功能入口。
 class FeatureEntry {
   const FeatureEntry({
+    required this.id,
     required this.data,
     this.kind = FeatureEntryKind.always,
     this.webUrl,
   });
+
+  /// 稳定标识：应用中心的「常用」收藏按它存档。
+  ///
+  /// **不要用中文 label 当键**：文案随时会改，一改所有已存的收藏就全部失配。
+  /// 一旦发布就不能再改这里的值，改了等于把老用户的收藏清空。
+  final String id;
 
   final QuickEntryData data;
   final FeatureEntryKind kind;
@@ -55,51 +62,87 @@ const String zxzxPortalUrl =
 /// 加功能只改这里，页面只负责渲染；UI 重构时也不需要搬动业务列表。
 /// 副标题与点击行为仍留在页面，因为它们依赖登录态与延迟加载。
 const featureEntries = <FeatureEntry>[
-  FeatureEntry(data: QuickEntryData('成绩学分', Icons.query_stats_rounded)),
   FeatureEntry(
+    id: 'scores',
+    data: QuickEntryData('成绩学分', Icons.query_stats_rounded),
+  ),
+  FeatureEntry(
+    id: 'course-selection',
     data: QuickEntryData('选课情况汇总', Icons.checklist_rounded),
     kind: FeatureEntryKind.undergraduateOnly,
   ),
-  FeatureEntry(data: QuickEntryData('自定义课程', Icons.edit_calendar_outlined)),
-  FeatureEntry(data: QuickEntryData('i图书馆', Icons.local_library_outlined)),
   FeatureEntry(
+    id: 'custom-courses',
+    data: QuickEntryData('自定义课程', Icons.edit_calendar_outlined),
+  ),
+  FeatureEntry(
+    id: 'library',
+    data: QuickEntryData('i图书馆', Icons.local_library_outlined),
+  ),
+  FeatureEntry(
+    id: 'lost-found',
     data: QuickEntryData('失物招领', Icons.volunteer_activism_outlined),
     webUrl: lostFoundPortalUrl,
   ),
   FeatureEntry(
+    id: 'zxzx',
     data: QuickEntryData('师生服务平台', Icons.support_agent_rounded),
     webUrl: zxzxPortalUrl,
   ),
-  FeatureEntry(data: QuickEntryData('校园工具', Icons.explore_rounded)),
-  FeatureEntry(data: QuickEntryData('常用链接', Icons.link_rounded)),
-  FeatureEntry(data: QuickEntryData('WebVPN', Icons.travel_explore_rounded)),
-  FeatureEntry(data: QuickEntryData('课表协作', Icons.group_work_outlined)),
-  FeatureEntry(data: QuickEntryData('课表背景', Icons.wallpaper_rounded)),
   FeatureEntry(
+    id: 'campus-tools',
+    data: QuickEntryData('校园工具', Icons.explore_rounded),
+  ),
+  FeatureEntry(
+    id: 'common-links',
+    data: QuickEntryData('常用链接', Icons.link_rounded),
+  ),
+  FeatureEntry(
+    id: 'webvpn',
+    data: QuickEntryData('WebVPN', Icons.travel_explore_rounded),
+  ),
+  FeatureEntry(
+    id: 'share',
+    data: QuickEntryData('课表协作', Icons.group_work_outlined),
+  ),
+  FeatureEntry(
+    id: 'background',
+    data: QuickEntryData('课表背景', Icons.wallpaper_rounded),
+  ),
+  FeatureEntry(
+    id: 'semester-report',
     data: QuickEntryData('学期报告', Icons.emoji_events_outlined),
     kind: FeatureEntryKind.undergraduateOnly,
   ),
   FeatureEntry(
+    id: 'exams',
     data: QuickEntryData('考试安排', Icons.fact_check_outlined),
     kind: FeatureEntryKind.undergraduateOnly,
   ),
   FeatureEntry(
+    id: 'free-classrooms',
     data: QuickEntryData('空闲教室', Icons.meeting_room_outlined),
     kind: FeatureEntryKind.undergraduateOnly,
   ),
   FeatureEntry(
+    id: 'classroom-schedule',
     data: QuickEntryData('教室课表', Icons.view_week_outlined),
     kind: FeatureEntryKind.undergraduateOnly,
   ),
   FeatureEntry(
+    id: 'teacher-schedule',
     data: QuickEntryData('教师课表', Icons.person_search_outlined),
     kind: FeatureEntryKind.undergraduateOnly,
   ),
   FeatureEntry(
+    id: 'course-location',
     data: QuickEntryData('课程查询', Icons.place_outlined),
     kind: FeatureEntryKind.undergraduateOnly,
   ),
-  FeatureEntry(data: QuickEntryData('设置', Icons.settings_outlined)),
+  FeatureEntry(
+    id: 'settings',
+    data: QuickEntryData('设置', Icons.settings_outlined),
+  ),
 ];
 
 /// 当前账号与平台上是否显示某个入口。
@@ -118,6 +161,17 @@ bool isFeatureVisible(FeatureEntry entry, {required bool isGraduate}) {
 String? featureWebUrl(String label) {
   for (final entry in featureEntries) {
     if (entry.data.label == label) return entry.webUrl;
+  }
+  return null;
+}
+
+/// 按稳定 id 找入口；找不到返回 null。
+///
+/// 「常用」收藏只存 id，渲染时要按 id 反查回真实入口，存档里出现了不认识
+/// 的 id（例如某个功能被删掉）就自然被跳过，不会报错。
+FeatureEntry? featureEntryById(String id) {
+  for (final entry in featureEntries) {
+    if (entry.id == id) return entry;
   }
   return null;
 }

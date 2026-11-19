@@ -7,6 +7,7 @@ import '../models/course_block_data.dart';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
+import '../models/app_center_layout.dart';
 
 class AppsViewModel extends ViewModel {
   final ExamsRepository _exams;
@@ -30,4 +31,31 @@ class AppsViewModel extends ViewModel {
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
   List<ScoreEntry> get scores => _scores.scores;
+
+  /// 应用中心的呈现方式（卡片 / 图标 / 列表）。
+  AppCenterLayout get appCenterLayout => _settings.appCenterLayout;
+  Future<void> setAppCenterLayout(AppCenterLayout value) =>
+      _settings.setAppCenterLayout(value);
+
+  /// 「常用」入口的 id 列表，按加入顺序。
+  List<String> get appCenterFavorites => _settings.appCenterFavorites;
+
+  bool isAppCenterFavorite(String id) =>
+      _settings.appCenterFavorites.contains(id);
+
+  /// 切换收藏。
+  ///
+  /// 返回 false 表示已到上限、这次没能加进去，调用方据此给提示；
+  /// 取消收藏永远不会失败，所以返回 true。
+  Future<bool> toggleAppCenterFavorite(String id) async {
+    final next = List<String>.of(_settings.appCenterFavorites);
+    if (next.remove(id)) {
+      await _settings.setAppCenterFavorites(next);
+      return true;
+    }
+    if (next.length >= SettingsRepository.maxAppCenterFavorites) return false;
+    next.add(id);
+    await _settings.setAppCenterFavorites(next);
+    return true;
+  }
 }

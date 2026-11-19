@@ -7,13 +7,14 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/feature_entries.dart';
+import '../models/app_center_layout.dart';
+import '../repositories/settings_repository.dart';
 import '../services/external_link_service.dart';
 import 'schedule_share_page.dart';
 import 'semester_report_page.dart';
 import 'webvpn_page.dart';
 import '../app/deferred_navigation.dart';
 import '../viewmodels/apps_view_model.dart';
-import '../models/quick_entry_data.dart';
 import '../widgets/build_info_dialog.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
@@ -48,143 +49,72 @@ class AppsPage extends StatefulWidget {
 class _AppsPageState extends State<AppsPage> {
   late final AppsViewModel viewModel = AppScope.of(context).apps;
 
+  /// 是否处于「编辑」态：显示星标与布局切换，点入口不再跳转而是切换常用。
+  bool _editing = false;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
-        // 图标底色/前景统一走 AppColors，卡片本身不再携带各自的色值。
         // 功能清单在 feature_entries.dart 里维护：加功能不用改这个文件。
-        final cards = [
+        final visibleEntries = [
           for (final entry in featureEntries)
             if (isFeatureVisible(
               entry,
               isGraduate: viewModel.isGraduateAccount,
             ))
-              entry.data,
+              entry,
         ];
-        final titleColor = AppColors.textPrimary(context);
-        final subtitleColor = AppColors.textSecondary(context);
-        final iconBackground = AppColors.appIconBackground(context);
-        final iconColor = AppColors.appIconForeground(context);
+        // 「常用」按存档顺序排在前面，其余保持清单里的固有顺序。
+        // 存档里认不出的 id（功能被删掉、研究生账号看不到的入口）直接跳过。
+        final favorites = <FeatureEntry>[];
+        final favoriteIds = <String>{};
+        for (final id in viewModel.appCenterFavorites) {
+          for (final entry in visibleEntries) {
+            if (entry.id == id) {
+              favorites.add(entry);
+              favoriteIds.add(id);
+              break;
+            }
+          }
+        }
+        final others = [
+          for (final entry in visibleEntries)
+            if (!favoriteIds.contains(entry.id)) entry,
+        ];
+
         return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '应用中心',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: titleColor,
-                ),
-              ),
-              const SizedBox(height: 20),
+              _buildHeader(context),
+              if (_editing) _buildEditToolbar(context),
+              const SizedBox(height: 10),
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final maxExtent = constraints.maxWidth >= 1100
-                        ? 250.0
-                        : constraints.maxWidth >= 760
-                        ? 230.0
-                        : 220.0;
-                    final estimatedCount = constraints.maxWidth < 520
-                        ? 2
-                        : math.max(
-                            2,
-                            ((constraints.maxWidth + 16) / (maxExtent + 16))
-                                .floor(),
-                          );
-                    // 卡片观感上按固定比例长；但文字需要更多高度时必须让位给文字：
-                    // 副标题在窄屏会折成两行（「校园日历与校园地图」在 360dp 上就是
-                    // 两行），系统字体放大后行高也会变。以前写死比例，这些情况下
-                    // 卡片底部就会把文字挤出去（RenderFlex overflow）。
-                    final preferredAspectRatio = constraints.maxWidth >= 760
-                        ? 1.34
-                        : 1.04;
-                    const crossAxisSpacing = 16.0;
-                    final tileWidth =
-                        (constraints.maxWidth -
-                            crossAxisSpacing * (estimatedCount - 1)) /
-                        estimatedCount;
-                    final tileHeight = math.max(
-                      tileWidth / preferredAspectRatio,
-                      _cardContentMinHeight(
-                        context,
-                        cards: cards,
-                        tileWidth: tileWidth,
-                      ),
-                    );
-
-                    return GridView.builder(
-                      itemCount: cards.length,
-                      // 悬浮导航条不占布局空间，网格要自己把最后一行顶上来，
-                      // 否则滚到底时最后一排卡片会被压在胶囊下面。
-                      padding: EdgeInsets.only(
-                        bottom: floatingNavBarInset(context),
-                      ),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: estimatedCount,
-                        mainAxisSpacing: 16,
-                        crossAxisSpacing: crossAxisSpacing,
-                        mainAxisExtent: tileHeight,
-                      ),
-                      itemBuilder: (context, index) {
-                        final card = cards[index];
-
-                        return Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(26),
-                            onTap: () => _handleTap(context, card.label),
-                            // 隐藏入口：长按「设置」卡片查看构建信息，不影响正常点击。
-                            onLongPress: card.label == '设置'
-                                ? () => _showBuildInfo(context)
-                                : null,
-                            child: Container(
-                              padding: const EdgeInsets.all(_cardPadding),
-                              decoration: BoxDecoration(
-                                color: AppColors.card(context),
-                                borderRadius: BorderRadius.circular(26),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Container(
-                                    width: 52,
-                                    height: 52,
-                                    decoration: BoxDecoration(
-                                      color: iconBackground,
-                                      borderRadius: BorderRadius.circular(18),
-                                    ),
-                                    child: Icon(card.icon, color: iconColor),
-                                  ),
-                                  const Spacer(),
-                                  Text(
-                                    card.label,
-                                    maxLines: _maxCardLabelLines,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      color: titleColor,
-                                    ),
-                                  ),
-                                  const SizedBox(height: _cardTextGap),
-                                  Text(
-                                    _subtitle(card.label),
-                                    maxLines: _maxCardSubtitleLines,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: subtitleColor,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                    return CustomScrollView(
+                      slivers: [
+                        if (favorites.isNotEmpty) ...[
+                          _buildSectionHeader(context, '常用'),
+                          _buildLayoutSliver(context, constraints, favorites),
+                          if (others.isNotEmpty)
+                            _buildSectionHeader(context, '全部'),
+                        ],
+                        if (others.isNotEmpty)
+                          _buildLayoutSliver(context, constraints, others),
+                        // 悬浮导航条不占布局空间，列表要自己把底部顶上来，
+                        // 否则滚到底时最后一行会被压在胶囊下面。
+                        // 用 SliverToBoxAdapter 而不是 SliverPadding：后者没有
+                        // 子 sliver 时不会撑出任何高度，底部留白会静默失效。
+                        SliverToBoxAdapter(
+                          child: SizedBox(
+                            height: floatingNavBarInset(context) + 16,
                           ),
-                        );
-                      },
+                        ),
+                      ],
                     );
                   },
                 ),
@@ -194,6 +124,459 @@ class _AppsPageState extends State<AppsPage> {
         );
       },
     );
+  }
+
+  Widget _buildHeader(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            '应用中心',
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary(context),
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: () => setState(() => _editing = !_editing),
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.accentDeep(context),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            minimumSize: const Size(0, 36),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Text(
+            _editing ? '完成' : '编辑',
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 编辑态的工具条：布局三选一 + 星标说明。
+  ///
+  /// 布局切换放在这里而不是只放设置里：不设强制默认的话，大多数人根本不会
+  /// 去设置里翻，入口要在页面上摸得到才算「可选」。
+  Widget _buildEditToolbar(BuildContext context) {
+    final layout = viewModel.appCenterLayout;
+    final secondary = AppColors.textSecondary(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('布局', style: TextStyle(fontSize: 13, color: secondary)),
+              for (final option in AppCenterLayout.values)
+                ChoiceChip(
+                  label: Text(option.label),
+                  selected: option == layout,
+                  onSelected: (_) => viewModel.setAppCenterLayout(option),
+                  selectedColor: AppColors.accent(
+                    context,
+                  ).withValues(alpha: 0.18),
+                  labelStyle: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textPrimary(context),
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  showCheckmark: false,
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '点星标加入常用，最多 ${SettingsRepository.maxAppCenterFavorites} 个',
+            style: TextStyle(fontSize: 12, color: secondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(BuildContext context, String title) {
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 10),
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLayoutSliver(
+    BuildContext context,
+    BoxConstraints constraints,
+    List<FeatureEntry> entries,
+  ) {
+    if (entries.isEmpty) return const SliverToBoxAdapter(child: SizedBox());
+
+    return switch (viewModel.appCenterLayout) {
+      AppCenterLayout.card => _buildCardSliver(context, constraints, entries),
+      AppCenterLayout.grid => _buildGridSliver(context, constraints, entries),
+      AppCenterLayout.list => _buildListSliver(context, entries),
+    };
+  }
+
+  /// 两列大卡片（升级前的原始观感）。
+  Widget _buildCardSliver(
+    BuildContext context,
+    BoxConstraints constraints,
+    List<FeatureEntry> entries,
+  ) {
+    final maxExtent = constraints.maxWidth >= 1100
+        ? 250.0
+        : constraints.maxWidth >= 760
+        ? 230.0
+        : 220.0;
+    final estimatedCount = constraints.maxWidth < 520
+        ? 2
+        : math.max(2, ((constraints.maxWidth + 16) / (maxExtent + 16)).floor());
+    // 卡片观感上按固定比例长；但文字需要更多高度时必须让位给文字。
+    final preferredAspectRatio = constraints.maxWidth >= 760 ? 1.34 : 1.04;
+    const crossAxisSpacing = 16.0;
+    final tileWidth =
+        (constraints.maxWidth - crossAxisSpacing * (estimatedCount - 1)) /
+        estimatedCount;
+    final tileHeight = math.max(
+      tileWidth / preferredAspectRatio,
+      _cardContentMinHeight(context, cards: entries, tileWidth: tileWidth),
+    );
+
+    return SliverGrid(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: estimatedCount,
+        mainAxisSpacing: 16,
+        crossAxisSpacing: crossAxisSpacing,
+        mainAxisExtent: tileHeight,
+      ),
+      delegate: SliverChildBuilderDelegate(
+        (context, index) => _buildCardTile(context, entries[index]),
+        childCount: entries.length,
+      ),
+    );
+  }
+
+  /// 图标网格：一屏能看完所有入口，代价是没有副标题。
+  Widget _buildGridSliver(
+    BuildContext context,
+    BoxConstraints constraints,
+    List<FeatureEntry> entries,
+  ) {
+    final columnCount = constraints.maxWidth >= 1000
+        ? 7
+        : constraints.maxWidth >= 760
+        ? 6
+        : constraints.maxWidth >= 520
+        ? 5
+        : 4;
+    final cellWidth = constraints.maxWidth / columnCount;
+    final labelStyle = _gridLabelStyle(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final textDirection = Directionality.of(context);
+    final lineHeight = measureLineHeight(
+      style: labelStyle,
+      textScaler: scaler,
+      textDirection: textDirection,
+    );
+    var labelHeight = lineHeight;
+    for (final entry in entries) {
+      final lines = measureNeededLines(
+        text: entry.data.label,
+        style: labelStyle,
+        maxWidth: cellWidth - 8,
+        textScaler: scaler,
+        textDirection: textDirection,
+      ).clamp(1, _gridLabelMaxLines);
+      labelHeight = math.max(labelHeight, lines * lineHeight);
+    }
+    final extent =
+        _gridTilePadding * 2 +
+        _gridIconExtent +
+        _gridIconLabelGap +
+        labelHeight;
+
+    return SliverGrid(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columnCount,
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 4,
+        mainAxisExtent: extent,
+      ),
+      delegate: SliverChildBuilderDelegate(
+        (context, index) => _buildGridTile(context, entries[index]),
+        childCount: entries.length,
+      ),
+    );
+  }
+
+  /// 单列列表：保留每个入口的状态文案。
+  Widget _buildListSliver(BuildContext context, List<FeatureEntry> entries) {
+    return SliverToBoxAdapter(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.card(context),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Column(
+          children: [
+            for (var index = 0; index < entries.length; index++) ...[
+              if (index > 0)
+                Divider(
+                  height: 0.5,
+                  thickness: 0.5,
+                  indent: 62,
+                  color: AppColors.divider(context),
+                ),
+              _buildListTile(context, entries[index]),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCardTile(BuildContext context, FeatureEntry entry) {
+    final card = entry.data;
+    final titleColor = AppColors.textPrimary(context);
+    final subtitleColor = AppColors.textSecondary(context);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(26),
+        onTap: () => _handleEntryTap(entry),
+        onLongPress: () => _handleEntryLongPress(entry),
+        child: Container(
+          padding: const EdgeInsets.all(_cardPadding),
+          decoration: BoxDecoration(
+            color: AppColors.card(context),
+            borderRadius: BorderRadius.circular(26),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: _cardIconExtent,
+                    height: _cardIconExtent,
+                    decoration: BoxDecoration(
+                      color: AppColors.appIconBackground(context),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Icon(
+                      card.icon,
+                      color: AppColors.appIconForeground(context),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (_editing) _buildStar(context, entry),
+                ],
+              ),
+              const Spacer(),
+              Text(
+                card.label,
+                maxLines: _maxCardLabelLines,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: titleColor,
+                ),
+              ),
+              const SizedBox(height: _cardTextGap),
+              Text(
+                _subtitle(card.label),
+                maxLines: _maxCardSubtitleLines,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: subtitleColor),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGridTile(BuildContext context, FeatureEntry entry) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _handleEntryTap(entry),
+        onLongPress: () => _handleEntryLongPress(entry),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            vertical: _gridTilePadding,
+            horizontal: 2,
+          ),
+          child: Column(
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: _gridIconExtent,
+                    height: _gridIconExtent,
+                    decoration: BoxDecoration(
+                      color: AppColors.appIconBackground(context),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Icon(
+                      entry.data.icon,
+                      size: 24,
+                      color: AppColors.appIconForeground(context),
+                    ),
+                  ),
+                  if (_editing)
+                    Positioned(
+                      right: -6,
+                      top: -5,
+                      child: _buildStar(context, entry, size: 18),
+                    ),
+                ],
+              ),
+              const SizedBox(height: _gridIconLabelGap),
+              Text(
+                entry.data.label,
+                textAlign: TextAlign.center,
+                maxLines: _gridLabelMaxLines,
+                overflow: TextOverflow.ellipsis,
+                style: _gridLabelStyle(context),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildListTile(BuildContext context, FeatureEntry entry) {
+    final subtitleColor = AppColors.textSecondary(context);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _handleEntryTap(entry),
+        onLongPress: () => _handleEntryLongPress(entry),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: _listIconExtent,
+                height: _listIconExtent,
+                decoration: BoxDecoration(
+                  color: AppColors.appIconBackground(context),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  entry.data.icon,
+                  size: 20,
+                  color: AppColors.appIconForeground(context),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.data.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary(context),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _subtitle(entry.data.label),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: subtitleColor),
+                    ),
+                  ],
+                ),
+              ),
+              if (_editing)
+                _buildStar(context, entry)
+              else
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: subtitleColor.withValues(alpha: 0.6),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStar(
+    BuildContext context,
+    FeatureEntry entry, {
+    double size = 22,
+  }) {
+    final active = viewModel.isAppCenterFavorite(entry.id);
+    return Icon(
+      active ? Icons.star_rounded : Icons.star_outline_rounded,
+      size: size,
+      color: active
+          ? AppColors.accentDeep(context)
+          : AppColors.textSecondary(context).withValues(alpha: 0.5),
+    );
+  }
+
+  TextStyle _gridLabelStyle(BuildContext context) => TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    height: 1.2,
+    color: AppColors.textPrimary(context),
+  );
+
+  void _handleEntryTap(FeatureEntry entry) {
+    // 编辑态下点击即切换「常用」，不跳转——这是这个模式唯一的目的。
+    if (_editing) {
+      _toggleFavorite(entry);
+      return;
+    }
+    _handleTap(context, entry.data.label);
+  }
+
+  Future<void> _toggleFavorite(FeatureEntry entry) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await viewModel.toggleAppCenterFavorite(entry.id);
+    if (ok) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('常用已满 ${SettingsRepository.maxAppCenterFavorites} 个'),
+      ),
+    );
+  }
+
+  void _handleEntryLongPress(FeatureEntry entry) {
+    if (_editing) return;
+    // 长按「设置」查构建信息是既有的隐藏入口，优先级高于「长按进编辑」，
+    // 否则这个入口会被新交互吃掉，等于悄悄删了个功能。
+    if (entry.id == 'settings') {
+      _showBuildInfo(context);
+      return;
+    }
+    setState(() => _editing = true);
   }
 
   String _subtitle(String label) {
@@ -276,7 +659,7 @@ class _AppsPageState extends State<AppsPage> {
   /// 与 [text_fit] 处理课表卡片同一个思路：先量后画。
   double _cardContentMinHeight(
     BuildContext context, {
-    required List<QuickEntryData> cards,
+    required List<FeatureEntry> cards,
     required double tileWidth,
   }) {
     final scaler = MediaQuery.textScalerOf(context);
@@ -300,15 +683,16 @@ class _AppsPageState extends State<AppsPage> {
     final textWidth = tileWidth - _cardPadding * 2;
     var maxTextHeight = 0.0;
     for (final card in cards) {
+      final label = card.data.label;
       final labelLines = measureNeededLines(
-        text: card.label,
+        text: label,
         style: labelStyle,
         maxWidth: textWidth,
         textScaler: scaler,
         textDirection: textDirection,
       ).clamp(1, _maxCardLabelLines);
       final subtitleLines = measureNeededLines(
-        text: _subtitle(card.label),
+        text: _subtitle(label),
         style: subtitleStyle,
         maxWidth: textWidth,
         textScaler: scaler,
@@ -705,3 +1089,18 @@ const int _maxCardLabelLines = 2;
 /// 行数上限是兜底：宽度与字体缩放都在正常范围内时，卡片会自己变高把文字放下；
 /// 只有到了极端字号才会用省略号收场，任何情况下都不让文字溢出卡片。
 const int _maxCardSubtitleLines = 2;
+
+/// 图标网格：单个格子的上下留白。
+const double _gridTilePadding = 6;
+
+/// 图标网格：图标块的边长。
+const double _gridIconExtent = 48;
+
+/// 图标网格：图标与标题之间的间距。
+const double _gridIconLabelGap = 8;
+
+/// 图标网格：标题最多显示几行（「选课情况汇总」这类六字名要两行才放得下）。
+const int _gridLabelMaxLines = 2;
+
+/// 列表布局：小图标的边长。
+const double _listIconExtent = 36;
