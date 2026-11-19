@@ -297,7 +297,7 @@ class BackgroundSyncService {
 
     // 3) 恢复本地账号信息（只读存档，不联网）。
     await _account.restore();
-    if (!_account.hasSavedCredentials) {
+    if (!_account.canResumeSession) {
       // 用户已退出登录：静默结束，等他重新登录后再由界面重新注册任务。
       return BackgroundSyncOutcome(
         failure: BackgroundSyncFailure.signedOut,
@@ -373,10 +373,13 @@ class BackgroundSyncService {
   int _fetchedScores = 0;
 
   Future<bool> _loginQuietly() async {
+    final username = _account.resumableUsername;
+    if (username == null) return false;
     try {
+      // 扫码登录只有学号、没有密码：空密码交给请求层，它会先尝试复用本地会话。
       return await _api.login(
-        username: _account.savedUsername!,
-        password: _account.savedPassword!,
+        username: username,
+        password: _account.savedPassword ?? '',
         isGraduateAccount: _account.isGraduateAccount,
       );
     } catch (error) {

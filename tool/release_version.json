@@ -8,7 +8,7 @@
     "1.1.8": 10112,
     "1.1.8-preview": 10117,
     "1.2.0": 10118,
-    "1.2.1": 10120
+    "1.2.1": 10121
   },
   "history": [
     {
@@ -575,6 +575,65 @@
       "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
       "bytes": 28674712,
       "verified": "ok"
+    },
+    {
+      "versionName": "1.2.1",
+      "versionCode": 10120,
+      "action": "保持当前编号",
+      "at": "2026-11-18T15:30:02.227387",
+      "commit": "4c0543a"
+    },
+    {
+      "versionName": "1.2.1",
+      "versionCode": 10120,
+      "action": "保持当前编号",
+      "at": "2026-11-18T15:31:46.296732",
+      "commit": "4c0543a"
+    },
+    {
+      "versionName": "1.2.1",
+      "versionCode": 10120,
+      "action": "保持当前编号",
+      "at": "2026-11-18T16:36:35.575238",
+      "commit": "4c0543a",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 52892199,
+      "verified": "ok",
+      "sha256": "6bab2a5095732afc42b8e04cb00f67d5e90d2ec39369c1ebf45091306eaf7eea"
+    },
+    {
+      "versionName": "1.2.1",
+      "versionCode": 10120,
+      "action": "保持当前编号",
+      "at": "2026-11-19T06:02:58.171545",
+      "commit": "4c0543a"
+    },
+    {
+      "versionName": "1.2.1",
+      "versionCode": 10120,
+      "action": "保持当前编号",
+      "at": "2026-11-19T06:50:38.675629",
+      "commit": "4c0543a"
+    },
+    {
+      "versionName": "1.2.1",
+      "versionCode": 10120,
+      "action": "保持当前编号",
+      "at": "2026-11-19T07:24:54.007489",
+      "commit": "4c0543a"
+    },
+    {
+      "versionName": "1.2.1",
+      "versionCode": 10121,
+      "action": "当前值 +1",
+      "at": "2026-11-19T22:38:20.900425",
+      "commit": "7d04a2b",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 53176871,
+      "verified": "ok",
+      "sha256": "a465aa7f587817c52297a93ac729567f603e6db9b840a8e2c98e1f447b222344"
     }
   ]
 }

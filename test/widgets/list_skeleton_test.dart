@@ -35,4 +35,37 @@ void main() {
     // 测试结束前必须自己释放，否则 widget_tester 的收尾校验会报错。
     handle.dispose();
   });
+
+  group('StudyRoomSkeleton', () {
+    Widget host({int itemCount = 4}) => MaterialApp(
+      home: Scaffold(
+        body: ListView(children: [StudyRoomSkeleton(itemCount: itemCount)]),
+      ),
+    );
+
+    testWidgets('铺出日期条与占位房间卡，不吃固定高度', (tester) async {
+      await tester.pumpWidget(host());
+
+      for (var i = 0; i < 4; i += 1) {
+        expect(
+          find.byKey(ValueKey('study_room_skeleton_card_$i')),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.byKey(const ValueKey('study_room_skeleton_card_4')),
+        findsNothing,
+      );
+      // 它是插进页面 ListView 的 Column，不能自带滚动视图
+      expect(find.byType(ListView), findsOneWidget);
+    });
+
+    testWidgets('读屏同样只报一句「正在加载」', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(host(itemCount: 2));
+
+      expect(find.bySemanticsLabel('正在加载'), findsOneWidget);
+      handle.dispose();
+    });
+  });
 }

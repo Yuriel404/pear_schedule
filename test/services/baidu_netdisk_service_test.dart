@@ -197,6 +197,10 @@ void main() {
           method == 'create' &&
           request.body.contains('isdir=1')) {
         operations.add('root');
+        final fields = Uri.splitQueryString(request.body);
+        expect(fields['path'], '/apps/LiKeCheng');
+        // rtype=1 时百度网盘不会返回 -8，而是静默建一个带时间戳的同级空目录。
+        expect(fields['rtype'], '0');
         return _json({'errno': -8});
       }
       if (request.url.host == 'pan.baidu.com' && method == 'precreate') {

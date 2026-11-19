@@ -748,12 +748,15 @@ class BaiduNetdiskService {
   }
 
   Future<void> _ensureRootDirectory(String path, String token) async {
+    // rtype 必须为 0：百度网盘建目录时 rtype=1 不返回冲突，而是静默建一个
+    // 带时间戳的同级目录（如 `/apps/梨课程_20261119_175223`）。目录本来就在，
+    // 上传仍写回 `/apps/{应用名}`，那个多出来的目录就一直空着。
     await _postFormJson(
       Uri.https('pan.baidu.com', '/rest/2.0/xpan/file', {
         'method': 'create',
         'access_token': token,
       }),
-      fields: {'path': path, 'size': '0', 'isdir': '1', 'rtype': '1'},
+      fields: {'path': path, 'size': '0', 'isdir': '1', 'rtype': '0'},
       operation: '创建百度网盘备份目录',
       acceptAlreadyExists: true,
     );

@@ -484,6 +484,13 @@ class _FakeAccount extends LocalAccountRepository {
   @override
   bool get hasSavedCredentials => credentials;
 
+  // 这份假账号不模拟扫码登录：可续期判据与凭据保持一致。
+  @override
+  bool get canResumeSession => credentials;
+
+  @override
+  String? get resumableUsername => credentials ? '923000000' : null;
+
   @override
   bool get isLoggedIn => logged;
 

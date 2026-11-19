@@ -46,25 +46,7 @@ class _ListSkeletonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final barColor = scheme.onSurfaceVariant.withValues(alpha: 0.12);
-    final badgeColor = scheme.onSurfaceVariant.withValues(alpha: 0.18);
-
-    Widget bar({
-      required double width,
-      required double height,
-      Color? color,
-      double radius = 4,
-    }) {
-      return Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: color ?? barColor,
-          borderRadius: BorderRadius.circular(radius),
-        ),
-      );
-    }
+    final ink = _SkeletonInk.of(context);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -78,31 +60,210 @@ class _ListSkeletonCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  bar(width: 32, height: 12, color: badgeColor),
+                  _SkeletonBar(width: 32, height: 12, color: ink.badge),
                   const SizedBox(width: 6),
-                  bar(width: 56, height: 10),
+                  _SkeletonBar(width: 56, height: 10, color: ink.bar),
                   const Spacer(),
-                  bar(width: 68, height: 10),
+                  _SkeletonBar(width: 68, height: 10, color: ink.bar),
                 ],
               ),
               const SizedBox(height: 8),
               FractionallySizedBox(
                 widthFactor: narrowTitle ? 0.66 : 0.9,
-                child: bar(width: double.infinity, height: 13, radius: 5),
+                child: _SkeletonBar(
+                  width: double.infinity,
+                  height: 13,
+                  radius: 5,
+                  color: ink.bar,
+                ),
               ),
               const SizedBox(height: 7),
               FractionallySizedBox(
                 widthFactor: narrowTitle ? 0.84 : 0.72,
-                child: bar(width: double.infinity, height: 10),
+                child: _SkeletonBar(
+                  width: double.infinity,
+                  height: 10,
+                  color: ink.bar,
+                ),
               ),
               const SizedBox(height: 5),
               FractionallySizedBox(
                 widthFactor: 0.42,
-                child: bar(width: double.infinity, height: 10),
+                child: _SkeletonBar(
+                  width: double.infinity,
+                  height: 10,
+                  color: ink.bar,
+                ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 研讨室首屏骨架：日期条 + 房间卡。
+///
+/// 与 [ListSkeleton] 是同一套观感（静态灰块、无闪烁、卡片同底色同圆角），
+/// 但形状照着 `study_room_page` 的房间卡排：一行房名 + 人数，随后是 10dp
+/// 的房态条和两行时段说明。数据到达后替换成真卡片，落差比通用列表骨架小。
+///
+/// 这里刻意返回**不可滚动的 Column**：它要跟「正在申请 WebVPN 票据…」
+/// 那行状态文案一起放在页面自己的 ListView 里，不能自带滚动视图。
+class StudyRoomSkeleton extends StatelessWidget {
+  const StudyRoomSkeleton({super.key, this.itemCount = 4});
+
+  /// 占位房间数：铺满常见手机首屏即可，不跟真实的 16 间对齐。
+  final int itemCount;
+
+  /// 日期条里胶囊的宽度，照「今天 / 明天 / 周三」的实际宽度取近似值。
+  static const _pillWidths = <double>[56, 56, 44, 44, 44, 44, 44];
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = _SkeletonInk.of(context);
+    return Semantics(
+      label: '正在加载',
+      child: ExcludeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                for (var index = 0; index < _pillWidths.length; index++) ...[
+                  if (index > 0) const SizedBox(width: 8),
+                  _SkeletonBar(
+                    width: _pillWidths[index],
+                    height: 34,
+                    radius: 17,
+                    color: index == 0 ? ink.badge : ink.bar,
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
+            for (var index = 0; index < itemCount; index++)
+              _RoomSkeletonCard(
+                key: ValueKey('study_room_skeleton_card_$index'),
+                ink: ink,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RoomSkeletonCard extends StatelessWidget {
+  const _RoomSkeletonCard({super.key, required this.ink});
+
+  final _SkeletonInk ink;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: 0.52,
+                      child: _SkeletonBar(
+                        width: double.infinity,
+                        height: 13,
+                        radius: 5,
+                        color: ink.bar,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  _SkeletonBar(width: 44, height: 10, color: ink.bar),
+                ],
+              ),
+              const SizedBox(height: 9),
+              _SkeletonBar(
+                width: double.infinity,
+                height: 10,
+                radius: 5,
+                color: ink.bar,
+              ),
+              const SizedBox(height: 9),
+              FractionallySizedBox(
+                widthFactor: 0.6,
+                child: _SkeletonBar(
+                  width: double.infinity,
+                  height: 10,
+                  color: ink.bar,
+                ),
+              ),
+              const SizedBox(height: 5),
+              FractionallySizedBox(
+                widthFactor: 0.36,
+                child: _SkeletonBar(
+                  width: double.infinity,
+                  height: 10,
+                  color: ink.bar,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 骨架用色：浅色 / 深色都取 onSurfaceVariant 的低透明度叠层。
+class _SkeletonInk {
+  const _SkeletonInk({required this.bar, required this.badge});
+
+  factory _SkeletonInk.of(BuildContext context) {
+    final variant = Theme.of(context).colorScheme.onSurfaceVariant;
+    return _SkeletonInk(
+      bar: variant.withValues(alpha: 0.12),
+      badge: variant.withValues(alpha: 0.18),
+    );
+  }
+
+  /// 正文条块。
+  final Color bar;
+
+  /// 标签 / 选中态条块，比 [bar] 略深一档。
+  final Color badge;
+}
+
+/// 骨架里的一根灰条。
+class _SkeletonBar extends StatelessWidget {
+  const _SkeletonBar({
+    required this.width,
+    required this.height,
+    required this.color,
+    this.radius = 4,
+  });
+
+  final double width;
+  final double height;
+  final Color color;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(radius),
       ),
     );
   }
