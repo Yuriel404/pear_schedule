@@ -3,15 +3,16 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../models/course_block_data.dart';
+import '../services/course_category_catalog.dart';
 import '../services/semester_report.dart';
 
-/// 学期报告：分数 + 评级 + 六维指标 + 徽章，可导出长图或 9:18 卡片分享。
+/// 学期报告：分数 + 评级 + 六维指标 + 徽章，可导出整页长图分享。
 ///
 /// 全部数据来自本地课表，不发请求、不涉及成绩、不做「击败全校 x%」
 /// 这类没有数据支撑的对比。
@@ -22,25 +23,64 @@ class SemesterReportPage extends StatefulWidget {
   State<SemesterReportPage> createState() => _SemesterReportPageState();
 }
 
-/// 两个导出画布的宽度都是 360（逻辑像素），导出时按 3 倍放大即 1080 宽。
-const double _posterWidth = 360;
-const double _posterHeight = 720;
-
 class _SemesterReportPageState extends State<SemesterReportPage> {
   /// 整页内容的截图边界（导出长图用）。
   final GlobalKey _longKey = GlobalKey();
-
-  /// 9:18 卡片版的截图边界。
-  final GlobalKey _cardKey = GlobalKey();
   bool _sharingLong = false;
-  bool _sharingCard = false;
 
-  /// 海报底部的引导二维码：指向移动端落地页。
+  /// 页面底部的引导二维码：指向移动端落地页。
   static const _promoUrl = 'https://m.njust.store';
 
-  bool get _busy => _sharingLong || _sharingCard;
+  /// 课程类别映射库；加载完成前为 null，报告先按关键词规则出结果。
+  CourseCategoryCatalog? _catalog;
 
-  /// 把某个 RepaintBoundary 截成 PNG 并系统分享。
+  /// 姓名与学号是否出现在报告与导出图里。
+  ///
+  /// 「隐藏」是**整行消失**，不做 `张*` / `2021****1234` 这类遮罩：遮罩本身
+  /// 仍然暴露长度、学校和班级信息，截图被转发时用户要的是「一点看不见」。
+  bool _showIdentity = true;
+
+  /// 正在查看的学期；null 表示跟随 App 当前学期。
+  ///
+  /// 学期切换**只作用于这份报告**——课表页、桌面小组件、课前提醒继续用当前
+  /// 学期的数据。用户可能正在上课，不能因为看一眼往期报告就把全局切走。
+  String? _viewSemester;
+
+  /// [_viewSemester] 对应的课程（从教务单独拉取，不写回全局缓存）。
+  List<CourseBlockData>? _viewCourses;
+
+  /// 已拉取过的学期课表，来回切换不必重复请求。
+  final Map<String, List<CourseBlockData>> _semesterCache = {};
+  bool _loadingSemester = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadCatalog());
+  }
+
+  Future<void> _loadCatalog() async {
+    final catalog = await CourseCategoryCatalog.load();
+    if (!mounted) return;
+    setState(() => _catalog = catalog);
+  }
+
+  bool get _busy => _sharingLong;
+
+  /// 等画布真正画完一帧。
+  ///
+  /// `endOfFrame` 只保证「这一帧结束」；对一个还在 `debugNeedsPaint` 的边界调
+  /// `toImage` 会拿到空层（debug 下直接断言失败）。最多等三帧，正常情况第一次
+  /// 就够。
+  Future<void> _waitPainted(GlobalKey key) async {
+    for (var i = 0; i < 3; i += 1) {
+      await WidgetsBinding.instance.endOfFrame;
+      final object = key.currentContext?.findRenderObject();
+      if (object is RenderRepaintBoundary && !object.debugNeedsPaint) return;
+    }
+  }
+
+  /// 把整页截成 PNG 并系统分享。
   Future<void> _exportAndShare(
     GlobalKey key, {
     required String fileName,
@@ -73,17 +113,17 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
     );
   }
 
-  /// 导出全量长图：把整份报告（含全部徽章）一次画完，而不是只截一屏。
+  /// 导出整页长图：把整份报告（含全部徽章）一次画完，而不是只截一屏。
   ///
   /// 做法是让页面本身就是一个 SingleChildScrollView + RepaintBoundary：
   /// 里面的内容是一个整体的 RenderBox，即使大半在视口外也会被完整绘制，
-  /// 因此直接对 boundary 调 toImage 就能拿到整张长图。
+  /// 因此直接对 boundary 调 toImage 就能拿到整张图。
   /// （放在 ListView 里不行：列表是懒构建的，视口外的分节根本没画。）
   Future<void> _shareLong() async {
     if (_busy) return;
     setState(() => _sharingLong = true);
     try {
-      await WidgetsBinding.instance.endOfFrame;
+      await _waitPainted(_longKey);
       await _exportAndShare(_longKey, fileName: '梨课程学期报告.png');
     } catch (_) {
       // 分享失败不打断浏览。
@@ -92,188 +132,370 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
     }
   }
 
-  Future<void> _shareCard() async {
-    if (_busy) return;
-    setState(() => _sharingCard = true);
-    try {
-      await WidgetsBinding.instance.endOfFrame;
-      await _exportAndShare(_cardKey, fileName: '梨课程学期报告卡片.png');
-    } catch (_) {
-      // 分享失败不打断浏览。
-    } finally {
-      if (mounted) setState(() => _sharingCard = false);
+  /// 切换**这份报告**查看的学期。
+  ///
+  /// 不碰 App 的当前学期：用户可能正在上课，课表页、桌面小组件、课前提醒都
+  /// 必须继续按当前学期走。实现上是单独向教务要一次该学期的课表，拉完立刻
+  /// 把教务会话的学期切回去（见 [ScheduleRepository.fetchSemesterForReport]）。
+  Future<void> _pickSemester() async {
+    final scope = AppScope.of(context);
+    if (!scope.schedule.isLoggedIn) {
+      _snack('登录教务后才能查看其他学期的报告');
+      return;
     }
-  }
-
-  Future<void> _copyText(SemesterReport report) async {
-    await Clipboard.setData(ClipboardData(text: _plainText(report)));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('文字版已复制，可直接粘贴到聊天里')),
+    final names = scope.schedule.semesterNames;
+    if (names.length <= 1) {
+      _snack('教务只返回了一个学期，暂无可切换项');
+      return;
+    }
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: AppColors.card(context),
+      builder: (_) => _SemesterSheet(
+        names: names,
+        current: _viewSemester ?? scope.schedule.semesterName,
+      ),
     );
+    if (picked == null || !mounted) return;
+    await _showSemester(scope, picked);
   }
 
-  /// 纯文字版：发给不方便看图的地方（论坛、群公告、邮件）。
-  String _plainText(SemesterReport report) {
-    final buffer = StringBuffer()
-      ..writeln('梨课程 · 我的学期课表评测')
-      ..writeln('分数 ${report.score} ｜ 评级 ${report.grade} ${report.gradeAlias}'
-          ' ｜ ${report.title}')
-      ..writeln(report.comment)
-      ..writeln('————')
-      ..writeln('课程 ${report.courseCount} 门 ｜ 课节 ${report.totalSessions} 节'
-          ' ｜ 学时 ${report.totalHoursText} 小时 ｜ ${report.weekCount} 周');
-    for (final metric in report.metrics) {
-      buffer.writeln(
-        '${metric.label}：${metric.displayValue}（${metric.levelLabel}）',
-      );
+  /// 把报告切到 [semester]。当前学期直接用全局数据，往期先查本次会话的缓存。
+  Future<void> _showSemester(AppDependencies scope, String semester) async {
+    final current = scope.schedule.semesterName;
+    if (semester == (_viewSemester ?? current)) return;
+
+    if (semester == current) {
+      setState(() {
+        _viewSemester = null;
+        _viewCourses = null;
+      });
+      return;
     }
-    if (report.weekendCourseNames.isNotEmpty) {
-      buffer.writeln('周末课来自：${report.weekendCourseNames.join('、')}');
+
+    final cached = _semesterCache[semester];
+    if (cached != null) {
+      setState(() {
+        _viewSemester = semester;
+        _viewCourses = cached;
+      });
+      return;
     }
-    buffer
-      ..writeln('最忙一天：${report.busiestDayName}（${report.busiestDaySessions} 节）')
-      ..writeln('常驻据点：${report.favoriteRoom}')
-      ..writeln('————')
-      ..writeln(
-        '在梨课程「学期报告」里可以生成你自己的版本：https://m.njust.store',
+
+    setState(() => _loadingSemester = true);
+    try {
+      final courses = await scope.schedule.fetchSemesterForReport(semester);
+      if (!mounted) return;
+      _semesterCache[semester] = courses;
+      setState(() {
+        _viewSemester = semester;
+        _viewCourses = courses;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      _snack(
+        '读取 $semester 失败：'
+        '${error.toString().replaceFirst('Exception: ', '')}',
       );
-    return buffer.toString();
+    } finally {
+      if (mounted) setState(() => _loadingSemester = false);
+    }
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
-    final report = SemesterReport.fromCourses(
-      AppScope.of(context).schedule.scheduleCourses,
+    final scope = AppScope.of(context);
+    // 课表或登录态一变（例如切换学期、同步完成），整页要跟着重算。
+    return ListenableBuilder(
+      listenable: Listenable.merge([scope.schedule, scope.session]),
+      builder: (context, _) {
+        final currentSemester = scope.schedule.semesterName;
+        final viewingOther =
+            _viewSemester != null && _viewSemester != currentSemester;
+        final report = SemesterReport.fromCourses(
+          viewingOther
+              ? (_viewCourses ?? const <CourseBlockData>[])
+              : scope.schedule.scheduleCourses,
+          categoryCatalog: _catalog,
+        );
+        final identity = _ReportIdentity(
+          name: scope.schedule.studentName,
+          studentId: scope.account.lastLoginStudentId,
+          semester: _viewSemester ?? currentSemester,
+          showPerson: _showIdentity,
+        );
+        return _buildScaffold(context, report, identity);
+      },
     );
+  }
+
+  Widget _buildScaffold(
+    BuildContext context,
+    SemesterReport report,
+    _ReportIdentity identity,
+  ) {
     return Scaffold(
-      appBar: AppBar(title: const Text('学期报告')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        child: RepaintBoundary(
-          key: _longKey,
-          child: Container(
-            // 导出长图时这张画布就是最终图片，必须有不透明底色，
-            // 否则 PNG 的背景是透明的，在部分相册里会显示成黑色。
-            color: Theme.of(context).scaffoldBackgroundColor,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _HeroCard(report: report),
-                const SizedBox(height: 12),
-                _StatGrid(report: report),
-                const SizedBox(height: 12),
-                _MetricCard(report: report),
-                const SizedBox(height: 12),
-                _WeekRhythmCard(report: report),
-                const SizedBox(height: 12),
-                _DayPartsCard(report: report),
-                const SizedBox(height: 12),
-                _WeeklyLoadCard(report: report),
-                const SizedBox(height: 12),
-                _PlaceCard(report: report),
-                const SizedBox(height: 12),
-                _CategoryCard(report: report),
-                const SizedBox(height: 12),
-                _BadgeCard(report: report),
-                const SizedBox(height: 12),
-                _FactCard(report: report),
-                const SizedBox(height: 12),
-                _CareCard(report: report),
-                const SizedBox(height: 20),
-                Text(
-                  '卡片版预览',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                RepaintBoundary(
-                  key: _cardKey,
-                  child: AspectRatio(
-                    // 竖版卡片，接近手机屏幕比例，适合直接发到聊天里看。
-                    aspectRatio: 9 / 18,
-                    child: FittedBox(
-                      fit: BoxFit.contain,
-                      child: SizedBox(
-                        width: _posterWidth,
-                        height: _posterHeight,
-                        child: MediaQuery(
-                          // 卡片是固定画布，跟随系统字号会直接溢出；这里锁死
-                          // 缩放，保证 360×720 里排下的东西在哪台设备上都一样。
-                          data: MediaQuery.of(context).copyWith(
-                            textScaler: TextScaler.noScaling,
-                          ),
-                          child: _ReportPoster(
-                            report: report,
-                            promoUrl: _promoUrl,
-                          ),
-                        ),
+      appBar: AppBar(
+        title: const Text('学期报告'),
+        actions: [
+          IconButton(
+            tooltip: _showIdentity ? '隐藏姓名与学号' : '显示姓名与学号',
+            icon: Icon(
+              _showIdentity
+                  ? Icons.visibility_rounded
+                  : Icons.visibility_off_rounded,
+            ),
+            onPressed: () => setState(() => _showIdentity = !_showIdentity),
+          ),
+        ],
+      ),
+      // 切换学期要等一次教务往返（几秒），期间先摆一份同形状的骨架，
+      // 和失物招领 / 师生服务平台的做法一致，不让页面看起来是空的。
+      body: _loadingSemester
+          ? const _ReportSkeleton()
+          : SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              child: RepaintBoundary(
+                key: _longKey,
+                child: Container(
+                  // 导出长图时这张画布就是最终图片，必须有不透明底色，
+                  // 否则 PNG 的背景是透明的，在部分相册里会显示成黑色。
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _HeroCard(
+                        report: report,
+                        identity: identity,
+                        onSwitchSemester: () => unawaited(_pickSemester()),
                       ),
-                    ),
+                      const SizedBox(height: 12),
+                      // 空课表时只留顶部卡 + 一句「先去同步课表」，其余分节全部跳过：
+                      // 六维、节奏、据点这些卡片在没有课时会算出「周一到周五每天
+                      // 都有课」「无法统计据点」这类与事实相反的话。
+                      if (!report.isEmpty) ...[
+                        _StatGrid(report: report),
+                        const SizedBox(height: 12),
+                        _MetricCard(report: report),
+                        const SizedBox(height: 12),
+                        _WeekRhythmCard(report: report),
+                        const SizedBox(height: 12),
+                        _DayPartsCard(report: report),
+                        const SizedBox(height: 12),
+                        _WeeklyLoadCard(report: report),
+                        const SizedBox(height: 12),
+                        _PlaceCard(report: report),
+                        const SizedBox(height: 12),
+                        _CategoryCard(report: report),
+                        const SizedBox(height: 12),
+                        _BadgeCard(report: report),
+                        const SizedBox(height: 12),
+                        _FactCard(report: report),
+                        const SizedBox(height: 12),
+                      ],
+                      _CareCard(report: report),
+                      const SizedBox(height: 16),
+                      _LongFooter(promoUrl: _promoUrl),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 8),
+              ),
+            ),
+      // 导出入口只有这一处：全宽主按钮，和发布页 / 提交页的底部按钮同一套样式。
+      // 之前这里是「导出 + 复制图标」两个按钮、AppBar 右上还挂了一个分享图标，
+      // 同一个动作三个入口，反而让人不知道点哪个。
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: report.isEmpty || _busy || _loadingSemester
+                ? null
+                : () => unawaited(_shareLong()),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.accentDeep(context),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            child: _busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('导出图片'),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 报告抬头：姓名（含学号）、学期。
+///
+/// 姓名与学号可以被整行关掉（见 [_SemesterReportPageState._showIdentity]）；
+/// 学期不参与隐藏——它不是个人隐私，反而是这份报告的解释前提。
+class _ReportIdentity {
+  const _ReportIdentity({
+    required this.name,
+    required this.studentId,
+    required this.semester,
+    required this.showPerson,
+  });
+
+  final String? name;
+  final String? studentId;
+  final String? semester;
+
+  /// 姓名与学号是否出现。
+  final bool showPerson;
+
+  String get personName => (name ?? '').trim();
+
+  String get personId => (studentId ?? '').trim();
+
+  /// 抬头里真正显示的那一段。
+  ///
+  /// 教务顶部菜单返回的姓名本身就带学号（`张三（2021123456）`），所以**不再**
+  /// 额外拼「学号 xxx」——以前两处并列显示，同一个号码出现两遍。姓名取不到时
+  /// 才退回学号，避免整行空着。
+  String get personLabel => personName.isNotEmpty ? personName : personId;
+
+  /// 两者都空或者用户关掉了显示 —— 这一行整体不渲染，不留占位。
+  bool get hasPerson => showPerson && personLabel.isNotEmpty;
+
+  String get semesterLabel {
+    final value = (semester ?? '').trim();
+    return value.isEmpty ? '当前学期' : value;
+  }
+}
+
+/// 学期胶囊：点开切换学期。
+class _SemesterChip extends StatelessWidget {
+  const _SemesterChip({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = AppColors.accentDeep(context);
+    // Ink 而不是 Container：水波纹要画在底色之上，否则被不透明底盖住看不见。
+    return Material(
+      color: Colors.transparent,
+      child: Ink(
+        decoration: BoxDecoration(
+          color: primary.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.event_note_rounded, size: 13, color: primary),
+                const SizedBox(width: 5),
                 Text(
-                  '「导出长图」会把上面所有分节和全部徽章一次导出；'
-                  '「卡片」是 1080×2160 的竖版海报。长按图片都能识别底部二维码。',
+                  label,
                   style: TextStyle(
                     fontSize: 11.5,
-                    height: 1.5,
-                    color: AppColors.textSecondary(context),
+                    fontWeight: FontWeight.w700,
+                    color: primary,
                   ),
                 ),
-                const SizedBox(height: 16),
-                _LongFooter(promoUrl: _promoUrl),
+                const SizedBox(width: 4),
+                Icon(Icons.expand_more_rounded, size: 15, color: primary),
               ],
             ),
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: report.isEmpty || _busy
-                    ? null
-                    : () => unawaited(_shareLong()),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.accentDeep(context),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+    );
+  }
+}
+
+/// 学期选择面板。
+class _SemesterSheet extends StatelessWidget {
+  const _SemesterSheet({required this.names, required this.current});
+
+  final List<String> names;
+  final String? current;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = AppColors.accentDeep(context);
+    final textPrimary = AppColors.textPrimary(context);
+    final textSecondary = AppColors.textSecondary(context);
+    return SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '选择学期',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
                 ),
-                icon: const Icon(Icons.ios_share_rounded, size: 18),
-                label: Text(_sharingLong ? '正在生成…' : '导出长图'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: report.isEmpty || _busy
-                  ? null
-                  : () => unawaited(_shareCard()),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 14,
-                  horizontal: 12,
+                const SizedBox(height: 4),
+                Text(
+                  '切换只影响这份报告：课表页、桌面小组件与课前提醒都不会变。',
+                  style: TextStyle(fontSize: 11.5, color: textSecondary),
                 ),
-              ),
-              icon: const Icon(Icons.crop_portrait_rounded, size: 18),
-              label: const Text('卡片'),
+              ],
             ),
-            const SizedBox(width: 8),
-            OutlinedButton(
-              onPressed:
-                  report.isEmpty ? null : () => unawaited(_copyText(report)),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-              ),
-              child: const Icon(Icons.copy_all_rounded, size: 18),
+          ),
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: names.length,
+              itemBuilder: (context, index) {
+                final name = names[index];
+                final selected = name == current;
+                return ListTile(
+                  dense: true,
+                  title: Text(
+                    name,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? primary : textPrimary,
+                    ),
+                  ),
+                  trailing: selected
+                      ? Icon(Icons.check_rounded, size: 18, color: primary)
+                      : null,
+                  onTap: () => Navigator.of(context).pop(name),
+                );
+              },
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 8),
+        ],
       ),
     );
   }
@@ -281,11 +503,7 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
 
 /// 通用分节卡片。
 class _SectionCard extends StatelessWidget {
-  const _SectionCard({
-    required this.title,
-    this.subtitle,
-    required this.child,
-  });
+  const _SectionCard({required this.title, this.subtitle, required this.child});
 
   final String title;
   final String? subtitle;
@@ -312,13 +530,20 @@ class _SectionCard extends StatelessWidget {
                   color: AppColors.textPrimary(context),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
+              // 副标题可能很长（「共 12/18 · 2026-11 规则」），系统字号放大后
+              // 一行放不下；给它可压缩的宽度并省略，而不是让整行溢出。
               if (subtitle != null)
-                Text(
-                  subtitle!,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textSecondary(context),
+                Expanded(
+                  child: Text(
+                    subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textSecondary(context),
+                    ),
                   ),
                 ),
             ],
@@ -333,9 +558,15 @@ class _SectionCard extends StatelessWidget {
 
 /// 顶部：分数、评级、称号、总评。
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.report});
+  const _HeroCard({
+    required this.report,
+    required this.identity,
+    required this.onSwitchSemester,
+  });
 
   final SemesterReport report;
+  final _ReportIdentity identity;
+  final VoidCallback onSwitchSemester;
 
   @override
   Widget build(BuildContext context) {
@@ -351,6 +582,33 @@ class _HeroCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 抬头：姓名 + 学号（可整行隐藏），下面一行是学期。
+          if (identity.hasPerson) ...[
+            Row(
+              children: [
+                // 姓名没取到就留空，不编「同学」这种占位——报告是要发出去的。
+                // 教务返回的姓名自带学号（`张三（2021123456）`），这里只显示
+                // 这一段，不再另起一行拼「学号 xxx」把号码说两遍。
+                Expanded(
+                  child: identity.personLabel.isEmpty
+                      ? const SizedBox.shrink()
+                      : Text(
+                          identity.personLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: textPrimary,
+                          ),
+                        ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          _SemesterChip(label: identity.semesterLabel, onTap: onSwitchSemester),
+          const SizedBox(height: 14),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -373,7 +631,10 @@ class _HeroCard extends StatelessWidget {
               ),
               const Spacer(),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: primary.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(999),
@@ -401,7 +662,11 @@ class _HeroCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             report.titleNote,
-            style: TextStyle(fontSize: 11.5, height: 1.45, color: textSecondary),
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.45,
+              color: textSecondary,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -415,6 +680,11 @@ class _HeroCard extends StatelessWidget {
 }
 
 /// 四个核心数字。
+///
+/// 一整张卡片包住四个格子，而不是四块各自为政的小色块：格子底色以前用的是
+/// `cardSoft`（#F7F4FF），和页面底色（#F8F4FF）几乎同色，看起来就是「14 门
+/// 278 节」这行数字直接飘在背景上、没有卡片包裹。现在和上下分节共用
+/// `AppColors.card` + 同款圆角，格与格之间用分隔线断开。
 class _StatGrid extends StatelessWidget {
   const _StatGrid({required this.report});
 
@@ -428,28 +698,33 @@ class _StatGrid extends StatelessWidget {
       ('学时', '${report.totalHoursText} h'),
       ('学期', '${report.weekCount} 周'),
     ];
-    return Row(
-      children: [
-        for (var i = 0; i < items.length; i += 1) ...[
-          if (i > 0) const SizedBox(width: 8),
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.cardSoft(context),
-                borderRadius: BorderRadius.circular(14),
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i += 1) ...[
+            if (i > 0)
+              Container(
+                width: 1,
+                height: 26,
+                color: AppColors.divider(context),
               ),
+            Expanded(
               child: Column(
                 children: [
                   Text(
                     items[i].$2,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: 16.5,
                       fontWeight: FontWeight.w800,
                       color: AppColors.textPrimary(context),
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
                     items[i].$1,
                     style: TextStyle(
@@ -460,9 +735,9 @@ class _StatGrid extends StatelessWidget {
                 ],
               ),
             ),
-          ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -480,7 +755,7 @@ class _MetricCard extends StatelessWidget {
     final textSecondary = AppColors.textSecondary(context);
     return _SectionCard(
       title: '六维受苦指标',
-      subtitle: '共 ${report.levelTotal}/18',
+      subtitle: '共 ${report.levelTotal}/18 · ${SemesterReport.rulesVersion} 规则',
       child: Column(
         children: [
           for (final metric in report.metrics)
@@ -561,9 +836,7 @@ class _WeekRhythmCard extends StatelessWidget {
     final points = report.dayLoad;
     final maxSessions = points.isEmpty
         ? 0
-        : points
-            .map((point) => point.sessions)
-            .reduce((a, b) => a > b ? a : b);
+        : points.map((point) => point.sessions).reduce((a, b) => a > b ? a : b);
     return _SectionCard(
       title: '一周的节奏',
       subtitle: '有课 ${report.activeDayCount} 天',
@@ -625,8 +898,12 @@ class _WeekRhythmCard extends StatelessWidget {
           Text(
             empty.isEmpty
                 ? '周一到周五每天都有课，工作日没有整块的空白。'
-                : '${empty.join('、')}整天没课，这一周被切出一块整休。',
-            style: TextStyle(fontSize: 11.5, height: 1.45, color: textSecondary),
+                : '${empty.join('、')}整天没课，这一周留出了一整段空闲。',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.45,
+              color: textSecondary,
+            ),
           ),
         ],
       ),
@@ -643,7 +920,8 @@ class _DayPartsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final primary = AppColors.accentDeep(context);
-    final total = report.morningSessions +
+    final total =
+        report.morningSessions +
         report.afternoonSessions +
         report.nightSessions;
     return _SectionCard(
@@ -676,20 +954,29 @@ class _DayPartsCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: _MiniStat(label: '上午', value: '${report.morningSessions} 节'),
+                child: _MiniStat(
+                  label: '上午',
+                  value: '${report.morningSessions} 节',
+                ),
               ),
               Expanded(
-                child: _MiniStat(label: '下午', value: '${report.afternoonSessions} 节'),
+                child: _MiniStat(
+                  label: '下午',
+                  value: '${report.afternoonSessions} 节',
+                ),
               ),
               Expanded(
-                child: _MiniStat(label: '晚上', value: '${report.nightSessions} 节'),
+                child: _MiniStat(
+                  label: '晚上',
+                  value: '${report.nightSessions} 节',
+                ),
               ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
             '最常上课的是${report.peakSectionText}，'
-            '${report.earliestStartText == '—' ? '整学期没有早课。' : '最早 ${report.earliestStartText} 就要到教室。'}',
+            '${report.earliestStartText == '—' ? '整学期没有早课。' : '最早 ${report.earliestStartText} 就要进教室。'}',
             style: TextStyle(
               fontSize: 11.5,
               height: 1.45,
@@ -715,9 +1002,7 @@ class _WeeklyLoadCard extends StatelessWidget {
     final points = report.weeklyLoad;
     final maxSessions = points.isEmpty
         ? 0
-        : points
-            .map((point) => point.sessions)
-            .reduce((a, b) => a > b ? a : b);
+        : points.map((point) => point.sessions).reduce((a, b) => a > b ? a : b);
     return _SectionCard(
       title: '每周强度',
       subtitle: points.isEmpty
@@ -754,10 +1039,7 @@ class _WeeklyLoadCard extends StatelessWidget {
           const SizedBox(height: 6),
           Row(
             children: [
-              Text(
-                '第 1 周',
-                style: TextStyle(fontSize: 10, color: dim),
-              ),
+              Text('第 1 周', style: TextStyle(fontSize: 10, color: dim)),
               const Spacer(),
               Text(
                 '第 ${report.weekCount} 周',
@@ -768,7 +1050,7 @@ class _WeeklyLoadCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             '最轻的是第 ${report.lightestWeek} 周（${report.lightestWeekSessions} 节）；'
-            '柱子高低差得越多，说明学期节奏越不均匀。',
+            '柱子高低差得越大，说明这学期忙碌的节奏越不均匀。',
             style: TextStyle(
               fontSize: 11.5,
               height: 1.45,
@@ -793,7 +1075,8 @@ class _PlaceCard extends StatelessWidget {
     final textSecondary = AppColors.textSecondary(context);
     return _SectionCard(
       title: '据点与奔波',
-      subtitle: '${report.buildingCount} 栋楼 · 换楼 ${report.crossBuildingCount} 次',
+      subtitle:
+          '${report.buildingCount} 栋楼 · 换楼 ${report.crossBuildingCount} 次',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -840,10 +1123,14 @@ class _PlaceCard extends StatelessWidget {
             ),
           Text(
             report.topRooms.isEmpty
-                ? '课表里没有填上课地点，无法统计据点。'
+                ? '课表里没有填上课地点，暂时统计不到常去教室。'
                 : '${report.topRooms.first.room} 是你待得最久的地方，占了 '
-                    '${(report.topRooms.first.share * 100).round()}% 的课。',
-            style: TextStyle(fontSize: 11.5, height: 1.45, color: textSecondary),
+                      '${(report.topRooms.first.share * 100).round()}% 的课。',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.45,
+              color: textSecondary,
+            ),
           ),
         ],
       ),
@@ -1096,222 +1383,6 @@ class _CareCard extends StatelessWidget {
   }
 }
 
-/// 海报画布：固定 360×720，内容随数据变化，缺项自动消失。
-class _ReportPoster extends StatelessWidget {
-  const _ReportPoster({required this.report, required this.promoUrl});
-
-  final SemesterReport report;
-  final String promoUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    final primary = AppColors.accentDeep(context);
-    final textPrimary = AppColors.textPrimary(context);
-    final textSecondary = AppColors.textSecondary(context);
-    final divider = AppColors.divider(context);
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: FittedBox(
-        // 徽章是「有多少放多少」，条数一多会把固定画布撑高；这里兜底缩放，
-        // 宁可整体小一点，也不让内容被裁掉或溢出。
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.topCenter,
-        child: SizedBox(
-          width: _posterWidth - 40,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-          Row(
-            children: [
-              Text(
-                '梨课程 · 学期课表评测',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: textSecondary,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '${report.weekCount} 周',
-                style: TextStyle(fontSize: 11, color: textSecondary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '${report.score}',
-                style: TextStyle(
-                  fontSize: 58,
-                  height: 0.9,
-                  fontWeight: FontWeight.w900,
-                  color: primary,
-                ),
-              ),
-              const SizedBox(width: 3),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  '分',
-                  style: TextStyle(fontSize: 11, color: textSecondary),
-                ),
-              ),
-              const Spacer(),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    report.grade,
-                    style: TextStyle(
-                      fontSize: 26,
-                      height: 1,
-                      fontWeight: FontWeight.w900,
-                      color: primary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    report.gradeAlias,
-                    style: TextStyle(fontSize: 10.5, color: textSecondary),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            report.title,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w900,
-              color: textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            report.comment,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 10.5, height: 1.45, color: textSecondary),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(child: Divider(height: 1, thickness: 1, color: divider)),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text(
-                  '六维受苦指数',
-                  style: TextStyle(fontSize: 10, color: textSecondary),
-                ),
-              ),
-              Expanded(child: Divider(height: 1, thickness: 1, color: divider)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          for (final metric in report.metrics)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 7),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 48,
-                    child: Text(
-                      metric.label,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: textPrimary,
-                      ),
-                    ),
-                  ),
-                  _Stars(stars: metric.stars, color: primary, size: 11),
-                  const Spacer(),
-                  Text(
-                    metric.displayValue,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              // 徽章有多少放多少，不做截断。
-              for (final badge in report.badges)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    badge.name,
-                    style: TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
-                      color: primary,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '${report.busiestDayName}最忙（${report.busiestDaySessions} 节）'
-            ' · 常驻 ${report.favoriteRoom}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 10, color: textSecondary),
-          ),
-          const SizedBox(height: 14),
-          Center(
-            child: Column(
-              children: [
-                Text(
-                  '长按识别，测测你的这学期有多硬核',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                QrImageView(
-                  data: promoUrl,
-                  size: 74,
-                  backgroundColor: Colors.white,
-                  padding: EdgeInsets.zero,
-                ),
-              ],
-            ),
-          ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// 长图底部：引导二维码。
 class _LongFooter extends StatelessWidget {
   const _LongFooter({required this.promoUrl});
@@ -1331,7 +1402,7 @@ class _LongFooter extends StatelessWidget {
       child: Column(
         children: [
           Text(
-            '长按识别，测测你的这学期有多硬核',
+            '扫码下载梨课程，看看你这学期的课表有多硬核',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
@@ -1357,11 +1428,10 @@ class _LongFooter extends StatelessWidget {
 }
 
 class _Stars extends StatelessWidget {
-  const _Stars({required this.stars, required this.color, this.size = 13});
+  const _Stars({required this.stars, required this.color});
 
   final int stars;
   final Color color;
-  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -1372,7 +1442,7 @@ class _Stars extends StatelessWidget {
         for (var i = 0; i < 5; i += 1)
           Icon(
             i < stars ? Icons.star_rounded : Icons.star_outline_rounded,
-            size: size,
+            size: 13,
             color: i < stars ? color : dim,
           ),
       ],
@@ -1425,4 +1495,167 @@ IconData _badgeIcon(ReportBadgeIcon icon) {
     ReportBadgeIcon.cake => Icons.cake_rounded,
     ReportBadgeIcon.sword => Icons.gavel_rounded,
   };
+}
+
+/// 切换学期时的骨架。
+///
+/// 换学期要等一次教务往返（几秒），期间如果把上一份报告继续摆着，用户会以为
+/// 切换没生效；整页清空又显得像坏了。这里按真实分节的形状铺一层灰块
+/// （顶部大卡 + 四个数字 + 三张分节卡），和失物招领 / 师生服务平台的
+/// `ListSkeleton` 同一套做法：静态、不闪、深色下同样可读。
+class _ReportSkeleton extends StatelessWidget {
+  const _ReportSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    // 骨架只是装饰：读屏时合成一句「正在加载」，别把每条灰块都念出来。
+    return Semantics(
+      label: '正在加载',
+      child: ExcludeSemantics(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: const [
+              _SkeletonBlock(
+                height: 158,
+                radius: 20,
+                lines: [
+                  _SkeletonLine(width: 96, height: 16, radius: 5),
+                  _SkeletonLine(
+                    width: 92,
+                    height: 26,
+                    radius: 999,
+                    gapBefore: 8,
+                  ),
+                  _SkeletonLine(
+                    width: 132,
+                    height: 50,
+                    radius: 10,
+                    gapBefore: 16,
+                  ),
+                  _SkeletonLine(width: 200, height: 14, gapBefore: 14),
+                  _SkeletonLine(width: 148, height: 12, gapBefore: 8),
+                ],
+              ),
+              SizedBox(height: 12),
+              _SkeletonBlock(
+                height: 70,
+                radius: 18,
+                lines: [
+                  _SkeletonLine(width: double.infinity, height: 40, radius: 8),
+                ],
+              ),
+              SizedBox(height: 12),
+              _SkeletonBlock(
+                height: 150,
+                radius: 18,
+                lines: [
+                  _SkeletonLine(width: 96, height: 14, radius: 5),
+                  _SkeletonLine(
+                    width: double.infinity,
+                    height: 12,
+                    gapBefore: 14,
+                  ),
+                  _SkeletonLine(width: 232, height: 12, gapBefore: 8),
+                  _SkeletonLine(width: 176, height: 12, gapBefore: 8),
+                  _SkeletonLine(width: 208, height: 12, gapBefore: 8),
+                ],
+              ),
+              SizedBox(height: 12),
+              _SkeletonBlock(
+                height: 132,
+                radius: 18,
+                lines: [
+                  _SkeletonLine(width: 88, height: 14, radius: 5),
+                  _SkeletonLine(
+                    width: double.infinity,
+                    height: 12,
+                    gapBefore: 14,
+                  ),
+                  _SkeletonLine(width: 196, height: 12, gapBefore: 8),
+                  _SkeletonLine(width: 240, height: 12, gapBefore: 8),
+                ],
+              ),
+              SizedBox(height: 12),
+              _SkeletonBlock(
+                height: 120,
+                radius: 18,
+                lines: [
+                  _SkeletonLine(width: 104, height: 14, radius: 5),
+                  _SkeletonLine(
+                    width: double.infinity,
+                    height: 12,
+                    gapBefore: 14,
+                  ),
+                  _SkeletonLine(width: 216, height: 12, gapBefore: 8),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 骨架里的一张卡片：白底 + 圆角，里面按 [_SkeletonLine] 堆灰条。
+class _SkeletonBlock extends StatelessWidget {
+  const _SkeletonBlock({
+    required this.height,
+    required this.radius,
+    required this.lines,
+  });
+
+  final double height;
+  final double radius;
+  final List<_SkeletonLine> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final barColor = Theme.of(
+      context,
+    ).colorScheme.onSurfaceVariant.withValues(alpha: 0.12);
+    return Container(
+      // 高度只作下限：灰条加起来比它高就自然长高，不会撑破卡片。
+      constraints: BoxConstraints(minHeight: height),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final line in lines)
+            Padding(
+              padding: EdgeInsets.only(top: line.gapBefore),
+              child: Container(
+                width: line.width,
+                height: line.height,
+                decoration: BoxDecoration(
+                  color: barColor,
+                  borderRadius: BorderRadius.circular(line.radius),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 一根灰条。宽度给 `double.infinity` 时铺满卡片内容宽度。
+class _SkeletonLine {
+  const _SkeletonLine({
+    required this.width,
+    required this.height,
+    this.radius = 4,
+    this.gapBefore = 0,
+  });
+
+  final double width;
+  final double height;
+  final double radius;
+  final double gapBefore;
 }

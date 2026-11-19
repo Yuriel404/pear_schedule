@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/course_block_data.dart';
+import 'package:njust_schedule/services/course_category_catalog.dart';
 import 'package:njust_schedule/services/semester_report.dart';
 
 void main() {
@@ -11,12 +12,14 @@ void main() {
     int sectionCount = 2,
     String location = '教三-201',
     String teacher = '刘老师',
+    String courseCode = '',
     List<int> weeks = const [1, 2, 3],
   }) {
     return CourseBlockData(
       title: title,
       location: location,
       teacher: teacher,
+      courseCode: courseCode,
       dayIndex: dayIndex,
       startSection: startSection,
       sectionCount: sectionCount,
@@ -76,7 +79,10 @@ void main() {
       ),
     ]);
     final metrics = {for (final metric in report.metrics) metric.axis: metric};
-    expect(metrics[ReportAxis.early]!.level, 3);
+    // 12 周 × 每周 1 次早八 = 12 次。按 16 周口径（3 档 >20、2 档 ≥10），
+    // 「每周一次」属于明显但不极端，落在 2 档；周末 12 周 × 2 节 = 24 节，
+    // 超过 3 档线 16 节。
+    expect(metrics[ReportAxis.early]!.level, 2);
     expect(metrics[ReportAxis.chain]!.value, '4');
     expect(metrics[ReportAxis.weekend]!.level, 3);
     expect(metrics[ReportAxis.cross]!.value, '1');
@@ -163,8 +169,32 @@ void main() {
       buildCourse(title: '羽毛球'),
     ]);
     final names = report.categories.map((item) => item.name).toList();
-    expect(names, contains('实验'));
-    expect(names, contains('数理'));
+    expect(names, contains('实验实践'));
+    expect(names, contains('数理基础'));
     expect(names, contains('体育'));
+  });
+
+  test('映射库命中课程号时优先于课名关键词', () {
+    // 课名带「实验」，关键词规则会判成实验实践；但课程号在库里是「专业课」，
+    // 以课程号为准（映射库来自课程大纲站的院系数据）。
+    final catalog = CourseCategoryCatalog.parse(
+      '{"version":1,"categories":["专业课","实验实践"],'
+      '"departments":{},"courses":{"21420102":0}}',
+    );
+    final report = SemesterReport.fromCourses([
+      buildCourse(title: '数据结构实验', courseCode: '21420102'),
+    ], categoryCatalog: catalog);
+    expect(report.categories.single.name, '专业课');
+  });
+
+  test('映射库查不到课程号时退回关键词规则', () {
+    final catalog = CourseCategoryCatalog.parse(
+      '{"version":1,"categories":["专业课"],'
+      '"departments":{},"courses":{"99999999":0}}',
+    );
+    final report = SemesterReport.fromCourses([
+      buildCourse(title: '高等数学', courseCode: '11111111'),
+    ], categoryCatalog: catalog);
+    expect(report.categories.single.name, '数理基础');
   });
 }

@@ -1,9 +1,10 @@
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
+import 'course_category_catalog.dart';
 
 /// 报告的六个「受苦」维度。
 ///
-/// 每一项都从课表直接可算，不需要联网、不涉及成绩；顺序即界面与海报里的
+/// 每一项都从课表直接可算，不需要联网、不涉及成绩；顺序即界面里的
 /// 展示顺序，改动顺序会改变「最强项」的判定优先级（同分时靠前者胜出）。
 enum ReportAxis { early, chain, cross, weekend, evening, gap }
 
@@ -37,7 +38,7 @@ class ReportMetric {
   /// 0–3 的档位。
   final int level;
 
-  /// 0–5 星，用于海报与条形的视觉强度。
+  /// 0–5 星，用于星级与条形的视觉强度。
   final int stars;
 
   /// 短语，例如「早八 12 次」，用于拼接总评。
@@ -289,6 +290,7 @@ class SemesterReport {
   final List<ReportMetric> metrics;
   final List<ReportBadge> badges;
   final List<ReportFact> facts;
+
   /// 结尾的关心话（不是建议）。
   final List<ReportCare> care;
 
@@ -311,6 +313,13 @@ class SemesterReport {
   /// 0–3 分折算成 0–5 星：1→2、2→3、3→5。
   static int starsOf(int score) => (score * 5 / 3).round();
 
+  /// 评分规则版本（年月）。
+  ///
+  /// 阈值、称号池、徽章条件一改，同一份课表算出来的分数就会变；报告会被截图
+  /// 转发，隔了一学期再翻出来对比时，必须能看出「这是哪一版规则算的」。
+  /// **改阈值 / 权重 / 档位时同步改这里**，界面上会跟着显示。
+  static const rulesVersion = '2026-11';
+
   bool get isEmpty => totalSessions == 0;
 
   /// 总学时（小时，一位小数）。
@@ -318,18 +327,21 @@ class SemesterReport {
       (totalMinutes / 60).toStringAsFixed(totalMinutes % 60 == 0 ? 0 : 1);
 
   /// 六维档位合计（0–18），界面上用来显示「共 x/18」。
-  int get levelTotal =>
-      metrics.fold(0, (sum, metric) => sum + metric.level);
+  int get levelTotal => metrics.fold(0, (sum, metric) => sum + metric.level);
 
   static const _dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
   /// 节次起止时刻（距零点分钟）。与 `schedule_data.dart` 的展示时间同源，
   /// 换成解析是为了能算时长；`网课` 那一项不是时刻，单独处理。
-  static final List<int> _sectionStarts =
-      scheduleTimes.map(_minuteOf).whereType<int>().toList();
+  static final List<int> _sectionStarts = scheduleTimes
+      .map(_minuteOf)
+      .whereType<int>()
+      .toList();
 
-  static final List<int> _sectionEnds =
-      scheduleEndTimes.map(_minuteOf).whereType<int>().toList();
+  static final List<int> _sectionEnds = scheduleEndTimes
+      .map(_minuteOf)
+      .whereType<int>()
+      .toList();
 
   static int? _minuteOf(String text) {
     final parts = text.split(':');
@@ -358,20 +370,102 @@ class SemesterReport {
     return '$hour:$rest';
   }
 
-  /// 课程构成分类的关键词表，**顺序即优先级**（先命中先归类）。
-  static const _categoryRules = <(String, List<String>)>[
-    ('实验', ['实验', '上机', '实训']),
-    ('实习', ['实习', '实践', '见习']),
-    ('设计', ['设计', '课程论文', '大作业']),
-    ('体育', ['体育', '健美操', '瑜伽', '田径', '球']),
-    ('外语', ['英语', '外语', '日语', '德语', '法语']),
-    ('数理', ['数学', '高数', '线代', '线性代数', '概率', '统计', '物理', '化学']),
-    ('思政', ['思想政治', '马克思', '毛泽东', '近代史', '形势与政策', '习近平', '军事理论']),
-    ('信息', ['程序', '计算机', '数据', '算法', '软件', '网络', '人工智能', '信息']),
+  /// 课程构成分类的兜底关键词表，**顺序即优先级**（先命中先归类）。
+  ///
+  /// 只在映射库（[CourseCategoryCatalog]）查不到这门课的课程号时才用到这里，
+  /// 所以规则要保守：宁可按字面判成「专业课」，也不要靠单个字乱猜。
+  /// 与 `tool/build_course_categories.py` 的口径保持一致。
+  static const _politicsKeywords = <String>[
+    '习近平',
+    '马克思主义',
+    '毛泽东思想',
+    '中国特色社会主义',
+    '思想道德与法治',
+    '中国近现代史纲要',
+    '形势与政策',
+    '军事理论',
+    '军事思想',
+    '军事技能',
+    '军事训练',
+    '军事体育',
+    '军事法',
+    '军事高技术',
+    '战争简史',
+    '人民军队',
+    '国家安全教育',
+    '党史',
+    '共和国史',
+  ];
+  static const _practiceKeywords = <String>[
+    '实验',
+    '实习',
+    '实训',
+    '课程设计',
+    '上机',
+    '大作业',
+    '毕业设计',
+    '实践',
+  ];
+  static const _basicKeywords = <String>[
+    '高等数学',
+    '高数',
+    '线性代数',
+    '概率论',
+    '数理统计',
+    '复变函数',
+    '数理方程',
+    '大学物理',
+    '普通物理',
+    '大学化学',
+    '无机化学',
+    '有机化学',
+    '分析化学',
+    '物理化学',
+    '工程力学',
+    '工程制图',
+    '大学计算机',
+  ];
+  static const _languageKeywords = <String>[
+    '大学英语',
+    '英语',
+    '日语',
+    '德语',
+    '法语',
+    '俄语',
+    '外语',
+    '汉语',
+  ];
+  static const _sportsKeywords = <String>[
+    '体育',
+    '健美操',
+    '瑜伽',
+    '田径',
+    '太极',
+    '武术',
+    '游泳',
+    '龙舟',
+    '舞龙',
+    '舞狮',
+    '篮球',
+    '足球',
+    '排球',
+    '羽毛球',
+    '网球',
+    '乒乓球',
+    '棒球',
+    '垒球',
+    '橄榄球',
+    '高尔夫',
   ];
 
   /// 从课表推算。忽略没有周次的课（教务没给周次时无法展开）。
-  factory SemesterReport.fromCourses(List<CourseBlockData> courses) {
+  ///
+  /// [categoryCatalog] 传课程类别映射库时优先按教务课程号归类；不传或查不到
+  /// 时退回关键词规则。传 null 是为了让测试与离线场景不依赖 asset。
+  factory SemesterReport.fromCourses(
+    List<CourseBlockData> courses, {
+    CourseCategoryCatalog? categoryCatalog,
+  }) {
     if (courses.isEmpty) {
       return SemesterReport.empty();
     }
@@ -456,10 +550,11 @@ class SemesterReport {
       final teacher = course.teacher.trim();
       if (teacher.isNotEmpty) teachers.add(teacher);
 
-      // 课程构成：按课名归类，同一门课只记一次课节数。
-      final category = _categoryOf(course.title);
-      categorySessions[category] =
-          (categorySessions[category] ?? 0) + sessions;
+      // 课程构成：优先按课程号查映射库，查不到再按课名关键词兜底。
+      final category =
+          categoryCatalog?.categoryOfCode(course.courseCode) ??
+          _categoryOf(course.title);
+      categorySessions[category] = (categorySessions[category] ?? 0) + sessions;
 
       final clock = _clockOf(course);
       if (clock != null) {
@@ -482,7 +577,8 @@ class SemesterReport {
     var gapCount = 0;
     var maxGapMinutes = 0;
     for (final blocks in dayBlocks.values) {
-      final sorted = [...blocks]..sort((a, b) {
+      final sorted = [...blocks]
+        ..sort((a, b) {
           final left = _clockOf(a)?.start ?? a.startSection * 50;
           final right = _clockOf(b)?.start ?? b.startSection * 50;
           return left.compareTo(right);
@@ -567,14 +663,22 @@ class SemesterReport {
       sectionHistogram.reduce((a, b) => a > b ? a : b),
     );
 
-    final earlyScore = _score(earlySessions, 10, 5, 1);
+    // 阈值按「16 周学期」校准。早八 / 周末课 / 晚课 / 空窗在统计时已经乘过周数
+    // （一门每周一次的课整学期就是 16 次），原来的阈值会让「每周一次」直接顶到
+    // 3 档，六维失去区分度。跨楼是「相邻两节课换一次楼记 1 次」，不乘周数；
+    // 连堂取的是单日极值，也不乘周数——这两项的阈值保持原样。
+    final earlyScore = _score(earlySessions, 21, 10, 1);
     final chainScore = _score(maxChain, 9, 7, 5);
     final crossScore = _score(crossBuilding, 15, 8, 3);
-    final weekendScore = _score(weekendSessions, 4, 2, 1);
-    final eveningScore = _score(eveningSessions, 8, 4, 1);
-    final gapScore = _score(gapCount, 6, 3, 1);
+    final weekendScore = _score(weekendSessions, 17, 7, 1);
+    final eveningScore = _score(eveningSessions, 21, 9, 1);
+    final gapScore = _score(gapCount, 21, 9, 1);
     final total =
-        earlyScore + chainScore + crossScore + weekendScore + eveningScore +
+        earlyScore +
+        chainScore +
+        crossScore +
+        weekendScore +
+        eveningScore +
         gapScore;
 
     final grade = switch (total) {
@@ -653,8 +757,7 @@ class SemesterReport {
       ),
     ];
 
-    final ranked = [...metrics]
-      ..sort((a, b) => b.level.compareTo(a.level));
+    final ranked = [...metrics]..sort((a, b) => b.level.compareTo(a.level));
 
     final score = (total / 18 * 100).round();
     final activeDays = daySessions.where((value) => value > 0).length;
@@ -713,8 +816,7 @@ class SemesterReport {
       favoriteRoomVisits: favoriteEntry?.value ?? 0,
       topRooms: topRooms,
       buildingCount: buildings.length,
-      earliestStartText:
-          earliestStart == 24 * 60 ? '—' : _hm(earliestStart),
+      earliestStartText: earliestStart == 24 * 60 ? '—' : _hm(earliestStart),
       latestEndText: latestEnd == 0 ? '—' : _hm(latestEnd),
       peakSectionText: peakSection < 0 ? '—' : '第 ${peakSection + 1} 节',
       morningSessions: morningSessions,
@@ -807,17 +909,12 @@ class SemesterReport {
       metrics: [],
       badges: [],
       facts: [],
-      care: [
-        ReportCare(
-          title: '先同步一次课表',
-          body: '报告全部由本地课表推算，登录教务同步后才有内容。',
-        ),
-      ],
+      care: [ReportCare(title: '先同步一次课表', body: '报告全部由本地课表推算，登录教务同步后才有内容。')],
       score: 0,
       grade: 'C',
       gradeAlias: '养生局',
       title: '待开学',
-      titleNote: '课表还是空的，称号等有课了再发。',
+      titleNote: '课表还是空的，等有课了再来领称号。',
       comment: '还没有课表数据，先同步一次课表再来看看。',
     );
   }
@@ -839,12 +936,15 @@ class SemesterReport {
     return room.length <= 4 ? room : room.substring(0, room.length - 3);
   }
 
+  /// 关键词兜底：映射库没有这门课时按课名归类。
   static String _categoryOf(String title) {
-    for (final (name, keywords) in _categoryRules) {
-      for (final keyword in keywords) {
-        if (title.contains(keyword)) return name;
-      }
-    }
+    bool hit(List<String> keywords) =>
+        keywords.any((keyword) => title.contains(keyword));
+    if (hit(_politicsKeywords)) return '思政';
+    if (hit(_practiceKeywords)) return '实验实践';
+    if (hit(_basicKeywords)) return '数理基础';
+    if (hit(_languageKeywords)) return '外语';
+    if (hit(_sportsKeywords)) return '体育';
     return '专业课';
   }
 
@@ -864,74 +964,74 @@ class SemesterReport {
   /// 贬义标签——报告会被截图转发，称号必须经得起被截图。
   static const _severeTitles = <ReportAxis, List<(String, String)>>{
     ReportAxis.early: [
-      ('早八困难户', '整学期的闹钟都定在七点前，睡眠是分期付款的。'),
-      ('晨光先行者', '别人还在梦里，你已经站在教学楼门口了。'),
-      ('六点半的闹钟人', '起床时间和日出绑定，天不亮就得走。'),
-      ('被窝叛逃者', '每天都要和被窝做一次诀别，动作已非常熟练。'),
+      ('早八常驻', '七点前响起的闹钟，成了这学期的固定背景音。'),
+      ('晨光首批观众', '别人还在赖床，你已经在教学楼门口吹风了。'),
+      ('六点半闹钟人', '起床时间跟日出同步，天刚亮就得出发。'),
+      ('被窝告别大师', '每天早上都要和被窝告别一次，流程已经很熟。'),
     ],
     ReportAxis.chain: [
-      ('连堂不倒翁', '一口气好几节不起身，教室里的椅子都记住你了。'),
-      ('站桩大师', '连堂站得稳，下课才发现腿麻了。'),
-      ('五节课马拉松', '从上午坐到中午，中途只和饮水机打过招呼。'),
-      ('连坐挑战者', '把一整个上午填满，是一种需要练习的技能。'),
+      ('教室常驻嘉宾', '一口气连上好几节，教室里的椅子都快认识你了。'),
+      ('稳坐钓鱼台', '连堂坐得稳，下课站起来才发现腿有点麻。'),
+      ('半日马拉松', '从早坐到午饭点，中途只和饮水机打过照面。'),
+      ('连坐耐力王', '把一整个上午填满，全靠一口气撑着。'),
     ],
     ReportAxis.cross: [
-      ('跨楼越野王', '课间不是在走路，是在赶一场场地越野。'),
-      ('校园搬家队长', '每换一次教室都像搬一次家，书包越来越精简。'),
-      ('步数榜首预定', '不用刻意运动，课表已经把一天的步数排满。'),
-      ('转场艺术家', '十分钟内从这头到那头，路线早已烂熟于心。'),
+      ('校园竞走选手', '课间不是在休息，是在不同教学楼之间赶场。'),
+      ('移动自习包', '每次换教室都像搬家，书包越背越精简。'),
+      ('步数榜常客', '不用刻意凑步数，课表已经帮你把指标排满了。'),
+      ('十分钟转场人', '十分钟内从这头走到那头，哪条近路最好走心里门儿清。'),
     ],
     ReportAxis.weekend: [
-      ('周末绝缘体', '周末这个词在你的学期里基本不成立。'),
-      ('双休失踪人口', '别人的双休在朋友圈，你的在下一学期。'),
-      ('周七日制学生', '一到日无缝衔接，日历上没有休息这一栏。'),
+      ('周末失踪人口', '别人的双休在朋友圈，你的双休在教学楼。'),
+      ('七日连续剧', '周一到周日排得满满当当，日历上找不出完整周末。'),
+      ('周末加班生', '别人周末睡懒觉，你还在按闹钟出门上课。'),
     ],
     ReportAxis.evening: [
-      ('夜行生物', '天黑之后才是一天的主场，晚饭常常在路上解决。'),
-      ('第九节之后的传说', '别人回宿舍的时段，你才刚翻开书。'),
-      ('月光自习家', '晚课上完再自习，回宿舍的路灯都认得你。'),
+      ('夜间常驻', '天黑之后还得继续上课，晚饭经常在路上解决。'),
+      ('九点后散场', '别人回宿舍休息的时段，你才刚把书合上。'),
+      ('路灯老熟人', '晚课上完再坐一会儿，回宿舍那条路的路灯都认得你。'),
     ],
     ReportAxis.gap: [
-      ('空窗游牧民', '一天被切出好几段空档，哪里有空座就待在哪里。'),
-      ('自习室游牧派', '两节课之间两小时，找座位成了每日任务。'),
-      ('三段式一天', '上午一段、下午一段、晚上一段，中间全是等待。'),
+      ('自习室游牧民', '一天被切出好几段空档，哪里有空座就去哪里落脚。'),
+      ('找座专业户', '两节课之间空出两小时，找个能坐的地方成了日常。'),
+      ('三段式作息', '上午一段、下午一段、晚上一段，中间全靠自习填满。'),
     ],
   };
 
   static const _mildTitles = <ReportAxis, List<(String, String)>>{
     ReportAxis.early: [
-      ('晨间战士', '早起有，但还没到伤身的程度。'),
-      ('八点档常客', '八点的教室你熟，八点前的食堂你更熟。'),
+      ('早起适应中', '早八不算少，但还没到天天崩溃的程度。'),
+      ('八点档常客', '八点的教室很熟，八点前的早饭窗口更熟。'),
     ],
     ReportAxis.chain: [
-      ('站桩选手', '连堂偶尔来一次，扛得住。'),
-      ('双节拍玩家', '两节连上是常态，节奏还算稳。'),
+      ('连堂抗压手', '偶尔连上几节，咬咬牙也能扛过去。'),
+      ('双节拍选手', '两节连上是常态，节奏还算稳得住。'),
     ],
     ReportAxis.cross: [
-      ('赶场常客', '换楼不算多，但每次都得算时间。'),
-      ('十分钟冲刺手', '偶尔需要小跑，多数时候还来得及。'),
+      ('跨楼常客', '换楼次数不算多，但每次都得留出走路时间。'),
+      ('十分钟小跑手', '偶尔需要加快脚步，多数时候还来得及。'),
     ],
     ReportAxis.weekend: [
-      ('周末加班人', '周末偶尔被占，休息要掐着点安排。'),
-      ('半个周末人', '周六还能睡个懒觉，周日就不一定了。'),
+      ('周末半日生', '周末偶尔被占去一截，休息得掐着点安排。'),
+      ('单休体验官', '周六还能喘口气，周日就不一定了。'),
     ],
     ReportAxis.evening: [
-      ('晚课学徒', '有几节晚课，睡觉时间往后挪了一点。'),
-      ('天黑才上课', '傍晚出门上课，已经习惯了。'),
+      ('晚课常客', '有几节晚课，晚上回宿舍的时间往后挪了挪。'),
+      ('傍晚出门人', '天快黑的时候背起书包去上课，已经习惯了。'),
     ],
     ReportAxis.gap: [
-      ('碎片时间管理员', '空档不少，慢慢学会了怎么填。'),
-      ('空档咖啡师', '两小时的空档，正好够喝一杯慢慢走回去。'),
+      ('碎片时间打理人', '长空档不少，慢慢学会了怎么把零碎时间用起来。'),
+      ('空档慢行者', '两小时的空档，够不紧不慢地喝杯东西、走回教室。'),
     ],
   };
 
   static const _lightTitles = <ReportAxis, List<(String, String)>>{
-    ReportAxis.early: [('偶尔早起选手', '偶尔一次早八，还能接受。')],
-    ReportAxis.chain: [('分段式上课人', '连堂不多，课间还能喘口气。')],
-    ReportAxis.cross: [('就近上课派', '大多数课在同一片区域，不用怎么跑。')],
-    ReportAxis.weekend: [('周末偶尔打卡', '周末偶尔一节课，忍忍就过去了。')],
-    ReportAxis.evening: [('偶尔夜校生', '零星几节晚课，不影响整体作息。')],
-    ReportAxis.gap: [('偶有空档人', '空档不长，安排得过来。')],
+    ReportAxis.early: [('偶尔早起', '偶尔一两次早八，还能接受。')],
+    ReportAxis.chain: [('分段上课人', '连堂不多，课间还能喘口气。')],
+    ReportAxis.cross: [('就近上课派', '大多数课都在同一片区域，不用怎么来回跑。')],
+    ReportAxis.weekend: [('周末偶遇课', '周末偶尔有一节课，上完也就过去了。')],
+    ReportAxis.evening: [('偶尔夜行', '零星几节晚课，不怎么打乱作息。')],
+    ReportAxis.gap: [('偶有空档', '空档不算多，时间挺好安排。')],
   };
 
   /// 从一个池子里稳定地挑一个：种子由课表本身决定，同一份课表永远同一个称号，
@@ -958,7 +1058,8 @@ class SemesterReport {
     required int teacherCount,
     required int level,
   }) {
-    final seed = totalSessions +
+    final seed =
+        totalSessions +
         courseCount * 17 +
         earlySessions * 7 +
         weekendSessions * 13 +
@@ -970,107 +1071,92 @@ class SemesterReport {
       final pool = metric.level >= 3
           ? _severeTitles[metric.axis]
           : metric.level == 2
-              ? _mildTitles[metric.axis]
-              : _lightTitles[metric.axis];
+          ? _mildTitles[metric.axis]
+          : _lightTitles[metric.axis];
       if (pool == null || pool.isEmpty) continue;
       final (title, note) = _pick(pool, seed + metric.axis.index);
-      candidates.add((
-        weight: metric.level * 10,
-        title: title,
-        note: note,
-      ));
+      candidates.add((weight: metric.level * 10, title: title, note: note));
     }
 
     if (level >= 14) {
       candidates.add((
         weight: 34,
-        title: '地狱难度通关者',
-        note: '六维合计 $level/18，这份课表本身就是个成就。',
+        title: '硬核通关人',
+        note: '六维合计 $level/18，这份课表本身就是个小成就。',
       ));
     }
     if (activeDayCount >= 7) {
       candidates.add((
         weight: 33,
-        title: '七日无休体验官',
-        note: '周一到周日全有课，一周里找不到完整的一天。',
+        title: '七日全勤生',
+        note: '周一到周日天天有课，一周里找不出完整的一天空白。',
       ));
     }
     if (buildingCount >= 5) {
       candidates.add((
         weight: 32,
-        title: '教学楼集邮家',
-        note: '$buildingCount 栋楼都有你的课，校园地图快集齐了。',
+        title: '多楼打卡王',
+        note: '$buildingCount 栋教学楼都有你的课，校园里跑得挺开。',
       ));
     }
     if (favoriteShare >= 0.4) {
       candidates.add((
         weight: 31,
         title: '教室钉子户',
-        note: '超过四成的课在同一间教室，那块黑板你比老师还熟。',
+        note: '超过四成的课都在同一间教室，那块黑板你比老师还熟。',
       ));
     }
     if (emptyWeekdays.length >= 2) {
       candidates.add((
         weight: 29,
-        title: '半周制学生',
-        note: '${emptyWeekdays.join('、')}整天没课，一周像被切成两半。',
+        title: '半周休选手',
+        note: '${emptyWeekdays.join('、')}整天没课，一周平白多出几块整段空闲。',
       ));
     }
     if (earlySessions == 0 && totalSessions >= 40) {
-      candidates.add((
-        weight: 26,
-        title: '早八绝缘体',
-        note: '整学期没有一次早八，这是很稀有的排法。',
-      ));
+      candidates.add((weight: 26, title: '早八绝缘体', note: '整学期没有一次早八，属于很难得的排法。'));
     }
     if (weekendSessions == 0 && totalSessions >= 40) {
-      candidates.add((
-        weight: 25,
-        title: '双休守门员',
-        note: '周末一节课都没有，完整的两天属于你自己。',
-      ));
+      candidates.add((weight: 25, title: '双休守门员', note: '周末一节课都没有，完整的两天归你自己。'));
     }
     if (totalSessions >= 180) {
       candidates.add((
         weight: 24,
-        title: '课表收藏家',
-        note: '一学期 $totalSessions 节课，格子几乎填满了。',
+        title: '满格课表人',
+        note: '一学期 $totalSessions 节课，课表格子几乎被填满了。',
       ));
     }
     if (teacherCount >= 10) {
       candidates.add((
         weight: 23,
-        title: '教师见面会主持',
-        note: '$teacherCount 位老师轮流给你上课，认脸就得花一阵。',
+        title: '认脸挑战者',
+        note: '$teacherCount 位老师轮流给你上课，光记名字和长相就得花一阵工夫。',
       ));
     }
     if (totalSessions <= 40 && totalSessions > 0) {
       candidates.add((
         weight: 22,
-        title: '养生局课代表',
-        note: '一学期只有 $totalSessions 节课，时间宽裕得让人羡慕。',
+        title: '宽松课代表',
+        note: '一学期只有 $totalSessions 节课，自由时间多得让人羡慕。',
       ));
     }
     if (eveningSessions == 0) {
       candidates.add((
         weight: 14,
-        title: '日落而息者',
-        note: '一节晚课都没有，晚上完整属于你。',
+        title: '日落收工派',
+        note: '一节晚课都没有，天黑之后的时间全归自己。',
       ));
     }
     if (gapCount == 0 && totalSessions > 0) {
       candidates.add((
         weight: 12,
-        title: '无缝衔接选手',
-        note: '课与课基本连着，没有大段空转。',
+        title: '无缝衔接人',
+        note: '课与课基本连在一起，没有大段干等的时间。',
       ));
     }
 
     if (candidates.isEmpty) {
-      return (
-        '正常人类样本',
-        '六项都在正常区间，作息和体力都还撑得住。',
-      );
+      return ('节奏平稳人', '六项都在正常区间，作息和精力都还撑得住。');
     }
     candidates.sort((a, b) => b.weight.compareTo(a.weight));
     return (candidates.first.title, candidates.first.note);
@@ -1081,7 +1167,7 @@ class SemesterReport {
   static String _commentOf(List<ReportMetric> ranked, String grade) {
     final top = ranked.first;
     if (top.level == 0) {
-      return '六个维度全部挂零，课表排得像休假申请表，这学期你有大把时间。';
+      return '六个维度全部挂零，课表排得像休假申请表，这学期自由时间很充裕。';
     }
     final second = ranked[1];
     final buffer = StringBuffer(top.head);
@@ -1091,10 +1177,10 @@ class SemesterReport {
       buffer.write('，偶尔${second.head}');
     }
     buffer.write(switch (grade) {
-      'S' => '。这不是课表，是行军计划。',
-      'A' => '。日子能过，但得按表活着。',
-      'B' => '。忙是忙，喘气的位置还是有的。',
-      _ => '。整体很宽松，属于别人羡慕的排法。',
+      'S' => '。这不是课表，是一份体力考验。',
+      'A' => '。日子能过，但得跟着课表把时间卡紧。',
+      'B' => '。有忙的时候，不过喘气的空当还是有的。',
+      _ => '。整体比较宽松，属于别人羡慕的排法。',
     });
     return buffer.toString();
   }
@@ -1114,7 +1200,7 @@ class SemesterReport {
     required int level,
   }) {
     final badges = <ReportBadge>[
-      if (earlySessions >= 10)
+      if (earlySessions > 20)
         ReportBadge(
           icon: ReportBadgeIcon.alarm,
           name: '早起冠军',
@@ -1130,61 +1216,61 @@ class SemesterReport {
         ReportBadge(
           icon: ReportBadgeIcon.bolt,
           name: '连堂不倒',
-          detail: '最长 $maxChain 节连着上，中间连上厕所都要掐表。',
+          detail: '最长 $maxChain 节连着上，中间去趟洗手间都要掐表。',
         ),
       if (crossBuilding >= 15)
         ReportBadge(
           icon: ReportBadgeIcon.stairs,
-          name: '跨楼越野',
-          detail: '$crossBuilding 次换楼，课间不是休息，是转场。',
+          name: '跨楼竞走',
+          detail: '$crossBuilding 次换楼，课间不是休息，是赶场。',
         ),
-      if (weekendSessions >= 4)
+      if (weekendSessions > 16)
         ReportBadge(
           icon: ReportBadgeIcon.calendar,
           name: '周末无休',
-          detail: '周末还有 $weekendSessions 节课，双休只在日历上。',
+          detail: '周末还有 $weekendSessions 节课，双休基本只存在于日历上。',
         )
       else if (weekendSessions == 0)
         ReportBadge(
           icon: ReportBadgeIcon.cake,
           name: '双休完整',
-          detail: '周末一节课没有，这点已经赢过很多专业。',
+          detail: '周末一节课没有，这点已经赢过不少专业。',
         ),
-      if (eveningSessions >= 6)
+      if (eveningSessions > 20)
         ReportBadge(
           icon: ReportBadgeIcon.moon,
-          name: '夜行生物',
-          detail: '$eveningSessions 节晚课，晚上才是你的主战场。',
+          name: '夜间常驻',
+          detail: '$eveningSessions 节晚课，天黑之后还在教学楼里待着。',
         ),
-      if (gapCount >= 6)
+      if (gapCount > 20)
         ReportBadge(
           icon: ReportBadgeIcon.coffee,
-          name: '空窗游牧',
-          detail: '$gapCount 次两小时以上的空档，图书馆座位要认你当熟人。',
+          name: '自习室游牧',
+          detail: '$gapCount 次两小时以上的空档，图书馆座位快认你当熟人了。',
         ),
       if (favoriteShare >= 0.35)
         ReportBadge(
           icon: ReportBadgeIcon.seat,
           name: '教室钉子户',
-          detail: '超过三成的课在同一间教室，那块黑板你比老师熟。',
+          detail: '超过三成的课都在同一间教室，那块黑板你比老师熟。',
         ),
       if (emptyWeekdays.isNotEmpty && activeDayCount <= 5)
         ReportBadge(
           icon: ReportBadgeIcon.cake,
           name: '摸鱼日',
-          detail: '${emptyWeekdays.join('、')}整天没课，一周被切出一块整休。',
+          detail: '${emptyWeekdays.join('、')}整天没课，一周留出了一整段空闲。',
         ),
       if (activeDayCount >= 7)
         ReportBadge(
           icon: ReportBadgeIcon.calendar,
           name: '七天全勤',
-          detail: '周一到周日全都有课，日历上找不到一条缝。',
+          detail: '周一到周日全都有课，日历上找不出一条缝。',
         ),
       if (level >= 14)
         ReportBadge(
           icon: ReportBadgeIcon.sword,
-          name: '地狱难度',
-          detail: '六维合计 $level/18，这份课表值得单独存档。',
+          name: '硬核课表',
+          detail: '六维合计 $level/18，这份课表值得单独存个档。',
         ),
     ];
 
@@ -1193,7 +1279,7 @@ class SemesterReport {
         ReportBadge(
           icon: ReportBadgeIcon.cake,
           name: '平平无奇',
-          detail: '$courseCount 门课、$totalSessions 节课，没有一项特别极端。',
+          detail: '$courseCount 门课、$totalSessions 节课，没有哪一项特别极端。',
         ),
       );
     }
@@ -1201,7 +1287,7 @@ class SemesterReport {
       badges.add(
         ReportBadge(
           icon: ReportBadgeIcon.seat,
-          name: '正常人类',
+          name: '节奏平稳',
           detail: '各项指标都在正常区间，身体和作息都还撑得住。',
         ),
       );
@@ -1217,7 +1303,7 @@ class SemesterReport {
     required double hours,
   }) {
     final workdays = hours / 8;
-    final movies = totalMinutes / 120;
+    final movies = totalMinutes / 150;
     final commuteMinutes = crossBuilding * 8;
     // 一周可用格子按 7 天 × 13 节算，占满就是「没有一秒钟空闲」。
     final capacity = weekCount * 7 * 13;
@@ -1232,12 +1318,12 @@ class SemesterReport {
       ReportFact(
         label: '相当于',
         value: '${movies.toStringAsFixed(0)} 部电影',
-        note: '按每部两小时算，这些时间够你连刷一整季院线',
+        note: '按每部 2.5 小时折算',
       ),
       ReportFact(
         label: '路上',
         value: '${(commuteMinutes / 60).toStringAsFixed(1)} 小时',
-        note: '跨楼 $crossBuilding 次，每次按 8 分钟步行估',
+        note: '跨楼 $crossBuilding 次，按每次步行 8 分钟估算',
       ),
       ReportFact(
         label: '课表占用',
@@ -1260,26 +1346,14 @@ class SemesterReport {
     required int weekendSessions,
   }) {
     final care = <ReportCare>[
-      if (earlySessions >= 5)
-        const ReportCare(
-          title: '早点睡',
-          body: '有早八那天就别熬到两点了，睡够了课才听得进去。',
-        ),
-      if (maxChain >= 7 || gapCount >= 3)
-        const ReportCare(
-          title: '记得吃饭',
-          body: '中间那段空，先去吃点热的。饿一天不会让你更高效。',
-        ),
-      if (eveningSessions >= 4)
-        const ReportCare(
-          title: '给自己收个尾',
-          body: '晚课上完，路上放首歌，让一天有个结束的样子。',
-        ),
-      if (weekendSessions >= 2)
-        const ReportCare(
-          title: '周末别排太满',
-          body: '剩下的那天就睡到自然醒，作业可以晚上再说。',
-        ),
+      if (earlySessions >= 10)
+        const ReportCare(title: '早点睡', body: '有早八那天就别熬太晚了，睡够了课才听得进去。'),
+      if (maxChain >= 7 || gapCount >= 9)
+        const ReportCare(title: '记得吃饭', body: '两节课之间的空档，记得先去吃口热饭，饿着肚子很难集中精神。'),
+      if (eveningSessions >= 9)
+        const ReportCare(title: '给自己收个尾', body: '晚课上完，回去路上放首歌，让一天有个收尾的样子。'),
+      if (weekendSessions >= 7)
+        const ReportCare(title: '周末别排太满', body: '剩下的那天就睡到自然醒，作业可以晚点再说。'),
     ];
     // 最多留两条贴身的，剩下的位置给收尾那句，避免整页都在说教。
     if (care.length > 2) care.removeRange(2, care.length);
@@ -1287,14 +1361,14 @@ class SemesterReport {
       care.add(
         const ReportCare(
           title: '不用每节都听懂',
-          body: '有些课听不进去太正常了，考前补回来就行，别把兴趣也一起耗掉。',
+          body: '有些课一时没听进去很正常，考前慢慢补回来就行，别把耐心也一起耗光了。',
         ),
       );
     }
     care.add(
       const ReportCare(
         title: '对自己好一点',
-        body: '课表再满也只是课表。该睡就睡，该出门就出门，别把休息当成需要解释的事。',
+        body: '课表再满也只是一份日程。该睡就睡，该出门就出门，别把休息当成需要解释的事。',
       ),
     );
     return care;
@@ -1302,56 +1376,56 @@ class SemesterReport {
 
   static String _earlyDetail(int score, int count) {
     return switch (score) {
-      3 => '早八 $count 次，你不是在早起，是在修行。',
-      2 => '早八 $count 次，作息已经被课程表接管。',
-      1 => '偶尔一次早八，还算人类作息。',
-      _ => '一次早八都没有，这学期睡得很饱。',
+      3 => '早八 $count 次，半个学期都在和七点的闹钟较劲。',
+      2 => '早八 $count 次，作息基本被早课接管了。',
+      1 => '偶尔几节早八，作息还算正常。',
+      _ => '一次早八都没有，这学期睡得很踏实。',
     };
   }
 
   static String _chainDetail(int score, int chain, int times) {
     return switch (score) {
-      3 => '最长连堂 $chain 节，建议直接把宿舍搬到教学楼。',
+      3 => '最长连堂 $chain 节，半天基本都在教室里坐着。',
       2 => '单日最长 $chain 节，三节起步的排法出现了 $times 次。',
-      1 => '连着的课不多，节奏还算舒服。',
-      _ => '没有连堂，课间足够跑去买杯咖啡。',
+      1 => '连上的课不多，节奏还算舒缓。',
+      _ => '没有长连堂，课间足够慢慢走去买杯水。',
     };
   }
 
   static String _crossDetail(int score, int count) {
     return switch (score) {
-      3 => '换楼 $count 次，你的课间不是课间，是越野。',
-      2 => '换楼 $count 次，路上时间要算进日程。',
-      1 => '偶尔换楼，影响不大。',
-      _ => '几乎不用换楼，省下的时间都是自己的。',
+      3 => '换楼 $count 次，课间基本都在赶路。',
+      2 => '换楼 $count 次，楼与楼之间的路得算进时间里。',
+      1 => '偶尔换楼，走两步就到了。',
+      _ => '几乎不用换楼，省下不少赶路时间。',
     };
   }
 
   static String _weekendDetail(int score, int count) {
     return switch (score) {
-      3 => '周末还有 $count 节课，周末对你来说只是传说。',
-      2 => '周末 $count 节课，休息日要掐着点过。',
-      1 => '偶尔一节周末课，忍忍就过去了。',
-      _ => '周末完全自由，这点值得庆祝。',
+      3 => '周末还有 $count 节课，双休成了稀有词。',
+      2 => '周末 $count 节课，休息日得按课表分段过。',
+      1 => '偶尔一节周末课，上完也就过去了。',
+      _ => '周末完全没课，两天完整归自己。',
     };
   }
 
   static String _eveningDetail(int score, int count) {
     return switch (score) {
-      3 => '晚课 $count 节，你的夜生活叫「第十一节」。',
-      2 => '晚课 $count 节，晚上九点后才是你的自由时间。',
-      1 => '零星几节晚课，影响有限。',
-      _ => '没有晚课，晚上完整属于你。',
+      3 => '晚课 $count 节，天黑之后才是下半场的开始。',
+      2 => '晚课 $count 节，晚上九点后才算真正散场。',
+      1 => '零星几节晚课，不太影响作息。',
+      _ => '没有晚课，晚上时间完整属于自己。',
     };
   }
 
   static String _gapDetail(int score, int count, int maxGap) {
     final longest = maxGap >= 120 ? '${maxGap ~/ 60} 小时' : '$maxGap 分钟';
     return switch (score) {
-      3 => '两小时以上的空档 $count 次，最长 $longest，一天被切得七零八落。',
-      2 => '长空档 $count 次，最长 $longest，适合就近自习。',
-      1 => '偶尔有长空档，安排得过来。',
-      _ => '课与课基本连在一起，没有大段空转。',
+      3 => '两小时以上的空档 $count 次，最长 $longest，一天被切得比较碎。',
+      2 => '长空档 $count 次，最长 $longest，刚好够在附近自习室坐一会儿。',
+      1 => '偶尔有长空档，时间还好安排。',
+      _ => '课与课衔接得挺紧凑，没有大段干等的时间。',
     };
   }
 }

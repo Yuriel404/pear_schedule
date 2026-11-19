@@ -82,12 +82,9 @@ Future<void> syncSemesterStartDate(
   final messenger = ScaffoldMessenger.maybeOf(context);
   final term = semester.trim();
 
-  /// [offerDisable] 为 true 时在提示条右侧挂「不再提醒」：点一下即持久化
-  /// 关闭这条提示（设置 → 通用设置 →「同步完成提示」可重新开启）。
-  ///
-  /// 只给自动路径的「已读取」提示用：手动路径（设置页点「同步开学日期」、
-  /// 切换学期）是用户明确发起的操作，结果必须回显，不提供关掉提示的入口。
-  void notify(String text, {bool offerDisable = false}) {
+  /// [action] 非空时把按钮挂到提示条右侧，并把停留时间放长——3 秒来不及
+  /// 看清并点中按钮。
+  void notify(String text, {SnackBarAction? action}) {
     if (messenger == null) return;
     // 不显式指定 behavior：弹出形态跟随主题里的 snackBarTheme
     // （设置 → 主题 → 提示条样式），这里写死会让该设置失效。
@@ -96,28 +93,48 @@ Future<void> syncSemesterStartDate(
       ..showSnackBar(
         buildSyncNoticeSnackBar(
           text: text,
-          // 带按钮时给更长的停留时间：3 秒来不及看清并点中按钮。
-          duration: Duration(seconds: offerDisable ? 5 : 3),
-          action: offerDisable
-              ? SnackBarAction(
-                  label: '不再提醒',
-                  onPressed: () {
-                    unawaited(deps.settings.setShowSyncReadyNotice(false));
-                    deps.diagnostics.addAction(
-                      '关闭同步完成提示',
-                      detail: '用户在提示条上点「不再提醒」',
-                    );
-                    // 光消失用户不知道发生了什么、也不知道去哪恢复：
-                    // 给一条可见回执，把重新开启的入口写清楚。
-                    notify('已关闭该提示，可在「设置 → 同步完成提示」中重新开启。');
-                  },
-                )
-              : null,
+          duration: Duration(seconds: action == null ? 3 : 5),
+          action: action,
         ),
       );
     // 提示是否真的发出过，日志是唯一凭证（SnackBar 本身不写日志）：
     // 排查「同步了但没提示」时，看这里就知道断在哪一环。
     deps.diagnostics.addAction('开学日期提示', detail: text);
+  }
+
+  /// 「不再提醒」按钮：持久化关闭「已读取课表与开学日期」这条提示。
+  ///
+  /// 只给自动路径的「已读取」提示用：手动路径（设置页点「同步开学日期」、
+  /// 切换学期）是用户明确发起的操作，结果必须回显，不提供关掉提示的入口。
+  SnackBarAction readyNoticeDisableAction() {
+    return SnackBarAction(
+      label: '不再提醒',
+      onPressed: () {
+        unawaited(deps.settings.setShowSyncReadyNotice(false));
+        deps.diagnostics.addAction(
+          '关闭同步完成提示',
+          detail: '用户在提示条上点「不再提醒」',
+        );
+        // 光消失用户不知道发生了什么、也不知道去哪恢复：
+        // 给一条可见回执，把重新开启的入口写清楚。
+        notify('已关闭该提示，可在「设置 → 同步完成提示」中重新开启。');
+      },
+    );
+  }
+
+  /// 「不再提示」按钮：持久化关闭「两个来源都没有开学日期」这条提示。
+  SnackBarAction missingNoticeDisableAction() {
+    return SnackBarAction(
+      label: '不再提示',
+      onPressed: () {
+        unawaited(deps.settings.setShowSemesterDateMissingNotice(false));
+        deps.diagnostics.addAction(
+          '关闭开学日期缺失提示',
+          detail: '用户在提示条上点「不再提示」',
+        );
+        notify('已关闭该提示，可在「设置 → 开学日期缺失提示」中重新开启。');
+      },
+    );
   }
 
   if (term.isEmpty) {
@@ -157,7 +174,7 @@ Future<void> syncSemesterStartDate(
         startDate: deps.settings.semesterStartDate,
         sourceLabel: deps.semesterSync.sourceLabel(term),
       );
-      if (text != null) notify(text, offerDisable: true);
+      if (text != null) notify(text, action: readyNoticeDisableAction());
     }
     return;
   }
@@ -171,6 +188,17 @@ Future<void> syncSemesterStartDate(
     // 自动触发时"云端没拉到"保持静默（与公告、更新检查同一套契约）；
     // 手动点击是学生明确发起的操作，结果要回显。
     if (plan.kind == SemesterSyncKind.unavailable && !manual) return;
+    if (plan.kind == SemesterSyncKind.missing) {
+      // 「教务处与云端都没有这个学期」每次登录 / 启动都会命中，是最容易变成
+      // 噪音的一条。用户点过「不再提示」后自动路径不再打扰；手动点击
+      // （设置页 / 切换学期）仍然照常回显——那是用户明确发起的操作。
+      if (!manual && !deps.settings.showSemesterDateMissingNotice) return;
+      notify(
+        plan.message,
+        action: manual ? null : missingNoticeDisableAction(),
+      );
+      return;
+    }
     notify(plan.message);
     return;
   }
