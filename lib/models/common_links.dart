@@ -13,13 +13,9 @@
 ///     {
 ///       "title": "考试与证书",
 ///       "icon": "fact_check",
-///       "subgroup": {
-///         "title": "全国大学英语四六级（CET）",
-///         "links": [
-///           {"title": "四六级准考证打印", "url": "https://cet-bm.neea.edu.cn/", "guide": "cetTicket"}
-///         ]
-///       },
-///       "links": []
+///       "links": [
+///         {"title": "四六级准考证打印", "url": "https://cet-bm.neea.edu.cn/", "guide": "cetTicket"}
+///       ]
 ///     }
 ///   ]
 /// }
@@ -30,6 +26,11 @@
 /// 的标题或地址非法则只丢弃那一条，不影响其它条目。
 ///
 /// `icon` 用字符串名而不是图标码，方便云端调整；未知名字回退到通用链接图标。
+///
+/// 分组只有一层。早期云端给「考试与证书」配过一个 `subgroup`（CET 三项），
+/// 页面上要再折一层，层级太重已经撤掉；线上 JSON 里那段仍可能残留，
+/// 因此解析时把 `subgroup.links` **摊平并到该组 links 的最前面**——
+/// 既不丢链接，也不用等 CDN 更新才生效。
 enum CommonLinkGuide { none, cetTicket }
 
 class CommonLinkItem {
@@ -69,36 +70,11 @@ class CommonLinkItem {
   };
 }
 
-class CommonLinkSubgroup {
-  const CommonLinkSubgroup({required this.title, required this.links});
-
-  final String title;
-  final List<CommonLinkItem> links;
-
-  bool get isValid => title.trim().isNotEmpty && links.isNotEmpty;
-
-  factory CommonLinkSubgroup.tryParse(Object? raw) {
-    if (raw is! Map) return CommonLinkSubgroup(title: '', links: const []);
-    final title = raw['title'];
-    if (title is! String) {
-      return CommonLinkSubgroup(title: '', links: const []);
-    }
-    final links = _parseLinks(raw['links']);
-    return CommonLinkSubgroup(title: title.trim(), links: links);
-  }
-
-  Map<String, Object?> toJson() => {
-    'title': title,
-    'links': links.map((link) => link.toJson()).toList(),
-  };
-}
-
 class CommonLinkGroup {
   const CommonLinkGroup({
     required this.title,
     required this.icon,
     required this.links,
-    this.subgroup,
   });
 
   final String title;
@@ -106,12 +82,8 @@ class CommonLinkGroup {
   /// 图标名（见 [iconData] 的映射表），不是图标码。
   final String icon;
   final List<CommonLinkItem> links;
-  final CommonLinkSubgroup? subgroup;
 
-  bool get isValid {
-    if (title.trim().isEmpty) return false;
-    return links.isNotEmpty || (subgroup != null && subgroup!.isValid);
-  }
+  bool get isValid => title.trim().isNotEmpty && links.isNotEmpty;
 
   factory CommonLinkGroup.tryParse(Object? raw) {
     if (raw is! Map) {
@@ -122,15 +94,14 @@ class CommonLinkGroup {
     if (title is! String) {
       return CommonLinkGroup(title: '', icon: 'link', links: const []);
     }
-    final rawSubgroup = raw['subgroup'];
-    final subgroup = rawSubgroup == null
-        ? null
-        : CommonLinkSubgroup.tryParse(rawSubgroup);
+    final links = <CommonLinkItem>[
+      ..._parseSubgroupLinks(raw['subgroup']),
+      ..._parseLinks(raw['links']),
+    ];
     return CommonLinkGroup(
       title: title.trim(),
       icon: icon is String && icon.trim().isNotEmpty ? icon.trim() : 'link',
-      links: _parseLinks(raw['links']),
-      subgroup: subgroup != null && subgroup.isValid ? subgroup : null,
+      links: List.unmodifiable(links),
     );
   }
 
@@ -138,7 +109,6 @@ class CommonLinkGroup {
     'title': title,
     'icon': icon,
     'links': links.map((link) => link.toJson()).toList(),
-    if (subgroup != null) 'subgroup': subgroup!.toJson(),
   };
 }
 
@@ -181,19 +151,14 @@ class CommonLinksCatalog {
     CommonLinkGroup(
       title: '考试与证书',
       icon: 'fact_check',
-      subgroup: CommonLinkSubgroup(
-        title: '全国大学英语四六级（CET）',
-        links: [
-          CommonLinkItem('四六级报名', 'http://cet-bm.neea.edu.cn/'),
-          CommonLinkItem(
-            '四六级准考证打印',
-            'https://cet-bm.neea.edu.cn/',
-            guide: CommonLinkGuide.cetTicket,
-          ),
-          CommonLinkItem('四六级成绩', 'http://cet.neea.edu.cn/cet/'),
-        ],
-      ),
       links: [
+        CommonLinkItem('四六级报名', 'http://cet-bm.neea.edu.cn/'),
+        CommonLinkItem(
+          '四六级准考证打印',
+          'https://cet-bm.neea.edu.cn/',
+          guide: CommonLinkGuide.cetTicket,
+        ),
+        CommonLinkItem('四六级成绩', 'http://cet.neea.edu.cn/cet/'),
         CommonLinkItem(
           '计算机等级考试报名&准考证',
           'https://ncre.neea.edu.cn/',
@@ -247,4 +212,10 @@ List<CommonLinkItem> _parseLinks(Object? raw) {
     if (link.isValid) links.add(link);
   }
   return List.unmodifiable(links);
+}
+
+/// 兼容线上残留的 `subgroup`：只取它的 links，标题和层级一并丢掉。
+List<CommonLinkItem> _parseSubgroupLinks(Object? raw) {
+  if (raw is! Map) return const [];
+  return _parseLinks(raw['links']);
 }

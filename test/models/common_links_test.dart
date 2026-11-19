@@ -3,7 +3,7 @@ import 'package:njust_schedule/models/common_links.dart';
 
 void main() {
   group('CommonLinksCatalog.tryParse', () {
-    test('解析完整表：分组、子组、链接、导览类型', () {
+    test('解析完整表：分组、链接、导览类型', () {
       final catalog = CommonLinksCatalog.tryParse({
         'version': 1,
         'groups': [
@@ -13,8 +13,28 @@ void main() {
             'links': [
               {'title': '链接 A', 'url': 'https://example.com/a'},
             ],
+          },
+        ],
+      });
+
+      expect(catalog.groups, hasLength(1));
+      final group = catalog.groups.single;
+      expect(group.title, '自定义组');
+      expect(group.icon, 'menu_book');
+      expect(group.links.single.title, '链接 A');
+    });
+
+    test('线上残留的 subgroup 被摊平到组内末尾之后，链接不丢', () {
+      final catalog = CommonLinksCatalog.tryParse({
+        'groups': [
+          {
+            'title': '考试与证书',
+            'icon': 'fact_check',
+            'links': [
+              {'title': '链接 A', 'url': 'https://example.com/a'},
+            ],
             'subgroup': {
-              'title': '子组',
+              'title': '全国大学英语四六级（CET）',
               'links': [
                 {
                   'title': '导览链接',
@@ -27,14 +47,10 @@ void main() {
         ],
       });
 
-      expect(catalog.groups, hasLength(1));
-      final group = catalog.groups.single;
-      expect(group.title, '自定义组');
-      expect(group.icon, 'menu_book');
-      expect(group.links.single.title, '链接 A');
-      expect(group.subgroup?.title, '子组');
+      final titles = catalog.groups.single.links.map((l) => l.title).toList();
+      expect(titles, ['导览链接', '链接 A']);
       expect(
-        group.subgroup?.links.single.guide,
+        catalog.groups.single.links.first.guide,
         CommonLinkGuide.cetTicket,
       );
     });
@@ -108,7 +124,7 @@ void main() {
         catalog.groups.first.links.first.url,
       );
       expect(
-        restored.groups[1].subgroup?.links
+        restored.groups[1].links
             .where((l) => l.guide == CommonLinkGuide.cetTicket)
             .length,
         1,

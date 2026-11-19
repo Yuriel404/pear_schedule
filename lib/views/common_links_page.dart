@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app/app_scope.dart';
 
 import '../app/app_colors.dart';
+import '../app/motion_spec.dart';
 import '../models/common_links.dart';
 import '../repositories/common_links_repository.dart';
 import '../services/favicon_url.dart';
@@ -14,9 +15,9 @@ import '../widgets/cet_ticket_guide_dialog.dart';
 /// 分组口径由 CDN 上的 `common_links.json` 决定；内置表保留同一套默认分组，
 /// 云端故障或字段缺失时用它渲染，效果等同于没有云端功能。
 ///
-/// 顶层分组本身也是默认收起的卡片，展开后才看到组内链接；「考试与证书」
-/// 里的 CET 三项再单独收一层子组——报名站停用「快速打印准考证」后，准考证
-/// 入口改成流程导览，平铺会占据整屏，收进子组更克制。
+/// 顶层分组本身也是默认收起的卡片，展开后才看到组内链接。分组只有一层：
+/// 「考试与证书」里的 CET 三项曾经再收一层子组，层级太重已经摊平，
+/// 与其它链接同级排列。
 class CommonLinksPage extends StatefulWidget {
   const CommonLinksPage({super.key, this.repository});
 
@@ -29,7 +30,6 @@ class CommonLinksPage extends StatefulWidget {
 
 class _CommonLinksPageState extends State<CommonLinksPage> {
   final _expandedGroups = <String>{};
-  final _expandedSubgroups = <String>{};
 
   /// 先渲染内置表，云端到达后再替换——首帧不空白，也不显示 loading 闪烁。
   CommonLinksCatalog _catalog = CommonLinksCatalog.builtIn;
@@ -64,73 +64,52 @@ class _CommonLinksPageState extends State<CommonLinksPage> {
           24 + bottomSafePadding(context),
         ),
         children: [
-          for (final group in _catalog.groups) ..._buildGroup(group),
+          for (final group in _catalog.groups) _buildGroup(group),
         ],
       ),
     );
   }
 
-  List<Widget> _buildGroup(CommonLinkGroup group) {
+  Widget _buildGroup(CommonLinkGroup group) {
     final expanded = _expandedGroups.contains(group.title);
-    final children = <Widget>[
-      _CollapsibleGroupCard(
-        title: group.title,
-        icon: _iconForName(group.icon),
-        count: group.links.length + (group.subgroup?.links.length ?? 0),
-        expanded: expanded,
-        onTap: () => setState(() {
-          if (expanded) {
-            _expandedGroups.remove(group.title);
-          } else {
-            _expandedGroups.add(group.title);
-          }
-        }),
-      ),
-    ];
-    if (!expanded) return children;
-
-    final sub = group.subgroup;
-    if (sub != null) {
-      final subExpanded = _expandedSubgroups.contains(sub.title);
-      children.add(
-        _CollapsibleSubgroupHeader(
-          title: sub.title,
-          count: sub.links.length,
-          expanded: subExpanded,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _GroupHeader(
+          title: group.title,
+          icon: _iconForName(group.icon),
+          count: group.links.length,
+          expanded: expanded,
           onTap: () => setState(() {
-            if (subExpanded) {
-              _expandedSubgroups.remove(sub.title);
+            if (expanded) {
+              _expandedGroups.remove(group.title);
             } else {
-              _expandedSubgroups.add(sub.title);
+              _expandedGroups.add(group.title);
             }
           }),
         ),
-      );
-      if (subExpanded) {
-        for (final link in sub.links) {
-          children.add(
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: _LinkCard(
-                title: link.title,
-                url: link.url,
-                guide: link.guide,
-              ),
-            ),
-          );
-        }
-      }
-    }
-    for (final link in group.links) {
-      children.add(
-        Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: _LinkCard(title: link.title, url: link.url, guide: link.guide),
+        // 内容始终留在树上，靠 heightFactor 收放，收起动画才看得见卡片被压回去；
+        // 动画结束后才真正卸载，长度可观的列表不为此常驻几十个卡片。
+        _RevealBody(
+          expanded: expanded,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final link in group.links)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _LinkCard(
+                    title: link.title,
+                    url: link.url,
+                    guide: link.guide,
+                  ),
+                ),
+              const SizedBox(height: 10),
+            ],
+          ),
         ),
-      );
-    }
-    children.add(const SizedBox(height: 12));
-    return children;
+      ],
+    );
   }
 }
 
@@ -144,75 +123,66 @@ IconData _iconForName(String name) => switch (name) {
   _ => Icons.link_rounded,
 };
 
-/// 可折叠子组标题：默认收起，点开才展示组内链接。
-class _CollapsibleSubgroupHeader extends StatelessWidget {
-  const _CollapsibleSubgroupHeader({
-    required this.title,
-    required this.count,
-    required this.expanded,
-    required this.onTap,
-  });
+/// 分组的展开 / 收起动画。
+///
+/// 高度因子从 0 长到 1（收起时反过来），配合淡入淡出；用 [Align.heightFactor]
+/// 而不是 [AnimatedSize]，是为了收起动画期间内容还在树上——直接换掉子树的话
+/// 卡片会先瞬间消失、只剩一片空白在缩，看着像卡了一下。
+///
+/// 动画结束才卸载内容：展开由外层 `didUpdateWidget` 重新挂回，收起由
+/// [TweenAnimationBuilder.onEnd] 收尾。
+class _RevealBody extends StatefulWidget {
+  const _RevealBody({required this.expanded, required this.child});
 
-  final String title;
-  final int count;
   final bool expanded;
-  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_RevealBody> createState() => _RevealBodyState();
+}
+
+class _RevealBodyState extends State<_RevealBody> {
+  late bool _keepChild = widget.expanded;
+
+  @override
+  void didUpdateWidget(covariant _RevealBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 不用 setState：didUpdateWidget 之后本来就会重建一次。
+    if (widget.expanded) _keepChild = true;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final secondary = AppColors.textSecondary(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.school_outlined,
-                  size: 18,
-                  color: AppColors.accentDeep(context),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary(context),
-                    ),
-                  ),
-                ),
-                Text('$count 项', style: TextStyle(fontSize: 12, color: secondary)),
-                const SizedBox(width: 8),
-                Icon(
-                  expanded
-                      ? Icons.expand_less_rounded
-                      : Icons.expand_more_rounded,
-                  size: 20,
-                  color: secondary,
-                ),
-              ],
-            ),
-          ),
+    if (!_keepChild) return const SizedBox(width: double.infinity);
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: widget.expanded ? 1 : 0),
+      duration: MotionSpec.durationOf(context, MotionSpec.state),
+      curve: MotionSpec.emphasizedDecelerate,
+      onEnd: () {
+        if (!widget.expanded && mounted) {
+          setState(() => _keepChild = false);
+        }
+      },
+      builder: (context, t, child) => ClipRect(
+        child: Align(
+          alignment: Alignment.topCenter,
+          heightFactor: t,
+          child: Opacity(opacity: t, child: child),
         ),
       ),
+      child: widget.child,
     );
   }
 }
 
-/// 顶层分组卡片：默认收起，点整张卡展开/收起。
+/// 顶层分组标题：可折叠的分组小节头。
 ///
-/// 用带阴影的实体卡片而不是纯文字标题，是为了让「这一层可以展开」在视觉上
-/// 一眼可辨—— subgroups 用浅色卡片，两层层级不会混淆。
-class _CollapsibleGroupCard extends StatelessWidget {
-  const _CollapsibleGroupCard({
+/// 以前它是一张和链接卡同款的白卡——同底色、同 18 内边距、同 16/w700 标题，
+/// 展开后两层卡片长得一模一样，用户分不清哪行是分类、哪行能点。现在按 iOS
+/// 分组列表的惯例把标题降成卡片外的文字（小一号、次要色、无底色），
+/// 白卡从此只代表「链接」这一种内容，层级靠字号与缩进表达。
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({
     required this.title,
     required this.icon,
     required this.count,
@@ -230,60 +200,44 @@ class _CollapsibleGroupCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final secondary = AppColors.textSecondary(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(22),
-        elevation: 0,
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
         child: InkWell(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(12),
           onTap: onTap,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: AppColors.divider(context)),
-            ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
             child: Row(
               children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: AppColors.accentTint(context),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(icon, size: 22, color: AppColors.accentDeep(context)),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary(context),
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '$count 项链接',
-                        style: TextStyle(fontSize: 12, color: secondary),
-                      ),
-                    ],
-                  ),
-                ),
+                Icon(icon, size: 18, color: AppColors.accentDeep(context)),
                 const SizedBox(width: 8),
-                Icon(
-                  expanded
-                      ? Icons.expand_less_rounded
-                      : Icons.expand_more_rounded,
-                  size: 24,
-                  color: secondary,
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.2,
+                      color: secondary,
+                    ),
+                  ),
+                ),
+                Text(
+                  '$count 项',
+                  style: TextStyle(fontSize: 12, color: secondary),
+                ),
+                const SizedBox(width: 2),
+                AnimatedRotation(
+                  turns: expanded ? 0.5 : 0,
+                  duration: MotionSpec.durationOf(context, MotionSpec.state),
+                  curve: MotionSpec.balanced,
+                  child: Icon(
+                    Icons.expand_more_rounded,
+                    size: 20,
+                    color: secondary,
+                  ),
                 ),
               ],
             ),
@@ -310,12 +264,12 @@ class _LinkFavicon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 48,
-      height: 48,
-      padding: const EdgeInsets.all(10),
+      width: 42,
+      height: 42,
+      padding: const EdgeInsets.all(9),
       decoration: BoxDecoration(
         color: AppColors.accentTint(context),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: CachedNetworkImage(
         url: faviconUrlFor(pageUrl),
@@ -349,62 +303,70 @@ class _LinkCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(24),
-        onTap: () => _openLink(context),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.shadow(context),
-                blurRadius: 18,
-                offset: const Offset(0, 10),
-              ),
-            ],
+    // 阴影挂在外层 DecoratedBox 上，颜色交给 Material：以前底色画在里层
+    // Container 上，而 Material 是透明的，InkWell 的涟漪刚画出来就被自己的
+    // 背景盖住，点下去只有跳转没有按压反馈。
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadow(context),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
           ),
-          child: Row(
-            children: [
-              _LinkFavicon(pageUrl: url),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary(context),
+        ],
+      ),
+      child: Material(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _openLink(context),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                _LinkFavicon(pageUrl: url),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary(context),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      url,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textSecondary(context),
+                      const SizedBox(height: 3),
+                      Text(
+                        url,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary(context),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                '打开',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.accentDeep(context),
+                const SizedBox(width: 10),
+                Text(
+                  '打开',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.accentDeep(context),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
