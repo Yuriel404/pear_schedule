@@ -9,6 +9,21 @@ import 'session_persistence.dart';
 import 'webvpn_service.dart';
 import 'webvpn_session.dart';
 
+/// 启动阶段，界面据此说明「现在在等什么」。
+///
+/// 三段都是独立的网络往返，校外首次进入往往要十几秒：换 WebVPN 门票、
+/// 表单登录、逐间拉房态。界面只挑一句结论展示，不暴露内部步骤名。
+enum StudyRoomStage {
+  /// 用教务的 CASTGC 静默换 WebVPN 门票。
+  webVpnTicket,
+
+  /// `Login.aspx` 表单登录。
+  signIn,
+
+  /// 拉房间列表与各房房态。
+  roomState,
+}
+
 /// 图书馆研修小间（研讨室）预约系统的客户端。
 ///
 /// 系统是 ASP.NET WebForms，校外必须走 WebVPN 包装地址。接口细节、错误码与
@@ -24,11 +39,18 @@ class StudyRoomService {
     NjustSession? session,
     DiagnosticSink? diagnostics,
     SessionPersistence? sessionPersistence,
+    void Function(StudyRoomStage stage)? onStage,
   }) : _session = session ?? NjustSession(diagnostics: diagnostics),
        _diagnostics = diagnostics,
-       _sessionPersistence = sessionPersistence;
+       _sessionPersistence = sessionPersistence,
+       _onStage = onStage;
 
   final SessionPersistence? _sessionPersistence;
+
+  /// 进度回调。只在真正要发起网络请求前上报，回调里不要做重活。
+  final void Function(StudyRoomStage stage)? _onStage;
+
+  void _report(StudyRoomStage stage) => _onStage?.call(stage);
 
   /// WebVPN 门票是否已经换好；同一实例内只换一次。
   bool _webVpnReady = false;
@@ -72,6 +94,7 @@ class StudyRoomService {
   /// 的会话 Cookie 导进来——否则即使 App 里已经登录过教务，这里也换不出票。
   Future<void> _ensureWebVpnTicket() async {
     if (_webVpnReady) return;
+    _report(StudyRoomStage.webVpnTicket);
     final persistence = _sessionPersistence;
     if (persistence != null) {
       final saved = await persistence.read();
@@ -93,6 +116,7 @@ class StudyRoomService {
     required String password,
   }) async {
     await _ensureWebVpnTicket();
+    _report(StudyRoomStage.signIn);
     final page = await _session.get(_loginUri, label: '研讨室登录页');
     final html = _decode(page);
     if (html.contains('Main.aspx')) {
@@ -120,9 +144,12 @@ class StudyRoomService {
     _loggedIn = body.contains('Main.aspx') || body.contains('信安之星');
     if (!_loggedIn) {
       final tip = _firstMatch(body, RegExp(r'alert\("([^"]+)"\)')) ?? '';
-      throw StudyRoomException(
-        tip.isEmpty ? '登录失败，请检查学号与密码' : tip,
+      // 诊断日志留服务端原文，界面用翻译后的文案（原文歧义见 [describeLoginFailure]）。
+      _diagnostics?.add(
+        step: '研讨室登录',
+        detail: '失败：${tip.isEmpty ? '(页面无 alert 文案)' : tip}',
       );
+      throw StudyRoomException(describeLoginFailure(tip));
     }
     _diagnostics?.add(step: '研讨室登录', detail: '成功');
     return true;
@@ -194,6 +221,7 @@ class StudyRoomService {
 
   /// 一次拉完所有房间的房态（4 路并发，单间失败降级为空）。
   Future<List<RoomDayState>> loadDay(int day) async {
+    _report(StudyRoomStage.roomState);
     final rooms = await loadRooms();
     final result = <RoomDayState>[];
     for (var index = 0; index < rooms.length; index += 4) {
@@ -417,4 +445,19 @@ class StudyRoomException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// 把登录页 `alert(...)` 的原文翻成用户能看懂的话。
+///
+/// 该系统**对任何凭据失败都只回一句「请输入用户名！」**（2026-11-19 实测：
+/// 空账号、不存在的账号 `999999999999`、真实账号配错误密码，三者返回同一句），
+/// 原文照抄给用户会被读成「我没填账号」，而真正的原因是账号或密码不对。
+/// 文案只写结论，怎么重输密码交给界面上的按钮，不要在文字里教用户点哪里。
+String describeLoginFailure(String serverTip) {
+  final tip = serverTip.trim();
+  if (tip.isEmpty) return '登录失败，请稍后重试';
+  if (tip.contains('请输入用户名') || tip.contains('用户不存在')) {
+    return '校园卡号或密码不正确';
+  }
+  return tip;
 }

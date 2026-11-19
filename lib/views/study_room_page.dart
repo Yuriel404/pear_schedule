@@ -7,6 +7,7 @@ import '../app/app_scope.dart';
 import '../models/study_room.dart';
 import '../services/study_room_service.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/list_skeleton.dart';
 import 'study_room_book_page.dart';
 import 'study_room_orders_page.dart';
 
@@ -26,6 +27,10 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
   /// 去静默换 WebVPN 门票（见 StudyRoomService._ensureWebVpnTicket）。
   late final StudyRoomService _service = StudyRoomService(
     sessionPersistence: AppScope.of(context).sessionPersistence,
+    onStage: (stage) {
+      if (!mounted || _stage == stage) return;
+      setState(() => _stage = stage);
+    },
   );
 
   int _day = 0;
@@ -34,6 +39,13 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
   bool _started = false;
   String? _fatalError;
   String _fatalDetail = '';
+
+  /// 启动走到哪一步。换 WebVPN 门票、登录、拉房态都是独立往返，光转圈用户
+  /// 不知道在等什么，这里跟着 service 上报的进度换文案。
+  StudyRoomStage? _stage;
+
+  /// 当前错误是不是「登录/凭据」类失败。只有这类才值得提供“重新输入密码”。
+  bool _loginFailed = false;
   List<RoomDayState> _states = const [];
 
   @override
@@ -59,6 +71,7 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
         _booting = false;
         _fatalError = '请先登录教务系统';
         _fatalDetail = '研讨室沿用校园卡号，未登录时无法确定用哪个账号预约。';
+        _loginFailed = false;
       });
       return;
     }
@@ -76,6 +89,7 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
 
     try {
       await _service.login(username: username, password: password);
+      if (mounted) _loginFailed = false;
       await _loadDay(_day);
       if (password.isEmpty && mounted) {
         ScaffoldMessenger.of(context)
@@ -92,16 +106,56 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
       setState(() {
         _fatalError = '登录研讨室失败';
         _fatalDetail = error.message;
+        _loginFailed = true;
       });
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _fatalError = '登录研讨室失败';
         _fatalDetail = '$error';
+        _loginFailed = true;
       });
     } finally {
       if (mounted) setState(() => _booting = false);
     }
+  }
+
+  /// 原样重试：不动已保存的密码，适合网络/会话类失败。
+  void _retryLogin() {
+    setState(() {
+      _booting = true;
+      _stage = null;
+      _fatalError = null;
+      _loginFailed = false;
+    });
+    unawaited(_bootstrap());
+  }
+
+  /// 清掉已保存的研讨室密码并重新询问。
+  ///
+  /// 研讨室系统对**任何凭据失败只回一句「请输入用户名！」**（空账号、账号不存在、
+  /// 密码错误都是这句），而密码在 App 里只在这一页首次进入时录入过一次、
+  /// 存下后一直复用。没有这条出口时，用户第一次填错（拿教务密码来试是最常见的
+  /// 情形）就会被永久锁在门口，重装才能恢复——所以必须给。
+  ///
+  /// 这里**先弹框、拿到输入再清旧值**：中途取消要能原样退回错误页，
+  /// 不能把已存的密码先删掉。
+  Future<void> _reenterPassword() async {
+    final dependencies = AppScope.of(context);
+    final username = dependencies.account.savedUsername?.trim() ?? '';
+    if (username.isEmpty) return;
+    final input = await _askPassword(username);
+    if (input == null || !mounted) return;
+    await dependencies.settings.setStudyRoomPassword(input);
+    if (!mounted) return;
+    setState(() {
+      _booting = true;
+      _stage = null;
+      _fatalError = null;
+      _fatalDetail = '';
+      _loginFailed = false;
+    });
+    await _bootstrap();
   }
 
   /// 返回 null 表示取消；返回空串表示用户确认密码为空（合法状态）。
@@ -121,8 +175,7 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
             ),
             const SizedBox(height: 10),
             Text(
-              '研讨室密码与教务密码相互独立，初始密码为空。'
-              '如果你在图书馆网站改过密码，请填写新的。',
+              '密码与教务不同，初始为空',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.55,
@@ -229,6 +282,11 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
         backgroundColor: Colors.transparent,
         actions: [
           IconButton(
+            tooltip: '修改密码',
+            onPressed: _booting ? null : _reenterPassword,
+            icon: const Icon(Icons.vpn_key_outlined),
+          ),
+          IconButton(
             tooltip: '我的预约',
             onPressed: _booting || _fatalError != null ? null : _openOrders,
             icon: const Icon(Icons.event_note_outlined),
@@ -240,21 +298,15 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
   }
 
   Widget _buildBody(BuildContext context) {
-    if (_booting) {
-      return const Center(child: CircularProgressIndicator());
-    }
+    if (_booting) return _buildBootBody(context);
     if (_fatalError != null) {
       return _ErrorView(
         title: _fatalError!,
         detail: _fatalDetail,
-        onRetry: () {
-          setState(() {
-            _booting = true;
-            _fatalError = null;
-            _started = false;
-          });
-          unawaited(_bootstrap());
-        },
+        onRetry: _retryLogin,
+        // 凭据类失败时，“重试”只会重复同一个错密码，必须给一条换密码的路。
+        changePasswordLabel: _loginFailed ? '修改密码' : null,
+        onChangePassword: _loginFailed ? _reenterPassword : null,
       );
     }
     return RefreshIndicator(
@@ -265,10 +317,7 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
           _buildDayStrip(context),
           const SizedBox(height: 10),
           if (_loadingDay)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
-              child: Center(child: CircularProgressIndicator()),
-            )
+            _LoadingHint(stage: _stage, compact: true)
           else ...[
             for (final state in _states) ...[
               _RoomCard(state: state, onTap: () => _openBook(state)),
@@ -288,6 +337,22 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
           ],
         ],
       ),
+    );
+  }
+
+  /// 首屏：状态文案 + 骨架。
+  ///
+  /// 两样一起给不是重复——文案说明卡在哪一步（换票 / 登录 / 拉房态），
+  /// 骨架说明「这一页长什么样、马上就填满」，等十几秒时比单放转圈或单放
+  /// 灰块都更好受。骨架和真卡片同形状，数据到达后不会整页跳一下。
+  Widget _buildBootBody(BuildContext context) {
+    return ListView(
+      padding: EdgeInsets.fromLTRB(14, 18, 14, 16 + bottomSafePadding(context)),
+      children: [
+        _LoadingHint(stage: _stage),
+        const SizedBox(height: 18),
+        const StudyRoomSkeleton(),
+      ],
     );
   }
 
@@ -398,12 +463,15 @@ class _RoomCardState extends State<_RoomCard> {
                   Expanded(
                     child: Text(
                       room.name.isEmpty ? '研讨室 ${room.id}' : room.name,
-                      maxLines: 1,
+                      // 房间名带楼层/方位，窄屏一行放不下；截断会把区分房间的
+                      // 关键信息吃掉，宁可让它折成两行。
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w700,
                         color: titleColor,
+                        height: 1.25,
                       ),
                     ),
                   ),
@@ -518,6 +586,73 @@ class _RoomCardState extends State<_RoomCard> {
   }
 }
 
+/// 加载过程中的状态说明。
+///
+/// 研讨室的首次进入是「换 WebVPN 门票 → 登录 → 逐间拉房态」三段独立网络往返，
+/// 校外往往要十几秒。只放一个转圈的话用户不知道是在卡住还是真的在跑，
+/// 所以按 service 上报的 [StudyRoomStage] 换一行结论，再配一行说明为什么慢
+/// （内网限制、密码与教务独立）。文字只解释原因，不让用户动手。
+class _LoadingHint extends StatelessWidget {
+  const _LoadingHint({this.stage, this.compact = false});
+
+  final StudyRoomStage? stage;
+
+  /// 换日/下拉刷新时用：竖直留白收窄，接在日期条下面。
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final (title, tip) = switch (stage) {
+      StudyRoomStage.webVpnTicket => (
+        '正在申请 WebVPN 票据…',
+        '预约系统仅限内网访问，校外需先经 WebVPN 转发',
+      ),
+      StudyRoomStage.signIn => (
+        '正在登录研讨室系统…',
+        '研讨室密码与教务独立，不同于统一身份认证',
+      ),
+      StudyRoomStage.roomState => ('正在读取房态…', '房态要逐间拉取，首次进入会慢几秒'),
+      null => ('正在连接研讨室…', '预约系统仅限内网访问，校外需先经 WebVPN 转发'),
+    };
+    final secondary = AppColors.textSecondary(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: compact ? 26 : 0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              color: AppColors.accentDeep(context),
+            ),
+          ),
+          SizedBox(height: compact ? 10 : 16),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary(context),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Text(
+              tip,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11.5, height: 1.5, color: secondary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Tag extends StatelessWidget {
   const _Tag({required this.text, required this.color});
 
@@ -624,11 +759,17 @@ class _ErrorView extends StatelessWidget {
     required this.title,
     required this.detail,
     required this.onRetry,
+    this.changePasswordLabel,
+    this.onChangePassword,
   });
 
   final String title;
   final String detail;
   final VoidCallback onRetry;
+
+  /// 仅在凭据类失败时给出；为 null 时不渲染第二个按钮。
+  final String? changePasswordLabel;
+  final VoidCallback? onChangePassword;
 
   @override
   Widget build(BuildContext context) {
@@ -667,6 +808,13 @@ class _ErrorView extends StatelessWidget {
             ],
             const SizedBox(height: 18),
             FilledButton(onPressed: onRetry, child: const Text('重试')),
+            if (changePasswordLabel != null && onChangePassword != null) ...[
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: onChangePassword,
+                child: Text(changePasswordLabel!),
+              ),
+            ],
           ],
         ),
       ),
