@@ -8,6 +8,7 @@ import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
 import '../app/motion_spec.dart';
 import '../models/exam_entry.dart';
+import '../models/nav_bar_style.dart';
 import '../models/score_entry.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
@@ -738,7 +739,11 @@ class _RootPageState extends State<RootPage> {
 
   /// 悬浮导航条（外壳、宽度上限、键盘让位都在 widget 里）。
   Widget _buildFloatingNav(BuildContext context) {
+    // 贴底样式与悬浮样式共用同一套按钮，只是外壳不同（见 FloatingNavBarSlot）。
+    final docked =
+        AppScope.of(context).settings.navBarStyle == NavBarStyle.docked;
     return FloatingNavBarSlot(
+      docked: docked,
       currentIndex: viewModel.currentIndex,
       onTap: _handleNavTap,
       items: const [
@@ -783,10 +788,13 @@ class _RootPageState extends State<RootPage> {
         if (!viewModel.hasAcceptedUserAgreement) {
           return _buildConsentRequiredPage(context);
         }
+        // 底栏是否压在内容上方：悬浮 + 允许内容穿过时才为真。关掉后底栏正常
+        // 占据底部空间，各页的 floatingNavBarInset() 也按同一判据返回 0。
+        final navOverlaysContent = navBarOverlaysContent(context);
         return Scaffold(
           // 页面铺满整屏，导航条浮在上面：这才有「内容从条子身后穿过」的观感。
           // 各 tab 页自己用 floatingNavBarInset() 留出底部空间（见浮条 widget）。
-          extendBody: true,
+          extendBody: navOverlaysContent,
           body: SafeArea(
             bottom: false,
             child: Listener(

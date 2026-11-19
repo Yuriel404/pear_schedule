@@ -224,9 +224,12 @@ class NjustSession {
     }
     request.cookies.addAll(_cookies.forUri(uri));
 
-    // 显式给 Content-Length：不设的话 Dart 会改用 chunked，而 WebVPN 网关
-    // （nginx/wengine）不认 chunked 的表单体，会把 POST 当成空表单——研讨室
-    // 登录因此一直提示「请输入用户名！」。
+    // 显式给 Content-Length：不设的话 Dart 会改用 chunked。WebVPN 网关
+    // （nginx/wengine）对分块表单体（尤其带大段 __VIEWSTATE 的 POST）处理不稳，
+    // 有把 POST 当空表单转发的风险——研讨室登录页这时只会回一句
+    // 「请输入用户名！」，排查难度极高（该提示与"账号不存在""密码错误"完全一样）。
+    // 注：2026-11-19 用 requests 复测分块传输是成功的，所以这更像防御性写法，
+    // 而不是每次必现的故障点。
     if (bodyBytes != null) {
       request.contentLength = bodyBytes.length;
       request.add(bodyBytes);

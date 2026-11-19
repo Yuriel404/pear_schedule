@@ -13,8 +13,10 @@ import '../app/app_scope.dart';
 import '../app/course_color_shading.dart';
 import '../app/motion_spec.dart';
 import '../app/deferred_navigation.dart';
+import '../models/app_credits.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/remote_notice.dart';
+import '../repositories/credits_repository.dart';
 import '../services/device_model_service.dart';
 import '../services/ids_login_failure_hint.dart';
 import '../services/ids_single_session.dart';
@@ -23,6 +25,7 @@ import '../services/web_proxy_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
+import '../widgets/cached_network_image.dart';
 import '../widgets/collapsible_release_notes.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/semester_selector.dart';
@@ -149,12 +152,12 @@ class _LoginPageState extends State<LoginPage> {
                         imageUrl: _sponsorCardImageUrl,
                       ),
                       const SizedBox(height: 12),
-                      _AboutSection(title: '当前版本', items: [localVersion]),
+                      _AboutInfoCard(title: '当前版本', items: [localVersion]),
                       // 点过「检查更新」才出现：与本机版本并列，一眼看出远端指针
                       // 实际是多少（排查「为什么没提示更新」时最有用）。
                       if (about.remoteVersionLabel != null) ...[
                         const SizedBox(height: 12),
-                        _AboutSection(
+                        _AboutInfoCard(
                           title: '远端版本',
                           items: [about.remoteVersionLabel!],
                         ),
@@ -291,102 +294,7 @@ class _LoginPageState extends State<LoginPage> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      _AboutSection(
-                        title: '技术支持',
-                        items: const ['404 Not Found', '时雨', 'GINKA', 'Light'],
-                      ),
-                      const SizedBox(height: 14),
-                      _AboutSection(
-                        title: '开发赞助',
-                        items: const [
-                          'Zealous',
-                          '长河落日',
-                          '秋日私语',
-                          '猫猫虫喵',
-                          '金枪鱼船',
-                          'MoLeiii',
-                          'doma',
-                          'kafuyuno',
-                          'Thanatos',
-                          '杜言她',
-                          '汤圆圆儿',
-                          '仿生硝基会梦到电子苯环吗',
-                          'lyee',
-                          '超级喜欢玉米粥',
-                          'K-Vainglory',
-                          'Giraaaffe',
-                          '鼎',
-                          '成枝',
-                          '草东街上的万能青年',
-                          '垚落',
-                          '叮叮当',
-                          '朔',
-                          '绘屿浮',
-                          '나는 당신을 영원히 사랑합니다',
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      _AboutSection(
-                        title: '软件测试',
-                        items: const [
-                          '404 Not Found',
-                          'GINKA',
-                          'Light',
-                          'Null',
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      _AboutSection(
-                        title: '测试数据提供',
-                        items: const [
-                          '404 Not Found',
-                          'KAM1',
-                          '11',
-                          '鼎',
-                          'wlt',
-                          '虫讴',
-                          '冉星',
-                          'LaurenceLiry',
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      _AboutSection(title: '软件图标', items: const ['吱吱']),
-                      const SizedBox(height: 14),
-                      _AboutSection(
-                        title: '宣传推广',
-                        items: const [
-                          '404 Not Found',
-                          '长河落日',
-                          'Light',
-                          'Hiryuu Concordea Tei',
-                          'Giraaaffe',
-                          '我是冷少你记住',
-                          '简单就好',
-                          '渝',
-                          '微热冷水茶',
-                          '安瑜瑾',
-                          '皇帝',
-                          'No1sette',
-                          '星星说',
-                          '商成钰',
-                          '秋日私语',
-                          '薄情',
-                          'ommo',
-                          '春夏秋冬',
-                          '残月的余响',
-                          '梦千，等一回',
-                          '尼古丁真刘二',
-                          'っ',
-                          '《銀槍》～Cries, beyondTheWRECK',
-                          '杜言她',
-                          '梁译儒',
-                          '汤圆圆儿',
-                          '山野都有雾灯',
-                          '秦小雨',
-                          'Z',
-                          '...',
-                        ],
-                      ),
+                      const _AboutCredits(),
                     ],
                   ),
                 ),
@@ -564,8 +472,9 @@ class _UpdateCapsule extends StatelessWidget {
   }
 }
 
-class _AboutSection extends StatelessWidget {
-  const _AboutSection({required this.title, required this.items});
+/// 「当前版本 / 远端版本」这类单行信息卡。
+class _AboutInfoCard extends StatelessWidget {
+  const _AboutInfoCard({required this.title, required this.items});
 
   final String title;
   final List<String> items;
@@ -604,6 +513,168 @@ class _AboutSection extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// 「关于」里的感谢名单：从云端拉取，拉不到用内置名单。
+///
+/// 弹窗不等网络：先用内置名单（或上一次拿到的云端名单）渲染，远端回来后再刷
+/// 一次。这样 CDN 挂掉或断网时「关于」照常秒开，名单也不会空着。
+class _AboutCredits extends StatefulWidget {
+  const _AboutCredits();
+
+  @override
+  State<_AboutCredits> createState() => _AboutCreditsState();
+}
+
+class _AboutCreditsState extends State<_AboutCredits> {
+  AppCreditsCatalog _catalog = AppCreditsCatalog.builtIn;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    final repository = AppScope.maybeOf(context)?.credits;
+    if (repository == null) return;
+    // 上次拉到的名单先顶上，避免「内置名单 → 云端名单」的跳变。
+    _catalog = repository.cached ?? _catalog;
+    unawaited(_load(repository));
+  }
+
+  Future<void> _load(CreditsRepository repository) async {
+    final catalog = await repository.load();
+    if (!mounted || identical(catalog, _catalog)) return;
+    setState(() => _catalog = catalog);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sections = _catalog.sections;
+    return Column(
+      children: [
+        for (var i = 0; i < sections.length; i++) ...[
+          if (i > 0) const SizedBox(height: 14),
+          _CreditSectionCard(section: sections[i]),
+        ],
+      ],
+    );
+  }
+}
+
+/// 一组人：标题 + 头像墙。头像可缺省，名字最多两行。
+class _CreditSectionCard extends StatelessWidget {
+  const _CreditSectionCard({required this.section});
+
+  final CreditSection section;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            section.title,
+            style: TextStyle(
+              color: AppColors.textPrimary(context),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 12,
+            children: [
+              for (final member in section.members)
+                _CreditMemberTile(member: member),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 单个成员：圆形头像 + 名字。没给头像时用名字首字占位。
+class _CreditMemberTile extends StatelessWidget {
+  const _CreditMemberTile({required this.member});
+
+  static const double _avatarSize = 44;
+  static const double _width = 68;
+
+  final CreditMember member;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: _width,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipOval(
+            child: SizedBox(
+              width: _avatarSize,
+              height: _avatarSize,
+              child: _buildAvatar(context),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            member.name,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: AppColors.textSecondary(context),
+              fontSize: 10,
+              height: 1.3,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAvatar(BuildContext context) {
+    final url = member.avatarUrl;
+    if (url == null) return _buildPlaceholderAvatar(context);
+    return CachedNetworkImage(
+      url: url,
+      fit: BoxFit.cover,
+      // 加载中与失败都退回占位圈：头像是装饰，破图比没有更难看。
+      placeholder: _buildPlaceholderAvatar(context),
+      errorBuilder: (context, error) => _buildPlaceholderAvatar(context),
+    );
+  }
+
+  Widget _buildPlaceholderAvatar(BuildContext context) {
+    return Container(
+      alignment: Alignment.center,
+      color: AppColors.accentTint(context),
+      child: Text(
+        _initialOf(member.name),
+        style: TextStyle(
+          color: AppColors.accentDeep(context),
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  /// 名字首字；走 runes 取，避免把 emoji / 代理对切成半个字符。
+  static String _initialOf(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return '?';
+    return String.fromCharCode(trimmed.runes.first);
   }
 }
 
@@ -3331,6 +3402,44 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // 别让用户以为它和账密登录一样能一直免登：扫码拿到的
+                      // 会话没有长效票据兜底，过期就只能重新扫。写在标题上面，
+                      // 进来第一眼就能看到，不至于扫完才发现要反复扫。
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.placeholderTint(context),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.science_outlined,
+                              size: 15,
+                              color: textSecondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '试验功能：免密登录无法自动重登，重启或隔一段时间后'
+                                '可能需重新扫码。日常建议用账号密码登录'
+                                '（可 30 天免登录）。',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  height: 1.45,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                       Text(
                         '免密登录',
                         style: TextStyle(

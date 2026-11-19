@@ -21,6 +21,28 @@ abstract class AccountRepository extends Repository {
   bool get isDemoSession => false;
   bool get isLoading;
   bool get hasSavedCredentials;
+
+  /// 可用于「静默续期」的学号。
+  ///
+  /// 优先用保存的凭据；没有密码时退回 [lastLoginStudentId]——扫码登录拿不到
+  /// 密码，但学号与会话 Cookie 都落盘了，凭 `CASTGC` 仍能静默换票。
+  /// 返回 null 表示本地连学号都没有，只能请用户重新登录。
+  String? get resumableUsername;
+
+  /// 能否在不打扰用户的情况下续上登录态。
+  ///
+  /// 三种来源任一成立即可：保存的账号密码、当前已登录、本地还有一张可复用的
+  /// 会话。**不能只看 [hasSavedCredentials]**：扫码登录永远没有密码，旧逻辑
+  /// 因此把它们当成"未登录"，点一下刷新就被要求重新扫码。
+  bool get canResumeSession;
+
+  /// 上次登录失败是否因为「本地会话失效且没有保存密码」。
+  ///
+  /// 静默续期失败时，空密码的账密登录必然失败，此时应提示「登录状态已失效」
+  /// 而不是「账号或密码错误」；网络等其它失败保持原始文案。默认 false，
+  /// 让只实现部分接口的测试假仓库无需跟随改动。
+  bool get lastFailureNeedsRelogin => false;
+
   bool get needsLoginCaptcha;
   bool get isGraduateAccount;
   Future<void> restore();
@@ -178,6 +200,7 @@ class LocalAccountRepository extends AccountRepository {
   bool _canContinueSingleSession = false;
   IdsSingleSessionForm? _singleSessionForm;
   String? _lastError;
+  bool _lastFailureNeedsRelogin = false;
   String? _savedUsername;
   String? _savedPassword;
   bool _demoSnapshotTaken = false;
@@ -188,6 +211,9 @@ class LocalAccountRepository extends AccountRepository {
 
   @override
   bool get isDemoSession => _demoSession?.active ?? false;
+
+  @override
+  bool get lastFailureNeedsRelogin => _lastFailureNeedsRelogin;
 
   /// 登录遇到「单处登录提示」时直接踢人继续，不再询问。
   bool _forceSingleSessionLogin = false;
@@ -212,6 +238,26 @@ class LocalAccountRepository extends AccountRepository {
   bool get hasSavedCredentials =>
       (_savedUsername?.isNotEmpty ?? false) &&
       (_savedPassword?.isNotEmpty ?? false);
+
+  @override
+  String? get resumableUsername {
+    final saved = _savedUsername?.trim();
+    if (saved != null && saved.isNotEmpty) return saved;
+    final last = _lastLoginStudentId?.trim();
+    if (last != null && last.isNotEmpty) return last;
+    return null;
+  }
+
+  @override
+  bool get canResumeSession =>
+      hasSavedCredentials || _isLoggedIn || _hasPersistedSession;
+
+  /// 本地是否留着一张可复用的会话（[restore] 与登录成功时更新）。
+  ///
+  /// 只影响「要不要尝试静默续期」，不代表服务端一定还认——真正的判定是那次
+  /// 复用请求本身，失败即清除。
+  bool _hasPersistedSession = false;
+
   @override
   bool get needsLoginCaptcha => _loginCaptchaImageBytes != null;
   @override
@@ -265,6 +311,11 @@ class LocalAccountRepository extends AccountRepository {
     if (legacyIdentity != null) {
       await prefs.remove(_legacyIdentityKey);
     }
+    // 本地还留着一张可复用的会话（扫码登录唯一能用来续命的东西）：只读存档，
+    // 不发请求。真正的有效性由那次复用请求判定，失败即清除。
+    final identity = resumableUsername;
+    _hasPersistedSession =
+        identity != null && await _service.hasReusableSavedSession(identity);
     notifyListeners();
   }
 
@@ -365,6 +416,7 @@ class LocalAccountRepository extends AccountRepository {
     required bool continueSingleSession,
   }) async {
     _leaveDemoForRealLogin();
+    _lastFailureNeedsRelogin = false;
     try {
       final ok = await _service.login(
         username: username,
@@ -386,6 +438,9 @@ class LocalAccountRepository extends AccountRepository {
         }
         _isLoggedIn = false;
         _lastError = '登录失败，请检查账号和密码';
+        // 静默续期传空密码走账密兜底，必然失败；这个原因要传给上层换成
+        // 「登录状态已失效」，网络异常等其它失败仍保留原始文案。
+        _lastFailureNeedsRelogin = password.isEmpty && !continueSingleSession;
         return false;
       }
       return await _applyLoginSuccess(
@@ -465,6 +520,8 @@ class LocalAccountRepository extends AccountRepository {
     _savedPassword = password;
     _savedIsGraduateAccount = isGraduateAccount;
     _loginCaptchaImageBytes = null;
+    // 刚登录成功，服务端一定认这张会话：扫码用户下次冷启动就靠它续期。
+    _hasPersistedSession = true;
     // 无论是否保存密码，都记下这次的学号（不含密码）：它既是下次登录判断是否
     // 换号的依据，也是本地数据按学号分档的命名空间。
     _lastLoginStudentId = AccountRepository.studentIdOf(username);
@@ -529,9 +586,11 @@ class LocalAccountRepository extends AccountRepository {
         _lastError = '二维码登录未完成，请重试';
         return false;
       }
-      // 扫码前不知道学号：登录后按 CAS 协议取回，用于本地数据分档与换号判断。
-      final username = await _service.fetchCasUsername() ?? '';
-      if (username.isEmpty) {
+      // 学号在 service 的扫码流程里已经取回并写回会话；直接复用，避免再发一次
+      // 一次性 ticket 的 CAS 校验把已登录用户误判成「未能获取学号」。
+      final username =
+          _service.activeUsername ?? await _service.fetchCasUsername();
+      if (username == null || username.isEmpty) {
         _lastError = '登录已建立但未能获取学号，请改用账号密码登录';
         return false;
       }
@@ -598,6 +657,7 @@ class LocalAccountRepository extends AccountRepository {
     _savedIsGraduateAccount = false;
     _loginCaptchaImageBytes = null;
     // 清掉会话 Cookie，防止退出后旧会话仍被复用。
+    _hasPersistedSession = false;
     _service.clearSession();
 
     final prefs = await _storage.open();

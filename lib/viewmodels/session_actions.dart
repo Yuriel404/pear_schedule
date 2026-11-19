@@ -91,8 +91,17 @@ class SessionActions extends ChangeNotifier {
   }) async {
     // 记录本次同步尝试时间（含失败）。
     _lastSyncAttemptAt = DateTime.now();
+    // 缓存是旧解析规则算的：这次同步实质上是「重算」，排障时要能看出来。
+    // 必须在 refresh 之前读——同步成功会把标记清掉。
+    final resyncingStaleRule = _schedule.scheduleCacheNeedsResync;
     await _schedule.refresh(semesterName: semester, jitter: jitter);
     if (_schedule.lastError == null) {
+      if (resyncingStaleRule) {
+        _diagnostics?.add(
+          step: '课表按新解析规则重算',
+          detail: '本地缓存由旧版解析规则产出（节次按大节撑满），已重新拉取并覆盖',
+        );
+      }
       // 课表同步成功即刷新「上次同步时间」：自动更新间隔从这里开始计。
       if (!_account.isDemoSession) {
         await _settings.markScheduleSynced(DateTime.now());
@@ -304,7 +313,10 @@ class SessionActions extends ChangeNotifier {
     bool userInitiated = false,
   }) async {
     if (_running) return;
-    if (!_account.hasSavedCredentials) {
+    // 能不能续期，看的是「本地有没有可用于静默登录的身份」，不是「有没有密码」：
+    // 扫码登录拿不到密码，但学号和会话 Cookie 都落盘了，凭 CASTGC 一样能续上。
+    final username = _account.resumableUsername;
+    if (!_account.canResumeSession || username == null) {
       _error = '本地未保存账号信息，请重新登录';
       notifyListeners();
       return;
@@ -326,13 +338,22 @@ class SessionActions extends ChangeNotifier {
         _setRunning(false);
       }
     } else {
+      // 没有保存的密码时传空串：请求层第一步是复用本地会话，命中就不需要密码
+      // （见 NjustJwcService.login 的会话复用）；只有复用失败才会落到账密登录，
+      // 那时用空密码必然失败，所以失败文案要换成「状态已失效」而不是「未保存账号」。
       await loginAndSync(
-        username: _account.savedUsername!,
-        password: _account.savedPassword!,
+        username: username,
+        password: _account.savedPassword ?? '',
         persistCredentials: false,
         refreshScores: false,
         jitter: jitter,
       );
+      if (_error != null && _account.lastFailureNeedsRelogin) {
+        // 仓库层已明确这次失败是「空密码兜底必然失败」；网络等其它错误保持原样，
+        // 不再用字符串包含去猜错误类型（「登录服务器超时」也曾被误改写成这里）。
+        _error = '登录状态已失效，请重新登录';
+        notifyListeners();
+      }
     }
     // 后台补拉成绩/四六级始终加延时错峰：与首屏无关，晚一点用户无感。
     unawaited(_refreshScoresQuietly());
@@ -345,8 +366,8 @@ class SessionActions extends ChangeNotifier {
   /// 才与手动刷新一致地提示重新登录。用“上次尝试时间”做闸门，避免失败后被反复重试。
   Future<void> refreshIfStale() async {
     if (_running) return;
-    // 未保存账号密码（含用户已手动退出）时不打扰，等用户自己操作。
-    if (!_account.hasSavedCredentials) return;
+    // 本地没有任何可续期的身份（含用户已手动退出）时不打扰，等用户自己操作。
+    if (!_account.canResumeSession) return;
     // 回到前台同样遵守「课表同步策略」：默认有课表就不自动更新。
     if (!shouldAutoSyncSchedule(atStartup: false)) return;
     _diagnostics?.add(step: '回到前台自动刷新', detail: '按课表同步策略判定需要更新，开始静默刷新');
@@ -357,15 +378,20 @@ class SessionActions extends ChangeNotifier {
   ///
   /// 规则（与设置页「课表同步」一一对应）：
   /// - 本地没有课表缓存 → 立即同步（首次必须拿到数据，不受任何间隔限制）；
+  /// - 缓存由旧解析规则算出 → 立即同步（规则变了，旧结果不再正确，见
+  ///   [ScheduleRepository.scheduleCacheNeedsResync]）；
   /// - [atStartup] 为真、且开启了「启动时同步课表」→ 同步；
   /// - 「自动更新间隔」非「不自动更新」、且距上次成功同步已达该间隔 → 同步；
   /// - 其余情况 → 跳过（默认行为：本地已有课表就不打扰教务处）。
   ///
   /// 手动刷新（下拉、按钮）不经过这里，始终强制同步。
   bool shouldAutoSyncSchedule({required bool atStartup}) {
-    if (!_account.hasSavedCredentials) return false;
+    if (!_account.canResumeSession) return false;
     // 没有课表缓存时，无论什么策略都要先拉到数据。
     if (!_schedule.hasScheduleCache) return true;
+    // 缓存是旧解析规则算的：用户升级后不重算，就会一直看到老节次
+    // （v1.2.1 的「课被撑成整个大节」正是这样留在设备上的）。
+    if (_schedule.scheduleCacheNeedsResync) return true;
     if (atStartup && _settings.syncScheduleOnLaunch) return true;
     final interval = _settings.scheduleSyncInterval.interval;
     if (interval == null) return false;
@@ -390,8 +416,8 @@ class SessionActions extends ChangeNotifier {
   /// 静默语义：不计入 running、不改变界面状态，失败只落诊断日志。
   Future<void> refreshExamsAndScoresQuietly() async {
     if (_running) return;
-    // 用户已手动退出（凭据被清）时不打扰；有凭据但会话过期由请求层静默重登。
-    if (!_account.hasSavedCredentials) return;
+    // 用户已手动退出（凭据被清）时不打扰；会话过期由请求层静默重登。
+    if (!_account.canResumeSession) return;
     _diagnostics?.add(
       step: '启动静默刷新考试与成绩',
       detail: '与课表同步策略无关，每次启动都拉；相邻请求间隔 1s',
@@ -431,7 +457,7 @@ class SessionActions extends ChangeNotifier {
   }) async {
     if (_account.isDemoSession) return 0;
     final courseTeachers = _courseTeachers;
-    if (courseTeachers == null || !_account.hasSavedCredentials) return 0;
+    if (courseTeachers == null || !_account.canResumeSession) return 0;
     final semesters = <String>{
       for (final entry in _scores.scores)
         if (entry.semester.trim().isNotEmpty) entry.semester.trim(),
@@ -457,7 +483,7 @@ class SessionActions extends ChangeNotifier {
 
   /// 后台静默补拉考试安排：不计入 running，也不改变启动同步的结果。
   Future<void> _refreshExamsQuietly() async {
-    if (!_account.hasSavedCredentials) return;
+    if (!_account.canResumeSession) return;
     try {
       await _exams.refresh(
         semesterName: _schedule.semesterName ?? '',
@@ -479,7 +505,7 @@ class SessionActions extends ChangeNotifier {
     bool jitter = true,
     Duration? spacing,
   }) async {
-    if (!_account.hasSavedCredentials) return;
+    if (!_account.canResumeSession) return;
     try {
       await _scores.refresh(
         isGraduateAccount: _account.isGraduateAccount,

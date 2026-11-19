@@ -113,7 +113,8 @@ class AppViewModel extends ViewModel {
 
   /// 首帧之后再连网同步。失败只影响提示，不影响界面可用性。
   Future<void> _syncAfterStartup() async {
-    if (!_account.hasSavedCredentials) return;
+    // 扫码登录没有密码，但学号 + 落盘会话仍能静默续期，不能只看 hasSavedCredentials。
+    if (!_account.canResumeSession) return;
     // 按「课表同步策略」决定是否联网：教务课表退补选后基本稳定，默认本地已有
     // 本学期课表就不再自动更新，把更新交给用户的手动刷新或间隔设置。
     if (!_session.shouldAutoSyncSchedule(atStartup: true)) {

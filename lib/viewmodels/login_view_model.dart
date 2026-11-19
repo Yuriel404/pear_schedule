@@ -39,6 +39,9 @@ class LoginViewModel extends ViewModel {
   void Function({bool notify}) get clearPendingLoginCaptcha =>
       _account.clearPendingLoginCaptcha;
   bool get hasSavedCredentials => _account.hasSavedCredentials;
+
+  /// 能否静默续期（含扫码登录：只有学号 + 会话，没有密码）。
+  bool get canResumeSession => _account.canResumeSession;
   String get themeMode => _settings.themeMode;
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;

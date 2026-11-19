@@ -279,7 +279,13 @@ class _LoginPageState extends State<LoginPage> {
                       const SizedBox(height: 16),
                       _AboutSection(
                         title: '技术支持',
-                        items: const ['404 Not Found', '时雨', 'GINKA', 'Light'],
+                        items: const [
+                          '404 Not Found',
+                          '时雨',
+                          'GINKA',
+                          'Light',
+                          '四十年之后',
+                        ],
                       ),
                       const SizedBox(height: 14),
                       _AboutSection(
