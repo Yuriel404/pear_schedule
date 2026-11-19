@@ -32,6 +32,20 @@ String? syncReadyNoticeText({
       '（$sourceLabel）';
 }
 
+/// 「两个来源都没有开学日期」这条提示是否该弹出。
+///
+/// 自动路径（登录后的启动补同步）受用户开关控制——点过「不再提示」就不再打扰；
+/// 手动路径（设置页点「同步开学日期」、切换学期）是用户明确发起的操作，
+/// 无论开关如何都要给回显，否则点下去像没反应。
+///
+/// 独立成函数是为了让单测能直接钉住这条约定：这个判断此前被改写成
+/// `manual ? null : ...`，把按钮从手动路径上摘掉了。
+@visibleForTesting
+bool shouldShowMissingNotice({
+  required bool manual,
+  required bool noticeEnabled,
+}) => manual || noticeEnabled;
+
 /// 构造这条流程里的提示条。
 ///
 /// **必须显式写 `persist: false`**：Flutter 3.4x 起 `SnackBar.persist` 的默认值
@@ -111,10 +125,7 @@ Future<void> syncSemesterStartDate(
       label: '不再提醒',
       onPressed: () {
         unawaited(deps.settings.setShowSyncReadyNotice(false));
-        deps.diagnostics.addAction(
-          '关闭同步完成提示',
-          detail: '用户在提示条上点「不再提醒」',
-        );
+        deps.diagnostics.addAction('关闭同步完成提示', detail: '用户在提示条上点「不再提醒」');
         // 光消失用户不知道发生了什么、也不知道去哪恢复：
         // 给一条可见回执，把重新开启的入口写清楚。
         notify('已关闭该提示，可在「设置 → 同步完成提示」中重新开启。');
@@ -128,10 +139,7 @@ Future<void> syncSemesterStartDate(
       label: '不再提示',
       onPressed: () {
         unawaited(deps.settings.setShowSemesterDateMissingNotice(false));
-        deps.diagnostics.addAction(
-          '关闭开学日期缺失提示',
-          detail: '用户在提示条上点「不再提示」',
-        );
+        deps.diagnostics.addAction('关闭开学日期缺失提示', detail: '用户在提示条上点「不再提示」');
         notify('已关闭该提示，可在「设置 → 开学日期缺失提示」中重新开启。');
       },
     );
@@ -190,13 +198,16 @@ Future<void> syncSemesterStartDate(
     if (plan.kind == SemesterSyncKind.unavailable && !manual) return;
     if (plan.kind == SemesterSyncKind.missing) {
       // 「教务处与云端都没有这个学期」每次登录 / 启动都会命中，是最容易变成
-      // 噪音的一条。用户点过「不再提示」后自动路径不再打扰；手动点击
-      // （设置页 / 切换学期）仍然照常回显——那是用户明确发起的操作。
-      if (!manual && !deps.settings.showSemesterDateMissingNotice) return;
-      notify(
-        plan.message,
-        action: manual ? null : missingNoticeDisableAction(),
-      );
+      // 噪音的一条：自动路径尊重开关，手动路径始终回显。
+      if (!shouldShowMissingNotice(
+        manual: manual,
+        noticeEnabled: deps.settings.showSemesterDateMissingNotice,
+      )) {
+        return;
+      }
+      // 两条路径都挂按钮：同一个文案在手动路径上反复出现时，
+      // 用户不该因为「这次是手点的」就没有关掉它的入口。
+      notify(plan.message, action: missingNoticeDisableAction());
       return;
     }
     notify(plan.message);

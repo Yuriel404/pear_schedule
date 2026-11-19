@@ -55,4 +55,30 @@ void main() {
     expect(snackBar.persist, isFalse);
     expect(snackBar.duration, const Duration(seconds: 5));
   });
+
+  group('缺失提示的弹出条件', () {
+    test('手动路径始终弹：开关关着也要有回显', () {
+      // 设置页点「同步开学日期」、切换学期都走手动路径。用户手点下去
+      // 却什么都没有的话，会以为功能坏了。
+      expect(
+        shouldShowMissingNotice(manual: true, noticeEnabled: false),
+        isTrue,
+      );
+      expect(
+        shouldShowMissingNotice(manual: true, noticeEnabled: true),
+        isTrue,
+      );
+    });
+
+    test('自动路径尊重开关：点过「不再提示」就不再打扰', () {
+      expect(
+        shouldShowMissingNotice(manual: false, noticeEnabled: false),
+        isFalse,
+      );
+      expect(
+        shouldShowMissingNotice(manual: false, noticeEnabled: true),
+        isTrue,
+      );
+    });
+  });
 }
