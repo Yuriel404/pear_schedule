@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/data/course_color_sets.dart';
+import 'package:njust_schedule/models/app_center_layout.dart';
 import 'package:njust_schedule/models/background_image_transform.dart';
 import 'package:njust_schedule/models/course_color_override.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
@@ -218,7 +219,8 @@ void main() {
     expect(settings.dataCollectionEnabled, isTrue);
   });
 
-  test('设置页开关单独改动授权：立即生效并持久化', () async {    final storage = _MemoryStorage();
+  test('设置页开关单独改动授权：立即生效并持久化', () async {
+    final storage = _MemoryStorage();
     final settings = LocalSettingsRepository(storage, ImagePickerService());
     await settings.restore();
     await settings.acceptCurrentPolicy(dataCollection: false);
@@ -653,6 +655,78 @@ void main() {
       final settings = LocalSettingsRepository(storage, ImagePickerService());
       await settings.restore();
       expect(settings.courseOverlapOrders, isEmpty);
+    });
+  });
+
+  group('应用中心布局与常用', () {
+    test('默认是两列卡片，改过之后重启仍然保留', () async {
+      final storage = _MemoryStorage();
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      await settings.acceptCurrentPolicy(dataCollection: false);
+
+      // 不给老用户改默认观感：没存过就是卡片。
+      expect(settings.appCenterLayout, AppCenterLayout.card);
+
+      await settings.setAppCenterLayout(AppCenterLayout.grid);
+
+      final reopened = LocalSettingsRepository(storage, ImagePickerService());
+      await reopened.restore();
+      expect(reopened.appCenterLayout, AppCenterLayout.grid);
+    });
+
+    test('未知的布局存档回落到卡片，不抛异常', () async {
+      final storage = _MemoryStorage()
+        ..values['app_center_layout'] = 'some-future-layout';
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      await settings.acceptCurrentPolicy(dataCollection: false);
+
+      expect(settings.appCenterLayout, AppCenterLayout.card);
+    });
+
+    test('常用列表去重、去空并截到上限', () async {
+      final settings = LocalSettingsRepository(
+        _MemoryStorage(),
+        ImagePickerService(),
+      );
+      await settings.restore();
+      await settings.acceptCurrentPolicy(dataCollection: false);
+
+      await settings.setAppCenterFavorites([
+        'scores',
+        '  scores  ',
+        '',
+        'library',
+        for (var i = 0; i < 10; i++) 'extra-$i',
+      ]);
+
+      final favorites = settings.appCenterFavorites;
+      expect(favorites.first, 'scores');
+      expect(favorites[1], 'library');
+      expect(favorites.length, SettingsRepository.maxAppCenterFavorites);
+      // 顺序保留：后加入的排在后面。
+      expect(favorites[2], 'extra-0');
+    });
+
+    test('常用列表存成 JSON 字符串，坏数据只当作没有收藏', () async {
+      final storage = _MemoryStorage();
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      await settings.acceptCurrentPolicy(dataCollection: false);
+
+      await settings.setAppCenterFavorites(['scores', 'exams']);
+
+      final raw = storage.values['app_center_favorites'];
+      expect(raw, isA<String>());
+      expect(raw, contains('scores'));
+
+      final broken = _MemoryStorage()
+        ..values['app_center_favorites'] = '{"not":"a list"}';
+      final reopened = LocalSettingsRepository(broken, ImagePickerService());
+      await reopened.restore();
+      await reopened.acceptCurrentPolicy(dataCollection: false);
+      expect(reopened.appCenterFavorites, isEmpty);
     });
   });
 }

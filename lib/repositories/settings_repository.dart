@@ -6,6 +6,9 @@ import '../models/course_color_override.dart';
 import '../models/course_week_change.dart';
 import '../models/background_image_transform.dart';
 import '../models/schedule_row_height_mode.dart';
+import '../models/schedule_break_band.dart';
+import '../models/nav_bar_style.dart';
+import '../models/app_center_layout.dart';
 import '../services/preferences_service.dart';
 import '../services/credential_obfuscation.dart';
 import '../services/image_picker_service.dart';
@@ -122,6 +125,17 @@ abstract class SettingsRepository extends Repository {
   bool get showSyncReadyNotice;
   Future<void> setShowSyncReadyNotice(bool value);
 
+  /// 「教务处与云端都没有这个学期的开学日期」提示是否显示。
+  ///
+  /// 默认 true：某学期两个来源都查不到日期时，登录后用提示条告诉用户可以去
+  /// 设置里手动选（内容见 `syncSemesterStartDate` 的 missing 分支）。提示条
+  /// 右侧提供「不再提示」，点过之后写为 false 不再展示；重新开启的入口在
+  /// 设置 → 通用设置 →「开学日期缺失提示」。
+  ///
+  /// 只管这一条提示：学期同步本身、手动设置开学日期都不受影响。
+  bool get showSemesterDateMissingNotice;
+  Future<void> setShowSemesterDateMissingNotice(bool value);
+
   /// 是否在 Android 状态栏 / 锁屏显示课程实时通知。
   ///
   /// 默认关闭：常驻通知很显眼，必须由用户明确开启。
@@ -204,6 +218,41 @@ abstract class SettingsRepository extends Repository {
   /// 课表网格的横向分隔线是否显示。
   bool get showGridHorizontalLines;
   Future<void> setShowGridHorizontalLines(bool value);
+
+  /// 「午休 / 晚休」格子的显示方式：常驻细条，或只在有安排时出现。
+  ScheduleBreakBandDisplay get scheduleBreakBandDisplay;
+  Future<void> setScheduleBreakBandDisplay(ScheduleBreakBandDisplay value);
+
+  /// 常驻细条的高度（节高）：默认半个小格。
+  double get scheduleBreakBandHeight;
+  Future<void> setScheduleBreakBandHeight(double value);
+
+  /// 午休 / 晚休格子是否铺一层与课表不同的底色。
+  bool get scheduleBreakBandTint;
+  Future<void> setScheduleBreakBandTint(bool value);
+
+  /// 应用中心入口的呈现方式（卡片 / 图标 / 列表）。
+  AppCenterLayout get appCenterLayout;
+  Future<void> setAppCenterLayout(AppCenterLayout value);
+
+  /// 应用中心的「常用」入口 id 列表，按加入顺序排列（最后加入的排在后面）。
+  List<String> get appCenterFavorites;
+  Future<void> setAppCenterFavorites(List<String> value);
+
+  /// 「常用」最多能放几个。超过之后置顶区会占掉大半屏，反而更难找。
+  static const int maxAppCenterFavorites = 8;
+
+  /// 底部导航条的样式：悬浮胶囊，或贴在屏幕底部的一条。
+  NavBarStyle get navBarStyle;
+  Future<void> setNavBarStyle(NavBarStyle value);
+
+  /// 内容是否允许延伸到悬浮导航条下方（关掉后内容最低只到导航条上沿）。
+  bool get contentUnderNavBar;
+  Future<void> setContentUnderNavBar(bool value);
+
+  /// 课表是否允许继续向上多滚动半屏，让末尾几节能滑到屏幕中部。
+  bool get scheduleExtraScroll;
+  Future<void> setScheduleExtraScroll(bool value);
 
   /// 课表行高的取值方式：自适应（内容放不下才拉长）或自定义比例。
   ScheduleRowHeightMode get scheduleRowHeightMode;
@@ -495,6 +544,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showSyncReadyNotice => _showSyncReadyNotice;
 
   @override
+  bool get showSemesterDateMissingNotice => _showSemesterDateMissingNotice;
+
+  @override
   bool get courseNotificationEnabled => _courseNotificationEnabled;
 
   @override
@@ -539,6 +591,31 @@ class LocalSettingsRepository extends SettingsRepository {
 
   @override
   bool get showGridHorizontalLines => _showGridHorizontalLines;
+
+  @override
+  ScheduleBreakBandDisplay get scheduleBreakBandDisplay =>
+      _scheduleBreakBandDisplay;
+
+  @override
+  double get scheduleBreakBandHeight => _scheduleBreakBandHeight;
+
+  @override
+  bool get scheduleBreakBandTint => _scheduleBreakBandTint;
+
+  @override
+  AppCenterLayout get appCenterLayout => _appCenterLayout;
+
+  @override
+  List<String> get appCenterFavorites => _appCenterFavorites;
+
+  @override
+  NavBarStyle get navBarStyle => _navBarStyle;
+
+  @override
+  bool get contentUnderNavBar => _contentUnderNavBar;
+
+  @override
+  bool get scheduleExtraScroll => _scheduleExtraScroll;
 
   @override
   bool get overlapOffsetEnabled => _overlapOffsetEnabled;
@@ -660,6 +737,7 @@ class LocalSettingsRepository extends SettingsRepository {
   int? _themeSeedColor;
   bool _floatingSnackBar = true;
   bool _showSyncReadyNotice = true;
+  bool _showSemesterDateMissingNotice = true;
   // 课程提醒默认关闭：实时通知和下课提醒都必须由用户明确开启。
   bool _courseNotificationEnabled = false;
   int _courseReminderLeadMinutes = 25;
@@ -693,6 +771,15 @@ class LocalSettingsRepository extends SettingsRepository {
   String _todayColumnEdge = 'on';
   ScheduleRowHeightMode _scheduleRowHeightMode = ScheduleRowHeightMode.adaptive;
   double _scheduleRowHeightScale = ScheduleRowHeightScale.defaultValue;
+  ScheduleBreakBandDisplay _scheduleBreakBandDisplay =
+      ScheduleBreakBandDisplay.always;
+  double _scheduleBreakBandHeight = ScheduleBreakBandMetrics.emptyUnits;
+  bool _scheduleBreakBandTint = true;
+  AppCenterLayout _appCenterLayout = AppCenterLayout.card;
+  List<String> _appCenterFavorites = const [];
+  NavBarStyle _navBarStyle = NavBarStyle.floating;
+  bool _contentUnderNavBar = true;
+  bool _scheduleExtraScroll = false;
 
   /// 合法的进度底色值。
   static const _progressFillStyleValues = {'none', 'solid', 'gradient'};
@@ -752,6 +839,8 @@ class LocalSettingsRepository extends SettingsRepository {
     _themeSeedColor = seed != null && _validThemeSeedColor(seed) ? seed : null;
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
+    _showSemesterDateMissingNotice =
+        prefs.getBool(_showSemesterDateMissingNoticeKey) ?? true;
     _courseNotificationEnabled =
         prefs.getBool(_courseNotificationEnabledKey) ?? false;
     _courseReminderLeadMinutes =
@@ -799,6 +888,28 @@ class LocalSettingsRepository extends SettingsRepository {
       prefs.getDouble(_scheduleRowHeightScaleKey) ??
           ScheduleRowHeightScale.defaultValue,
     );
+    _scheduleBreakBandDisplay = ScheduleBreakBandDisplay.fromStorage(
+      prefs.getString(_scheduleBreakBandDisplayKey),
+    );
+    _scheduleBreakBandHeight = ScheduleBreakBandMetrics.clampEmptyUnits(
+      prefs.getDouble(_scheduleBreakBandHeightKey) ??
+          ScheduleBreakBandMetrics.emptyUnits,
+    );
+    _scheduleBreakBandTint = prefs.getBool(_scheduleBreakBandTintKey) ?? true;
+    _appCenterLayout = AppCenterLayout.fromStorage(
+      prefs.getString(_appCenterLayoutKey),
+    );
+    _appCenterFavorites = _decodeAppCenterFavorites(
+      prefs.getString(_appCenterFavoritesKey),
+    );
+    _navBarStyle = NavBarStyle.fromStorage(prefs.getString(_navBarStyleKey));
+    _contentUnderNavBar = prefs.getBool(_contentUnderNavBarKey) ?? true;
+    // 老存档里可能出现「均分 + 内容穿透」这种互斥组合：均分不出滚动条，
+    // 最后几节会被胶囊永久压住。按均分的要求收敛成「停在导航栏上方」。
+    if (_scheduleRowHeightMode == ScheduleRowHeightMode.even) {
+      _contentUnderNavBar = false;
+    }
+    _scheduleExtraScroll = prefs.getBool(_scheduleExtraScrollKey) ?? false;
     _showNowIndicator = prefs.getBool(_showNowIndicatorKey) ?? true;
     // 迁移：旧「四选一方案」拆分为「全列底色开关 + 进度底色」两个正交选项。
     final legacyStyle = prefs.getString(_todayColumnStyleKey);
@@ -1108,8 +1219,11 @@ class LocalSettingsRepository extends SettingsRepository {
     _themeSeedColor = value;
     notifyListeners();
   }
+
   static const _floatingSnackBarKey = 'snackbar_floating';
   static const _showSyncReadyNoticeKey = 'sync_ready_notice_enabled';
+  static const _showSemesterDateMissingNoticeKey =
+      'semester_date_missing_notice_enabled';
   static const _courseNotificationEnabledKey =
       'course_live_notification_enabled';
   static const _courseReminderLeadMinutesKey = 'course_reminder_lead_minutes';
@@ -1169,6 +1283,14 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _todayColumnEdgeKey = 'today_column_edge';
   static const _scheduleRowHeightModeKey = 'schedule_row_height_mode';
   static const _scheduleRowHeightScaleKey = 'schedule_row_height_scale';
+  static const _scheduleBreakBandDisplayKey = 'schedule_break_band_display';
+  static const _scheduleBreakBandHeightKey = 'schedule_break_band_height';
+  static const _scheduleBreakBandTintKey = 'schedule_break_band_tint';
+  static const _appCenterLayoutKey = 'app_center_layout';
+  static const _appCenterFavoritesKey = 'app_center_favorites';
+  static const _navBarStyleKey = 'nav_bar_style';
+  static const _contentUnderNavBarKey = 'content_under_nav_bar';
+  static const _scheduleExtraScrollKey = 'schedule_extra_scroll';
   static const _showNoteStarKey = 'show_note_star';
   static const _courseColorSchemeKey = 'course_color_scheme';
   static const _customCourseColorSetsKey = 'course_color_sets';
@@ -1263,6 +1385,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_showSyncReadyNoticeKey, value);
+  }
+
+  @override
+  Future<void> setShowSemesterDateMissingNotice(bool value) async {
+    if (_showSemesterDateMissingNotice == value) return;
+    _showSemesterDateMissingNotice = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showSemesterDateMissingNoticeKey, value);
   }
 
   @override
@@ -1569,10 +1701,21 @@ class LocalSettingsRepository extends SettingsRepository {
   Future<void> setScheduleRowHeightMode(ScheduleRowHeightMode value) async {
     if (_scheduleRowHeightMode == value) return;
     _scheduleRowHeightMode = value;
+    // 均分要求「刚好一屏、不出滚动条」：内容必须停在导航栏上方，否则最后
+    // 几节会被胶囊永久压住，而这时又没有滚动可以把它滑上来。已经是贴底样式
+    // 或者本来就关着穿透时，这里什么也不用做（赋值是幂等的）。
+    final forceAboveNavBar =
+        value == ScheduleRowHeightMode.even && _contentUnderNavBar;
+    if (forceAboveNavBar) {
+      _contentUnderNavBar = false;
+    }
     notifyListeners();
 
     final prefs = await _storage.open();
     await prefs.setString(_scheduleRowHeightModeKey, value.storageValue);
+    if (forceAboveNavBar) {
+      await prefs.setBool(_contentUnderNavBarKey, false);
+    }
   }
 
   @override
@@ -1586,6 +1729,71 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setDouble(_scheduleRowHeightScaleKey, normalized);
+  }
+
+  @override
+  Future<void> setScheduleBreakBandDisplay(
+    ScheduleBreakBandDisplay value,
+  ) async {
+    if (_scheduleBreakBandDisplay == value) return;
+    _scheduleBreakBandDisplay = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_scheduleBreakBandDisplayKey, value.storageValue);
+  }
+
+  @override
+  Future<void> setScheduleBreakBandHeight(double value) async {
+    // 滑杆可能带浮点误差：先归一到合法区间与步进，再判断有没有真的变，
+    // 免得"值没变"也写一遍存档。
+    final normalized = ScheduleBreakBandMetrics.clampEmptyUnits(value);
+    if ((_scheduleBreakBandHeight - normalized).abs() < 0.001) return;
+    _scheduleBreakBandHeight = normalized;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setDouble(_scheduleBreakBandHeightKey, normalized);
+  }
+
+  @override
+  Future<void> setScheduleBreakBandTint(bool value) async {
+    if (_scheduleBreakBandTint == value) return;
+    _scheduleBreakBandTint = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_scheduleBreakBandTintKey, value);
+  }
+
+  @override
+  Future<void> setNavBarStyle(NavBarStyle value) async {
+    if (_navBarStyle == value) return;
+    _navBarStyle = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_navBarStyleKey, value.storageValue);
+  }
+
+  @override
+  Future<void> setContentUnderNavBar(bool value) async {
+    if (_contentUnderNavBar == value) return;
+    _contentUnderNavBar = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_contentUnderNavBarKey, value);
+  }
+
+  @override
+  Future<void> setScheduleExtraScroll(bool value) async {
+    if (_scheduleExtraScroll == value) return;
+    _scheduleExtraScroll = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_scheduleExtraScrollKey, value);
   }
 
   @override
@@ -2052,6 +2260,59 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(scoreAlertNotificationEnabledKey, value);
+  }
+
+  @override
+  Future<void> setAppCenterLayout(AppCenterLayout value) async {
+    if (_appCenterLayout == value) return;
+    _appCenterLayout = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_appCenterLayoutKey, value.storageValue);
+  }
+
+  @override
+  Future<void> setAppCenterFavorites(List<String> value) async {
+    final normalized = _normalizeAppCenterFavorites(value);
+    if (listEquals(_appCenterFavorites, normalized)) return;
+    _appCenterFavorites = normalized;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_appCenterFavoritesKey, jsonEncode(normalized));
+  }
+
+  /// 去空、去重、截到上限。顺序保留：后加入的排在最后。
+  static List<String> _normalizeAppCenterFavorites(List<String> raw) {
+    final result = <String>[];
+    for (final rawId in raw) {
+      final id = rawId.trim();
+      if (id.isEmpty || result.contains(id)) continue;
+      if (result.length >= SettingsRepository.maxAppCenterFavorites) break;
+      result.add(id);
+    }
+    return result;
+  }
+
+  /// 解码「常用」列表。
+  ///
+  /// 存 JSON 字符串而不用 `setStringList`：Android 端的字符串列表在历史上
+  /// 会带出 Java 序列化的脏数据，导致 `getAll()` 整体抛异常（见
+  /// `docs/SharedPreferences单元素列表故障分析.md`）。这里的坏数据只当作
+  /// 「没有收藏」处理，不影响其它设置。
+  static List<String> _decodeAppCenterFavorites(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return _normalizeAppCenterFavorites([
+        for (final item in decoded)
+          if (item is String) item,
+      ]);
+    } catch (_) {
+      return const [];
+    }
   }
 
   DateTime? _decodeDate(String? raw) {

@@ -5,8 +5,12 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/feature_entries.dart';
 import '../app/motion_spec.dart';
+import '../models/app_center_layout.dart';
 import '../models/schedule_row_height_mode.dart';
+import '../models/schedule_break_band.dart';
+import '../models/nav_bar_style.dart';
 import 'backup_page.dart';
 import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
@@ -252,6 +256,21 @@ class SettingsPage extends StatelessWidget {
                         context,
                       ).settings.setShowSyncReadyNotice,
                     ),
+                    const SizedBox(height: 16),
+                    _buildSwitchCard(
+                      context,
+                      title: '开学日期缺失提示',
+                      description:
+                          '某学期教务处与云端都查不到开学日期时，'
+                          '登录后提示去手动设置；'
+                          '提示条上的「不再提示」与这里共用同一个开关',
+                      value: AppScope.of(
+                        context,
+                      ).settings.showSemesterDateMissingNotice,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setShowSemesterDateMissingNotice,
+                    ),
                   ],
                 ),
               ),
@@ -439,6 +458,34 @@ class SettingsPage extends StatelessWidget {
                           builder: (_) => const ThemeSettingsPage(),
                           settings: const RouteSettings(
                             name: '/settings/theme',
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
+                      title: '底部导航栏',
+                      description: '悬浮或贴底、内容是否从下方穿过',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const NavBarSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/nav-bar',
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavCard(
+                      context,
+                      title: '应用中心',
+                      description: '入口布局与常用置顶',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AppCenterSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/app-center',
                           ),
                         ),
                       ),
@@ -938,6 +985,7 @@ Widget _buildSwitchCard(
   required String description,
   required bool value,
   required ValueChanged<bool> onChanged,
+  bool enabled = true,
 }) {
   return Container(
     width: double.infinity,
@@ -975,7 +1023,7 @@ Widget _buildSwitchCard(
         const SizedBox(width: 12),
         Switch(
           value: value,
-          onChanged: onChanged,
+          onChanged: enabled ? onChanged : null,
           activeThumbColor: AppColors.accent(context),
         ),
       ],
@@ -1008,12 +1056,135 @@ Widget _buildSettingCard(
             fontWeight: FontWeight.w700,
           ),
         ),
-
+        if (description.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            description,
+            style: TextStyle(
+              color: AppColors.textSecondary(context),
+              fontSize: 13,
+              height: 1.4,
+            ),
+          ),
+        ],
         const SizedBox(height: 14),
         child,
       ],
     ),
   );
+}
+
+/// 「午休 / 晚休格子」设置卡片：常驻细条，或只在有安排时出现。
+///
+/// 长空档（午休 12:15-14:00、晚休 18:15-19:00）现在可以画成一个带标题的
+/// 格子；常驻会占掉一点空间，按需则保持满屏紧凑。常驻时的高度可调，默认
+/// 半个小格——有安排时格子仍会按内容长高，这里的值只决定"空着时多高"。
+Widget _buildBreakBandCard(BuildContext context) {
+  final settings = AppScope.of(context).settings;
+  final display = settings.scheduleBreakBandDisplay;
+  final height = settings.scheduleBreakBandHeight;
+  final divisions =
+      ((ScheduleBreakBandMetrics.maxEmptyUnits -
+                  ScheduleBreakBandMetrics.minEmptyUnits) /
+              ScheduleBreakBandMetrics.emptyUnitStep)
+          .round();
+  return _buildSettingCard(
+    context,
+    title: '午休 / 晚休格子',
+    description: display.description,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final option in ScheduleBreakBandDisplay.values)
+              ChoiceChip(
+                label: Text(option.label),
+                selected: option == display,
+                onSelected: (_) => settings.setScheduleBreakBandDisplay(option),
+                selectedColor: AppColors.accent(
+                  context,
+                ).withValues(alpha: 0.18),
+              ),
+          ],
+        ),
+        // 高度只在「总是显示」下有意义：按需显示时格子由内容决定，
+        // 不给一个"看起来能调其实没用"的滑杆。
+        if (display == ScheduleBreakBandDisplay.always) ...[
+          const SizedBox(height: 14),
+          Text(
+            '常驻高度',
+            style: TextStyle(
+              color: AppColors.textSecondary(context),
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Slider(
+                  value: height,
+                  min: ScheduleBreakBandMetrics.minEmptyUnits,
+                  max: ScheduleBreakBandMetrics.maxEmptyUnits,
+                  divisions: divisions,
+                  label: _breakBandHeightLabel(height),
+                  onChanged: settings.setScheduleBreakBandHeight,
+                ),
+              ),
+              SizedBox(
+                width: 56,
+                child: Text(
+                  _breakBandHeightLabel(height),
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    color: AppColors.textPrimary(context),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 14),
+        Text(
+          '格子底色',
+          style: TextStyle(
+            color: AppColors.textSecondary(context),
+            fontSize: 12,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              label: const Text('使用不同色'),
+              selected: settings.scheduleBreakBandTint,
+              onSelected: (_) => settings.setScheduleBreakBandTint(true),
+              selectedColor: AppColors.accent(context).withValues(alpha: 0.18),
+            ),
+            ChoiceChip(
+              label: const Text('颜色一致'),
+              selected: !settings.scheduleBreakBandTint,
+              onSelected: (_) => settings.setScheduleBreakBandTint(false),
+              selectedColor: AppColors.accent(context).withValues(alpha: 0.18),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+/// 格子高度文案：0.5 节 / 0.25 节，不显示无意义的尾零。
+String _breakBandHeightLabel(double units) {
+  final text = units.toStringAsFixed(2);
+  return '${text.endsWith('0') ? text.substring(0, text.length - 1) : text} 节';
 }
 
 /// 「课表行高」设置卡片：模式（自适应 / 均分 / 自定义比例）+ 自定义模式下
@@ -1036,14 +1207,6 @@ Widget _buildRowHeightCard(BuildContext context) {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          mode.description,
-          style: TextStyle(
-            color: AppColors.textSecondary(context),
-            fontSize: 13,
-          ),
-        ),
-        const SizedBox(height: 14),
         _rowHeightChips(context),
         // 倍率只在自定义模式下有意义：自适应模式自己算，不给它一个"看起来
         // 能调其实没用"的滑杆。
@@ -1335,6 +1498,262 @@ class LocationDisplaySettingsPage extends StatelessWidget {
                         context,
                       ).settings.setShowBuildingHintInDetail,
                     ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 「底部导航栏」二级设置页。
+///
+/// 两个开关管两件事：导航条长什么样（悬浮胶囊 / 贴底一条），以及内容能不能
+/// 从它下方穿过。后者只在悬浮样式下有意义——贴底一条本来就占布局空间。
+class NavBarSettingsPage extends StatelessWidget {
+  const NavBarSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppScope.of(context).settings,
+      builder: (context, child) {
+        final settings = AppScope.of(context).settings;
+        final style = settings.navBarStyle;
+        // 均分模式要求「刚好一屏、不出滚动条」，内容必须停在导航栏上方——
+        // 这时不允许把穿透打开（打开后最后几节会被胶囊永久压住且滑不上来）。
+        final forceAboveNavBar =
+            style == NavBarStyle.floating &&
+            settings.scheduleRowHeightMode == ScheduleRowHeightMode.even;
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('底部导航栏'),
+            backgroundColor: Colors.transparent,
+          ),
+          body: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '导航条',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '底栏的形态与内容的关系。',
+                      style: TextStyle(
+                        color: AppColors.textSecondary(context),
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _buildSettingCard(
+                      context,
+                      title: '样式',
+                      description: style.description,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final option in NavBarStyle.values)
+                                ChoiceChip(
+                                  label: Text(option.label),
+                                  selected: option == style,
+                                  onSelected: (_) =>
+                                      settings.setNavBarStyle(option),
+                                  selectedColor: AppColors.accent(
+                                    context,
+                                  ).withValues(alpha: 0.18),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    // 贴底一条本来就占底部空间，这一项只对悬浮样式有意义。
+                    if (style == NavBarStyle.floating)
+                      _buildSwitchCard(
+                        context,
+                        title: '内容延伸到导航栏下方',
+                        description: forceAboveNavBar
+                            ? '均分模式不出现滚动，内容必须停在导航栏上方。'
+                            : '关闭后，课表最下方最低只到导航栏上方。',
+                        value: settings.contentUnderNavBar,
+                        onChanged: settings.setContentUnderNavBar,
+                        enabled: !forceAboveNavBar,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 「应用中心」二级设置页。
+///
+/// 只放「布局」和「常用」两件事。布局在应用中心的编辑态里也能改，这里是为了
+/// 让不习惯长按的人有个常规入口；两处读写同一个存档键。
+class AppCenterSettingsPage extends StatelessWidget {
+  const AppCenterSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppScope.of(context).settings,
+      builder: (context, child) {
+        final settings = AppScope.of(context).settings;
+        final layout = settings.appCenterLayout;
+        final favorites = [
+          for (final id in settings.appCenterFavorites)
+            if (featureEntryById(id) != null) featureEntryById(id)!,
+        ];
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('应用中心'),
+            backgroundColor: Colors.transparent,
+          ),
+          body: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + bottomSafePadding(context),
+            ),
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '布局',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      layout.description,
+                      style: TextStyle(
+                        color: AppColors.textSecondary(context),
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final option in AppCenterLayout.values)
+                          ChoiceChip(
+                            label: Text(option.label),
+                            selected: option == layout,
+                            onSelected: (_) =>
+                                settings.setAppCenterLayout(option),
+                            selectedColor: AppColors.accent(
+                              context,
+                            ).withValues(alpha: 0.18),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    Divider(
+                      height: 0.5,
+                      thickness: 0.5,
+                      color: AppColors.divider(context),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      '常用',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      favorites.isEmpty
+                          ? '还没有常用入口，在应用中心点「编辑」后点星标即可加入。'
+                          : '常用入口固定显示在应用中心最上面，最多 ${SettingsRepository.maxAppCenterFavorites} 个。',
+                      style: TextStyle(
+                        color: AppColors.textSecondary(context),
+                        fontSize: 13,
+                      ),
+                    ),
+                    if (favorites.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final entry in favorites)
+                            InputChip(
+                              label: Text(entry.data.label),
+                              onDeleted: () {
+                                final next = List<String>.of(
+                                  settings.appCenterFavorites,
+                                )..remove(entry.id);
+                                settings.setAppCenterFavorites(next);
+                              },
+                              deleteIcon: const Icon(
+                                Icons.close_rounded,
+                                size: 16,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1725,7 +2144,28 @@ class TimelineGridSettingsPage extends StatelessWidget {
                       ).settings.setShowGridHorizontalLines,
                     ),
                     const SizedBox(height: 16),
+                    _buildBreakBandCard(context),
+                    const SizedBox(height: 16),
                     _buildRowHeightCard(context),
+                    const SizedBox(height: 16),
+                    // 均分模式整表刚好一屏、没有滚动区间，这一项不生效：
+                    // 与其留一个点了没反应的开关，不如直接禁用并说明。
+                    _buildSwitchCard(
+                      context,
+                      title: '允许课表向上多滚动',
+                      description:
+                          AppScope.of(context).settings.scheduleRowHeightMode ==
+                              ScheduleRowHeightMode.even
+                          ? '均分模式刚好铺满一屏、不出现滚动，这一项不生效。'
+                          : '末尾的课可以继续上滑到屏幕中部，给最后几节留出阅读空间。',
+                      value: AppScope.of(context).settings.scheduleExtraScroll,
+                      onChanged: AppScope.of(
+                        context,
+                      ).settings.setScheduleExtraScroll,
+                      enabled:
+                          AppScope.of(context).settings.scheduleRowHeightMode !=
+                          ScheduleRowHeightMode.even,
+                    ),
                   ],
                 ),
               ),
@@ -1945,9 +2385,9 @@ class ScheduleSyncSettingsPage extends StatelessWidget {
                               selected: settings.scheduleSyncInterval == option,
                               onSelected: (_) =>
                                   settings.setScheduleSyncInterval(option),
-                              selectedColor: AppColors.accent(context).withValues(
-                                alpha: 0.18,
-                              ),
+                              selectedColor: AppColors.accent(
+                                context,
+                              ).withValues(alpha: 0.18),
                             ),
                         ],
                       ),

@@ -2,6 +2,9 @@ import 'view_model.dart';
 import '../data/course_color_sets.dart';
 import '../models/course_color_override.dart';
 import '../models/schedule_row_height_mode.dart';
+import '../models/schedule_break_band.dart';
+import '../models/nav_bar_style.dart';
+import '../models/app_center_layout.dart';
 import '../repositories/settings_repository.dart';
 
 class SettingsViewModel extends ViewModel {
@@ -23,6 +26,31 @@ class SettingsViewModel extends ViewModel {
   ScheduleRowHeightMode get scheduleRowHeightMode =>
       _settings.scheduleRowHeightMode;
   double get scheduleRowHeightScale => _settings.scheduleRowHeightScale;
+  ScheduleBreakBandDisplay get scheduleBreakBandDisplay =>
+      _settings.scheduleBreakBandDisplay;
+  double get scheduleBreakBandHeight => _settings.scheduleBreakBandHeight;
+  bool get scheduleBreakBandTint => _settings.scheduleBreakBandTint;
+  Future<void> Function(ScheduleBreakBandDisplay)
+  get setScheduleBreakBandDisplay => _settings.setScheduleBreakBandDisplay;
+  Future<void> Function(double) get setScheduleBreakBandHeight =>
+      _settings.setScheduleBreakBandHeight;
+  Future<void> Function(bool) get setScheduleBreakBandTint =>
+      _settings.setScheduleBreakBandTint;
+  NavBarStyle get navBarStyle => _settings.navBarStyle;
+  bool get contentUnderNavBar => _settings.contentUnderNavBar;
+  Future<void> Function(NavBarStyle) get setNavBarStyle =>
+      _settings.setNavBarStyle;
+  Future<void> Function(bool) get setContentUnderNavBar =>
+      _settings.setContentUnderNavBar;
+  AppCenterLayout get appCenterLayout => _settings.appCenterLayout;
+  Future<void> Function(AppCenterLayout) get setAppCenterLayout =>
+      _settings.setAppCenterLayout;
+  List<String> get appCenterFavorites => _settings.appCenterFavorites;
+  Future<void> Function(List<String>) get setAppCenterFavorites =>
+      _settings.setAppCenterFavorites;
+  bool get scheduleExtraScroll => _settings.scheduleExtraScroll;
+  Future<void> Function(bool) get setScheduleExtraScroll =>
+      _settings.setScheduleExtraScroll;
   Future<void> Function(ScheduleRowHeightMode) get setScheduleRowHeightMode =>
       _settings.setScheduleRowHeightMode;
   Future<void> Function(double) get setScheduleRowHeightScale =>
@@ -127,7 +155,8 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(String) get setTodayColumnEdge =>
       _settings.setTodayColumnEdge;
   int? get themeSeedColor => _settings.themeSeedColor;
-  Future<void> Function(int?) get setThemeSeedColor => _settings.setThemeSeedColor;
+  Future<void> Function(int?) get setThemeSeedColor =>
+      _settings.setThemeSeedColor;
   String get themeMode => _settings.themeMode;
   Future<void> Function(String) get setThemeMode => _settings.setThemeMode;
   bool get floatingSnackBar => _settings.floatingSnackBar;
@@ -139,6 +168,13 @@ class SettingsViewModel extends ViewModel {
   bool get showSyncReadyNotice => _settings.showSyncReadyNotice;
   Future<void> Function(bool) get setShowSyncReadyNotice =>
       _settings.setShowSyncReadyNotice;
+
+  /// 「教务处与云端都没有这个学期的开学日期」提示是否显示（设置页开关与
+  /// 提示条上的「不再提示」共用这一个偏好）。
+  bool get showSemesterDateMissingNotice =>
+      _settings.showSemesterDateMissingNotice;
+  Future<void> Function(bool) get setShowSemesterDateMissingNotice =>
+      _settings.setShowSemesterDateMissingNotice;
 
   bool get courseNotificationEnabled => _settings.courseNotificationEnabled;
   Future<void> Function(bool) get setCourseNotificationEnabled =>
