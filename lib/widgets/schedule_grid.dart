@@ -49,7 +49,8 @@ class ScheduleGrid extends StatefulWidget {
     this.transitionDirection = 1,
     this.onEmptySlotLongPress,
     this.peerOverlayCourses = const [],
-    this.bottomScrollPadding = 0,
+    this.bottomObstruction = 0,
+    this.extraScrollFactor = 0,
     required this.onRefresh,
   });
 
@@ -74,23 +75,27 @@ class ScheduleGrid extends StatefulWidget {
   /// 叠加显示的「同学的课」。画在自己的课程下面，所以重叠处仍以我的课为准。
   final List<PeerOverlayCourse> peerOverlayCourses;
 
-  /// 底部被悬浮导航条盖住的那一段高度。
+  /// 底部被挡住的高度：悬浮胶囊、三键导航的系统栏、全屏时的手势条。
   ///
-  /// 课表体积上要**铺到屏幕最底**（胶囊浮在它上面，不留白缝），但最下面一两
-  /// 节不能被胶囊永久遮死。做法：视口高度照旧（行高按它反推），把这层高度
-  /// 作为**额外的滚动区间**垫在内容末尾——初始位置看得到日期表头，往上滑一点
-  /// 就能把最后几节挪到胶囊上方。
+  /// 课表照旧**铺满整个视口**（默认一屏看到最多内容），但内容末尾会额外垫上这段
+  /// 高度：滚动区间因此永远覆盖得住遮挡，**滑到底时最后一节正好停在胶囊上沿**。
+  /// 三键导航把这层抬高 40 多像素之后，「网课」那类高行也不至于被永久压住。
   ///
   /// 传 0（默认）时行为与以前完全一致：内容高度 = 视口高度、滚动范围为 0。
-  final double bottomScrollPadding;
+  final double bottomObstruction;
+
+  /// 额外可滚动空间（视口高度的倍数，0 = 关）。
+  ///
+  /// 打开后内容末尾再垫上半屏，滑到底时最后一节能停在屏幕中部，而不是贴着
+  /// 屏幕下沿。只在课表本身已经可以滚动时有意义（均分模式传 0）。
+  final double extraScrollFactor;
 
   /// 下拉刷新回调：课表区域的下拉手势最终交给它处理。
   ///
-  /// 没有 [bottomScrollPadding] 时内容高度 = 视口高度（rowHeight 由视口高度
-  /// 反推，见下方推导），滚动范围是 0：滚动视图换成
-  /// [AlwaysScrollableScrollPhysics] 后下拉只产生 overscroll（课表内容不会被
-  /// 滚走），正好由 RefreshIndicator 接管。垫了底部滚动区之后多出一小段可滚动
-  /// 区间，但起点仍在顶部，下拉照样先走 overscroll。
+  /// 内容高度 = 行高撑满的课表 + [bottomObstruction]（垫在末尾的那一段）。
+  /// 垫底之后多出一段可滚动区间，但起点仍在顶部：滚动视图换成
+  /// [AlwaysScrollableScrollPhysics] 时下拉先走 overscroll，正好由
+  /// RefreshIndicator 接管。
   final Future<void> Function() onRefresh;
 
   @override
@@ -833,6 +838,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   /// 字符层插 WORD JOINER 禁止断行的办法实测无效（中文可以在任意两字间断，
   /// Skia 不认 U+2060），只能在布局上给分组名单独一行。总行数不变，所以
   /// 卡片高度与自适应行高的计算结果也都不变。
+  ///
+  /// 只剩一行时挪不了，改在同一行里取舍：**分组名完整、课程名让位**——分组名
+  /// 是「哪个班」的唯一线索，裁掉就认不出来了；课程名省几个字仍然认得出。
+  /// 具体排布在 [ScheduleCardTitle] 里，那边可以用组件测试直接验证不被裁。
   Widget _buildTitleText({
     required String displayTitle,
     required String groupName,
@@ -840,42 +849,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     required int neededLines,
     required TextStyle style,
   }) {
-    final split = maxLines >= 2 && maxLines < neededLines
-        ? splitCardTitleGroup(displayTitle, groupName)
-        : null;
-    if (split == null) {
-      return Text(
-        displayTitle,
-        // 超出最后一行的部分硬截断（clip）而不是打省略号：「…」自己会占掉
-        // 一个多字的宽度，截断能把这点宽度还给真正要显示的字。
-        maxLines: maxLines,
-        overflow: TextOverflow.clip,
-        style: style,
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(
-          child: Text(
-            split.subject,
-            maxLines: maxLines - 1,
-            overflow: TextOverflow.clip,
-            style: style,
-          ),
-        ),
-        Text(
-          '-${split.group}',
-          maxLines: 1,
-          overflow: TextOverflow.clip,
-          // 比课程名小半号、稍细一点：它是后缀信息，不该和课程名抢注意力。
-          style: style.copyWith(
-            fontSize: (style.fontSize ?? 13) - 1.5,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
+    return ScheduleCardTitle(
+      title: displayTitle,
+      groupName: groupName,
+      maxLines: maxLines,
+      neededLines: neededLines,
+      style: style,
     );
   }
 
@@ -890,11 +869,71 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     ];
   }
 
-  List<double> _gapUnits() => gapUnitsBetweenSections(
-    widget.times,
-    widget.endTimes,
-    anchoredSpans: _anchoredSpans(),
-  );
+  /// 长空档（午休 / 晚休）的留白节高，与 [widget.times] 等长。
+  ///
+  /// 没安排时按设置决定留一条细条还是完全不留；有安排时按半格数长高。
+  List<double> _gapUnits() {
+    final units = List<double>.filled(widget.times.length, 0);
+    final settings = AppScope.of(context).settings;
+    final bands = breakBandsBetweenSections(widget.times, widget.endTimes);
+    final bandUnits = breakBandUnits(
+      bands,
+      display: settings.scheduleBreakBandDisplay,
+      emptyUnits: settings.scheduleBreakBandHeight,
+      anchoredSpans: _anchoredSpans(),
+    );
+    for (var index = 0; index < bands.length; index++) {
+      units[bands[index].afterSection] = bandUnits[index];
+    }
+    return units;
+  }
+
+  /// 这门课落在哪个长空档格子里；不在格子里返回 null。
+  ScheduleBreakBandLayout? _bandLayoutOf(
+    CourseBlockData course,
+    List<ScheduleBreakBandLayout> layouts,
+  ) {
+    if (!course.hasClockAnchor) {
+      return null;
+    }
+    final start = course.clockStartMinute!;
+    final end = course.clockEndMinute!;
+    for (final layout in layouts) {
+      if (layout.isEmpty) continue;
+      if (layout.band.intersects(start, end)) {
+        return layout;
+      }
+    }
+    return null;
+  }
+
+  /// 空档格子里那张卡片的高度。
+  ///
+  /// 结束时刻还在格子里时占满分到的半格；结束时刻在格子之外（13:30-15:30 的
+  /// 考试）底边照真实时间轴走——起始位置收进午休，时长不撒谎。
+  double _bandCardHeight(
+    ScheduleBreakBandLayout layout,
+    ScheduleBandSlot slot,
+    CourseBlockData course, {
+    required ScheduleTimeAxis axis,
+    required double rowHeight,
+    double? bottomLimit,
+  }) {
+    var height = slot.height;
+    if (course.clockEndMinute! > layout.band.endMinute && axis.isUsable) {
+      height = math.max(
+        axis.yForMinute(course.clockEndMinute!) - slot.top,
+        rowHeight * 0.8,
+      );
+    }
+    if (bottomLimit != null) {
+      height = math.min(
+        height,
+        math.max(bottomLimit - slot.top, rowHeight * 0.8),
+      );
+    }
+    return height;
+  }
 
   /// 一门课占多少个「节高单位」（连堂按实际跨度累加，"网课"行算 1.8）。
   ///
@@ -907,6 +946,35 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     double rowHeight = 0,
   }) {
     if (axis != null && axis.isUsable && course.hasClockAnchor) {
+      // 落在午休 / 晚休格子里的条目，高度由格子而不是时间轴决定（起始位置
+      // 被吸附到上半 / 下半格），这里必须跟 `courseHeight` 用同一口径。
+      if (rowHeight > 0) {
+        final layouts = buildBreakBandLayouts(
+          times: widget.times,
+          endTimes: widget.endTimes,
+          sectionUnits: sectionUnits,
+          gapUnits: _gapUnits(),
+          anchoredSpans: _anchoredSpans(),
+          rowHeight: rowHeight,
+          headerHeight: 0,
+        );
+        final layout = _bandLayoutOf(course, layouts);
+        if (layout != null) {
+          final assignment = layout.assign(
+            course.clockStartMinute!,
+            course.clockEndMinute!,
+          );
+          final slot = layout.slot(assignment.row, span: assignment.span);
+          return _bandCardHeight(
+                layout,
+                slot,
+                course,
+                axis: axis,
+                rowHeight: rowHeight,
+              ) /
+              rowHeight;
+        }
+      }
       return axis.unitsBetween(
         course.clockStartMinute!,
         course.clockEndMinute!,
@@ -1111,6 +1179,16 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final viewportHeight = constraints.maxHeight.isFinite
             ? constraints.maxHeight
             : 940.0;
+        // 视口底部有一段是被挡住的（悬浮胶囊、三键导航的系统栏、全屏时的手势条）。
+        // 做法：课表**照旧铺满整个视口**（一屏能看到最多内容），但内容末尾额外垫上
+        // 这段遮挡高度——于是滚动区间永远覆盖得住它，滑到底时最后一节正好停在胶囊
+        // 上沿，不会被永久压住。
+        //
+        // 上限 45%：分屏/超小窗里被挡住的高度可能大得离谱，封顶避免垫得过分。
+        final obstruction = math.min(
+          widget.bottomObstruction,
+          viewportHeight * 0.45,
+        );
         // 时间栏按视口比例收窄（28~34），把省下的宽度让给课程列；
         // 列内文字用 FittedBox 缩放，窄一点也不会被截断。
         final timeColumnWidth = math.min(
@@ -1196,8 +1274,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         };
         final totalWidth = viewportWidth;
         final totalHeight = headerHeight + totalSectionUnits * rowHeight;
-        // 内容比课表本身多出来的那一段：只为让「被胶囊盖住的底部」能滑上来。
-        final contentHeight = totalHeight + widget.bottomScrollPadding;
+        // 内容比课表本身多出来的那一段：被胶囊/系统栏挡住的高度 + 用户要求的
+        // 「多滑半屏」，都由背景铺满。
+        final extraScroll = widget.extraScrollFactor <= 0
+            ? 0.0
+            : viewportHeight * widget.extraScrollFactor;
+        final contentHeight = totalHeight + obstruction + extraScroll;
         double sectionTop(int sectionIndex) {
           var unitsBefore = 0.0;
           for (
@@ -1241,7 +1323,27 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           headerHeight: headerHeight,
         );
 
+        // 午休 / 晚休格子：由留白节高还原成像素几何。落到格子里的安排不再
+        // 按时间轴等比摆放，而是吸附到上半 / 下半格。
+        final bandLayouts = buildBreakBandLayouts(
+          times: widget.times,
+          endTimes: widget.endTimes,
+          sectionUnits: sectionUnits,
+          gapUnits: gapUnits,
+          anchoredSpans: _anchoredSpans(),
+          rowHeight: rowHeight,
+          headerHeight: headerHeight,
+        );
+
         double courseTop(CourseBlockData course) {
+          final layout = _bandLayoutOf(course, bandLayouts);
+          if (layout != null) {
+            final assignment = layout.assign(
+              course.clockStartMinute!,
+              course.clockEndMinute!,
+            );
+            return layout.slot(assignment.row, span: assignment.span).top;
+          }
           final start = course.clockStartMinute;
           if (start != null && timeAxis.isUsable) {
             return timeAxis.yForMinute(start);
@@ -1250,12 +1352,27 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         }
 
         double courseHeight(CourseBlockData course) {
+          final layout = _bandLayoutOf(course, bandLayouts);
+          if (layout != null) {
+            final assignment = layout.assign(
+              course.clockStartMinute!,
+              course.clockEndMinute!,
+            );
+            return _bandCardHeight(
+              layout,
+              layout.slot(assignment.row, span: assignment.span),
+              course,
+              axis: timeAxis,
+              rowHeight: rowHeight,
+              bottomLimit: totalHeight,
+            );
+          }
           final start = course.clockStartMinute;
           final end = course.clockEndMinute;
           if (start != null && end != null && timeAxis.isUsable) {
             final span = timeAxis.yForMinute(end) - timeAxis.yForMinute(start);
-            // 落在午休这类被压成 0 高度的空档里时，至少留出能看清标题的一格高；
-            // 同时不许顶出课表底部。
+            // 落在没有格子的空档里时（比如自定义时间表的短空档），至少留出
+            // 能看清标题的一格高；同时不许顶出课表底部。
             final top = courseTop(course);
             return math.min(
               math.max(span, rowHeight * 0.8),
@@ -1289,11 +1406,35 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         // 重叠课程逐层错开几像素，保证下层卡片始终露出一角可点可见。
         // 设置里关掉后回到原始的完全重叠排布。
         final overlapLayers = _overlapLayers();
+        // 落在午休 / 晚休格子里的卡片按半格摆位置，不再沿用按节次算的重叠层：
+        // 错开几像素会让它偏离上半 / 下半格。同半格里挤了多张时才按先后错位，
+        // 否则后画的会把先画的完全盖住。
+        final bandRowCounts = <String, int>{};
+        for (var index = 0; index < widget.courses.length; index++) {
+          final course = widget.courses[index];
+          final layout = _bandLayoutOf(course, bandLayouts);
+          if (layout == null) continue;
+          final assignment = layout.assign(
+            course.clockStartMinute!,
+            course.clockEndMinute!,
+          );
+          final key = '${layout.gapIndex}|${assignment.row}';
+          final seat = bandRowCounts[key] ?? 0;
+          bandRowCounts[key] = seat + 1;
+          overlapLayers[index] = seat;
+        }
         final overlapStep = viewModel.overlapOffsetEnabled
             ? (compactMode ? 4.0 : 6.0)
             : 0.0;
         final showStartTime = viewModel.showSectionStartTime;
         final showEndTime = viewModel.showSectionEndTime;
+        // 午休 / 晚休格子是否铺一层与课表不同的底色；关掉后只剩标题与分隔线。
+        final showBreakBandTint =
+            AppScope.of(context).settings.scheduleBreakBandTint;
+        final bandLabelFontSize =
+            (rowHeight * (compactMode ? 0.16 : 0.2))
+                .clamp(compactMode ? 8.0 : 9.5, compactMode ? 11.0 : 12.0)
+                .toDouble();
         // 课程卡片底部是否显示节次行（如「1-2节」）；关闭后这一行的高度让给课程名。
         final showCardSectionRange = viewModel.showCardSectionRange;
         // 网格分隔线：竖线/横线可在设置里分别关闭（设置 → 课表显示）。
@@ -1382,7 +1523,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                             left: timeColumnWidth + index * dayColumnWidth,
                             top: 0,
                             // 列描边到课表真实底边为止，不跟着滚动垫底往下延伸。
-                            bottom: widget.bottomScrollPadding,
+                            bottom: obstruction,
                             child: Container(width: 0.5, color: dividerColor),
                           ),
                       if (showGridHorizontal)
@@ -1397,6 +1538,17 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                             top: index == widget.times.length
                                 ? totalHeight
                                 : sectionTop(index),
+                            child: Container(height: 0.5, color: dividerColor),
+                          ),
+                      // 空档格子的上边界：下边界就是下一节的顶边，上面那圈
+                      // 横线已经画过了。格子有高度之后，12:15 这条线不再和
+                      // 14:00 重合，必须单独补一根。
+                      if (showGridHorizontal)
+                        for (final layout in bandLayouts)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            top: layout.top,
                             child: Container(height: 0.5, color: dividerColor),
                           ),
                       // Positioned(
@@ -1505,6 +1657,66 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                             },
                           ),
                         ),
+                      // 午休 / 晚休格子：默认铺一层极淡的底（比课程卡弱得多，
+                      // 不抢注意力），时间栏只写标题。上沿时间就是上一节的末尾、
+                      // 下沿时间就是下一节的开始，那两条时间本来就标在相邻节次
+                      // 上——挪到格子里只是同一时刻换个位置，所以留在这里写反而
+                      // 等于让一套时间标注拆成两种排法。卡片层在格子之上，
+                      // 落进来的考试正好压在格子里。
+                      for (final layout in bandLayouts) ...[
+                        if (showBreakBandTint)
+                          Positioned(
+                            left: 0,
+                            top: layout.top,
+                            width: totalWidth,
+                            height: layout.height,
+                            child: IgnorePointer(
+                              child: ColoredBox(
+                                // 极淡一层就够：这里只用来区分「这不是课」，压得
+                                // 越重越像一块挡板。深色主题不叠加亮色，改用
+                                // 极低 alpha 的中性浅色，避免出现一大块灰紫。
+                                color: secondaryTextColor.withValues(
+                                  alpha: AppColors.isDark(context)
+                                      ? 0.045
+                                      : 0.035,
+                                ),
+                              ),
+                            ),
+                          ),
+                        Positioned(
+                          left: 0,
+                          top: layout.top,
+                          width: timeColumnWidth,
+                          height: layout.height,
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 1,
+                                  vertical: 1,
+                                ),
+                                child: Text(
+                                  layout.band.label,
+                                  key: ValueKey(
+                                    'schedule-band-label-${layout.gapIndex}',
+                                  ),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: TextStyle(
+                                    fontSize: bandLabelFontSize,
+                                    height: 1,
+                                    fontWeight: FontWeight.w600,
+                                    color: secondaryTextColor.withValues(
+                                      alpha: 0.86,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                       // 进度底色（纯色 / 渐变）：今天列自顶部到当前时间铺底色，
                       // 底缘即进度边界，线下保持裸背景。放在课程卡层之下，
                       // 只染色空白格，不给已上过的课程卡蒙色调。
@@ -2181,9 +2393,15 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                             child: _buildTitleText(
                                                                               displayTitle:
                                                                                   displayTitle,
+                                                                              // 分组名要和标题走同一套显示处理（半角括号、罗马数字），
+                                                                              // 否则标题里已是半角、分组名还是全角，尾部匹配不上就拆不开。
                                                                               groupName:
-                                                                                  course
-                                                                                      .groupName,
+                                                                                  scheduleCardText(
+                                                                                    course
+                                                                                        .groupName,
+                                                                                    halfWidthBrackets:
+                                                                                        halfWidthBrackets,
+                                                                                  ),
                                                                               maxLines:
                                                                                   titleLines,
                                                                               neededLines:

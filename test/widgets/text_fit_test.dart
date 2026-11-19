@@ -296,4 +296,46 @@ void main() {
       );
     });
   });
+
+  group('allocateSingleLineTitleWidth', () {
+    test('分组名放得下时拿够自己的宽度，剩下的全给课程名', () {
+      final widths = allocateSingleLineTitleWidth(
+        fullWidth: 100,
+        groupWidth: 30,
+        minSubjectWidth: 10,
+      );
+      expect(widths.group, 30);
+      expect(widths.subject, 70);
+    });
+
+    test('分组名比整行还宽时，最多压到给课程名留一个字', () {
+      final widths = allocateSingleLineTitleWidth(
+        fullWidth: 100,
+        groupWidth: 140,
+        minSubjectWidth: 10,
+      );
+      expect(widths.group, 90);
+      expect(widths.subject, 10);
+    });
+
+    test('整行比「一个字」还窄时不倒扣，分组名让出全部宽度', () {
+      final widths = allocateSingleLineTitleWidth(
+        fullWidth: 8,
+        groupWidth: 30,
+        minSubjectWidth: 10,
+      );
+      expect(widths.group, 0);
+      expect(widths.subject, 8);
+    });
+
+    test('宽度为 0 时不产生负数', () {
+      final widths = allocateSingleLineTitleWidth(
+        fullWidth: 0,
+        groupWidth: 30,
+        minSubjectWidth: 10,
+      );
+      expect(widths.subject, 0);
+      expect(widths.group, 0);
+    });
+  });
 }

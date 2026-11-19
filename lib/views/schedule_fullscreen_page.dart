@@ -103,7 +103,7 @@ class ScheduleFullscreenPage extends StatelessWidget {
                       endTimes: scheduleEndTimes,
                       courses: buildCourses(),
                       // 没有胶囊挡着了，只让出系统导航栏那一条。
-                      bottomScrollPadding: bottomSafePadding(context) + 4,
+                      bottomObstruction: bottomSafePadding(context) + 4,
                       currentWeek: currentWeek,
                       backgroundImageBytes: backgroundImageBytes,
                       backgroundVideoPath: backgroundVideoPath,

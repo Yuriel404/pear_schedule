@@ -26,6 +26,14 @@ abstract class ScheduleRepository extends Repository {
   bool get hasLiveData;
   bool get hasScheduleCache;
   bool get hasCustomCourses;
+
+  /// 本地课表缓存是否由**旧的解析规则**算出来的，需要联网重算。
+  ///
+  /// 缓存里存的是解析**结果**（每块课的起止节次），不是原始页面。解析规则
+  /// 一变（如 v1.2.1 改成「明细列表给精确小节」，不再按大节撑满），旧结果
+  /// 就会继续按老规则显示：本地有缓存 → 默认不自动同步 → 用户永远看不到
+  /// 新算法的结果。这里靠落盘的规则版本号识别，见 [restore]。
+  bool get scheduleCacheNeedsResync;
   Future<void> restore();
 
   /// 把“按学号分档”的本地存档切换 / 对齐到 [studentId]。
@@ -40,6 +48,14 @@ abstract class ScheduleRepository extends Repository {
   /// [jitter] 默认 false：课表请求大多是用户点出来的（登录、切学期、手动刷新），
   /// 不该人为延后；只有后台静默错峰会显式传 true。
   Future<void> refresh({String? semesterName, bool jitter = false});
+
+  /// 只为「学期报告」读取某个学期的课表：**不写缓存、不改当前学期、不通知界面**。
+  ///
+  /// 教务把「当前学期」存在服务端会话里，所以拉完必须把会话切回当前学期，
+  /// 否则紧接着的成绩、考试请求会落到刚被翻出来的那个旧学期上。切换失败不影响
+  /// 已经拿到的数据（下一次任何全局同步都会重新对齐学期）。
+  Future<List<CourseBlockData>> fetchSemesterForReport(String semester);
+
   Future<void> addCustomCourse(CourseBlockData course);
   Future<void> updateCustomCourse(CourseBlockData course);
   Future<CourseBlockData> updateCourseNote(
@@ -173,6 +189,14 @@ class LocalScheduleRepository extends ScheduleRepository {
   @override
   bool get hasCustomCourses => _customCourses.isNotEmpty;
   @override
+  bool get scheduleCacheNeedsResync => _cacheNeedsResync;
+
+  /// 课表缓存是否由旧解析规则产出（见 [ScheduleRepository.scheduleCacheNeedsResync]）。
+  ///
+  /// `restore()` 时按落盘的规则版本判定，同步成功后由
+  /// [_persistOnlineState] 清掉。
+  bool _cacheNeedsResync = false;
+  @override
   Future<void> restore() async {
     if (_demoSession?.active ?? false) {
       _applyDemoData();
@@ -196,6 +220,14 @@ class LocalScheduleRepository extends ScheduleRepository {
     }
 
     _onlineCourses = _decodeCourses(prefs.getString(_onlineCoursesKey));
+    // 缓存是「解析结果」，解析规则变过（见 [kScheduleCacheSchemaVersion]）
+    // 就必须联网重算。旧版本没写过版本号，读不到按 1 处理；没有课程时不必
+    // 标记——那种情况本来就会走「无缓存 → 首次同步」。
+    final cachedSchema =
+        int.tryParse(prefs.getString(_scheduleCacheSchemaKey)?.trim() ?? '') ??
+        1;
+    _cacheNeedsResync =
+        _onlineCourses.isNotEmpty && cachedSchema < kScheduleCacheSchemaVersion;
     // 本地缓存也跑一次迁移：不自动同步课表的用户，靠这一步才能在自己书写的
     // 备注上看到它们，而不必等到下一次联网。
     await _migrateLegacyIdentities(_onlineCourses);
@@ -328,7 +360,45 @@ class LocalScheduleRepository extends ScheduleRepository {
     }
   }
 
+  @override
+  Future<List<CourseBlockData>> fetchSemesterForReport(String semester) async {
+    final target = semester.trim();
+    if (target.isEmpty) return const [];
+    final current = _semesterName?.trim() ?? '';
+    // 拉的正是当前学期：直接用本地数据，一个请求都不用发。
+    if (target == current && _onlineCourses.isNotEmpty) {
+      return List<CourseBlockData>.unmodifiable(_onlineCourses);
+    }
+    // 抓取和回滚必须同一个 try/finally：`fetchSchedule` 会先把服务端会话切到
+    // target，中途抛错（网络、解析、"未切换到所选学期"）时若只在成功路径回滚，
+    // 会话就停在往期学期，后续成绩/考试/后台同步会静默读错数据。
+    try {
+      final result = await _service.fetchSchedule(semesterName: target);
+      return List<CourseBlockData>.unmodifiable(result.courses);
+    } finally {
+      // 回滚失败不抛：数据已拿到（或本来就失败），下一次全局同步会重新对齐学期。
+      if (current.isNotEmpty && current != target) {
+        try {
+          await _service.restoreScheduleSemester(current);
+        } catch (_) {
+          // 忽略：下一次全局同步会自然纠正服务端的当前学期。
+        }
+      }
+    }
+  }
+
   static const _onlineCoursesKey = 'online_courses';
+
+  /// 课表缓存对应的**解析规则**版本号，与 [online_courses] 一起落盘。
+  ///
+  /// 缓存存的是解析结果（每块课的起止节次），规则一变，旧结果就不再正确：
+  /// - `1`：v1.2.0 及更早——节次一律按大节撑满，明细列表只用于补漏；
+  /// - `2`：v1.2.1 起三源合并——节次以明细列表的精确小节为准。
+  ///
+  /// 旧版本没写过这个键，读不到时按 `1` 处理。改解析规则时必须 +1，否则
+  /// 「本地有缓存就不自动同步」会让老结果长期留在用户设备上。
+  static const kScheduleCacheSchemaVersion = 2;
+  static const _scheduleCacheSchemaKey = 'online_courses_schema';
 
   /// 未分档阶段（或旧版本）使用的全局键，仅作为一次性迁移的来源。
   static const _legacyCustomCoursesKey = 'custom_courses';
@@ -663,6 +733,12 @@ class LocalScheduleRepository extends ScheduleRepository {
       _onlineCoursesKey,
       jsonEncode(_onlineCourses.map((course) => course.toJson()).toList()),
     );
+    // 落盘即代表「这批课是用当前解析规则算出来的」，下次 restore 不必重算。
+    await prefs.setString(
+      _scheduleCacheSchemaKey,
+      '$kScheduleCacheSchemaVersion',
+    );
+    _cacheNeedsResync = false;
     if (_semesterName != null) {
       await prefs.setString(semesterStorageKey, _semesterName!);
     } else {
@@ -1001,6 +1077,8 @@ class LocalScheduleRepository extends ScheduleRepository {
     _studentName = null;
     _onlineCourses = const [];
     _courseTeachers = const {};
+    // 课表都清空了，规则版本号也一并作废，免得下次 restore 拿它当「已是最新」。
+    _cacheNeedsResync = false;
   }
 
   void _applyDemoData() {

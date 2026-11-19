@@ -218,6 +218,12 @@ class NjustJwcService {
   bool get isLoggedIn => _session != null;
   bool get isGraduatePortal => _portalType == _PortalType.graduate;
   bool get isDemoSession => _demoSession?.active ?? false;
+
+  /// 当前会话绑定的学号。扫码登录在 service 内已取回并写回，仓库层直接复用，
+  /// 不要再发一次 CAS 校验：ticket 是一次性的，二次请求可能偶发取不到，
+  /// 把已经成功登录的用户误判成失败。
+  String? get activeUsername => _activeUsername;
+
   Uint8List? get pendingCaptchaImageBytes => _pendingIdsAuth?.captchaImageBytes;
 
   Future<bool> login({
@@ -330,6 +336,26 @@ class NjustJwcService {
       AccountType.fromStudentId(username) == AccountType.graduate
       ? _PortalType.graduate
       : _PortalType.undergraduate;
+
+  /// 本地是否还留着一张**本账号、且未超出复用窗口**的会话。
+  ///
+  /// 只读本地存档、不发请求，用来判断「能不能在不打扰用户的情况下续上登录」。
+  /// 扫码登录没有密码，这是它唯一的续期依据：会话 Cookie 里的 `CASTGC` 还在，
+  /// 就能静默换新票（见 [_tryReuseSession]），不需要用户再扫一次。
+  Future<bool> hasReusableSavedSession(String username) async {
+    final persistence = _sessionPersistence;
+    final normalized = username.trim();
+    if (persistence == null || normalized.isEmpty) return false;
+    try {
+      final saved = await persistence.read();
+      if (saved == null) return false;
+      if (!saved.reusableUntil().isAfter(DateTime.now())) return false;
+      return saved.belongsTo(normalized);
+    } catch (_) {
+      // 存档损坏按「没有」处理：宁可多走一次登录，也不要拿坏数据去试探。
+      return false;
+    }
+  }
 
   /// 尝试用本地保存的会话直接登录。
   ///
@@ -1473,6 +1499,17 @@ class NjustJwcService {
   /// 课表页的 `Form1` 除 `xnxq01id` 外还有 `zc`（周次）、`demo`、`cj0701id`、
   /// `pageIndex` 等字段，只提交学期字段会被教务系统当作不完整请求处理，
   /// 表现为“点了没反应”。这里先取一次表单结构，再按浏览器的方式整体提交。
+  /// 把教务会话的「当前学期」切回 [semester]，只切不解析。
+  ///
+  /// 学期报告要临时读取别的学期，而教务把学期存在**服务端会话**里：拉完别的
+  /// 学期必须切回来，否则后面默认学期的请求（成绩、考试、后台刷新）会拿到错的
+  /// 数据。研究生门户没有这个切换表单，直接返回。
+  Future<void> restoreScheduleSemester(String semester) async {
+    final value = semester.trim();
+    if (value.isEmpty || isGraduatePortal) return;
+    await _switchUndergraduateSemester(value);
+  }
+
   Future<http.Response> _switchUndergraduateSemester(String semester) async {
     final baseResponse = await _get(
       _courseUrl,
@@ -5107,6 +5144,12 @@ class NjustJwcService {
       }
       // 保存会话，下次冷启动可直接复用，省掉整段统一身份认证。
       await _persistSession();
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'login',
+        step: '账号密码登录完成',
+        detail: _describeTicketLifetime(),
+      );
       return true;
     } on IdsSingleSessionRequiredException {
       // 保留 pending auth / pending single-session，供用户再次决定。
@@ -5357,6 +5400,15 @@ class NjustJwcService {
           'execution': 'e1s1',
           '_eventId': 'submit',
           'rmShown': '1',
+          // 扫码这条流程原本只带 `rmShown`（"显示记住我"的标记），换来的
+          // 是普通 TGT：有效期只有服务端那点空闲/绝对上限，隔天打开就必须
+          // 重新扫码。这里补上 rememberMe，与账密登录要同一张长效票据。
+          //
+          // 天数以服务端下发的 `Max-Age` 为准：实测账密登录拿到的是
+          // `Max-Age=2592000`（30 天）。登录页那句 `rememberMeTip = '7 天'`
+          // 是学校改策略后没更新的旧文案，别拿它当依据；CAS 认不认扫码的
+          // rememberMe 由服务端决定，不认也只是退回会话级，不会更差。
+          'rememberMe': 'true',
         },
         followRedirects: false,
         label: '二维码登录（提交）',
@@ -5402,7 +5454,16 @@ class NjustJwcService {
     // 由学号决定进哪个门户——扫码本身与本科/研究生无关。
     _session?.close();
     _session = session;
-    final username = await fetchCasUsername() ?? '';
+    final username = await fetchCasUsername();
+    if (username == null || username.isEmpty) {
+      // 学号决定门户类型，也决定会话落盘的归属。取不到就别硬走下去：空串会把
+      // 研究生误判成本科门户，且 _activeUsername 为空会让 _persistSession 直接
+      // 返回，扫码用户从此没有落盘会话、静默续期永久失效。
+      throw Exception('二维码登录未完成，请重试');
+    }
+    // fetchCasUsername 内部用 ??=，可能还留着上一个账号的学号；扫码是全新会话，
+    // 必须强制写回本次取到的学号，落盘的 Cookie 才会归到当前账号。
+    _activeUsername = username;
     final accountType = _portalTypeOf(username);
 
     if (accountType == _PortalType.undergraduate) {
@@ -5437,9 +5498,32 @@ class NjustJwcService {
       module: LogModule.http,
       eventType: 'login',
       step: '二维码登录完成',
-      detail: accountType == _PortalType.graduate ? '研究生门户' : '本科教务',
+      detail:
+          '${accountType == _PortalType.graduate ? '研究生门户' : '本科教务'}；'
+          '${_describeTicketLifetime()}',
     );
     return true;
+  }
+
+  /// 描述本次会话里最长的票据能活多久（只用于诊断，不含任何 Cookie 值）。
+  ///
+  /// 扫码登录是否能拿到「记住我」的长效票据，只能从落盘 Cookie 的过期时间看：
+  /// 有 `expires` 说明 CAS 给了长效 TGT，没有就只是会话级（几小时后必须重扫）。
+  String _describeTicketLifetime() {
+    final cookies = _session?.exportSessionCookies() ?? const [];
+    var longest = Duration.zero;
+    for (final cookie in cookies) {
+      final expires = (cookie['expires'] as num?)?.toInt();
+      if (expires == null) continue;
+      final left = DateTime.fromMillisecondsSinceEpoch(
+        expires,
+      ).difference(DateTime.now());
+      if (left > longest) longest = left;
+    }
+    if (longest <= Duration.zero) {
+      return '会话 Cookie ${cookies.length} 个，均无有效期（会话级，关掉就要重登）';
+    }
+    return '最长票据还剩 ${longest.inHours ~/ 24} 天（会话 Cookie ${cookies.length} 个）';
   }
 
   /// 丢弃二维码登录的临时会话（取消、超时、失败后都要调）。

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_scope.dart';
 import '../app/motion_spec.dart';
+import '../models/nav_bar_style.dart';
 import 'bottom_safe_area.dart';
 import 'press_scale.dart';
 
@@ -26,26 +28,48 @@ double floatingNavBarHeight(BuildContext context) {
   return kFloatingNavBarHeight + (scale - 1).clamp(0.0, 0.8) * 26;
 }
 
+/// 底部导航条是否压在内容上方。
+///
+/// 只有「悬浮样式 + 允许内容穿过」时才为真：这时底栏不占布局（Scaffold 打开
+/// `extendBody`），各页面要自己用 [floatingNavBarInset] 留出底部空间。
+/// 贴底样式、或用户关掉「内容延伸到导航栏下方」时，底栏正常占据底部空间，
+/// 页面不需要再自己垫高。
+bool navBarOverlaysContent(BuildContext context) {
+  final settings = AppScope.maybeOf(context)?.settings;
+  if (settings == null) return true;
+  return settings.navBarStyle == NavBarStyle.floating &&
+      settings.contentUnderNavBar;
+}
+
 /// 悬浮导航条压住的高度，页面底部留白用它。
 ///
 /// 与 [BottomNavigationBar] 不同，悬浮条已经不再占布局空间（Scaffold 打开了
 /// `extendBody`），内容会从它身后穿过。所以页面**必须自己**留出这一整块：
 /// 胶囊高度 + 上下外边距 + 系统导航栏，否则最后一项会永远藏在胶囊下面。
-double floatingNavBarInset(BuildContext context) =>
-    floatingNavBarHeight(context) +
-    kFloatingNavBarMargin * 2 +
-    bottomSafePadding(context) +
-    4;
+///
+/// 底栏不再压内容时（贴底样式，或关掉了「内容延伸到导航栏下方」）返回 0：
+/// 那时底部空间由 `bottomNavigationBar` 插槽自己让出来，再垫一次就会多出一大
+/// 段空白。
+double floatingNavBarInset(BuildContext context) {
+  if (!navBarOverlaysContent(context)) return 0;
+  return floatingNavBarHeight(context) +
+      kFloatingNavBarMargin * 2 +
+      bottomSafePadding(context) +
+      4;
+}
 
 /// 从屏幕底边到胶囊上沿的距离（不含上方的呼吸位）。
 ///
 /// 内容想让卡片**铺到最底、由胶囊浮在上面**时用这个值：它比
 /// [floatingNavBarInset] 少一圈呼吸位，是纯粹的遮挡高度。课表就是拿它算
-/// 「需要额外让出多少可滚动区间」的（见 `ScheduleGrid.bottomScrollPadding`）。
-double floatingNavBarCoverHeight(BuildContext context) =>
-    bottomSafePadding(context) +
-    kFloatingNavBarMargin +
-    floatingNavBarHeight(context);
+/// 「被挡住多少」的（见 `ScheduleGrid.bottomObstruction`）。底栏不压内容时
+/// 同样返回 0。
+double floatingNavBarCoverHeight(BuildContext context) {
+  if (!navBarOverlaysContent(context)) return 0;
+  return bottomSafePadding(context) +
+      kFloatingNavBarMargin +
+      floatingNavBarHeight(context);
+}
 
 /// 悬浮导航条的一项。
 class FloatingNavBarItem {
@@ -71,16 +95,57 @@ class FloatingNavBar extends StatelessWidget {
     required this.currentIndex,
     required this.onTap,
     required this.items,
+    this.docked = false,
   });
 
   final int currentIndex;
   final ValueChanged<int> onTap;
   final List<FloatingNavBarItem> items;
 
+  /// 贴在屏幕底部的一条（无圆角、无投影、横贯整宽）。
+  final bool docked;
+
   @override
   Widget build(BuildContext context) {
     final dark = AppColors.isDark(context);
     final radius = BorderRadius.circular(28);
+    final row = Row(
+      children: [
+        for (var i = 0; i < items.length; i++)
+          _NavItem(
+            item: items[i],
+            selected: i == currentIndex,
+            onTap: () => onTap(i),
+          ),
+      ],
+    );
+    if (docked) {
+      // 贴底形态：整宽一条，靠顶部一根细线交代边界；不画投影，也不裁圆角。
+      //
+      // 底色**始终整宽**（这是导航栏的通行做法：它是界面外壳，不跟内容的左右
+      // 留白对齐，否则又变成一条浮起来的窄条）。但三颗按钮在宽屏上会被拉得很
+      // 散——平板横屏下每颗能摊到 400dp——所以给按钮组封一个与悬浮胶囊相同的
+      // 宽度上限，宽屏上居中，手机上没有影响。
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.navBackground(context),
+          border: Border(
+            top: BorderSide(
+              color: AppColors.divider(context).withValues(alpha: 0.8),
+              width: 0.8,
+            ),
+          ),
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: kFloatingNavBarMaxWidth,
+            ),
+            child: row,
+          ),
+        ),
+      );
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radius,
@@ -112,16 +177,7 @@ class FloatingNavBar extends StatelessWidget {
               width: 0.8,
             ),
           ),
-          child: Row(
-            children: [
-              for (var i = 0; i < items.length; i++)
-                _NavItem(
-                  item: items[i],
-                  selected: i == currentIndex,
-                  onTap: () => onTap(i),
-                ),
-            ],
-          ),
+          child: row,
         ),
       ),
     );
@@ -144,25 +200,39 @@ class FloatingNavBarSlot extends StatelessWidget {
     required this.currentIndex,
     required this.onTap,
     required this.items,
+    this.docked = false,
   });
 
   final int currentIndex;
   final ValueChanged<int> onTap;
   final List<FloatingNavBarItem> items;
 
+  /// 贴底一条：横贯整宽、不留给四周的间距，背景铺到系统导航栏。
+  final bool docked;
+
   @override
   Widget build(BuildContext context) {
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
-    return IgnorePointer(
-      ignoring: keyboardVisible,
-      child: AnimatedSlide(
-        offset: keyboardVisible ? const Offset(0, 1.2) : Offset.zero,
-        duration: MotionSpec.durationOf(context, MotionSpec.short),
-        curve: MotionSpec.decelerate,
-        child: AnimatedOpacity(
-          opacity: keyboardVisible ? 0 : 1,
-          duration: MotionSpec.durationOf(context, MotionSpec.micro),
-          child: SafeArea(
+    final Widget bar = docked
+        ?
+          // 底色铺在 SafeArea 之外，系统手势条那一段也跟着同色，否则贴底
+          // 形态会在导航栏下面露出一条 Scaffold 底色。
+          DecoratedBox(
+            decoration: BoxDecoration(color: AppColors.navBackground(context)),
+            child: SafeArea(
+              top: false,
+              child: SizedBox(
+                height: floatingNavBarHeight(context),
+                child: FloatingNavBar(
+                  currentIndex: currentIndex,
+                  onTap: onTap,
+                  items: items,
+                  docked: true,
+                ),
+              ),
+            ),
+          )
+        : SafeArea(
             top: false,
             minimum: const EdgeInsets.fromLTRB(
               kFloatingNavBarMargin,
@@ -185,7 +255,17 @@ class FloatingNavBarSlot extends StatelessWidget {
                 ),
               ),
             ),
-          ),
+          );
+    return IgnorePointer(
+      ignoring: keyboardVisible,
+      child: AnimatedSlide(
+        offset: keyboardVisible ? const Offset(0, 1.2) : Offset.zero,
+        duration: MotionSpec.durationOf(context, MotionSpec.short),
+        curve: MotionSpec.decelerate,
+        child: AnimatedOpacity(
+          opacity: keyboardVisible ? 0 : 1,
+          duration: MotionSpec.durationOf(context, MotionSpec.micro),
+          child: bar,
         ),
       ),
     );

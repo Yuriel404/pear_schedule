@@ -159,6 +159,31 @@ void main() {
       expect(split?.subject, '体育(Ⅲ)');
       expect(split?.group, '篮球(提高)');
     });
+
+    test('分组名没跟着转半角也能拆开（内部归一化兜底）', () {
+      final title = scheduleCardText(
+        '体育（Ⅲ）-篮球（提高）',
+        halfWidthBrackets: true,
+      );
+      // 标题已是半角、分组名还是全角：过去尾部对不上就退回硬截断，
+      // 现在按归一化比较，照样拆得开。
+      final split = splitCardTitleGroup(title, '篮球（提高）');
+      expect(split?.subject, '体育(Ⅲ)');
+      // 返回标题里的实际写法，保证渲染出来的分组名与标题同源。
+      expect(split?.group, '篮球(提高)');
+    });
+
+    test('分组名里的罗马数字写法不同也能匹配', () {
+      final split = splitCardTitleGroup('体育-足球III', '足球Ⅲ');
+      expect(split?.subject, '体育');
+      expect(split?.group, '足球III');
+    });
+
+    test('课程名自身带「-」时，按最后一个「-」切', () {
+      final split = splitCardTitleGroup('MIX-信号处理-B', 'B');
+      expect(split?.subject, 'MIX-信号处理');
+      expect(split?.group, 'B');
+    });
   });
 
   test('设置项默认关闭，且能持久化', () async {

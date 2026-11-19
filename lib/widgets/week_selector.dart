@@ -20,27 +20,53 @@ class WeekSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 下拉面板挂在顶部 Hero 上，底色与它同源，跟随主题色；深色模式不再写死紫。
-    final dropdownColor = AppColors.heroSurface(context);
-    // 文字与箭头按 Hero 底色亮度自动选白/深，亮色主题下也不会看不清。
-    final onDropdown = AppColors.heroOnSurface(context);
+    // 触发器在 Hero 上：文字与箭头按 Hero 底色亮度自动选白/深。
+    final onTrigger = AppColors.heroOnSurface(context);
+    // 展开的面板统一走应用内的菜单口径（与「更多」以及成绩、课表查询的
+    // 菜单同底色/同文字色），不再沿用 Hero 的紫底白字——那是唯一一处紫色
+    // 菜单，且自定义主题色时前景色会跟着翻转，和别的菜单越看越不像一家。
+    final panelColor = AppColors.card(context);
+    final panelText = AppColors.textPrimary(context);
+    final itemFontSize = compact ? 13.0 : 14.0;
 
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
+      // 与右侧「更多」按钮同一套尺码：行高 32、图标 18/20，两者并排时
+      // 视觉重量一致，也不会因为一方是 48 的方形点击区而显得离得很远。
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 6 : 8,
+        vertical: 4,
+      ),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(compact ? 14 : 18),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<int>(
           value: value,
-          dropdownColor: dropdownColor,
-          iconEnabledColor: onDropdown,
-          borderRadius: BorderRadius.circular(18),
+          isDense: true,
+          iconSize: compact ? 18 : 20,
+          dropdownColor: panelColor,
+          iconEnabledColor: onTrigger,
+          // 与 PopupMenu 的圆角对齐（主题默认只有 4，圆得和卡片不是一个语言）。
+          borderRadius: BorderRadius.circular(16),
+          // 面板里的文字：跟随全局菜单（深色正文、常规字重）。
           style: TextStyle(
-            color: onDropdown,
-            fontSize: compact ? 13 : 15,
-            fontWeight: FontWeight.w700,
+            color: panelText,
+            fontSize: itemFontSize,
+            fontWeight: FontWeight.w500,
           ),
+          // 收起时显示的是触发器，不是菜单项：单独给 Hero 前景色 + 粗体，
+          // 否则上面的 style 会把「第 X 周」也染成正文色，在紫底上看不清。
+          selectedItemBuilder: (context) => [
+            for (var week = minWeek; week <= maxWeek; week++)
+              Text(
+                '\u7b2c $week \u5468',
+                style: TextStyle(
+                  color: onTrigger,
+                  fontSize: compact ? 13 : 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+          ],
           onChanged: onChanged == null
               ? null
               : (week) {
@@ -52,7 +78,25 @@ class WeekSelector extends StatelessWidget {
             for (var week = minWeek; week <= maxWeek; week++)
               DropdownMenuItem<int>(
                 value: week,
-                child: Text('\u7b2c $week \u5468'),
+                // 与「更多」菜单同构：行首留一个 18px 图标位。当前周打勾，
+                // 其余留空，标签因此左对齐，扫视时不会跳来跳去。
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 18,
+                      child: week == value
+                          ? Icon(
+                              Icons.check_rounded,
+                              size: 16,
+                              color: AppColors.accentDeep(context),
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                    Text('\u7b2c $week \u5468'),
+                  ],
+                ),
               ),
           ],
         ),

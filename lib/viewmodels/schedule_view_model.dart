@@ -65,6 +65,18 @@ class ScheduleViewModel extends ViewModel {
   List<CourseBlockData> get scheduleCourses => _schedule.scheduleCourses;
   String? get semesterName => _schedule.semesterName;
 
+  /// 教务给出的学期列表（登录并同步过一次课表后才有），用于学期报告页切换。
+  ///
+  /// 本地只缓存**一个**学期的课表，所以切到别的学期必须走教务重新拉取；
+  /// 这个列表只是「可选项」，不代表那些学期的数据已经在本机。
+  List<String> get semesterNames => _schedule.semesterNames;
+
+  /// 学期报告专用：读取某个学期的课表，**不改变 App 当前学期**。
+  ///
+  /// 报告页的学期切换只影响这一页，课表页、桌面小组件、课前提醒都不动。
+  Future<List<CourseBlockData>> fetchSemesterForReport(String semester) =>
+      _schedule.fetchSemesterForReport(semester);
+
   /// 当前学期「课程号 → 教师」；同步完课表后由 SessionActions 记进对照表。
   Map<String, String> get courseTeachers => _schedule.courseTeachers;
   DateTime? get semesterStartDate => _settings.semesterStartDate;

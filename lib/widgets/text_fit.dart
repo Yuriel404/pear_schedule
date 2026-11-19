@@ -287,6 +287,25 @@ LineAllocation allocateLines({
   return LineAllocation(titleLines: titleLines, subLines: subLines);
 }
 
+/// 单行「课程名 + 分组名」的宽度分配。
+///
+/// 卡片只剩一行时没有空间把分组名挪到下一行，只能在同一行里取舍：**分组名
+/// 优先拿够它需要的宽度**（「哪个班」只有这一处线索，裁掉就再也认不出），
+/// 剩下的给课程名——课程名被省略几个字仍然认得出是哪门课。
+///
+/// 分组名自己比整行还宽时，最多压到「给课程名留一个字」：再压课程名就整段
+/// 消失了，那种情况下由调用方对分组名做缩放兜底。
+({double subject, double group}) allocateSingleLineTitleWidth({
+  required double fullWidth,
+  required double groupWidth,
+  required double minSubjectWidth,
+}) {
+  if (fullWidth <= 0) return (subject: 0, group: 0);
+  final roomForGroup = math.max(0.0, fullWidth - math.max(0.0, minSubjectWidth));
+  final group = math.min(math.max(0.0, groupWidth), roomForGroup);
+  return (subject: math.max(0.0, fullWidth - group), group: group);
+}
+
 /// 缓存上限：一屏课程卡片数量级在几十个，给几倍的余量足够。
 const int _maxCacheEntries = 256;
 
