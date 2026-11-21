@@ -19,4 +19,10 @@ class ExamsViewModel extends ViewModel {
   bool get isLoading => _account.isLoading || _session.running;
   List<ExamEntry> get sortedExams =>
       [...exams]..sort((a, b) => a.examTime.compareTo(b.examTime));
+
+  /// 新增 / 修改一条自建考试。返回保存后的条目（新增时 id 由仓库生成）。
+  Future<ExamEntry> saveCustomExam(ExamEntry exam) =>
+      _exams.saveCustomExam(exam);
+
+  Future<void> deleteCustomExam(String id) => _exams.deleteCustomExam(id);
 }

@@ -6,7 +6,19 @@ class ExamEntry {
     required this.examTime,
     required this.examRoom,
     required this.seatNumber,
+    this.id = '',
+    this.isCustom = false,
+    this.ownerKey = '',
   });
+
+  /// 用户自己新增的考试才有 id（教务来的没有，也不该有：它下次同步就变了）。
+  final String id;
+
+  /// 用户自建。同步不会覆盖它，界面上允许编辑与删除。
+  final bool isCustom;
+
+  /// 归属账号（学号）。自建数据按账号隔离，避免同一台设备上换账号后看到别人的考试。
+  final String ownerKey;
 
   final String semester;
   final String courseCode;
@@ -25,6 +37,9 @@ class ExamEntry {
       'examTime': examTime,
       'examRoom': examRoom,
       'seatNumber': seatNumber,
+      if (id.isNotEmpty) 'id': id,
+      if (isCustom) 'isCustom': true,
+      if (ownerKey.isNotEmpty) 'ownerKey': ownerKey,
     };
   }
 
@@ -36,6 +51,33 @@ class ExamEntry {
       examTime: json['examTime']?.toString() ?? '',
       examRoom: json['examRoom']?.toString() ?? '',
       seatNumber: json['seatNumber']?.toString() ?? '',
+      id: json['id']?.toString() ?? '',
+      isCustom: json['isCustom'] == true,
+      ownerKey: json['ownerKey']?.toString() ?? '',
+    );
+  }
+
+  ExamEntry copyWith({
+    String? semester,
+    String? courseCode,
+    String? courseName,
+    String? examTime,
+    String? examRoom,
+    String? seatNumber,
+    String? id,
+    bool? isCustom,
+    String? ownerKey,
+  }) {
+    return ExamEntry(
+      semester: semester ?? this.semester,
+      courseCode: courseCode ?? this.courseCode,
+      courseName: courseName ?? this.courseName,
+      examTime: examTime ?? this.examTime,
+      examRoom: examRoom ?? this.examRoom,
+      seatNumber: seatNumber ?? this.seatNumber,
+      id: id ?? this.id,
+      isCustom: isCustom ?? this.isCustom,
+      ownerKey: ownerKey ?? this.ownerKey,
     );
   }
 
