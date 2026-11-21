@@ -7,6 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../repositories/settings_repository.dart';
+import '../services/widget_pin_service.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 桌面小组件与 Android 课程实时通知设置。
@@ -46,7 +47,7 @@ class WidgetSettingsPage extends StatelessWidget {
                 title: '桌面小组件',
                 children: [
                   const Text(
-                    '提供「今日课程」「下一节」「本周课表」三种尺寸。'
+                    '提供今日焦点、今日列表、下一节、本周课表四种组件。'
                     '组件只读取本机上次同步的课表，不会在桌面后台登录教务。',
                     style: TextStyle(fontSize: 12.5, height: 1.55),
                   ),
@@ -54,6 +55,17 @@ class WidgetSettingsPage extends StatelessWidget {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
+                      onPressed: isAndroid
+                          ? () => unawaited(_addWidgetToHome(context))
+                          : null,
+                      icon: const Icon(Icons.add_to_home_screen_rounded, size: 18),
+                      label: const Text('添加到桌面'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
                       onPressed: () => unawaited(_refreshAll(context)),
                       icon: const Icon(Icons.sync_rounded, size: 18),
                       label: const Text('立即刷新组件'),
@@ -62,7 +74,7 @@ class WidgetSettingsPage extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     defaultTargetPlatform == TargetPlatform.android
-                        ? '添加方式：长按桌面空白处 → 小组件 → 梨课程。'
+                        ? '也可以长按桌面空白处手动添加，入口名称各厂商不同。'
                         : '桌面组件目前仅在 Android 提供。',
                     style: TextStyle(
                       fontSize: 11.5,
@@ -161,6 +173,46 @@ class WidgetSettingsPage extends StatelessWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('桌面组件已刷新')));
+  }
+
+  /// 「添加到桌面」：系统 pin 请求，确认框由启动器弹。
+  ///
+  /// 不支持 pin 的桌面（部分 MIUI / 定制 ROM）直接给一句手动路径，不假装成功。
+  Future<void> _addWidgetToHome(BuildContext context) async {
+    const service = WidgetPinService();
+    final status = await service.status();
+    if (!context.mounted) return;
+    if (status == null) {
+      _toast(context, '桌面组件目前仅在 Android 提供');
+      return;
+    }
+    if (!status.supported) {
+      _toast(context, manualAddHint(status.manufacturer));
+      return;
+    }
+    final kind = await showModalBottomSheet<WidgetProviderKind>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => _WidgetPickerSheet(installed: status.installed),
+    );
+    if (kind == null || !context.mounted) return;
+    final outcome = await service.requestPin(kind);
+    if (!context.mounted) return;
+    _toast(
+      context,
+      switch (outcome) {
+        WidgetPinOutcome.requested => '请在桌面弹窗中确认添加',
+        WidgetPinOutcome.unsupported ||
+        WidgetPinOutcome.failed => manualAddHint(status.manufacturer),
+        WidgetPinOutcome.unknownProvider => '这个组件暂不可用',
+      },
+    );
+  }
+
+  void _toast(BuildContext context, String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _setNotificationEnabled(
@@ -303,6 +355,57 @@ class _DeveloperLiveUpdatePanelState extends State<_DeveloperLiveUpdatePanel> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 添加组件时选择形态。已添加过的形态标一下，避免用户重复加。
+class _WidgetPickerSheet extends StatelessWidget {
+  const _WidgetPickerSheet({required this.installed});
+
+  final Set<WidgetProviderKind> installed;
+
+  static IconData _iconOf(WidgetProviderKind kind) => switch (kind) {
+    WidgetProviderKind.today => Icons.space_dashboard_rounded,
+    WidgetProviderKind.todayList => Icons.view_list_rounded,
+    WidgetProviderKind.next => Icons.menu_book_rounded,
+    WidgetProviderKind.week => Icons.calendar_view_week_rounded,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
+            child: Text(
+              '选择组件',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+          ),
+          for (final kind in WidgetProviderKind.values)
+            ListTile(
+              leading: Icon(_iconOf(kind), color: AppColors.accentDeep(context)),
+              title: Text(kind.label),
+              subtitle: Text(kind.description),
+              trailing: installed.contains(kind)
+                  ? Text(
+                      '已添加',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary(context),
+                      ),
+                    )
+                  : null,
+              onTap: () => Navigator.of(context).pop(kind),
+            ),
+          const SizedBox(height: 8),
+        ],
+      ),
     );
   }
 }

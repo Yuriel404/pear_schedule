@@ -20,7 +20,7 @@ object WidgetTodayBinder {
     private const val MaxRows = 8
 
     /** 单行高度，与 widget_today.xml 里每行的 layout_height 保持一致。 */
-    private const val RowHeightDp = 26
+    private const val RowHeightDp = 28
 
     /** 头部「11/17 周二 / 第12周」那一行。 */
     private const val HeaderHeightDp = 18
@@ -67,6 +67,17 @@ object WidgetTodayBinder {
         R.id.widget_row_8_start,
     )
 
+    private val endIds = intArrayOf(
+        R.id.widget_row_1_end,
+        R.id.widget_row_2_end,
+        R.id.widget_row_3_end,
+        R.id.widget_row_4_end,
+        R.id.widget_row_5_end,
+        R.id.widget_row_6_end,
+        R.id.widget_row_7_end,
+        R.id.widget_row_8_end,
+    )
+
     private val titleIds = intArrayOf(
         R.id.widget_row_1_title,
         R.id.widget_row_2_title,
@@ -90,7 +101,7 @@ object WidgetTodayBinder {
         val showTomorrow = plan.rows.isEmpty()
 
         bindHeader(views, state, plan, showTomorrow)
-        bindFocus(context, views, state, compact)
+        bindFocus(context, views, state, compact, freeDay = showTomorrow)
         if (showTomorrow) {
             bindTomorrow(context, views, state)
         } else {
@@ -127,6 +138,7 @@ object WidgetTodayBinder {
         views: RemoteViews,
         state: WidgetState,
         compact: Boolean,
+        freeDay: Boolean,
     ) {
         val primary = state.primary
         views.setTextViewText(R.id.widget_focus_label, primary.label)
@@ -145,18 +157,21 @@ object WidgetTodayBinder {
 
         val time = primary.timeRangeText.trim()
         val location = primary.subtitle.trim()
+        // 今天已经没有课：右栏整列都是明天的课程，左栏再写一遍时间和教室就成了
+        // 不带日期的重复信息，容易被当成今天的课。此时只留状态与一句轻提示。
+        val showTimeAndPlace = !freeDay
         // 时间与教室分两行，**不再合并成一行**：合并后左栏只有 46% 宽，
         // 稍长一点的教室名就会被省略号吃掉，而这两项恰好是最该看全的。
         // 两者都排在倒计时前面，空间不够时由倒计时/计时器让位（见布局顺序）。
         views.setTextViewText(R.id.widget_focus_time, time)
         views.setViewVisibility(
             R.id.widget_focus_time,
-            if (time.isBlank()) View.GONE else View.VISIBLE,
+            if (showTimeAndPlace && time.isNotBlank()) View.VISIBLE else View.GONE,
         )
         views.setTextViewText(R.id.widget_focus_location, location)
         views.setViewVisibility(
             R.id.widget_focus_location,
-            if (location.isBlank()) View.GONE else View.VISIBLE,
+            if (showTimeAndPlace && location.isNotBlank()) View.VISIBLE else View.GONE,
         )
 
         WidgetFocusBinder.bindCountdown(views, state)
@@ -181,6 +196,7 @@ object WidgetTodayBinder {
             }
             views.setViewVisibility(rowIds[index], View.VISIBLE)
             views.setTextViewText(startIds[index], row.startText)
+            views.setTextViewText(endIds[index], row.endText)
             views.setTextViewText(titleIds[index], row.title)
             views.setInt(
                 barIds[index],
@@ -201,6 +217,8 @@ object WidgetTodayBinder {
                 },
             )
             views.setTextColor(titleIds[index], if (row.isPast) secondary else primary)
+            // 下课时间永远是次级信息：正在上的课也不必抢标题的视觉权重。
+            views.setTextColor(endIds[index], secondary)
         }
     }
 
@@ -220,6 +238,7 @@ object WidgetTodayBinder {
             }
             views.setViewVisibility(rowIds[index], View.VISIBLE)
             views.setTextViewText(startIds[index], item.startTimeText)
+            views.setTextViewText(endIds[index], item.endTimeText)
             views.setTextViewText(titleIds[index], item.title)
             views.setInt(
                 barIds[index],
@@ -228,6 +247,7 @@ object WidgetTodayBinder {
             )
             views.setTextColor(startIds[index], primary)
             views.setTextColor(titleIds[index], primary)
+            views.setTextColor(endIds[index], context.getColor(R.color.widget_secondary))
         }
     }
 
