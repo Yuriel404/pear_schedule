@@ -133,10 +133,15 @@
              4x2 今日焦点、4x2 今日列表、2x2 下一节、4x4 本周课表。
              updatePeriodMillis 一律为 0，刷新交给 AlarmManager，避免系统
              30 分钟周期刷新把精确调度覆盖掉。
-             两个 4x2 是同一尺寸的两种摆法，靠 android:label 在组件选择器里区分。 -->
+             两个 4x2 是同一尺寸的两种摆法，靠 android:label 在组件选择器里区分。
+             注意 exported：AOSP 官方示例是 false，但小米 MIUI / HyperOS 的
+             「添加小部件」面板走 queryBroadcastReceivers 枚举 provider，
+             exported=false 会被过滤掉，表现就是列表里根本没有梨课程。这四个
+             receiver 只做本地重绘（读 SharedPreferences，不发网络请求），
+             对外可见没有数据风险，所以统一用 true。 -->
         <receiver
             android:name=".widget.TodayScheduleWidgetProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/widget_label_today">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -152,7 +157,7 @@
 
         <receiver
             android:name=".widget.TodayListWidgetProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/widget_label_today_list">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -168,7 +173,7 @@
 
         <receiver
             android:name=".widget.NextCourseWidgetProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/widget_label_next">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -180,7 +185,7 @@
 
         <receiver
             android:name=".widget.WeekOverviewWidgetProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/widget_label_week">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

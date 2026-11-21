@@ -61,6 +61,8 @@ data class WidgetPrimary(
 data class WidgetSecondary(
     val title: String,
     val startTimeText: String,
+    /** 下课时间；为空的课程（线上/无固定时段）不显示。 */
+    val endTimeText: String = "",
     val location: String = "",
     /** 课程存档色，明日列表的色条用它；为 0 时用默认色。 */
     val color: Int = 0,
@@ -539,6 +541,7 @@ object WidgetCountdown {
 private fun secondaryOf(course: WidgetCourse) = WidgetSecondary(
     title = course.title,
     startTimeText = course.start.ifBlank { "线上" },
+    endTimeText = course.end,
     location = locationOf(course),
     color = course.color,
 )

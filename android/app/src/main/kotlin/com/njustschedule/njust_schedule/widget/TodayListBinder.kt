@@ -46,6 +46,17 @@ object TodayListBinder {
         R.id.widget_row_8_start,
     )
 
+    private val endIds = intArrayOf(
+        R.id.widget_row_1_end,
+        R.id.widget_row_2_end,
+        R.id.widget_row_3_end,
+        R.id.widget_row_4_end,
+        R.id.widget_row_5_end,
+        R.id.widget_row_6_end,
+        R.id.widget_row_7_end,
+        R.id.widget_row_8_end,
+    )
+
     private val titleIds = intArrayOf(
         R.id.widget_row_1_title,
         R.id.widget_row_2_title,
@@ -117,6 +128,7 @@ object TodayListBinder {
             }
             views.setViewVisibility(rowIds[index], View.VISIBLE)
             views.setTextViewText(startIds[index], row.startText)
+            views.setTextViewText(endIds[index], row.endText)
             views.setTextViewText(titleIds[index], row.title)
             views.setTextViewText(locationIds[index], row.location)
             views.setViewVisibility(
@@ -141,6 +153,8 @@ object TodayListBinder {
                 },
             )
             views.setTextColor(titleIds[index], if (row.isPast) secondary else primary)
+            // 下课时间永远是次级信息：正在上的课也不必抢标题的视觉权重。
+            views.setTextColor(endIds[index], secondary)
         }
     }
 
@@ -157,6 +171,7 @@ object TodayListBinder {
             }
             views.setViewVisibility(rowIds[index], View.VISIBLE)
             views.setTextViewText(startIds[index], item.startTimeText)
+            views.setTextViewText(endIds[index], item.endTimeText)
             views.setTextViewText(titleIds[index], item.title)
             views.setTextViewText(locationIds[index], item.location)
             views.setViewVisibility(
@@ -171,6 +186,7 @@ object TodayListBinder {
             views.setTextColor(startIds[index], primary)
             views.setTextColor(titleIds[index], primary)
             views.setTextColor(locationIds[index], secondary)
+            views.setTextColor(endIds[index], secondary)
         }
     }
 

@@ -13,6 +13,7 @@ import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import com.njustschedule.njust_schedule.widget.WidgetUpdater
+import com.njustschedule.njust_schedule.widget.WidgetPinBridge
 import com.njustschedule.njust_schedule.widget.CourseNotificationManager
 import com.njustschedule.njust_schedule.widget.WidgetScheduler
 import io.flutter.plugin.common.MethodCall
@@ -169,11 +170,26 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // 「添加到桌面」：走系统 requestPinAppWidget，由启动器弹确认框。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            WidgetPinBridge.CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> result.success(WidgetPinBridge.status(this))
+                "requestPin" -> {
+                    val provider = call.argument<String>("provider").orEmpty()
+                    result.success(WidgetPinBridge.requestPin(this, provider))
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "njust_schedule/course_notification",
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
+        ).setMethodCallHandler { call, result ->            when (call.method) {
                 "refresh" -> {
                     CourseNotificationManager.refresh(this)
                     WidgetScheduler.schedule(this)
