@@ -6,6 +6,7 @@ import '../viewmodels/exams_view_model.dart';
 import '../widgets/course_code_link.dart';
 import '../models/exam_entry.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/exam_editor_dialog.dart';
 
 class ExamsPage extends StatefulWidget {
   const ExamsPage({super.key});
@@ -38,9 +39,44 @@ class _ExamsPageState extends State<ExamsPage> {
             ),
             child: _buildBody(context, exams: exams),
           ),
+          // 自建考试不依赖教务登录：没连教务也能记补考、竞赛。
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: () => _openEditor(),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('新增考试'),
+          ),
         );
       },
     );
+  }
+
+  Future<void> _openEditor([ExamEntry? initial]) async {
+    final result = await ExamEditorDialog.show(context, initial: initial);
+    if (result == null) return;
+    await viewModel.saveCustomExam(result);
+  }
+
+  Future<void> _confirmDelete(ExamEntry exam) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除这场考试？'),
+        content: Text('「${exam.title}」只会从你的本机删除，不影响教务数据。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await viewModel.deleteCustomExam(exam.id);
+    }
   }
 
   Widget _buildBody(BuildContext context, {required List<ExamEntry> exams}) {
@@ -139,7 +175,11 @@ class _ExamsPageState extends State<ExamsPage> {
         for (final exam in exams)
           Padding(
             padding: const EdgeInsets.only(bottom: 14),
-            child: _ExamCard(exam: exam),
+            child: _ExamCard(
+              exam: exam,
+              onEdit: exam.isCustom ? () => _openEditor(exam) : null,
+              onDelete: exam.isCustom ? () => _confirmDelete(exam) : null,
+            ),
           ),
       ],
     );
@@ -147,9 +187,13 @@ class _ExamsPageState extends State<ExamsPage> {
 }
 
 class _ExamCard extends StatelessWidget {
-  const _ExamCard({required this.exam});
+  const _ExamCard({required this.exam, this.onEdit, this.onDelete});
 
   final ExamEntry exam;
+
+  /// 只有自建考试才给编辑/删除；教务来的改不了也删不掉。
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -194,6 +238,18 @@ class _ExamCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (onEdit != null || onDelete != null)
+                PopupMenuButton<String>(
+                  tooltip: '更多',
+                  onSelected: (v) {
+                    if (v == 'edit') onEdit?.call();
+                    if (v == 'delete') onDelete?.call();
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'edit', child: Text('编辑')),
+                    PopupMenuItem(value: 'delete', child: Text('删除')),
+                  ],
+                ),
               if (exam.seatNumber.isNotEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(

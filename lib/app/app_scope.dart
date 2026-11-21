@@ -149,6 +149,8 @@ class AppDependencies {
       _api,
       preferences,
       demoSession: demoSession,
+      // 自建考试按学号隔离：共享设备换号登录后不该看到别人的补考安排。
+      accountKeyProvider: () => account.lastLoginStudentId,
     );
     settingsRepository = LocalSettingsRepository(
       preferences,
