@@ -625,6 +625,8 @@ func (s *proxyServer) flushDirty() {
 	s.dirty = make(map[string]struct{})
 	s.dirtyMu.Unlock()
 
+	log.Printf("[store] checkpoint %d session(s)", len(ids))
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, id := range ids {
