@@ -82,7 +82,7 @@ func TestDefaultDenyRejectsEveryTarget(t *testing.T) {
 }
 
 func TestPolicyRejectsInvalidOrigins(t *testing.T) {
-	for _, raw := range []string{"https://*.njust.edu.cn", "ftp://bkjw.njust.edu.cn", "https://bkjw.njust.edu.cn/path", "https://user@bkjw.njust.edu.cn", "bkjw.njust.edu.cn"} {
+	for _, raw := range []string{"https://*.njust.edu.cn", "ftp://bkjw.njust.edu.cn", "https://bkjw.njust.edu.cn/path", "https://user@bkjw.njust.edu.cn", "*.njust.edu.cn/path"} {
 		if _, err := newProxyPolicy(raw, ""); err == nil {
 			t.Errorf("newProxyPolicy(%q) accepted an invalid target", raw)
 		}
@@ -357,6 +357,8 @@ func TestSessionCookieCarriesTTL(t *testing.T) {
 	}
 	const ttl = 12 * time.Hour
 	server := newProxyServerWithTTL(policy, ttl)
+	// 浏览器那枚 Cookie 跟凭据寿命走，不是内存 TTL；这里显式对齐后断言。
+	server.credentialTTL = ttl
 
 	request := httptest.NewRequest(http.MethodPost, "/__proxy__/session", strings.NewReader("{}"))
 	request.Header.Set("Origin", testAppOrigin)
@@ -380,5 +382,35 @@ func TestSessionCookieCarriesTTL(t *testing.T) {
 	// 测试请求是 http，没有 TLS，因此退化为 Lax，避免浏览器丢弃 None+非 Secure 的 Cookie。
 	if cookie.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("SameSite = %v, want Lax on plain http", cookie.SameSite)
+	}
+}
+
+// 通配后缀与 CIDR 是新增的白名单写法：后缀放行任意子域，IP 段放行裸 IP 目标。
+func TestPolicyWildcardSuffixAndCIDR(t *testing.T) {
+	policy, err := newProxyPolicy("*.njust.edu.cn,202.119.0.0/16", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]bool{
+		"https://bkjw.njust.edu.cn/njlgdx/x":   true,
+		"https://ehall2.njust.edu.cn:443/login": true,
+		"http://ehall.njust.edu.cn/":            true,
+		"http://202.119.81.112:9080/x":          true,
+		"https://202.119.83.29/":                true,
+		"https://njust.edu.cn/":                 true,
+		"https://evil.example.com/":             false,
+		"https://njust.edu.cn.evil.com/":        false,
+		"http://10.0.0.1/":                      false,
+		"http://202.119.81.112:9999/":           false,
+		"http://bkjw.njust.edu.cn:8081/":        false,
+	}
+	for raw, want := range cases {
+		target, err := url.Parse(raw)
+		if err != nil {
+			t.Fatalf("parse %q: %v", raw, err)
+		}
+		if got := policy.checkTarget(target) == nil; got != want {
+			t.Errorf("checkTarget(%q) = %v, want %v", raw, got, want)
+		}
 	}
 }

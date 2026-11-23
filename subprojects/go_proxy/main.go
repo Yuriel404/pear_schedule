@@ -13,13 +13,15 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/http/cookiejar"
 	"net/netip"
 	"net/url"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -29,9 +31,16 @@ const (
 	// 原来是 2 小时，客户的浏览器会话基本撑不到第二天，每次都要重走完整登录。
 	defaultSessionTTL = 12 * time.Hour
 	cleanupInterval   = 10 * time.Minute
+	checkpointInterval = 20 * time.Second
 	maxRedirects      = 10
 	// 通配域名与 CIDR 目标只允许这些端口；精确 origin 不受此限制。
-	defaultAllowedTargetPorts = "80,443,8080"
+	// 9080 是校内个别服务的端口（见 docs/Web代理.md 里的 202.119.81.112:9080）。
+	defaultAllowedTargetPorts = "80,443,8080,9080"
+	// 浏览器会话 Cookie 与凭据库的寿命。CAS 的 CASTGC 通常 30 天，
+	// 这里取 45 天留出余量：上游先过期就自然是重登，不会因为本地先删而浪费。
+	defaultCredentialTTL = 45 * 24 * time.Hour
+	defaultMaxSessions   = 5000
+	defaultMaxStoreEntries = 20000
 )
 
 var (
@@ -70,18 +79,40 @@ type proxyPolicy struct {
 type proxyServer struct {
 	policy    *proxyPolicy
 	transport http.RoundTripper
-	// sessionTTL 同时决定两件事：服务端空闲多久清会话，以及下发给浏览器的
-	// 会话 Cookie 活多久。两者必须一致，否则总有一边先失效。
+	// sessionTTL 是内存会话的空闲上限：超时就清掉，控制占用。
 	sessionTTL time.Duration
+	// credentialTTL 是下发给浏览器的会话 Cookie 有效期，也是凭据库的保底寿命。
+	// 它比 sessionTTL 长：内存里没了可以从凭据库恢复，CASTGC 的价值不该被 12 小时截断。
+	credentialTTL time.Duration
+	maxSessions   int
+
+	limiter *limiter
+	store   *sessionStore
+
+	startedAt time.Time
+	adminUser string
+	adminPass string
 
 	mu       sync.RWMutex
 	sessions map[string]*proxySession
+
+	// dirty 记录自上次快照后被访问过的会话，checkpointLoop 只写这些。
+	dirtyMu sync.Mutex
+	dirty   map[string]struct{}
+
+	// 用 atomic.Int64 而不是裸 int64：32 位平台上裸 int64 做原子操作会因
+	// 字段未按 8 字节对齐直接 panic。
+	requests atomic.Int64
 }
 
 type proxySession struct {
+	id           string
 	client       *http.Client
 	policy       *proxyPolicy
+	jar          *trackingJar
+	createdAt    time.Time
 	lastAccessAt time.Time
+	requests     atomic.Int64
 
 	mu      sync.Mutex
 	visited map[string]*url.URL
@@ -125,9 +156,19 @@ func durationEnv(name string, fallback time.Duration) time.Duration {
 func main() {
 	host := flag.String("host", "0.0.0.0", "listen host")
 	port := flag.Int("port", 8081, "listen port")
-	allowedTargets := flag.String("allowed-targets", os.Getenv("PROXY_ALLOWED_TARGETS"), "comma-separated target origins, e.g. https://bkjw.njust.edu.cn")
+	allowedTargets := flag.String("allowed-targets", os.Getenv("PROXY_ALLOWED_TARGETS"), "comma-separated targets: exact origin, *.suffix, or CIDR")
 	allowedOrigins := flag.String("allowed-origins", os.Getenv("PROXY_ALLOWED_ORIGINS"), "comma-separated browser origins allowed by CORS")
 	allowedTargetPorts := flag.String("allowed-target-ports", os.Getenv("PROXY_ALLOWED_TARGET_PORTS"), "comma-separated ports allowed for wildcard/CIDR target rules (default "+defaultAllowedTargetPorts+")")
+	storeFile := flag.String("store-file", envOr("PROXY_STORE_FILE", "data/proxy-sessions.json"), "session store file; empty disables persistence")
+	storeKey := flag.String("store-key", os.Getenv("PROXY_STORE_KEY"), "AES-256 key (32 bytes, base64 or hex) used to encrypt the session store")
+	storePlaintext := flag.Bool("store-plaintext", os.Getenv("PROXY_STORE_PLAINTEXT") == "1", "allow writing the session store without encryption (not recommended)")
+	maxSessions := flag.Int("max-sessions", intEnv("PROXY_MAX_SESSIONS", defaultMaxSessions), "maximum in-memory sessions (LRU eviction)")
+	maxStoreEntries := flag.Int("max-store-entries", intEnv("PROXY_MAX_STORE_ENTRIES", defaultMaxStoreEntries), "maximum persisted credential entries")
+	rateLimit := flag.Int("rate-limit", intEnv("PROXY_RATE_LIMIT_PER_MINUTE", 120), "per-session requests per minute; 0 disables")
+	maxInFlight := flag.Int("max-in-flight", intEnv("PROXY_MAX_IN_FLIGHT", 64), "global concurrent upstream requests; 0 disables")
+	adminUser := flag.String("admin-user", os.Getenv("PROXY_ADMIN_USER"), "admin panel username")
+	adminPass := flag.String("admin-password", os.Getenv("PROXY_ADMIN_PASSWORD"), "admin panel password")
+	credentialTTL := durationEnv("PROXY_CREDENTIAL_TTL", defaultCredentialTTL)
 	sessionTTL := durationEnv("PROXY_SESSION_TTL", defaultSessionTTL)
 	flag.Parse()
 
@@ -139,8 +180,31 @@ func main() {
 		log.Printf("warning: no allowed targets configured, all proxy requests will be rejected")
 	}
 
+	key, err := parseStoreKey(*storeKey)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if *storeFile != "" && len(key) == 0 && !*storePlaintext {
+		// 明文落盘等于把 CASTGC 摊在磁盘上，默认不允许；确实需要调试就显式开。
+		log.Fatal("PROXY_STORE_KEY is required to persist sessions; pass --store-plaintext to allow plaintext (not recommended)")
+	}
+	store, err := newSessionStore(*storeFile, key, *maxStoreEntries)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	server := newProxyServerWithTTL(policy, sessionTTL)
+	server.credentialTTL = credentialTTL
+	server.maxSessions = *maxSessions
+	server.store = store
+	server.limiter = newLimiter(*rateLimit, *maxInFlight)
+	server.adminUser = *adminUser
+	server.adminPass = *adminPass
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	go server.cleanupLoop()
+	go server.checkpointLoop(ctx)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/__proxy__/health", server.handleHealth)
@@ -149,18 +213,53 @@ func main() {
 	server.registerAdminRoutes(mux)
 
 	address := fmt.Sprintf("%s:%d", *host, *port)
+	stats := store.stats()
 	log.Printf(
-		"Go proxy listening on http://%s (origins=%d suffixes=%d cidrs=%d ports=%d sessionTTL=%s)",
+		"Go proxy listening on http://%s (origins=%d suffixes=%d cidrs=%d ports=%d sessionTTL=%s credentialTTL=%s)",
 		address,
 		len(policy.allowedTargets),
 		len(policy.allowedSuffixes),
 		len(policy.allowedCIDRs),
 		len(policy.allowedPorts),
 		sessionTTL,
+		credentialTTL,
 	)
-	if err := http.ListenAndServe(address, mux); err != nil {
+	if store.enabled() {
+		log.Printf("[store] %s entries=%d encrypted=%t maxEntries=%d", stats.Path, stats.Entries, stats.Encrypted, stats.MaxEntries)
+	}
+
+	httpServer := &http.Server{Addr: address, Handler: mux}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = httpServer.Shutdown(shutdownCtx)
+	}()
+	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	// Shutdown 返回后请求已停，补一次落盘；checkpointLoop 里也会写，这里是兜底。
+	server.shutdown()
+}
+
+func envOr(name, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func intEnv(name string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil || parsed < 0 {
+		log.Printf("warning: invalid %s=%q, fallback to %d", name, raw, fallback)
+		return fallback
+	}
+	return parsed
 }
 
 func newProxyServer(policy *proxyPolicy) *proxyServer {
@@ -176,10 +275,15 @@ func newProxyServerWithTTL(policy *proxyPolicy, sessionTTL time.Duration) *proxy
 	transport.Proxy = nil
 	transport.DialContext = policy.dialContext
 	return &proxyServer{
-		policy:     policy,
-		transport:  transport,
-		sessionTTL: sessionTTL,
-		sessions:   make(map[string]*proxySession),
+		policy:        policy,
+		transport:     transport,
+		sessionTTL:    sessionTTL,
+		credentialTTL: defaultCredentialTTL,
+		maxSessions:   defaultMaxSessions,
+		limiter:       newLimiter(0, 0),
+		startedAt:     time.Now(),
+		sessions:      make(map[string]*proxySession),
+		dirty:         make(map[string]struct{}),
 	}
 }
 
@@ -241,6 +345,17 @@ func (s *proxyServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.requests.Add(1)
+	// 全局并发槽先抢：解析 body 之前就把过载挡在门外，避免大批请求一起读内存。
+	if s.limiter != nil && !s.limiter.acquire() {
+		w.Header().Set("Retry-After", "1")
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "代理繁忙，请稍后重试"})
+		return
+	}
+	if s.limiter != nil {
+		defer s.limiter.release()
+	}
+
 	var envelope proxyEnvelope
 	if err := json.NewDecoder(r.Body).Decode(&envelope); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "代理请求格式无效"})
@@ -270,6 +385,15 @@ func (s *proxyServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	session := s.ensureSession(w, r, false)
+	if s.limiter != nil {
+		if ok, retry := s.limiter.allow(session.id); !ok {
+			seconds := int(retry.Seconds()) + 1
+			w.Header().Set("Retry-After", strconv.Itoa(seconds))
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "请求过于频繁，请稍后重试"})
+			return
+		}
+	}
+	session.requests.Add(1)
 	log.Printf("[proxy][request] method=%s url=%s followRedirects=%t", method, rawURL, envelope.FollowRedirects)
 	response, err := session.send(method, targetURL, envelope.Headers, bodyBytes, envelope.FollowRedirects)
 	if err != nil {
@@ -303,16 +427,100 @@ func (s *proxyServer) ensureSession(w http.ResponseWriter, r *http.Request, rese
 	defer s.mu.Unlock()
 
 	session := s.sessions[sessionID]
+	if reset {
+		if session != nil {
+			// reset 保留会话 ID：客户端不需要替换自己手里的 Cookie。
+			session.id = sessionID
+			session.jar.clear()
+			session.ClearVisited()
+			session.touch()
+			s.sessions[sessionID] = session
+			s.store.delete(sessionID)
+			s.markDirty(sessionID)
+			s.setSessionCookie(w, r, sessionID)
+			return session
+		}
+		// 内存里没有这个会话，凭据库里可能还留着旧登录态，一并清掉再重建。
+		s.store.delete(sessionID)
+		sessionID = ""
+	}
+
+	// 内存没有但凭据库有：同一个浏览器隔天回来时直接用旧 CASTGC 恢复，
+	// 这是「12 小时清内存」不会变成「每次都要重新登录」的关键。
+	if session == nil && sessionID != "" {
+		if entry, ok := s.store.get(sessionID); ok {
+			session = s.newProxySession()
+			session.jar.restore(entry.Cookies)
+			if !entry.CreatedAt.IsZero() {
+				session.createdAt = entry.CreatedAt
+			}
+			if entry.LastSeen.After(session.lastAccessAt) {
+				session.lastAccessAt = entry.LastSeen
+			}
+			s.sessions[sessionID] = session
+		}
+	}
+
 	if session == nil {
+		s.evictOneLocked()
 		sessionID = createSessionID()
-		session = s.newProxySession()
-		s.sessions[sessionID] = session
-	} else if reset {
 		session = s.newProxySession()
 		s.sessions[sessionID] = session
 	}
 
 	session.touch()
+	session.id = sessionID
+	s.markDirty(sessionID)
+	s.setSessionCookie(w, r, sessionID)
+	return session
+}
+
+// evictOneLocked 在会话数达到上限时淘汰最久未访问的一个。
+//
+// 这是「清理长时间不用的会话」的主动版本：不等它们熬到 TTL，
+// 而是在容量吃紧时先踢最冷的，活跃用户不受影响。
+func (s *proxyServer) evictOneLocked() {
+	if s.maxSessions <= 0 || len(s.sessions) < s.maxSessions {
+		return
+	}
+	var oldestID string
+	var oldest time.Time
+	for id, session := range s.sessions {
+		if oldestID == "" || session.lastAccessAt.Before(oldest) {
+			oldestID = id
+			oldest = session.lastAccessAt
+		}
+	}
+	if oldestID == "" {
+		return
+	}
+	if session := s.sessions[oldestID]; session != nil {
+		s.persistLocked(oldestID, session)
+	}
+	delete(s.sessions, oldestID)
+	s.limiter.forget(oldestID)
+}
+
+// persistLocked 把内存会话的 cookie 交给凭据库；调用方必须持有 s.mu。
+func (s *proxyServer) persistLocked(id string, session *proxySession) {
+	if s.store == nil || !s.store.enabled() {
+		return
+	}
+	s.store.put(storeEntry{
+		SessionID: id,
+		CreatedAt: session.createdAt,
+		LastSeen:  session.lastAccessAt,
+		Cookies:   session.jar.snapshot(),
+	})
+}
+
+func (s *proxyServer) markDirty(id string) {
+	s.dirtyMu.Lock()
+	s.dirty[id] = struct{}{}
+	s.dirtyMu.Unlock()
+}
+
+func (s *proxyServer) setSessionCookie(w http.ResponseWriter, r *http.Request, sessionID string) {
 	secureCookie := strings.EqualFold(r.URL.Scheme, "https") ||
 		strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") ||
 		r.TLS != nil
@@ -324,11 +532,16 @@ func (s *proxyServer) ensureSession(w http.ResponseWriter, r *http.Request, rese
 		SameSite: http.SameSiteNoneMode,
 		Secure:   secureCookie,
 	}
-	// 不写 MaxAge 就是会话 Cookie：浏览器一关就丢，服务端 TTL 再长也接不上。
-	// 每次请求都会走到这里，所以这里的 MaxAge 同时完成「滑动续期」。
-	if s.sessionTTL > 0 {
-		cookie.MaxAge = int(s.sessionTTL.Seconds())
-		cookie.Expires = time.Now().Add(s.sessionTTL)
+	// 不写 MaxAge 就是会话 Cookie：浏览器一关就丢，凭据库再全也接不上。
+	// 有效期取 credentialTTL 而不是 sessionTTL——内存会话可以短，浏览器这枚
+	// 身份证必须活得够久，隔几天回来才恢复得出旧罐子。
+	ttl := s.credentialTTL
+	if ttl <= 0 {
+		ttl = s.sessionTTL
+	}
+	if ttl > 0 {
+		cookie.MaxAge = int(ttl.Seconds())
+		cookie.Expires = time.Now().Add(ttl)
 	}
 	// SameSite=None 的 Cookie 必须带 Secure，否则浏览器直接丢弃；
 	// 本地用 http 调试时退化成 Lax，至少能让同站请求带上会话。
@@ -336,30 +549,102 @@ func (s *proxyServer) ensureSession(w http.ResponseWriter, r *http.Request, rese
 		cookie.SameSite = http.SameSiteLaxMode
 	}
 	http.SetCookie(w, cookie)
-	return session
+}
+
+// ClearVisited 丢掉「见过的路径」记录，reset 时与 cookie 一起清。
+func (s *proxySession) ClearVisited() {
+	s.mu.Lock()
+	s.visited = make(map[string]*url.URL)
+	s.mu.Unlock()
 }
 
 func (s *proxyServer) cleanupLoop() {
 	ticker := time.NewTicker(cleanupInterval)
 	defer ticker.Stop()
 
-	for range ticker.C {
-		deadline := time.Now().Add(-s.sessionTTL)
-		s.mu.Lock()
-		for sessionID, session := range s.sessions {
-			if session.lastAccessAt.Before(deadline) {
-				delete(s.sessions, sessionID)
+	for now := range ticker.C {
+		s.cleanup(now)
+	}
+}
+
+// cleanup 每 10 分钟跑一次：把超时的内存会话转存到凭据库再释放。
+//
+// 注意顺序：先 persist 再 delete。凭据库留着 CASTGC，用户隔天回来还能
+// 恢复出同一个罐子；内存这边则按时释放，不会无限膨胀。
+func (s *proxyServer) cleanup(now time.Time) {
+	deadline := now.Add(-s.sessionTTL)
+	s.mu.Lock()
+	for sessionID, session := range s.sessions {
+		if session.lastAccessAt.Before(deadline) {
+			s.persistLocked(sessionID, session)
+			delete(s.sessions, sessionID)
+			s.limiter.forget(sessionID)
+		}
+	}
+	s.mu.Unlock()
+
+	if s.store != nil {
+		s.store.prune(0)
+	}
+	if s.limiter != nil {
+		s.limiter.gc()
+	}
+}
+
+// checkpointLoop 定期把被访问过的会话写进凭据库。
+//
+// 不是每个请求都写盘：20 秒一次、只写 dirty 的会话，崩溃最多丢 20 秒的
+// cookie 变化，代价远小于每请求一次 fsync。
+func (s *proxyServer) checkpointLoop(ctx context.Context) {
+	ticker := time.NewTicker(checkpointInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			s.shutdown()
+			return
+		case <-ticker.C:
+			s.flushDirty()
+			if s.store != nil {
+				_ = s.store.flush()
 			}
 		}
-		s.mu.Unlock()
+	}
+}
+
+func (s *proxyServer) flushDirty() {
+	s.dirtyMu.Lock()
+	if len(s.dirty) == 0 {
+		s.dirtyMu.Unlock()
+		return
+	}
+	ids := make([]string, 0, len(s.dirty))
+	for id := range s.dirty {
+		ids = append(ids, id)
+	}
+	s.dirty = make(map[string]struct{})
+	s.dirtyMu.Unlock()
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, id := range ids {
+		if session := s.sessions[id]; session != nil {
+			s.persistLocked(id, session)
+		}
+	}
+}
+
+// shutdown 在进程退出前把内存状态写盘；调用方保证不再有并发请求。
+func (s *proxyServer) shutdown() {
+	s.flushDirty()
+	if s.store != nil {
+		_ = s.store.flush()
 	}
 }
 
 func (s *proxyServer) newProxySession() *proxySession {
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		panic(err)
-	}
+	jar := newTrackingJar()
+	now := time.Now()
 	return &proxySession{
 		client: &http.Client{
 			Jar:       jar,
@@ -367,7 +652,9 @@ func (s *proxyServer) newProxySession() *proxySession {
 			Timeout:   40 * time.Second,
 		},
 		policy:       s.policy,
-		lastAccessAt: time.Now(),
+		jar:          jar,
+		createdAt:    now,
+		lastAccessAt: now,
 		visited:      make(map[string]*url.URL),
 	}
 }
@@ -376,18 +663,10 @@ func (s *proxySession) touch() {
 	s.lastAccessAt = time.Now()
 }
 
-// hasActiveLogin 只看 Cookie 罐里仍有效的 JSESSIONID。
-// 教务系统的 JSESSIONID 常带 Path（如 /njlgdx），只查站点根路径会漏掉，
-// 所以除了允许的目标根地址，还查本会话访问过的一级路径。
+// hasActiveLogin 只看凭据罐里还有没有非空的 JSESSIONID。
+// trackingJar 记录了所有路径下的 cookie，不再需要按 scope 逐个查。
 func (s *proxySession) hasActiveLogin() bool {
-	for _, scope := range s.cookieScopes() {
-		for _, cookie := range s.client.Jar.Cookies(scope) {
-			if cookie.Name == "JSESSIONID" && cookie.Value != "" {
-				return true
-			}
-		}
-	}
-	return false
+	return s.jar.hasCookie("JSESSIONID")
 }
 
 func (s *proxySession) cookieScopes() []*url.URL {
@@ -681,7 +960,7 @@ func (p *proxyPolicy) dialContext(ctx context.Context, network, address string) 
 	if literalErr == nil {
 		// 裸 IP 目标不走「公网即可」的宽松判断：必须显式落在允许的地址段内，
 		// 否则白名单写了个域名后缀就等于对外开放了任意 IP。
-		if !p.ipAllowed(literal) {
+		if !p.ipAllowed(literal) && !(p.allowLoopback && literal.IsLoopback()) {
 			return nil, fmt.Errorf("%w: %s is not in allowed target ranges", errTargetNotAllowed, literal)
 		}
 		ips = []netip.Addr{literal}

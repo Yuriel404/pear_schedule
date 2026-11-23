@@ -1,0 +1,328 @@
+package main
+
+import (
+	"crypto/subtle"
+	"net"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// adminStatus 是 /__admin__/api/status 的响应体。
+// 只放计数与时间，不放任何 cookie 值。
+type adminStatus struct {
+	Uptime        string       `json:"uptime"`
+	Sessions      int          `json:"sessions"`
+	MaxSessions   int          `json:"maxSessions"`
+	Requests      int64        `json:"requests"`
+	SessionTTL    string       `json:"sessionTtl"`
+	CredentialTTL string       `json:"credentialTtl"`
+	Store         storeStats   `json:"store"`
+	Limiter       limiterStats `json:"limiter"`
+}
+
+type sessionRow struct {
+	ID          string `json:"id"`
+	CreatedAt   string `json:"createdAt"`
+	LastSeen    string `json:"lastSeen"`
+	IdleSeconds int64  `json:"idleSeconds"`
+	Cookies     int    `json:"cookies"`
+	HasLogin    bool   `json:"hasLogin"`
+	Requests    int64  `json:"requests"`
+	// ExpiresIn 是罐子里最早到期的 cookie 还剩多久（空字符串表示没有限期）。
+	ExpiresIn string `json:"expiresIn,omitempty"`
+}
+
+func (s *proxyServer) registerAdminRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/__admin__", s.handleAdminPage)
+	mux.HandleFunc("/__admin__/", s.handleAdminPage)
+	mux.HandleFunc("/__admin__/api/status", s.handleAdminStatus)
+	mux.HandleFunc("/__admin__/api/sessions", s.handleAdminSessions)
+	mux.HandleFunc("/__admin__/api/kick", s.handleAdminKick)
+	mux.HandleFunc("/__admin__/api/purge", s.handleAdminPurge)
+}
+
+// adminAuthorized 在没配置账号密码时只放行回环地址。
+// 管理面能看到「哪些会话还登录着」，不该在一个公网端口上裸奔。
+func (s *proxyServer) adminAuthorized(r *http.Request) bool {
+	if s.adminUser == "" || s.adminPass == "" {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			return false
+		}
+		ip := net.ParseIP(host)
+		return ip != nil && ip.IsLoopback()
+	}
+	user, pass, ok := r.BasicAuth()
+	if !ok {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(user), []byte(s.adminUser)) == 1 &&
+		subtle.ConstantTimeCompare([]byte(pass), []byte(s.adminPass)) == 1
+}
+
+func (s *proxyServer) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
+	if s.adminAuthorized(r) {
+		return true
+	}
+	if s.adminUser != "" && s.adminPass != "" {
+		w.Header().Set("WWW-Authenticate", `Basic realm="njust proxy admin"`)
+	}
+	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "需要管理员凭据"})
+	return false
+}
+
+func (s *proxyServer) handleAdminPage(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	if r.URL.Path != "/__admin__" && r.URL.Path != "/__admin__/" {
+		// 其余 /__admin__/* 已经由更具体的路由处理；走到这里说明是未知路径。
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(adminPageHTML))
+}
+
+func (s *proxyServer) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.adminStatusSnapshot())
+}
+
+func (s *proxyServer) adminStatusSnapshot() adminStatus {
+	s.mu.RLock()
+	count := len(s.sessions)
+	s.mu.RUnlock()
+	status := adminStatus{
+		Uptime:        time.Since(s.startedAt).Truncate(time.Second).String(),
+		Sessions:      count,
+		MaxSessions:   s.maxSessions,
+		Requests:      s.requests.Load(),
+		SessionTTL:    s.sessionTTL.String(),
+		CredentialTTL: s.credentialTTL.String(),
+		Limiter:       s.limiter.stats(),
+	}
+	if s.store != nil {
+		status.Store = s.store.stats()
+	}
+	return status
+}
+
+func (s *proxyServer) handleAdminSessions(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	now := time.Now()
+	s.mu.RLock()
+	rows := make([]sessionRow, 0, len(s.sessions))
+	for id, session := range s.sessions {
+		row := sessionRow{
+			ID:          shortID(id),
+			CreatedAt:   session.createdAt.Format("2006-01-02 15:04:05"),
+			LastSeen:    session.lastAccessAt.Format("2006-01-02 15:04:05"),
+			IdleSeconds: int64(now.Sub(session.lastAccessAt).Seconds()),
+			Cookies:     session.jar.count(),
+			HasLogin:    session.hasActiveLogin(),
+			Requests:    session.requests.Load(),
+		}
+		if expiry := session.jar.earliestExpiry(); !expiry.IsZero() {
+			row.ExpiresIn = expiry.Sub(now).Truncate(time.Minute).String()
+		}
+		rows = append(rows, row)
+	}
+	s.mu.RUnlock()
+	sort.Slice(rows, func(a, b int) bool { return rows[a].IdleSeconds < rows[b].IdleSeconds })
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": rows, "store": s.adminStatusSnapshot().Store})
+}
+
+func (s *proxyServer) handleAdminKick(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "仅支持 POST"})
+		return
+	}
+	target := strings.TrimSpace(r.URL.Query().Get("id"))
+	if target == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "缺少会话 id"})
+		return
+	}
+	var kicked bool
+	s.mu.Lock()
+	for id, session := range s.sessions {
+		if shortID(id) == target || id == target {
+			s.persistLocked(id, session)
+			delete(s.sessions, id)
+			s.limiter.forget(id)
+			kicked = true
+			break
+		}
+	}
+	s.mu.Unlock()
+	if !kicked {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "没有这个会话"})
+		return
+	}
+	if s.store != nil {
+		_ = s.store.flush()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "kicked": target})
+}
+
+// handleAdminPurge 主动踢掉空闲超过 older 的会话，对应「清理长时间不用的会话」。
+func (s *proxyServer) handleAdminPurge(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "仅支持 POST"})
+		return
+	}
+	raw := strings.TrimSpace(r.URL.Query().Get("older"))
+	if raw == "" {
+		raw = "30m"
+	}
+	age, err := time.ParseDuration(raw)
+	if err != nil || age <= 0 {
+		// 允许只传分钟数，如 older=30。
+		if minutes, convErr := strconv.Atoi(raw); convErr == nil && minutes > 0 {
+			age = time.Duration(minutes) * time.Minute
+		} else {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "older 需要是时长（如 30m）或分钟数"})
+			return
+		}
+	}
+	removed := s.purgeIdle(age)
+	if removed > 0 && s.store != nil {
+		_ = s.store.flush()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "purged": removed, "older": age.String()})
+}
+
+func (s *proxyServer) purgeIdle(age time.Duration) int {
+	deadline := time.Now().Add(-age)
+	removed := 0
+	s.mu.Lock()
+	for id, session := range s.sessions {
+		if session.lastAccessAt.Before(deadline) {
+			s.persistLocked(id, session)
+			delete(s.sessions, id)
+			s.limiter.forget(id)
+			removed++
+		}
+	}
+	s.mu.Unlock()
+	return removed
+}
+
+func shortID(id string) string {
+	if len(id) <= 12 {
+		return id
+	}
+	return id[:12]
+}
+
+const adminPageHTML = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NJUST 代理后台</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; margin: 0; padding: 24px; background: #f7f7f8; color: #1c1c1e; }
+  h1 { font-size: 18px; margin: 0 0 16px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .card { background: #fff; border: 1px solid #e5e5ea; border-radius: 10px; padding: 12px 14px; }
+  .card .k { color: #6b6b70; font-size: 12px; }
+  .card .v { font-size: 20px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e5e5ea; border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #f0f0f2; font-variant-numeric: tabular-nums; }
+  th { font-weight: 600; color: #6b6b70; font-size: 12px; background: #fafafa; }
+  tr:last-child td { border-bottom: none; }
+  button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #d0d0d5; background: #fff; cursor: pointer; }
+  button:hover { background: #f2f2f5; }
+  .muted { color: #8e8e93; }
+  .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .tag { font-size: 12px; padding: 1px 6px; border-radius: 4px; background: #e8f0fe; color: #1a56db; }
+  .tag.warn { background: #fff4e5; color: #b45309; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1c1c1e; color: #f2f2f7; }
+    .card, table { background: #2c2c2e; border-color: #3a3a3c; }
+    th { background: #242426; color: #a1a1a6; }
+    th, td { border-color: #3a3a3c; }
+    button { background: #2c2c2e; border-color: #48484a; color: #f2f2f7; }
+    button:hover { background: #3a3a3c; }
+  }
+</style>
+</head>
+<body>
+<h1>NJUST 代理后台</h1>
+<div class="cards" id="cards"></div>
+<div class="bar">
+  <button onclick="purge(30)">清理空闲 30 分钟以上</button>
+  <button onclick="purge(120)">清理空闲 2 小时以上</button>
+  <button onclick="load()">刷新</button>
+  <span class="muted" id="updated"></span>
+</div>
+<table>
+  <thead><tr><th>会话</th><th>空闲</th><th>Cookie</th><th>登录态</th><th>凭据剩余</th><th>请求</th><th></th></tr></thead>
+  <tbody id="rows"><tr><td colspan="7" class="muted">加载中…</td></tr></tbody>
+</table>
+<script>
+function fmt(sec) {
+  if (sec < 60) return sec + " 秒";
+  if (sec < 3600) return Math.floor(sec / 60) + " 分";
+  return (sec / 3600).toFixed(1) + " 小时";
+}
+function card(k, v, warn) {
+  return '<div class="card"><div class="k">' + k + '</div><div class="v">' + v +
+    (warn ? ' <span class="tag warn">注意</span>' : '') + '</div></div>';
+}
+async function load() {
+  const status = await (await fetch("api/status")).json();
+  const data = await (await fetch("api/sessions")).json();
+  const store = status.store || {};
+  document.getElementById("cards").innerHTML =
+    card("内存会话", status.sessions + " / " + status.maxSessions) +
+    card("凭据库条目", (store.entries || 0) + " / " + (store.maxEntries || "-")) +
+    card("即将过期", (store.expiringSoon || 0) + " 条", (store.expiringSoon || 0) > 0) +
+    card("累计请求", status.requests) +
+    card("限流命中", status.limiter.rejected) +
+    card("加密", store.encrypted ? "AES-GCM" : "明文", !store.encrypted);
+  const rows = data.sessions || [];
+  const tbody = document.getElementById("rows");
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="muted">当前没有活跃会话</td></tr>';
+  } else {
+    tbody.innerHTML = rows.map(function (r) {
+      return "<tr><td>" + r.id + "</td><td>" + fmt(r.idleSeconds) + "</td><td>" + r.cookies +
+        "</td><td>" + (r.hasLogin ? '<span class="tag">已登录</span>' : '<span class="muted">无</span>') +
+        "</td><td>" + (r.expiresIn || "—") + "</td><td>" + r.requests +
+        '</td><td><button onclick="kick(\'' + r.id + '\')">踢出</button></td></tr>';
+    }).join("");
+  }
+  document.getElementById("updated").textContent = "更新于 " + new Date().toLocaleTimeString() +
+    " · 运行 " + status.uptime + " · 会话 TTL " + status.sessionTtl + " · 凭据 TTL " + status.credentialTtl;
+}
+async function kick(id) {
+  await fetch("api/kick?id=" + encodeURIComponent(id), { method: "POST" });
+  load();
+}
+async function purge(minutes) {
+  await fetch("api/purge?older=" + minutes + "m", { method: "POST" });
+  load();
+}
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>
+`
