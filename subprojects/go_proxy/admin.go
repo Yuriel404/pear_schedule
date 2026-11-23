@@ -31,6 +31,9 @@ type sessionRow struct {
 	Cookies     int    `json:"cookies"`
 	HasLogin    bool   `json:"hasLogin"`
 	Requests    int64  `json:"requests"`
+	Account     string `json:"account,omitempty"`
+	RemoteIP    string `json:"remoteIp,omitempty"`
+	UserAgent   string `json:"userAgent,omitempty"`
 	// ExpiresIn 是罐子里最早到期的 cookie 还剩多久（空字符串表示没有限期）。
 	ExpiresIn string `json:"expiresIn,omitempty"`
 }
@@ -122,6 +125,7 @@ func (s *proxyServer) handleAdminSessions(w http.ResponseWriter, r *http.Request
 	s.mu.RLock()
 	rows := make([]sessionRow, 0, len(s.sessions))
 	for id, session := range s.sessions {
+		ip, userAgent, account := session.meta()
 		row := sessionRow{
 			ID:          shortID(id),
 			CreatedAt:   session.createdAt.Format("2006-01-02 15:04:05"),
@@ -130,6 +134,9 @@ func (s *proxyServer) handleAdminSessions(w http.ResponseWriter, r *http.Request
 			Cookies:     session.jar.count(),
 			HasLogin:    session.hasActiveLogin(),
 			Requests:    session.requests.Load(),
+			Account:     account,
+			RemoteIP:    ip,
+			UserAgent:   userAgent,
 		}
 		if expiry := session.jar.earliestExpiry(); !expiry.IsZero() {
 			row.ExpiresIn = expiry.Sub(now).Truncate(time.Minute).String()
@@ -250,6 +257,7 @@ const adminPageHTML = `<!DOCTYPE html>
   button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #d0d0d5; background: #fff; cursor: pointer; }
   button:hover { background: #f2f2f5; }
   .muted { color: #8e8e93; }
+  .ua { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
   .tag { font-size: 12px; padding: 1px 6px; border-radius: 4px; background: #e8f0fe; color: #1a56db; }
   .tag.warn { background: #fff4e5; color: #b45309; }
@@ -273,14 +281,29 @@ const adminPageHTML = `<!DOCTYPE html>
   <span class="muted" id="updated"></span>
 </div>
 <table>
-  <thead><tr><th>会话</th><th>空闲</th><th>Cookie</th><th>登录态</th><th>凭据剩余</th><th>请求</th><th></th></tr></thead>
-  <tbody id="rows"><tr><td colspan="7" class="muted">加载中…</td></tr></tbody>
+  <thead><tr><th>学号 / 会话</th><th>来源 IP</th><th>UA</th><th>空闲</th><th>Cookie</th><th>登录态</th><th>凭据剩余</th><th>请求</th><th></th></tr></thead>
+  <tbody id="rows"><tr><td colspan="9" class="muted">加载中…</td></tr></tbody>
 </table>
 <script>
 function fmt(sec) {
   if (sec < 60) return sec + " 秒";
   if (sec < 3600) return Math.floor(sec / 60) + " 分";
   return (sec / 3600).toFixed(1) + " 小时";
+}
+// 学号与 UA 都来自客户端，必须转义后再拼进 innerHTML。
+function esc(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+  });
+}
+function uaShort(ua) {
+  if (!ua) return "—";
+  var match = ua.match(/(Edg|Chrome|Firefox|Safari)\/[\d.]+/);
+  var os = /Windows/.test(ua) ? "Win" : /Android/.test(ua) ? "Android"
+    : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS X/.test(ua) ? "macOS"
+    : /Linux/.test(ua) ? "Linux" : "";
+  var head = (match ? match[0] : ua).slice(0, 22);
+  return os ? head + " · " + os : head;
 }
 function card(k, v, warn) {
   return '<div class="card"><div class="k">' + k + '</div><div class="v">' + v +
@@ -300,11 +323,18 @@ async function load() {
   const rows = data.sessions || [];
   const tbody = document.getElementById("rows");
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="7" class="muted">当前没有活跃会话</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="muted">当前没有活跃会话</td></tr>';
   } else {
     tbody.innerHTML = rows.map(function (r) {
-      return "<tr><td>" + r.id + "</td><td>" + fmt(r.idleSeconds) + "</td><td>" + r.cookies +
-        "</td><td>" + (r.hasLogin ? '<span class="tag">已登录</span>' : '<span class="muted">无</span>') +
+      const account = r.account
+        ? "<strong>" + esc(r.account) + "</strong>"
+        : (r.hasLogin ? '<span class="muted">未记录</span>' : '<span class="muted">未登录</span>');
+      return "<tr><td>" + account +
+        '<div class="muted" style="font-size:11px">' + esc(r.id) + "</div></td>" +
+        "<td>" + (r.remoteIp ? esc(r.remoteIp) : "—") + "</td>" +
+        '<td class="ua" title="' + esc(r.userAgent || "") + '">' + esc(uaShort(r.userAgent)) + "</td>" +
+        "<td>" + fmt(r.idleSeconds) + "</td><td>" + r.cookies + "</td>" +
+        "<td>" + (r.hasLogin ? '<span class="tag">已登录</span>' : '<span class="muted">无</span>') +
         "</td><td>" + (r.expiresIn || "—") + "</td><td>" + r.requests +
         '</td><td><button onclick="kick(\'' + r.id + '\')">踢出</button></td></tr>';
     }).join("");

@@ -35,6 +35,10 @@ type storeEntry struct {
 	CreatedAt time.Time      `json:"created"`
 	LastSeen  time.Time      `json:"seen"`
 	Cookies   []storedCookie `json:"cookies"`
+	// 以下是后台展示用的来源信息，随快照一起加密保存，重启后仍能看到。
+	RemoteIP  string `json:"ip,omitempty"`
+	UserAgent string `json:"ua,omitempty"`
+	Account   string `json:"account,omitempty"`
 }
 
 type storeFile struct {

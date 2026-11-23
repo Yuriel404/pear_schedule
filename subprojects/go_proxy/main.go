@@ -92,6 +92,9 @@ type proxyServer struct {
 	startedAt time.Time
 	adminUser string
 	adminPass string
+	// trustProxyHeaders 为真时才认 X-Forwarded-For / X-Real-IP：
+	// 前面没有自己的反代时，这两个头是客户端随便写的，不能用来标识来源。
+	trustProxyHeaders bool
 
 	mu       sync.RWMutex
 	sessions map[string]*proxySession
@@ -116,6 +119,35 @@ type proxySession struct {
 
 	mu      sync.Mutex
 	visited map[string]*url.URL
+	// 后台展示用的来源信息。学号来自 CAS 登录表单的 username 字段，
+	// 只在 POST /authserver/login 时取一次；密码字段连读都不读。
+	remoteIP  string
+	userAgent string
+	account   string
+}
+
+// setMeta 记录来源 IP / UA；空值不覆盖已有内容（后续请求可能没带 UA）。
+func (s *proxySession) setMeta(ip, userAgent string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ip != "" {
+		s.remoteIP = ip
+	}
+	if userAgent != "" {
+		s.userAgent = userAgent
+	}
+}
+
+func (s *proxySession) setAccount(account string) {
+	s.mu.Lock()
+	s.account = account
+	s.mu.Unlock()
+}
+
+func (s *proxySession) meta() (ip, userAgent, account string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.remoteIP, s.userAgent, s.account
 }
 
 type proxyEnvelope struct {
@@ -168,6 +200,7 @@ func main() {
 	maxInFlight := flag.Int("max-in-flight", intEnv("PROXY_MAX_IN_FLIGHT", 64), "global concurrent upstream requests; 0 disables")
 	adminUser := flag.String("admin-user", os.Getenv("PROXY_ADMIN_USER"), "admin panel username")
 	adminPass := flag.String("admin-password", os.Getenv("PROXY_ADMIN_PASSWORD"), "admin panel password")
+	trustProxyHeaders := flag.Bool("trust-proxy-headers", os.Getenv("PROXY_TRUST_PROXY_HEADERS") == "1", "trust X-Forwarded-For / X-Real-IP from a local reverse proxy")
 	credentialTTL := durationEnv("PROXY_CREDENTIAL_TTL", defaultCredentialTTL)
 	sessionTTL := durationEnv("PROXY_SESSION_TTL", defaultSessionTTL)
 	flag.Parse()
@@ -200,6 +233,7 @@ func main() {
 	server.limiter = newLimiter(*rateLimit, *maxInFlight)
 	server.adminUser = *adminUser
 	server.adminPass = *adminPass
+	server.trustProxyHeaders = *trustProxyHeaders
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -394,6 +428,15 @@ func (s *proxyServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	session.requests.Add(1)
+	// 目标站看到的 UA 更准确（客户端可能给每个目标单独设置），顺手更新。
+	if agent := headerValue(envelope.Headers, "user-agent"); agent != "" {
+		session.setMeta("", agent)
+	}
+	// CAS 登录表单里的 username 是明文：取出来只用于后台显示，密码不读。
+	if account := loginAccountFromBody(method, targetURL, bodyBytes); account != "" {
+		session.setAccount(account)
+		s.markDirty(session.id)
+	}
 	log.Printf("[proxy][request] method=%s url=%s followRedirects=%t", method, rawURL, envelope.FollowRedirects)
 	response, err := session.send(method, targetURL, envelope.Headers, bodyBytes, envelope.FollowRedirects)
 	if err != nil {
@@ -422,6 +465,8 @@ func (s *proxyServer) ensureSession(w http.ResponseWriter, r *http.Request, rese
 	if cookie, err := r.Cookie(proxySessionCookieName); err == nil {
 		sessionID = cookie.Value
 	}
+	remoteIP := clientIP(r, s.trustProxyHeaders)
+	userAgent := r.UserAgent()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -434,6 +479,9 @@ func (s *proxyServer) ensureSession(w http.ResponseWriter, r *http.Request, rese
 			session.jar.clear()
 			session.ClearVisited()
 			session.touch()
+			session.setMeta(remoteIP, userAgent)
+			// reset 等于退出登录：学号也要清掉，避免后台把新用户显示成上一个。
+			session.setAccount("")
 			s.sessions[sessionID] = session
 			s.store.delete(sessionID)
 			s.markDirty(sessionID)
@@ -457,6 +505,8 @@ func (s *proxyServer) ensureSession(w http.ResponseWriter, r *http.Request, rese
 			if entry.LastSeen.After(session.lastAccessAt) {
 				session.lastAccessAt = entry.LastSeen
 			}
+			session.setMeta(entry.RemoteIP, entry.UserAgent)
+			session.setAccount(entry.Account)
 			s.sessions[sessionID] = session
 		}
 	}
@@ -470,9 +520,66 @@ func (s *proxyServer) ensureSession(w http.ResponseWriter, r *http.Request, rese
 
 	session.touch()
 	session.id = sessionID
+	session.setMeta(remoteIP, userAgent)
 	s.markDirty(sessionID)
 	s.setSessionCookie(w, r, sessionID)
 	return session
+}
+
+// headerValue 在大小写不固定的请求头 map 里按名字取值。
+func headerValue(headers map[string]string, name string) string {
+	for key, value := range headers {
+		if strings.EqualFold(key, name) {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+// clientIP 取来源地址。默认不信代理头：X-Forwarded-For 可以被客户端随便写，
+// 只有前面确实有一层自己人部署的反代时才打开 trustProxy。
+func clientIP(r *http.Request, trustProxy bool) string {
+	if trustProxy {
+		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+			first := strings.TrimSpace(strings.Split(forwarded, ",")[0])
+			if first != "" {
+				return first
+			}
+		}
+		if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
+			return realIP
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// loginAccountFromBody 从 CAS 登录表单里取 username。
+//
+// 只在「POST 到 ids 的 /authserver/login」这一种情况下看一眼，其余请求体
+// 一律不解析；密码字段虽然加密过，也不读取、不记录。取不到就返回空串。
+func loginAccountFromBody(method string, target *url.URL, body []byte) string {
+	if target == nil || !strings.EqualFold(method, "POST") {
+		return ""
+	}
+	if !strings.HasSuffix(strings.ToLower(target.Hostname()), "ids.njust.edu.cn") {
+		return ""
+	}
+	if !strings.Contains(strings.ToLower(target.Path), "/authserver/login") {
+		return ""
+	}
+	// 登录表单只有几百字节；异常大的 body 直接跳过，避免无谓解析。
+	if len(body) == 0 || len(body) > 64*1024 {
+		return ""
+	}
+	values, err := url.ParseQuery(string(body))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(values.Get("username"))
 }
 
 // evictOneLocked 在会话数达到上限时淘汰最久未访问的一个。
@@ -506,11 +613,15 @@ func (s *proxyServer) persistLocked(id string, session *proxySession) {
 	if s.store == nil || !s.store.enabled() {
 		return
 	}
+	ip, userAgent, account := session.meta()
 	s.store.put(storeEntry{
 		SessionID: id,
 		CreatedAt: session.createdAt,
 		LastSeen:  session.lastAccessAt,
 		Cookies:   session.jar.snapshot(),
+		RemoteIP:  ip,
+		UserAgent: userAgent,
+		Account:   account,
 	})
 }
 

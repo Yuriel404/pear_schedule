@@ -414,3 +414,35 @@ func TestPolicyWildcardSuffixAndCIDR(t *testing.T) {
 		}
 	}
 }
+
+// 后台展示的学号只从 CAS 登录表单里取，别的请求体一律不碰。
+func TestLoginAccountFromBody(t *testing.T) {
+	loginURL, _ := url.Parse("https://ids.njust.edu.cn/authserver/login?service=x")
+	body := []byte("username=922110800724&password=ENCRYPTED&_eventId=submit")
+	if got := loginAccountFromBody("POST", loginURL, body); got != "922110800724" {
+		t.Fatalf("account = %q", got)
+	}
+	if got := loginAccountFromBody("GET", loginURL, body); got != "" {
+		t.Fatalf("GET must not be parsed, got %q", got)
+	}
+	otherURL, _ := url.Parse("https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do")
+	if got := loginAccountFromBody("POST", otherURL, body); got != "" {
+		t.Fatalf("non-ids target must not be parsed, got %q", got)
+	}
+	if got := loginAccountFromBody("POST", loginURL, []byte("not-a-form")); got != "" {
+		t.Fatalf("garbage body should yield empty, got %q", got)
+	}
+}
+
+// 默认不信任 X-Forwarded-For，避免客户端伪造来源。
+func TestClientIPIgnoresForwardedByDefault(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/__proxy__/session", nil)
+	request.RemoteAddr = "203.0.113.9:5555"
+	request.Header.Set("X-Forwarded-For", "1.2.3.4")
+	if got := clientIP(request, false); got != "203.0.113.9" {
+		t.Fatalf("clientIP = %q, want the socket address", got)
+	}
+	if got := clientIP(request, true); got != "1.2.3.4" {
+		t.Fatalf("clientIP with trust = %q, want forwarded address", got)
+	}
+}
