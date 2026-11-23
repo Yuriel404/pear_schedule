@@ -44,15 +44,15 @@ type storeFile struct {
 }
 
 type storeStats struct {
-	Path       string
-	Entries    int
-	Encrypted  bool
-	MaxEntries int
-	LastSaveAt time.Time
-	LastErr    string
-	FileBytes  int64
+	Path       string    `json:"path"`
+	Entries    int       `json:"entries"`
+	Encrypted  bool      `json:"encrypted"`
+	MaxEntries int       `json:"maxEntries"`
+	LastSaveAt time.Time `json:"lastSaveAt"`
+	LastErr    string    `json:"lastErr,omitempty"`
+	FileBytes  int64     `json:"fileBytes"`
 	// ExpiringSoon 是 72 小时内会过期的条目数，用来提示「这批人要重登了」。
-	ExpiringSoon int
+	ExpiringSoon int `json:"expiringSoon"`
 }
 
 // sessionStore 负责凭据快照的读写。

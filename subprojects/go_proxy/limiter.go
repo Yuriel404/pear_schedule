@@ -118,13 +118,13 @@ func (l *limiter) gc() {
 }
 
 type limiterStats struct {
-	Window      time.Duration
-	Limit       int
-	InFlight    int
-	MaxInFlight int
-	Passed      int64
-	Rejected    int64
-	Tracked     int
+	Window      time.Duration `json:"window"`
+	Limit       int           `json:"limit"`
+	InFlight    int           `json:"inFlight"`
+	MaxInFlight int           `json:"maxInFlight"`
+	Passed      int64         `json:"passed"`
+	Rejected    int64         `json:"rejected"`
+	Tracked     int           `json:"tracked"`
 }
 
 func (l *limiter) stats() limiterStats {
