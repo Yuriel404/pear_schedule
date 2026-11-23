@@ -191,7 +191,7 @@ func main() {
 	allowedTargets := flag.String("allowed-targets", os.Getenv("PROXY_ALLOWED_TARGETS"), "comma-separated targets: exact origin, *.suffix, or CIDR")
 	allowedOrigins := flag.String("allowed-origins", os.Getenv("PROXY_ALLOWED_ORIGINS"), "comma-separated browser origins allowed by CORS")
 	allowedTargetPorts := flag.String("allowed-target-ports", os.Getenv("PROXY_ALLOWED_TARGET_PORTS"), "comma-separated ports allowed for wildcard/CIDR target rules (default "+defaultAllowedTargetPorts+")")
-	storeFile := flag.String("store-file", envOr("PROXY_STORE_FILE", "data/proxy-sessions.json"), "session store file; empty disables persistence")
+	storeFile := flag.String("store-file", envOr("PROXY_STORE_FILE", "data/proxy-sessions.db"), "SQLite session store file; empty disables persistence")
 	storeKey := flag.String("store-key", os.Getenv("PROXY_STORE_KEY"), "AES-256 key (32 bytes, base64 or hex) used to encrypt the session store")
 	storePlaintext := flag.Bool("store-plaintext", os.Getenv("PROXY_STORE_PLAINTEXT") == "1", "allow writing the session store without encryption (not recommended)")
 	maxSessions := flag.Int("max-sessions", intEnv("PROXY_MAX_SESSIONS", defaultMaxSessions), "maximum in-memory sessions (LRU eviction)")
@@ -274,6 +274,9 @@ func main() {
 	}
 	// Shutdown 返回后请求已停，补一次落盘；checkpointLoop 里也会写，这里是兜底。
 	server.shutdown()
+	if store != nil {
+		_ = store.close()
+	}
 }
 
 func envOr(name, fallback string) string {
