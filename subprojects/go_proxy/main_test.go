@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const testAppOrigin = "https://app.example"
@@ -344,5 +345,40 @@ func TestConcurrentSendAndHasActiveLogin(t *testing.T) {
 	group.Wait()
 	if !session.hasActiveLogin() {
 		t.Fatal("JSESSIONID not detected after concurrent requests")
+	}
+}
+
+// 会话 Cookie 必须带与 TTL 一致的 MaxAge，否则浏览器关掉就丢，
+// 服务端 TTL 再长也接不上同一个会话。
+func TestSessionCookieCarriesTTL(t *testing.T) {
+	policy, err := newProxyPolicy("", testAppOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ttl = 12 * time.Hour
+	server := newProxyServerWithTTL(policy, ttl)
+
+	request := httptest.NewRequest(http.MethodPost, "/__proxy__/session", strings.NewReader("{}"))
+	request.Header.Set("Origin", testAppOrigin)
+	result := httptest.NewRecorder()
+	server.handleSession(result, request)
+
+	cookies := result.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("expected one session cookie, got %d", len(cookies))
+	}
+	cookie := cookies[0]
+	if cookie.Name != proxySessionCookieName {
+		t.Fatalf("unexpected cookie name %q", cookie.Name)
+	}
+	if cookie.MaxAge != int(ttl.Seconds()) {
+		t.Fatalf("MaxAge = %d, want %d", cookie.MaxAge, int(ttl.Seconds()))
+	}
+	if cookie.Expires.IsZero() {
+		t.Fatal("Expires must be set together with MaxAge")
+	}
+	// 测试请求是 http，没有 TLS，因此退化为 Lax，避免浏览器丢弃 None+非 Secure 的 Cookie。
+	if cookie.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("SameSite = %v, want Lax on plain http", cookie.SameSite)
 	}
 }

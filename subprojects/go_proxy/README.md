@@ -56,7 +56,8 @@ go run . --allowed-targets=https://bkjw.njust.edu.cn,https://ids.njust.edu.cn
 - 不读取 `HTTP_PROXY` / `HTTPS_PROXY`，直接连接目标站。
 - 带 `Origin` 但不在白名单的请求（含 OPTIONS 预检）返回 403，且不返回 `Access-Control-Allow-Origin`。
 - 目标站 Cookie 只保存在每个代理会话自己的 Cookie 罐里；`hasActiveLogin` 表示罐里还有未过期、非空的 `JSESSIONID`。
-- 代理会话 Cookie 为 `njust_schedule_proxy_session`，`HttpOnly`、`SameSite=None`、HTTPS 下加 `Secure`；会话 ID 为 24 字节随机数的 base64url。
+- 代理会话 Cookie 为 `njust_schedule_proxy_session`，`HttpOnly`、`SameSite=None`、HTTPS 下加 `Secure`，并带与 TTL 一致的 `Max-Age`（每次有效请求重新下发，即滑动续期）；会话 ID 为 24 字节随机数的 base64url。非 HTTPS 调试时退化为 `SameSite=Lax`，因为浏览器会丢弃不带 `Secure` 的 `SameSite=None` Cookie。
+- 会话空闲 TTL 默认 12 小时，服务端清理和浏览器 Cookie 有效期共用这个值；用 `PROXY_SESSION_TTL`（`time.ParseDuration` 语法，如 `24h`）覆盖。会话仍只存在进程内存，重启即失效。
 - 响应头只透传 `content-type` / `location` / `cache-control`；上游请求超时 40 秒。
 
 ## 与 CF Workers 版的差异

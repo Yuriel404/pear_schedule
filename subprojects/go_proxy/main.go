@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,9 +25,13 @@ import (
 
 const (
 	proxySessionCookieName = "njust_schedule_proxy_session"
-	idleSessionTimeout     = 2 * time.Hour
-	cleanupInterval        = 10 * time.Minute
-	maxRedirects           = 10
+	// 默认 12 小时：覆盖「当天离开、隔夜回来」的典型间隔。
+	// 原来是 2 小时，客户的浏览器会话基本撑不到第二天，每次都要重走完整登录。
+	defaultSessionTTL = 12 * time.Hour
+	cleanupInterval   = 10 * time.Minute
+	maxRedirects      = 10
+	// 通配域名与 CIDR 目标只允许这些端口；精确 origin 不受此限制。
+	defaultAllowedTargetPorts = "80,443,8080"
 )
 
 var (
@@ -50,6 +55,14 @@ type proxyPolicy struct {
 	allowedTargets map[string]struct{}
 	targetURLs     []*url.URL
 	allowedOrigins map[string]struct{}
+	// allowedSuffixes 形如 ".njust.edu.cn"：任意子域的 http/https 都放行，
+	// 端口仍需命中 allowedPorts。允许整段校园域名，省得每加一个二级站就改一次配置。
+	allowedSuffixes []string
+	// allowedCIDRs 用于裸 IP 目标（如 202.119.81.112:9080）。IP 目标不走后缀匹配，
+	// 必须在连接时按解析结果校验，否则等于开放代理。
+	allowedCIDRs []netip.Prefix
+	// allowedPorts 只约束后缀与 CIDR 命中的目标；精确 origin 用自己写的端口。
+	allowedPorts map[string]struct{}
 	// 仅测试使用：允许连接回环地址，以便用 httptest 起上游。
 	allowLoopback bool
 }
@@ -57,6 +70,9 @@ type proxyPolicy struct {
 type proxyServer struct {
 	policy    *proxyPolicy
 	transport http.RoundTripper
+	// sessionTTL 同时决定两件事：服务端空闲多久清会话，以及下发给浏览器的
+	// 会话 Cookie 活多久。两者必须一致，否则总有一边先失效。
+	sessionTTL time.Duration
 
 	mu       sync.RWMutex
 	sessions map[string]*proxySession
@@ -91,45 +107,79 @@ type sessionRequest struct {
 	Reset bool `json:"reset"`
 }
 
+// durationEnv 读取形如 "12h"、"90m" 的时长配置；解析失败时保留默认值并告警。
+// 用环境变量而不是再加一个 flag，是为了让部署侧不用记一套新的命令行参数。
+func durationEnv(name string, fallback time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback
+	}
+	parsed, err := time.ParseDuration(raw)
+	if err != nil || parsed <= 0 {
+		log.Printf("warning: invalid %s=%q, fallback to %s", name, raw, fallback)
+		return fallback
+	}
+	return parsed
+}
+
 func main() {
 	host := flag.String("host", "0.0.0.0", "listen host")
 	port := flag.Int("port", 8081, "listen port")
 	allowedTargets := flag.String("allowed-targets", os.Getenv("PROXY_ALLOWED_TARGETS"), "comma-separated target origins, e.g. https://bkjw.njust.edu.cn")
 	allowedOrigins := flag.String("allowed-origins", os.Getenv("PROXY_ALLOWED_ORIGINS"), "comma-separated browser origins allowed by CORS")
+	allowedTargetPorts := flag.String("allowed-target-ports", os.Getenv("PROXY_ALLOWED_TARGET_PORTS"), "comma-separated ports allowed for wildcard/CIDR target rules (default "+defaultAllowedTargetPorts+")")
+	sessionTTL := durationEnv("PROXY_SESSION_TTL", defaultSessionTTL)
 	flag.Parse()
 
-	policy, err := newProxyPolicy(*allowedTargets, *allowedOrigins)
+	policy, err := newProxyPolicyWithPorts(*allowedTargets, *allowedOrigins, *allowedTargetPorts)
 	if err != nil {
 		log.Fatal(err)
 	}
-	if len(policy.allowedTargets) == 0 {
+	if len(policy.allowedTargets) == 0 && len(policy.allowedSuffixes) == 0 && len(policy.allowedCIDRs) == 0 {
 		log.Printf("warning: no allowed targets configured, all proxy requests will be rejected")
 	}
 
-	server := newProxyServer(policy)
+	server := newProxyServerWithTTL(policy, sessionTTL)
 	go server.cleanupLoop()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/__proxy__/health", server.handleHealth)
 	mux.HandleFunc("/__proxy__/session", server.handleSession)
 	mux.HandleFunc("/__proxy__/request", server.handleRequest)
+	server.registerAdminRoutes(mux)
 
 	address := fmt.Sprintf("%s:%d", *host, *port)
-	log.Printf("Go proxy listening on http://%s (targets=%d origins=%d)", address, len(policy.allowedTargets), len(policy.allowedOrigins))
+	log.Printf(
+		"Go proxy listening on http://%s (origins=%d suffixes=%d cidrs=%d ports=%d sessionTTL=%s)",
+		address,
+		len(policy.allowedTargets),
+		len(policy.allowedSuffixes),
+		len(policy.allowedCIDRs),
+		len(policy.allowedPorts),
+		sessionTTL,
+	)
 	if err := http.ListenAndServe(address, mux); err != nil {
 		log.Fatal(err)
 	}
 }
 
 func newProxyServer(policy *proxyPolicy) *proxyServer {
+	return newProxyServerWithTTL(policy, defaultSessionTTL)
+}
+
+func newProxyServerWithTTL(policy *proxyPolicy, sessionTTL time.Duration) *proxyServer {
+	if sessionTTL <= 0 {
+		sessionTTL = defaultSessionTTL
+	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	// 不走环境变量代理：否则连接检查只能看到代理地址，看不到真实目标。
 	transport.Proxy = nil
 	transport.DialContext = policy.dialContext
 	return &proxyServer{
-		policy:    policy,
-		transport: transport,
-		sessions:  make(map[string]*proxySession),
+		policy:     policy,
+		transport:  transport,
+		sessionTTL: sessionTTL,
+		sessions:   make(map[string]*proxySession),
 	}
 }
 
@@ -266,14 +316,26 @@ func (s *proxyServer) ensureSession(w http.ResponseWriter, r *http.Request, rese
 	secureCookie := strings.EqualFold(r.URL.Scheme, "https") ||
 		strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") ||
 		r.TLS != nil
-	http.SetCookie(w, &http.Cookie{
+	cookie := &http.Cookie{
 		Name:     proxySessionCookieName,
 		Value:    sessionID,
 		HttpOnly: true,
 		Path:     "/",
 		SameSite: http.SameSiteNoneMode,
 		Secure:   secureCookie,
-	})
+	}
+	// 不写 MaxAge 就是会话 Cookie：浏览器一关就丢，服务端 TTL 再长也接不上。
+	// 每次请求都会走到这里，所以这里的 MaxAge 同时完成「滑动续期」。
+	if s.sessionTTL > 0 {
+		cookie.MaxAge = int(s.sessionTTL.Seconds())
+		cookie.Expires = time.Now().Add(s.sessionTTL)
+	}
+	// SameSite=None 的 Cookie 必须带 Secure，否则浏览器直接丢弃；
+	// 本地用 http 调试时退化成 Lax，至少能让同站请求带上会话。
+	if !secureCookie {
+		cookie.SameSite = http.SameSiteLaxMode
+	}
+	http.SetCookie(w, cookie)
 	return session
 }
 
@@ -282,7 +344,7 @@ func (s *proxyServer) cleanupLoop() {
 	defer ticker.Stop()
 
 	for range ticker.C {
-		deadline := time.Now().Add(-idleSessionTimeout)
+		deadline := time.Now().Add(-s.sessionTTL)
 		s.mu.Lock()
 		for sessionID, session := range s.sessions {
 			if session.lastAccessAt.Before(deadline) {
@@ -429,22 +491,63 @@ func leftOrigin(req *http.Request, via []*http.Request) bool {
 }
 
 func newProxyPolicy(rawTargets, rawOrigins string) (*proxyPolicy, error) {
+	return newProxyPolicyWithPorts(rawTargets, rawOrigins, "")
+}
+
+// newProxyPolicyWithPorts 解析目标白名单，支持三种写法混用：
+//
+//	https://bkjw.njust.edu.cn   精确 origin（端口随写法）
+//	*.njust.edu.cn / njust.edu.cn  任意子域（含自身），http/https 均可
+//	202.119.0.0/16 / 202.119.81.112  按解析后的 IP 判断，端口受限
+func newProxyPolicyWithPorts(rawTargets, rawOrigins, rawTargetPorts string) (*proxyPolicy, error) {
 	policy := &proxyPolicy{
 		allowedTargets: make(map[string]struct{}),
 		allowedOrigins: make(map[string]struct{}),
+		allowedPorts:   make(map[string]struct{}),
 	}
-	for _, item := range splitList(rawTargets) {
-		key, err := parseOrigin(item)
-		if err != nil {
-			return nil, fmt.Errorf("invalid allowed target %q: %w", item, err)
+	ports := splitList(rawTargetPorts)
+	if len(ports) == 0 {
+		ports = splitList(defaultAllowedTargetPorts)
+	}
+	for _, item := range ports {
+		if _, err := strconv.Atoi(item); err != nil {
+			return nil, fmt.Errorf("invalid target port %q", item)
 		}
-		if _, ok := policy.allowedTargets[key]; ok {
+		policy.allowedPorts[item] = struct{}{}
+	}
+
+	for _, item := range splitList(rawTargets) {
+		// 带 scheme 的一律按精确 origin 处理，保持原有语义与端口。
+		if strings.Contains(item, "://") {
+			key, err := parseOrigin(item)
+			if err != nil {
+				return nil, fmt.Errorf("invalid allowed target %q: %w", item, err)
+			}
+			if _, ok := policy.allowedTargets[key]; ok {
+				continue
+			}
+			policy.allowedTargets[key] = struct{}{}
+			target, _ := url.Parse(key + "/")
+			policy.targetURLs = append(policy.targetURLs, target)
 			continue
 		}
-		policy.allowedTargets[key] = struct{}{}
-		target, _ := url.Parse(key + "/")
-		policy.targetURLs = append(policy.targetURLs, target)
+		// 含 "/" 或本身就是 IP，按地址段处理。
+		if prefix, ok, err := parseAddressPattern(item); err != nil {
+			return nil, err
+		} else if ok {
+			policy.allowedCIDRs = append(policy.allowedCIDRs, prefix)
+			continue
+		}
+		// 其余按域名后缀处理：*.njust.edu.cn、.njust.edu.cn、njust.edu.cn 等价。
+		suffix := strings.ToLower(strings.TrimSpace(item))
+		suffix = strings.TrimPrefix(suffix, "*.")
+		suffix = strings.TrimPrefix(suffix, ".")
+		if suffix == "" || strings.ContainsAny(suffix, "/*:") {
+			return nil, fmt.Errorf("invalid allowed target %q", item)
+		}
+		policy.allowedSuffixes = append(policy.allowedSuffixes, suffix)
 	}
+
 	for _, item := range splitList(rawOrigins) {
 		key, err := parseOrigin(item)
 		if err != nil {
@@ -453,6 +556,21 @@ func newProxyPolicy(rawTargets, rawOrigins string) (*proxyPolicy, error) {
 		policy.allowedOrigins[key] = struct{}{}
 	}
 	return policy, nil
+}
+
+// parseAddressPattern 识别 CIDR 或单个 IP；不是地址写法时返回 ok=false。
+func parseAddressPattern(item string) (netip.Prefix, bool, error) {
+	if strings.Contains(item, "/") {
+		prefix, err := netip.ParsePrefix(item)
+		if err != nil {
+			return netip.Prefix{}, false, fmt.Errorf("invalid allowed target %q: %w", item, err)
+		}
+		return prefix.Masked(), true, nil
+	}
+	if addr, err := netip.ParseAddr(item); err == nil {
+		return netip.PrefixFrom(addr, addr.BitLen()), true, nil
+	}
+	return netip.Prefix{}, false, nil
 }
 
 func splitList(raw string) []string {
@@ -501,10 +619,45 @@ func (p *proxyPolicy) checkTarget(u *url.URL) error {
 	if err != nil {
 		return fmt.Errorf("%w: %v", errTargetNotAllowed, err)
 	}
-	if _, ok := p.allowedTargets[key]; !ok {
-		return fmt.Errorf("%w: %s", errTargetNotAllowed, key)
+	if _, ok := p.allowedTargets[key]; ok {
+		return nil
 	}
-	return nil
+	host := strings.ToLower(u.Hostname())
+	if p.hostMatchesSuffix(host) && p.portAllowed(u) {
+		return nil
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && p.ipAllowed(ip) && p.portAllowed(u) {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", errTargetNotAllowed, key)
+}
+
+func (p *proxyPolicy) hostMatchesSuffix(host string) bool {
+	for _, suffix := range p.allowedSuffixes {
+		if host == suffix || strings.HasSuffix(host, "."+suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *proxyPolicy) ipAllowed(ip netip.Addr) bool {
+	for _, prefix := range p.allowedCIDRs {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// portAllowed 只用于后缀与 CIDR 命中的目标；精确 origin 自带端口。
+func (p *proxyPolicy) portAllowed(u *url.URL) bool {
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[strings.ToLower(u.Scheme)]
+	}
+	_, ok := p.allowedPorts[port]
+	return ok
 }
 
 func (p *proxyPolicy) allowsOrigin(origin string) bool {
@@ -524,13 +677,21 @@ func (p *proxyPolicy) dialContext(ctx context.Context, network, address string) 
 		return nil, err
 	}
 	var ips []netip.Addr
-	if ip, err := netip.ParseAddr(host); err == nil {
-		ips = []netip.Addr{ip}
+	literal, literalErr := netip.ParseAddr(host)
+	if literalErr == nil {
+		// 裸 IP 目标不走「公网即可」的宽松判断：必须显式落在允许的地址段内，
+		// 否则白名单写了个域名后缀就等于对外开放了任意 IP。
+		if !p.ipAllowed(literal) {
+			return nil, fmt.Errorf("%w: %s is not in allowed target ranges", errTargetNotAllowed, literal)
+		}
+		ips = []netip.Addr{literal}
 	} else if ips, err = net.DefaultResolver.LookupNetIP(ctx, "ip", host); err != nil {
 		return nil, err
 	}
 	for _, ip := range ips {
-		if !p.isPublicAddr(ip) {
+		// 域名解析结果只要求是公网地址（拒绝回环/内网/CGNAT），
+		// 具体允许哪个站由 host 白名单决定。
+		if literalErr != nil && !p.isPublicAddr(ip) {
 			return nil, fmt.Errorf("%w: %s resolves to %s", errTargetNotAllowed, host, ip)
 		}
 	}
