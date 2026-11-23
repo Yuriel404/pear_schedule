@@ -45,6 +45,7 @@ func (s *proxyServer) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/__admin__/", s.handleAdminPage)
 	mux.HandleFunc("/__admin__/api/status", s.handleAdminStatus)
 	mux.HandleFunc("/__admin__/api/sessions", s.handleAdminSessions)
+	mux.HandleFunc("/__admin__/api/metrics", s.handleAdminMetrics)
 	mux.HandleFunc("/__admin__/api/kick", s.handleAdminKick)
 	mux.HandleFunc("/__admin__/api/purge", s.handleAdminPurge)
 }
@@ -117,6 +118,17 @@ func (s *proxyServer) adminStatusSnapshot() adminStatus {
 		status.Store = s.store.stats()
 	}
 	return status
+}
+
+func (s *proxyServer) handleAdminMetrics(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	if s.metrics == nil {
+		writeJSON(w, http.StatusOK, metricsSnapshot{})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.metrics.snapshot())
 }
 
 func (s *proxyServer) handleAdminSessions(w http.ResponseWriter, r *http.Request) {
@@ -303,9 +315,18 @@ const adminPageHTML = `<!DOCTYPE html>
   .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
   .tag { font-size: 12px; padding: 1px 6px; border-radius: 4px; background: #e8f0fe; color: #1a56db; }
   .tag.warn { background: #fff4e5; color: #b45309; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin: 18px 0 4px; }
+  .chart { background: #fff; border: 1px solid #e5e5ea; border-radius: 10px; padding: 10px 12px; }
+  .chart h2, h2.sec { font-size: 13px; margin: 0 0 6px; color: #6b6b70; font-weight: 600; }
+  .chart svg { width: 100%; height: 92px; display: block; }
+  .legend { font-size: 11px; color: #8e8e93; display: flex; gap: 12px; margin-top: 4px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  h2.sec { margin: 20px 0 8px; }
   @media (prefers-color-scheme: dark) {
     body { background: #1c1c1e; color: #f2f2f7; }
     .card, table { background: #2c2c2e; border-color: #3a3a3c; }
+    .chart { background: #2c2c2e; border-color: #3a3a3c; }
+    h2.sec { color: #a1a1a6; }
     th { background: #242426; color: #a1a1a6; }
     th, td { border-color: #3a3a3c; }
     button { background: #2c2c2e; border-color: #48484a; color: #f2f2f7; }
@@ -325,6 +346,37 @@ const adminPageHTML = `<!DOCTYPE html>
 <table>
   <thead><tr><th>学号 / 会话</th><th>来源 IP</th><th>UA</th><th>空闲</th><th>Cookie</th><th>登录态</th><th>凭据剩余</th><th>请求</th><th></th></tr></thead>
   <tbody id="rows"><tr><td colspan="9" class="muted">加载中…</td></tr></tbody>
+</table>
+
+<div class="charts">
+  <div class="chart">
+    <h2>每分钟请求（最近 60 分钟）</h2>
+    <div id="chartReq"></div>
+    <div class="legend">
+      <span><span class="dot" style="background:#1a56db"></span>请求</span>
+      <span><span class="dot" style="background:#d92d20"></span>异常</span>
+    </div>
+  </div>
+  <div class="chart">
+    <h2>平均耗时（毫秒 / 分钟）</h2>
+    <div id="chartLat"></div>
+    <div class="legend">
+      <span><span class="dot" style="background:#0e9384"></span>平均耗时</span>
+      <span id="latSummary"></span>
+    </div>
+  </div>
+</div>
+
+<h2 class="sec">上游目标</h2>
+<table>
+  <thead><tr><th>目标</th><th>请求</th><th>异常</th><th>被拦</th><th>最后状态</th><th>最后请求</th></tr></thead>
+  <tbody id="targets"><tr><td colspan="6" class="muted">暂无数据</td></tr></tbody>
+</table>
+
+<h2 class="sec">异常分类</h2>
+<table>
+  <thead><tr><th>类型</th><th>次数</th></tr></thead>
+  <tbody id="outcomes"><tr><td colspan="2" class="muted">暂无数据</td></tr></tbody>
 </table>
 <script>
 function fmt(sec) {
@@ -351,17 +403,81 @@ function card(k, v, warn) {
   return '<div class="card"><div class="k">' + k + '</div><div class="v">' + v +
     (warn ? ' <span class="tag warn">注意</span>' : '') + '</div></div>';
 }
+// 两条折线共用一套纵轴（请求量级远大于异常数，分开画会把异常压成一条直线）。
+function chartTwo(first, second, colorA, colorB) {
+  const w = 600, h = 92, pad = 4;
+  const max = Math.max(1, Math.max.apply(null, first.concat(second)));
+  function line(values, color) {
+    const points = values.map(function (v, i) {
+      const x = pad + (w - pad * 2) * (i / Math.max(1, values.length - 1));
+      const y = h - pad - (h - pad * 2) * (v / max);
+      return x.toFixed(1) + "," + y.toFixed(1);
+    }).join(" ");
+    return '<polyline fill="none" stroke="' + color + '" stroke-width="1.5" points="' + points + '"/>';
+  }
+  return '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+    line(first, colorA) + line(second, colorB) + "</svg>";
+}
+function chartOne(values, color) {
+  return chartTwo(values, [], color, color);
+}
+const OUTCOME_LABELS = {
+  ok: "成功", invalid_request: "请求格式错误", rate_limited: "本地限流",
+  target_denied: "目标被拒", upstream_error: "上游连接失败", upstream_timeout: "上游超时",
+  upstream_4xx: "上游 4xx", upstream_5xx: "上游 5xx", upstream_blocked: "上游 403/429",
+  session_required: "会话缺失", origin_denied: "来源被拒", preflight: "CORS 预检"
+};
+
 async function load() {
-  const status = await (await fetch("api/status")).json();
-  const data = await (await fetch("api/sessions")).json();
+  const [status, data, metrics] = await Promise.all([
+    fetch("api/status").then(function (r) { return r.json(); }),
+    fetch("api/sessions").then(function (r) { return r.json(); }),
+    fetch("api/metrics").then(function (r) { return r.json(); })
+  ]);
   const store = status.store || {};
+  const latency = metrics.latency || {};
+  const total = metrics.totalRequests || 0;
+  const errorRate = total > 0 ? ((metrics.totalErrors || 0) * 100 / total) : 0;
   document.getElementById("cards").innerHTML =
     card("内存会话", status.sessions + " / " + status.maxSessions) +
     card("凭据库条目", (store.entries || 0) + " / " + (store.maxEntries || "-")) +
     card("即将过期", (store.expiringSoon || 0) + " 条", (store.expiringSoon || 0) > 0) +
-    card("累计请求", status.requests) +
-    card("限流命中", status.limiter.rejected) +
+    card("近 60 分钟请求", total) +
+    card("错误率", errorRate.toFixed(1) + "%", errorRate >= 20) +
+    card("p95 耗时", (latency.p95 || 0) + " ms") +
+    card("上游拦截", metrics.suspected ? "疑似被拉黑" : "正常", metrics.suspected) +
     card("加密", store.encrypted ? "AES-GCM" : "明文", !store.encrypted);
+
+  const series = metrics.series || [];
+  document.getElementById("chartReq").innerHTML = chartTwo(
+    series.map(function (p) { return p.requests; }),
+    series.map(function (p) { return p.errors; }),
+    "#1a56db", "#d92d20");
+  document.getElementById("chartLat").innerHTML = chartOne(
+    series.map(function (p) { return p.avgMs; }), "#0e9384");
+  document.getElementById("latSummary").textContent =
+    "p50 " + (latency.p50 || 0) + " ms · p95 " + (latency.p95 || 0) +
+    " ms · 最大 " + (latency.max || 0) + " ms · 样本 " + (latency.count || 0) +
+    (metrics.flagged ? " · 累计被拦 " + metrics.flagged + " 次" : "");
+
+  const targets = metrics.targets || [];
+  document.getElementById("targets").innerHTML = targets.length
+    ? targets.map(function (t) {
+        return "<tr><td>" + esc(t.host) + "</td><td>" + t.requests + "</td><td>" +
+          t.errors + "</td><td>" + (t.flagged ? '<span class="tag warn">' + t.flagged + "</span>" : "0") +
+          "</td><td>" + (t.lastStatus || "—") + '</td><td class="muted">' + esc(t.lastSeen) + "</td></tr>";
+      }).join("")
+    : '<tr><td colspan="6" class="muted">最近没有请求</td></tr>';
+
+  const outcomes = Object.keys(metrics.outcomes || {}).map(function (key) {
+    return [key, metrics.outcomes[key]];
+  }).sort(function (a, b) { return b[1] - a[1]; });
+  document.getElementById("outcomes").innerHTML = outcomes.length
+    ? outcomes.map(function (entry) {
+        return "<tr><td>" + esc(OUTCOME_LABELS[entry[0]] || entry[0]) + "</td><td>" + entry[1] + "</td></tr>";
+      }).join("")
+    : '<tr><td colspan="2" class="muted">暂无数据</td></tr>';
+
   const rows = data.sessions || [];
   const tbody = document.getElementById("rows");
   if (!rows.length) {

@@ -88,6 +88,7 @@ type proxyServer struct {
 
 	limiter *limiter
 	store   *sessionStore
+	metrics *metrics
 
 	startedAt time.Time
 	adminUser string
@@ -318,6 +319,7 @@ func newProxyServerWithTTL(policy *proxyPolicy, sessionTTL time.Duration) *proxy
 		credentialTTL: defaultCredentialTTL,
 		maxSessions:   defaultMaxSessions,
 		limiter:       newLimiter(0, 0),
+		metrics:       newMetrics(),
 		startedAt:     time.Now(),
 		sessions:      make(map[string]*proxySession),
 		dirty:         make(map[string]struct{}),
@@ -369,15 +371,29 @@ func (s *proxyServer) handleSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *proxyServer) handleRequest(w http.ResponseWriter, r *http.Request) {
+	started := time.Now()
+	outcome := "ok"
+	host := ""
+	status := 0
+	flagged := false
+	defer func() {
+		if s.metrics != nil {
+			s.metrics.observe(outcome, host, status, time.Since(started), flagged)
+		}
+	}()
+
 	if !s.applyCORSHeaders(w, r) {
+		outcome = "origin_denied"
 		return
 	}
 	if r.Method == http.MethodOptions {
+		outcome = "preflight"
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 
 	if r.Method != http.MethodPost {
+		outcome = "invalid_request"
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "仅支持 POST 代理请求"})
 		return
 	}
@@ -385,6 +401,7 @@ func (s *proxyServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 	s.requests.Add(1)
 	// 全局并发槽先抢：解析 body 之前就把过载挡在门外，避免大批请求一起读内存。
 	if s.limiter != nil && !s.limiter.acquire() {
+		outcome = "rate_limited"
 		w.Header().Set("Retry-After", "1")
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "代理繁忙，请稍后重试"})
 		return
@@ -395,6 +412,7 @@ func (s *proxyServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 
 	var envelope proxyEnvelope
 	if err := json.NewDecoder(r.Body).Decode(&envelope); err != nil {
+		outcome = "invalid_request"
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "代理请求格式无效"})
 		return
 	}
@@ -402,19 +420,24 @@ func (s *proxyServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 	method := strings.ToUpper(strings.TrimSpace(envelope.Method))
 	rawURL := strings.TrimSpace(envelope.URL)
 	if method == "" || rawURL == "" {
+		outcome = "invalid_request"
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "代理请求缺少 method 或 url"})
 		return
 	}
 
 	targetURL, err := url.Parse(rawURL)
 	if err != nil || targetURL.Host == "" {
+		outcome = "invalid_request"
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "代理目标地址无效"})
 		return
 	}
+	host = strings.ToLower(targetURL.Hostname())
+
 	var bodyBytes []byte
 	if envelope.BodyBase64 != nil && *envelope.BodyBase64 != "" {
 		decoded, err := base64.StdEncoding.DecodeString(*envelope.BodyBase64)
 		if err != nil {
+			outcome = "invalid_request"
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "代理请求格式无效"})
 			return
 		}
@@ -424,6 +447,7 @@ func (s *proxyServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 	session := s.ensureSession(w, r, false)
 	if s.limiter != nil {
 		if ok, retry := s.limiter.allow(session.id); !ok {
+			outcome = "rate_limited"
 			seconds := int(retry.Seconds()) + 1
 			w.Header().Set("Retry-After", strconv.Itoa(seconds))
 			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "请求过于频繁，请稍后重试"})
@@ -440,19 +464,38 @@ func (s *proxyServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 		session.setAccount(account)
 		s.markDirty(session.id)
 	}
-	log.Printf("[proxy][request] method=%s url=%s followRedirects=%t", method, rawURL, envelope.FollowRedirects)
+	log.Printf("[proxy][request] method=%s url=%s followRedirects=%t", method, redactURL(rawURL), envelope.FollowRedirects)
 	response, err := session.send(method, targetURL, envelope.Headers, bodyBytes, envelope.FollowRedirects)
 	if err != nil {
 		log.Printf("proxy request failed: %v", err)
-		if errors.Is(err, errTargetNotAllowed) {
+		switch {
+		case errors.Is(err, errTargetNotAllowed):
+			outcome = "target_denied"
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "代理目标不被允许"})
-			return
+		case isTimeoutError(err):
+			outcome = "upstream_timeout"
+			writeJSON(w, http.StatusGatewayTimeout, map[string]string{"error": "上游响应超时"})
+		default:
+			outcome = "upstream_error"
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "代理请求失败"})
 		}
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "代理请求失败"})
 		return
 	}
+	status = response.StatusCode
+	// 登录页 / 冻结页 / 403 / 429 都算「上游不认这张会话」，后台据此判断是否被拉黑。
+	flagged = detectUpstreamFlag(status, response.Body)
+	switch {
+	case status >= 500:
+		outcome = "upstream_5xx"
+	case status == http.StatusForbidden || status == http.StatusTooManyRequests:
+		outcome = "upstream_blocked"
+	case status >= 400:
+		outcome = "upstream_4xx"
+	default:
+		outcome = "ok"
+	}
 	hasActiveLogin := session.hasActiveLogin()
-	log.Printf("[proxy][response] method=%s url=%s status=%d hasActiveLogin=%t", method, rawURL, response.StatusCode, hasActiveLogin)
+	log.Printf("[proxy][response] method=%s url=%s status=%d hasActiveLogin=%t", method, redactURL(rawURL), response.StatusCode, hasActiveLogin)
 
 	writeJSON(w, http.StatusOK, proxyResponse{
 		StatusCode:     response.StatusCode,
@@ -461,6 +504,38 @@ func (s *proxyServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 		BodyBase64:     base64.StdEncoding.EncodeToString(response.Body),
 		HasActiveLogin: hasActiveLogin,
 	})
+}
+
+// redactURL 抹掉一次性票据与可能的凭据参数，只保留 host/path 用于定位。
+// 代理日志会落盘，ST-/code/token 这类参数不该原样留在里面。
+func redactURL(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	query := parsed.Query()
+	changed := false
+	for key := range query {
+		switch strings.ToLower(key) {
+		case "ticket", "st", "code", "token", "access_token", "password", "pwd":
+			query.Set(key, "***")
+			changed = true
+		}
+	}
+	if changed {
+		parsed.RawQuery = query.Encode()
+	}
+	return parsed.String()
+}
+
+// isTimeoutError 区分「上游不回话」和「连不上/写失败」，后台的异常分类要分开看。
+func isTimeoutError(err error) bool {
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	text := err.Error()
+	return strings.Contains(text, "context deadline exceeded") || strings.Contains(text, "Timeout")
 }
 
 func (s *proxyServer) ensureSession(w http.ResponseWriter, r *http.Request, reset bool) *proxySession {
