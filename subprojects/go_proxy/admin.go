@@ -34,6 +34,8 @@ type sessionRow struct {
 	Account     string `json:"account,omitempty"`
 	RemoteIP    string `json:"remoteIp,omitempty"`
 	UserAgent   string `json:"userAgent,omitempty"`
+	// Dormant 表示这条只在凭据库里（内存会话已被清理），下次带 cookie 回来会恢复。
+	Dormant bool `json:"dormant,omitempty"`
 	// ExpiresIn 是罐子里最早到期的 cookie 还剩多久（空字符串表示没有限期）。
 	ExpiresIn string `json:"expiresIn,omitempty"`
 }
@@ -124,8 +126,10 @@ func (s *proxyServer) handleAdminSessions(w http.ResponseWriter, r *http.Request
 	now := time.Now()
 	s.mu.RLock()
 	rows := make([]sessionRow, 0, len(s.sessions))
+	inMemory := make(map[string]struct{}, len(s.sessions))
 	for id, session := range s.sessions {
 		ip, userAgent, account := session.meta()
+		inMemory[id] = struct{}{}
 		row := sessionRow{
 			ID:          shortID(id),
 			CreatedAt:   session.createdAt.Format("2006-01-02 15:04:05"),
@@ -144,6 +148,33 @@ func (s *proxyServer) handleAdminSessions(w http.ResponseWriter, r *http.Request
 		rows = append(rows, row)
 	}
 	s.mu.RUnlock()
+
+	// 内存里没有、凭据库里还留着的条目也列出来：重启后或长时间没人访问时，
+	// 后台必须还能看到「这些人手里还有票」，否则等于看不见底盘。
+	if s.store != nil {
+		for _, entry := range s.store.list() {
+			if _, ok := inMemory[entry.SessionID]; ok {
+				continue
+			}
+			row := sessionRow{
+				ID:          shortID(entry.SessionID),
+				CreatedAt:   entry.CreatedAt.Format("2006-01-02 15:04:05"),
+				LastSeen:    entry.LastSeen.Format("2006-01-02 15:04:05"),
+				IdleSeconds: int64(now.Sub(entry.LastSeen).Seconds()),
+				Cookies:     entry.Cookies,
+				HasLogin:    entry.Cookies > 0,
+				Account:     entry.Account,
+				RemoteIP:    entry.RemoteIP,
+				UserAgent:   entry.UserAgent,
+				Dormant:     true,
+			}
+			if !entry.ExpiresAt.IsZero() {
+				row.ExpiresIn = entry.ExpiresAt.Sub(now).Truncate(time.Minute).String()
+			}
+			rows = append(rows, row)
+		}
+	}
+
 	sort.Slice(rows, func(a, b int) bool { return rows[a].IdleSeconds < rows[b].IdleSeconds })
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": rows, "store": s.adminStatusSnapshot().Store})
 }
@@ -161,26 +192,37 @@ func (s *proxyServer) handleAdminKick(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "缺少会话 id"})
 		return
 	}
-	var kicked bool
+	var kickedID string
 	s.mu.Lock()
-	for id, session := range s.sessions {
+	for id := range s.sessions {
 		if shortID(id) == target || id == target {
-			s.persistLocked(id, session)
 			delete(s.sessions, id)
 			s.limiter.forget(id)
-			kicked = true
+			kickedID = id
 			break
 		}
 	}
 	s.mu.Unlock()
-	if !kicked {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "没有这个会话"})
+
+	// 「踢出」必须是彻底清除：只删内存、留着凭据库，用户一刷新就会恢复，
+	// 看起来像没踢掉。所以内存和凭据库一起删。
+	if kickedID != "" {
+		if s.store != nil {
+			s.store.remove(kickedID)
+			_ = s.store.flush()
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "kicked": shortID(kickedID)})
 		return
 	}
 	if s.store != nil {
-		_ = s.store.flush()
+		if id, ok := s.store.find(target); ok {
+			s.store.remove(id)
+			_ = s.store.flush()
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "kicked": shortID(id), "dormant": true})
+			return
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "kicked": target})
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "没有这个会话"})
 }
 
 // handleAdminPurge 主动踢掉空闲超过 older 的会话，对应「清理长时间不用的会话」。
@@ -329,14 +371,16 @@ async function load() {
       const account = r.account
         ? "<strong>" + esc(r.account) + "</strong>"
         : (r.hasLogin ? '<span class="muted">未记录</span>' : '<span class="muted">未登录</span>');
-      return "<tr><td>" + account +
+      const state = r.dormant ? ' <span class="tag warn" title="只在凭据库里，带 cookie 回来会恢复">休眠</span>' : "";
+      const action = r.dormant ? "清除" : "踢出";
+      return "<tr><td>" + account + state +
         '<div class="muted" style="font-size:11px">' + esc(r.id) + "</div></td>" +
         "<td>" + (r.remoteIp ? esc(r.remoteIp) : "—") + "</td>" +
         '<td class="ua" title="' + esc(r.userAgent || "") + '">' + esc(uaShort(r.userAgent)) + "</td>" +
         "<td>" + fmt(r.idleSeconds) + "</td><td>" + r.cookies + "</td>" +
         "<td>" + (r.hasLogin ? '<span class="tag">已登录</span>' : '<span class="muted">无</span>') +
         "</td><td>" + (r.expiresIn || "—") + "</td><td>" + r.requests +
-        '</td><td><button onclick="kick(\'' + r.id + '\')">踢出</button></td></tr>';
+        '</td><td><button onclick="kick(\'' + r.id + '\')">' + action + "</button></td></tr>";
     }).join("");
   }
   document.getElementById("updated").textContent = "更新于 " + new Date().toLocaleTimeString() +

@@ -352,6 +352,84 @@ func (s *sessionStore) stats() storeStats {
 	return stats
 }
 
+// storeSummary 是后台展示用的条目摘要，不含 cookie 值。
+type storeSummary struct {
+	SessionID string    `json:"id"`
+	CreatedAt time.Time `json:"createdAt"`
+	LastSeen  time.Time `json:"lastSeen"`
+	Cookies   int       `json:"cookies"`
+	RemoteIP  string    `json:"remoteIp,omitempty"`
+	UserAgent string    `json:"userAgent,omitempty"`
+	Account   string    `json:"account,omitempty"`
+	ExpiresAt time.Time `json:"expiresAt,omitempty"`
+}
+
+// list 返回凭据库里的全部条目，按最近使用倒序。
+func (s *sessionStore) list() []storeSummary {
+	if !s.enabled() {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	items := make([]storeSummary, 0, len(s.entries))
+	for _, entry := range s.entries {
+		summary := storeSummary{
+			SessionID: entry.SessionID,
+			CreatedAt: entry.CreatedAt,
+			LastSeen:  entry.LastSeen,
+			Cookies:   len(entry.Cookies),
+			RemoteIP:  entry.RemoteIP,
+			UserAgent: entry.UserAgent,
+			Account:   entry.Account,
+		}
+		for _, cookie := range entry.Cookies {
+			if cookie.expired(now) || cookie.Expires.IsZero() {
+				continue
+			}
+			if summary.ExpiresAt.IsZero() || cookie.Expires.Before(summary.ExpiresAt) {
+				summary.ExpiresAt = cookie.Expires
+			}
+		}
+		items = append(items, summary)
+	}
+	sort.Slice(items, func(a, b int) bool { return items[a].LastSeen.After(items[b].LastSeen) })
+	return items
+}
+
+// remove 精确删除一条凭据；后台按前缀匹配后调用它。
+func (s *sessionStore) remove(id string) bool {
+	if !s.enabled() {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.entries[id]; !ok {
+		return false
+	}
+	delete(s.entries, id)
+	s.dirty = true
+	return true
+}
+
+// find 按完整 id 或展示用前缀找条目，返回完整 id。
+func (s *sessionStore) find(prefix string) (string, bool) {
+	if !s.enabled() || prefix == "" {
+		return "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.entries[prefix]; ok {
+		return prefix, true
+	}
+	for id := range s.entries {
+		if shortID(id) == prefix {
+			return id, true
+		}
+	}
+	return "", false
+}
+
 // parseStoreKey 接受 base64 或 hex 的 32 字节密钥。
 func parseStoreKey(raw string) ([]byte, error) {
 	value := string(bytes.TrimSpace([]byte(raw)))
