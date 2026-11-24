@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'diagnostic_sink.dart';
+import 'form_encoding.dart';
 import 'network_retry.dart';
 import 'session_cookie_jar.dart';
 
@@ -89,7 +90,7 @@ class NjustSession {
       'POST',
       uri,
       headers: requestHeaders,
-      bodyBytes: utf8.encode(Uri(queryParameters: fields).query),
+      bodyBytes: utf8.encode(encodeFormFields(fields)),
       followRedirects: followRedirects,
       label: label,
       redactResponse: redactResponse,

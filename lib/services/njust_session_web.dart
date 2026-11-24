@@ -4,6 +4,7 @@ import 'package:http/browser_client.dart';
 import 'package:http/http.dart' as http;
 
 import 'diagnostic_sink.dart';
+import 'form_encoding.dart';
 import 'network_retry.dart';
 import 'web_proxy_config.dart';
 import 'web_network_options.dart';
@@ -110,7 +111,7 @@ class NjustSession {
         ...headers,
         'Content-Type': 'application/x-www-form-urlencoded',
       },
-      bodyBytes: utf8.encode(Uri(queryParameters: fields).query),
+      bodyBytes: utf8.encode(encodeFormFields(fields)),
       followRedirects: followRedirects,
       label: label,
       redactResponse: redactResponse,
