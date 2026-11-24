@@ -3,20 +3,20 @@ import 'dart:convert';
 import 'package:http/browser_client.dart';
 import 'package:http/http.dart' as http;
 
-import 'diagnostic_log.dart';
+import 'diagnostic_sink.dart';
 import 'network_retry.dart';
 import 'web_proxy_config.dart';
 import 'web_network_options.dart';
 
 class NjustSession {
-  NjustSession({BrowserClient? client, DiagnosticLog? diagnostics})
+  NjustSession({BrowserClient? client, DiagnosticSink? diagnostics})
     : _client = client ?? BrowserClient(),
       _diagnostics = diagnostics {
     _client.withCredentials = true;
   }
 
   final BrowserClient _client;
-  final DiagnosticLog? _diagnostics;
+  final DiagnosticSink? _diagnostics;
   bool _hasActiveLogin = false;
   bool _didInitializeProxySession = false;
 
