@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../data/exam_score_disclaimer.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../widgets/course_code_link.dart';
 import '../models/exam_entry.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/data_disclaimer_gate.dart';
 import '../widgets/exam_editor_dialog.dart';
 
 class ExamsPage extends StatefulWidget {
@@ -16,6 +20,26 @@ class ExamsPage extends StatefulWidget {
 
 class _ExamsPageState extends State<ExamsPage> {
   late final ExamsViewModel viewModel = AppScope.of(context).exams;
+
+  /// 「考试信息」免责声明是否已不再提示。
+  static const _disclaimerKey = 'exams_disclaimer_accepted_v1';
+
+  @override
+  void initState() {
+    super.initState();
+    // 首帧之后再推路由：initState 期间 Navigator 还没就绪。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        maybeShowDataDisclaimer(
+          context,
+          storageKey: _disclaimerKey,
+          title: examsDisclaimerTitle,
+          content: examsDisclaimerText,
+        ),
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -99,6 +123,9 @@ class _ExamsPageState extends State<ExamsPage> {
     }
 
     return ListView(
+      // 底部多留一截：右下角的「新增考试」是悬浮按钮，不留白时最后一张卡
+      // 会被它压住——用户能滚动，但滚到底也看不全，等于永远少一条。
+      padding: const EdgeInsets.only(bottom: 88),
       children: [
         if (!viewModel.isLoggedIn)
           Container(
@@ -174,7 +201,9 @@ class _ExamsPageState extends State<ExamsPage> {
         const SizedBox(height: 18),
         for (final exam in exams)
           Padding(
-            padding: const EdgeInsets.only(bottom: 14),
+            // 间距要压过卡片阴影（下移 10 + 模糊 18）：14 时阴影会盖到下一张
+            // 卡片顶边，看起来像两张卡叠在一起。
+            padding: const EdgeInsets.only(bottom: 20),
             child: _ExamCard(
               exam: exam,
               onEdit: exam.isCustom ? () => _openEditor(exam) : null,
@@ -250,28 +279,11 @@ class _ExamCard extends StatelessWidget {
                     PopupMenuItem(value: 'delete', child: Text('删除')),
                   ],
                 ),
-              if (exam.seatNumber.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.accentTint(context),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Text(
-                    '座位 ${exam.seatNumber}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.accentDeep(context),
-                    ),
-                  ),
-                ),
             ],
           ),
           const SizedBox(height: 14),
+          // 时间、地点、座位一律走 Wrap 换行：之前座位号挤在标题行末尾，
+          // 标题稍长就会被压成一条缝，窄屏上还会和「更多」按钮贴在一起。
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -282,6 +294,11 @@ class _ExamCard extends StatelessWidget {
                 _ExamChip(
                   icon: Icons.location_on_outlined,
                   label: exam.examRoom,
+                ),
+              if (exam.seatNumber.isNotEmpty)
+                _ExamChip(
+                  icon: Icons.event_seat_outlined,
+                  label: '座位 ${exam.seatNumber}',
                 ),
             ],
           ),
@@ -310,12 +327,18 @@ class _ExamChip extends StatelessWidget {
         children: [
           Icon(icon, size: 16, color: AppColors.accentDeep(context)),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary(context),
+          // 教务的时间/地点偶尔会很长：给一个省略号上限，避免芯片把整行
+          // 撑出屏幕（Wrap 只换行，不负责收窄单个子项）。
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary(context),
+              ),
             ),
           ),
         ],

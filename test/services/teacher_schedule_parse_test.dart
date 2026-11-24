@@ -165,6 +165,63 @@ void main() {
       expect(entry.displayName, '装备防护技术');
     });
 
+    test('展示用的课程编号剥掉教学班序号，原文与去重指纹不受影响', () {
+      const html =
+          '<table id="dataList"><tr>'
+          '<td>1</td><td>临班1</td><td>30</td>'
+          '<td>YT000105-0</td><td>装备防护技术</td><td>宗士增</td>'
+          '<td>000</td><td>5080910</td><td>江阴致源B107</td>'
+          '<td>7-11</td><td>全周</td><td></td>'
+          '</tr><tr>'
+          '<td>2</td><td>临班2</td><td>30</td>'
+          '<td>YT000105-1</td><td>装备防护技术</td><td>宗士增</td>'
+          '<td>000</td><td>5080910</td><td>江阴致源B107</td>'
+          '<td>7-11</td><td>全周</td><td></td>'
+          '</tr></table>';
+      final entries = NjustJwcService.parseTeacherScheduleHtml(html);
+
+      // `-0` / `-1` 是教学班序号，不是课程号：展示与查大纲都用纯课程号。
+      expect(entries.map((entry) => entry.courseCodeForDisplay), [
+        'YT000105',
+        'YT000105',
+      ]);
+      // 原文保留，跨页去重才不会把两个教学班当成同一行。
+      expect(entries.map((entry) => entry.courseCode), [
+        'YT000105-0',
+        'YT000105-1',
+      ]);
+    });
+
+    test('课程号本身没有后缀时原样返回；空值不抛异常', () {
+      const html =
+          '<table id="dataList"><tr>'
+          '<td>1</td><td>临班1</td><td>30</td>'
+          '<td>10063001</td><td>高等数学</td><td>某老师</td>'
+          '<td>011</td><td>10102</td><td>Ⅳ-A101</td>'
+          '<td>1-16</td><td>全周</td><td></td>'
+          '</tr></table>';
+      expect(
+        NjustJwcService.parseTeacherScheduleHtml(html).single.courseCodeForDisplay,
+        '10063001',
+      );
+
+      const emptyCodeEntry = TeacherCourseEntry(
+        serialNo: '1',
+        className: '',
+        capacity: '',
+        courseCode: '',
+        courseName: '',
+        teacher: '',
+        department: '',
+        timeCode: '',
+        location: '',
+        weeksText: '',
+        oddEvenText: '',
+        groupName: '',
+      );
+      expect(emptyCodeEntry.courseCodeForDisplay, isEmpty);
+    });
+
     test('开课时间编码 5080910 → 周五 8-10 节', () {
       final html = '<table id="dataList"><tr><th>x</th></tr>$row1</table>';
       final slots = NjustJwcService.parseTeacherScheduleHtml(html).single.slots;

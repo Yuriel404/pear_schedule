@@ -15,6 +15,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import com.njustschedule.njust_schedule.widget.WidgetUpdater
 import com.njustschedule.njust_schedule.widget.WidgetPinBridge
 import com.njustschedule.njust_schedule.widget.CourseNotificationManager
+import com.njustschedule.njust_schedule.widget.ExamNotificationManager
 import com.njustschedule.njust_schedule.widget.WidgetScheduler
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -31,6 +32,8 @@ class MainActivity : FlutterActivity() {
     private var githubOAuthChannel: MethodChannel? = null
     private var pendingBaiduOAuthUri: Uri? = null
     private var pendingGithubOAuthUri: Uri? = null
+    private var widgetRouteChannel: MethodChannel? = null
+    private var pendingWidgetRoute: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -39,6 +42,26 @@ class MainActivity : FlutterActivity() {
         // 原生层只负责读取并暂存，Dart 启动后再主动取走并进入恢复页。
         pendingBackupUri = backupUriOf(intent)
         routeOAuthUri(oauthUriOf(intent))
+        // 原生发的考试提醒不经过 flutter_local_notifications，payload 只能靠
+        // 这里转交：冷启动读 intent extra，运行中由 onNewIntent 主动通知。
+        pendingWidgetRoute = intent?.getStringExtra(ExamNotificationManager.EXTRA_ROUTE)
+        intent?.removeExtra(ExamNotificationManager.EXTRA_ROUTE)
+        val widgetRouteChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/widget_route",
+        )
+        this.widgetRouteChannel = widgetRouteChannel
+        widgetRouteChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "takeInitial" -> {
+                    val route = pendingWidgetRoute
+                    pendingWidgetRoute = null
+                    result.success(route)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
         val backupChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "njust_schedule/opened_backup",
@@ -256,6 +279,11 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
         if (routeOAuthUri(oauthUriOf(intent))) {
             return
+        }
+        val route = intent.getStringExtra(ExamNotificationManager.EXTRA_ROUTE)
+        if (!route.isNullOrBlank()) {
+            pendingWidgetRoute = route
+            widgetRouteChannel?.invokeMethod("available", null)
         }
         val backupUri = backupUriOf(intent)
         if (backupUri != null) {

@@ -58,6 +58,15 @@ class TeacherCourseEntry {
   String get displayName =>
       groupName.isEmpty ? courseName : '$courseName-$groupName';
 
+  /// 展示与「查看课程大纲」用的课程编号。
+  ///
+  /// 教务「开课编号」列是 `课程号-课序号`（真实样本 `YT000105-0`），`-0` 是
+  /// 这条开课记录的教学班序号，不属于课程号；大纲库按纯课程号索引，带上它
+  /// 会查不到。展示一律剥掉后缀，但 [courseCode] 原文保持不变——跨页去重
+  /// 指纹（`_rowFingerprint`）必须用它，否则同一门课的不同教学班会撞成一行。
+  String get courseCodeForDisplay =>
+      courseCode.trim().replaceFirst(RegExp(r'-\d{1,3}$'), '');
+
   /// 合班课拆出来的班级列表。
   List<String> get classNames {
     return className

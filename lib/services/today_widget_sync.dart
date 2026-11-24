@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import '../data/schedule_data.dart';
 import '../data/course_abbreviations.dart';
 import '../models/course_block_data.dart';
+import '../models/exam_entry.dart';
+import '../repositories/exams_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/settings_repository.dart';
 import 'preferences_service.dart';
@@ -17,20 +19,26 @@ import 'preferences_service.dart';
 /// 它在 App 没打开时也要能按时间切换显示。因此这里预先把未来几周每一天的
 /// 课程与起止时间算好，原生只做「今天是哪天、现在几点、取对应条目」。
 ///
+/// 考试也走同一条链路：原生侧要靠它在后台算「考前 N 天 / 60 / 30 / 15 分钟」
+/// 的提醒时刻并渲染今日考试行，所以这里一并把未来考试的起止时刻写进去。
+///
 /// 只在 Android 写入：其它平台没有对应的小组件实现，没必要占 localStorage
 /// 或 plist 的空间。将来补 iOS 时把平台判断放开即可。
 class TodayWidgetSync {
   TodayWidgetSync({
     required ScheduleRepository schedule,
     required SettingsRepository settings,
+    required ExamsRepository exams,
     required PreferencesService storage,
   }) : _schedule = schedule,
        _settings = settings,
+       _exams = exams,
        _storage = storage {
-    // 课表或开学日期变化后防抖写入：同步过程中这两个仓库会连续 notify，
+    // 课表、开学日期或考试变化后防抖写入：同步过程中这几个仓库会连续 notify，
     // 每次都写一遍 JSON 没有意义，也容易和渲染抢时间。
     _schedule.addListener(_onChanged);
     _settings.addListener(_onChanged);
+    _exams.addListener(_onChanged);
   }
 
   /// shared_preferences 的键；Android 侧读取时实际文件名是
@@ -47,6 +55,7 @@ class TodayWidgetSync {
 
   final ScheduleRepository _schedule;
   final SettingsRepository _settings;
+  final ExamsRepository _exams;
   final PreferencesService _storage;
 
   Timer? _debounce;
@@ -115,6 +124,7 @@ class TodayWidgetSync {
       'hasStartDate': start != null,
       'startDate': start == null ? '' : _dateKey(start),
       'days': days,
+      'exams': _examJson(DateTime.now()),
     });
     await _storage.setString(storageKey, payload);
     unawaited(_refreshNative());
@@ -148,6 +158,41 @@ class TodayWidgetSync {
     };
   }
 
+  /// 未来考试的归一化数据。
+  ///
+  /// 只写「还没考完」的，且时间解析不出来的一律跳过：原生侧所有逻辑都基于
+  /// 起止时刻（提醒窗口、今日行排序），没有时刻的条目它无从处理。顺序按开考
+  /// 时间，截断到 40 条——一学期考试远没有这么多，限制只是防止异常存档把 JSON
+  /// 撑大。
+  List<Map<String, Object?>> _examJson(DateTime now) {
+    const maxExams = 40;
+    final upcoming = <({ExamEntry exam, ExamTimeRange range})>[
+      for (final exam in _exams.exams)
+        if (exam.timeRange case final range? when range.end.isAfter(now))
+          (exam: exam, range: range),
+    ]..sort((left, right) => left.range.start.compareTo(right.range.start));
+    return [
+      for (final item in upcoming.take(maxExams))
+        {
+          'id': item.exam.id,
+          'title': item.exam.title,
+          'date': _dateKey(item.range.start),
+          'start': _clockKey(item.range.start),
+          'end': _clockKey(item.range.end),
+          'startAt': item.range.start.millisecondsSinceEpoch,
+          'endAt': item.range.end.millisecondsSinceEpoch,
+          'room': item.exam.examRoom,
+          'seat': item.exam.seatNumber,
+        },
+    ];
+  }
+
+  static String _clockKey(DateTime value) {
+    final hour = value.hour.toString().padLeft(2, '0');
+    final minute = value.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
+  }
+
   Future<void> _refreshNative() async {
     try {
       await _channel.invokeMethod<void>('refresh');
@@ -166,5 +211,6 @@ class TodayWidgetSync {
     _debounce?.cancel();
     _schedule.removeListener(_onChanged);
     _settings.removeListener(_onChanged);
+    _exams.removeListener(_onChanged);
   }
 }

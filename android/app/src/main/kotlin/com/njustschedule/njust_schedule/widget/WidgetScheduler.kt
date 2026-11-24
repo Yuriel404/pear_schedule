@@ -16,6 +16,11 @@ object WidgetUpdater {
         NextCourseWidgetProvider.renderAll(context)
         WeekOverviewWidgetProvider.renderAll(context)
         CourseNotificationManager.refresh(context)
+        // 考试提醒有自己的闹钟（用户不加小组件也要能收到），这里只是在数据
+        // 刚更新的时机顺带判定一次：正好落在提醒窗口内就立刻发，不用等下一次
+        // 闹钟。重复调用安全，去重键会挡住重复通知。
+        ExamNotificationManager.refresh(context)
+        ExamNotificationManager.schedule(context)
         WidgetScheduler.schedule(context)
     }
 }

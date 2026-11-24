@@ -482,6 +482,20 @@ abstract class SettingsRepository extends Repository {
   bool get examAlertNotificationEnabled;
   Future<void> setExamAlertNotificationEnabled(bool value);
 
+  /// 考前提醒总开关（默认 true）。打开后：开考前 N 天一条，开考前 60、30、
+  /// 15 分钟各一条。
+  ///
+  /// 三档分钟数不单独给开关：用户要的是「无论如何开考前都要提醒」，能一档一档
+  /// 关掉反而会让提醒悄悄失效。要安静就关总开关。
+  bool get examReminderEnabled;
+  Future<void> setExamReminderEnabled(bool value);
+
+  /// 开考前提前几天提醒；0 表示不提前，只保留 60/30/15 分钟三档。
+  ///
+  /// 取值范围 [0, 1, 2, 3, 7]，存档里出现别的值按 1 处理。
+  int get examReminderDaysBefore;
+  Future<void> setExamReminderDaysBefore(int value);
+
   /// 发现**新成绩**时，打开应用要不要弹窗提醒（默认 true）。语义同
   /// [examAlertPopupEnabled]，只是管的是成绩。
   bool get scoreAlertPopupEnabled;
@@ -712,6 +726,12 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get examAlertNotificationEnabled => _examAlertNotificationEnabled;
 
   @override
+  bool get examReminderEnabled => _examReminderEnabled;
+
+  @override
+  int get examReminderDaysBefore => _examReminderDaysBefore;
+
+  @override
   bool get scoreAlertPopupEnabled => _scoreAlertPopupEnabled;
 
   @override
@@ -813,6 +833,8 @@ class LocalSettingsRepository extends SettingsRepository {
   // 「新考试 / 新成绩出分」的提醒正是用户装这个应用最想要的功能。
   bool _examAlertPopupEnabled = true;
   bool _examAlertNotificationEnabled = true;
+  bool _examReminderEnabled = true;
+  int _examReminderDaysBefore = 1;
   bool _scoreAlertPopupEnabled = true;
   bool _scoreAlertNotificationEnabled = true;
   int _acceptedPolicyVersion = 0;
@@ -982,6 +1004,13 @@ class LocalSettingsRepository extends SettingsRepository {
       prefs,
       scoreAlertNotificationEnabledKey,
       _legacyAlertNotificationEnabledKey,
+    );
+    // 考前提醒：默认开、提前 1 天。天数存成字符串，与课前提早分钟数一致，
+    // 原生侧（Kotlin）用同一种方式直接读存档。
+    _examReminderEnabled =
+        prefs.getBool(examReminderEnabledKey) ?? true;
+    _examReminderDaysBefore = examReminderDaysFallback(
+      prefs.getString(examReminderDaysBeforeKey),
     );
     // 政策版本：老存档只有 user_agreement_accepted 布尔、没有版本号，读出来是 0，
     // 于是「已同意旧版协议」的老用户也会再看到一次新版政策弹窗——这正是我们要的。
@@ -1330,6 +1359,21 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 「新考试  系统通知」开关（公开的原因同上：后台 isolate 里直接读）。
   static const examAlertNotificationEnabledKey =
       'alert_exam_notification_enabled';
+
+  /// 考前提醒总开关（公开：原生小组件侧在后台直接读这个键）。
+  static const examReminderEnabledKey = 'exam_reminder_enabled';
+
+  /// 考前提前天数（公开的原因同上）。存字符串，0 表示不提前。
+  static const examReminderDaysBeforeKey = 'exam_reminder_days_before';
+
+  /// 合法的提前天数。
+  static const examReminderDayOptions = <int>[0, 1, 2, 3, 7];
+
+  /// 存档里读到的提前天数：只认 [examReminderDayOptions] 里的值，其它按 1 天。
+  static int examReminderDaysFallback(String? raw) {
+    final value = int.tryParse(raw ?? '');
+    return examReminderDayOptions.contains(value) ? value! : 1;
+  }
 
   /// 「新成绩  弹窗提醒」开关。
   static const scoreAlertPopupEnabledKey = 'alert_score_popup_enabled';
@@ -2240,6 +2284,27 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(examAlertNotificationEnabledKey, value);
+  }
+
+  @override
+  Future<void> setExamReminderEnabled(bool value) async {
+    if (_examReminderEnabled == value) return;
+    _examReminderEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(examReminderEnabledKey, value);
+  }
+
+  @override
+  Future<void> setExamReminderDaysBefore(int value) async {
+    final normalized = examReminderDayOptions.contains(value) ? value : 1;
+    if (_examReminderDaysBefore == normalized) return;
+    _examReminderDaysBefore = normalized;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(examReminderDaysBeforeKey, '$normalized');
   }
 
   @override

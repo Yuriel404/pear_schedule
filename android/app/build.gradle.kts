@@ -1,4 +1,7 @@
 import java.io.FileInputStream
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -6,6 +9,42 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// 每次构建自动注入构建时间（`--dart-define=BUILD_TIME=<ISO8601>`）。
+//
+// 不这么做的话，只有 tool/release.dart 发版时才带这个值，日常 `flutter build apk`
+// 出来的包在「构建信息」面板里永远显示「开发构建（未注入）」——同一个版本号装上
+// 好几轮之后，就分不清手机里到底是哪一次构建。
+//
+// 机制：flutter_tools 只在命令行传了 --dart-define 时才给 Gradle 传
+// `-Pdart-defines`，而 Flutter Gradle 插件执行时用
+// `project.findProperty("dart-defines")` 读它。这里在脚本期（早于插件回调）补一个
+// 同名属性，编码格式与 flutter_tools 一致：每个 "KEY=VALUE" 各自 base64，再用
+// 逗号连接。
+//
+// 已经由命令行传入时不覆盖：发版脚本给的时间才是那次发布该记的时间。
+run {
+    val existingRaw = project.findProperty("dart-defines")?.toString().orEmpty()
+    val existingDefines = existingRaw.split(',')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    val alreadyInjected = existingDefines.any { item ->
+        runCatching {
+            String(Base64.getDecoder().decode(item), Charsets.UTF_8)
+        }.getOrDefault("").startsWith("BUILD_TIME=")
+    }
+    if (!alreadyInjected) {
+        // 与 parseBuildTime() 的约定一致：写 UTC 瞬时值（带 Z），App 侧统一加 8 小时展示。
+        // 截到秒：Dart 的 DateTime.parse 只认到微秒，纳秒尾巴没必要留着。
+        val buildTimeUtc = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
+        val encoded = Base64.getEncoder()
+            .encodeToString("BUILD_TIME=$buildTimeUtc".toByteArray(Charsets.UTF_8))
+        project.extensions.extraProperties.set(
+            "dart-defines",
+            (existingDefines + encoded).joinToString(","),
+        )
+    }
 }
 
 // 发布签名从 android/key.properties 读取（该文件不入库）。

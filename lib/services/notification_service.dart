@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../models/exam_entry.dart';
@@ -300,6 +301,42 @@ class AppNotificationService {
     } catch (_) {
       // 读不到就当用户是自己打开 App 的，不做任何跳转。
       return null;
+    }
+  }
+
+  /// 原生层（考试提醒）转交点击目标的通道。
+  ///
+  /// 考试提醒由原生 AlarmManager 直接发通知，不经过 flutter_local_notifications，
+  /// 因此拿不到 payload；MainActivity 用 intent extra 暂存目标，这里主动去取。
+  /// 取值与 [examPayload] 相同，界面侧只需一套跳转逻辑。
+  static const MethodChannel _routeChannel = MethodChannel(
+    'njust_schedule/widget_route',
+  );
+
+  /// 取走原生暂存的点击目标（冷启动与运行中都可用）。
+  Future<String?> takeNativeRoute() async {
+    try {
+      final raw = await _routeChannel.invokeMethod<Object?>('takeInitial');
+      final route = raw?.toString().trim();
+      return route == null || route.isEmpty ? null : route;
+    } on MissingPluginException {
+      // 非 Android：没有原生提醒。
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 监听"App 已在运行时点了原生通知"。
+  void listenNativeRoutes(void Function(String route) onRoute) {
+    try {
+      _routeChannel.setMethodCallHandler((call) async {
+        if (call.method != 'available') return;
+        final route = await takeNativeRoute();
+        if (route != null) onRoute(route);
+      });
+    } on MissingPluginException {
+      // 同上：没有原生实现的平台直接忽略。
     }
   }
 

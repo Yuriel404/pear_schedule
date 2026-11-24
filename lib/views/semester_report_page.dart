@@ -742,7 +742,7 @@ class _StatGrid extends StatelessWidget {
   }
 }
 
-/// 六维受苦指标。
+/// 上课重度依赖。
 class _MetricCard extends StatelessWidget {
   const _MetricCard({required this.report});
 
@@ -754,7 +754,7 @@ class _MetricCard extends StatelessWidget {
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
     return _SectionCard(
-      title: '六维受苦指标',
+      title: '上课重度依赖',
       subtitle: '共 ${report.levelTotal}/18 · ${SemesterReport.rulesVersion} 规则',
       child: Column(
         children: [

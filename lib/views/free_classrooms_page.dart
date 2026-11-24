@@ -166,8 +166,7 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                                       value: weekday,
                                       child: Text(
                                         weekdayLabels[weekday -
-                                            FreeClassroomsViewModel
-                                                .minWeekday],
+                                            FreeClassroomsViewModel.minWeekday],
                                       ),
                                     ),
                                 ],
@@ -449,6 +448,10 @@ class _DateField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: AppColors.divider(context)),
+    );
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
@@ -459,10 +462,8 @@ class _DateField extends StatelessWidget {
           contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
           filled: true,
           fillColor: AppColors.cardSoft(context),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide.none,
-          ),
+          border: border,
+          enabledBorder: border,
         ),
         child: Row(
           children: [

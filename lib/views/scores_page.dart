@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../data/exam_score_disclaimer.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../services/screenshot_watch.dart';
 import '../viewmodels/scores_view_model.dart';
@@ -11,6 +12,7 @@ import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
+import '../widgets/data_disclaimer_gate.dart';
 import '../widgets/screenshot_privacy_hint.dart';
 import '../widgets/score_edit_dialog.dart';
 import 'score_report_page.dart';
@@ -27,10 +29,25 @@ class _ScoresPageState extends State<ScoresPage> {
 
   bool _syncingTeachers = false;
 
+  /// 「成绩查询」免责声明是否已不再提示。
+  static const _disclaimerKey = 'scores_disclaimer_accepted_v1';
+
   @override
   void initState() {
     super.initState();
     unawaited(ScreenshotWatch.instance.add(_handleScreenshot));
+    // 首帧之后再推路由：initState 期间 Navigator 还没就绪。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        maybeShowDataDisclaimer(
+          context,
+          storageKey: _disclaimerKey,
+          title: scoresDisclaimerTitle,
+          content: scoresDisclaimerText,
+        ),
+      );
+    });
   }
 
   @override
@@ -49,9 +66,7 @@ class _ScoresPageState extends State<ScoresPage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(next ? '已显示模拟成绩' : '已切回教务原始成绩（模拟数据已保留）'),
-        ),
+        SnackBar(content: Text(next ? '已显示模拟成绩' : '已切回教务原始成绩（模拟数据已保留）')),
       );
   }
 
@@ -182,9 +197,8 @@ class _ScoresPageState extends State<ScoresPage> {
                 tooltip: '成绩显示方式',
                 icon: const Icon(Icons.tune_rounded),
                 initialValue: viewModel.showAllScoreRecords,
-                onSelected: (value) => AppScope.of(
-                  context,
-                ).settings.setShowAllScoreRecords(value),
+                onSelected: (value) =>
+                    AppScope.of(context).settings.setShowAllScoreRecords(value),
                 itemBuilder: (context) => [
                   CheckedPopupMenuItem<bool>(
                     value: false,
@@ -202,9 +216,7 @@ class _ScoresPageState extends State<ScoresPage> {
                 tooltip: '生成成绩单图片',
                 icon: const Icon(Icons.ios_share_rounded),
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const ScoreReportPage(),
-                  ),
+                  MaterialPageRoute(builder: (_) => const ScoreReportPage()),
                 ),
               ),
             ],
@@ -688,7 +700,9 @@ class _ScoreRow extends StatelessWidget {
           icon: Icon(
             hasSimulation ? Icons.edit_note_rounded : Icons.edit_outlined,
             size: 18,
-            color: hasSimulation ? AppColors.accentDeep(context) : textSecondary,
+            color: hasSimulation
+                ? AppColors.accentDeep(context)
+                : textSecondary,
           ),
           visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
           constraints: const BoxConstraints.tightFor(width: 32, height: 32),

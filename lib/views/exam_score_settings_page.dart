@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -81,12 +82,12 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                   // 系统通知靠 flutter_local_notifications，插件没有 Web 实现：
                   // 浏览器里开关能点但什么也不会发生，直接不展示。
                   if (!kIsWeb)
-                  _SwitchRow(
-                    title: '系统通知',
-                    subtitle: '通过系统通知栏提醒',
-                    value: settings.examAlertNotificationEnabled,
-                    onChanged: settings.setExamAlertNotificationEnabled,
-                  ),
+                    _SwitchRow(
+                      title: '系统通知',
+                      subtitle: '通过系统通知栏提醒',
+                      value: settings.examAlertNotificationEnabled,
+                      onChanged: settings.setExamAlertNotificationEnabled,
+                    ),
                   _GroupLabel('成绩更新'),
                   _SwitchRow(
                     title: '弹窗提醒',
@@ -95,16 +96,41 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                     onChanged: settings.setScoreAlertPopupEnabled,
                   ),
                   if (!kIsWeb)
-                  _SwitchRow(
-                    title: '系统通知',
-                    subtitle: '通过系统通知栏提醒',
-                    value: settings.scoreAlertNotificationEnabled,
-                    onChanged: settings.setScoreAlertNotificationEnabled,
-                  ),
-                  if (!kIsWeb)
-                  _Footnote('系统通知需要获得设备通知权限。'),
+                    _SwitchRow(
+                      title: '系统通知',
+                      subtitle: '通过系统通知栏提醒',
+                      value: settings.scoreAlertNotificationEnabled,
+                      onChanged: settings.setScoreAlertNotificationEnabled,
+                    ),
+                  if (!kIsWeb) _Footnote('系统通知需要获得设备通知权限。'),
                 ],
               ),
+              // 考前提醒：原生闹钟 + 系统通知，只在 Android 有实现。
+              if (!kIsWeb &&
+                  defaultTargetPlatform == TargetPlatform.android) ...[
+                const SizedBox(height: 16),
+                _SectionCard(
+                  title: '考前提醒',
+                  description: '按考试时间自动提醒，应用关掉也会发出。',
+                  children: [
+                    _SwitchRow(
+                      title: '考前提醒',
+                      subtitle: '开考前 60、30、15 分钟各提醒一次',
+                      value: settings.examReminderEnabled,
+                      onChanged: settings.setExamReminderEnabled,
+                    ),
+                    if (settings.examReminderEnabled) ...[
+                      const SizedBox(height: 4),
+                      _GroupLabel('提前提醒'),
+                      _DayChoiceRow(
+                        value: settings.examReminderDaysBefore,
+                        onChanged: settings.setExamReminderDaysBefore,
+                      ),
+                      _Footnote('提前提醒在当天上午 9:00 发出。系统通知需要获得设备通知权限。'),
+                    ],
+                  ],
+                ),
+              ],
               // 后台检查依赖 WorkManager 一类的系统调度；Web 端是空实现，
               // 开关打开也不会跑，连「立即检查」都会因两项开关默认关而直接返回
               // 「后台检查未开启」，整块没有可用内容。
@@ -112,69 +138,71 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                 const SizedBox(height: 16),
                 _SectionCard(
                   title: '后台自动检查',
-                description:
-                    '应用关闭后，系统将根据设备状态定期检查考试安排和成绩。'
-                    '实际检查时间由系统调度。不保证一定可用。',
-                children: [
-                  _SwitchRow(
-                    title: '检查考试安排',
-                    subtitle: '自动检查考试安排变更',
-                    value: settings.backgroundExamCheckEnabled,
-                    onChanged: (value) =>
-                        _setBackgroundCheck(context, exam: value),
-                  ),
-                  _SwitchRow(
-                    title: '检查成绩',
-                    subtitle: '自动检查成绩更新',
-                    value: settings.backgroundScoreCheckEnabled,
-                    onChanged: (value) =>
-                        _setBackgroundCheck(context, score: value),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _latestLabel(_latest),
-                    style: TextStyle(
-                      color: AppColors.textSecondary(context),
-                      fontSize: 13,
+                  description:
+                      '应用关闭后，系统将根据设备状态定期检查考试安排和成绩。'
+                      '实际检查时间由系统调度。不保证一定可用。',
+                  children: [
+                    _SwitchRow(
+                      title: '检查考试安排',
+                      subtitle: '自动检查考试安排变更',
+                      value: settings.backgroundExamCheckEnabled,
+                      onChanged: (value) =>
+                          _setBackgroundCheck(context, exam: value),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  _NavRow(
-                    title: '检查记录',
-                    description: '查看历史检查时间与结果',
-                    onTap: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const BackgroundSyncLogPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/exam-score/log',
+                    _SwitchRow(
+                      title: '检查成绩',
+                      subtitle: '自动检查成绩更新',
+                      value: settings.backgroundScoreCheckEnabled,
+                      onChanged: (value) =>
+                          _setBackgroundCheck(context, score: value),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _latestLabel(_latest),
+                      style: TextStyle(
+                        color: AppColors.textSecondary(context),
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _NavRow(
+                      title: '检查记录',
+                      description: '查看历史检查时间与结果',
+                      onTap: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const BackgroundSyncLogPage(),
+                            settings: const RouteSettings(
+                              name: '/settings/exam-score/log',
+                            ),
                           ),
-                        ),
-                      );
-                      await _loadLatest();
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _checking ? null : () => _runNow(context),
-                      icon: _checking
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.refresh_rounded, size: 18),
-                      label: Text(_checking ? '检查中…' : '立即检查'),
+                        );
+                        await _loadLatest();
+                      },
                     ),
-                  ),
-                  _Footnote(
-                    '后台检查仅用于发现考试安排和成绩更新。'
-                    '检查结果保存在本机，不会因启用此功能而上传为使用统计数据。',
-                  ),
-                ],
-              ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _checking ? null : () => _runNow(context),
+                        icon: _checking
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.refresh_rounded, size: 18),
+                        label: Text(_checking ? '检查中…' : '立即检查'),
+                      ),
+                    ),
+                    _Footnote(
+                      '后台检查仅用于发现考试安排和成绩更新。'
+                      '检查结果保存在本机，不会因启用此功能而上传为使用统计数据。',
+                    ),
+                  ],
+                ),
               ],
             ],
           ),
@@ -381,6 +409,54 @@ class _SwitchRow extends StatelessWidget {
             onChanged: onChanged,
             activeThumbColor: AppColors.accentDeep(context),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 考前提前几天：0 表示不提前，只保留 60/30/15 三档。
+///
+/// 用 ChoiceChip 而不是下拉：选项只有五个，全都摆出来比点开一层再选更快，
+/// 也省得用户不知道"当前选的是哪个"。
+class _DayChoiceRow extends StatelessWidget {
+  const _DayChoiceRow({required this.value, required this.onChanged});
+
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  static const _options = <int>[0, 1, 2, 3, 7];
+
+  static String _labelOf(int days) => days == 0 ? '不提前' : '$days 天';
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final days in _options)
+            ChoiceChip(
+              label: Text(_labelOf(days)),
+              selected: value == days,
+              onSelected: (_) => onChanged(days),
+              selectedColor: AppColors.accentTint(context),
+              labelStyle: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: value == days
+                    ? AppColors.accentDeep(context)
+                    : AppColors.textSecondary(context),
+              ),
+              side: BorderSide(
+                color: value == days
+                    ? AppColors.accentDeep(context)
+                    : AppColors.divider(context),
+              ),
+              showCheckmark: false,
+            ),
         ],
       ),
     );

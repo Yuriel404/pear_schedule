@@ -138,10 +138,11 @@ object TodayListBinder {
             views.setInt(
                 barIds[index],
                 "setBackgroundColor",
-                if (row.isPast) {
-                    context.getColor(R.color.widget_timeline)
-                } else {
-                    widgetCourseColor(context, row.color, R.color.widget_brand)
+                when {
+                    // 考试不是课程：色条固定用品牌色，一眼能看出这行不是课。
+                    row.isExam -> brand
+                    row.isPast -> context.getColor(R.color.widget_timeline)
+                    else -> widgetCourseColor(context, row.color, R.color.widget_brand)
                 },
             )
             views.setTextColor(
@@ -163,6 +164,7 @@ object TodayListBinder {
 
         val primary = context.getColor(R.color.widget_primary)
         val secondary = context.getColor(R.color.widget_secondary)
+        val brand = context.getColor(R.color.widget_brand)
         for (index in rowIds.indices) {
             val item = state.secondary.getOrNull(index)
             if (item == null) {
@@ -181,7 +183,12 @@ object TodayListBinder {
             views.setInt(
                 barIds[index],
                 "setBackgroundColor",
-                widgetCourseColor(context, item.color, R.color.widget_timeline),
+                // 「随后」里也可能排着考试：与今日行同一套规则，考试走品牌色。
+                if (item.isExam) {
+                    brand
+                } else {
+                    widgetCourseColor(context, item.color, R.color.widget_timeline)
+                },
             )
             views.setTextColor(startIds[index], primary)
             views.setTextColor(titleIds[index], primary)

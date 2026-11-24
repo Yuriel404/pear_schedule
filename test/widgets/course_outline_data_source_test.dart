@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/course_outline.dart';
+import 'package:njust_schedule/models/course_outline_progress.dart';
 import 'package:njust_schedule/services/course_outline_service.dart';
 import 'package:njust_schedule/services/njust_jwc_service.dart';
 import 'package:njust_schedule/services/official_course_outline_service.dart';
@@ -24,7 +27,10 @@ class _FakeOfficialService extends OfficialCourseOutlineService {
   int calls = 0;
 
   @override
-  Future<CourseOutlineData?> fetch(CourseOutlineData mirror) async {
+  Future<CourseOutlineData?> fetch(
+    CourseOutlineData mirror, {
+    void Function(CourseOutlineStep step)? onStep,
+  }) async {
     calls++;
     return _course(mirror.code, intro: '官方课程简介', official: true);
   }
@@ -36,9 +42,29 @@ class _MissingOfficialService extends OfficialCourseOutlineService {
   int calls = 0;
 
   @override
-  Future<CourseOutlineData?> fetch(CourseOutlineData mirror) async {
+  Future<CourseOutlineData?> fetch(
+    CourseOutlineData mirror, {
+    void Function(CourseOutlineStep step)? onStep,
+  }) async {
     calls++;
     return null;
+  }
+}
+
+/// 停在「换票」这一步不返回，用来断言加载中的步骤提示。
+class _StalledOfficialService extends OfficialCourseOutlineService {
+  _StalledOfficialService() : super(NjustJwcService());
+
+  final Completer<CourseOutlineData?> completer =
+      Completer<CourseOutlineData?>();
+
+  @override
+  Future<CourseOutlineData?> fetch(
+    CourseOutlineData mirror, {
+    void Function(CourseOutlineStep step)? onStep,
+  }) {
+    onStep?.call(CourseOutlineStep.ticket);
+    return completer.future;
   }
 }
 
@@ -56,6 +82,24 @@ class _EmptyMirrorService extends CourseOutlineService {
       'name': '测试课程',
       'source': 'https://bkjw.njust.edu.cn/kcdgView?jx02id=test',
     });
+  }
+}
+
+/// 故意倒着报步骤（模拟「先试缓存、失败再换票」那种回退），用来验证进度只前进。
+class _BackwardsOfficialService extends OfficialCourseOutlineService {
+  _BackwardsOfficialService() : super(NjustJwcService());
+
+  final Completer<CourseOutlineData?> completer =
+      Completer<CourseOutlineData?>();
+
+  @override
+  Future<CourseOutlineData?> fetch(
+    CourseOutlineData mirror, {
+    void Function(CourseOutlineStep step)? onStep,
+  }) {
+    onStep?.call(CourseOutlineStep.document);
+    onStep?.call(CourseOutlineStep.ticket);
+    return completer.future;
   }
 }
 
@@ -132,10 +176,69 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // 不再静默回退：先问一句要不要看镜像，用户点了才停在镜像上。
+    expect(find.text('官方大纲暂时打不开'), findsOneWidget);
+    await tester.tap(find.text('查看镜像'));
+    await tester.pumpAndSettle();
+
     expect(find.text('镜像课程简介'), findsOneWidget);
     expect(find.text('官方课程简介'), findsNothing);
-    expect(find.text('官方完整大纲暂时不可用，当前已自动使用镜像内容。'), findsOneWidget);
     expect(official.calls, 1);
+  });
+
+  testWidgets('官方加载中显示当前步骤与小字说明', (tester) async {
+    final mirror = _FakeMirrorService();
+    final official = _StalledOfficialService();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CourseOutlinePage(
+          courseCode: '10063001',
+          service: mirror,
+          officialService: official,
+          initialDataSource: CourseOutlineDataSource.official,
+        ),
+      ),
+    );
+    // 第一帧：镜像已回、官方卡在换票这一步。
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('正在换取 WebVPN 票据'), findsOneWidget);
+    expect(find.text('校内大纲页只对校园网开放，需要经 WebVPN 转发'), findsOneWidget);
+
+    official.completer.complete(
+      _course('10063001', intro: '官方课程简介', official: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('官方课程简介'), findsOneWidget);
+    expect(find.text('正在换取 WebVPN 票据'), findsNothing);
+  });
+
+  testWidgets('步骤只前进，不会倒回上一步', (tester) async {
+    final official = _BackwardsOfficialService();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CourseOutlinePage(
+          courseCode: '10063001',
+          service: _FakeMirrorService(),
+          officialService: official,
+          initialDataSource: CourseOutlineDataSource.official,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // 已完成的行会一并渲染（灰色），所以不能靠「有没有这个文案」判断，
+    // 要看只属于当前步的小字：倒回换票时这里会变成 WebVPN 那句解释。
+    expect(find.text('正在解析页面内容'), findsOneWidget);
+    expect(find.text('校内大纲页只对校园网开放，需要经 WebVPN 转发'), findsNothing);
+
+    official.completer.complete(
+      _course('10063001', intro: '官方课程简介', official: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('官方课程简介'), findsOneWidget);
   });
 
   testWidgets('镜像没有正文时自动去官方补，不用手动切数据源', (tester) async {

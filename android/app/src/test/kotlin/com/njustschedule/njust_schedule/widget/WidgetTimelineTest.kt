@@ -444,6 +444,154 @@ class WidgetTimelineTest {
         assertEquals(1, WidgetTodayBinder.visibleRowCount(60))
     }
 
+    @Test
+    fun `exam appears in today rows alongside courses`() {
+        val state = computeWidgetState(
+            now = at("08:10"),
+            courses = listOf(
+                course("a", "大学物理", section = 0, start = "08:00", end = "09:40"),
+            ),
+            config = WidgetConfig(),
+            exams = listOf(exam("高数", start = "14:00", end = "16:00")),
+        )
+
+        assertEquals(2, state.todayRows.size)
+        val examRow = state.todayRows.last()
+        assertTrue(examRow.isExam)
+        assertEquals("14:00", examRow.startText)
+        assertEquals("考试 高数", examRow.title)
+        assertEquals("三教 201 12号", examRow.location)
+        // 同刻之前课程在前：考试与课程共用时间轴，排序只看开始时刻。
+        assertEquals("08:00", state.todayRows.first().startText)
+    }
+
+    @Test
+    fun `free day puts today exam into focus`() {
+        val state = computeWidgetState(
+            now = at("10:00"),
+            courses = emptyList(),
+            config = WidgetConfig(),
+            exams = listOf(exam("高数", start = "14:00", end = "16:00")),
+        )
+
+        // 今天没课，考试就是「最近的下一件事」；距开考还有 4 小时，不算即将开考。
+        assertEquals(WidgetMode.FOCUS_NEXT, state.mode)
+        assertEquals("下一场考试", state.primary.label)
+        assertEquals("考试 高数", state.primary.title)
+        assertEquals("14:00-16:00", state.primary.timeRangeText)
+        assertEquals("三教 201 12号", state.primary.subtitle)
+    }
+
+    @Test
+    fun `exam sooner than next course wins the focus`() {
+        val state = computeWidgetState(
+            now = at("13:00"),
+            courses = listOf(course("a", "体育 足球", section = 6, start = "16:00", end = "17:40")),
+            config = WidgetConfig(),
+            exams = listOf(exam("高数", start = "14:00", end = "16:00")),
+        )
+
+        assertEquals(WidgetMode.FOCUS_NEXT, state.mode)
+        assertEquals("下一场考试", state.primary.label)
+        assertEquals("考试 高数", state.primary.title)
+        // 右栏「随后」与被压掉的课程按时间接上，而不是跳过它继续列课。
+        assertEquals(listOf("体育 足球"), state.secondary.map { it.title })
+        assertFalse(state.secondary.single().isExam)
+    }
+
+    @Test
+    fun `course sooner than exam keeps the course focus`() {
+        val state = computeWidgetState(
+            now = at("13:00"),
+            courses = listOf(course("a", "体育 足球", section = 6, start = "13:30", end = "15:00")),
+            config = WidgetConfig(),
+            exams = listOf(exam("高数", start = "14:00", end = "16:00")),
+        )
+
+        assertEquals(WidgetMode.FOCUS_NEXT, state.mode)
+        assertEquals("体育 足球", state.primary.title)
+        // 考试排在右栏，不再丢失。
+        assertEquals(listOf("考试 高数"), state.secondary.map { it.title })
+        assertTrue(state.secondary.single().isExam)
+    }
+
+    @Test
+    fun `exam inside half an hour is labelled starting soon`() {
+        val state = computeWidgetState(
+            now = at("13:40"),
+            courses = listOf(course("a", "体育 足球", section = 6, start = "16:00", end = "17:40")),
+            config = WidgetConfig(),
+            exams = listOf(exam("高数", start = "14:00", end = "16:00")),
+        )
+
+        assertEquals("即将开考", state.primary.label)
+        assertEquals("考试 高数", state.primary.title)
+    }
+
+    @Test
+    fun `running exam beats a class in progress`() {
+        val state = computeWidgetState(
+            now = at("14:30"),
+            courses = listOf(course("a", "体育 足球", section = 6, start = "14:00", end = "15:40")),
+            config = WidgetConfig(),
+            exams = listOf(exam("高数", start = "14:00", end = "16:00")),
+        )
+
+        // 考试不能改期，撞课时必须压过「上课中」。
+        assertEquals(WidgetMode.FOCUS_CURRENT, state.mode)
+        assertEquals("考试中", state.primary.label)
+        assertEquals("考试 高数", state.primary.title)
+    }
+
+    @Test
+    fun `exam focus schedules a refresh when the soon window opens`() {
+        val state = computeWidgetState(
+            now = at("13:00"),
+            courses = emptyList(),
+            config = WidgetConfig(),
+            exams = listOf(exam("高数", start = "14:00", end = "16:00")),
+        )
+
+        // 13:30 是「即将开考」的切换点，错过它标签要到开考才变。
+        assertTrue(state.nextRefreshAt.contains(at("13:30")))
+    }
+
+    @Test
+    fun `running exam is labelled as in progress`() {
+        val state = computeWidgetState(
+            now = at("14:30"),
+            courses = emptyList(),
+            config = WidgetConfig(),
+            exams = listOf(exam("高数", start = "14:00", end = "16:00")),
+        )
+
+        assertEquals("考试中", state.primary.label)
+        assertTrue(state.todayRows.single().isNow)
+    }
+
+    private fun exam(
+        title: String,
+        start: String,
+        end: String,
+        room: String = "三教 201",
+        seat: String = "12号",
+        date: String = this.date,
+    ): WidgetExam {
+        val startMinutes = WidgetDates.parseMinutes(start)!!
+        val endMinutes = WidgetDates.parseMinutes(end)!!
+        return WidgetExam(
+            id = "exam-$title",
+            title = title,
+            date = date,
+            start = start,
+            end = end,
+            startAt = WidgetDates.atMinutes(date, startMinutes),
+            endAt = WidgetDates.atMinutes(date, endMinutes),
+            room = room,
+            seat = seat,
+        )
+    }
+
     private fun course(
         id: String,
         title: String,

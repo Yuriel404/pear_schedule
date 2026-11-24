@@ -355,7 +355,7 @@ class _TeacherCourseList extends StatelessWidget {
         }
         return CourseQueryLessonTile(
           title: entry.displayName,
-          courseCode: entry.courseCode,
+          courseCode: entry.courseCodeForDisplay,
           location: entry.displayLocation,
           teacher: entry.teacher,
           timeText: first == null

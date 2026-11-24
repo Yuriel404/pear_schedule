@@ -252,6 +252,16 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setExamAlertNotificationEnabled =>
       _settings.setExamAlertNotificationEnabled;
 
+  /// 考前提醒总开关（默认开）：开考前 N 天与 60/30/15 分钟各提醒一次。
+  bool get examReminderEnabled => _settings.examReminderEnabled;
+  Future<void> Function(bool) get setExamReminderEnabled =>
+      _settings.setExamReminderEnabled;
+
+  /// 考前提前几天，0 表示不提前。
+  int get examReminderDaysBefore => _settings.examReminderDaysBefore;
+  Future<void> Function(int) get setExamReminderDaysBefore =>
+      _settings.setExamReminderDaysBefore;
+
   /// 发现新成绩时，打开应用要不要弹窗提醒（默认开）。
   bool get scoreAlertPopupEnabled => _settings.scoreAlertPopupEnabled;
   Future<void> Function(bool) get setScoreAlertPopupEnabled =>

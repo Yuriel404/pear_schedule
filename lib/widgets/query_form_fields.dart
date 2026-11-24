@@ -4,6 +4,10 @@ import '../app/app_colors.dart';
 
 /// 查询表单里的下拉框：`cardSoft` 填充、圆角 14、label 浮在框内。
 ///
+/// 必须带一圈 `divider` 描边：`cardSoft` 是 `#F7F4FF`，落在白色卡片上只差 2%
+/// 亮度，落在页面底色 `#F8F4FF` 上则完全同色——不描边时这框在屏幕上等于不存在，
+/// 用户只会看到一行浮着的 label。
+///
 /// 由「空闲教室」页先用的样式抽出来，教室课表等查询页共用，避免各写一份
 /// 长得差不多的 `InputDecorator + DropdownButton`。
 class QueryDropdownField<T> extends StatelessWidget {
@@ -26,6 +30,10 @@ class QueryDropdownField<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: AppColors.divider(context)),
+    );
     return InputDecorator(
       decoration: InputDecoration(
         labelText: label,
@@ -33,10 +41,8 @@ class QueryDropdownField<T> extends StatelessWidget {
         contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
         filled: true,
         fillColor: AppColors.cardSoft(context),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
+        border: border,
+        enabledBorder: border,
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(

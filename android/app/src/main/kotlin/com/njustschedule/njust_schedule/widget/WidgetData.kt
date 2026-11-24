@@ -93,6 +93,40 @@ data class WidgetDay(
 )
 
 /**
+ * 一场已经归一化的考试。
+ *
+ * 由 Flutter 侧 `TodayWidgetSync` 写入，起止时刻是毫秒时间戳：原生侧要靠它
+ * 在后台算「考前 N 天 / 60 / 30 / 15 分钟」的提醒时刻，以及渲染今日考试行。
+ * 时间解析不出来的考试在上游就被跳过了，这里不会有 [startAt] 为 0 的条目。
+ */
+data class WidgetExam(
+    val id: String = "",
+    val title: String,
+    val date: String,
+    val start: String,
+    val end: String,
+    val startAt: Long,
+    val endAt: Long,
+    val room: String = "",
+    val seat: String = "",
+) {
+    val stableId: String
+        get() = id.ifBlank { "$date|$startAt|$title" }
+
+    val timeRangeText: String
+        get() = if (start.isBlank() || end.isBlank()) "" else "$start-$end"
+
+    /** 考场与座位合成一行；座位号常常不填，单独显示会留下孤零零的数字。 */
+    val locationText: String
+        get() = when {
+            room.isNotBlank() && seat.isNotBlank() -> "$room $seat"
+            room.isNotBlank() -> room
+            seat.isNotBlank() -> seat
+            else -> ""
+        }
+}
+
+/**
  * 小组件数据。
  *
  * [hasStartDate] 为 false 时说明用户还没设置开学日期，日期根本算不出来；
@@ -103,11 +137,22 @@ data class WidgetData(
     val term: String,
     val days: List<WidgetDay>,
     val startDate: String = "",
+    val exams: List<WidgetExam> = emptyList(),
 ) {
     fun coursesOn(date: String): List<WidgetCourse> =
         days.firstOrNull { it.date == date }?.courses.orEmpty()
 
     fun allCourses(): List<WidgetCourse> = days.flatMap { it.courses }
+
+    /** 某一天的考试，按开考时刻排序。 */
+    fun examsOn(date: String): List<WidgetExam> =
+        exams.filter { it.date == date && it.startAt > 0L }
+            .sortedBy { it.startAt }
+
+    /** 还没开考的考试，按开考时刻排序（用来算下一次提醒与「下一场」）。 */
+    fun upcomingExams(now: Long): List<WidgetExam> =
+        exams.filter { it.startAt > now }
+            .sortedBy { it.startAt }
 
     /** 从 [after] 的次日开始，找最近一个有课的日期（最多看 7 天）。 */
     fun nextSchoolDay(after: String, limitDays: Int = 7): WidgetDay? {
@@ -136,6 +181,7 @@ object WidgetStore {
                 hasStartDate = root.optBoolean("hasStartDate"),
                 term = root.optString("term"),
                 days = emptyList(),
+                exams = parseExams(root),
             )
             val days = ArrayList<WidgetDay>(daysJson.length())
             for (index in 0 until daysJson.length()) {
@@ -185,10 +231,41 @@ object WidgetStore {
                 term = root.optString("term"),
                 days = days,
                 startDate = root.optString("startDate"),
+                exams = parseExams(root),
             )
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * 考试数组解析。旧存档没有这个字段时返回空列表，所有消费者都按「没有考试」
+     * 处理，不影响课程相关的任何行为。
+     */
+    private fun parseExams(root: JSONObject): List<WidgetExam> {
+        val array = root.optJSONArray("exams") ?: return emptyList()
+        val result = ArrayList<WidgetExam>(array.length())
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val startAt = item.optLong("startAt", 0L)
+            val endAt = item.optLong("endAt", 0L)
+            val date = item.optString("date")
+            if (date.isEmpty() || startAt <= 0L || endAt <= startAt) continue
+            result.add(
+                WidgetExam(
+                    id = item.optString("id"),
+                    title = item.optString("title").ifBlank { "考试" },
+                    date = date,
+                    start = item.optString("start"),
+                    end = item.optString("end"),
+                    startAt = startAt,
+                    endAt = endAt,
+                    room = item.optString("room"),
+                    seat = item.optString("seat"),
+                ),
+            )
+        }
+        return result
     }
 }
 

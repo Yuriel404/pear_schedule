@@ -108,6 +108,8 @@ class AppDependencies {
           diagnostics: diagnostics,
           sessionPersistence: sessionPersistence,
           demoSession: demoSession,
+          // 官方大纲的 WebVPN 路径缓存要落盘，冷启动才不用重走换票。
+          preferences: preferences,
         );
     officialCourseOutlines = OfficialCourseOutlineService(_api, demoSession);
     account = LocalAccountRepository(
@@ -190,10 +192,11 @@ class AppDependencies {
     // 成绩里出现、本地却没有的学期由 SessionActions 在启动后补齐。
     // 要在 session 之前建好。
     courseTeachers = LocalCourseTeacherRepository(_api, preferences);
-    // 桌面小组件的数据源：监听课表与开学日期，变化后防抖写入。
+    // 桌面小组件的数据源：监听课表、开学日期与考试，变化后防抖写入。
     todayWidget = TodayWidgetSync(
       schedule: scheduleRepository,
       settings: settingsRepository,
+      exams: examsRepository,
       storage: preferences,
     );
     courseNotification = CourseNotificationSync(

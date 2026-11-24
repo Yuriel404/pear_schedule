@@ -294,7 +294,8 @@ class SemesterReport {
   /// 结尾的关心话（不是建议）。
   final List<ReportCare> care;
 
-  /// 总分：六维合计（0–18）折算到 0–100。
+  /// 总分：六维合计（0–18）折算到 60–100。60 分是合格线（最低压力也算合格），
+  /// 满分只对应「六项全 3 档」。
   final int score;
 
   final String grade;
@@ -759,7 +760,10 @@ class SemesterReport {
 
     final ranked = [...metrics]..sort((a, b) => b.level.compareTo(a.level));
 
-    final score = (total / 18 * 100).round();
+    // 分数是「按分数论」的口径：0 档合计也算合格，所以底分直接给 60，剩下 40 分
+    // 按六维合计线性铺开（60→100）。40/18 ≈ 2.2，合计每差 1 分分数都会动，
+    // 不会挤成一团；满分仍然只有六项全 3 档才拿得到。
+    final score = 60 + (total * 40 / 18).round();
     final activeDays = daySessions.where((value) => value > 0).length;
     final favoriteShare = topRooms.isEmpty ? 0.0 : topRooms.first.share;
     final (title, titleNote) = _pickTitle(

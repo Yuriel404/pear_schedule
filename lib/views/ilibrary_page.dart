@@ -19,17 +19,17 @@ class ILibraryPage extends StatelessWidget {
         icon: Icons.local_library_outlined,
         title: '馆藏查询',
         subtitle: '查图书馆有什么书、在哪一层、能不能借',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const LibraryPage()),
-        ),
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const LibraryPage())),
       ),
       _LibraryTool(
         icon: Icons.meeting_room_outlined,
         title: '南京研讨室预约',
         subtitle: '预约图书馆研修小间，6 天内可约、单次最长 3 小时',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const StudyRoomPage()),
-        ),
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const StudyRoomPage())),
       ),
     ];
 
@@ -46,6 +46,10 @@ class ILibraryPage extends StatelessWidget {
           16 + bottomSafePadding(context),
         ),
         children: [
+          // 服务状态提示放在最上面：用户进来第一眼要知道「用不了不一定是
+          // 你的问题」，再往下看工具入口。
+          const _LibraryServiceNotice(),
+          const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
             child: Text(
@@ -61,6 +65,64 @@ class ILibraryPage extends StatelessWidget {
             _LibraryToolCard(tool: tool),
             const SizedBox(height: 12),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 图书馆后端服务的状态提示。
+///
+/// 馆藏检索与研讨室预约都直连图书馆自己的系统；那套系统由图书馆维护，
+/// 年久失修时会整段不可用。应用这边修不了，只能把「该找谁」提前说清楚，
+/// 免得用户以为是自己网络或账号的问题，反复重试。
+class _LibraryServiceNotice extends StatelessWidget {
+  const _LibraryServiceNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.errorContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.info_outline_rounded,
+            size: 20,
+            color: colors.onErrorContainer,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '图书馆系统可能不可用',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    height: 1.35,
+                    color: colors.onErrorContainer,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '图书馆系统年久失修，馆藏查询与研讨室预约可能随时失效。'
+                  '如遇无法使用的问题，请联系南京理工大学图书馆。',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.55,
+                    color: colors.onErrorContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

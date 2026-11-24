@@ -320,36 +320,16 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Panel(
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 160),
-                alignment: Alignment.center,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 18,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      viewModel.emptyMessage ?? '该日期暂无排课数据',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary(context),
-                      ),
-                    ),
-                    if (viewModel.hasAnyFilter) ...[
-                      const SizedBox(height: 6),
-                      TextButton(
-                        onPressed: viewModel.clearFilters,
-                        child: const Text('清除筛选'),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+            QueryEmptyState(
+              icon: _emptyIcon(),
+              // 文案唯一来源仍是 ViewModel：这里只补一句「下一步怎么做」，
+              // 不另写一份判断，避免两处口径慢慢分叉。
+              title: viewModel.emptyMessage ?? '该日期暂无排课数据',
+              description: viewModel.selectedBuildingId == null
+                  ? '选好校区和教学楼，就能看到当天各教室排了哪些课'
+                  : null,
+              actionLabel: viewModel.hasAnyFilter ? '清除筛选' : null,
+              onAction: viewModel.clearFilters,
             ),
             // 「现在」模式下不在教学时段时，这是看到当天列表的唯一入口。
             if (viewModel.isNowMode && viewModel.hasLoaded) ...[
@@ -426,6 +406,21 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         _buildFootnote(context),
       ],
     );
+  }
+
+  /// 空态的图标：只用来区分「卡在哪一步」，不参与文案判断——文案的唯一来源
+  /// 仍是 [ClassroomScheduleViewModel.emptyMessage]，这里不重复那套条件。
+  IconData _emptyIcon() {
+    if (!viewModel.isLoggedIn || viewModel.isGraduateAccount) {
+      return Icons.lock_outline_rounded;
+    }
+    if (viewModel.selectedBuildingId == null) {
+      return Icons.meeting_room_outlined;
+    }
+    if (viewModel.semesterStartDate == null) {
+      return Icons.event_busy_outlined;
+    }
+    return Icons.event_available_outlined;
   }
 
   Widget _buildFootnote(BuildContext context) {
@@ -663,9 +658,19 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                           horizontal: 12,
                           vertical: 12,
                         ),
+                        // cardSoft 与白卡只差 2% 亮度，不描边就只剩一行浮着的
+                        // hint，用户会以为这里根本没有输入框。
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
+                          borderSide: BorderSide(
+                            color: AppColors.divider(context),
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: AppColors.divider(context),
+                          ),
                         ),
                       ),
                     ),

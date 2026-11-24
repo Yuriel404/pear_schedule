@@ -98,6 +98,8 @@ class _RootPageState extends State<RootPage> {
     AppScope.of(
       context,
     ).notifications.tapPayload.addListener(_handleNotificationTap);
+    // 原生考试提醒：不经过 flutter_local_notifications，点击目标由原生转交。
+    AppScope.of(context).notifications.listenNativeRoutes(_handleNativeRoute);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowPolicyDialog();
       // 没同意《使用协议与隐私政策》之前不发任何网络请求：更新、公告、
@@ -119,11 +121,28 @@ class _RootPageState extends State<RootPage> {
   /// （见 [_consumeNotificationPayload]）。
   Future<void> _handleNotificationLaunch() async {
     if (!mounted) return;
+    // 原生考试提醒优先：它不经过通知插件，payload 只能单独取一次。
+    final nativeRoute = await AppScope.of(
+      context,
+    ).notifications.takeNativeRoute();
+    if (!mounted) return;
+    if (nativeRoute != null) {
+      AppScope.of(context).notifications.tapPayload.value = nativeRoute;
+      _consumeNotificationPayload();
+      return;
+    }
     final payload = await AppScope.of(
       context,
     ).notifications.takeLaunchPayload();
     if (!mounted || payload == null) return;
     AppScope.of(context).notifications.tapPayload.value = payload;
+    _consumeNotificationPayload();
+  }
+
+  /// 原生通知（考试提醒）被点击：与插件通知共用同一套目标跳转。
+  void _handleNativeRoute(String route) {
+    if (!mounted) return;
+    AppScope.of(context).notifications.tapPayload.value = route;
     _consumeNotificationPayload();
   }
 

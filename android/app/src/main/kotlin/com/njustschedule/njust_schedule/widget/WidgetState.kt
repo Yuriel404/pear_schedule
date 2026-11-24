@@ -66,6 +66,8 @@ data class WidgetSecondary(
     val location: String = "",
     /** 课程存档色，明日列表的色条用它；为 0 时用默认色。 */
     val color: Int = 0,
+    /** 这是一场考试：色条走品牌色，与课程区分开（与今日行同一套语义）。 */
+    val isExam: Boolean = false,
 )
 
 /// 今日课程列表里的一行（时间轴形式）。
@@ -82,6 +84,8 @@ data class WidgetTodayRow(
     val isPast: Boolean = false,
     /// 课程存档色，时间轴上的色条用它。
     val color: Int = 0,
+    /// 这是一场考试而不是课：色条走品牌色，与课程区分开。
+    val isExam: Boolean = false,
 )
 
 data class WidgetState(
@@ -173,44 +177,74 @@ fun computeWidgetState(
     courses: List<WidgetCourse>,
     config: WidgetConfig,
     todayDate: String = WidgetDates.dateOf(now),
+    exams: List<WidgetExam> = emptyList(),
 ): WidgetState {
-    val focus = computeFocusState(now, courses, config, todayDate)
+    val focus = computeFocusState(now, courses, config, todayDate, exams)
     // 头部日期与全天时间轴和「焦点是哪一节」无关：无论当前显示下一节、正在上
     // 还是今日已结束，列表都要完整。所以统一在这一层补齐，避免 6 个 return
     // 分支各写一遍、漏掉一个就出现空列表。
     return focus.copy(
         dateLabel = "${monthDayOf(todayDate)} ${WidgetDates.weekdayOf(todayDate)}".trim(),
-        todayRows = todayRowsOf(now, courses, todayDate),
+        todayRows = todayRowsOf(now, courses, exams, todayDate),
     )
 }
 
-/// 今天要显示的课程行，按开始时间排序。
+/// 今天要显示的课程与考试行，按开始时间排序。
 ///
-/// 已上完的课程保留（[WidgetTodayRow.isPast]），用户要的是「今日全部课程」，
-/// 而不是「剩余课程」——少了一行会让人以为课表被动过。
+/// 已上完的保留（[WidgetTodayRow.isPast]），用户要的是「今日全部课程」，
+/// 而不是「剩余课程」——少了一行会让人以为课表被动过。考试同理：考完的那场
+/// 仍留在时间轴上，只是淡化。
 private fun todayRowsOf(
     now: Long,
     courses: List<WidgetCourse>,
+    exams: List<WidgetExam>,
     todayDate: String,
-): List<WidgetTodayRow> = courses
-    .filter {
-        it.date == todayDate &&
-            !it.online &&
-            it.startAt > 0L &&
-            it.endAt > it.startAt
-    }
-    .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
-    .map { course ->
-        WidgetTodayRow(
-            startText = clockOf(course.startAt),
-            endText = clockOf(course.endAt),
-            title = course.title,
-            location = locationOf(course),
-            isNow = now >= course.startAt && now < course.endAt,
-            isPast = now >= course.endAt,
-            color = course.color,
-        )
-    }
+): List<WidgetTodayRow> {
+    val courseRows = courses
+        .filter {
+            it.date == todayDate &&
+                !it.online &&
+                it.startAt > 0L &&
+                it.endAt > it.startAt
+        }
+        .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
+        .map { course ->
+            WidgetTodayRow(
+                startText = clockOf(course.startAt),
+                endText = clockOf(course.endAt),
+                title = course.title,
+                location = locationOf(course),
+                isNow = now >= course.startAt && now < course.endAt,
+                isPast = now >= course.endAt,
+                color = course.color,
+            )
+        }
+    val examRows = exams
+        .filter { it.date == todayDate && it.startAt > 0L && it.endAt > it.startAt }
+        .map { exam ->
+            WidgetTodayRow(
+                startText = clockOf(exam.startAt),
+                endText = clockOf(exam.endAt),
+                title = examRowTitle(exam),
+                location = exam.locationText,
+                isNow = now >= exam.startAt && now < exam.endAt,
+                isPast = now >= exam.endAt,
+                isExam = true,
+            )
+        }
+    // startText 都是零填的 HH:mm，字典序即时间序；同刻课程排在考试前。
+    return (courseRows + examRows).sortedWith(
+        compareBy<WidgetTodayRow>({ it.startText }, { it.isExam }),
+    )
+}
+
+/**
+ * 考试行标题。
+ *
+ * 时间轴上课程与考试共用一种行样式，光靠品牌色不足以让人一眼分清，所以
+ * 在标题前加「考试」。前缀集中在这里，改文案不用翻渲染层。
+ */
+private fun examRowTitle(exam: WidgetExam): String = "考试 ${exam.title}"
 
 private fun clockOf(millis: Long): String {
     val calendar = Calendar.getInstance().apply { timeInMillis = millis }
@@ -234,8 +268,9 @@ private fun computeFocusState(
     courses: List<WidgetCourse>,
     config: WidgetConfig,
     todayDate: String,
+    exams: List<WidgetExam> = emptyList(),
 ): WidgetState {
-    val refreshPoints = refreshPoints(now, courses, config, todayDate)
+    val refreshPoints = refreshPoints(now, courses, config, todayDate, exams)
     val todayTimed = courses
         .filter {
             it.date == todayDate &&
@@ -244,9 +279,33 @@ private fun computeFocusState(
                 it.endAt > it.startAt
         }
         .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
+    // 今天的考试：焦点、时间轴与「随后」都用这一份，过滤口径与课程一致
+    // （没有可算的起止时刻就不参与排序，和今日行保持同一套判定）。
+    val todayExams = exams
+        .filter { it.date == todayDate && it.startAt > 0L && it.endAt > it.startAt }
+        .sortedBy { it.startAt }
+    val timeline = todayTimeline(todayTimed, todayExams)
     val current = todayTimed.filter { now >= it.startAt && now < it.endAt }
     val upcoming = todayTimed.filter { now < it.startAt }
     val next = upcoming.firstOrNull()
+
+    // 考试进行中压过一切课程状态：考试不能改期，漏掉一场比漏掉一节课严重。
+    val runningExam = todayExams.firstOrNull { now >= it.startAt && now < it.endAt }
+    if (runningExam != null) {
+        return WidgetState(
+            mode = WidgetMode.FOCUS_CURRENT,
+            primary = WidgetPrimary(
+                label = "考试中",
+                title = examRowTitle(runningExam),
+                subtitle = runningExam.locationText,
+                countdownText = "",
+                countdownTargetAt = runningExam.endAt,
+                timeRangeText = runningExam.timeRangeText,
+            ),
+            secondary = followUpsAfter(timeline, runningExam.startAt),
+            nextRefreshAt = refreshPoints,
+        )
+    }
 
     if (current.size > 1) {
         return WidgetState(
@@ -264,6 +323,39 @@ private fun computeFocusState(
     }
 
     val active = current.firstOrNull()
+    // 下一场考试与下一节课按开考时刻竞争：谁更近谁进焦点。
+    //
+    // 正在上课时只有「考试在本节课下课之前开考」才会抢——那种情况下考试会打断
+    // 这节课，用户必须提前知道；否则维持既有规则（上课中未近下课时焦点仍给
+    // 下一节），不要因为今天有考试就把正在上的课藏起来。
+    val nextExam = todayExams.firstOrNull { it.startAt > now }
+    val examWins = nextExam != null &&
+        if (active != null) {
+            nextExam.startAt < active.endAt
+        } else {
+            next == null || nextExam.startAt <= next.startAt
+        }
+    if (nextExam != null && examWins) {
+        return WidgetState(
+            mode = WidgetMode.FOCUS_NEXT,
+            primary = WidgetPrimary(
+                // 「即将开考」的窗口是切标签用的静态文案，靠 refreshPoints 里的
+                // 开考前窗口边界切换，不依赖刷新延迟。
+                label = if (nextExam.startAt - now <= examSoonWindowMillis) {
+                    "即将开考"
+                } else {
+                    "下一场考试"
+                },
+                title = examRowTitle(nextExam),
+                subtitle = nextExam.locationText,
+                countdownText = "",
+                countdownTargetAt = nextExam.startAt,
+                timeRangeText = nextExam.timeRangeText,
+            ),
+            secondary = followUpsAfter(timeline, nextExam.startAt),
+            nextRefreshAt = refreshPoints,
+        )
+    }
     if (active != null) {
         val remainingMillis = active.endAt - now
         val nextGapMillis = next?.let { it.startAt - active.endAt }
@@ -286,7 +378,7 @@ private fun computeFocusState(
                     timeRangeText = active.timeRangeText,
                     sectionRangeText = active.sectionRangeText,
                 ),
-                secondary = upcoming.take(2).map(::secondaryOf),
+                secondary = followUpsAfter(timeline, active.startAt),
                 nextRefreshAt = refreshPoints,
                 focusCourseId = active.stableId,
             )
@@ -335,10 +427,7 @@ private fun computeFocusState(
                 timeRangeText = next.timeRangeText,
                 sectionRangeText = next.sectionRangeText,
             ),
-            secondary = upcoming
-                .dropWhile { it.stableId == next.stableId }
-                .take(2)
-                .map(::secondaryOf),
+            secondary = followUpsAfter(timeline, next.startAt),
             nextRefreshAt = refreshPoints,
             focusCourseId = next.stableId,
         )
@@ -350,6 +439,10 @@ private fun computeFocusState(
         .filter { it.date == tomorrowDate }
         .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
     val tomorrowFirst = tomorrowCourses.firstOrNull()
+
+    // 今天还没考完的考试在上面两道分支（考试中 / 下一场考试比课程更近）里
+    // 已经被消费掉了：走到这里说明今天既没有待上的课，也没有剩余的考试。
+
     val freeTitle = if (hadTodayCourse || active != null) "今日课程已结束" else "今日无课"
     val tomorrowStart = tomorrowFirst?.start?.ifBlank { "线上" }.orEmpty()
     val freeCountdown = if (tomorrowFirst == null) {
@@ -451,7 +544,12 @@ object WidgetStateResolver {
         val base = when {
             data == null -> setupState("尚未导入课程表", "打开梨课程同步课表")
             !data.hasStartDate -> setupState("先设置开学日期", "打开梨课程完成学期设置")
-            else -> computeWidgetState(now, data.allCourses(), config)
+            else -> computeWidgetState(
+                now = now,
+                courses = data.allCourses(),
+                config = config,
+                exams = data.exams,
+            )
         }
         // 样式只决定"怎么显示"，不参与状态判定，统一在出口注入一次。
         return base.copy(
@@ -538,6 +636,54 @@ object WidgetCountdown {
     }
 }
 
+/**
+ * 焦点时间线上的一项。
+ *
+ * 课程与考试共用一种槽位，排序只看开始时刻：这样「下一件事是什么」不需要
+ * 两套逻辑各算一遍再比较。
+ */
+private data class FocusSlot(
+    val startAt: Long,
+    val endAt: Long,
+    val course: WidgetCourse? = null,
+    val exam: WidgetExam? = null,
+)
+
+/** 「即将开考」的提前量：进入这个窗口就把标签从「下一场考试」换掉。 */
+private const val examSoonWindowMillis = 30 * 60 * 1000L
+
+/** 今天的课程与考试合成一条按开考/上课时刻排序的时间线；同刻课程在前。 */
+private fun todayTimeline(
+    courses: List<WidgetCourse>,
+    exams: List<WidgetExam>,
+): List<FocusSlot> = buildList {
+    courses.forEach { add(FocusSlot(it.startAt, it.endAt, course = it)) }
+    exams.forEach { add(FocusSlot(it.startAt, it.endAt, exam = it)) }
+}.sortedWith(compareBy<FocusSlot>({ it.startAt }, { it.course == null }))
+
+/** 焦点项之后的两件待办，用于右栏「随后」。 */
+private fun followUpsAfter(
+    timeline: List<FocusSlot>,
+    focusStartAt: Long,
+): List<WidgetSecondary> = timeline
+    .filter { it.startAt > focusStartAt }
+    .take(2)
+    .map(::secondaryOf)
+
+private fun secondaryOf(slot: FocusSlot): WidgetSecondary {
+    val exam = slot.exam
+    if (exam != null) {
+        return WidgetSecondary(
+            title = examRowTitle(exam),
+            startTimeText = clockOf(exam.startAt),
+            endTimeText = clockOf(exam.endAt),
+            location = exam.locationText,
+            isExam = true,
+        )
+    }
+    return secondaryOf(slot.course!!)
+}
+
 private fun secondaryOf(course: WidgetCourse) = WidgetSecondary(
     title = course.title,
     startTimeText = course.start.ifBlank { "线上" },
@@ -557,6 +703,7 @@ private fun refreshPoints(
     courses: List<WidgetCourse>,
     config: WidgetConfig,
     todayDate: String,
+    exams: List<WidgetExam> = emptyList(),
 ): List<Long> {
     val tomorrowDate = WidgetDates.addDays(todayDate, 1)
     val nearEndMillis = config.nearEndThresholdMin.coerceAtLeast(1) * 60_000L
@@ -577,6 +724,16 @@ private fun refreshPoints(
         if (config.nearEndNotifyEnabled || hasImmediateNext) {
             points.add(course.endAt - nearEndMillis)
         }
+    }
+    // 考试行的「正在考 / 已考完」也靠边界时刻切换：没有这一项，只有考试的
+    // 日子小组件要等到次日边界才会更新状态。「即将开考」同理，标签切换必须
+    // 有这个点，否则只能等下一次系统刷新才变。
+    for (exam in exams) {
+        if (exam.date != todayDate && exam.date != tomorrowDate) continue
+        if (exam.startAt <= 0L || exam.endAt <= exam.startAt) continue
+        points.add(exam.startAt - examSoonWindowMillis)
+        points.add(exam.startAt)
+        points.add(exam.endAt)
     }
     points.add(WidgetDates.tomorrowBoundary(now))
     return points

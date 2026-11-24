@@ -214,7 +214,7 @@ class TeacherScheduleViewModel extends CourseQueryViewModel {
             title: entry.displayName,
             location: entry.displayLocation,
             teacher: entry.teacher,
-            courseCode: entry.courseCode,
+            courseCode: entry.courseCodeForDisplay,
             // 合班课时是多个班，用「、」连起来：列表与详情都显示这一项。
             className: entry.classNames.join('、'),
             dayIndex: slot.dayIndex,

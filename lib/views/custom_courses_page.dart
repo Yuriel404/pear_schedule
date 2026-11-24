@@ -993,6 +993,12 @@ class _Field extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 描边与 `query_form_fields.dart` 一个口径：cardSoft 填充在白卡上只差 2%
+    // 亮度，没有这条边线输入框会「消失」。
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(18),
+      borderSide: BorderSide(color: AppColors.divider(context)),
+    );
     return TextField(
       controller: controller,
       decoration: InputDecoration(
@@ -1000,10 +1006,8 @@ class _Field extends StatelessWidget {
         hintText: hintText,
         filled: true,
         fillColor: AppColors.cardSoft(context),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: BorderSide.none,
-        ),
+        border: border,
+        enabledBorder: border,
       ),
     );
   }
@@ -1024,15 +1028,17 @@ class _DropdownField<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(18),
+      borderSide: BorderSide(color: AppColors.divider(context)),
+    );
     return InputDecorator(
       decoration: InputDecoration(
         labelText: label,
         filled: true,
         fillColor: AppColors.cardSoft(context),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: BorderSide.none,
-        ),
+        border: border,
+        enabledBorder: border,
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(

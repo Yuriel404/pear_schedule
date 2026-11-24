@@ -88,13 +88,148 @@ class QueryPlaceholderPanel extends StatelessWidget {
   }
 }
 
+/// 查询页默认态 / 空态的引导卡。
+///
+/// 与 [QueryPlaceholderPanel] 的区别：那个只是「一句居中灰字」，用于**错误**
+/// 这类不需要引导的场合；这里带上语义图标、说明与可点示例，用在「还没查」
+/// 或「查了但没有」这两种需要告诉用户下一步怎么走的地方。
+///
+/// 刻意把示例做成可点：[suggestions] 非空时必须给 [onSuggestionTap]，
+/// 点一下即填入并直接发起查询，省掉手打。
+class QueryEmptyState extends StatelessWidget {
+  const QueryEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.description,
+    this.suggestions = const <String>[],
+    this.onSuggestionTap,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? description;
+  final List<String> suggestions;
+  final ValueChanged<String>? onSuggestionTap;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final description = this.description;
+    final actionLabel = this.actionLabel;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.divider(context)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              color: AppColors.placeholderTint(context),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 22, color: AppColors.accentDeep(context)),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary(context),
+            ),
+          ),
+          if (description != null && description.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              description,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.45,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+          ],
+          if (suggestions.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final suggestion in suggestions)
+                  Material(
+                    color: AppColors.placeholderTint(context),
+                    borderRadius: BorderRadius.circular(999),
+                    child: InkWell(
+                      onTap: onSuggestionTap == null
+                          ? null
+                          : () => onSuggestionTap!(suggestion),
+                      borderRadius: BorderRadius.circular(999),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 7,
+                        ),
+                        child: Text(
+                          suggestion,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.accentDeep(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          if (actionLabel != null && actionLabel.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            TextButton(
+              onPressed: onAction,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.accentDeep(context),
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(actionLabel, style: const TextStyle(fontSize: 12.5)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// 查询框的通用外观。
+///
+/// 描边不能省：填充色 `cardSoft` 与页面底色 `#F8F4FF` 几乎同色（白卡上也只有
+/// 2% 差异），只靠填充的话这个框看不见，用户会觉得「输入框没样式」。
 InputDecoration querySearchDecoration(
   BuildContext context, {
   required String hintText,
   required bool hasValue,
   VoidCallback? onClear,
 }) {
+  final border = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(14),
+    borderSide: BorderSide(color: AppColors.divider(context)),
+  );
   return InputDecoration(
     prefixIcon: const Icon(Icons.search_rounded),
     hintText: hintText,
@@ -106,10 +241,8 @@ InputDecoration querySearchDecoration(
     filled: true,
     fillColor: AppColors.cardSoft(context),
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide.none,
-    ),
+    border: border,
+    enabledBorder: border,
   );
 }
 
@@ -214,9 +347,9 @@ class CourseQueryResultPanel extends StatelessWidget {
                     label: Text(option.label),
                     selected: viewModel.conflictFilter == option,
                     onSelected: (_) => viewModel.setConflictFilter(option),
-                    selectedColor: AppColors.accentDeep(context).withValues(
-                      alpha: 0.18,
-                    ),
+                    selectedColor: AppColors.accentDeep(
+                      context,
+                    ).withValues(alpha: 0.18),
                   ),
               ],
             ),

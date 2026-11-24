@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/course_outline.dart';
+import '../models/course_outline_progress.dart';
 import '../services/course_outline_service.dart';
 import '../services/external_link_service.dart';
 import '../services/official_course_outline_service.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/bottom_safe_area.dart';
 
 enum CourseOutlineDataSource { official, mirror }
@@ -45,8 +47,29 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
   late CourseOutlineDataSource _dataSource = widget.initialDataSource;
   bool _openingBrowser = false;
 
+  /// 官方链路当前走到哪一步。null 表示还没开始推步骤（或走的是镜像）。
+  CourseOutlineStep? _officialStep;
+
+  /// 官方没取到的原因。由服务层给出，直接展示给用户——「为什么没拿到官方」
+  /// 比「没拿到」本身更需要交代。
+  String? _officialFailure;
+
   void _reload() {
-    setState(() => _future = _load());
+    setState(() {
+      _officialStep = null;
+      _officialFailure = null;
+      _future = _load();
+    });
+  }
+
+  void _handleOfficialStep(CourseOutlineStep step) {
+    if (!mounted) return;
+    // 只允许往前走。读正文失败时服务层会退回换票重来，那一次重试不该让进度条
+    // 倒回去——用户刚看到「正在读取课程大纲」，又被拽回「正在换取票据」，只会
+    // 以为出错了。
+    final current = _officialStep;
+    if (current != null && step.index <= current.index) return;
+    setState(() => _officialStep = step);
   }
 
   Future<CourseOutlineData> _load() async {
@@ -60,25 +83,94 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
     if (!needsOfficial || officialService == null || mirror.isOfficial) {
       return mirror;
     }
-    final official = await officialService.fetch(mirror);
+    final official = await officialService.fetch(
+      mirror,
+      onStep: _handleOfficialStep,
+    );
     if (official != null) return official;
+    // 没取到：把原因留下来，卡片底部要写清楚为什么还是镜像内容。
+    _officialFailure = officialService.lastFailureReason;
+    // 用户主动选的官方却没取到：先照常把镜像内容渲染出来（不能让页面空着），
+    // 再问一句要不要停在镜像。上面那种「镜像没正文、替他去官方补一次」属于
+    // 静默兜底，取不到就留在镜像，不打扰。
+    if (_dataSource == CourseOutlineDataSource.official && mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_promptOfficialFallback());
+      });
+    }
     return mirror;
+  }
+
+  /// 官方取不到时的选择：留在镜像，还是再试一次官方。
+  ///
+  /// 以前是静默回退，只在卡片底部留一行小字——用户点完官方大纲看到内容没变，
+  /// 会以为按钮坏了。
+  Future<void> _promptOfficialFallback() async {
+    final reason = _officialService?.lastFailureReason?.trim();
+    final retry = await showAppConfirmDialog(
+      context,
+      title: '官方大纲暂时打不开',
+      message: reason == null || reason.isEmpty
+          ? '已经取到镜像版本，内容可能不是最新。是否查看镜像？'
+          : '已经取到镜像版本，内容可能不是最新。是否查看镜像？\n原因：$reason',
+      confirmLabel: '重试官方',
+      cancelLabel: '查看镜像',
+    );
+    if (!mounted) return;
+    if (retry) {
+      _reload();
+      return;
+    }
+    setState(() => _dataSource = CourseOutlineDataSource.mirror);
+  }
+
+  /// 官方大纲必须先有教务登录态：整条链路的第一环是拿教务的方形票据去换
+  /// WebVPN 门票，没有它后面一步都走不了。
+  ///
+  /// 只有在能拿到 AppScope 时才拦——测试里直接注入服务、没有全局作用域，
+  /// 这时候不做登录判断。
+  bool get _blocksOfficialForLogin {
+    final scope = AppScope.maybeOf(context);
+    return scope != null && !scope.login.isLoggedIn;
+  }
+
+  Future<void> _promptLoginForOfficial() async {
+    final scope = AppScope.of(context);
+    final navigator = Navigator.of(context);
+    final goLogin = await showAppConfirmDialog(
+      context,
+      title: '需要先登录教务',
+      message: '官方大纲只对校园网开放，需要教务登录态才能访问；镜像大纲不用登录也能看。',
+      confirmLabel: '去登录',
+      cancelLabel: '查看镜像',
+    );
+    if (!mounted || !goLogin) return;
+    // 个人页（日志页）是第 2 个 tab，登录入口在那里。
+    navigator.popUntil((route) => route.isFirst);
+    scope.root.selectTab(2);
   }
 
   void _changeDataSource(CourseOutlineDataSource value) {
     if (_dataSource == value) return;
     setState(() {
       _dataSource = value;
+      _officialStep = null;
+      _officialFailure = null;
       _future = _load();
     });
   }
 
-  void _toggleDataSource() {
-    _changeDataSource(
-      _dataSource == CourseOutlineDataSource.mirror
-          ? CourseOutlineDataSource.official
-          : CourseOutlineDataSource.mirror,
-    );
+  Future<void> _toggleDataSource() async {
+    final next = _dataSource == CourseOutlineDataSource.mirror
+        ? CourseOutlineDataSource.official
+        : CourseOutlineDataSource.mirror;
+    // 未登录就别先转圈再静默回退了，直接说清楚为什么。
+    if (next == CourseOutlineDataSource.official && _blocksOfficialForLogin) {
+      await _promptLoginForOfficial();
+      return;
+    }
+    _changeDataSource(next);
   }
 
   Future<void> _openInBrowser([CourseOutlineData? data]) async {
@@ -120,7 +212,13 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            // 官方链路要四五跳，只有转圈的话用户不知道卡在哪；按步骤给反馈。
+            //
+            // 判断条件不能只看 `_dataSource`：镜像没有正文时会**自动**去官方补
+            // （见 `_load` 的 needsOfficial），那时数据源仍是镜像，但实际在跑的
+            // 是官方链路。所以这里不区分来源，一律交给步骤指示器；它拿不到
+            // 步骤时会退成「正在读取大纲」。
+            return _OutlineStepIndicator(step: _officialStep);
           }
           final error = snapshot.error;
           if (error != null) {
@@ -135,6 +233,7 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
           return _OutlineBody(
             data: snapshot.requireData,
             requestedSource: _dataSource,
+            officialFailure: _officialFailure,
             openingBrowser: _openingBrowser,
             onOpenBrowser: () =>
                 unawaited(_openInBrowser(snapshot.requireData)),
@@ -151,10 +250,14 @@ class _OutlineBody extends StatelessWidget {
     required this.requestedSource,
     required this.openingBrowser,
     required this.onOpenBrowser,
+    this.officialFailure,
   });
 
   final CourseOutlineData data;
   final CourseOutlineDataSource requestedSource;
+
+  /// 官方没取到的原因；为空表示这次没有尝试官方，或官方成功了。
+  final String? officialFailure;
   final bool openingBrowser;
   final VoidCallback onOpenBrowser;
 
@@ -305,6 +408,20 @@ class _OutlineBody extends StatelessWidget {
             color: AppColors.textSecondary(context),
           ),
         ),
+        // 官方没取到就把原因写出来：光说「暂时不可用」，用户既不知道是自己
+        // 的登录态问题还是学校那边挂了，也没法反馈。
+        if (officialFailure != null && officialFailure!.trim().isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            '官方大纲没取到：${officialFailure!.trim()}',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.5,
+              color: Theme.of(context).colorScheme.error,
+            ),
+          ),
+        ],
         SizedBox(height: bottomSafePadding(context)),
       ],
     );
@@ -449,7 +566,10 @@ class _NoOutlineNotice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.description_outlined, color: AppColors.accentDeep(context)),
+          Icon(
+            Icons.description_outlined,
+            color: AppColors.accentDeep(context),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -882,6 +1002,126 @@ class _ErrorView extends StatelessWidget {
               label: const Text('打开镜像页面'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 官方大纲加载时的步骤指示。
+///
+/// 版式固定：外框高度、文本宽度都不随步骤变化，只有内部的行会往下长。
+/// 之前每一行的高度不同（已完成的 12px、当前的 13px，而解释小字只在换票那一步
+/// 出现），步骤一推进整块就上下跳、左右也晃——比不报进度更让人烦躁。
+///
+/// 只画「已经走完的步骤」和「当前这一步」：后面的步骤还没发生，先摆出来只会
+/// 让人以为在排队等某个确定的时刻。
+class _OutlineStepIndicator extends StatelessWidget {
+  const _OutlineStepIndicator({required this.step});
+
+  /// 当前步骤；null 表示还没进入官方链路（例如正在读镜像、或反查前的空档），
+  /// 这时给一个中性的「正在读取大纲」，不要退回成一个没有任何文字的转圈。
+  final CourseOutlineStep? step;
+
+  /// 外框高度固定：步骤增减不改变占位，页面不会因此上下跳。
+  static const double _frameHeight = 188;
+
+  /// 文本列固定宽度：每步的解释小字长短不一，靠定宽让整块不会左右晃。
+  static const double _columnWidth = 286;
+
+  static String _labelOf(CourseOutlineStep step) => switch (step) {
+    CourseOutlineStep.resolve => '正在查找大纲编号',
+    CourseOutlineStep.ticket => '正在换取 WebVPN 票据',
+    CourseOutlineStep.catalog => '正在打开培养方案页',
+    CourseOutlineStep.document => '正在读取课程大纲',
+  };
+
+  /// 每步都配一句解释，且都占同样的高度——这是「不偏移」的前提。
+  static String _detailOf(CourseOutlineStep step) => switch (step) {
+    CourseOutlineStep.resolve => '镜像没收录这门课，去教务培养方案里找编号',
+    CourseOutlineStep.ticket => '校内大纲页只对校园网开放，需要经 WebVPN 转发',
+    CourseOutlineStep.catalog => '正在定位课程总库入口',
+    CourseOutlineStep.document => '正在解析页面内容',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final current = step;
+    final secondary = AppColors.textSecondary(context);
+    final finished = current == null
+        ? const <CourseOutlineStep>[]
+        : CourseOutlineStep.values
+              .where((item) => item.index < current.index)
+              .toList(growable: false);
+    return SizedBox(
+      height: _frameHeight,
+      width: double.infinity,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 48),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: _columnWidth,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final done in finished)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check_rounded, size: 14, color: secondary),
+                        const SizedBox(width: 6),
+                        Text(
+                          _labelOf(done),
+                          style: TextStyle(fontSize: 12, color: secondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.accentDeep(context),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      current == null ? '正在读取大纲' : _labelOf(current),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary(context),
+                      ),
+                    ),
+                  ],
+                ),
+                // 解释区固定两行高：只有换票那一步句子长，其它步短，但都占位。
+                if (current != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 20, top: 6),
+                    child: SizedBox(
+                      height: 34,
+                      child: Text(
+                        _detailOf(current),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.4,
+                          color: secondary,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );

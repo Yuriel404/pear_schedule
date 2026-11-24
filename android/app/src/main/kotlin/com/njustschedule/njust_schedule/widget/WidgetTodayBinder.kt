@@ -201,10 +201,11 @@ object WidgetTodayBinder {
             views.setInt(
                 barIds[index],
                 "setBackgroundColor",
-                if (row.isPast) {
-                    context.getColor(R.color.widget_timeline)
-                } else {
-                    widgetCourseColor(context, row.color, R.color.widget_brand)
+                when {
+                    // 考试不是课程：色条固定用品牌色，与课程行区分开。
+                    row.isExam -> brand
+                    row.isPast -> context.getColor(R.color.widget_timeline)
+                    else -> widgetCourseColor(context, row.color, R.color.widget_brand)
                 },
             )
             // 已上完的整行淡化；正在上的用品牌色时间 + 主色标题，一眼落在它上面。
@@ -230,6 +231,7 @@ object WidgetTodayBinder {
         )
 
         val primary = context.getColor(R.color.widget_primary)
+        val brand = context.getColor(R.color.widget_brand)
         for (index in 0 until MaxRows) {
             val item = state.secondary.getOrNull(index)
             if (item == null) {
@@ -243,7 +245,12 @@ object WidgetTodayBinder {
             views.setInt(
                 barIds[index],
                 "setBackgroundColor",
-                widgetCourseColor(context, item.color, R.color.widget_timeline),
+                // 「随后」里也可能排着考试：与今日行同一套规则，考试走品牌色。
+                if (item.isExam) {
+                    brand
+                } else {
+                    widgetCourseColor(context, item.color, R.color.widget_timeline)
+                },
             )
             views.setTextColor(startIds[index], primary)
             views.setTextColor(titleIds[index], primary)
@@ -316,7 +323,10 @@ object WidgetTodayBinder {
         if (names.isEmpty()) return "已上完 ${past.size} 节"
         val shown = names.take(2).joinToString(" ")
         val suffix = if (names.size > 2) " 等" else ""
-        return "已上完 ${past.size} 节 $shown$suffix"
+        // 考试不计「节」：整段只有考试时按「场」说，混排时以课程节数为准。
+        val courseCount = past.count { !it.isExam }
+        val lead = if (courseCount > 0) "已上完 $courseCount 节" else "已结束 ${past.size} 场"
+        return "$lead $shown$suffix"
     }
 
 }

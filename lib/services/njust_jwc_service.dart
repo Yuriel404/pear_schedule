@@ -13,12 +13,14 @@ import 'package:http/http.dart' as http;
 import '../data/course_color_palette.dart';
 import '../models/account_type.dart';
 import 'gbk_codec_service.dart';
+import 'preferences_service.dart';
 import '../models/cet_score_entry.dart';
 import '../models/classroom_course_entry.dart';
 import '../models/course_location_entry.dart';
 import '../models/department_ref.dart';
 import '../models/course_location_filter.dart';
 import '../models/course_location_search_guard.dart';
+import '../models/course_outline_progress.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/lost_found_item.dart';
 import '../models/semester_date_catalog.dart';
@@ -51,13 +53,18 @@ class NjustJwcService {
     DiagnosticLog? diagnostics,
     SessionPersistence? sessionPersistence,
     DemoSession? demoSession,
+    PreferencesService? preferences,
   }) : _sessionFactory =
            sessionFactory ?? (() => NjustSession(diagnostics: diagnostics)),
        _diagnostics = diagnostics,
        _sessionPersistence = sessionPersistence,
-       _demoSession = demoSession;
+       _demoSession = demoSession,
+       _preferences = preferences;
   final NjustSession Function() _sessionFactory;
   final DiagnosticLog? _diagnostics;
+
+  /// 官方大纲的 WebVPN 路径缓存要落盘：冷启动后不必从换票重新走一遍。
+  final PreferencesService? _preferences;
 
   /// 会话持久化；为空时不做跨启动免登录。
   final SessionPersistence? _sessionPersistence;
@@ -2253,33 +2260,72 @@ class NjustJwcService {
   /// [outlineId] 是源系统 `jx02id`，不是课程编号；调用方必须先从可信源地址
   /// 取得这个 ID。原生端只接受 WebVPN 课程总库里的完整版大纲；WebVPN 不可用
   /// 或页面格式不符时返回 null，由上层继续展示 kcdg.njust.store。
-  Future<String?> fetchOfficialCourseOutlineHtml(String outlineId) {
+  Future<String?> fetchOfficialCourseOutlineHtml(
+    String outlineId, {
+    void Function(CourseOutlineStep step)? onStep,
+  }) {
     if (isDemoSession) return Future.value(null);
+    _outlineFailureReason = null;
     return _withSessionRecovery(() async {
       if (isGraduatePortal) return null;
       final id = outlineId.trim();
       if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) return null;
-      return _fetchWebVpnOfficialCourseOutlineHtml(id);
+      return _fetchWebVpnOfficialCourseOutlineHtml(id, onStep: onStep);
     }, label: '官方课程大纲');
   }
 
-  Future<String?> _fetchWebVpnOfficialCourseOutlineHtml(String id) async {
+  /// 官方大纲最近一次失败的原因，给界面显示。
+  ///
+  /// 以前这些分支全是裸 `return null`，界面只能笼统地说「暂时打不开」，用户和
+  /// 开发者都不知道卡在哪一跳。原因只做展示，不参与流程判断。
+  String? _outlineFailureReason;
+
+  String? get outlineFailureReason => _outlineFailureReason;
+
+  String? _outlineFail(String reason) {
+    _outlineFailureReason = reason;
+    return null;
+  }
+
+  Future<String?> _fetchWebVpnOfficialCourseOutlineHtml(
+    String id, {
+    void Function(CourseOutlineStep step)? onStep,
+  }) async {
     if (kIsWeb) return null;
     try {
       final session = _requireSession();
       var basePath = _webVpnOutlineBasePath;
       if (basePath == null || !identical(session, _webVpnOutlineSession)) {
-        basePath = await _bootstrapWebVpnCourseOutline();
+        // 冷启动或换过会话时，先用上次落盘的路径直接试一次。basePath 只是把
+        // 校园网主机编成 WebVPN 的路径前缀（`/http-8080/<hex>`，不含任何凭据），
+        // 8080 的会话 Cookie 本来就随 CookieJar 落盘——命中就能省掉换票 + 培养
+        // 方案页那四五跳；没命中（路径过期、会话失效）再走完整链路，用户无感。
+        final cached = _cachedOutlineBasePath();
+        if (cached != null) {
+          // 这里**不报 document 步骤**：这是「先试试还能不能用」的快路，失败后
+          // 还会回到换票重来。先报一个后面才发生的步骤，用户会看到进度从
+          // 「正在解析页面内容」倒回「正在换取 WebVPN 票据」。让它保持无步骤，
+          // 页面显示中性的「正在读取大纲」即可。
+          final cachedHtml = await _loadWebVpnCourseOutline(cached, id);
+          if (cachedHtml != null) {
+            _webVpnOutlineBasePath = cached;
+            _webVpnOutlineSession = session;
+            return cachedHtml;
+          }
+        }
+        basePath = await _bootstrapWebVpnCourseOutline(onStep: onStep);
         if (basePath == null) return null;
       }
+      onStep?.call(CourseOutlineStep.document);
       var html = await _loadWebVpnCourseOutline(basePath, id);
       if (html != null) return html;
 
       // Logon.do 的短期令牌或 8080 专网 Cookie 可能已过期，重新走一次总库入口。
       _webVpnOutlineBasePath = null;
       _webVpnOutlineSession = null;
-      basePath = await _bootstrapWebVpnCourseOutline();
+      basePath = await _bootstrapWebVpnCourseOutline(onStep: onStep);
       if (basePath == null) return null;
+      onStep?.call(CourseOutlineStep.document);
       html = await _loadWebVpnCourseOutline(basePath, id);
       return html;
     } catch (error) {
@@ -2289,20 +2335,27 @@ class NjustJwcService {
         step: 'WebVPN 完整课程大纲读取失败',
         detail: '$error',
       );
-      return null;
+      return _outlineFail('请求出错：$error');
     }
   }
 
-  Future<String?> _bootstrapWebVpnCourseOutline() async {
+  Future<String?> _bootstrapWebVpnCourseOutline({
+    void Function(CourseOutlineStep step)? onStep,
+  }) async {
     final session = _requireSession();
+    // 换票是整条链路最容易卡住的一步（登录态过期就停在 ids 登录页），
+    // 所以先报给界面，再动手。
+    onStep?.call(CourseOutlineStep.ticket);
     final loginResponse = await _openWebVpnLogin(session);
     final loginBody = _decodeResponseBody(loginResponse.bodyBytes);
-    if (_isLoginPageBody(loginBody)) return null;
+    if (_isLoginPageBody(loginBody)) {
+      return _outlineFail('WebVPN 门户要求重新登录');
+    }
 
     var ssoResult = await _openWebVpnSsoWithCasTicket(session);
     if (ssoResult == null) {
       final ssoUrl = WebVpnService.convert(_undergraduateSsoUrl);
-      if (ssoUrl == null) return null;
+      if (ssoUrl == null) return _outlineFail('教务地址无法转成 WebVPN 地址');
       ssoResult = await _followWebVpnRedirects(
         session,
         Uri.parse(ssoUrl),
@@ -2316,48 +2369,111 @@ class NjustJwcService {
           loginResponse: ssoResult.response,
           loginUri: ssoResult.uri,
         );
-        if (authenticated == null) return null;
+        if (authenticated == null) return _outlineFail('WebVPN 统一认证未通过');
         ssoResult = authenticated;
         ssoBody = _decodeResponseBody(ssoResult.response.bodyBytes);
       }
-      if (!ssoBody.contains('Top1_divLoginName')) return null;
+      if (!ssoBody.contains('Top1_divLoginName')) {
+        return _outlineFail('教学平台未登录（票据无效）');
+      }
     }
 
+    onStep?.call(CourseOutlineStep.catalog);
     final catalogUrl = WebVpnService.convert(_officialCourseCatalogUrl);
-    if (catalogUrl == null) return null;
+    if (catalogUrl == null) return _outlineFail('课程总库地址无法转换');
     final catalogResponse = await _get(
       catalogUrl,
       referer: ssoResult.uri.toString(),
       label: '课程总库入口',
     );
     final catalogBody = _decodeResponseBody(catalogResponse.bodyBytes);
-    if (!catalogBody.contains('课程总库')) return null;
+    if (!catalogBody.contains('课程总库')) {
+      return _outlineFail('课程总库打不开');
+    }
 
     final iframe = html_parser
         .parse(catalogBody)
         .querySelector('iframe#llsykb_find');
     final logonUrl = iframe?.attributes['src']?.trim() ?? '';
-    if (logonUrl.isEmpty) return null;
+    if (logonUrl.isEmpty) {
+      return _outlineFail('课程总库页面结构变了（找不到入口）');
+    }
     final logonResponse = await _get(
       logonUrl,
       referer: catalogUrl,
       label: '课程总库登录',
     );
     final logonBody = _decodeResponseBody(logonResponse.bodyBytes);
-    if (!logonBody.contains('课程总库列表')) return null;
+    if (!logonBody.contains('课程总库列表')) {
+      return _outlineFail('课程总库登录失败');
+    }
 
     final parsedLogon = Uri.tryParse(logonUrl);
-    if (parsedLogon == null) return null;
+    if (parsedLogon == null) return _outlineFail('课程总库入口地址无法解析');
     const logonMarker = '/Logon.do';
     final markerIndex = parsedLogon.path.indexOf(logonMarker);
-    if (markerIndex < 0) return null;
+    if (markerIndex < 0) return _outlineFail('课程总库入口地址格式变了');
     final basePath = parsedLogon.path
         .substring(0, markerIndex)
         .replaceFirst(RegExp(r'/+$'), '');
-    if (basePath.isEmpty) return null;
+    if (basePath.isEmpty) return _outlineFail('课程总库路径为空');
     _webVpnOutlineSession = session;
     _webVpnOutlineBasePath = basePath;
+    // 落盘供下次冷启动直接复用；写失败只影响下次快慢，不影响本次结果。
+    unawaited(_rememberOutlineBasePath(basePath));
     return basePath;
+  }
+
+  /// 上次成功拿到的 WebVPN 课程总库路径，落在本地偏好里。
+  ///
+  /// 只存路径、时间与归属账号：路径是「校园网主机 → WebVPN 前缀」的编码结果，
+  /// 本身不含票据；真正的凭据是 CookieJar 里那些 Cookie，按既有机制落盘。
+  static const String _outlinePathCacheKey = 'webvpn_outline_path_v1';
+
+  /// 缓存最长复用时间。路径本身不会过期，但它背后那套 8080 专网会话会，
+  /// 超过这个时间就不必再白试一次。
+  static const Duration _outlinePathMaxAge = Duration(days: 7);
+
+  String? _cachedOutlineBasePath() {
+    final raw = _preferences?.getString(_outlinePathCacheKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final path = (decoded['path'] as String?)?.trim() ?? '';
+      final savedAt = DateTime.tryParse(decoded['savedAt'] as String? ?? '');
+      if (path.isEmpty || savedAt == null) return null;
+      // 账号变了也不复用：路径虽然通用，但会话已换，留着只会多一次失败请求。
+      final owner = (decoded['username'] as String?)?.trim() ?? '';
+      if (owner.isNotEmpty &&
+          _activeUsername != null &&
+          owner != _activeUsername) {
+        return null;
+      }
+      if (DateTime.now().difference(savedAt) > _outlinePathMaxAge) return null;
+      return path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _rememberOutlineBasePath(String path) async {
+    final preferences = _preferences;
+    if (preferences == null || path.isEmpty) return;
+    try {
+      // 写之前确保已经打开：open() 幂等，没打开时 setString 会静默返回 false。
+      await preferences.open();
+      await preferences.setString(
+        _outlinePathCacheKey,
+        jsonEncode({
+          'path': path,
+          'savedAt': DateTime.now().toUtc().toIso8601String(),
+          'username': _activeUsername ?? '',
+        }),
+      );
+    } catch (_) {
+      // 写不进去就当没缓存。
+    }
   }
 
   /// 用当前统一认证会话直接换取本科教务票据，再交给 WebVPN 消费。
@@ -2594,7 +2710,8 @@ class NjustJwcService {
     if (!body.contains('课程大纲查看') ||
         !body.contains('name="kcbh"') ||
         !body.contains('name="kcmc"')) {
-      return null;
+      // 200 但内容不对：最常见是落到门户登录页，或教务处调整了页面结构。
+      return _outlineFail('返回内容不是大纲页（可能落到了登录页）');
     }
     _recordParsed('完整官方课程大纲', '${outlineId.length} 位大纲标识');
     return body;

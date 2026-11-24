@@ -376,6 +376,34 @@ class _ConsentBlock {
   final String text;
 }
 
+/// 段落内的行内强调：`**...**` 渲染为加粗。
+///
+/// 免责声明里有些句子必须单独突出（例如「不作任何明示或暗示的保证」），
+/// 整段加粗会丢掉前后文的语气，所以在行内做。没有 `**` 标记的文本走同一条
+/// 路径只是多一个 span，渲染结果与原来的纯 [Text] 完全一致——师生服务平台
+/// 那份既有声明不受影响。
+List<TextSpan> _consentSpans(String text, TextStyle style) {
+  final spans = <TextSpan>[];
+  final pattern = RegExp(r'\*\*(.+?)\*\*', dotAll: true);
+  var cursor = 0;
+  for (final match in pattern.allMatches(text)) {
+    if (match.start > cursor) {
+      spans.add(TextSpan(text: text.substring(cursor, match.start), style: style));
+    }
+    spans.add(
+      TextSpan(
+        text: match.group(1),
+        style: style.copyWith(fontWeight: FontWeight.w700),
+      ),
+    );
+    cursor = match.end;
+  }
+  if (cursor < text.length) {
+    spans.add(TextSpan(text: text.substring(cursor), style: style));
+  }
+  return spans;
+}
+
 List<_ConsentBlock> _parseConsentBlocks(String source) {
   final normalized = source.replaceAll('\r\n', '\n').trim();
   if (normalized.isEmpty) return const [];
@@ -406,43 +434,37 @@ class _ConsentBlockView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (block.kind == _ConsentBlockKind.meta) {
+      final style = TextStyle(
+        fontSize: 11.5,
+        height: 1.55,
+        fontWeight: FontWeight.w600,
+        color: AppColors.textSecondary(context),
+      );
       return Padding(
         padding: EdgeInsets.only(bottom: isLast ? 0 : 14),
-        child: Text(
-          block.text,
-          style: TextStyle(
-            fontSize: 11.5,
-            height: 1.55,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textSecondary(context),
-          ),
-        ),
+        child: Text.rich(TextSpan(children: _consentSpans(block.text, style))),
       );
     }
     if (block.kind == _ConsentBlockKind.heading) {
+      final style = TextStyle(
+        fontSize: 15,
+        height: 1.5,
+        fontWeight: FontWeight.w700,
+        color: AppColors.textPrimary(context),
+      );
       return Padding(
         padding: EdgeInsets.only(top: isLast ? 0 : 18, bottom: 8),
-        child: Text(
-          block.text,
-          style: TextStyle(
-            fontSize: 15,
-            height: 1.5,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary(context),
-          ),
-        ),
+        child: Text.rich(TextSpan(children: _consentSpans(block.text, style))),
       );
     }
+    final style = TextStyle(
+      fontSize: 13,
+      height: 1.75,
+      color: AppColors.textPrimary(context),
+    );
     return Padding(
       padding: EdgeInsets.only(bottom: isLast ? 0 : 14),
-      child: Text(
-        block.text,
-        style: TextStyle(
-          fontSize: 13,
-          height: 1.75,
-          color: AppColors.textPrimary(context),
-        ),
-      ),
+      child: Text.rich(TextSpan(children: _consentSpans(block.text, style))),
     );
   }
 }

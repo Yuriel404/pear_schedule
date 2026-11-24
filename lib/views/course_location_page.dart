@@ -140,7 +140,7 @@ class _CourseSearchPane extends StatelessWidget {
                   controller: queryTextController(viewModel.courseNameQuery),
                   decoration: querySearchDecoration(
                     context,
-                    hintText: '课程名关键词（可留空）',
+                    hintText: '课程名关键词',
                     hasValue: viewModel.courseNameQuery.isNotEmpty,
                     onClear: () => viewModel.updateCourseNameQuery(''),
                   ),
@@ -198,7 +198,24 @@ class _CourseSearchPane extends StatelessWidget {
                     listBuilder: (context) =>
                         _CourseLocationList(viewModel: viewModel),
                   )
-                : const QueryPlaceholderPanel(message: '输入课程名关键词，例如「高等数学」'),
+                : SingleChildScrollView(
+                    // 卡片比原来的一行字高得多：屏幕矮（横屏手机）或字体放大时
+                    // 允许滚动，避免 RenderFlex 溢出。
+                    padding: const EdgeInsets.only(top: 10),
+                    child: QueryEmptyState(
+                      icon: Icons.place_outlined,
+                      title: '查询某课程的上课地点',
+                      description: '输入课程名关键词，或到高级搜索里按院系、周次、节次筛选',
+                      // 未登录 / 研究生账号时点了也发不出请求，只留说明。
+                      suggestions: viewModel.blockedHint == null
+                          ? const ['高等数学', '大学物理', '数据结构']
+                          : const [],
+                      onSuggestionTap: (keyword) {
+                        viewModel.updateCourseNameQuery(keyword);
+                        _search(context);
+                      },
+                    ),
+                  ),
           ),
         ],
       ),

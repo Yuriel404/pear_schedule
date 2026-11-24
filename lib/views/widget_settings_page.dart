@@ -47,8 +47,7 @@ class WidgetSettingsPage extends StatelessWidget {
                 title: '桌面小组件',
                 children: [
                   const Text(
-                    '提供今日焦点、今日列表、下一节、本周课表四种组件。'
-                    '组件只读取本机上次同步的课表，不会在桌面后台登录教务。',
+                    '仅读取本地已同步的课表数据，不会在后台频繁联网或登录教务。',
                     style: TextStyle(fontSize: 12.5, height: 1.55),
                   ),
                   const SizedBox(height: 10),
@@ -98,7 +97,7 @@ class WidgetSettingsPage extends StatelessWidget {
                               unawaited(_setNotificationEnabled(context, value))
                         : null,
                     title: const Text('启用课程提醒'),
-                    subtitle: const Text('课前提醒默认提前 25 分钟。课程进行中不会持续发送通知。'),
+                    subtitle: const Text('默认提前 25 分钟提醒，上课后自动收起通知。'),
                   ),
                   if (isAndroid && notificationEnabled) ...[
                     Row(
@@ -129,12 +128,12 @@ class WidgetSettingsPage extends StatelessWidget {
                       onChanged: (value) =>
                           unawaited(_setNearEndNotification(context, value)),
                       title: const Text('下课前提醒'),
-                      subtitle: const Text('默认关闭。下一节与本课程间隔不超过 15 分钟时仍会提醒。'),
+                      subtitle: const Text('默认关闭。课间休息 15 分钟内（含连堂）依然生效。'),
                     ),
                   ],
                   Text(
                     isAndroid
-                        ? '提醒只会在课前窗口和下课前窗口出现，课程开始后会立即撤下。'
+                        ? '提醒仅在课前及下课前短暂显示，不会常驻打扰。'
                         : '课程提醒目前仅在 Android 提供。',
                     style: TextStyle(
                       fontSize: 11.5,
@@ -150,8 +149,7 @@ class WidgetSettingsPage extends StatelessWidget {
               ],
               const SizedBox(height: 12),
               Text(
-                '组件刷新依赖系统调度。部分厂商会延迟后台广播；重新打开 App '
-                '或点上方「立即刷新组件」可恢复正常。',
+                '若小组件未及时更新，可重新打开 App 或点击上方「立即刷新组件」同步。',
                 style: TextStyle(
                   fontSize: 11,
                   height: 1.5,
@@ -537,11 +535,7 @@ class _CountdownPanelState extends State<_CountdownPanel> {
       title: '倒计时显示',
       children: [
         Text(
-          '小组件只在课程开始、下课、课前窗口这些边界刷新，'
-          '写死的分钟数在两次刷新之间会越偏越多，所以默认只显示'
-          '「即将上课」「即将下课」这类状态标签。'
-          '需要准确秒数时可切换到秒级倒计时：它由桌面自己走秒，'
-          '休眠和后台清理都不影响，也不会额外唤醒 App。',
+          '默认显示课程状态标签。如需精确读秒，可开启秒级倒计时（由系统托管计时，省电且不受后台清理影响）。',
           style: secondaryStyle,
         ),
         const SizedBox(height: 4),
@@ -575,7 +569,7 @@ class _CountdownPanelState extends State<_CountdownPanel> {
             decoration: const InputDecoration(
               labelText: '自定义格式',
               hintText: WidgetCountdownStyle.defaultCustomFormat,
-              helperText: '必须包含 %s，会被替换成 MM:SS 形式的剩余时间',
+              helperText: '请保留 %s 作为倒计时占位符（显示为 05:30 格式）。',
               isDense: true,
             ),
             onSubmitted: (_) => unawaited(_applyFormat()),
