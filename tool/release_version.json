@@ -658,6 +658,18 @@
       "bytes": 53853867,
       "verified": "ok",
       "sha256": "a21355576dbdaeb0e2720fbf4867a41b40eca3c7dd85ae11b039176e91d82d8d"
+    },
+    {
+      "versionName": "1.2.1",
+      "versionCode": 10122,
+      "action": "保持当前编号",
+      "at": "2026-11-24T12:56:26.949048",
+      "commit": "7fbba9e",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 29441625,
+      "verified": "ok",
+      "sha256": "b7da8c2e08ee1aa04ba47557a16c4a33922d33029280352de3024a481c77f8e1"
     }
   ]
 }
