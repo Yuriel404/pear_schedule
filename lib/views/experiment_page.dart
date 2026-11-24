@@ -13,8 +13,10 @@ import '../widgets/semester_selector.dart';
 
 /// 实验系统（只读）。
 ///
-/// 只展示实验教学管理系统里的实验安排，不提供选课、预约、报名、修改
-/// 任何数据的能力。接口契约见 `docs/实验教学管理系统接口.md`。
+/// 按「学期 → 课程 → 实验」组织：课程卡收起时能一屏看完全部课程，
+/// 展开后显示该课每个实验的时间、地点与报告截止日期。
+/// 只展示实验教学管理系统里的数据，不提供选课、预约、报名等写操作。
+/// 接口契约见 `docs/实验教学管理系统接口.md`。
 class ExperimentPage extends StatefulWidget {
   const ExperimentPage({super.key});
 
@@ -25,6 +27,9 @@ class ExperimentPage extends StatefulWidget {
 class _ExperimentPageState extends State<ExperimentPage> {
   late final SyjxService _service;
   final Map<String, ExperimentSnapshot> _cache = {};
+
+  /// 已展开的课程，键是「课程号|课程名」。
+  final Set<String> _expanded = {};
 
   bool _started = false;
   bool _loading = true;
@@ -44,7 +49,6 @@ class _ExperimentPageState extends State<ExperimentPage> {
       sessionPersistence: scope.sessionPersistence,
       diagnostics: scope.diagnostics,
     );
-    // didChangeDependencies 处于 build 阶段，这里只登记首帧后的加载。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_load());
     });
@@ -58,6 +62,9 @@ class _ExperimentPageState extends State<ExperimentPage> {
         _semester = cached.semester;
         _loading = false;
         _error = null;
+        _expanded
+          ..clear()
+          ..addAll(_defaultExpanded(cached));
       });
       return;
     }
@@ -85,6 +92,9 @@ class _ExperimentPageState extends State<ExperimentPage> {
         _snapshot = snapshot;
         _semester = snapshot.semester;
         _loading = false;
+        _expanded
+          ..clear()
+          ..addAll(_defaultExpanded(snapshot));
       });
     } on SessionExpiredException catch (error) {
       if (!mounted) return;
@@ -101,6 +111,17 @@ class _ExperimentPageState extends State<ExperimentPage> {
     }
   }
 
+  /// 默认展开第一门未完成的课程。全都完成时不展开，避免一屏撑满。
+  Set<String> _defaultExpanded(ExperimentSnapshot snapshot) {
+    for (final course in snapshot.courses) {
+      if (!course.finished) return {_courseKey(course)};
+    }
+    return {};
+  }
+
+  static String _courseKey(ExperimentCourse course) =>
+      '${course.code}|${course.name}';
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -110,7 +131,9 @@ class _ExperimentPageState extends State<ExperimentPage> {
         actions: [
           IconButton(
             tooltip: '刷新',
-            onPressed: _loading ? null : () => _load(semester: _semester, force: true),
+            onPressed: _loading
+                ? null
+                : () => _load(semester: _semester, force: true),
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
@@ -151,40 +174,37 @@ class _ExperimentPageState extends State<ExperimentPage> {
       );
     }
 
-    final tasks = snapshot.tasks;
-    final scheduled = tasks.where((t) => t.scheduled).toList();
-    final unscheduled = tasks.where((t) => !t.scheduled).toList();
-    final groups = _groupByDate(scheduled);
+    final unfinished = snapshot.unfinishedCourses;
+    final finished = snapshot.finishedCourses;
 
     return RefreshIndicator(
       onRefresh: () => _load(semester: _semester, force: true),
       child: ListView(
-        padding: EdgeInsets.fromLTRB(16, 4, 16, 16 + bottomSafePadding(context)),
+        padding: EdgeInsets.fromLTRB(14, 4, 14, 16 + bottomSafePadding(context)),
         children: [
-          _buildHeader(context, snapshot, scheduled),
-          const SizedBox(height: 12),
-          if (scheduled.isEmpty && unscheduled.isEmpty)
+          _buildHeader(context, snapshot, unfinished, finished),
+          const SizedBox(height: 10),
+          if (unfinished.isEmpty && finished.isEmpty)
             _Placeholder(
               icon: Icons.event_available_outlined,
               title: '这个学期没有实验',
               detail: '实验教学管理系统里没有查到本学期的实验任务。',
               onRetry: () => _load(semester: _semester, force: true),
             ),
-          for (final group in groups.entries) ...[
-            _buildDateHeader(context, group.key, group.value.first),
+          if (unfinished.isNotEmpty) ...[
+            _buildSectionTitle(context, '未完成', '${unfinished.length} 门'),
             const SizedBox(height: 8),
-            for (final task in group.value) ...[
-              _ExperimentCard(task: task),
+            for (final course in unfinished) ...[
+              _buildCourseCard(context, course),
               const SizedBox(height: 10),
             ],
-            const SizedBox(height: 6),
-          ],
-          if (unscheduled.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            _buildSectionTitle(context, '待排课', '${unscheduled.length} 项'),
             const SizedBox(height: 8),
-            for (final task in unscheduled) ...[
-              _ExperimentCard(task: task, muted: true),
+          ],
+          if (finished.isNotEmpty) ...[
+            _buildSectionTitle(context, '已完成', '${finished.length} 门'),
+            const SizedBox(height: 8),
+            for (final course in finished) ...[
+              _buildCourseCard(context, course, muted: true),
               const SizedBox(height: 10),
             ],
           ],
@@ -193,27 +213,14 @@ class _ExperimentPageState extends State<ExperimentPage> {
     );
   }
 
-  /// 按日期分组，组内保持服务端给出的先后顺序。
-  Map<DateTime, List<ExperimentTask>> _groupByDate(List<ExperimentTask> tasks) {
-    final groups = <DateTime, List<ExperimentTask>>{};
-    for (final task in tasks) {
-      final date = task.date!;
-      final key = DateTime(date.year, date.month, date.day);
-      groups.putIfAbsent(key, () => <ExperimentTask>[]).add(task);
-    }
-    return Map.fromEntries(
-      groups.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
-    );
-  }
-
   Widget _buildHeader(
     BuildContext context,
     ExperimentSnapshot snapshot,
-    List<ExperimentTask> scheduled,
+    List<ExperimentCourse> unfinished,
+    List<ExperimentCourse> finished,
   ) {
-    final done = scheduled.where((t) => t.action.contains('完成')).length;
-    final upcoming = snapshot.upcoming.length;
     final accent = AppColors.accentDeep(context);
+    final upcoming = snapshot.upcoming.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -222,9 +229,9 @@ class _ExperimentPageState extends State<ExperimentPage> {
           selected: snapshot.semester,
           onChanged: (value) => _load(semester: value),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: AppColors.cardSoft(context),
             borderRadius: BorderRadius.circular(18),
@@ -232,20 +239,24 @@ class _ExperimentPageState extends State<ExperimentPage> {
           child: Row(
             children: [
               _Metric(
-                label: '已排定',
-                value: '${scheduled.length}',
+                label: '未完成课程',
+                value: '${unfinished.length}',
                 accent: accent,
               ),
               _divider(context),
-              _Metric(label: '待进行', value: '$upcoming', accent: accent),
+              _Metric(
+                label: '已完成课程',
+                value: '${finished.length}',
+                accent: accent,
+              ),
               _divider(context),
-              _Metric(label: '已完成', value: '$done', accent: accent),
+              _Metric(label: '待进行实验', value: '$upcoming', accent: accent),
             ],
           ),
         ),
         if (_loading)
           Padding(
-            padding: const EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.only(top: 8),
             child: _buildProgress(context),
           ),
       ],
@@ -285,246 +296,225 @@ class _ExperimentPageState extends State<ExperimentPage> {
     );
   }
 
-  Widget _buildDateHeader(
+  Widget _buildSectionTitle(
     BuildContext context,
-    DateTime date,
-    ExperimentTask sample,
+    String title,
+    String trailing,
   ) {
-    final today = DateTime.now();
-    final isToday = date.year == today.year &&
-        date.month == today.month &&
-        date.day == today.day;
-    final weekdayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    final weekday = weekdayNames[date.weekday - 1];
-    final accent = AppColors.accentDeep(context);
-
     return Padding(
-      padding: const EdgeInsets.only(left: 2, top: 4),
+      padding: const EdgeInsets.only(left: 2),
       child: Row(
         children: [
           Text(
-            '${date.month}月${date.day}日',
+            title,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
-              color: isToday ? accent : AppColors.textPrimary(context),
+              color: AppColors.textPrimary(context),
             ),
           ),
-          const SizedBox(width: 8),
+          const Spacer(),
           Text(
-            weekday,
+            trailing,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 12,
               color: AppColors.textSecondary(context),
             ),
           ),
-          if (sample.week > 0) ...[
-            const SizedBox(width: 8),
-            Text(
-              '第${sample.week}周',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-          ],
-          if (isToday) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                '今天',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: accent,
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );
   }
 
-  Widget _buildSectionTitle(BuildContext context, String title, String trailing) {
-    return Row(
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary(context),
-          ),
-        ),
-        const Spacer(),
-        Text(
-          trailing,
-          style: TextStyle(
-            fontSize: 12,
-            color: AppColors.textSecondary(context),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ExperimentCard extends StatelessWidget {
-  const _ExperimentCard({required this.task, this.muted = false});
-
-  final ExperimentTask task;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildCourseCard(
+    BuildContext context,
+    ExperimentCourse course, {
+    bool muted = false,
+  }) {
+    final key = _courseKey(course);
     final accent = AppColors.accentDeep(context);
-    final done = task.action.contains('完成');
-    final pending = !task.scheduled;
     final secondary = AppColors.textSecondary(context);
-    final primary = AppColors.textPrimary(context);
-    final isPast = task.date != null &&
-        task.date!.isBefore(
-          DateTime.now().subtract(const Duration(days: 1)),
-        );
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: muted ? AppColors.cardSoft(context) : AppColors.card(context),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: AppColors.divider(context).withValues(alpha: 0.5),
         ),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 60,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  task.scheduled ? task.startTime : '--:--',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: pending || isPast ? secondary : primary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  task.scheduled ? task.endTime : '待排课',
-                  style: TextStyle(fontSize: 11.5, color: secondary),
-                ),
-              ],
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: PageStorageKey<String>('course-$key'),
+          initiallyExpanded: _expanded.contains(key),
+          onExpansionChanged: (expanded) {
+            setState(() {
+              if (expanded) {
+                _expanded.add(key);
+              } else {
+                _expanded.remove(key);
+              }
+            });
+          },
+          tilePadding: const EdgeInsets.fromLTRB(14, 2, 10, 2),
+          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          shape: const Border(),
+          collapsedShape: const Border(),
+          iconColor: secondary,
+          collapsedIconColor: secondary,
+          leading: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              course.finished ? Icons.task_alt_rounded : Icons.science_outlined,
+              size: 18,
+              color: accent,
             ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        task.name,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
-                          color: pending ? secondary : primary,
-                          height: 1.25,
-                        ),
-                      ),
-                    ),
-                    if (done)
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 16,
-                        color: accent,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  children: [
-                    if (task.place.isNotEmpty)
-                      _Info(
-                        icon: Icons.location_on_outlined,
-                        text: task.place,
-                        color: secondary,
-                      ),
-                    if (task.period.isNotEmpty)
-                      _Info(
-                        icon: Icons.schedule_outlined,
-                        text: task.period,
-                        color: secondary,
-                      ),
-                    if (task.teacher.isNotEmpty)
-                      _Info(
-                        icon: Icons.person_outline_rounded,
-                        text: task.teacher,
-                        color: secondary,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _courseLine(task),
-                  style: TextStyle(fontSize: 12, color: secondary),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (task.reportDue.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    '报告截止 ${task.reportDue}',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: secondary.withValues(alpha: 0.85),
-                    ),
-                  ),
-                ],
-              ],
+          title: Text(
+            course.name,
+            style: TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w600,
+              color: muted ? secondary : AppColors.textPrimary(context),
             ),
           ),
-        ],
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(
+              course.subtitle,
+              style: TextStyle(fontSize: 11.5, color: secondary),
+            ),
+          ),
+          children: [
+            for (var i = 0; i < course.tasks.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 14,
+                  color: AppColors.divider(context).withValues(alpha: 0.4),
+                ),
+              _ExperimentRow(task: course.tasks[i]),
+            ],
+          ],
+        ),
       ),
     );
   }
-
-  String _courseLine(ExperimentTask task) {
-    final code = task.courseCode.isEmpty ? '' : '${task.courseCode} · ';
-    final hours = task.hours.isEmpty ? '' : ' · ${task.hours} 学时';
-    return '$code${task.courseName}$hours';
-  }
 }
 
-class _Info extends StatelessWidget {
-  const _Info({required this.icon, required this.text, required this.color});
+class _ExperimentRow extends StatelessWidget {
+  const _ExperimentRow({required this.task});
 
-  final IconData icon;
-  final String text;
-  final Color color;
+  final ExperimentTask task;
 
   @override
   Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    final primary = AppColors.textPrimary(context);
+    final done = task.action.contains('完成');
+
     return Row(
-      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 13, color: color),
-        const SizedBox(width: 3),
-        Text(text, style: TextStyle(fontSize: 12, color: color)),
+        SizedBox(
+          width: 22,
+          child: Text(
+            task.index,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: secondary,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      task.name,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                        color: task.scheduled ? primary : secondary,
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                  if (task.action.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    _StatusChip(label: task.action, done: done),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 4),
+              // 时间字段原文照搬：这一列在系统里格式不统一（含换行、
+              // 时段与小节混写），二次解析只会引入错误，展示以原文为准。
+              Text(
+                task.rawWhen.isEmpty ? '未排课' : task.rawWhen,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.4,
+                  color: secondary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _meta(task),
+                style: TextStyle(fontSize: 11.5, color: secondary),
+              ),
+            ],
+          ),
+        ),
       ],
+    );
+  }
+
+  static String _meta(ExperimentTask task) {
+    final parts = <String>[];
+    if (task.place.isNotEmpty) parts.add(task.place);
+    if (task.hours.isNotEmpty) parts.add('${task.hours} 学时');
+    if (task.teacher.isNotEmpty) parts.add(task.teacher);
+    return parts.join(' · ');
+  }
+}
+
+/// 操作列的小状态标签，例如 `已选`、`完成`、`未开课`。
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.label, required this.done});
+
+  final String label;
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentDeep(context);
+    final secondary = AppColors.textSecondary(context);
+    final color = done ? accent : secondary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
     );
   }
 }
@@ -558,7 +548,7 @@ class _Metric extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 11,
               color: AppColors.textSecondary(context),
             ),
           ),

@@ -130,4 +130,109 @@ void main() {
       expect(snapshot.upcoming.map((t) => t.name), ['新实验']);
     });
   });
+
+  group('课程状态与学分学时', () {
+    test('未完成前缀与学分学时', () {
+      final task = parse();
+      expect(task.courseStatus, '未完成');
+      expect(task.credits, '2');
+      expect(task.courseHours, '8');
+    });
+
+    test('已完成前缀', () {
+      final task = parse(course: '[已完成][01022201]工程流体力学基础:2学分4学时');
+      expect(task.courseStatus, '已完成');
+      expect(task.courseName, '工程流体力学基础');
+      expect(task.credits, '2');
+      expect(task.courseHours, '4');
+    });
+
+    test('小数学分', () {
+      final task = parse(course: '[未完成][01094301]热工基础:1.5学分4学时');
+      expect(task.credits, '1.5');
+      expect(task.courseHours, '4');
+    });
+
+    test('没有学分学时后缀时留空', () {
+      final task = parse(course: '[未完成][36240]开放实验');
+      expect(task.courseName, '开放实验');
+      expect(task.credits, '');
+      expect(task.courseHours, '');
+    });
+  });
+
+  group('ExperimentSnapshot 按课程聚合', () {
+    ExperimentTask task({
+      required String code,
+      required String name,
+      required String status,
+      required String index,
+      String when = '',
+    }) {
+      return ExperimentTask.parse(
+        semester: '2026-2027-1',
+        courseLabel: '[$status][$code]$name:2学分8学时',
+        index: index,
+        name: '实验$index',
+        hours: '2',
+        teacher: '',
+        when: when,
+        place: '',
+        action: '',
+      );
+    }
+
+    test('未完成课程排在已完成前面，组内按课程号排序', () {
+      final snapshot = ExperimentSnapshot(
+        semesters: const [],
+        semester: '2026-2027-1',
+        tasks: [
+          task(code: '0200', name: '已完成课', status: '已完成', index: '1'),
+          task(code: '0100', name: '未完成课B', status: '未完成', index: '1'),
+          task(code: '0001', name: '未完成课A', status: '未完成', index: '1'),
+        ],
+      );
+      expect(
+        snapshot.courses.map((c) => c.name),
+        ['未完成课A', '未完成课B', '已完成课'],
+      );
+      expect(snapshot.unfinishedCourses, hasLength(2));
+      expect(snapshot.finishedCourses, hasLength(1));
+    });
+
+    test('同一门课的多个实验归到一张卡', () {
+      final snapshot = ExperimentSnapshot(
+        semesters: const [],
+        semester: '2026-2027-1',
+        tasks: [
+          task(code: '01020501', name: '单片机原理及应用', status: '未完成', index: '1'),
+          task(code: '01020501', name: '单片机原理及应用', status: '未完成', index: '2'),
+        ],
+      );
+      expect(snapshot.courses, hasLength(1));
+      expect(snapshot.courses.single.total, 2);
+    });
+
+    test('已排定与未排课的计数', () {
+      final snapshot = ExperimentSnapshot(
+        semesters: const [],
+        semester: '2026-2027-1',
+        tasks: [
+          task(
+            code: '01020501',
+            name: '单片机原理及应用',
+            status: '未完成',
+            index: '1',
+            when: '2026-10-26 20:40-22:10 第10周星期一13-晚上2节',
+          ),
+          task(code: '01020501', name: '单片机原理及应用', status: '未完成', index: '2'),
+        ],
+      );
+      final course = snapshot.courses.single;
+      expect(course.scheduled, 1);
+      expect(course.unscheduled, 1);
+      expect(course.total, 2);
+      expect(course.subtitle, '01020501 · 2 学分 · 8 学时 · 2 个实验');
+    });
+  });
 }

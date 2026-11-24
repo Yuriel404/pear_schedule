@@ -14,6 +14,9 @@ class ExperimentTask {
     required this.semester,
     required this.courseName,
     required this.courseCode,
+    this.courseStatus = '',
+    this.credits = '',
+    this.courseHours = '',
     required this.index,
     required this.name,
     required this.hours,
@@ -38,6 +41,15 @@ class ExperimentTask {
 
   /// 课程号，例如 `01022201`。
   final String courseCode;
+
+  /// 课程状态：`未完成` / `已完成`。取自课程下拉框标签开头的方括号。
+  final String courseStatus;
+
+  /// 课程学分，字符串原样，可能为空。
+  final String credits;
+
+  /// 课程总学时（与单次实验的 [hours] 不同），可能为空。
+  final String courseHours;
 
   /// 实验在本课程内的序号。
   final String index;
@@ -98,6 +110,12 @@ class ExperimentTask {
   static final RegExp _dueRegExp = RegExp(r'实验:(\d{4}-\d{2}-\d{2})');
   static final RegExp _courseRegExp = RegExp(r'\[(\d+)\]\s*([^:]+)');
 
+  /// 课程下拉框的标签形如 `[未完成][01020501]单片机原理及应用:2学分8学时`，
+  /// 开头的方括号是课程状态，末尾是学分与课程总学时。
+  static final RegExp _statusRegExp = RegExp(r'^\s*\[([^\]]+)\]');
+  static final RegExp _creditRegExp =
+      RegExp(r':\s*([\d.]+)\s*学分\s*([\d.]+)\s*学时');
+
   static const _weekdayMap = {
     '一': 1,
     '二': 2,
@@ -124,6 +142,8 @@ class ExperimentTask {
     final courseMatch = _courseRegExp.firstMatch(courseLabel);
     final courseCode = courseMatch?.group(1) ?? '';
     final courseName = courseMatch?.group(2)?.trim() ?? courseLabel.trim();
+    final statusMatch = _statusRegExp.firstMatch(courseLabel);
+    final creditMatch = _creditRegExp.firstMatch(courseLabel);
 
     final match = _timeRegExp.firstMatch(when);
     final dueMatch = _dueRegExp.firstMatch(when);
@@ -131,6 +151,9 @@ class ExperimentTask {
       semester: semester,
       courseName: courseName,
       courseCode: courseCode,
+      courseStatus: statusMatch?.group(1)?.trim() ?? '',
+      credits: creditMatch?.group(1) ?? '',
+      courseHours: creditMatch?.group(2) ?? '',
       index: index,
       name: name,
       hours: hours,
@@ -184,6 +207,51 @@ class ExperimentSemester {
   }
 }
 
+/// 一门课程及其名下的全部实验项目。
+///
+/// 学生真正的关注点是「这门课还有几个实验没做」，所以界面主分组是课程，
+/// 而不是日期。
+class ExperimentCourse {
+  const ExperimentCourse({
+    required this.code,
+    required this.name,
+    required this.status,
+    required this.credits,
+    required this.courseHours,
+    required this.tasks,
+  });
+
+  final String code;
+  final String name;
+
+  /// `未完成` / `已完成`，可能为空（老数据没有方括号前缀）。
+  final String status;
+
+  final String credits;
+  final String courseHours;
+  final List<ExperimentTask> tasks;
+
+  bool get finished => status == '已完成';
+
+  int get total => tasks.length;
+
+  /// 已排定具体时间的实验数。
+  int get scheduled => tasks.where((t) => t.scheduled).length;
+
+  /// 还没排课的实验数。
+  int get unscheduled => total - scheduled;
+
+  /// 卡片副标题：课程号 · 学分 · 实验数。
+  String get subtitle {
+    final parts = <String>[];
+    if (code.isNotEmpty) parts.add(code);
+    if (credits.isNotEmpty) parts.add('$credits 学分');
+    if (courseHours.isNotEmpty) parts.add('$courseHours 学时');
+    parts.add('$total 个实验');
+    return parts.join(' · ');
+  }
+}
+
 /// 一次拉取的结果。
 class ExperimentSnapshot {
   const ExperimentSnapshot({
@@ -208,4 +276,39 @@ class ExperimentSnapshot {
         .where((t) => t.date != null && !t.date!.isBefore(start))
         .toList(growable: false);
   }
+
+  /// 按课程聚合。未完成在前，已完成在后，组内按课程号稳定排序。
+  List<ExperimentCourse> get courses {
+    final buckets = <String, List<ExperimentTask>>{};
+    for (final task in tasks) {
+      final key = '${task.courseCode}|${task.courseName}';
+      buckets.putIfAbsent(key, () => <ExperimentTask>[]).add(task);
+    }
+    final result = buckets.entries.map((entry) {
+      final items = entry.value;
+      final first = items.first;
+      return ExperimentCourse(
+        code: first.courseCode,
+        name: first.courseName,
+        status: first.courseStatus,
+        credits: first.credits,
+        courseHours: first.courseHours,
+        tasks: items,
+      );
+    }).toList();
+
+    result.sort((a, b) {
+      if (a.finished != b.finished) return a.finished ? 1 : -1;
+      return a.code.compareTo(b.code);
+    });
+    return result;
+  }
+
+  /// 未完成的课程。
+  List<ExperimentCourse> get unfinishedCourses =>
+      courses.where((c) => !c.finished).toList(growable: false);
+
+  /// 已完成的课程。
+  List<ExperimentCourse> get finishedCourses =>
+      courses.where((c) => c.finished).toList(growable: false);
 }
