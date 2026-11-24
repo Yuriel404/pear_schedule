@@ -186,6 +186,9 @@ func durationEnv(name string, fallback time.Duration) time.Duration {
 	return parsed
 }
 
+// version 由构建脚本注入（-X main.version=...），方便线上排查跑的是哪一版。
+var version = "dev"
+
 func main() {
 	host := flag.String("host", "0.0.0.0", "listen host")
 	port := flag.Int("port", 8081, "listen port")
@@ -250,7 +253,8 @@ func main() {
 	address := fmt.Sprintf("%s:%d", *host, *port)
 	stats := store.stats()
 	log.Printf(
-		"Go proxy listening on http://%s (origins=%d suffixes=%d cidrs=%d ports=%d sessionTTL=%s credentialTTL=%s)",
+		"Go proxy %s listening on http://%s (origins=%d suffixes=%d cidrs=%d ports=%d sessionTTL=%s credentialTTL=%s)",
+		version,
 		address,
 		len(policy.allowedTargets),
 		len(policy.allowedSuffixes),
