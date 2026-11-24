@@ -66,6 +66,24 @@ class SyjxService {
     String? semester,
     void Function(int done, int total)? onProgress,
   }) async {
+    try {
+      return await _fetchOnce(semester: semester, onProgress: onProgress);
+    } on SessionExpiredException {
+      // syjx 的会话比 CAS 票据短得多，隔一段时间不用就会被踢。
+      // 这里只重来一次：`_loggedIn` 已被置假，下次会重新走登录链。
+      if (_retried) rethrow;
+      _retried = true;
+      _diagnostics?.add(step: '实验系统', detail: '会话失效，重新建立后重试一次');
+      return _fetchOnce(semester: semester, onProgress: onProgress);
+    }
+  }
+
+  bool _retried = false;
+
+  Future<ExperimentSnapshot> _fetchOnce({
+    String? semester,
+    void Function(int done, int total)? onProgress,
+  }) async {
     await _ensureSession();
 
     var document = await _getDocument(
