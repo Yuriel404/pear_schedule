@@ -332,7 +332,6 @@ class _ExperimentPageState extends State<ExperimentPage> {
     bool muted = false,
   }) {
     final key = _courseKey(course);
-    final accent = AppColors.accentDeep(context);
     final secondary = AppColors.textSecondary(context);
 
     return Container(
@@ -364,32 +363,26 @@ class _ExperimentPageState extends State<ExperimentPage> {
           collapsedShape: const Border(),
           iconColor: secondary,
           collapsedIconColor: secondary,
-          leading: Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              course.finished ? Icons.task_alt_rounded : Icons.science_outlined,
-              size: 18,
-              color: accent,
-            ),
-          ),
           title: Text(
             course.name,
             style: TextStyle(
               fontSize: 14.5,
               fontWeight: FontWeight.w600,
-              color: muted ? secondary : AppColors.textPrimary(context),
+              color: AppColors.textPrimary(context),
             ),
           ),
           subtitle: Padding(
             padding: const EdgeInsets.only(top: 3),
-            child: Text(
-              course.subtitle,
-              style: TextStyle(fontSize: 11.5, color: secondary),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                for (final part in course.metaParts)
+                  Text(
+                    part,
+                    style: TextStyle(fontSize: 11.5, color: secondary),
+                  ),
+              ],
             ),
           ),
           children: [
@@ -418,6 +411,9 @@ class _ExperimentRow extends StatelessWidget {
     final secondary = AppColors.textSecondary(context);
     final primary = AppColors.textPrimary(context);
     final done = task.action.contains('完成');
+    final when = task.whenParts;
+    final whenFirst = when.take(2).join('  ');
+    final whenSecond = when.skip(2).join('  ');
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -446,7 +442,7 @@ class _ExperimentRow extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w500,
-                        color: task.scheduled ? primary : secondary,
+                        color: primary,
                         height: 1.3,
                       ),
                     ),
@@ -458,34 +454,42 @@ class _ExperimentRow extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              // 时间字段原文照搬：这一列在系统里格式不统一（含换行、
-              // 时段与小节混写），二次解析只会引入错误，展示以原文为准。
-              Text(
-                task.rawWhen.isEmpty ? '未排课' : task.rawWhen,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.4,
-                  color: secondary,
+              // 时间原文分段排版：内容一个字都不改，只是不让四段挤成一行。
+              if (when.isEmpty)
+                Text(
+                  '未排课',
+                  style: TextStyle(fontSize: 11.5, color: secondary),
+                )
+              else ...[
+                Text(
+                  whenFirst,
+                  style: TextStyle(fontSize: 11.5, color: secondary),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                _meta(task),
-                style: TextStyle(fontSize: 11.5, color: secondary),
-              ),
+                if (whenSecond.isNotEmpty)
+                  Text(
+                    whenSecond,
+                    style: TextStyle(fontSize: 11.5, color: secondary),
+                  ),
+              ],
+              if (task.metaParts.isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 2,
+                  children: [
+                    for (final part in task.metaParts)
+                      Text(
+                        part,
+                        style: TextStyle(fontSize: 11.5, color: secondary),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
       ],
     );
-  }
-
-  static String _meta(ExperimentTask task) {
-    final parts = <String>[];
-    if (task.place.isNotEmpty) parts.add(task.place);
-    if (task.hours.isNotEmpty) parts.add('${task.hours} 学时');
-    if (task.teacher.isNotEmpty) parts.add(task.teacher);
-    return parts.join(' · ');
   }
 }
 

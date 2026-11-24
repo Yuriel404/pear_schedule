@@ -96,10 +96,28 @@ class ExperimentTask {
   String get timeRange =>
       startTime.isEmpty && endTime.isEmpty ? '' : '$startTime-$endTime';
 
-  /// 同一门课的同一次实验可能拆成多行（连续小节分开排），
-  /// 用「日期 + 地点 + 实验名」判断是否同一场。
-  String get slotKey =>
-      '${date?.toIso8601String() ?? ''}|$place|$name|$courseCode';
+  /// 时间单元格的分段，只用于排版，不改写任何文字。
+  ///
+  /// 原文形如 `2026-11-27 16:40-18:15 第14周星期五9-10节 (实验:2026-12-04)`，
+  /// 界面上贴成一行很难读，拆成日期、时段、周次节次、报告截止四段分行显示。
+  /// 切不开时原样返回整串。
+  List<String> get whenParts {
+    if (rawWhen.isEmpty) return const [];
+    final match = _whenSplitRegExp.firstMatch(rawWhen);
+    if (match == null) return [rawWhen];
+    return [
+      for (var i = 1; i <= 4; i++) (match.group(i) ?? '').trim(),
+    ].where((part) => part.isNotEmpty).toList(growable: false);
+  }
+
+  /// 实验本体信息的几段文字（地点、学时、教师），同样不用中点拼接。
+  List<String> get metaParts {
+    final parts = <String>[];
+    if (place.isNotEmpty) parts.add(place);
+    if (hours.isNotEmpty) parts.add('$hours 学时');
+    if (teacher.isNotEmpty) parts.add(teacher);
+    return parts;
+  }
 
   /// 服务端偶尔把分钟写成一位（`14:0`、`19:0`），所以时刻这里只要求
   /// `数字:数字`，位数交给 [ExperimentTask._normalizeClock] 补齐。
@@ -108,6 +126,14 @@ class ExperimentTask {
       r'第(\d+)周星期([一二三四五六日天])\s*([^\s(]+)';
   static final RegExp _timeRegExp = RegExp(_timePattern);
   static final RegExp _dueRegExp = RegExp(r'实验:(\d{4}-\d{2}-\d{2})');
+
+  /// 只用于把时间单元格拆成便于阅读的几段，匹配失败就整串展示。
+  static final RegExp _whenSplitRegExp = RegExp(
+    r'(\d{4}-\d{2}-\d{2})\s*'
+    r'(\d{1,2}:\d{1,2}\s*-\s*\d{1,2}:\d{1,2})\s*'
+    r'(第\d+周星期[一二三四五六日天]\s*[^\s(]*)\s*'
+    r'(\([^)]*\))?',
+  );
   static final RegExp _courseRegExp = RegExp(r'\[(\d+)\]\s*([^:]+)');
 
   /// 课程下拉框的标签形如 `[未完成][01020501]单片机原理及应用:2学分8学时`，
@@ -241,14 +267,15 @@ class ExperimentCourse {
   /// 还没排课的实验数。
   int get unscheduled => total - scheduled;
 
-  /// 卡片副标题：课程号 · 学分 · 实验数。
-  String get subtitle {
+  /// 卡片副标题的几段文字。不用中点拼接，交给界面按标签排布。
+  List<String> get metaParts {
     final parts = <String>[];
     if (code.isNotEmpty) parts.add(code);
     if (credits.isNotEmpty) parts.add('$credits 学分');
     if (courseHours.isNotEmpty) parts.add('$courseHours 学时');
     parts.add('$total 个实验');
-    return parts.join(' · ');
+    parts.add('已排定 $scheduled');
+    return parts;
   }
 }
 

@@ -131,6 +131,38 @@ void main() {
     });
   });
 
+  group('时间原文分段', () {
+    test('标准格式切成四段', () {
+      final task = parse(when: '2026-11-27 16:40-18:15 第14周星期五9-10节 (实验:2026-12-04)');
+      expect(task.whenParts, [
+        '2026-11-27',
+        '16:40-18:15',
+        '第14周星期五9-10节',
+        '(实验:2026-12-04)',
+      ]);
+    });
+
+    test('日期与时刻被服务端贴在一起时也能切开', () {
+      final task = parse(when: '2026-12-0516:40-18:15 第15周星期六9-10节 (实验:2026-12-12)');
+      expect(task.whenParts.first, '2026-12-05');
+      expect(task.whenParts[1], '16:40-18:15');
+    });
+
+    test('没有报告截止日期时只出三段', () {
+      final task = parse(when: '2026-11-15 08:00-09:35 第12周星期天1-2节');
+      expect(task.whenParts, hasLength(3));
+    });
+
+    test('匹配不上时原样返回整串', () {
+      final task = parse(when: '点击查看时间 (实验:2026-11-19)');
+      expect(task.whenParts, ['点击查看时间 (实验:2026-11-19)']);
+    });
+
+    test('没有时间时返回空列表', () {
+      expect(parse(when: '').whenParts, isEmpty);
+    });
+  });
+
   group('课程状态与学分学时', () {
     test('未完成前缀与学分学时', () {
       final task = parse();
@@ -232,7 +264,10 @@ void main() {
       expect(course.scheduled, 1);
       expect(course.unscheduled, 1);
       expect(course.total, 2);
-      expect(course.subtitle, '01020501 · 2 学分 · 8 学时 · 2 个实验');
+      expect(
+        course.metaParts,
+        ['01020501', '2 学分', '8 学时', '2 个实验', '已排定 1'],
+      );
     });
   });
 }

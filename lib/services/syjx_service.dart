@@ -450,23 +450,35 @@ class SyjxService {
     for (final row in rows) {
       final cells = row.querySelectorAll('td');
       if (cells.length < 6) continue;
-      final index = _clean(cells[0].text);
+      final index = _cellText(cells[0]);
       if (index.isEmpty || int.tryParse(index) == null) continue;
       tasks.add(
         ExperimentTask.parse(
           semester: semester,
           courseLabel: course,
           index: index,
-          name: _clean(cells[1].text),
-          hours: _clean(cells[2].text),
-          teacher: _clean(cells[3].text),
-          when: _clean(cells[4].text),
-          place: _clean(cells[5].text),
-          action: cells.length > 6 ? _clean(cells[6].text) : '',
+          name: _cellText(cells[1]),
+          hours: _cellText(cells[2]),
+          teacher: _cellText(cells[3]),
+          when: _cellText(cells[4]),
+          place: _cellText(cells[5]),
+          action: cells.length > 6 ? _cellText(cells[6]) : '',
         ),
       );
     }
     return tasks;
+  }
+
+  /// 取单元格文本。
+  ///
+  /// `element.text` 会把 `<br>` 两侧直接拼在一起，时间列就变成
+  /// `2026-12-0516:40-18:15`。先把换行标签换成空格再取文本。
+  static String _cellText(dom.Element cell) {
+    final html = cell.innerHtml.replaceAll(
+      RegExp(r'<br\s*/?>', caseSensitive: false),
+      ' ',
+    );
+    return _clean(html_parser.parseFragment(html).text ?? '');
   }
 
   /// 合并空白与不换行空格，`&nbsp;` 会变成 `\u00a0`。
