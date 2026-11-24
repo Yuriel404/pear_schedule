@@ -163,26 +163,36 @@ void main() {
     });
   });
 
-  group('上课时间一行', () {
-    test('日期与时刻在前，周次节次放括号', () {
+  group('上课时间分行', () {
+    test('日期时刻一行，周次星期节次一行', () {
       final task = parse(when: '2026-12-05 16:40-18:15 第15周星期六9-10节 (实验:2026-12-12)');
-      expect(task.scheduleLine, '2026-12-05 16:40-18:15（第15周 星期六 9-10节）');
+      expect(task.scheduleDateLine, '2026-12-05 16:40-18:15');
+      expect(task.scheduleWeekLine, '第15周 星期六 9-10节');
+    });
+
+    test('左侧时间轴用短日期', () {
+      final task = parse(when: '2026-12-05 16:40-18:15 第15周星期六9-10节');
+      expect(task.shortDate, '12-05');
     });
 
     test('缺少时刻时不硬拼，退回原文', () {
       // 解析要求「日期 时刻」成对出现；只有周次时不做二次加工。
       final task = parse(when: '2026-11-15 第12周星期天1-2节');
       expect(task.date, isNull);
-      expect(task.scheduleLine, '2026-11-15 第12周星期天1-2节');
+      expect(task.scheduleDateLine, '2026-11-15 第12周星期天1-2节');
+      expect(task.scheduleWeekLine, '');
+      expect(task.shortDate, '');
     });
 
     test('解析不出日期时退回原文首段', () {
       final task = parse(when: '点击查看时间 (实验:2026-11-19)');
-      expect(task.scheduleLine, '点击查看时间 (实验:2026-11-19)');
+      expect(task.scheduleDateLine, '点击查看时间 (实验:2026-11-19)');
+      expect(task.scheduleWeekLine, '');
     });
 
     test('没有时间时为空串', () {
-      expect(parse(when: '').scheduleLine, '');
+      expect(parse(when: '').scheduleDateLine, '');
+      expect(parse(when: '').shortDate, '');
     });
   });
 
@@ -268,7 +278,7 @@ void main() {
       expect(snapshot.courses.single.total, 2);
     });
 
-    test('已排定与未排课的计数', () {
+    test('副标题不再出现「已排定」，没有完成的实验也不显示完成数', () {
       final snapshot = ExperimentSnapshot(
         semesters: const [],
         semester: '2026-2027-1',
@@ -287,10 +297,45 @@ void main() {
       expect(course.scheduled, 1);
       expect(course.unscheduled, 1);
       expect(course.total, 2);
+      expect(course.finishedCount, 0);
       expect(
         course.metaParts,
-        ['01020501', '2 学分', '8 学时', '2 个实验', '已排定 1'],
+        ['01020501', '2 学分', '8 学时', '2 个实验'],
       );
+    });
+
+    test('有完成的实验时显示完成数', () {
+      final snapshot = ExperimentSnapshot(
+        semesters: const [],
+        semester: '2026-2027-1',
+        tasks: [
+          ExperimentTask.parse(
+            semester: '2026-2027-1',
+            courseLabel: '[已完成][01022201]工程流体力学基础:2学分4学时',
+            index: '1',
+            name: '伯努利实验',
+            hours: '2',
+            teacher: '',
+            when: '2026-10-26 20:40-22:10 第10周星期一13-晚上2节',
+            place: '',
+            action: '完成',
+          ),
+          ExperimentTask.parse(
+            semester: '2026-2027-1',
+            courseLabel: '[已完成][01022201]工程流体力学基础:2学分4学时',
+            index: '2',
+            name: '雷诺实验',
+            hours: '2',
+            teacher: '',
+            when: '',
+            place: '',
+            action: '未开课',
+          ),
+        ],
+      );
+      final course = snapshot.courses.single;
+      expect(course.finishedCount, 1);
+      expect(course.metaParts.last, '已完成 1');
     });
   });
 }

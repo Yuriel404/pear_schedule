@@ -222,25 +222,34 @@ class ExperimentTask {
     return '星期${names[weekday - 1]}';
   }
 
-  /// 上课时间一行：`2026-12-05 16:40-18:15（第15周 星期六 9-10节）`。
+  /// 日期与时刻：`2026-12-05 16:40-18:15`。
   ///
-  /// 日期与时刻连成正常的时间写法，周次、星期、节次放进括号作补充。
-  /// 缺哪段就省哪段；整段解析不出来时退回时间单元格的第一段原文。
-  String get scheduleLine {
+  /// 解析不出日期时退回时间单元格的第一段原文。
+  String get scheduleDateLine {
     if (date == null) return whenParts.isEmpty ? '' : whenParts.first;
-
     final dateText = '${date!.year.toString().padLeft(4, '0')}-'
         '${date!.month.toString().padLeft(2, '0')}-'
         '${date!.day.toString().padLeft(2, '0')}';
-    final clock = startTime.isEmpty ? '' : '$startTime-$endTime';
-    final head = clock.isEmpty ? dateText : '$dateText $clock';
+    if (startTime.isEmpty) return dateText;
+    return '$dateText $startTime-$endTime';
+  }
 
-    final tail = <String>[];
-    if (week > 0) tail.add('第$week周');
-    if (weekday > 0) tail.add(weekdayFullLabel);
-    if (period.isNotEmpty) tail.add(period);
-    if (tail.isEmpty) return head;
-    return '$head（${tail.join(' ')}）';
+  /// 周次、星期、节次：`第15周 星期六 9-10节`。
+  String get scheduleWeekLine {
+    if (date == null) return '';
+    final parts = <String>[];
+    if (week > 0) parts.add('第$week周');
+    if (weekday > 0) parts.add(weekdayFullLabel);
+    if (period.isNotEmpty) parts.add(period);
+    return parts.join(' ');
+  }
+
+  /// 左侧时间轴用的短日期：`10-26`。没有日期时为空。
+  String get shortDate {
+    final value = date;
+    if (value == null) return '';
+    return '${value.month.toString().padLeft(2, '0')}-'
+        '${value.day.toString().padLeft(2, '0')}';
   }
 }
 
@@ -295,14 +304,20 @@ class ExperimentCourse {
   /// 还没排课的实验数。
   int get unscheduled => total - scheduled;
 
+  /// 操作列标记为「完成」的实验数。
+  int get finishedCount => tasks.where((t) => t.action.contains('完成')).length;
+
   /// 卡片副标题的几段文字。不用中点拼接，交给界面按标签排布。
+  ///
+  /// 不显示「已排定 N」：排定只说明排了时间，既不代表上过也不代表完成，
+  /// 对判断进度没有帮助。要显示就显示「已完成 N」，那才是真进度。
   List<String> get metaParts {
     final parts = <String>[];
     if (code.isNotEmpty) parts.add(code);
     if (credits.isNotEmpty) parts.add('$credits 学分');
     if (courseHours.isNotEmpty) parts.add('$courseHours 学时');
     parts.add('$total 个实验');
-    parts.add('已排定 $scheduled');
+    if (finishedCount > 0) parts.add('已完成 $finishedCount');
     return parts;
   }
 }

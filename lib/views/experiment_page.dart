@@ -392,19 +392,30 @@ class _ExperimentPageState extends State<ExperimentPage> {
                   height: 14,
                   color: AppColors.divider(context).withValues(alpha: 0.4),
                 ),
-              _ExperimentRow(task: course.tasks[i]),
+              _ExperimentRow(
+                task: course.tasks[i],
+                showDate: i == 0 ||
+                    !_sameDay(course.tasks[i - 1].date, course.tasks[i].date),
+              ),
             ],
           ],
         ),
       ),
     );
   }
+
+  /// 左侧时间轴只在同一天的第一条显示日期。
+  static bool _sameDay(DateTime? a, DateTime? b) {
+    if (a == null || b == null) return a == b;
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
 }
 
 class _ExperimentRow extends StatelessWidget {
-  const _ExperimentRow({required this.task});
+  const _ExperimentRow({required this.task, required this.showDate});
 
   final ExperimentTask task;
+  final bool showDate;
 
   @override
   Widget build(BuildContext context) {
@@ -415,16 +426,20 @@ class _ExperimentRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // 左列让给日期，做时间轴：列表按上课时间排序，日期从上往下递增。
+        // 系统给的项目编号不能改，改放到标题后面，标明它是「编号」不是「顺序」。
         SizedBox(
-          width: 22,
-          child: Text(
-            task.index,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: secondary,
-            ),
-          ),
+          width: 42,
+          child: showDate && task.shortDate.isNotEmpty
+              ? Text(
+                  task.shortDate,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: primary,
+                  ),
+                )
+              : const SizedBox.shrink(),
         ),
         Expanded(
           child: Column(
@@ -444,6 +459,13 @@ class _ExperimentRow extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (task.index.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      '[${task.index}]',
+                      style: TextStyle(fontSize: 11, color: secondary),
+                    ),
+                  ],
                   if (task.action.isNotEmpty) ...[
                     const SizedBox(width: 6),
                     _StatusChip(label: task.action, done: done),
@@ -451,29 +473,23 @@ class _ExperimentRow extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              // 逐项带标签，说明每一项是什么；时间一行按「日期 周次 星期 节次」
-              // 排开，原文不改字。
               Text(
-                task.scheduleLine.isEmpty ? '未排课' : task.scheduleLine,
-                style: TextStyle(fontSize: 11.5, color: secondary),
+                task.scheduleDateLine.isEmpty ? '未排课' : task.scheduleDateLine,
+                style: TextStyle(fontSize: 12, color: primary),
               ),
-              if (task.place.isNotEmpty || task.teacher.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Wrap(
-                  spacing: 14,
-                  runSpacing: 2,
-                  children: [
-                    if (task.place.isNotEmpty)
-                      _Labeled(label: '地点', value: task.place),
-                    if (task.teacher.isNotEmpty)
-                      _Labeled(label: '教师', value: task.teacher),
-                  ],
+              if (task.scheduleWeekLine.isNotEmpty) ...[
+                const SizedBox(height: 1),
+                Text(
+                  task.scheduleWeekLine,
+                  style: TextStyle(fontSize: 11.5, color: secondary),
                 ),
               ],
-              if (task.reportDue.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                _Labeled(label: '提交截止', value: task.reportDue),
-              ],
+              if (task.place.isNotEmpty)
+                _KeyValueRow(label: '地点', value: task.place),
+              if (task.teacher.isNotEmpty)
+                _KeyValueRow(label: '教师', value: task.teacher),
+              if (task.reportDue.isNotEmpty)
+                _KeyValueRow(label: '提交截止', value: task.reportDue),
             ],
           ),
         ),
@@ -483,8 +499,14 @@ class _ExperimentRow extends StatelessWidget {
 }
 
 /// `地点 基础实验楼103` 这样的小标签行，标签用次要色，值用正文色。
-class _Labeled extends StatelessWidget {
-  const _Labeled({required this.label, required this.value});
+/// 键值行：标签固定列宽并右对齐，值左对齐。
+///
+/// 这样「地点」「教师」「提交截止」的冒号排成一列，三个值也排成一列，
+/// 竖着扫比逐行找标签快。标签宽度按最长的一条（提交截止：）取值。
+class _KeyValueRow extends StatelessWidget {
+  const _KeyValueRow({required this.label, required this.value});
+
+  static const double _labelWidth = 60;
 
   final String label;
   final String value;
@@ -492,18 +514,31 @@ class _Labeled extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final secondary = AppColors.textSecondary(context);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('$label：', style: TextStyle(fontSize: 11.5, color: secondary)),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 11.5,
-            color: AppColors.textPrimary(context),
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: _labelWidth,
+            child: Text(
+              '$label：',
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 11.5, color: secondary),
+            ),
           ),
-        ),
-      ],
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: AppColors.textPrimary(context),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
