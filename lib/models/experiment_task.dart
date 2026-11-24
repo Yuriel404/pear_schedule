@@ -214,6 +214,34 @@ class ExperimentTask {
     if (weekday < 1 || weekday > 7) return '';
     return '周${names[weekday - 1]}';
   }
+
+  /// 星期全称，`星期六`。
+  String get weekdayFullLabel {
+    const names = ['一', '二', '三', '四', '五', '六', '日'];
+    if (weekday < 1 || weekday > 7) return '';
+    return '星期${names[weekday - 1]}';
+  }
+
+  /// 上课时间一行：`2026-12-05 16:40-18:15（第15周 星期六 9-10节）`。
+  ///
+  /// 日期与时刻连成正常的时间写法，周次、星期、节次放进括号作补充。
+  /// 缺哪段就省哪段；整段解析不出来时退回时间单元格的第一段原文。
+  String get scheduleLine {
+    if (date == null) return whenParts.isEmpty ? '' : whenParts.first;
+
+    final dateText = '${date!.year.toString().padLeft(4, '0')}-'
+        '${date!.month.toString().padLeft(2, '0')}-'
+        '${date!.day.toString().padLeft(2, '0')}';
+    final clock = startTime.isEmpty ? '' : '$startTime-$endTime';
+    final head = clock.isEmpty ? dateText : '$dateText $clock';
+
+    final tail = <String>[];
+    if (week > 0) tail.add('第$week周');
+    if (weekday > 0) tail.add(weekdayFullLabel);
+    if (period.isNotEmpty) tail.add(period);
+    if (tail.isEmpty) return head;
+    return '$head（${tail.join(' ')}）';
+  }
 }
 
 /// 学期下拉项。

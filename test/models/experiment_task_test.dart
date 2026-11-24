@@ -163,6 +163,29 @@ void main() {
     });
   });
 
+  group('上课时间一行', () {
+    test('日期与时刻在前，周次节次放括号', () {
+      final task = parse(when: '2026-12-05 16:40-18:15 第15周星期六9-10节 (实验:2026-12-12)');
+      expect(task.scheduleLine, '2026-12-05 16:40-18:15（第15周 星期六 9-10节）');
+    });
+
+    test('缺少时刻时不硬拼，退回原文', () {
+      // 解析要求「日期 时刻」成对出现；只有周次时不做二次加工。
+      final task = parse(when: '2026-11-15 第12周星期天1-2节');
+      expect(task.date, isNull);
+      expect(task.scheduleLine, '2026-11-15 第12周星期天1-2节');
+    });
+
+    test('解析不出日期时退回原文首段', () {
+      final task = parse(when: '点击查看时间 (实验:2026-11-19)');
+      expect(task.scheduleLine, '点击查看时间 (实验:2026-11-19)');
+    });
+
+    test('没有时间时为空串', () {
+      expect(parse(when: '').scheduleLine, '');
+    });
+  });
+
   group('课程状态与学分学时', () {
     test('未完成前缀与学分学时', () {
       final task = parse();

@@ -411,9 +411,6 @@ class _ExperimentRow extends StatelessWidget {
     final secondary = AppColors.textSecondary(context);
     final primary = AppColors.textPrimary(context);
     final done = task.action.contains('完成');
-    final when = task.whenParts;
-    final whenFirst = when.take(2).join('  ');
-    final whenSecond = when.skip(2).join('  ');
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -454,38 +451,56 @@ class _ExperimentRow extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              // 时间原文分段排版：内容一个字都不改，只是不让四段挤成一行。
-              if (when.isEmpty)
-                Text(
-                  '未排课',
-                  style: TextStyle(fontSize: 11.5, color: secondary),
-                )
-              else ...[
-                Text(
-                  whenFirst,
-                  style: TextStyle(fontSize: 11.5, color: secondary),
-                ),
-                if (whenSecond.isNotEmpty)
-                  Text(
-                    whenSecond,
-                    style: TextStyle(fontSize: 11.5, color: secondary),
-                  ),
-              ],
-              if (task.metaParts.isNotEmpty) ...[
-                const SizedBox(height: 3),
+              // 逐项带标签，说明每一项是什么；时间一行按「日期 周次 星期 节次」
+              // 排开，原文不改字。
+              Text(
+                task.scheduleLine.isEmpty ? '未排课' : task.scheduleLine,
+                style: TextStyle(fontSize: 11.5, color: secondary),
+              ),
+              if (task.place.isNotEmpty || task.teacher.isNotEmpty) ...[
+                const SizedBox(height: 2),
                 Wrap(
-                  spacing: 12,
+                  spacing: 14,
                   runSpacing: 2,
                   children: [
-                    for (final part in task.metaParts)
-                      Text(
-                        part,
-                        style: TextStyle(fontSize: 11.5, color: secondary),
-                      ),
+                    if (task.place.isNotEmpty)
+                      _Labeled(label: '地点', value: task.place),
+                    if (task.teacher.isNotEmpty)
+                      _Labeled(label: '教师', value: task.teacher),
                   ],
                 ),
               ],
+              if (task.reportDue.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                _Labeled(label: '提交截止', value: task.reportDue),
+              ],
             ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// `地点 基础实验楼103` 这样的小标签行，标签用次要色，值用正文色。
+class _Labeled extends StatelessWidget {
+  const _Labeled({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('$label：', style: TextStyle(fontSize: 11.5, color: secondary)),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 11.5,
+            color: AppColors.textPrimary(context),
           ),
         ),
       ],
