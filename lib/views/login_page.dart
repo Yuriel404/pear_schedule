@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -3098,6 +3099,12 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
   /// 离屏卡片：分享时把它截图成 PNG。
   final GlobalKey _cardKey = GlobalKey();
 
+  /// 只有手机端才有「分享到微信」这条路径；Web 与桌面端改为直接展示二维码。
+  bool get _isMobile =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   @override
   void initState() {
     super.initState();
@@ -3146,11 +3153,14 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
       _busy = false;
       _link = link;
       _step = 1;
-      _status = '已复制链接';
+      _status = _isMobile ? '已复制链接，可分享到微信' : '已生成二维码，请用手机扫码';
     });
     _startPolling();
-    // 直接拉起系统分享，省去用户退到微信、找传输助手、再粘贴。
-    await _shareCard(text);
+    // Web 与桌面端没有可用的系统分享目标，调起来只会失败一次再弹「分享失败」，
+    // 对这两种平台直接跳过，二维码已经渲染在面板里了。
+    if (_isMobile) {
+      await _shareCard(text);
+    }
   }
 
   /// 分享登录卡片（二维码 + 全部说明）；拿不到二维码时退回纯文本。
@@ -3392,7 +3402,7 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
     // 固定高度 + 固定底栏：按钮和「或」永远贴在卡片底部，
     // 上面的状态、链接再长也不会把按钮推得上下跳。
     return SizedBox(
-      height: 360,
+      height: 404,
       child: Stack(
         children: [
           Column(
@@ -3471,7 +3481,7 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
                           ),
                         ),
                       ],
-                      if (_shareCancelled) ...[
+                      if (_shareCancelled && _isMobile) ...[
                         const SizedBox(height: 4),
                         Text(
                           '分享失败？请手动粘贴到文件传输助手并点击链接',
@@ -3483,7 +3493,40 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
                         ),
                       ],
                       if (_link != null) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
+                        // 链接本身就能扫：Web / 桌面端没有分享目标，二维码是唯一
+                        // 顺手的路径，必须在面板里直接画出来，而不是只给一串链接。
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color(0xFFE6E3F2),
+                              ),
+                            ),
+                            child: QrImageView(
+                              data: _link!,
+                              size: 132,
+                              backgroundColor: Colors.white,
+                              padding: EdgeInsets.zero,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Center(
+                          child: Text(
+                            '用手机扫码，或在手机上打开下方链接',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.4,
+                              color: textSecondary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
                         SelectableText(
                           _link!,
                           style: TextStyle(
@@ -3519,7 +3562,11 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   child: Text(
-                    _link == null ? '获取链接' : (_expired ? '重新获取' : '再次分享'),
+                    _link == null
+                        ? (_isMobile ? '获取链接' : '生成二维码')
+                        : (_expired
+                              ? '重新获取'
+                              : (_isMobile ? '再次分享' : '刷新二维码')),
                   ),
                 ),
               ),
