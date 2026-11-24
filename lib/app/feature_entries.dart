@@ -115,6 +115,13 @@ const featureEntries = <FeatureEntry>[
     kind: FeatureEntryKind.undergraduateOnly,
   ),
   FeatureEntry(
+    id: 'experiment',
+    data: QuickEntryData('实验系统', Icons.science_outlined),
+    kind: FeatureEntryKind.undergraduateOnly,
+    // 实验系统是 syjx 域，同源代理白名单没有它，Web 端只能去官方页面。
+    webUrl: 'https://syjx.njust.edu.cn/',
+  ),
+  FeatureEntry(
     id: 'exams',
     data: QuickEntryData('考试安排', Icons.fact_check_outlined),
     kind: FeatureEntryKind.undergraduateOnly,

@@ -32,6 +32,7 @@ import 'course_location_page.dart' deferred as course_location_page;
 import 'course_selection_page.dart' deferred as course_selection_page;
 import 'custom_courses_page.dart' deferred as custom_courses_page;
 import 'exams_page.dart' deferred as exams_page;
+import 'experiment_page.dart' deferred as experiment_page;
 import 'free_classrooms_page.dart' deferred as free_classrooms_page;
 import 'ilibrary_page.dart' deferred as ilibrary_page;
 import 'lost_found_page.dart' deferred as lost_found_page;
@@ -609,6 +610,8 @@ class _AppsPageState extends State<AppsPage> {
         return '看看最近丢了什么、捡到什么';
       case '师生服务平台':
         return '向部门提问，查常见问题';
+      case '实验系统':
+        return '只读查看实验安排';
       case '考试安排':
         if (viewModel.isGraduateAccount) {
           return '研究生暂未接入';
@@ -875,6 +878,26 @@ class _AppsPageState extends State<AppsPage> {
           load: common_links_page.loadLibrary,
           path: '/common-links',
           builder: () => common_links_page.CommonLinksPage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '实验系统') {
+      if (!viewModel.isLoggedIn) {
+        blocked('未登录，已提示先登录');
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        return;
+      }
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: experiment_page.loadLibrary,
+          path: '/experiment',
+          builder: () => experiment_page.ExperimentPage(),
         ),
       );
       return;

@@ -1,0 +1,211 @@
+/// 实验教学管理系统（syjx）的数据模型。
+///
+/// 接口契约见 `docs/实验教学管理系统接口.md`。这里只做纯数据与纯解析，
+/// 不发请求，方便单测。
+library;
+
+/// 一条实验教学任务。
+///
+/// 服务端把时间塞在一个单元格里，形如：
+/// `2026-11-11 19:00-20:35 第12周星期三11-12节 (实验:2026-11-30)`
+/// 所以 [rawWhen] 保留原文，其余字段由 [parseWhen] 拆出来。
+class ExperimentTask {
+  const ExperimentTask({
+    required this.semester,
+    required this.courseName,
+    required this.courseCode,
+    required this.index,
+    required this.name,
+    required this.hours,
+    required this.teacher,
+    required this.rawWhen,
+    required this.place,
+    required this.action,
+    this.date,
+    this.startTime = '',
+    this.endTime = '',
+    this.week = 0,
+    this.weekday = 0,
+    this.period = '',
+    this.reportDue = '',
+  });
+
+  /// 学期编号，形如 `2026-2027-1`（末位 1 是夏秋学期，不是第一学期）。
+  final String semester;
+
+  /// 课程名，去掉 `[课程号]` 前缀后的部分。
+  final String courseName;
+
+  /// 课程号，例如 `01022201`。
+  final String courseCode;
+
+  /// 实验在本课程内的序号。
+  final String index;
+
+  /// 实验名称。
+  final String name;
+
+  /// 学时数（字符串，服务端原样）。
+  final String hours;
+
+  final String teacher;
+
+  /// 时间单元格原文，含报告截止日期。
+  final String rawWhen;
+
+  final String place;
+
+  /// 操作列：`完成` / `未开课` / 空。
+  final String action;
+
+  /// 实验日期。为空表示这一条还没有排定时间。
+  final DateTime? date;
+
+  /// 起止时刻，格式 `HH:mm`。
+  final String startTime;
+  final String endTime;
+
+  /// 教学周次（第几周）。
+  final int week;
+
+  /// 星期，1 = 周一 … 7 = 周日。
+  final int weekday;
+
+  /// 节次原文，例如 `11-12节`、`13-晚上2节`、`中午2节-8节`。
+  final String period;
+
+  /// 报告提交截止日期，格式 `yyyy-MM-dd`，可能为空。
+  final String reportDue;
+
+  /// 是否已排定具体时间。
+  bool get scheduled => date != null;
+
+  /// `19:00-20:35`。
+  String get timeRange =>
+      startTime.isEmpty && endTime.isEmpty ? '' : '$startTime-$endTime';
+
+  /// 同一门课的同一次实验可能拆成多行（连续小节分开排），
+  /// 用「日期 + 地点 + 实验名」判断是否同一场。
+  String get slotKey =>
+      '${date?.toIso8601String() ?? ''}|$place|$name|$courseCode';
+
+  /// 服务端偶尔把分钟写成一位（`14:0`、`19:0`），所以时刻这里只要求
+  /// `数字:数字`，位数交给 [ExperimentTask._normalizeClock] 补齐。
+  static const _timePattern =
+      r'(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{1,2})-(\d{1,2}:\d{1,2})\s+'
+      r'第(\d+)周星期([一二三四五六日天])\s*([^\s(]+)';
+  static final RegExp _timeRegExp = RegExp(_timePattern);
+  static final RegExp _dueRegExp = RegExp(r'实验:(\d{4}-\d{2}-\d{2})');
+  static final RegExp _courseRegExp = RegExp(r'\[(\d+)\]\s*([^:]+)');
+
+  static const _weekdayMap = {
+    '一': 1,
+    '二': 2,
+    '三': 3,
+    '四': 4,
+    '五': 5,
+    '六': 6,
+    '日': 7,
+    '天': 7,
+  };
+
+  /// 解析单元格原文。拿不到日期时返回的 [date] 为 null，其余字段保持默认值。
+  static ExperimentTask parse({
+    required String semester,
+    required String courseLabel,
+    required String index,
+    required String name,
+    required String hours,
+    required String teacher,
+    required String when,
+    required String place,
+    required String action,
+  }) {
+    final courseMatch = _courseRegExp.firstMatch(courseLabel);
+    final courseCode = courseMatch?.group(1) ?? '';
+    final courseName = courseMatch?.group(2)?.trim() ?? courseLabel.trim();
+
+    final match = _timeRegExp.firstMatch(when);
+    final dueMatch = _dueRegExp.firstMatch(when);
+    return ExperimentTask(
+      semester: semester,
+      courseName: courseName,
+      courseCode: courseCode,
+      index: index,
+      name: name,
+      hours: hours,
+      teacher: teacher,
+      rawWhen: when,
+      place: place,
+      action: action,
+      date: match == null ? null : DateTime.tryParse(match.group(1) ?? ''),
+      startTime: _normalizeClock(match?.group(2) ?? ''),
+      endTime: _normalizeClock(match?.group(3) ?? ''),
+      week: int.tryParse(match?.group(4) ?? '') ?? 0,
+      weekday: _weekdayMap[match?.group(5)] ?? 0,
+      period: match?.group(6) ?? '',
+      reportDue: dueMatch?.group(1) ?? '',
+    );
+  }
+
+  /// 服务端有把 `14:0` 写成两位数不补零的情况，统一补成 `14:00`。
+  static String _normalizeClock(String value) {
+    final parts = value.split(':');
+    if (parts.length != 2) return value;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null || minute == null) return value;
+    return '${hour.toString().padLeft(2, '0')}:'
+        '${minute.toString().padLeft(2, '0')}';
+  }
+
+  /// 星期中文，用于界面。
+  String get weekdayLabel {
+    const names = ['一', '二', '三', '四', '五', '六', '日'];
+    if (weekday < 1 || weekday > 7) return '';
+    return '周${names[weekday - 1]}';
+  }
+}
+
+/// 学期下拉项。
+class ExperimentSemester {
+  const ExperimentSemester({required this.value, required this.label});
+
+  /// `2026-2027-1`
+  final String value;
+
+  /// `2026-2027-1夏秋学期`
+  final String label;
+
+  /// 界面上的短标签：去掉与 value 重复的前缀。
+  String get shortLabel {
+    final text = label.replaceFirst(value, '').trim();
+    return text.isEmpty ? label : text;
+  }
+}
+
+/// 一次拉取的结果。
+class ExperimentSnapshot {
+  const ExperimentSnapshot({
+    required this.semesters,
+    required this.tasks,
+    required this.semester,
+  });
+
+  final List<ExperimentSemester> semesters;
+
+  /// 只包含当前选中学期的任务，已按日期与开始时刻排序。
+  final List<ExperimentTask> tasks;
+
+  /// 当前选中学期编号。
+  final String semester;
+
+  /// 已排定时间、且日期不早于今天的任务。
+  List<ExperimentTask> get upcoming {
+    final today = DateTime.now();
+    final start = DateTime(today.year, today.month, today.day);
+    return tasks
+        .where((t) => t.date != null && !t.date!.isBefore(start))
+        .toList(growable: false);
+  }
+}
