@@ -174,10 +174,16 @@ void main() {
       await repository.restore();
 
       expect(repository.scheduleCourses.single.title, '高数（自定义）');
+      // 新版存档写在独立键上、按稳定键分组；旧键保留不删，回退旧版本仍可读。
       final overrides =
-          jsonDecode(storage.values['course_overrides'] as String)
+          jsonDecode(storage.values['course_overrides_v2'] as String)
               as Map<String, dynamic>;
       expect(overrides.keys, ['code:21420102|d0|b0']);
+      expect(
+        (overrides['code:21420102|d0|b0'] as List).single['title'],
+        '高数（自定义）',
+      );
+      expect(storage.values.containsKey('course_overrides'), isTrue);
     });
 
     test('新课表里找不到对应课程：旧键原样保留，不删用户写的字', () async {

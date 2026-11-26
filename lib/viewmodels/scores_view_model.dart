@@ -59,6 +59,16 @@ class ScoresViewModel extends ViewModel {
   /// 后台补齐负责，免得用户在成绩页干等。
   Future<CourseTeacherSyncResult> refreshCourseTeachers() =>
       _courseTeachers.refreshCurrentSemester();
+
+  /// 进入成绩页时补齐**往期学期**的教师对照。
+  ///
+  /// 教师来自各学期课表，本地只有当前学期那一份，所以往期成绩一开始都是
+  /// 没有教师的。这里按学期从近到远静默补，间隔比启动后台的 5 秒短：用户
+  /// 正开着这一页，一学期等 5 秒太慢。补到的结果由仓库通知刷新界面；失败、
+  /// 被打断都静默，下次进页再试（本次运行内空结果不重复抓）。
+  Future<int> backfillSemesterTeachers({
+    Duration interval = const Duration(seconds: 2),
+  }) => _session.backfillCourseTeachers(interval: interval, retryEmpty: true);
   CetScoreEntry? get cetScore => _scores.cetScore;
   bool get hasScoresCache => _scores.hasScoresCache;
   bool get isGraduateAccount => _account.isGraduateAccount;

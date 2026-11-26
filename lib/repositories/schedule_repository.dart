@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../models/course_adjustment.dart';
 import '../models/course_block_data.dart';
+import '../models/course_override.dart';
 import '../services/demo_data.dart';
 import '../services/demo_session.dart';
 import '../services/njust_jwc_service.dart';
@@ -81,17 +82,29 @@ abstract class ScheduleRepository extends Repository {
   /// 教务原始数据（未套用本地调整）；用于详情页的原值对照。
   CourseBlockData? originalCourseOf(CourseBlockData course);
 
-  /// 教务课程的本地整体编辑（与自定义课程共用同一编辑器）。
+  /// 教务课程的本地编辑（与自定义课程共用同一编辑器）。
   ///
-  /// key 为教务课程 id（身份键），value 为编辑后的完整课程；重同步后按身份键
-  /// 重新套用，因此教务没改这门课时编辑结果一直有效。
-  Future<void> upsertCourseOverride(CourseBlockData course);
+  /// [base] 为编辑器打开时的课程块，用来确定这次编辑属于哪一个周次段：教务会把
+  /// 同一门课在同一大节拆成多段，只按课程标识存一份记录会把修改套到别的段上。
+  Future<void> upsertCourseOverride(
+    CourseBlockData course, {
+    CourseBlockData? base,
+  });
 
-  /// 移除某门教务课程的本地整体编辑（还原为教务原值；备注保留）。
+  /// 移除作用于 [course] 这一段的修改记录（还原为教务原值）。
   Future<void> removeCourseOverride(CourseBlockData course);
 
-  /// 某门教务课程的本地整体编辑（无则 null）。
-  CourseBlockData? courseOverrideOf(CourseBlockData course);
+  /// 作用于 [course] 这一段的修改记录；无则 null。
+  CourseOverride? courseOverrideOf(CourseBlockData course);
+
+  /// 编辑某门教务课程时的基准形态：教务原始块套用已有修改记录，不含本地调整。
+  CourseBlockData? editableBaseOf(CourseBlockData course);
+
+  /// 全部修改记录（含对应原始块），供「已编辑的教务课程」列表展示与撤回。
+  List<CourseOverrideEntry> get courseOverrideEntries;
+
+  /// 按 [CourseOverride.key] 撤回一条记录。
+  Future<void> removeCourseOverrideByKey(String key);
 }
 
 class LocalScheduleRepository extends ScheduleRepository {
@@ -166,17 +179,25 @@ class LocalScheduleRepository extends ScheduleRepository {
   Map<String, List<CourseAdjustment>> _courseAdjustments =
       <String, List<CourseAdjustment>>{};
 
-  /// 教务课程「整体编辑」的存档：key 为教务课程 id（身份键），value 为编辑后的课程。
+  /// 教务课程「整体编辑」的存档：key 为课程标识，value 为该标识下**按周次段**
+  /// 分开的修改记录。
   ///
-  /// 与自定义课程共用同一个编辑器；教务课程不可改写本体，这里保存一份覆盖，
-  /// 在 [scheduleCourses] 合并时替换原课程。按学号分档、不随 clearRemoteState
-  /// 清空——与备注同理：这是用户自己的产出，教务重拉后仍按身份键生效。
-  Map<String, CourseBlockData> _courseOverrides = <String, CourseBlockData>{};
+  /// 一个标识可能对应多个课程块：教务会把同一门课在同一大节拆成前后半学期、
+  /// 单周调课等多段。所以记录不能只按标识存一份，否则一段的修改会套到别的段上，
+  /// 那些段原本的周次被替换后，其周次上就再没有这门课（用户看到「课程消失」）。
+  ///
+  /// 记录只保存用户可编辑字段，见 [CourseOverride]。按学号分档、不随
+  /// clearRemoteState 清空——与备注同理：这是用户自己的产出，教务重拉后仍生效。
+  Map<String, List<CourseOverride>> _courseOverrides =
+      <String, List<CourseOverride>>{};
+
   @override
   List<CourseBlockData> get scheduleCourses {
+    final assigned = _assignOverrides(_onlineCourses);
     final merged = [
-      // 先套用「整体编辑」覆盖：教务课程在界面上呈现的就是用户编辑后的形态。
-      ..._onlineCourses.map((course) => _courseOverrides[course.id] ?? course),
+      for (var index = 0; index < _onlineCourses.length; index++)
+        assigned[index]?.applyTo(_onlineCourses[index]) ??
+            _onlineCourses[index],
       ...customCourses,
     ]..sort(_compareScheduleCourses);
     return List.unmodifiable(merged);
@@ -211,7 +232,7 @@ class LocalScheduleRepository extends ScheduleRepository {
     _courseAdjustments = _decodeAdjustments(
       prefs.getString(_courseAdjustmentsKey),
     );
-    _courseOverrides = _decodeOverrides(prefs.getString(_courseOverridesKey));
+    await _loadOverrides(prefs);
 
     // 一次性迁移：旧版本把自定义课程与备注存在不区分学号的全局键里。一旦能确定
     // 学号，就把它们归入该学号并删除全局键，避免以后切到别的学号时读到别人的数据。
@@ -268,7 +289,7 @@ class LocalScheduleRepository extends ScheduleRepository {
       _customCourses = const [];
       _courseNotes = <String, _CourseNote>{};
       _courseAdjustments = <String, List<CourseAdjustment>>{};
-      _courseOverrides = <String, CourseBlockData>{};
+      _courseOverrides = <String, List<CourseOverride>>{};
       notifyListeners();
       return;
     }
@@ -299,7 +320,7 @@ class LocalScheduleRepository extends ScheduleRepository {
     _courseAdjustments = _decodeAdjustments(
       prefs.getString(_courseAdjustmentsKey),
     );
-    _courseOverrides = _decodeOverrides(prefs.getString(_courseOverridesKey));
+    await _loadOverrides(prefs);
     notifyListeners();
   }
 
@@ -330,6 +351,18 @@ class LocalScheduleRepository extends ScheduleRepository {
   static String? _nonEmpty(String? value) {
     final trimmed = value?.trim();
     return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
+
+  /// 读课程修改记录：优先读新版；新版不存在时把旧版迁移过来并落盘。
+  ///
+  /// 旧键保留不删：用户若回退到旧版本，仍能读到自己的修改；新版也不会再写它。
+  Future<void> _loadOverrides(PreferencesService prefs) async {
+    _courseOverrides = _decodeOverrides(prefs.getString(_courseOverridesV2Key));
+    if (_courseOverrides.isNotEmpty) return;
+    final legacy = _decodeLegacyOverrides(prefs.getString(_courseOverridesKey));
+    if (legacy.isEmpty) return;
+    _courseOverrides = legacy;
+    await _persistOverrides();
   }
 
   /// 清空“属于某个账号”的远程课表缓存（换账号 / 换学期时调用）。
@@ -404,7 +437,12 @@ class LocalScheduleRepository extends ScheduleRepository {
   static const _legacyCustomCoursesKey = 'custom_courses';
   static const _legacyCourseNotesKey = 'course_notes';
   static const _courseAdjustmentsBaseKey = 'course_adjustments';
+
+  /// 旧版课程修改记录：一门课一条完整课程快照。只作为迁移来源保留，不再写入。
   static const _courseOverridesBaseKey = 'course_overrides';
+
+  /// 新版课程修改记录：一门课多条，按周次段分开，只存用户可编辑字段。
+  static const _courseOverridesV2BaseKey = 'course_overrides_v2';
 
   /// 当前学期名的本地缓存键。
   ///
@@ -428,6 +466,7 @@ class LocalScheduleRepository extends ScheduleRepository {
   String get _courseNotesKey => _scopedKey(_legacyCourseNotesKey);
   String get _courseAdjustmentsKey => _scopedKey(_courseAdjustmentsBaseKey);
   String get _courseOverridesKey => _scopedKey(_courseOverridesBaseKey);
+  String get _courseOverridesV2Key => _scopedKey(_courseOverridesV2BaseKey);
   @override
   Future<void> addCustomCourse(CourseBlockData course) async {
     _customCourses = [
@@ -561,26 +600,52 @@ class LocalScheduleRepository extends ScheduleRepository {
   @override
   CourseBlockData? originalCourseOf(CourseBlockData course) {
     if (course.source != CourseDataSource.remote) return null;
+    // 同一标识可能对应多个周次段：优先返回周次最接近的那一块，避免拿错段。
+    CourseBlockData? best;
+    var bestOverlap = -1;
     for (final item in _onlineCourses) {
-      if (item.id == course.id) return item;
+      if (item.id != course.id) continue;
+      final overlap = _weekOverlapOf(item.activeWeeks, course.activeWeeks);
+      if (overlap > bestOverlap) {
+        best = item;
+        bestOverlap = overlap;
+      }
     }
-    return null;
+    return best;
   }
 
   @override
-  Future<void> upsertCourseOverride(CourseBlockData course) async {
-    // 统一编辑器保存的是「自定义课程」形态的数据；落到教务课程上时要保留教务
-    // 身份：source 不变（备注 / 调整链路依赖它）、id 不变（重同步后按身份键命中）。
-    // 备注（含按周备注）以编辑结果为准：编辑器是备注的唯一编辑入口。
-    final stored = course.copyWith(
-      id: course.id,
-      source: CourseDataSource.remote,
+  Future<void> upsertCourseOverride(
+    CourseBlockData course, {
+    CourseBlockData? base,
+  }) async {
+    final courseId = course.id.trim().isEmpty ? noteKeyOf(course) : course.id;
+    final segmentWeeks = _segmentWeeksFor(courseId, base ?? course);
+    final override = CourseOverride(
+      courseId: courseId,
+      segmentWeeks: segmentWeeks,
+      title: course.title,
+      location: course.location,
+      teacher: course.teacher,
+      note: course.note,
+      weekNotes: course.weekNotes,
+      dayIndex: course.dayIndex,
+      startSection: course.startSection,
+      sectionCount: course.sectionCount,
+      activeWeeks: [...course.activeWeeks]..sort(),
+      updatedAt: DateTime.now(),
     );
-    _courseOverrides[course.id] = stored;
+    final existing = _courseOverrides[courseId] ?? const <CourseOverride>[];
+    // 同段替换、异段追加：同一门课的不同周次段各有各的记录。
+    final next = [
+      for (final item in existing)
+        if (!item.matchesSegment(segmentWeeks)) item,
+      override,
+    ];
+    _courseOverrides = {..._courseOverrides, courseId: next};
     // 备注（含按周备注）另存一份：少这一步，清远程缓存或重新同步后
-    // 用统一编辑器写的备注会跟着在线课表一起消失。removeCourseOverride
-    // 走的是同一条路（见下方），两边保持一致。
-    _rememberNote(stored);
+    // 用统一编辑器写的备注会跟着在线课表一起消失。撤回时走同一条路。
+    _rememberNoteFor(courseId, override);
     await _persistNotes();
     await _persistOverrides();
     notifyListeners();
@@ -588,45 +653,214 @@ class LocalScheduleRepository extends ScheduleRepository {
 
   @override
   Future<void> removeCourseOverride(CourseBlockData course) async {
-    final override = _courseOverrides[course.id];
+    final override = courseOverrideOf(course);
     if (override == null) return;
-    // 备注是用户自己的产出：还原整体编辑时把它留在课程上，不跟着覆盖一起消失。
-    for (var index = 0; index < _onlineCourses.length; index++) {
-      final item = _onlineCourses[index];
-      if (item.id != course.id) continue;
-      final restored = item.copyWith(
-        note: override.note,
-        weekNotes: override.weekNotes,
-      );
-      _onlineCourses[index] = restored;
-      _rememberNote(restored);
-      await _persistNotes();
-      break;
+    await removeCourseOverrideByKey(override.key);
+  }
+
+  @override
+  Future<void> removeCourseOverrideByKey(String key) async {
+    var changed = false;
+    final next = <String, List<CourseOverride>>{};
+    for (final entry in _courseOverrides.entries) {
+      final kept = [
+        for (final item in entry.value)
+          if (item.key != key) item,
+      ];
+      if (kept.length != entry.value.length) changed = true;
+      if (kept.isNotEmpty) next[entry.key] = kept;
     }
-    _courseOverrides.remove(course.id);
+    if (!changed) return;
+    _courseOverrides = next;
     await _persistOverrides();
     notifyListeners();
   }
 
   @override
-  CourseBlockData? courseOverrideOf(CourseBlockData course) {
-    return _courseOverrides[course.id];
+  CourseOverride? courseOverrideOf(CourseBlockData course) {
+    final assigned = _assignOverrides([course]);
+    return assigned.first;
   }
 
-  Map<String, CourseBlockData> _decodeOverrides(String? raw) {
+  @override
+  CourseBlockData? editableBaseOf(CourseBlockData course) {
+    if (course.source != CourseDataSource.remote) return null;
+    final original = originalCourseOf(course);
+    if (original == null) return null;
+    final override = courseOverrideOf(original);
+    return override?.applyTo(original) ?? original;
+  }
+
+  @override
+  List<CourseOverrideEntry> get courseOverrideEntries {
+    final assigned = _assignOverrides(_onlineCourses);
+    final originals = <String, CourseBlockData>{};
+    for (var index = 0; index < _onlineCourses.length; index++) {
+      final applied = assigned[index];
+      final original = _onlineCourses[index];
+      if (applied != null) originals[applied.key] = original;
+    }
+    final entries = <CourseOverrideEntry>[];
+    for (final list in _courseOverrides.values) {
+      for (final item in list) {
+        entries.add(
+          CourseOverrideEntry(override: item, original: originals[item.key]),
+        );
+      }
+    }
+    entries.sort((left, right) {
+      final timeCompare = right.override.updatedAt.compareTo(
+        left.override.updatedAt,
+      );
+      return timeCompare != 0
+          ? timeCompare
+          : left.title.compareTo(right.title);
+    });
+    return List.unmodifiable(entries);
+  }
+
+  /// 给每个在线课程块分配一条修改记录（同一标识下按周次段一对一分配）。
+  ///
+  /// 顺序：先整段周次完全相同的；剩余块按周次交集从大到小配对；最后只剩单块
+  /// 单记录时直接套用（用户把周次改得面目全非时也不至于丢记录）。
+  List<CourseOverride?> _assignOverrides(List<CourseBlockData> blocks) {
+    final result = List<CourseOverride?>.filled(blocks.length, null);
+    if (_courseOverrides.isEmpty || blocks.isEmpty) return result;
+    final indicesById = <String, List<int>>{};
+    for (var index = 0; index < blocks.length; index++) {
+      indicesById.putIfAbsent(blocks[index].id, () => []).add(index);
+    }
+    for (final entry in _courseOverrides.entries) {
+      final indices = indicesById[entry.key];
+      if (indices == null || indices.isEmpty) continue;
+      final free = [...indices];
+      final pending = [...entry.value];
+      // 一、周次段完全一致。
+      for (final override in entry.value) {
+        final match = free.where(
+          (index) => override.matchesSegment(blocks[index].activeWeeks),
+        );
+        if (match.isEmpty) continue;
+        final index = match.first;
+        result[index] = override;
+        free.remove(index);
+        pending.remove(override);
+      }
+      // 二、按交集从大到小配对；交集为 0 的不配对，避免张冠李戴。
+      for (final index in [...free]) {
+        if (pending.isEmpty) break;
+        pending.sort(
+          (left, right) => right
+              .overlapWith(blocks[index].activeWeeks)
+              .compareTo(left.overlapWith(blocks[index].activeWeeks)),
+        );
+        final candidate = pending.first;
+        if (candidate.overlapWith(blocks[index].activeWeeks) <= 0) continue;
+        result[index] = candidate;
+        pending.remove(candidate);
+        free.remove(index);
+      }
+      // 三、只有一个块、只剩一条记录：直接套用。
+      if (free.length == 1 && pending.length == 1) {
+        result[free.single] = pending.single;
+      }
+    }
+    return result;
+  }
+
+  /// 这次保存属于哪一个周次段：优先取教务原始块的周次。
+  ///
+  /// 找不到周次匹配的块时（例如在线课表尚未同步），沿用该标识已有记录的段，
+  /// 避免重复编辑把段特征改写成错误的周次。
+  List<int> _segmentWeeksFor(String courseId, CourseBlockData hint) {
+    var bestOverlap = -1;
+    List<int>? best;
+    for (final item in _onlineCourses) {
+      if (item.id != courseId) continue;
+      final overlap = _weekOverlapOf(item.activeWeeks, hint.activeWeeks);
+      if (overlap > bestOverlap) {
+        best = [...item.activeWeeks]..sort();
+        bestOverlap = overlap;
+      }
+    }
+    if (best != null) return best;
+    final existing = _courseOverrides[courseId];
+    if (existing != null && existing.length == 1) {
+      return [...existing.single.segmentWeeks];
+    }
+    return [...hint.activeWeeks]..sort();
+  }
+
+  static int _weekOverlapOf(List<int> left, List<int> right) {
+    final target = right.toSet();
+    var count = 0;
+    for (final week in left) {
+      if (target.contains(week)) count++;
+    }
+    return count;
+  }
+
+  Map<String, List<CourseOverride>> _decodeOverrides(String? raw) {
     if (raw == null || raw.isEmpty) {
-      return <String, CourseBlockData>{};
+      return <String, List<CourseOverride>>{};
     }
     try {
       final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-      return map.map(
-        (key, value) => MapEntry(
-          key,
-          CourseBlockData.fromJson(Map<String, dynamic>.from(value as Map)),
-        ),
-      );
+      final result = <String, List<CourseOverride>>{};
+      for (final entry in map.entries) {
+        final value = entry.value;
+        if (value is! List) continue;
+        final items = value
+            .map(CourseOverride.fromJson)
+            .whereType<CourseOverride>()
+            .toList();
+        if (items.isEmpty) continue;
+        result[entry.key] = items;
+      }
+      return result;
     } catch (_) {
-      return <String, CourseBlockData>{};
+      return <String, List<CourseOverride>>{};
+    }
+  }
+
+  /// 把旧版「一门课一条整体覆盖」迁成新版「一门课多段记录」。
+  ///
+  /// 旧记录是整块课程的快照，段特征取它保存时的周次：那正是用户当初点开的那
+  /// 一段，因此迁移后仍能命中同一段。课程号、学分、班级、分班名在旧快照里
+  /// 可能是空的（编辑器较早版本会丢），一律不迁——新版永远取教务原值。
+  Map<String, List<CourseOverride>> _decodeLegacyOverrides(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return <String, List<CourseOverride>>{};
+    }
+    try {
+      final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final result = <String, List<CourseOverride>>{};
+      for (final entry in map.entries) {
+        final value = entry.value;
+        if (value is! Map) continue;
+        final block = CourseBlockData.fromJson(
+          Map<String, dynamic>.from(value),
+        );
+        if (block.activeWeeks.isEmpty) continue;
+        final override = CourseOverride(
+          courseId: block.id.isEmpty ? entry.key : block.id,
+          segmentWeeks: [...block.activeWeeks]..sort(),
+          title: block.title,
+          location: block.location,
+          teacher: block.teacher,
+          note: block.note,
+          weekNotes: block.weekNotes,
+          dayIndex: block.dayIndex,
+          startSection: block.startSection,
+          sectionCount: block.sectionCount,
+          activeWeeks: [...block.activeWeeks]..sort(),
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
+        );
+        result.putIfAbsent(override.courseId, () => []).add(override);
+      }
+      return result;
+    } catch (_) {
+      return <String, List<CourseOverride>>{};
     }
   }
 
@@ -634,10 +868,10 @@ class LocalScheduleRepository extends ScheduleRepository {
     if (_demoSession?.active ?? false) return;
     final prefs = await _storage.open();
     await prefs.setString(
-      _courseOverridesKey,
+      _courseOverridesV2Key,
       jsonEncode({
         for (final entry in _courseOverrides.entries)
-          entry.key: entry.value.toJson(),
+          entry.key: [for (final item in entry.value) item.toJson()],
       }),
     );
   }
@@ -802,10 +1036,12 @@ class LocalScheduleRepository extends ScheduleRepository {
         changed = true;
       }
 
-      final override = _courseOverrides[legacyKey];
-      if (override != null && !_courseOverrides.containsKey(newKey)) {
+      final overrides = _courseOverrides[legacyKey];
+      if (overrides != null && !_courseOverrides.containsKey(newKey)) {
         _courseOverrides.remove(legacyKey);
-        _courseOverrides[newKey] = override.copyWith(id: newKey);
+        _courseOverrides[newKey] = [
+          for (final item in overrides) item.copyWith(courseId: newKey),
+        ];
         changed = true;
       }
     }
@@ -911,6 +1147,29 @@ class LocalScheduleRepository extends ScheduleRepository {
     _courseNotes[key] = _CourseNote(
       note: course.note,
       weekNotes: course.weekNotes,
+    );
+  }
+
+  /// 保存编辑结果里的备注。备注存档仍按课程标识存放（一门课一个槽位）。
+  ///
+  /// 清空备注时只在该标识下**其他周次段都没有备注**时才移除存档：否则会把别的
+  /// 段的备注一起抹掉。这一段的清空由修改记录本身表达。
+  void _rememberNoteFor(String courseId, CourseOverride override) {
+    final hasContent =
+        override.note.trim().isNotEmpty || override.weekNotes.isNotEmpty;
+    if (!hasContent) {
+      final siblings = _courseOverrides[courseId] ?? const <CourseOverride>[];
+      final othersHaveNote = siblings.any(
+        (item) =>
+            !item.matchesSegment(override.segmentWeeks) &&
+            (item.note.trim().isNotEmpty || item.weekNotes.isNotEmpty),
+      );
+      if (!othersHaveNote) _courseNotes.remove(courseId);
+      return;
+    }
+    _courseNotes[courseId] = _CourseNote(
+      note: override.note,
+      weekNotes: override.weekNotes,
     );
   }
 
@@ -1093,7 +1352,7 @@ class LocalScheduleRepository extends ScheduleRepository {
     _customCourses = const [];
     _courseNotes = <String, _CourseNote>{};
     _courseAdjustments = <String, List<CourseAdjustment>>{};
-    _courseOverrides = <String, CourseBlockData>{};
+    _courseOverrides = <String, List<CourseOverride>>{};
     notifyListeners();
   }
 }
