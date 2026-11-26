@@ -15,6 +15,10 @@ migrate_working_dir/
 /subprojects/
 .env
 
+# Go 网关编译产物
+tool/gateway_go/gateway
+tool/gateway_go/gateway.exe
+
 # IntelliJ related
 *.iml
 *.ipr
@@ -92,6 +96,22 @@ tool/_probe_out/
 
 # CAS 会话缓存（等价于登录态，绝不入库）
 /tool/.cas_session.json
+/tool/.ecard_session.json
+/tool/.ecard_session.json.token
 
 # 研讨室/校内页面抓取产物（含个人预约与身份信息）
 /tool/_xabseat/
+
+# 江阴校区电费（yff）令牌缓存，等价于登录态
+/tool/.yff_session.json
+
+# yff 前端静态资源副本（含缴费流水相关的打包代码），只保留抓取脚本
+/tool/_yff/*.js
+/tool/_yff/*.html
+/tool/_yff/js/
+
+# 实验系统（syjx）抓取产物：含个人课表、成绩与登录页正文
+/tool/_syjx/
+
+# 联调截图（.tmp_s1.png 等），本地产物不入库
+/.tmp_s*.png
