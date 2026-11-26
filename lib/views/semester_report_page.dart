@@ -23,10 +23,64 @@ class SemesterReportPage extends StatefulWidget {
   State<SemesterReportPage> createState() => _SemesterReportPageState();
 }
 
+/// 报告里的一个可导出区块。
+///
+/// 顺序即页面与导出图的顺序；「称号墙」是简短版默认带的亮点区块，
+/// 所以它虽然排在第八，却属于默认勾选。
+enum _ReportSection {
+  hero('学期总评'),
+  stats('课程节次统计'),
+  dependency('上课重度依赖'),
+  weekRhythm('一周的节奏'),
+  dayParts('一天怎么过'),
+  weeklyLoad('每周强度'),
+  places('据点与奔波'),
+  categories('课程成分'),
+  badges('称号墙'),
+  facts('换算一下'),
+  care('关心提示');
+
+  const _ReportSection(this.label);
+
+  final String label;
+
+  /// 简短版默认导出这四块：顶部总评、四格统计、六维指标、称号墙。
+  static const defaultSelection = <_ReportSection>{
+    hero,
+    stats,
+    dependency,
+    badges,
+  };
+}
+
+/// 导出面板的选择结果。
+class _ExportChoice {
+  const _ExportChoice({required this.sections, required this.showIdentity});
+
+  final Set<_ReportSection> sections;
+  final bool showIdentity;
+}
+
 class _SemesterReportPageState extends State<SemesterReportPage> {
   /// 整页内容的截图边界（导出长图用）。
   final GlobalKey _longKey = GlobalKey();
+
+  /// 正文滚动位置。
+  ///
+  /// 导出时正文会临时变短（只剩所选区块），框架会把 offset 收窄；
+  /// 结束时靠它把用户原来看到的位置放回去，避免导出完页面莫名其妙跳走。
+  final ScrollController _scroll = ScrollController();
+
   bool _sharingLong = false;
+
+  /// 导出期间只渲染这些区块；null 表示正常浏览（渲染全部）。
+  ///
+  /// 做法是让同一个 [RepaintBoundary] 临时换成「只含所选区块」的内容再截图，
+  /// 而不是另建离屏视图：离屏布局在滚动容器里不可靠，截出来容易是空白。
+  Set<_ReportSection>? _exportSections;
+
+  /// 导出时是否带姓名与学号；取面板里的选择，与页面上的显示开关互不影响。
+  bool _exportShowIdentity = true;
 
   /// 页面底部的引导二维码：指向移动端落地页。
   static const _promoUrl = 'https://m.njust.store';
@@ -57,6 +111,12 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
   void initState() {
     super.initState();
     unawaited(_loadCatalog());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<void> _loadCatalog() async {
@@ -119,16 +179,49 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
   /// 里面的内容是一个整体的 RenderBox，即使大半在视口外也会被完整绘制，
   /// 因此直接对 boundary 调 toImage 就能拿到整张图。
   /// （放在 ListView 里不行：列表是懒构建的，视口外的分节根本没画。）
+  /// 导出图片：先让用户挑区块与是否带姓名学号，再按选择重排正文截图。
+  ///
+  /// 简短版只是「少画几块」，仍复用整页那一次截图：临时把正文换成所选区块，
+  /// 等一帧画完就截图，随后恢复。用户全程看到的是遮罩，不会看到页面塌下去。
   Future<void> _shareLong() async {
     if (_busy) return;
-    setState(() => _sharingLong = true);
+    final choice = await showModalBottomSheet<_ExportChoice>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.card(context),
+      builder: (_) => _ExportSheet(showIdentity: _showIdentity),
+    );
+    if (choice == null || !mounted) return;
+    final savedOffset = _scroll.hasClients ? _scroll.offset : 0.0;
+    setState(() {
+      _sharingLong = true;
+      _exportSections = choice.sections;
+      _exportShowIdentity = choice.showIdentity;
+    });
     try {
       await _waitPainted(_longKey);
       await _exportAndShare(_longKey, fileName: '梨课程学期报告.png');
     } catch (_) {
       // 分享失败不打断浏览。
     } finally {
-      if (mounted) setState(() => _sharingLong = false);
+      if (mounted) {
+        setState(() {
+          _sharingLong = false;
+          _exportSections = null;
+        });
+        // 正文变短时 offset 可能已被收窄，下一帧把浏览位置放回去。
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_scroll.hasClients) return;
+          final target = savedOffset.clamp(
+            0.0,
+            _scroll.position.maxScrollExtent,
+          );
+          if ((_scroll.offset - target).abs() > 1) {
+            _scroll.jumpTo(target);
+          }
+        });
+      }
     }
   }
 
@@ -237,6 +330,81 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
     );
   }
 
+  /// 导出时按面板里的选择决定是否露姓名；正常浏览按页面上的开关。
+  _ReportIdentity _exportIdentity(_ReportIdentity identity) {
+    if (!_sharingLong || identity.showPerson == _exportShowIdentity) {
+      return identity;
+    }
+    return _ReportIdentity(
+      name: identity.name,
+      studentId: identity.studentId,
+      semester: identity.semester,
+      showPerson: _exportShowIdentity,
+    );
+  }
+
+  /// 按 [sections] 组装正文。正常浏览传全部；导出时传面板里勾选的那些。
+  List<Widget> _buildSections(
+    SemesterReport report,
+    _ReportIdentity identity,
+    Set<_ReportSection> sections,
+  ) {
+    final items = <Widget>[];
+    void add(Widget widget) {
+      if (items.isNotEmpty) items.add(const SizedBox(height: 12));
+      items.add(widget);
+    }
+
+    if (sections.contains(_ReportSection.hero)) {
+      add(
+        _HeroCard(
+          report: report,
+          identity: identity,
+          onSwitchSemester: () => unawaited(_pickSemester()),
+        ),
+      );
+    }
+    // 空课表时只留顶部卡 + 一句「先去同步课表」，其余分节全部跳过：
+    // 六维、节奏、据点这些卡片在没有课时会算出「周一到周五每天都有课」
+    // 「无法统计据点」这类与事实相反的话。
+    if (!report.isEmpty) {
+      if (sections.contains(_ReportSection.stats)) {
+        add(_StatGrid(report: report));
+      }
+      if (sections.contains(_ReportSection.dependency)) {
+        add(_MetricCard(report: report));
+      }
+      if (sections.contains(_ReportSection.weekRhythm)) {
+        add(_WeekRhythmCard(report: report));
+      }
+      if (sections.contains(_ReportSection.dayParts)) {
+        add(_DayPartsCard(report: report));
+      }
+      if (sections.contains(_ReportSection.weeklyLoad)) {
+        add(_WeeklyLoadCard(report: report));
+      }
+      if (sections.contains(_ReportSection.places)) {
+        add(_PlaceCard(report: report));
+      }
+      if (sections.contains(_ReportSection.categories)) {
+        add(_CategoryCard(report: report));
+      }
+      if (sections.contains(_ReportSection.badges)) {
+        add(_BadgeCard(report: report));
+      }
+      if (sections.contains(_ReportSection.facts)) {
+        add(_FactCard(report: report));
+      }
+    }
+    if (sections.contains(_ReportSection.care)) {
+      add(_CareCard(report: report));
+    }
+    // 落款不是内容，不进勾选项：无论导出哪几块，末尾都带上。
+    if (items.isNotEmpty) items.add(const SizedBox(height: 16));
+    items.add(_LongFooter(promoUrl: _promoUrl));
+    return items;
+  }
+
   Widget _buildScaffold(
     BuildContext context,
     SemesterReport report,
@@ -261,53 +429,32 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
       // 和失物招领 / 师生服务平台的做法一致，不让页面看起来是空的。
       body: _loadingSemester
           ? const _ReportSkeleton()
-          : SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              child: RepaintBoundary(
-                key: _longKey,
-                child: Container(
-                  // 导出长图时这张画布就是最终图片，必须有不透明底色，
-                  // 否则 PNG 的背景是透明的，在部分相册里会显示成黑色。
-                  color: Theme.of(context).scaffoldBackgroundColor,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _HeroCard(
-                        report: report,
-                        identity: identity,
-                        onSwitchSemester: () => unawaited(_pickSemester()),
+          : Stack(
+              children: [
+                SingleChildScrollView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  child: RepaintBoundary(
+                    key: _longKey,
+                    child: Container(
+                      // 导出长图时这张画布就是最终图片，必须有不透明底色，
+                      // 否则 PNG 的背景是透明的，在部分相册里会显示成黑色。
+                      color: Theme.of(context).scaffoldBackgroundColor,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: _buildSections(
+                          report,
+                          _exportIdentity(identity),
+                          _exportSections ?? _ReportSection.values.toSet(),
+                        ),
                       ),
-                      const SizedBox(height: 12),
-                      // 空课表时只留顶部卡 + 一句「先去同步课表」，其余分节全部跳过：
-                      // 六维、节奏、据点这些卡片在没有课时会算出「周一到周五每天
-                      // 都有课」「无法统计据点」这类与事实相反的话。
-                      if (!report.isEmpty) ...[
-                        _StatGrid(report: report),
-                        const SizedBox(height: 12),
-                        _MetricCard(report: report),
-                        const SizedBox(height: 12),
-                        _WeekRhythmCard(report: report),
-                        const SizedBox(height: 12),
-                        _DayPartsCard(report: report),
-                        const SizedBox(height: 12),
-                        _WeeklyLoadCard(report: report),
-                        const SizedBox(height: 12),
-                        _PlaceCard(report: report),
-                        const SizedBox(height: 12),
-                        _CategoryCard(report: report),
-                        const SizedBox(height: 12),
-                        _BadgeCard(report: report),
-                        const SizedBox(height: 12),
-                        _FactCard(report: report),
-                        const SizedBox(height: 12),
-                      ],
-                      _CareCard(report: report),
-                      const SizedBox(height: 16),
-                      _LongFooter(promoUrl: _promoUrl),
-                    ],
+                    ),
                   ),
                 ),
-              ),
+                // 遮罩在截图边界之外：不会被截进图里，同时挡住正文临时变短的闪动。
+                if (_sharingLong)
+                  const Positioned.fill(child: _ExportingOverlay()),
+              ],
             ),
       // 导出入口只有这一处：全宽主按钮，和发布页 / 提交页的底部按钮同一套样式。
       // 之前这里是「导出 + 复制图标」两个按钮、AppBar 右上还挂了一个分享图标，
@@ -1658,4 +1805,181 @@ class _SkeletonLine {
   final double height;
   final double radius;
   final double gapBefore;
+}
+
+/// 导出内容选择面板：勾选要出现在图片里的区块，并决定是否带姓名与学号。
+///
+/// 默认就是简短版（顶部总评、课程节次统计、上课重度依赖、称号墙），
+/// 想导整页自己全选即可，不需要再分「完整版 / 简短版」两个入口。
+class _ExportSheet extends StatefulWidget {
+  const _ExportSheet({required this.showIdentity});
+
+  /// 初值取页面上当前的显示状态，用户可在面板里单独改。
+  final bool showIdentity;
+
+  @override
+  State<_ExportSheet> createState() => _ExportSheetState();
+}
+
+class _ExportSheetState extends State<_ExportSheet> {
+  late final Set<_ReportSection> _selected = {..._ReportSection.defaultSelection};
+  late bool _showIdentity = widget.showIdentity;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = AppColors.accentDeep(context);
+    final textPrimary = AppColors.textPrimary(context);
+    final textSecondary = AppColors.textSecondary(context);
+    final canExport = _selected.isNotEmpty;
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '导出内容',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '默认是简短版，可自行增减区块。',
+                    style: TextStyle(fontSize: 11.5, color: textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            SwitchListTile.adaptive(
+              dense: true,
+              value: _showIdentity,
+              onChanged: (value) => setState(() => _showIdentity = value),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              title: const Text(
+                '显示姓名与学号',
+                style: TextStyle(fontSize: 13.5),
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                children: [
+                  for (final section in _ReportSection.values)
+                    CheckboxListTile.adaptive(
+                      dense: true,
+                      value: _selected.contains(section),
+                      onChanged: (value) => setState(() {
+                        if (value ?? false) {
+                          _selected.add(section);
+                        } else {
+                          _selected.remove(section);
+                        }
+                      }),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                      ),
+                      title: Text(
+                        section.label,
+                        style: const TextStyle(fontSize: 13.5),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!canExport)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        '至少选一项',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: textSecondary,
+                        ),
+                      ),
+                    ),
+                  FilledButton(
+                    onPressed: canExport
+                        ? () => Navigator.of(context).pop(
+                            _ExportChoice(
+                              sections: {..._selected},
+                              showIdentity: _showIdentity,
+                            ),
+                          )
+                        : null,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: primary,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Text('导出'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 生成图片时的遮罩。
+///
+/// 导出会把正文临时换成所选区块，遮罩用不透明底色盖住这次变化，
+/// 用户只看到「正在生成」，不会看到页面塌下去又弹回来。
+class _ExportingOverlay extends StatelessWidget {
+  const _ExportingOverlay();
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: AppColors.accentDeep(context),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '正在生成图片…',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
