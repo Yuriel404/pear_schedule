@@ -26,6 +26,12 @@ class AppsViewModel extends ViewModel {
   List<ExamEntry> get exams => _exams.exams;
   bool get hasExamsCache => _exams.hasExamsCache;
   bool get hasScheduleBackground => _settings.hasScheduleBackground;
+
+  /// 江阴电费绑定的宿舍号；null 表示尚未绑定。
+  ///
+  /// 应用中心只拿它拼副标题，不发请求：这里显示的是「上次绑定过什么」，
+  /// 余额仍以进入页面后的接口结果为准。
+  String? get jiangyinDormRoom => _settings.jiangyinDormRoom;
   bool get hasScoresCache => _scores.hasScoresCache;
   bool get hasSemesterStartDate => _settings.hasSemesterStartDate;
   bool get isGraduateAccount => _account.isGraduateAccount;

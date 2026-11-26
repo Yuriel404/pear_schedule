@@ -16,6 +16,7 @@ import 'webvpn_page.dart';
 import '../app/deferred_navigation.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../widgets/build_info_dialog.dart';
+import '../widgets/dorm_energy_consent.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
 // 下面这些页面只有点进去才用得到，改成 deferred 导入：Web 端 dart2js 会把它们
@@ -31,6 +32,7 @@ import 'common_links_page.dart' deferred as common_links_page;
 import 'course_location_page.dart' deferred as course_location_page;
 import 'course_selection_page.dart' deferred as course_selection_page;
 import 'custom_courses_page.dart' deferred as custom_courses_page;
+import 'dorm_energy_page.dart' deferred as dorm_energy_page;
 import 'exams_page.dart' deferred as exams_page;
 import 'experiment_page.dart' deferred as experiment_page;
 import 'free_classrooms_page.dart' deferred as free_classrooms_page;
@@ -606,6 +608,9 @@ class _AppsPageState extends State<AppsPage> {
         return '和同学互换课表，找共同空闲';
       case 'i图书馆':
         return '馆藏查询与研讨室预约';
+      case '宿舍电费':
+        final dormRoom = viewModel.jiangyinDormRoom;
+        return dormRoom == null ? '查看宿舍余额与用电' : '江阴校区 $dormRoom';
       case '失物招领':
         return '看看最近丢了什么、捡到什么';
       case '师生服务平台':
@@ -767,6 +772,44 @@ class _AppsPageState extends State<AppsPage> {
           builder: () => scores_page.ScoresPage(),
         ),
       );
+      return;
+    }
+
+    if (label == '宿舍电费') {
+      // Web 端不提供该功能：江阴接口的跨域预检返回 405，南京侧依赖一卡通会话，
+      // 且充值页必须在微信内打开。这里直接说明，不进入页面，也不展示授权声明。
+      if (kIsWeb) {
+        blocked('Web 端不支持，已提示');
+        unawaited(
+          showDialog<void>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('宿舍电费'),
+              content: const Text('宿舍电费需要在手机端使用，网页版暂不提供查询与充值。'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('知道了'),
+                ),
+              ],
+            ),
+          ),
+        );
+        return;
+      }
+      // 首次进入先展示授权与免责声明：该功能会使用统一身份认证凭据访问一卡通，
+      // 并把充值导向外部收款页面。不同意就不进入，其余功能不受影响。
+      unawaited(() async {
+        final accepted = await ensureDormEnergyDisclaimer(context);
+        if (!accepted || !context.mounted) return;
+        opened();
+        await pushDeferredPage(
+          context,
+          load: dorm_energy_page.loadLibrary,
+          path: '/dorm-energy',
+          builder: () => dorm_energy_page.DormEnergyPage(),
+        );
+      }());
       return;
     }
 

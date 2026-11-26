@@ -80,6 +80,10 @@ const featureEntries = <FeatureEntry>[
     data: QuickEntryData('i图书馆', Icons.local_library_outlined),
   ),
   FeatureEntry(
+    id: 'dorm-energy',
+    data: QuickEntryData('宿舍电费', Icons.bolt_rounded),
+  ),
+  FeatureEntry(
     id: 'lost-found',
     data: QuickEntryData('失物招领', Icons.volunteer_activism_outlined),
     webUrl: lostFoundPortalUrl,
