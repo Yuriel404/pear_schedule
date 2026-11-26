@@ -54,16 +54,37 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
   }
 
   Future<void> _startAfterDisclaimer() async {
-    if (!viewModel.isLoggedIn) return;
+    // 这三条提前返回以前都是静默的：页面停在骨架屏时，日志里完全看不出
+    // 是"没登录""被免责声明挡住"还是"在复用缓存"。
+    final diagnostics = AppScope.of(context).diagnostics;
+    if (!viewModel.isLoggedIn) {
+      diagnostics.add(
+        step: '师生服务平台页面',
+        detail: '未登录，不发起加载（页面显示登录提示）',
+      );
+      return;
+    }
     // 免责声明是使用本功能的前提；未同意时不发起任何业务请求，也不复用
     // 上一次可能已经拉到的数据。
     final accepted = await _ensureDisclaimer();
-    if (!accepted || !mounted) return;
+    if (!accepted || !mounted) {
+      diagnostics.add(step: '师生服务平台页面', detail: '未通过免责声明，退出页面');
+      return;
+    }
     // viewModel 挂在 AppScope 上是单例，数据跨页面保留。这里只在没有
     // 数据时才请求——否则每次从应用中心进来都会白等一次网络往返。
     // 想强制刷新用列表下拉（RefreshIndicator）。
     if (viewModel.items.isEmpty && viewModel.error == null) {
+      diagnostics.add(step: '师生服务平台页面', detail: '已登录，发起首次加载');
       await viewModel.load();
+    } else {
+      diagnostics.add(
+        step: '师生服务平台页面',
+        detail:
+            '复用已有数据（${viewModel.items.length} 条'
+            '${viewModel.error == null ? '' : '，上次失败：${viewModel.error}'}），'
+            '不重新请求',
+      );
     }
   }
 

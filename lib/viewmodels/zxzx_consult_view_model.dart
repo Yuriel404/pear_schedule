@@ -107,6 +107,16 @@ class ZxzxConsultViewModel extends ViewModel {
       await _ensureDictionaries();
     }
     if (requestId != _browseRequestId) return;
+    final stopwatch = Stopwatch()..start();
+    // 字典在 reset 时是串行前置步骤：它挂住的话列表请求根本发不出去，
+    // 页面却已经因为 _loading=true 停在骨架屏。这条记录能把这个区别说清楚。
+    _diag(
+      '加载师生服务平台',
+      '第 $_browsePage 页，咨询区=$zoneId，'
+          '关键词=${search.isEmpty ? '无' : search}，'
+          '字典=${_zones.length} 区 / ${_types.length} 类，'
+          '登录态=${_api.isLoggedIn ? '有效' : '无'}',
+    );
     notifyListeners();
     try {
       final result = await _api.fetchConsultingList(
@@ -128,9 +138,22 @@ class ZxzxConsultViewModel extends ViewModel {
         _loading = false;
         // 失败也算「跑过一次」：否则错误态会被 initialLoading 一直盖成转圈。
         _everLoaded = true;
+        final error = _error;
+        _diag(
+          '加载师生服务平台结束',
+          '耗时 ${stopwatch.elapsedMilliseconds}ms，'
+              '${_items.length} 条 / 共 $_browseTotal 条'
+              '${error == null ? '' : '，失败：$error'}',
+          isError: error != null,
+        );
         notifyListeners();
       }
     }
+  }
+
+  /// 写一条诊断记录（诊断日志关闭时是空操作）。
+  void _diag(String step, String detail, {bool isError = false}) {
+    _api.diagnostics?.add(step: step, detail: detail, isError: isError);
   }
 
   /// 滚到底部加载下一页。
@@ -207,8 +230,14 @@ class ZxzxConsultViewModel extends ViewModel {
       _zones = zones;
       _types = types;
       notifyListeners();
-    } catch (_) {
+    } catch (error) {
       // 保留空字典：浏览页隐藏咨询区过滤，提问页提示用户稍后再试。
+      // 但失败必须留痕：之前这里完全静默，字典拉不到时页面看起来只是"少了个筛选"。
+      _diag(
+        '咨询区字典加载失败',
+        '保留空字典继续；${_message(error)}',
+        isError: true,
+      );
     }
   }
 
@@ -220,8 +249,15 @@ class ZxzxConsultViewModel extends ViewModel {
     final active = _dictionaryLoad;
     if (active != null) return active;
     late final Future<void> future;
+    final stopwatch = Stopwatch()..start();
+    _diag('加载咨询区字典', '开始拉咨询区与咨询类型（串行，先于列表请求）');
     future = reloadDictionaries().whenComplete(() {
       if (identical(_dictionaryLoad, future)) _dictionaryLoad = null;
+      _diag(
+        '加载咨询区字典结束',
+        '耗时 ${stopwatch.elapsedMilliseconds}ms，'
+            '${_zones.length} 个区 / ${_types.length} 个类型',
+      );
     });
     _dictionaryLoad = future;
     return future;

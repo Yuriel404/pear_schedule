@@ -33,7 +33,19 @@ class _LostFoundPageState extends State<LostFoundPage> {
     super.initState();
     _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && viewModel.isLoggedIn) viewModel.load();
+      if (!mounted) return;
+      final diagnostics = AppScope.of(context).diagnostics;
+      if (viewModel.isLoggedIn) {
+        diagnostics.add(step: '失物招领页面', detail: '已登录，发起首次加载');
+        viewModel.load();
+      } else {
+        // 未登录时页面会显示「登录后可用」，不会发任何请求。
+        // 没有这一行的话，日志里"点进去什么都没有"和"请求挂住了"长得一样。
+        diagnostics.add(
+          step: '失物招领页面',
+          detail: '未登录，不发起加载（页面显示登录提示）',
+        );
+      }
     });
   }
 

@@ -65,6 +65,21 @@ class SessionCookieJar {
 
   void clear() => _cookies.clear();
 
+  /// 丢掉指定作用域下的 Cookie；[name] 为空时清掉该域全部。
+  ///
+  /// 用于「服务端已经判这张票失效」的场景：服务端失效不会通知客户端，
+  /// 不主动清掉的话，下一轮又会被当成有效会话，永远换不回来。
+  void removeFor(Uri uri, {String? name}) {
+    final host = uri.host.toLowerCase();
+    _cookies.removeWhere((_, scoped) {
+      final domainMatch =
+          host == scoped.domain ||
+          (!scoped.hostOnly && host.endsWith('.${scoped.domain}'));
+      if (!domainMatch) return false;
+      return name == null || scoped.cookie.name == name;
+    });
+  }
+
   /// 导出 Cookie（含作用域信息），用于跨启动复用会话。
   List<Map<String, dynamic>> toJson() => [
     for (final scoped in _cookies.values)

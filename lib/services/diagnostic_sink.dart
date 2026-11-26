@@ -15,9 +15,17 @@ abstract interface class DiagnosticSink {
     int? statusCode,
     String? reasonPhrase,
     int? durationMs,
+    // 分阶段耗时：卡在"建连接"还是"等响应"还是"读正文"，靠这三段区分。
+    int? connectMs,
+    int? ttfbMs,
+    int? downloadMs,
+    int redirectCount = 0,
     String label = '',
     // 非空时用这段说明整体替换响应正文：个别接口响应夹带他人联系方式
     // （如 PC 端咨询列表的 LXFS），正文不能落盘。
     String? responseNote,
+    // 请求失败（没拿到响应）时的异常原文。statusCode 为空 + error 非空
+    // 表示这次请求根本没走完，而不是服务端返回了错误码。
+    String error = '',
   });
 }
