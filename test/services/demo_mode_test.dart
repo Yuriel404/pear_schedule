@@ -186,6 +186,7 @@ class _CountingService extends NjustJwcService {
     String captcha = '',
     required bool isGraduateAccount,
     bool continueSingleSession = false,
+    bool forceFreshAuth = false,
   }) async {
     loginCalls++;
     throw StateError('演示账号不应进入真实登录流程');

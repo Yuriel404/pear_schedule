@@ -250,6 +250,12 @@ class NjustJwcService {
     String captcha = '',
     required bool isGraduateAccount,
     bool continueSingleSession = false,
+    // 只给静默重登用：跳过下面两条会话复用路径，直接走统一身份认证。
+    //
+    // 会话刚被判失效时，落盘 Cookie 里往往是「教务还有效、ehall 的
+    // MOD_AUTH_CAS 已废」的半失效状态。复用会把这个会话原样装回来，登录
+    // 立刻报成功，但 ehall 仍然不可用，重放只会再撞一次同样的墙。
+    bool forceFreshAuth = false,
   }) async {
     final normalizedUsername = username.trim();
     if (continueSingleSession) {
@@ -320,7 +326,9 @@ class NjustJwcService {
 
     // 先尝试复用上次保存的会话。命中就跳过整段统一身份认证（通常省数秒）；
     // 用户这次带了验证码，说明是明确要求重新登录，则不试探。
-    if (captcha.trim().isEmpty &&
+    // 静默重登传 forceFreshAuth 时同样不试探（原因见参数说明）。
+    if (!forceFreshAuth &&
+        captcha.trim().isEmpty &&
         await _tryReuseSession(
           username: normalizedUsername,
           accountType: accountType,
@@ -333,7 +341,8 @@ class NjustJwcService {
     // 主动探测一次，命中就同样跳过整段统一身份认证。
     // io 端的探测恒为 false（新建实例的 CookieJar 为空），因此这条分支对原生端
     // 没有任何行为变化。
-    if (captcha.trim().isEmpty &&
+    if (!forceFreshAuth &&
+        captcha.trim().isEmpty &&
         await _tryReuseServerSession(
           username: normalizedUsername,
           accountType: accountType,
@@ -3471,12 +3480,20 @@ class NjustJwcService {
   }) async {
     await _randomJitterDelay(jitter: jitter);
     for (var attempt = 0; ; attempt++) {
+      final sessionBeforeAction = _session;
       try {
         return await action();
       } on SessionExpiredException {
         if (attempt >= _maxSessionRecoveryAttempts) rethrow;
         final recovered = await _attemptSilentRelogin();
         if (!recovered) rethrow;
+        // 恢复成功必须体现为「会话被换成新实例」。还拿着触发失效的那一个，
+        // 说明这次重登没有建立新的认证状态（典型是复用了同一份落盘会话），
+        // 重放只会再撞一次同样的失效，白等一轮。
+        if (identical(sessionBeforeAction, _session)) {
+          _recordSessionReuse('会话失效，静默重登未替换会话实例，放弃重放');
+          rethrow;
+        }
         _recordSessionReuse(
           '${label.isEmpty ? '业务请求' : label}：会话失效，已静默重登并重放（第 ${attempt + 1} 次）',
         );
@@ -3511,6 +3528,13 @@ class NjustJwcService {
       _recordSessionReuse('会话失效，但本地未保存账号密码，无法静默重登');
       return false;
     }
+    if (credentials.password.isEmpty) {
+      // 扫码登录只有学号与会话，没有密码。此时唯一能用的就是会话复用，
+      // 而复用换来的正是刚被判失效的那个会话，重登不可能成功。
+      // 直接交回界面提示重新登录（扫码用户重新扫码），不要白白发一轮请求。
+      _recordSessionReuse('会话失效，本地没有保存密码（扫码登录），无法静默重登');
+      return false;
+    }
 
     for (var attempt = 1; attempt <= _maxSilentReloginAttempts; attempt++) {
       try {
@@ -3518,6 +3542,8 @@ class NjustJwcService {
           username: credentials.username,
           password: credentials.password,
           isGraduateAccount: credentials.isGraduateAccount,
+          // 必须真正重走统一身份认证：复用落盘会话只会把半失效状态装回来。
+          forceFreshAuth: true,
         );
         if (ok) {
           _recordSessionReuse('会话失效，静默重登成功（第 $attempt 次）');
@@ -3698,6 +3724,11 @@ class NjustJwcService {
   /// 正在进行的 ehall 换票；并发调用共享同一次，避免各换一张 ST。
   Future<void>? _ehallSessionFuture;
 
+  /// [_ehallSessionFuture] 是为哪个会话实例发起的。
+  ///
+  /// 换会话后旧换票的结论不能转嫁给新会话，因此必须记住它的归属。
+  NjustSession? _ehallSessionFutureOwner;
+
   /// 已经在本进程内确认过 ehall 会话的会话实例。
   ///
   /// 用它代替「本地有无 `MOD_AUTH_CAS`」当判据：换会话（登录、静默重登、
@@ -3726,33 +3757,67 @@ class NjustJwcService {
     if (identical(_ehallVerifiedSession, session)) {
       return Future<void>.value();
     }
-    return _ehallSessionFuture ??= _doEnsureEhallSession(session).whenComplete(
-      () {
+    // 正在进行的换票只能给发起它的那个会话复用。登录或静默重登换成新实例后，
+    // 旧会话的换票可能还在飞：让它继续等，新会话就要白等一次超时，然后拿到
+    // 一个属于旧会话的结论。
+    final inFlight = _ehallSessionFuture;
+    if (inFlight != null && identical(_ehallSessionFutureOwner, session)) {
+      return inFlight;
+    }
+    late final Future<void> future;
+    future = _doEnsureEhallSession(session).whenComplete(() {
+      if (identical(_ehallSessionFuture, future)) {
         _ehallSessionFuture = null;
-      },
-    );
+        _ehallSessionFutureOwner = null;
+      }
+    });
+    _ehallSessionFuture = future;
+    _ehallSessionFutureOwner = session;
+    return future;
   }
 
   static final Uri _ehallOrigin = Uri.parse('https://ehall.njust.edu.cn/');
 
   Future<void> _doEnsureEhallSession(NjustSession session) async {
     final ehall = _ehallOrigin;
-    // 「没有票 → 换票 → 仍然没有票」是两种完全不同的故障：前者是本地会话丢了，
-    // 后者是换票这一跳被服务端拒绝。日志必须能分开，否则只能靠猜。
+    // 换票前先丢掉这一张。这一轮换票成功与否只能由这一轮的响应证明；
+    // 留着上一轮的 `MOD_AUTH_CAS`，「换到票没有」的检查就恒为真。
+    //
+    // 只删这一张，不动同域的 `_WEU` 等状态：那些是业务接口在用的凭据，
+    // 换票失败时它们未必无效，一并清掉会扩大影响面（彻底重置在
+    // [_resetEhallSession] 里做）。
     _diagnostics?.add(
       step: 'ehall 会话',
       detail:
-          '换票（本地 MOD_AUTH_CAS：'
-          '${session.hasCookieFor(ehall, 'MOD_AUTH_CAS') ? '有，但未在本会话验证' : '无'}）；'
-          'ehall 现有 Cookie：${_describeCookieNames(session, ehall)}',
+          '开始换票（换票前 ehall 现有 Cookie：'
+          '${_describeCookieNames(session, ehall)}）',
     );
+    session.dropCookiesFor(ehall, name: 'MOD_AUTH_CAS');
+    _ehallVerifiedSession = null;
     final response = await session.get(
       Uri.parse(_idsEhallLoginUrl),
       headers: _buildHeaders(),
       label: 'ehall 登录',
     );
     final body = _decodeResponseBody(response.bodyBytes);
-    if (!session.hasCookieFor(ehall, 'MOD_AUTH_CAS')) {
+    // 三个判据缺一不可：
+    // 1. 换票后拿到了票。Cookie 已在换票前清空，这张票只能是本次签发的；
+    // 2. 最终响应是 200。3xx 说明跟随跳转没有走完；
+    // 3. 正文不是登录页。CASTGC 失效时 authserver 直接回 200 登录页、不跳转，
+    //    只看前两条会把它误判成换票成功。
+    final hasTicket = session.hasCookieFor(ehall, 'MOD_AUTH_CAS');
+    final expired =
+        !hasTicket || response.statusCode != 200 || _isLoginPageBody(body);
+    if (expired) {
+      // 这一轮换票写回来的 Cookie 同样不能用，一并丢掉，避免下一轮又被当成有效票。
+      session.dropCookiesFor(ehall);
+      _diagnostics?.add(
+        step: 'ehall 会话',
+        detail:
+            '换票失败（HTTP ${response.statusCode}）；换票后 ehall Cookie：'
+            '${_describeCookieNames(session, ehall)}',
+        isError: true,
+      );
       throw SessionExpiredException(
         '统一身份认证会话已失效，请重新登录'
         '（换票后 ehall 仅有 Cookie：'
