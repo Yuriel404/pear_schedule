@@ -777,7 +777,7 @@ class _AppsPageState extends State<AppsPage> {
 
     if (label == '宿舍电费') {
       // Web 端不提供该功能：江阴接口的跨域预检返回 405，南京侧依赖一卡通会话，
-      // 且充值页必须在微信内打开。这里直接说明，不进入页面，也不展示授权声明。
+      // 且充值页只接受在支付客户端内打开。这里直接说明，不进入页面，也不展示授权声明。
       if (kIsWeb) {
         blocked('Web 端不支持，已提示');
         unawaited(

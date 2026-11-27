@@ -1012,7 +1012,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
           _ActionRow(onPay: _showRecharge, onClear: _confirmClearRoom),
           const SizedBox(height: 12),
           Text(
-            '数据来自原网站，仅供参考。充值请在微信内打开 yff.njust.edu.cn 完成，本页不代收款项。',
+            '数据来自原网站，仅供参考。充值请在支付宝或微信内完成，本页不代收款项。',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11,
