@@ -1,14 +1,18 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/motion_spec.dart';
 import '../models/jiangyin_dorm_energy.dart';
 import '../repositories/settings_repository.dart';
+import '../services/image_save_service.dart';
+import '../services/payment_link_service.dart';
 import '../services/yff_energy_service.dart';
 import '../widgets/bottom_safe_area.dart';
 
@@ -395,11 +399,11 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
   // 交互
   // ---------------------------------------------------------------------------
 
-  /// 充值：输入金额，生成学校系统的付款链接，再分享到微信。
+  /// 充值：输入金额，生成学校系统的付款链接，再交给支付客户端打开。
   ///
-  /// 江阴的付款页是中国农业银行缴费中心的 H5 页面，普通浏览器打不开，必须在
-  /// 微信客户端内打开，所以这里的流程是「生成链接 → 分享到文件传输助手 →
-  /// 在微信里点开支付」。本页不经手资金，也不读取支付结果。
+  /// 江阴的付款页是中国农业银行缴费中心的 H5 页面，普通浏览器打不开，只接受
+  /// 在支付客户端内打开。支付宝走 `alipays://` 唤起，微信没有等价的公开入口，
+  /// 改为保存二维码后由用户扫码。本页不经手资金，也不读取支付结果。
   Future<void> _showRecharge() async {
     final room = _room;
     if (room == null) return;
@@ -1452,11 +1456,12 @@ class _ActionRow extends StatelessWidget {
   }
 }
 
-/// 充值面板：输入金额，向学校系统取付款链接，再交给微信打开。
+/// 充值面板：输入金额，向学校系统取付款链接，再交给支付客户端打开。
 ///
-/// 付款页是中国农业银行缴费中心的 H5 地址，普通浏览器打不开，必须在微信客户端
-/// 内打开，所以这里给的是「生成链接 → 分享到文件传输助手 → 微信里点开支付」。
-/// 本面板不打开链接、不经手资金、不读取支付结果。
+/// 付款页是中国农业银行缴费中心的 H5 地址，普通浏览器打不开，只接受在支付
+/// 客户端内打开。支付宝可以用 `alipays://` 唤起；微信没有等价的公开入口，
+/// 因此把链接画成二维码，保存到相册后由用户用微信「扫一扫」打开。
+/// 本面板不发起支付、不经手资金、不读取支付结果。
 class _RechargeSheet extends StatefulWidget {
   const _RechargeSheet({required this.roomLabel, required this.onSubmit});
 
@@ -1471,19 +1476,35 @@ class _RechargeSheetState extends State<_RechargeSheet> {
   static const _presets = <double>[20, 50, 100, 200];
 
   final TextEditingController _custom = TextEditingController();
+
+  /// 二维码的抓取范围。保存到相册时对它调用 `toImage`。
+  final GlobalKey _qrKey = GlobalKey();
+  final ScrollController _scroll = ScrollController();
+
   double _amount = 50;
   bool _busy = false;
   bool _copied = false;
+  bool _showQr = false;
+  bool _saving = false;
   String? _url;
   String? _error;
 
   @override
   void dispose() {
     _custom.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   bool get _usingPreset => _custom.text.trim().isEmpty;
+
+  /// 金额变化后旧链接作废，二维码也要收起。
+  void _resetLink() {
+    _url = null;
+    _error = null;
+    _copied = false;
+    _showQr = false;
+  }
 
   Future<void> _generate() async {
     if (_busy) return;
@@ -1495,6 +1516,7 @@ class _RechargeSheetState extends State<_RechargeSheet> {
       _busy = true;
       _error = null;
       _copied = false;
+      _showQr = false;
     });
     try {
       final url = await widget.onSubmit(_amount);
@@ -1512,19 +1534,71 @@ class _RechargeSheetState extends State<_RechargeSheet> {
     }
   }
 
-  Future<void> _share() async {
+  Future<void> _openAlipay() async {
     final url = _url;
     if (url == null) return;
-    final box = context.findRenderObject();
-    await SharePlus.instance.share(
-      ShareParams(
-        text: url,
-        subject: '宿舍电费付款链接',
-        sharePositionOrigin: box is RenderBox
-            ? box.localToGlobal(Offset.zero) & box.size
-            : null,
-      ),
+    final opened = await openAlipayPayment(url);
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('未检测到支付宝，请改用微信支付')),
     );
+  }
+
+  /// 展开二维码并把面板滚到底部，避免二维码落在可视区外。
+  void _revealQr() {
+    setState(() => _showQr = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  /// 把二维码存进相册。微信不能由外部唤起，用户需要自己打开扫一扫。
+  Future<void> _saveQr() async {
+    final url = _url;
+    if (url == null || _saving) return;
+    setState(() => _saving = true);
+    try {
+      // 二维码是随 setState 才入树的，等这一帧画完再抓。
+      await WidgetsBinding.instance.endOfFrame;
+      final boundary =
+          _qrKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+      final image = await boundary?.toImage(pixelRatio: 3);
+      final data = await image?.toByteData(format: ui.ImageByteFormat.png);
+      if (data == null) {
+        if (!mounted) return;
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('保存二维码失败，请重试')),
+        );
+        return;
+      }
+      final result = await saveImageToGallery(
+        bytes: data.buffer.asUint8List(),
+        fileName: buildImageSaveFileName(
+          title: '电费付款二维码',
+          timestamp: DateTime.now(),
+          extension: 'png',
+        ),
+        sourceUrl: url,
+        mimeType: 'image/png',
+      );
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(result.message)));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('保存二维码失败，请重试')),
+      );
+    }
   }
 
   Future<void> _copy() async {
@@ -1540,7 +1614,8 @@ class _RechargeSheetState extends State<_RechargeSheet> {
     final accent = AppColors.accentDeep(context);
     final colors = Theme.of(context).colorScheme;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
+        controller: _scroll,
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1574,9 +1649,7 @@ class _RechargeSheetState extends State<_RechargeSheet> {
                     onTap: () => setState(() {
                       _amount = preset;
                       _custom.clear();
-                      _url = null;
-                      _error = null;
-                      _copied = false;
+                      _resetLink();
                     }),
                   ),
               ],
@@ -1594,9 +1667,7 @@ class _RechargeSheetState extends State<_RechargeSheet> {
               ),
               onChanged: (value) => setState(() {
                 _amount = double.tryParse(value.trim()) ?? 0;
-                _url = null;
-                _error = null;
-                _copied = false;
+                _resetLink();
               }),
             ),
             const SizedBox(height: 14),
@@ -1636,21 +1707,70 @@ class _RechargeSheetState extends State<_RechargeSheet> {
               Row(
                 children: [
                   Expanded(
-                    child: FilledButton.tonalIcon(
-                      onPressed: _share,
-                      icon: const Icon(Icons.ios_share_rounded, size: 18),
-                      label: const Text('分享到微信'),
+                    child: FilledButton.icon(
+                      onPressed: _openAlipay,
+                      icon: const Icon(
+                        Icons.account_balance_wallet_rounded,
+                        size: 18,
+                      ),
+                      label: const Text('支付宝支付'),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _copy,
-                      icon: const Icon(Icons.copy_rounded, size: 18),
-                      label: Text(_copied ? '已复制' : '复制链接'),
+                    child: FilledButton.tonalIcon(
+                      onPressed: _revealQr,
+                      icon: const Icon(Icons.qr_code_rounded, size: 18),
+                      label: const Text('微信支付'),
                     ),
                   ),
                 ],
+              ),
+              if (_showQr) ...[
+                const SizedBox(height: 14),
+                Center(
+                  child: RepaintBoundary(
+                    key: _qrKey,
+                    child: Container(
+                      color: Colors.white,
+                      padding: const EdgeInsets.all(12),
+                      child: QrImageView(
+                        data: _url!,
+                        size: 196,
+                        backgroundColor: Colors.white,
+                        // 链接较长，低纠错等级可以少占模块，扫起来更稳。
+                        errorCorrectionLevel: QrErrorCorrectLevel.L,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _saving ? null : _saveQr,
+                    icon: const Icon(Icons.download_rounded, size: 18),
+                    label: const Text('保存二维码到相册'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '保存后打开微信「扫一扫」，从相册选择这张二维码。',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.6,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _copy,
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: Text(_copied ? '已复制' : '复制链接'),
+                ),
               ),
             ],
             if (_error != null) ...[
@@ -1668,8 +1788,7 @@ class _RechargeSheetState extends State<_RechargeSheet> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '付款链接由学校电费系统生成，在浏览器中打不开。'
-                    '请分享到微信「文件传输助手」，在微信里点开即可支付。',
+                    '付款页由学校电费系统生成。支付宝可直接唤起，微信需扫码打开。',
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.6,

@@ -167,8 +167,10 @@ class YffEnergyService {
   /// 创建一笔充值订单，返回付款链接。
   ///
   /// 返回的是中国农业银行缴费中心的 H5 地址（形如
-  /// `https://enjoy.abchina.com/jf-open/payment/confirm/?from=...&userInput=...`），
-  /// 在普通浏览器中打不开，需在微信客户端内打开。
+  /// `https://enjoy.abchina.com/jf-web/epayItem?code=...&userInput=...&showBill=1`），
+  /// 在普通浏览器中打不开，只接受在支付客户端内打开：支付宝可以用
+  /// `alipays://platformapi/startapp` 的 `qrcode` 参数直接唤起，微信只能扫码。
+  /// 唤起与扫码的实现在 `payment_link_service.dart` 与充值面板里。
   ///
   /// 本方法只创建订单，不发起支付、不打开链接、不接收支付结果；金额由用户输入，
   /// 未支付的订单由对方系统按自己的规则关闭。
