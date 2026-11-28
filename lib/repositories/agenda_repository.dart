@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../models/agenda_entry.dart';
+import '../models/agenda_view_mode.dart';
 import '../services/preferences_service.dart';
 import 'repository.dart';
 
@@ -32,6 +33,11 @@ abstract class AgendaRepository extends Repository {
 
   /// 某门课未完成的待办条数。
   int unfinishedTodoCountForCourse(String courseKey);
+
+  /// 日程页上次使用的呈现方式。
+  AgendaViewMode get viewMode;
+
+  Future<void> setViewMode(AgendaViewMode mode);
 }
 
 class LocalAgendaRepository extends AgendaRepository {
@@ -39,10 +45,14 @@ class LocalAgendaRepository extends AgendaRepository {
 
   final PreferencesService _storage;
   List<AgendaEntry> _entries = const [];
+  AgendaViewMode _viewMode = AgendaViewMode.timeline;
   bool _restored = false;
 
   /// 存档键。结构变更时新建 `_v2` 并迁移，不要在 `_v1` 上改字段语义。
   static const String storageKey = 'agenda_entries_v1';
+
+  /// 呈现方式的偏好键。与条目分开存：它是一条界面偏好，不影响数据。
+  static const String viewModeKey = 'agenda_view_mode';
 
   @override
   List<AgendaEntry> get entries => List.unmodifiable(_entries);
@@ -54,6 +64,10 @@ class LocalAgendaRepository extends AgendaRepository {
   Future<void> restore() async {
     final prefs = await _storage.open();
     _entries = AgendaEntry.decodeAll(prefs.getString(storageKey));
+    _viewMode = AgendaViewMode.values.firstWhere(
+      (value) => value.name == prefs.getString(viewModeKey),
+      orElse: () => AgendaViewMode.timeline,
+    );
     _restored = true;
     notifyListeners();
   }
@@ -123,6 +137,18 @@ class LocalAgendaRepository extends AgendaRepository {
     return _entries
         .where((item) => item.isTodo && !item.done && item.courseKey == key)
         .length;
+  }
+
+  @override
+  AgendaViewMode get viewMode => _viewMode;
+
+  @override
+  Future<void> setViewMode(AgendaViewMode mode) async {
+    if (_viewMode == mode) return;
+    _viewMode = mode;
+    notifyListeners();
+    final prefs = await _storage.open();
+    await prefs.setString(viewModeKey, mode.name);
   }
 
   Future<void> _commit(List<AgendaEntry> next) async {
@@ -218,6 +244,16 @@ class MemoryAgendaRepository extends AgendaRepository {
     return _entries
         .where((item) => item.isTodo && !item.done && item.courseKey == key)
         .length;
+  }
+
+  @override
+  AgendaViewMode viewMode = AgendaViewMode.timeline;
+
+  @override
+  Future<void> setViewMode(AgendaViewMode mode) async {
+    if (viewMode == mode) return;
+    viewMode = mode;
+    notifyListeners();
   }
 }
 

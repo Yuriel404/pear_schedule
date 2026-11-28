@@ -6,8 +6,10 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/motion_spec.dart';
 import '../models/agenda_entry.dart';
+import '../models/agenda_view_mode.dart';
 import '../models/agenda_schedule_link.dart';
-import '../models/course_block_data.dart';import '../viewmodels/agenda_view_model.dart';
+import '../models/course_block_data.dart';
+import '../viewmodels/agenda_view_model.dart';
 import '../widgets/agenda_course_sheet.dart';
 import '../widgets/day_agenda_view.dart';
 import '../widgets/agenda_editor_sheet.dart';
@@ -64,14 +66,9 @@ class _AgendaPageState extends State<AgendaPage> {
                 itemBuilder: (context) => [
                   PopupMenuItem<int>(
                     value: 0,
-                    child: Text(
-                      viewModel.showCompleted ? '隐藏已完成' : '显示已完成',
-                    ),
+                    child: Text(viewModel.showCompleted ? '隐藏已完成' : '显示已完成'),
                   ),
-                  PopupMenuItem<int>(
-                    value: 1,
-                    child: const Text('清空已完成'),
-                  ),
+                  PopupMenuItem<int>(value: 1, child: const Text('清空已完成')),
                 ],
               ),
               const SizedBox(width: 4),
@@ -85,48 +82,151 @@ class _AgendaPageState extends State<AgendaPage> {
             child: const Icon(Icons.add_rounded),
           ),
           body: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              0,
-              16,
-              16,
-            ),
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildMonthRow(viewModel),
+                const SizedBox(height: 6),
+                _buildModeSwitch(viewModel),
                 const SizedBox(height: 8),
-                _buildDayStrip(viewModel),
-                const SizedBox(height: 10),
-                if (unscheduled.isNotEmpty) ...[
-                  _buildUnscheduledBar(unscheduled),
+                if (viewModel.viewMode == AgendaViewMode.grouped)
+                  Expanded(child: _buildGroupedList(viewModel))
+                else ...[
+                  _buildDayStrip(viewModel),
                   const SizedBox(height: 10),
-                ],
-                Expanded(
-                  child: DayAgendaView(
-                    date: date,
-                    courses: courses,
-                    timedEntries: viewModel.selectedDayTimedEntries,
-                    allDayEntries: viewModel.selectedDayAllDayEntries,
-                    onEntryTap: (entry) => _openEditor(entry, allowDelete: true),
-                    onEntryToggle: (entry) => viewModel.toggleDone(entry.id),
-                    onCourseTap: _showCourseSheetFor,
-                    onEmptySlotTap: (minute) => _openEditor(
-                      viewModel.draftEvent(startMinute: minute),
+                  if (unscheduled.isNotEmpty) ...[
+                    _buildUnscheduledBar(unscheduled),
+                    const SizedBox(height: 10),
+                  ],
+                  Expanded(
+                    child: DayAgendaView(
+                      date: date,
+                      courses: courses,
+                      timedEntries: viewModel.selectedDayTimedEntries,
+                      allDayEntries: viewModel.selectedDayAllDayEntries,
+                      onEntryTap: (entry) =>
+                          _openEditor(entry, allowDelete: true),
+                      onEntryToggle: (entry) => viewModel.toggleDone(entry.id),
+                      onCourseTap: _showCourseSheetFor,
+                      onEmptySlotTap: (minute) => _openEditor(
+                        viewModel.draftEvent(startMinute: minute),
+                      ),
+                      onEmptyAllDayTap: () => _openEditor(
+                        viewModel.draftEvent().copyWith(allDay: true),
+                      ),
+                      // 二级页铺满整屏，底部导航条被路由盖住，不需要再让位。
+                      bottomObstruction: 0,
+                      showCompleted: viewModel.showCompleted,
                     ),
-                    onEmptyAllDayTap: () => _openEditor(
-                      viewModel.draftEvent().copyWith(allDay: true),
-                    ),
-                    // 二级页铺满整屏，底部导航条被路由盖住，不需要再让位。
-                    bottomObstruction: 0,
                   ),
-                ),
+                ],
               ],
             ),
           ),
         );
       },
     );
+  }
+
+  /// 视图切换：时间轴与分组清单。
+  Widget _buildModeSwitch(AgendaViewModel viewModel) {
+    final grouped = viewModel.viewMode == AgendaViewMode.grouped;
+    return Row(
+      children: [
+        _ModeChip(
+          label: '时间轴',
+          selected: !grouped,
+          onTap: () => viewModel.setViewMode(AgendaViewMode.timeline),
+        ),
+        const SizedBox(width: 6),
+        _ModeChip(
+          label: '清单',
+          selected: grouped,
+          onTap: () => viewModel.setViewMode(AgendaViewMode.grouped),
+        ),
+        const Spacer(),
+        if (grouped && viewModel.showCompleted)
+          Text(
+            '含已完成',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 分组清单：今天、本周、更晚、未安排、已完成。
+  Widget _buildGroupedList(AgendaViewModel viewModel) {
+    final groups = viewModel.buildGroups();
+    if (groups.isEmpty) {
+      return Center(
+        child: Text(
+          '还没有日程与待办',
+          style: TextStyle(
+            fontSize: 13,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 80),
+      children: [
+        for (final group in groups) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 12, 2, 6),
+            child: Row(
+              children: [
+                Text(
+                  group.label,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary(context),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${group.entries.length}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final entry in group.entries)
+            _GroupedRow(
+              entry: entry,
+              onTap: () => _openEditor(entry, allowDelete: true),
+              onToggle: entry.isTodo
+                  ? () => viewModel.toggleDone(entry.id)
+                  : null,
+            ),
+        ],
+      ],
+    );
+  }
+
+  /// 保存到别的日期时的提示，带「查看」跳转。
+  void _showMovedSnack(AgendaViewModel viewModel, DateTime date) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已保存至 ${date.month} 月 ${date.day} 日'),
+          action: SnackBarAction(
+            label: '查看',
+            onPressed: () => viewModel.selectDate(date),
+          ),
+        ),
+      );
   }
 
   Widget _buildMonthRow(AgendaViewModel viewModel) {
@@ -144,7 +244,10 @@ class _AgendaPageState extends State<AgendaPage> {
         const SizedBox(width: 10),
         Text(
           '周${_weekdayLabels[date.weekday - 1]}',
-          style: TextStyle(fontSize: 13, color: AppColors.textSecondary(context)),
+          style: TextStyle(
+            fontSize: 13,
+            color: AppColors.textSecondary(context),
+          ),
         ),
         const Spacer(),
         if (!AgendaEntry.isSameDay(date, viewModel.today))
@@ -191,8 +294,11 @@ class _AgendaPageState extends State<AgendaPage> {
                   start.add(Duration(days: index)),
                   viewModel.today,
                 ),
-                label: _weekdayLabels[start.add(Duration(days: index)).weekday - 1],
-                onTap: () => viewModel.selectDate(start.add(Duration(days: index))),
+                label:
+                    _weekdayLabels[start.add(Duration(days: index)).weekday -
+                        1],
+                onTap: () =>
+                    viewModel.selectDate(start.add(Duration(days: index))),
               ),
             ),
         ],
@@ -311,7 +417,10 @@ class _AgendaPageState extends State<AgendaPage> {
     );
   }
 
-  Future<void> _openEditor(AgendaEntry initial, {bool allowDelete = false}) async {
+  Future<void> _openEditor(
+    AgendaEntry initial, {
+    bool allowDelete = false,
+  }) async {
     final viewModel = AppScope.of(context).agenda;
     final result = await showAgendaEditor(
       context,
@@ -328,7 +437,12 @@ class _AgendaPageState extends State<AgendaPage> {
     final entry = result.entry;
     if (entry == null) return;
     try {
-      await viewModel.save(entry);
+      final saved = await viewModel.save(entry);
+      if (!mounted) return;
+      if (saved.movedToOtherDay && saved.date != null) {
+        _showMovedSnack(viewModel, saved.date!);
+        return;
+      }
       _snack(entry.isTodo ? '已保存待办' : '已保存日程');
     } on FormatException catch (error) {
       _snack(error.message);
@@ -351,14 +465,14 @@ class _AgendaPageState extends State<AgendaPage> {
     );
   }
 
-  Future<void> _addForCourse(CourseBlockData course, AgendaEntryKind kind) async {
+  Future<void> _addForCourse(
+    CourseBlockData course,
+    AgendaEntryKind kind,
+  ) async {
     final viewModel = AppScope.of(context).agenda;
     final key = agendaCourseKeyOf(course);
     final draft = kind == AgendaEntryKind.event
-        ? viewModel.draftEvent(
-            courseKey: key,
-            courseTitle: course.title,
-          )
+        ? viewModel.draftEvent(courseKey: key, courseTitle: course.title)
         : viewModel.draftTodo(
             date: viewModel.selectedDate,
             courseKey: key,
@@ -369,10 +483,7 @@ class _AgendaPageState extends State<AgendaPage> {
 
   List<CourseBlockData> _courseOptions() {
     final schedule = AppScope.of(context).schedule;
-    final all = [
-      ...schedule.scheduleCourses,
-      ...schedule.examCourses(),
-    ];
+    final all = [...schedule.scheduleCourses, ...schedule.examCourses()];
     final seen = <String>{};
     final result = <CourseBlockData>[];
     for (final course in all) {
@@ -473,3 +584,135 @@ class _DayChip extends StatelessWidget {
   }
 }
 
+/// 视图切换胶囊。
+class _ModeChip extends StatelessWidget {
+  const _ModeChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = selected ? Colors.white : AppColors.textSecondary(context);
+    return Material(
+      color: selected
+          ? AppColors.accentDeep(context)
+          : AppColors.cardSoft(context),
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: ink,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 分组清单里的一行。
+class _GroupedRow extends StatelessWidget {
+  const _GroupedRow({required this.entry, required this.onTap, this.onToggle});
+
+  final AgendaEntry entry;
+  final VoidCallback onTap;
+  final VoidCallback? onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentDeep(context);
+    final done = entry.isTodo && entry.done;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        child: Row(
+          children: [
+            if (entry.isTodo)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onToggle,
+                child: Icon(
+                  done
+                      ? Icons.check_circle_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  size: 19,
+                  color: done ? accent.withValues(alpha: 0.55) : accent,
+                ),
+              )
+            else
+              Container(
+                width: 3,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.75),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: done
+                          ? AppColors.textSecondary(context)
+                          : AppColors.textPrimary(context),
+                      decoration: done ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _subtitle(entry),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: AppColors.textSecondary(context),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _subtitle(AgendaEntry entry) {
+    final parts = <String>[
+      if (entry.date == null)
+        entry.timeLabel
+      else
+        '${entry.date!.month}/${entry.date!.day}  ${entry.timeLabel}',
+      if (entry.courseTitle.isNotEmpty) entry.courseTitle,
+    ];
+    return parts.join('  ');
+  }
+}

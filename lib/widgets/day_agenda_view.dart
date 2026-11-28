@@ -42,6 +42,7 @@ class DayAgendaView extends StatefulWidget {
     this.onEmptyAllDayTap,
     this.onRefresh,
     this.bottomObstruction = 0,
+    this.showCompleted = false,
   });
 
   /// 查看的日期（只取年月日）。
@@ -71,6 +72,10 @@ class DayAgendaView extends StatefulWidget {
   /// 列表底部需要让出的高度（给悬浮导航条）。
   final double bottomObstruction;
 
+  /// 是否显示已完成的待办。关闭时直接不渲染；打开时集中在顶部「已完成」区，
+  /// 不参与时间轴的分列，避免占掉未完成条目的列宽。
+  final bool showCompleted;
+
   @override
   State<DayAgendaView> createState() => _DayAgendaViewState();
 }
@@ -78,6 +83,7 @@ class DayAgendaView extends StatefulWidget {
 class _DayAgendaViewState extends State<DayAgendaView> {
   Timer? _ticker;
   DateTime _now = DateTime.now();
+  bool _completedExpanded = false;
 
   bool get _isToday => AgendaEntry.isSameDay(widget.date, _now);
 
@@ -114,9 +120,17 @@ class _DayAgendaViewState extends State<DayAgendaView> {
 
   @override
   Widget build(BuildContext context) {
+    // 已完成的待办一律从时间轴与全天行里取出，集中在顶部「已完成」区。
+    bool isCompletedTodo(AgendaEntry entry) => entry.isTodo && entry.done;
+    final completed = <AgendaEntry>[
+      if (widget.showCompleted)
+        for (final entry in [...widget.timedEntries, ...widget.allDayEntries])
+          if (isCompletedTodo(entry)) entry,
+    ];
+
     final allDay = <_AgendaBlock>[
       for (final entry in widget.allDayEntries)
-        _entryBlock(entry, timed: false),
+        if (!isCompletedTodo(entry)) _entryBlock(entry, timed: false),
       // 网课没有钟点，放进顶部固定区，否则它在时间轴上没有位置。
       for (final course in widget.courses)
         if (!course.hasClockAnchor &&
@@ -129,7 +143,8 @@ class _DayAgendaViewState extends State<DayAgendaView> {
           ),
     ];
     final timed = <_AgendaBlock>[
-      for (final entry in widget.timedEntries) _entryBlock(entry, timed: true),
+      for (final entry in widget.timedEntries)
+        if (!isCompletedTodo(entry)) _entryBlock(entry, timed: true),
       for (final course in widget.courses) ?_courseBlock(course),
     ];
 
@@ -223,14 +238,18 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (allDay.isNotEmpty) _buildAllDayStrip(allDay),
+        if (allDay.isNotEmpty || completed.isNotEmpty)
+          _buildAllDayStrip(allDay, completed),
         Expanded(child: body),
       ],
     );
   }
 
-  /// 顶部固定区：全天日程、没有时刻的待办、网课。
-  Widget _buildAllDayStrip(List<_AgendaBlock> items) {
+  /// 顶部固定区：全天日程、没有时刻的待办、网课，以及已完成待办的折叠行。
+  Widget _buildAllDayStrip(
+    List<_AgendaBlock> items,
+    List<AgendaEntry> completed,
+  ) {
     return Container(
       margin: const EdgeInsets.fromLTRB(0, 0, 0, 8),
       padding: const EdgeInsets.all(10),
@@ -249,6 +268,7 @@ class _DayAgendaViewState extends State<DayAgendaView> {
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: _buildAllDayRow(block),
                 ),
+              if (completed.isNotEmpty) _buildCompletedSection(completed),
               if (widget.onEmptyAllDayTap != null)
                 Align(
                   alignment: Alignment.centerLeft,
@@ -325,6 +345,86 @@ class _DayAgendaViewState extends State<DayAgendaView> {
           ],
         ),
       ),
+    );
+  }
+
+  /// 已完成待办的折叠行。默认收起，只显示条数，点开才能取消勾选。
+  Widget _buildCompletedSection(List<AgendaEntry> completed) {
+    final accent = AppColors.accentDeep(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => setState(() => _completedExpanded = !_completedExpanded),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: Row(
+              children: [
+                Icon(
+                  _completedExpanded
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded,
+                  size: 16,
+                  color: AppColors.textSecondary(context),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '已完成 ${completed.length} 项',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_completedExpanded)
+          for (final entry in completed)
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => widget.onEntryTap?.call(entry),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+                child: Row(
+                  children: [
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => widget.onEntryToggle?.call(entry),
+                      child: Icon(
+                        Icons.check_circle_rounded,
+                        size: 17,
+                        color: accent.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        entry.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textSecondary(context),
+                          decoration: TextDecoration.lineThrough,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      entry.timeLabel,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+      ],
     );
   }
 

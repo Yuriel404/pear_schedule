@@ -513,6 +513,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       courses: courses,
                       timedEntries: agenda.selectedDayTimedEntries,
                       allDayEntries: agenda.selectedDayAllDayEntries,
+                      showCompleted: agenda.showCompleted,
                       onEntryTap: (entry) =>
                           _openAgendaEditor(entry, allowDelete: true),
                       onEntryToggle: (entry) => agenda.toggleDone(entry.id),
@@ -668,7 +669,12 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     final entry = result.entry;
     if (entry == null) return;
     try {
-      await agenda.save(entry);
+      final saved = await agenda.save(entry);
+      if (!mounted) return;
+      if (saved.movedToOtherDay && saved.date != null) {
+        _showMovedSnack(agenda, saved.date!);
+        return;
+      }
       _showAgendaSnack(entry.isTodo ? '已保存待办' : '已保存日程');
     } on FormatException catch (error) {
       _showAgendaSnack(error.message);
@@ -711,6 +717,24 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     }
     result.sort((left, right) => left.title.compareTo(right.title));
     return result;
+  }
+
+  /// 条目落在正在看的日期之外时的提示，带「查看」跳转。
+  ///
+  /// 不直接改选中日期：用户在看今天，顺手记一条下周的事，页面不该自己跳走。
+  void _showMovedSnack(AgendaViewModel agenda, DateTime date) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已保存至 ${date.month} 月 ${date.day} 日'),
+          action: SnackBarAction(
+            label: '查看',
+            onPressed: () => agenda.selectDate(date),
+          ),
+        ),
+      );
   }
 
   void _showAgendaSnack(String message) {

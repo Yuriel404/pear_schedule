@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/agenda_entry.dart';
+import 'package:njust_schedule/models/agenda_view_mode.dart';
 import 'package:njust_schedule/repositories/agenda_repository.dart';
 import 'package:njust_schedule/viewmodels/agenda_view_model.dart';
 
@@ -140,10 +141,18 @@ void main() {
       expect(viewModel.entries.single.endMinute, isNull);
     });
 
-    test('保存到别的日期时选中日期跟过去', () async {
+    test('保存到别的日期时页面不跳走，只在结果里标记', () async {
       final draft = viewModel.draftEvent(date: DateTime(2026, 12, 1));
-      await viewModel.save(draft.copyWith(title: '下周'));
-      expect(viewModel.selectedDate, DateTime(2026, 12, 1));
+      final saved = await viewModel.save(draft.copyWith(title: '下周'));
+      expect(viewModel.selectedDate, DateTime(2026, 11, 27));
+      expect(saved.movedToOtherDay, isTrue);
+      expect(saved.date, DateTime(2026, 12, 1));
+    });
+
+    test('保存到当前日期不算跨日', () async {
+      final draft = viewModel.draftEvent(date: DateTime(2026, 11, 27));
+      final saved = await viewModel.save(draft.copyWith(title: '今天'));
+      expect(saved.movedToOtherDay, isFalse);
     });
   });
 
@@ -188,6 +197,8 @@ void main() {
       await repository.upsert(_todo(id: 'none'));
       await repository.upsert(_todo(id: 'done', done: true));
 
+      // 默认是显示已完成的，这里先关掉再验证隐藏行为。
+      viewModel.showCompleted = false;
       var groups = viewModel.buildGroups();
       expect(
         groups.map((group) => group.group),
@@ -270,6 +281,50 @@ void main() {
       await repository.upsert(_todo(id: 'c', courseKey: 'code:2'));
       expect(viewModel.unfinishedTodoCountForCourse('code:1'), 1);
       expect(viewModel.unfinishedTodoCountForCourse(''), 0);
+    });
+  });
+
+  group('呈现方式', () {
+    test('默认时间轴，切换后写回仓库', () async {
+      expect(viewModel.viewMode, AgendaViewMode.timeline);
+      await viewModel.setViewMode(AgendaViewMode.grouped);
+      expect(viewModel.viewMode, AgendaViewMode.grouped);
+      expect(repository.viewMode, AgendaViewMode.grouped);
+    });
+
+    test('切换到同一个模式不触发通知', () async {
+      var notified = 0;
+      viewModel.addListener(() => notified += 1);
+      await viewModel.setViewMode(AgendaViewMode.timeline);
+      expect(notified, 0);
+    });
+  });
+
+  group('已完成的呈现', () {
+    test('当天已完成待办单独成组，便于顶部折叠区消费', () async {
+      await repository.upsert(
+        _todo(id: 'done', date: DateTime(2026, 11, 27), done: true),
+      );
+      await repository.upsert(_todo(id: 'open', date: DateTime(2026, 11, 27)));
+      final completed = viewModel.selectedDayCompletedTodos;
+      expect(completed.map((entry) => entry.id), ['done']);
+    });
+
+    test('已完成分组按完成时间倒序', () async {
+      final older = _todo(id: 'older', done: true).copyWith(
+        completedAt: DateTime(2026, 11, 26, 9),
+      );
+      final newer = _todo(id: 'newer', done: true).copyWith(
+        completedAt: DateTime(2026, 11, 27, 9),
+      );
+      await repository.upsert(older);
+      await repository.upsert(newer);
+      viewModel.showCompleted = true;
+      final groups = viewModel.buildGroups();
+      final completed = groups.firstWhere(
+        (group) => group.group == AgendaGroup.completed,
+      );
+      expect(completed.entries.map((entry) => entry.id), ['newer', 'older']);
     });
   });
 

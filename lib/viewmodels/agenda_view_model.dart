@@ -1,4 +1,5 @@
 import '../models/agenda_entry.dart';
+import '../models/agenda_view_mode.dart';
 import '../repositories/agenda_repository.dart';
 import 'view_model.dart';
 
@@ -27,6 +28,18 @@ class AgendaGroupData {
   }
 }
 
+/// 保存结果。界面据此决定要不要提示「已保存至别的日期」。
+class AgendaSaveResult {
+  const AgendaSaveResult({required this.entry, required this.movedToOtherDay});
+
+  final AgendaEntry entry;
+
+  /// 条目落在了当前浏览日期之外。界面只提示，不替用户跳页。
+  final bool movedToOtherDay;
+
+  DateTime? get date => entry.date;
+}
+
 /// 日程与待办的界面状态。
 ///
 /// 课程不在这个 ViewModel 里：课程属于课表仓库，日历视图由页面把「当天课程」
@@ -44,7 +57,9 @@ class AgendaViewModel extends ViewModel {
   late final Future<void> _pendingRestore;
 
   DateTime _selectedDate;
-  bool _showCompleted = false;
+  // 默认显示已完成：勾选后条目原地划掉，用户能看见自己刚做完什么。
+  // 曾默认隐藏，结果是「一打钩就消失」，看起来像被删了。
+  bool _showCompleted = true;
   int _createdCounter = 0;
 
   /// 首帧能否读到存档（测试里用来等待 restore 完成）。
@@ -55,6 +70,11 @@ class AgendaViewModel extends ViewModel {
   DateTime get selectedDate => _selectedDate;
 
   DateTime get today => AgendaEntry.dayOnly(_now());
+
+  /// 日程页的呈现方式，持久化在仓库里。
+  AgendaViewMode get viewMode => _repository.viewMode;
+
+  Future<void> setViewMode(AgendaViewMode mode) => _repository.setViewMode(mode);
 
   bool get showCompleted => _showCompleted;
 
@@ -90,6 +110,12 @@ class AgendaViewModel extends ViewModel {
     list.sort(AgendaEntry.compareEntries);
     return list;
   }
+
+  /// 当天已完成的待办。单日视图把它们集中放在顶部，不占时间轴列宽。
+  List<AgendaEntry> get selectedDayCompletedTodos => [
+    for (final entry in selectedDayEntries)
+      if (entry.isTodo && entry.done) entry,
+  ];
 
   /// 未安排日期的待办。
   List<AgendaEntry> get unscheduledEntries => [
@@ -132,6 +158,12 @@ class AgendaViewModel extends ViewModel {
         buckets[AgendaGroup.later]!.add(entry);
       }
     }
+    // 已完成按完成时间倒序：最近做完的排最前，符合「刚才那条在哪」的查找习惯。
+    buckets[AgendaGroup.completed]!.sort((left, right) {
+      final leftAt = left.completedAt ?? left.createdAt;
+      final rightAt = right.completedAt ?? right.createdAt;
+      return rightAt.compareTo(leftAt);
+    });
     final result = <AgendaGroupData>[];
     for (final group in AgendaGroup.values) {
       final list = buckets[group]!;
@@ -205,7 +237,11 @@ class AgendaViewModel extends ViewModel {
     );
   }
 
-  Future<void> save(AgendaEntry entry) async {
+  /// 保存条目。
+  ///
+  /// 不再修改 [selectedDate]：用户在「今天」顺手记一条下周的事，页面不应该
+  /// 自己跳走。落在别的日期时通过返回值告诉界面，由界面弹提示并提供跳转。
+  Future<AgendaSaveResult> save(AgendaEntry entry) async {
     final title = entry.title.trim();
     if (title.isEmpty) throw const FormatException('请输入标题');
     var normalized = entry.copyWith(title: title, note: entry.note.trim());
@@ -226,12 +262,11 @@ class AgendaViewModel extends ViewModel {
       normalized = normalized.copyWith(clearEndMinute: true, allDay: false);
     }
     await _repository.upsert(normalized);
-    // 新条目落在别的日期时，把选中日期跟过去，避免"点保存后什么都没变"。
     final date = normalized.date;
-    if (date != null && !AgendaEntry.isSameDay(date, _selectedDate)) {
-      _selectedDate = AgendaEntry.dayOnly(date);
-    }
+    final moved =
+        date != null && !AgendaEntry.isSameDay(date, _selectedDate);
     notifyListeners();
+    return AgendaSaveResult(entry: normalized, movedToOtherDay: moved);
   }
 
   Future<void> remove(String id) async {
