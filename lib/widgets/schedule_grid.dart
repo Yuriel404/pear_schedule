@@ -3427,11 +3427,10 @@ class _PeerOverlayCard extends StatelessWidget {
   }
 }
 
-/// 课表卡片右下角的待办圆点。
+/// 课表卡片右下角的状态点。
 ///
-/// 只表示「这门课有未完成待办」，不写数字：卡片高度常常只有 40 像素，
-/// 右上角已被备注星标与重叠指示占用，任何带数字的胶囊都会压住课程名。
-/// 数量在课程详情里看。
+/// 实心点表示这门课有未完成待办，空心点表示有未过期的日程。两者都有时并排
+/// 显示，间距 2 像素。不写数字：卡片高度常常只有 40 像素，数字会压住课名。
 class _CourseTodoDot extends StatelessWidget {
   const _CourseTodoDot({required this.courseKey});
 
@@ -3443,20 +3442,33 @@ class _CourseTodoDot extends StatelessWidget {
     return ListenableBuilder(
       listenable: agenda,
       builder: (context, child) {
-        if (agenda.unfinishedTodoCountForCourse(courseKey) <= 0) {
-          return const SizedBox.shrink();
-        }
+        final todos = agenda.unfinishedTodoCountForCourse(courseKey);
+        final events = agenda.upcomingEventCountForCourse(courseKey);
+        if (todos <= 0 && events <= 0) return const SizedBox.shrink();
+        final accent = AppColors.accentDeep(context);
         return IgnorePointer(
-          child: Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(
-              color: AppColors.accentDeep(context),
-              shape: BoxShape.circle,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (todos > 0) _dot(filled: true, accent: accent),
+              if (todos > 0 && events > 0) const SizedBox(width: 2),
+              if (events > 0) _dot(filled: false, accent: accent),
+            ],
           ),
         );
       },
+    );
+  }
+
+  Widget _dot({required bool filled, required Color accent}) {
+    return Container(
+      width: 6,
+      height: 6,
+      decoration: BoxDecoration(
+        color: filled ? accent : Colors.transparent,
+        shape: BoxShape.circle,
+        border: filled ? null : Border.all(color: accent, width: 1.2),
+      ),
     );
   }
 }
@@ -3666,7 +3678,13 @@ class _CourseAgendaSection extends StatelessWidget {
                   ),
                   const SizedBox(height: 1),
                   Text(
-                    '${_dateLabel(entry)}  ${entry.timeLabel}',
+                    [
+                      _dateLabel(entry),
+                      entry.timeLabel,
+                      if (entry.location.isNotEmpty) entry.location,
+                    ].join('  '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 11.5,
                       color: AppColors.textSecondary(context),

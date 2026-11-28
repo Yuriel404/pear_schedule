@@ -512,7 +512,33 @@ class _AgendaPageState extends State<AgendaPage> {
   }
 
   Future<void> _clearCompleted(AgendaViewModel viewModel) async {
+    final count = viewModel.entries
+        .where((entry) => entry.isTodo && entry.done)
+        .length;
+    if (count == 0) {
+      _snack('没有已完成的内容');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('清空已完成？'),
+        content: Text('将永久删除 $count 条已完成待办，删除后不能恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('清空'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     final removed = await viewModel.clearCompleted();
+    if (!mounted) return;
     _snack(removed > 0 ? '已清空 $removed 条' : '没有已完成的内容');
   }
 

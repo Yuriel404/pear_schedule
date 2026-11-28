@@ -65,6 +65,12 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
   late String _courseTitle;
   String? _error;
 
+  // 切到待办时把日程的草稿暂存起来，切回日程原样恢复。
+  // 以前直接清空结束时刻，点错一下类型再切回来，填好的时间就没了。
+  int? _stashEventStart;
+  int? _stashEventEnd;
+  bool _stashAllDay = false;
+
   bool get _isTodo => _kind == AgendaEntryKind.todo;
 
   @override
@@ -81,6 +87,11 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
     _allDay = initial.allDay;
     _courseKey = initial.courseKey;
     _courseTitle = initial.courseTitle;
+    if (initial.kind == AgendaEntryKind.event) {
+      _stashEventStart = initial.startMinute;
+      _stashEventEnd = initial.endMinute;
+      _stashAllDay = initial.allDay;
+    }
   }
 
   @override
@@ -242,9 +253,21 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
         setState(() {
           _kind = next;
           if (next == AgendaEntryKind.todo) {
-            // 日程转待办：保留日期，把开始时刻当作截止时刻，结束时刻没有意义。
+            // 日程转待办：保留日期，把开始时刻当作截止时刻，结束时刻暂存。
+            _stashEventStart = _startMinute;
+            _stashEventEnd = _endMinute;
+            _stashAllDay = _allDay;
             _endMinute = null;
             _allDay = false;
+          } else {
+            // 切回日程：恢复刚才的东西，没有草稿时按开始时刻补一小时。
+            _startMinute = _stashEventStart ?? _startMinute;
+            _allDay = _stashAllDay;
+            _endMinute =
+                _stashEventEnd ??
+                (_startMinute == null
+                    ? null
+                    : (_startMinute! + 60).clamp(0, 24 * 60));
           }
           _error = null;
         });

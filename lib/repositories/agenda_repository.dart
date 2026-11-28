@@ -34,6 +34,9 @@ abstract class AgendaRepository extends Repository {
   /// 某门课未完成的待办条数。
   int unfinishedTodoCountForCourse(String courseKey);
 
+  /// 某门课未过期的日程条数。已过去的日程不再提示，避免课表长期挂着圆点。
+  int upcomingEventCountForCourse(String courseKey, DateTime today);
+
   /// 日程页上次使用的呈现方式。
   AgendaViewMode get viewMode;
 
@@ -137,6 +140,18 @@ class LocalAgendaRepository extends AgendaRepository {
     return _entries
         .where((item) => item.isTodo && !item.done && item.courseKey == key)
         .length;
+  }
+
+  @override
+  int upcomingEventCountForCourse(String courseKey, DateTime today) {
+    final key = courseKey.trim();
+    if (key.isEmpty) return 0;
+    final day = AgendaEntry.dayOnly(today);
+    return _entries.where((item) {
+      if (!item.isEvent || item.courseKey != key) return false;
+      final date = item.date;
+      return date == null || !AgendaEntry.dayOnly(date).isBefore(day);
+    }).length;
   }
 
   @override
@@ -244,6 +259,18 @@ class MemoryAgendaRepository extends AgendaRepository {
     return _entries
         .where((item) => item.isTodo && !item.done && item.courseKey == key)
         .length;
+  }
+
+  @override
+  int upcomingEventCountForCourse(String courseKey, DateTime today) {
+    final key = courseKey.trim();
+    if (key.isEmpty) return 0;
+    final day = AgendaEntry.dayOnly(today);
+    return _entries.where((item) {
+      if (!item.isEvent || item.courseKey != key) return false;
+      final date = item.date;
+      return date == null || !AgendaEntry.dayOnly(date).isBefore(day);
+    }).length;
   }
 
   @override

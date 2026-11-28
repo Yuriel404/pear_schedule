@@ -140,6 +140,10 @@ class AgendaViewModel extends ViewModel {
   int unfinishedTodoCountForCourse(String courseKey) =>
       _repository.unfinishedTodoCountForCourse(courseKey);
 
+  /// 某门课未过期的日程条数，用于课程卡上的第二个圆点。
+  int upcomingEventCountForCourse(String courseKey) =>
+      _repository.upcomingEventCountForCourse(courseKey, today);
+
   /// 日程页的分组列表。空分组不返回。
   List<AgendaGroupData> buildGroups() {
     final today = this.today;
