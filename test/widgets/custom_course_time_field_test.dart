@@ -1,0 +1,200 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:njust_schedule/app/app_scope.dart';
+import 'package:njust_schedule/models/course_block_data.dart';
+import 'package:njust_schedule/services/preferences_service.dart';
+import 'package:njust_schedule/views/custom_courses_page.dart';
+
+/// 内存版存档，与其他组件测试里的同款。
+class _MemoryStorage implements PreferencesService {
+  final Map<String, Object?> values = {};
+
+  @override
+  Future<PreferencesService> open() async => this;
+  @override
+  String? getString(String key) => values[key] as String?;
+  @override
+  bool? getBool(String key) => values[key] as bool?;
+  @override
+  double? getDouble(String key) => (values[key] as num?)?.toDouble();
+  @override
+  Future<bool> setString(String key, String value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setBool(String key, bool value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setDouble(String key, double value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    values.remove(key);
+    return true;
+  }
+}
+
+void main() {
+  testWidgets('默认按节次：两节，汇总行给出钟点区间', (tester) async {
+    await _pumpEditor(tester, initialStartSection: 2);
+    // 开始框按上课时刻，持续框按数到该节的下课时刻。
+    expect(find.text('第 3 节  09:40'), findsOneWidget);
+    expect(find.text('2 节  11:25'), findsOneWidget);
+    expect(find.text('第 3-4 节，09:40-11:25，共 1 小时 45 分'), findsOneWidget);
+  });
+
+  testWidgets('第二个框切到「结束」后显示下课时刻', (tester) async {
+    await _pumpEditor(tester, initialStartSection: 2);
+    await tester.tap(find.text('结束'));
+    await tester.pumpAndSettle();
+    expect(find.text('结束时间'), findsOneWidget);
+    expect(find.text('第 4 节  11:25'), findsOneWidget);
+  });
+
+  testWidgets('持续切到时刻单位后按小时与分钟显示，范围不变', (tester) async {
+    await _pumpEditor(tester, initialStartSection: 2);
+    await _switchUnit(tester, 1);
+    expect(find.text('1 小时'), findsOneWidget);
+    expect(find.text('45 分'), findsOneWidget);
+    expect(find.text('第 3-4 节，09:40-11:25，共 1 小时 45 分'), findsOneWidget);
+  });
+
+  testWidgets('开始切到时刻单位后范围不变', (tester) async {
+    await _pumpEditor(tester, initialStartSection: 2);
+    await _switchUnit(tester, 0);
+    expect(find.text('09:40'), findsOneWidget);
+    expect(find.text('第 3-4 节，09:40-11:25，共 1 小时 45 分'), findsOneWidget);
+  });
+
+  testWidgets('两端都按节次时保存不写钟点锚点', (tester) async {
+    final result = await _openAndSave(tester, initialStartSection: 2);
+    expect(result, isNotNull);
+    expect(result!.startSection, 2);
+    expect(result.sectionCount, 2);
+    expect(result.clockStartMinute, isNull);
+    expect(result.clockEndMinute, isNull);
+  });
+
+  testWidgets('开始按时刻时保存写入锚点与推出来的节次', (tester) async {
+    final result = await _openAndSave(
+      tester,
+      initialStartSection: 2,
+      beforeSave: (tester) => _switchUnit(tester, 0),
+    );
+    expect(result, isNotNull);
+    expect(result!.clockStartMinute, 9 * 60 + 40);
+    expect(result.clockEndMinute, 11 * 60 + 25);
+    // 节次仍要写：小组件、提醒、打印只认节次。
+    expect(result.startSection, 2);
+    expect(result.sectionCount, 2);
+  });
+
+  testWidgets('时刻单位下点单位按钮只换单位，不弹时间选择器', (tester) async {
+    await _pumpEditor(tester, initialStartSection: 2);
+    await _switchUnit(tester, 0);
+    // 此时开始时间整块可点（点了弹时间选择器），单位按钮仍要能单独响应。
+    await tester.tap(find.text('时刻').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('节次').last);
+    await tester.pumpAndSettle();
+    expect(find.text('第 3 节  09:40'), findsOneWidget);
+    expect(find.text('选择开始时间'), findsNothing);
+  });
+
+  testWidgets('320 宽的两处单位切换都不溢出', (tester) async {
+    await _pumpEditor(
+      tester,
+      initialStartSection: 2,
+      size: const Size(320, 2000),
+    );
+    await _switchUnit(tester, 1);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+Future<void> _pumpEditor(
+  WidgetTester tester, {
+  int? initialStartSection,
+  Size size = const Size(400, 2200),
+  void Function(CourseBlockData?)? onSaved,
+}) async {
+  // 页高给足，避免时间区被 ListView 裁掉后点不到。
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+
+  final dependencies = AppDependencies(storage: _MemoryStorage());
+  addTearDown(dependencies.dispose);
+  await dependencies.settingsRepository.restore();
+
+  await tester.pumpWidget(
+    // AppScope 必须在 MaterialApp 之外：编辑器是新推的路由，它在 Navigator
+    // 之上，放在 home 里面时推出来的页面读不到依赖。
+    AppScope(
+      dependencies: dependencies,
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () async {
+                  final result = await Navigator.of(context)
+                      .push<CourseBlockData>(
+                        MaterialPageRoute<CourseBlockData>(
+                          builder: (_) => CustomCourseEditorPage(
+                            initialStartSection: initialStartSection,
+                          ),
+                        ),
+                      );
+                  onSaved?.call(result);
+                },
+                child: const Text('打开编辑器'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('打开编辑器'));
+  await tester.pumpAndSettle();
+  // 设置一改，TodayWidgetSync 会排一个 2 秒的防抖任务；把它走完，
+  // 否则测试框架会报 "A Timer is still pending"。
+  await tester.pump(const Duration(seconds: 3));
+  await tester.pumpAndSettle();
+}
+
+/// 点开第 [index] 个单位切换（0 为开始时间，1 为第二个框），选「时刻」。
+Future<void> _switchUnit(WidgetTester tester, int index) async {
+  await tester.tap(find.text('节次').at(index));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('时刻').last);
+  await tester.pumpAndSettle();
+}
+
+/// 打开编辑器、填名称、保存，返回落库的课程。
+Future<CourseBlockData?> _openAndSave(
+  WidgetTester tester, {
+  int? initialStartSection,
+  Future<void> Function(WidgetTester tester)? beforeSave,
+}) async {
+  CourseBlockData? saved;
+  await _pumpEditor(
+    tester,
+    initialStartSection: initialStartSection,
+    onSaved: (course) => saved = course,
+  );
+  if (beforeSave != null) await beforeSave(tester);
+  await tester.enterText(find.byType(TextField).first, '线性代数');
+  await tester.tap(find.text('保存课程'));
+  await tester.pumpAndSettle();
+  return saved;
+}

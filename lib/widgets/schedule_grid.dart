@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_scope.dart';
+import '../viewmodels/agenda_view_model.dart';
 import '../viewmodels/schedule_view_model.dart';
 // 自定义课程编辑器只在用户编辑课程时才需要，改成 deferred 导入让 Web 端把它切出
 // 主 chunk（课表网格本身在首屏）。调用前先 loadLibrary，见 _editCourse。
@@ -15,12 +16,15 @@ import '../app/motion_spec.dart';
 import '../data/course_abbreviations.dart';
 import '../data/course_color_sets.dart';
 import '../models/background_image_transform.dart';
+import '../models/agenda_entry.dart';
+import '../models/agenda_schedule_link.dart';
 import '../models/course_block_data.dart';
 import '../models/course_color_override.dart';
 import '../models/course_color_preference.dart';
 import '../models/course_overlap_order.dart';
 import '../models/peer_overlay_course.dart';
 import '../models/schedule_row_height_mode.dart';
+import 'agenda_editor_sheet.dart';
 import 'app_confirm_dialog.dart';
 import 'course_code_link.dart';
 import 'course_text_display.dart';
@@ -342,6 +346,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                             });
                           },
                         ),
+                        const SizedBox(height: 12),
+                        _CourseAgendaSection(course: course),
                       ],
                     ),
                   ),
@@ -544,6 +550,11 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             // 的考试只能落在第 6 节上），拿它当考试时间显示就会和备注对不上。
             value: isExamItem && item.examTimeText.isNotEmpty
                 ? item.examTimeText
+                // 带钟点锚点的自定义课程按真实起止显示：它可能落在节次中间，
+                // 写成「第 3-5 节」会与卡片上画的位置对不上。
+                : item.hasClockAnchor
+                ? '${widget.days[item.dayIndex]}  '
+                      '${formatClockRange(item.clockStartMinute!, item.clockEndMinute!)}'
                 : '${widget.days[item.dayIndex]}  ${_formatSectionRange(item)}\n'
                       '${_formatClockRange(item)}',
           ),
@@ -564,7 +575,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           if (item.sectionRangeUnconfirmed)
             const DetailRow(
               label: '节次待确认',
-              value: '教务只给出了大节，具体小节范围查不到，已按大节起点显示；'
+              value:
+                  '教务只给出了大节，具体小节范围查不到，已按大节起点显示；'
                   '上课时间请以教务系统为准。',
             ),
           if (!isExamItem) ...[
@@ -683,7 +695,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     final updated = await custom_courses_page.openCustomCourseEditor(
       context,
       initialCourse: baseCourse,
-      useDialog: true,
     );
     if (updated == null) {
       return null;
@@ -1429,12 +1440,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final showStartTime = viewModel.showSectionStartTime;
         final showEndTime = viewModel.showSectionEndTime;
         // 午休 / 晚休格子是否铺一层与课表不同的底色；关掉后只剩标题与分隔线。
-        final showBreakBandTint =
-            AppScope.of(context).settings.scheduleBreakBandTint;
-        final bandLabelFontSize =
-            (rowHeight * (compactMode ? 0.16 : 0.2))
-                .clamp(compactMode ? 8.0 : 9.5, compactMode ? 11.0 : 12.0)
-                .toDouble();
+        final showBreakBandTint = AppScope.of(
+          context,
+        ).settings.scheduleBreakBandTint;
+        final bandLabelFontSize = (rowHeight * (compactMode ? 0.16 : 0.2))
+            .clamp(compactMode ? 8.0 : 9.5, compactMode ? 11.0 : 12.0)
+            .toDouble();
         // 课程卡片底部是否显示节次行（如「1-2节」）；关闭后这一行的高度让给课程名。
         final showCardSectionRange = viewModel.showCardSectionRange;
         // 网格分隔线：竖线/横线可在设置里分别关闭（设置 → 课表显示）。
@@ -1754,8 +1765,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                         ),
                       Positioned.fill(
                         child: AnimatedSwitcher(
-                          duration:
-                              MotionSpec.durationOf(context, MotionSpec.state),
+                          duration: MotionSpec.durationOf(
+                            context,
+                            MotionSpec.state,
+                          ),
                           switchInCurve: MotionSpec.decelerate,
                           switchOutCurve: MotionSpec.accelerate,
                           layoutBuilder: (currentChild, previousChildren) {
@@ -1958,9 +1971,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                             ) *
                                             overlapStep,
                                     top:
-                                        courseTop(
-                                          widget.courses[courseIndex],
-                                        ) +
+                                        courseTop(widget.courses[courseIndex]) +
                                         courseInset +
                                         math.min(
                                               overlapLayers[courseIndex],
@@ -2391,23 +2402,16 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                                         children: [
                                                                           Flexible(
                                                                             child: _buildTitleText(
-                                                                              displayTitle:
-                                                                                  displayTitle,
+                                                                              displayTitle: displayTitle,
                                                                               // 分组名要和标题走同一套显示处理（半角括号、罗马数字），
                                                                               // 否则标题里已是半角、分组名还是全角，尾部匹配不上就拆不开。
-                                                                              groupName:
-                                                                                  scheduleCardText(
-                                                                                    course
-                                                                                        .groupName,
-                                                                                    halfWidthBrackets:
-                                                                                        halfWidthBrackets,
-                                                                                  ),
-                                                                              maxLines:
-                                                                                  titleLines,
-                                                                              neededLines:
-                                                                                  neededTitleLines,
-                                                                              style:
-                                                                                  titleStyle,
+                                                                              groupName: scheduleCardText(
+                                                                                course.groupName,
+                                                                                halfWidthBrackets: halfWidthBrackets,
+                                                                              ),
+                                                                              maxLines: titleLines,
+                                                                              neededLines: neededTitleLines,
+                                                                              style: titleStyle,
                                                                             ),
                                                                           ),
                                                                           if (!compactMode &&
@@ -2549,6 +2553,16 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                             ),
                                                           ),
                                                         ),
+                                                      Positioned(
+                                                        right: 4,
+                                                        bottom: 4,
+                                                        child: _CourseTodoDot(
+                                                          courseKey:
+                                                              agendaCourseKeyOf(
+                                                                course,
+                                                              ),
+                                                        ),
+                                                      ),
                                                     ],
                                                   );
                                                 },
@@ -3050,7 +3064,9 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.accentDeep(context).withValues(alpha: 0.75),
+                        color: AppColors.accentDeep(
+                          context,
+                        ).withValues(alpha: 0.75),
                       ),
                     ),
                   ],
@@ -3408,5 +3424,304 @@ class _PeerOverlayCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 课表卡片右下角的待办圆点。
+///
+/// 只表示「这门课有未完成待办」，不写数字：卡片高度常常只有 40 像素，
+/// 右上角已被备注星标与重叠指示占用，任何带数字的胶囊都会压住课程名。
+/// 数量在课程详情里看。
+class _CourseTodoDot extends StatelessWidget {
+  const _CourseTodoDot({required this.courseKey});
+
+  final String courseKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final agenda = AppScope.of(context).agenda;
+    return ListenableBuilder(
+      listenable: agenda,
+      builder: (context, child) {
+        if (agenda.unfinishedTodoCountForCourse(courseKey) <= 0) {
+          return const SizedBox.shrink();
+        }
+        return IgnorePointer(
+          child: Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: AppColors.accentDeep(context),
+              shape: BoxShape.circle,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 课程详情里的「本课条目」：归属这门课的待办与日程分区显示。
+///
+/// 待办在上（可勾选），日程在下（只读，带时间）。分区而不是混排，是因为两者
+/// 的可操作性不同：待办要打钩，日程只要看得见。
+class _CourseAgendaSection extends StatelessWidget {
+  const _CourseAgendaSection({required this.course});
+
+  final CourseBlockData course;
+
+  @override
+  Widget build(BuildContext context) {
+    final agenda = AppScope.of(context).agenda;
+    final key = agendaCourseKeyOf(course);
+    return ListenableBuilder(
+      listenable: agenda,
+      builder: (context, child) {
+        final todos = [
+          for (final entry in agenda.entries)
+            if (entry.isTodo && entry.courseKey == key) entry,
+        ];
+        final pending = [
+          for (final e in todos)
+            if (!e.done) e,
+        ];
+        final done = [
+          for (final e in todos)
+            if (e.done) e,
+        ];
+        final events = [
+          for (final entry in agenda.entries)
+            if (entry.isEvent && entry.courseKey == key) entry,
+        ]..sort(AgendaEntry.compareEntries);
+        final accent = AppColors.accentDeep(context);
+        final secondary = AppColors.textSecondary(context);
+        return Container(
+          padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+          decoration: BoxDecoration(
+            color: AppColors.cardSoft(context),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '待办',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                  if (pending.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '${pending.length} 项未完成',
+                      style: TextStyle(fontSize: 12, color: secondary),
+                    ),
+                  ],
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: () => _add(context, key),
+                    style: TextButton.styleFrom(
+                      foregroundColor: accent,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text('添加', style: TextStyle(fontSize: 12.5)),
+                  ),
+                ],
+              ),
+              if (todos.isEmpty && events.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 2, 8, 4),
+                  child: Text(
+                    '这门课还没有待办和日程',
+                    style: TextStyle(fontSize: 12.5, color: secondary),
+                  ),
+                )
+              else if (todos.isNotEmpty)
+                for (final entry in [...pending, ...done])
+                  _todoRow(context, entry, agenda)
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 2, 8, 2),
+                  child: Text(
+                    '没有待办',
+                    style: TextStyle(fontSize: 12.5, color: secondary),
+                  ),
+                ),
+              if (events.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 6, 8, 2),
+                  child: Text(
+                    '日程',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                ),
+                for (final entry in events) _eventRow(context, entry),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _todoRow(
+    BuildContext context,
+    AgendaEntry entry,
+    AgendaViewModel agenda,
+  ) {
+    final accent = AppColors.accentDeep(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => _edit(context, entry),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: entry.done ? '标记为未完成' : '标记为已完成',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              iconSize: 19,
+              onPressed: () => agenda.toggleDone(entry.id),
+              icon: Icon(
+                entry.done
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                color: entry.done ? accent.withValues(alpha: 0.55) : accent,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Expanded(
+              child: Text(
+                entry.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: entry.done
+                      ? AppColors.textSecondary(context)
+                      : AppColors.textPrimary(context),
+                  decoration: entry.done ? TextDecoration.lineThrough : null,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              _dateLabel(entry),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _eventRow(BuildContext context, AgendaEntry entry) {
+    final accent = AppColors.accentDeep(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => _edit(context, entry),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
+        child: Row(
+          children: [
+            Container(
+              width: 3,
+              height: 26,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.75),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    '${_dateLabel(entry)}  ${entry.timeLabel}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _dateLabel(AgendaEntry entry) {
+    final date = entry.date;
+    if (date == null) return '未安排';
+    return '${date.month}/${date.day}';
+  }
+
+  Future<void> _add(BuildContext context, String courseKey) async {
+    final agenda = AppScope.of(context).agenda;
+    final draft = agenda.draftTodo(
+      courseKey: courseKey,
+      courseTitle: course.title,
+    );
+    final result = await showAgendaEditor(context, initial: draft);
+    if (result == null) return;
+    final entry = result.entry;
+    if (entry == null) return;
+    try {
+      await agenda.save(entry);
+    } on FormatException {
+      // 编辑弹层已经做过校验，这里只兜底，不打断详情面板。
+    }
+  }
+
+  Future<void> _edit(BuildContext context, AgendaEntry entry) async {
+    final agenda = AppScope.of(context).agenda;
+    final result = await showAgendaEditor(
+      context,
+      initial: entry,
+      allowDelete: true,
+    );
+    if (result == null) return;
+    if (result.deleted) {
+      await agenda.remove(entry.id);
+      return;
+    }
+    final updated = result.entry;
+    if (updated == null) return;
+    try {
+      await agenda.save(updated);
+    } on FormatException {
+      // 同上。
+    }
   }
 }

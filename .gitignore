@@ -95,3 +95,18 @@ tool/_probe_out/
 
 # 研讨室/校内页面抓取产物（含个人预约与身份信息）
 /tool/_xabseat/
+
+# 会话缓存（等价于登录态，绝不入库）
+/tool/.ecard_session.json
+/tool/.ecard_session.json.token
+/tool/.yff_session.json
+
+# 校内页面抓取产物与临时脚本（可能含学号与页面正文）
+/tool/_syjx/
+/tool/_yff/
+
+# 本地截图与页面转储
+/.tmp_*.png
+
+# Go 服务端本地编译残留
+/server/*.exe~

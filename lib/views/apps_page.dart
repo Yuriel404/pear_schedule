@@ -11,6 +11,7 @@ import '../models/app_center_layout.dart';
 import '../repositories/settings_repository.dart';
 import '../services/external_link_service.dart';
 import 'schedule_share_page.dart';
+import 'share_code_page.dart';
 import 'semester_report_page.dart';
 import 'webvpn_page.dart';
 import '../app/deferred_navigation.dart';
@@ -31,6 +32,7 @@ import 'common_links_page.dart' deferred as common_links_page;
 import 'course_location_page.dart' deferred as course_location_page;
 import 'course_selection_page.dart' deferred as course_selection_page;
 import 'custom_courses_page.dart' deferred as custom_courses_page;
+import 'agenda_page.dart' deferred as agenda_page;
 import 'exams_page.dart' deferred as exams_page;
 import 'free_classrooms_page.dart' deferred as free_classrooms_page;
 import 'ilibrary_page.dart' deferred as ilibrary_page;
@@ -595,6 +597,9 @@ class _AppsPageState extends State<AppsPage> {
         return viewModel.customCourses.isEmpty
             ? '添加本地课程'
             : '已添加 ${viewModel.customCourses.length} 门';
+      case '日程':
+        final pending = AppScope.of(context).agenda.unfinishedTodoCount;
+        return pending == 0 ? '日程与待办' : '还有 $pending 项待办';
       case '校园工具':
         return '校园日历与校园地图';
       case '常用链接':
@@ -603,6 +608,8 @@ class _AppsPageState extends State<AppsPage> {
         return '校外访问校内资源';
       case '课表协作':
         return '和同学互换课表，找共同空闲';
+      case '分享码':
+        return '导入 WakeUp 口令或生成本站分享码';
       case 'i图书馆':
         return '馆藏查询与研讨室预约';
       case '失物招领':
@@ -828,6 +835,20 @@ class _AppsPageState extends State<AppsPage> {
       return;
     }
 
+    if (label == '日程') {
+      // 日程与待办是纯本地数据，不要求登录，也不受 Web 端跨域限制。
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: agenda_page.loadLibrary,
+          path: '/agenda',
+          builder: () => agenda_page.AgendaPage(),
+        ),
+      );
+      return;
+    }
+
     if (label == '失物招领') {
       opened();
       unawaited(
@@ -1009,6 +1030,16 @@ class _AppsPageState extends State<AppsPage> {
       unawaited(
         Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const ScheduleSharePage()),
+        ),
+      );
+      return;
+    }
+
+    if (label == '分享码') {
+      opened();
+      unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const ShareCodePage()),
         ),
       );
       return;

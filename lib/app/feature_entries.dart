@@ -76,6 +76,10 @@ const featureEntries = <FeatureEntry>[
     data: QuickEntryData('自定义课程', Icons.edit_calendar_outlined),
   ),
   FeatureEntry(
+    id: 'agenda',
+    data: QuickEntryData('日程', Icons.event_note_rounded),
+  ),
+  FeatureEntry(
     id: 'library',
     data: QuickEntryData('i图书馆', Icons.local_library_outlined),
   ),
@@ -104,6 +108,10 @@ const featureEntries = <FeatureEntry>[
   FeatureEntry(
     id: 'share',
     data: QuickEntryData('课表协作', Icons.group_work_outlined),
+  ),
+  FeatureEntry(
+    id: 'share-code',
+    data: QuickEntryData('分享码', Icons.qr_code_2_rounded),
   ),
   FeatureEntry(
     id: 'background',

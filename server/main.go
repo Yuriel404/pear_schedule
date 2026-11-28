@@ -1,0 +1,218 @@
+// 课表分享服务：本站分享码 + WakeUp 口令解析 + 管理后台。
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"njshare/internal/ics"
+	"njshare/internal/room"
+	"njshare/internal/share"
+	"njshare/internal/wakeup"
+)
+
+func main() {
+	addr := flag.String("addr", envOr("ADDR", ":8080"), "监听地址")
+	dataDir := flag.String("data", envOr("DATA_DIR", "./data"), "数据目录")
+	adminToken := flag.String("admin-token", envOr("ADMIN_TOKEN", ""), "管理后台口令，留空则用配置文件中的值")
+	flag.Parse()
+
+	store, err := share.NewStore(*dataDir)
+	if err != nil {
+		log.Fatalf("打开存储失败：%v", err)
+	}
+	settings, err := share.OpenSettings(*dataDir)
+	if err != nil {
+		log.Fatalf("读取配置失败：%v", err)
+	}
+	if *adminToken != "" {
+		if err := settings.Update(func(s *share.Settings) { s.AdminToken = *adminToken }); err != nil {
+			log.Fatalf("写入管理口令失败：%v", err)
+		}
+	}
+	audit, err := share.NewAuditLog(*dataDir)
+	if err != nil {
+		log.Fatalf("打开审计日志失败：%v", err)
+	}
+
+	storageConfig, err := ics.OpenStorageConfig(*dataDir)
+	if err != nil {
+		log.Fatalf("读取存储配置失败：%v", err)
+	}
+	icsService, err := ics.NewService(*dataDir, storageConfig)
+	if err != nil {
+		log.Fatalf("初始化日历短链服务失败：%v", err)
+	}
+
+	roomsService, err := room.NewService(*dataDir, func() time.Duration {
+		return time.Duration(settings.Snapshot().RoomTTLMinutes) * time.Minute
+	})
+	if err != nil {
+		log.Fatalf("初始化房间服务失败：%v", err)
+	}
+
+	client := wakeup.NewClient(20 * time.Second)
+	if host := os.Getenv("WAKEUP_API_HOST"); host != "" {
+		client.APIHost = host
+		client.AntispamHost = host
+	}
+	if host := os.Getenv("WAKEUP_ANTISPAM_HOST"); host != "" {
+		client.AntispamHost = host
+	}
+	if androidID := os.Getenv("WAKEUP_ANDROID_ID"); androidID != "" {
+		client.Device = wakeup.DefaultDevice(androidID)
+	}
+
+	app := &application{
+		store:         store,
+		settings:      settings,
+		audit:         audit,
+		wakeup:        client,
+		ics:           icsService,
+		rooms:         roomsService,
+		storage:       storageConfig,
+		publicBaseURL: strings.TrimRight(os.Getenv("PUBLIC_BASE_URL"), "/"),
+		dataDir:       *dataDir,
+		limiter:       newLimiter(),
+		inflight:      newInflightGuard(),
+		sessions:      newSessionStore(12 * time.Hour),
+		started:       time.Now(),
+	}
+
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for range ticker.C {
+			if removed := store.PurgeExpired(10 * time.Minute); removed > 0 {
+				log.Printf("清理过期分享码 %d 条", removed)
+			}
+			if removed := icsService.Purge(context.Background(), 10*time.Minute); removed > 0 {
+				log.Printf("清理过期日历短链 %d 条", removed)
+			}
+			if removed := roomsService.Purge(10 * time.Minute); removed > 0 {
+				log.Printf("清理过期房间 %d 个", removed)
+			}
+			app.sessions.purge()
+		}
+	}()
+
+	server := &http.Server{
+		Addr:              *addr,
+		Handler:           app.routes(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	go func() {
+		log.Printf("分享服务已启动：http://%s  数据目录：%s",
+			strings.TrimPrefix(*addr, ":"), mustAbs(*dataDir))
+		log.Printf("管理后台：http://%s/admin", strings.TrimPrefix(*addr, ":"))
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("监听失败：%v", err)
+		}
+	}()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	<-stop
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
+}
+
+type application struct {
+	store         *share.Store
+	settings      *share.SettingsStore
+	audit         *share.AuditLog
+	wakeup        *wakeup.Client
+	ics           *ics.Service
+	rooms         *room.Service
+	storage       *ics.StorageStore
+	publicBaseURL string
+	dataDir       string
+	limiter       *limiter
+	inflight      *inflightGuard
+	sessions      *sessionStore
+	started       time.Time
+}
+
+func (a *application) routes() http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /api/v1/health", a.handleHealth)
+	mux.HandleFunc("GET /api/v1/config", a.handlePublicConfig)
+	mux.HandleFunc("POST /api/v1/shares", a.handleCreateShare)
+	mux.HandleFunc("GET /api/v1/shares/{code}", a.handleGetShare)
+	mux.HandleFunc("POST /api/v1/wakeup/import", a.handleWakeupImport)
+	mux.HandleFunc("POST /api/v1/ics/shares", a.handleIcsCreate)
+	mux.HandleFunc("POST /api/v1/rooms", a.handleRoomCreate)
+	mux.HandleFunc("POST /api/v1/rooms/{code}/members", a.handleRoomJoin)
+	mux.HandleFunc("GET /api/v1/rooms/{code}", a.handleRoomGet)
+	mux.HandleFunc("PUT /api/v1/rooms/{code}/members/{id}", a.handleRoomUpdate)
+	mux.HandleFunc("DELETE /api/v1/rooms/{code}/members/{id}", a.handleRoomRemoveMember)
+	mux.HandleFunc("DELETE /api/v1/rooms/{code}", a.handleRoomDissolve)
+	mux.HandleFunc("GET /s/{name}", a.handleIcsFile)
+
+	mux.HandleFunc("GET /admin", a.handleAdminPage)
+	mux.HandleFunc("POST /admin/api/login", a.handleAdminLogin)
+	mux.HandleFunc("POST /admin/api/logout", a.handleAdminLogout)
+	mux.HandleFunc("GET /admin/api/overview", a.requireAdmin(a.handleAdminOverview))
+	mux.HandleFunc("GET /admin/api/shares", a.requireAdmin(a.handleAdminShares))
+	mux.HandleFunc("GET /admin/api/shares/{code}", a.requireAdmin(a.handleAdminShareDetail))
+	mux.HandleFunc("DELETE /admin/api/shares/{code}", a.requireAdmin(a.handleAdminDeleteShare))
+	mux.HandleFunc("GET /admin/api/settings", a.requireAdmin(a.handleAdminGetSettings))
+	mux.HandleFunc("PUT /admin/api/settings", a.requireAdmin(a.handleAdminPutSettings))
+	mux.HandleFunc("GET /admin/api/audit", a.requireAdmin(a.handleAdminAudit))
+	mux.HandleFunc("POST /admin/api/import-test", a.requireAdmin(a.handleAdminImportTest))
+	mux.HandleFunc("GET /admin/api/ics", a.requireAdmin(a.handleAdminIcsList))
+	mux.HandleFunc("GET /admin/api/ics/{code}", a.requireAdmin(a.handleAdminIcsDetail))
+	mux.HandleFunc("DELETE /admin/api/ics/{code}", a.requireAdmin(a.handleAdminIcsDelete))
+	mux.HandleFunc("GET /admin/api/storage", a.requireAdmin(a.handleAdminStorageGet))
+	mux.HandleFunc("PUT /admin/api/storage", a.requireAdmin(a.handleAdminStoragePut))
+	mux.HandleFunc("GET /admin/api/rooms", a.requireAdmin(a.handleAdminRooms))
+	mux.HandleFunc("DELETE /admin/api/rooms/{code}", a.requireAdmin(a.handleAdminRoomDelete))
+
+	return a.withCORS(mux)
+}
+
+func (a *application) withCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Max-Age", "86400")
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func envOr(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func mustAbs(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	return abs
+}

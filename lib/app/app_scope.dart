@@ -45,6 +45,7 @@ import '../repositories/classroom_repository.dart';
 import '../repositories/classroom_schedule_repository.dart';
 import '../repositories/course_teacher_repository.dart';
 import '../repositories/teacher_schedule_repository.dart';
+import '../repositories/agenda_repository.dart';
 import '../services/teacher_directory_store.dart';
 import '../viewmodels/session_actions.dart';
 import '../viewmodels/root_view_model.dart';
@@ -53,6 +54,7 @@ import '../viewmodels/schedule_view_model.dart';
 import '../viewmodels/course_location_view_model.dart';
 import '../viewmodels/lost_found_view_model.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
+import '../viewmodels/agenda_view_model.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../viewmodels/custom_courses_view_model.dart';
@@ -394,6 +396,10 @@ class AppDependencies {
     // 师生服务平台（在线咨询）：同一个 ehall 旧门户的微应用，带提问 / 追问 /
     // 删除等学生本人可用的写操作；Web 端同样受跨域限制不提供入口。
     zxzxConsult = ZxzxConsultViewModel(_api);
+    // 日程与待办：本地数据，不按学号分档、不随账号清理。构造时自行读盘，
+    // 不阻塞首屏；读完后会通过 notifyListeners 刷新界面。
+    agendaRepository = LocalAgendaRepository(preferences);
+    agenda = AgendaViewModel(agendaRepository);
   }
 
   /// 手动跑一次后台同步（设置页「立即检查一次」）。
@@ -599,6 +605,12 @@ class AppDependencies {
 
   /// 师生服务平台（ehall 微应用 zxzxapp，在线咨询）。
   late final ZxzxConsultViewModel zxzxConsult;
+
+  /// 日程与待办的本地存档。
+  late final AgendaRepository agendaRepository;
+
+  /// 日程与待办的界面状态（日程页与课表单日视图共用）。
+  late final AgendaViewModel agenda;
   void dispose() {
     root.dispose();
     login.dispose();
@@ -618,6 +630,7 @@ class AppDependencies {
     networkDiagnostic.dispose();
     lostFound.dispose();
     zxzxConsult.dispose();
+    agenda.dispose();
     about.dispose();
     notices.dispose();
     todayWidget.dispose();
@@ -629,6 +642,7 @@ class AppDependencies {
     scoresRepository.dispose();
     examsRepository.dispose();
     settingsRepository.dispose();
+    agendaRepository.dispose();
     teacherScheduleRepository.dispose();
     semesterSyncRepository.dispose();
     diagnostics.dispose();

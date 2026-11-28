@@ -1,0 +1,198 @@
+package room
+
+import (
+	"regexp"
+	"testing"
+	"time"
+)
+
+func sampleSnapshot(title string) Snapshot {
+	return Snapshot{
+		Owner:   "我",
+		Created: time.Now().UnixMilli(),
+		Courses: []SnapshotCourse{
+			{Title: title, Day: 0, Start: 0, Count: 2, Weeks: []int{1, 2}},
+		},
+	}
+}
+
+func newTestService(t *testing.T, ttl time.Duration) *Service {
+	t.Helper()
+	service, err := NewService(t.TempDir(), func() time.Duration { return ttl })
+	if err != nil {
+		t.Fatalf("初始化失败：%v", err)
+	}
+	return service
+}
+
+func TestCreateGeneratesSixDigitCode(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	created, err := service.Create("我", sampleSnapshot("电机学"))
+	if err != nil {
+		t.Fatalf("创建失败：%v", err)
+	}
+	if !regexp.MustCompile(`^\d{6}$`).MatchString(created.Code) {
+		t.Fatalf("房间号不是 6 位数字：%s", created.Code)
+	}
+	if len(created.Token) != 48 {
+		t.Fatalf("令牌长度不正确：%d", len(created.Token))
+	}
+	if created.Room.OwnerID != created.MemberID {
+		t.Fatalf("创建者不是房主")
+	}
+	if len(created.Room.Members) != 1 || !created.Room.Members[0].Owner {
+		t.Fatalf("成员列表不正确：%+v", created.Room.Members)
+	}
+}
+
+func TestJoinAndGet(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	created, _ := service.Create("我", sampleSnapshot("电机学"))
+	joined, err := service.Join(created.Code, "同学", sampleSnapshot("人工智能基础"))
+	if err != nil {
+		t.Fatalf("加入失败：%v", err)
+	}
+	if joined.MemberID == created.MemberID {
+		t.Fatalf("成员 ID 重复")
+	}
+	view, err := service.Get(created.Code)
+	if err != nil {
+		t.Fatalf("读取失败：%v", err)
+	}
+	if len(view.Members) != 2 {
+		t.Fatalf("成员数不正确：%d", len(view.Members))
+	}
+	if view.Members[1].Nickname != "同学" {
+		t.Fatalf("昵称顺序或内容不正确：%+v", view.Members)
+	}
+}
+
+func TestJoinRejectsDuplicateNickname(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	created, _ := service.Create("我", sampleSnapshot("电机学"))
+	if _, err := service.Join(created.Code, "我", sampleSnapshot("人工智能基础")); err != ErrNicknameTaken {
+		t.Fatalf("重复昵称未被拒绝：%v", err)
+	}
+}
+
+func TestJoinRejectsFullRoom(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	created, _ := service.Create("成员0", sampleSnapshot("课"))
+	for index := 1; index < MaxMembers; index++ {
+		if _, err := service.Join(created.Code, "成员"+itoa(index), sampleSnapshot("课")); err != nil {
+			t.Fatalf("第 %d 位成员加入失败：%v", index, err)
+		}
+	}
+	if _, err := service.Join(created.Code, "多余的人", sampleSnapshot("课")); err != ErrFull {
+		t.Fatalf("超出人数上限未被拒绝：%v", err)
+	}
+}
+
+func TestUpdateRequiresToken(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	created, _ := service.Create("我", sampleSnapshot("电机学"))
+	next := sampleSnapshot("电机学（改）")
+	if _, err := service.Update(created.Code, created.MemberID, "错误令牌", nil, &next); err != ErrForbidden {
+		t.Fatalf("错误令牌未被拒绝：%v", err)
+	}
+	view, err := service.Update(created.Code, created.MemberID, created.Token, nil, &next)
+	if err != nil {
+		t.Fatalf("更新失败：%v", err)
+	}
+	if view.Members[0].Snapshot.Courses[0].Title != "电机学（改）" {
+		t.Fatalf("快照未更新")
+	}
+}
+
+func TestOwnerLeavingTransfersOwnership(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	created, _ := service.Create("我", sampleSnapshot("电机学"))
+	joined, _ := service.Join(created.Code, "同学", sampleSnapshot("人工智能基础"))
+	if err := service.Leave(created.Code, created.MemberID, created.Token); err != nil {
+		t.Fatalf("退出失败：%v", err)
+	}
+	view, err := service.Get(created.Code)
+	if err != nil {
+		t.Fatalf("读取失败：%v", err)
+	}
+	if view.OwnerID != joined.MemberID {
+		t.Fatalf("房主未转移：%s", view.OwnerID)
+	}
+	if len(view.Members) != 1 {
+		t.Fatalf("成员数不正确：%d", len(view.Members))
+	}
+}
+
+func TestLastMemberLeavingDeletesRoom(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	created, _ := service.Create("我", sampleSnapshot("电机学"))
+	if err := service.Leave(created.Code, created.MemberID, created.Token); err != nil {
+		t.Fatalf("退出失败：%v", err)
+	}
+	if _, err := service.Get(created.Code); err != ErrNotFound {
+		t.Fatalf("房间应已删除：%v", err)
+	}
+}
+
+func TestKickRequiresOwner(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	created, _ := service.Create("我", sampleSnapshot("电机学"))
+	joined, _ := service.Join(created.Code, "同学", sampleSnapshot("人工智能基础"))
+	if err := service.Kick(created.Code, joined.MemberID, joined.Token, created.MemberID); err != ErrForbidden {
+		t.Fatalf("非房主不应能移除他人：%v", err)
+	}
+	if err := service.Kick(created.Code, created.MemberID, created.Token, joined.MemberID); err != nil {
+		t.Fatalf("房主移除失败：%v", err)
+	}
+	view, _ := service.Get(created.Code)
+	if len(view.Members) != 1 {
+		t.Fatalf("移除后成员数不正确：%d", len(view.Members))
+	}
+}
+
+func TestExpiredRoomIsGone(t *testing.T) {
+	service := newTestService(t, -time.Minute)
+	created, _ := service.Create("我", sampleSnapshot("电机学"))
+	if _, err := service.Get(created.Code); err != ErrNotFound {
+		t.Fatalf("过期房间仍可读取：%v", err)
+	}
+	if _, err := service.Join(created.Code, "同学", sampleSnapshot("人工智能基础")); err != ErrNotFound {
+		t.Fatalf("过期房间仍可加入：%v", err)
+	}
+}
+
+func TestSnapshotValidation(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	bad := sampleSnapshot("课")
+	bad.Courses[0].Day = 9
+	if _, err := service.Create("我", bad); err == nil {
+		t.Fatal("非法星期未被拒绝")
+	}
+	empty := Snapshot{}
+	if _, err := service.Create("我", empty); err == nil {
+		t.Fatal("空课表未被拒绝")
+	}
+}
+
+func TestDissolveByAdmin(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	created, _ := service.Create("我", sampleSnapshot("电机学"))
+	if err := service.DissolveByAdmin(created.Code); err != nil {
+		t.Fatalf("删除失败：%v", err)
+	}
+	if _, err := service.Get(created.Code); err != ErrNotFound {
+		t.Fatalf("删除后仍可读取：%v", err)
+	}
+}
+
+func itoa(value int) string {
+	if value == 0 {
+		return "0"
+	}
+	digits := make([]byte, 0, 8)
+	for value > 0 {
+		digits = append([]byte{byte('0' + value%10)}, digits...)
+		value /= 10
+	}
+	return string(digits)
+}

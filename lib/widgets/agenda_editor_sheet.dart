@@ -1,0 +1,611 @@
+import 'package:flutter/material.dart';
+
+import '../app/app_colors.dart';
+import '../models/agenda_entry.dart';
+import '../models/course_block_data.dart';
+
+/// 编辑弹层的结果。
+class AgendaEditorResult {
+  const AgendaEditorResult._({this.entry, this.deleted = false});
+
+  const AgendaEditorResult.save(AgendaEntry entry) : this._(entry: entry);
+
+  const AgendaEditorResult.delete() : this._(deleted: true);
+
+  final AgendaEntry? entry;
+  final bool deleted;
+}
+
+/// 打开日程 / 待办的编辑弹层。
+///
+/// 返回 null 表示用户取消（含下拉关闭），此时调用方不应写入任何数据。
+Future<AgendaEditorResult?> showAgendaEditor(
+  BuildContext context, {
+  required AgendaEntry initial,
+  List<CourseBlockData> courseOptions = const [],
+  bool allowDelete = false,
+}) {
+  return showModalBottomSheet<AgendaEditorResult>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (context) => _AgendaEditorSheet(
+      initial: initial,
+      courseOptions: courseOptions,
+      allowDelete: allowDelete,
+    ),
+  );
+}
+
+class _AgendaEditorSheet extends StatefulWidget {
+  const _AgendaEditorSheet({
+    required this.initial,
+    required this.courseOptions,
+    required this.allowDelete,
+  });
+
+  final AgendaEntry initial;
+  final List<CourseBlockData> courseOptions;
+  final bool allowDelete;
+
+  @override
+  State<_AgendaEditorSheet> createState() => _AgendaEditorSheetState();
+}
+
+class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
+  late final TextEditingController _title;
+  late final TextEditingController _note;
+  late final TextEditingController _location;
+  late AgendaEntryKind _kind;
+  late DateTime? _date;
+  late int? _startMinute;
+  late int? _endMinute;
+  late bool _allDay;
+  late String _courseKey;
+  late String _courseTitle;
+  String? _error;
+
+  bool get _isTodo => _kind == AgendaEntryKind.todo;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initial;
+    _title = TextEditingController(text: initial.title);
+    _note = TextEditingController(text: initial.note);
+    _location = TextEditingController(text: initial.location);
+    _kind = initial.kind;
+    _date = initial.date;
+    _startMinute = initial.startMinute;
+    _endMinute = initial.endMinute;
+    _allDay = initial.allDay;
+    _courseKey = initial.courseKey;
+    _courseTitle = initial.courseTitle;
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _note.dispose();
+    _location.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = MediaQuery.of(context).size.height * 0.88;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Container(
+          decoration: BoxDecoration(
+            color: AppColors.card(context),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 44,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: AppColors.divider(context),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.allowDelete ? '编辑' : '新建',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(
+                                color: AppColors.textPrimary(context),
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ),
+                      if (widget.allowDelete)
+                        IconButton(
+                          tooltip: '删除',
+                          onPressed: _confirmDelete,
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            color: AppColors.textSecondary(context),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                    children: [
+                      _buildKindSwitch(),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _title,
+                        autofocus: !widget.allowDelete,
+                        textInputAction: TextInputAction.done,
+                        maxLength: 60,
+                        style: TextStyle(color: AppColors.textPrimary(context)),
+                        decoration: _fieldDecoration(context, '标题'),
+                        onSubmitted: (_) => _submit(),
+                      ),
+                      const SizedBox(height: 4),
+                      if (_isTodo) ..._buildTodoFields() else ..._buildEventFields(),
+                      const SizedBox(height: 8),
+                      _buildCourseRow(),
+                      if (!_isTodo) ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _location,
+                          style: TextStyle(
+                            color: AppColors.textPrimary(context),
+                          ),
+                          decoration: _fieldDecoration(context, '地点'),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _note,
+                        minLines: 2,
+                        maxLines: 4,
+                        maxLength: 500,
+                        style: TextStyle(color: AppColors.textPrimary(context)),
+                        decoration: _fieldDecoration(context, '备注'),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          _error!,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: _submit,
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          child: const Text('保存'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildKindSwitch() {
+    return SegmentedButton<AgendaEntryKind>(
+      segments: const [
+        ButtonSegment(
+          value: AgendaEntryKind.event,
+          icon: Icon(Icons.event_rounded, size: 18),
+          label: Text('日程'),
+        ),
+        ButtonSegment(
+          value: AgendaEntryKind.todo,
+          icon: Icon(Icons.check_circle_outline_rounded, size: 18),
+          label: Text('待办'),
+        ),
+      ],
+      selected: {_kind},
+      showSelectedIcon: false,
+      onSelectionChanged: (value) {
+        final next = value.first;
+        if (next == _kind) return;
+        setState(() {
+          _kind = next;
+          if (next == AgendaEntryKind.todo) {
+            // 日程转待办：保留日期，把开始时刻当作截止时刻，结束时刻没有意义。
+            _endMinute = null;
+            _allDay = false;
+          }
+          _error = null;
+        });
+      },
+    );
+  }
+
+  List<Widget> _buildEventFields() {
+    return [
+      const SizedBox(height: 8),
+      _SheetRow(
+        label: '日期',
+        value: _date == null ? '未选择' : _formatDate(context, _date!),
+        onTap: _pickDate,
+      ),
+      _SheetRow(
+        label: '全天',
+        value: _allDay ? '是' : '否',
+        trailing: Switch.adaptive(
+          value: _allDay,
+          onChanged: (value) => setState(() {
+            _allDay = value;
+            if (value) {
+              _startMinute = null;
+              _endMinute = null;
+            } else {
+              _startMinute ??= 8 * 60;
+              _endMinute ??= 9 * 60;
+            }
+          }),
+        ),
+      ),
+      if (!_allDay) ...[
+        _SheetRow(
+          label: '开始',
+          value: _startMinute == null
+              ? '未设置'
+              : AgendaEntry.formatMinute(_startMinute!),
+          onTap: () => _pickTime(isStart: true),
+        ),
+        _SheetRow(
+          label: '结束',
+          value: _endMinute == null
+              ? '未设置'
+              : AgendaEntry.formatMinute(_endMinute!),
+          onTap: () => _pickTime(isStart: false),
+        ),
+      ],
+    ];
+  }
+
+  List<Widget> _buildTodoFields() {
+    return [
+      _SheetRow(
+        label: '截止日期',
+        value: _date == null ? '不设日期' : _formatDate(context, _date!),
+        onTap: _pickDate,
+        onClear: _date == null ? null : () => setState(() => _date = null),
+      ),
+      _SheetRow(
+        label: '截止时刻',
+        value: _startMinute == null
+            ? '当天内'
+            : AgendaEntry.formatMinute(_startMinute!),
+        onTap: _pickTimeForTodo,
+        onClear: _startMinute == null
+            ? null
+            : () => setState(() => _startMinute = null),
+      ),
+    ];
+  }
+
+  Widget _buildCourseRow() {
+    final options = widget.courseOptions;
+    // 没有任何课程可选、也没关联过课程时不显示这一行；已关联但课程列表为空
+    // （例如未登录）时仍要显示，否则用户无法解除关联。
+    if (options.isEmpty && _courseKey.isEmpty && _courseTitle.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return _SheetRow(
+      label: '关联课程',
+      value: _courseTitle.isEmpty ? '不关联' : _courseTitle,
+      onTap: _pickCourse,
+      onClear: _courseKey.isEmpty && _courseTitle.isEmpty
+          ? null
+          : () => setState(() {
+              _courseKey = '';
+              _courseTitle = '';
+            }),
+    );
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final initial = _date ?? AgendaEntry.dayOnly(now);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year + 5),
+      helpText: '选择日期',
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _date = AgendaEntry.dayOnly(picked));
+  }
+
+  Future<void> _pickTime({required bool isStart}) async {
+    final initialMinute = (isStart ? _startMinute : _endMinute) ?? 8 * 60;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: initialMinute ~/ 60,
+        minute: initialMinute % 60,
+      ),
+      helpText: isStart ? '选择开始时间' : '选择结束时间',
+    );
+    if (picked == null || !mounted) return;
+    final minute = picked.hour * 60 + picked.minute;
+    setState(() {
+      if (isStart) {
+        _startMinute = minute;
+        final end = _endMinute;
+        if (end == null || end <= minute) {
+          _endMinute = (minute + 60).clamp(0, 24 * 60);
+        }
+      } else {
+        _endMinute = minute;
+        final start = _startMinute;
+        if (start == null || start >= minute) {
+          _startMinute = (minute - 60).clamp(0, 24 * 60 - 1);
+        }
+      }
+      _error = null;
+    });
+  }
+
+  Future<void> _pickTimeForTodo() async {
+    final initialMinute = _startMinute ?? 20 * 60;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: initialMinute ~/ 60,
+        minute: initialMinute % 60,
+      ),
+      helpText: '选择截止时刻',
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _startMinute = picked.hour * 60 + picked.minute);
+  }
+
+  Future<void> _pickCourse() async {
+    final selected = await showModalBottomSheet<_CourseOption>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      // 用 Material 而不是带底色的 Container：ListTile 的点击水波画在最近的
+      // Material 上，隔着 DecoratedBox 会看不见（调试模式会直接断言失败）。
+      builder: (context) => Material(
+        color: AppColors.card(context),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        clipBehavior: Clip.antiAlias,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 44,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: AppColors.divider(context),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final course in widget.courseOptions)
+                      ListTile(
+                        title: Text(course.title),
+                        subtitle: course.location.isEmpty
+                            ? null
+                            : Text(course.location),
+                        onTap: () => Navigator.of(context).pop(
+                          _CourseOption(course),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _courseKey = _courseIdentityOf(selected.course);
+      _courseTitle = selected.course.title;
+    });
+  }
+
+  Future<void> _confirmDelete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('删除这条内容？'),
+        content: const Text('删除后不能恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    Navigator.of(context).pop(const AgendaEditorResult.delete());
+  }
+
+  void _submit() {
+    final title = _title.text.trim();
+    if (title.isEmpty) {
+      setState(() => _error = '请输入标题');
+      return;
+    }
+    if (!_isTodo && _date == null) {
+      setState(() => _error = '请选择日期');
+      return;
+    }
+    final entry = AgendaEntry(
+      id: widget.initial.id,
+      kind: _kind,
+      title: title,
+      note: _note.text.trim(),
+      location: _isTodo ? '' : _location.text.trim(),
+      date: _date,
+      // 全天日程与待办都不带结束时刻；待办的开始时刻就是截止时刻。
+      startMinute: (!_isTodo && _allDay) ? null : _startMinute,
+      endMinute: (_isTodo || _allDay) ? null : _endMinute,
+      allDay: _isTodo ? false : _allDay,
+      done: widget.initial.done,
+      courseKey: _courseKey,
+      courseTitle: _courseTitle,
+      createdAt: widget.initial.createdAt,
+      completedAt: widget.initial.completedAt,
+    );
+    Navigator.of(context).pop(AgendaEditorResult.save(entry));
+  }
+
+  InputDecoration _fieldDecoration(BuildContext context, String hint) {
+    return InputDecoration(
+      hintText: hint,
+      counterText: '',
+      filled: true,
+      fillColor: AppColors.cardSoft(context),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide.none,
+      ),
+      hintStyle: TextStyle(color: AppColors.textSecondary(context)),
+    );
+  }
+
+  static String _formatDate(BuildContext context, DateTime date) {
+    const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+    return '${date.year}-${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')} '
+        '周${weekdays[date.weekday - 1]}';
+  }
+}
+
+class _CourseOption {
+  const _CourseOption(this.course);
+
+  final CourseBlockData course;
+}
+
+/// 与 `courseKeyOf` 保持同一口径：课程号优先，否则「课名|教师」。
+///
+/// 这里不 import `course_adjustment.dart` 只为拿一个三行函数，会把整个调整
+/// 模型拖进编辑弹层所在的分块；口径必须一致，所以用注释固定规则。
+String _courseIdentityOf(CourseBlockData course) {
+  final code = course.courseCode.trim();
+  if (code.isNotEmpty) return 'code:$code';
+  return 'name:${course.title.trim()}|${course.teacher.trim()}';
+}
+
+/// 弹层里的一行设置项。
+class _SheetRow extends StatelessWidget {
+  const _SheetRow({
+    required this.label,
+    required this.value,
+    this.onTap,
+    this.onClear,
+    this.trailing,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback? onTap;
+  final VoidCallback? onClear;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 76,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: AppColors.textSecondary(context),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+            ),
+            if (trailing != null)
+              trailing!
+            else if (onTap != null)
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: AppColors.textSecondary(context),
+              ),
+            if (onClear != null)
+              IconButton(
+                tooltip: '清除',
+                onPressed: onClear,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: AppColors.textSecondary(context),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "apk": {
+    "package": "com.suda.yzune.wakeupschedule",
+    "version_name": "6.1.70",
+    "version_code": 450,
+    "channel": "100271a",
+    "token": "1_XPXQH3c5HRPtFHkSwi3sCCURmT25QfxM",
+    "signature_md5": "318c6d4f74655d4f032fb0466bcfdfbc"
+  },
+  "device": {
+    "android_id": "0000000000000000",
+    "cuid": "C77D5D04D94F5F56C8A0A6DC3DBF240A|0",
+    "adid": "d58a81f457529caf0e642e7f9d97e447112bd763"
+  },
+  "sign_a_plain": "8&%d*##4QuCPrWrZ5##318c6d4f74655d4f032fb0466bcfdfbc##C77D5D04D94F5F56C8A0A6DC3DBF240A|0",
+  "sign_a": "07040a090b060c0e01070f0402080a03070b03070a0d02050807070509030c0a0f0907080c070b09080905010b010a0b090c0f00020f00080b0b0b04060e050907010300080b0b06000804070e0f050c0e00090b00060f04010d08070103080306020109030f0007010f0d00050b060e0103060b09020d04050106060c0e0e040d030e000402080e020f09020d03050e0805010a020e04070b030600010c070904010f0f040e010f0407070e05000a05",
+  "sign_b": "040e0f0e0c0009040e09000c0103020c0c09090e0f0d090400090f060a030e0506010e07010d0307090c050401080e0e",
+  "sign_b_plain": "4QuCPrWrZ5##5Rv4R909dd",
+  "token": "5Rv4R909dd",
+  "share_request_sign": "9292acda5d44cbdb3265db1f59b2099d",
+  "share_encrypted_data": "fRyR4eQiQkYYx09mf3eLz3ZvnwCyXvSc1OYuJC8QHrmCgidP",
+  "share_body": "&data=fRyR4eQiQkYYx09mf3eLz3ZvnwCyXvSc1OYuJC8QHrmCgidP&area=&screensize=1080x2400&cuid=C77D5D04D94F5F56C8A0A6DC3DBF240A%7C0&os=android&city=&abis=arm64-v8a&channel=100271a&appBit=64&vc=450&deviceId=&token=1_XPXQH3c5HRPtFHkSwi3sCCURmT25QfxM&adid=d58a81f457529caf0e642e7f9d97e447112bd763&province=&pkgName=com.suda.yzune.wakeupschedule&appId=wakeup&download_type=1&vcname=6.1.70&sdk=35&device=Pixel+7&brand=google&operatorid=&nt=wifi&sign=9292acda5d44cbdb3265db1f59b2099d&_t_=1795717493&kakorrhaphiophobia=53339296",
+  "common_params": [
+    [
+      "area",
+      ""
+    ],
+    [
+      "screensize",
+      "1080x2400"
+    ],
+    [
+      "cuid",
+      "C77D5D04D94F5F56C8A0A6DC3DBF240A|0"
+    ],
+    [
+      "os",
+      "android"
+    ],
+    [
+      "city",
+      ""
+    ],
+    [
+      "abis",
+      "arm64-v8a"
+    ],
+    [
+      "channel",
+      "100271a"
+    ],
+    [
+      "appBit",
+      "64"
+    ],
+    [
+      "vc",
+      "450"
+    ],
+    [
+      "deviceId",
+      ""
+    ],
+    [
+      "token",
+      "1_XPXQH3c5HRPtFHkSwi3sCCURmT25QfxM"
+    ],
+    [
+      "adid",
+      "d58a81f457529caf0e642e7f9d97e447112bd763"
+    ],
+    [
+      "province",
+      ""
+    ],
+    [
+      "pkgName",
+      "com.suda.yzune.wakeupschedule"
+    ],
+    [
+      "appId",
+      "wakeup"
+    ],
+    [
+      "download_type",
+      "1"
+    ],
+    [
+      "vcname",
+      "6.1.70"
+    ],
+    [
+      "sdk",
+      "35"
+    ],
+    [
+      "device",
+      "Pixel 7"
+    ],
+    [
+      "brand",
+      "google"
+    ],
+    [
+      "operatorid",
+      ""
+    ]
+  ],
+  "ok": true
+}

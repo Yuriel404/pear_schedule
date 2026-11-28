@@ -177,6 +177,7 @@ class CourseBlockData {
     String? examTimeText,
     int? clockStartMinute,
     int? clockEndMinute,
+    bool clearClockAnchor = false,
   }) {
     return CourseBlockData(
       id: id ?? this.id,
@@ -201,8 +202,12 @@ class CourseBlockData {
       sectionRangeUnconfirmed:
           sectionRangeUnconfirmed ?? this.sectionRangeUnconfirmed,
       examTimeText: examTimeText ?? this.examTimeText,
-      clockStartMinute: clockStartMinute ?? this.clockStartMinute,
-      clockEndMinute: clockEndMinute ?? this.clockEndMinute,
+      clockStartMinute: clearClockAnchor
+          ? null
+          : clockStartMinute ?? this.clockStartMinute,
+      clockEndMinute: clearClockAnchor
+          ? null
+          : clockEndMinute ?? this.clockEndMinute,
     );
   }
 

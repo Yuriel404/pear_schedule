@@ -55,9 +55,17 @@ class CourseAdjustmentResolver {
     if (course.source != CourseDataSource.remote) return course;
     final adjustment = match(course, week);
     if (adjustment == null) return course;
+    final startSection = adjustment.startSection ?? course.startSection;
+    final sectionCount = adjustment.sectionCount ?? course.sectionCount;
+    // 调课只改节次，钟点锚点没法跟着换算：留着它会让卡片停在原来的时刻，
+    // 调课看起来没生效。改了节次就丢掉锚点，回到按节次摆放。
+    final moved =
+        startSection != course.startSection ||
+        sectionCount != course.sectionCount;
     return course.copyWith(
-      startSection: adjustment.startSection ?? course.startSection,
-      sectionCount: adjustment.sectionCount ?? course.sectionCount,
+      startSection: startSection,
+      sectionCount: sectionCount,
+      clearClockAnchor: moved,
       location: adjustment.changesLocation
           ? adjustment.location!.trim()
           : course.location,

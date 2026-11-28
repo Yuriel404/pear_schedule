@@ -1,0 +1,475 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../app/app_colors.dart';
+import '../app/app_scope.dart';
+import '../app/motion_spec.dart';
+import '../models/agenda_entry.dart';
+import '../models/agenda_schedule_link.dart';
+import '../models/course_block_data.dart';import '../viewmodels/agenda_view_model.dart';
+import '../widgets/agenda_course_sheet.dart';
+import '../widgets/day_agenda_view.dart';
+import '../widgets/agenda_editor_sheet.dart';
+
+/// 日程页：单日时间轴 + 未安排待办。
+///
+/// 与课表页的单日视图共用 [DayAgendaView]，数据也来自同一个日程仓库。
+/// 这一页只是把它放到一个独立路由里，方便从应用中心直接进入。
+class AgendaPage extends StatefulWidget {
+  const AgendaPage({super.key});
+
+  @override
+  State<AgendaPage> createState() => _AgendaPageState();
+}
+
+class _AgendaPageState extends State<AgendaPage> {
+  static const _weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
+
+  @override
+  Widget build(BuildContext context) {
+    final dependencies = AppScope.of(context);
+    final viewModel = dependencies.agenda;
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, child) {
+        final date = viewModel.selectedDate;
+        final courses = _coursesOn(context, date);
+        final unscheduled = viewModel.unscheduledEntries;
+        return Scaffold(
+          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+          appBar: AppBar(
+            title: const Text('日程'),
+            centerTitle: false,
+            backgroundColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
+            actions: [
+              PopupMenuButton<int>(
+                tooltip: '更多操作',
+                icon: Icon(
+                  Icons.more_horiz_rounded,
+                  color: AppColors.textSecondary(context),
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                onSelected: (value) {
+                  switch (value) {
+                    case 0:
+                      viewModel.showCompleted = !viewModel.showCompleted;
+                    case 1:
+                      _clearCompleted(viewModel);
+                  }
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem<int>(
+                    value: 0,
+                    child: Text(
+                      viewModel.showCompleted ? '隐藏已完成' : '显示已完成',
+                    ),
+                  ),
+                  PopupMenuItem<int>(
+                    value: 1,
+                    child: const Text('清空已完成'),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 4),
+            ],
+          ),
+          floatingActionButton: FloatingActionButton(
+            tooltip: '新建',
+            onPressed: _showAddMenu,
+            backgroundColor: AppColors.accentDeep(context),
+            foregroundColor: Colors.white,
+            child: const Icon(Icons.add_rounded),
+          ),
+          body: Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              16,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildMonthRow(viewModel),
+                const SizedBox(height: 8),
+                _buildDayStrip(viewModel),
+                const SizedBox(height: 10),
+                if (unscheduled.isNotEmpty) ...[
+                  _buildUnscheduledBar(unscheduled),
+                  const SizedBox(height: 10),
+                ],
+                Expanded(
+                  child: DayAgendaView(
+                    date: date,
+                    courses: courses,
+                    timedEntries: viewModel.selectedDayTimedEntries,
+                    allDayEntries: viewModel.selectedDayAllDayEntries,
+                    onEntryTap: (entry) => _openEditor(entry, allowDelete: true),
+                    onEntryToggle: (entry) => viewModel.toggleDone(entry.id),
+                    onCourseTap: _showCourseSheetFor,
+                    onEmptySlotTap: (minute) => _openEditor(
+                      viewModel.draftEvent(startMinute: minute),
+                    ),
+                    onEmptyAllDayTap: () => _openEditor(
+                      viewModel.draftEvent().copyWith(allDay: true),
+                    ),
+                    // 二级页铺满整屏，底部导航条被路由盖住，不需要再让位。
+                    bottomObstruction: 0,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMonthRow(AgendaViewModel viewModel) {
+    final date = viewModel.selectedDate;
+    return Row(
+      children: [
+        Text(
+          '${date.year} 年 ${date.month} 月',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary(context),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          '周${_weekdayLabels[date.weekday - 1]}',
+          style: TextStyle(fontSize: 13, color: AppColors.textSecondary(context)),
+        ),
+        const Spacer(),
+        if (!AgendaEntry.isSameDay(date, viewModel.today))
+          TextButton(
+            onPressed: viewModel.goToToday,
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.accentDeep(context),
+              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('回到今天'),
+          ),
+        IconButton(
+          tooltip: '选择日期',
+          visualDensity: VisualDensity.compact,
+          onPressed: _pickDate,
+          icon: Icon(
+            Icons.calendar_month_rounded,
+            size: 20,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDayStrip(AgendaViewModel viewModel) {
+    final selected = viewModel.selectedDate;
+    final start = selected.subtract(const Duration(days: 3));
+    return SizedBox(
+      height: 58,
+      child: Row(
+        children: [
+          for (var index = 0; index < 7; index++)
+            Expanded(
+              child: _DayChip(
+                date: start.add(Duration(days: index)),
+                selected: AgendaEntry.isSameDay(
+                  start.add(Duration(days: index)),
+                  selected,
+                ),
+                isToday: AgendaEntry.isSameDay(
+                  start.add(Duration(days: index)),
+                  viewModel.today,
+                ),
+                label: _weekdayLabels[start.add(Duration(days: index)).weekday - 1],
+                onTap: () => viewModel.selectDate(start.add(Duration(days: index))),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUnscheduledBar(List<AgendaEntry> entries) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Text(
+            '未安排',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SizedBox(
+              height: 34,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: entries.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  final entry = entries[index];
+                  return ActionChip(
+                    label: Text(
+                      entry.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: () => _openEditor(entry, allowDelete: true),
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: AppColors.card(context),
+                    side: BorderSide.none,
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickDate() async {
+    final viewModel = AppScope.of(context).agenda;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: viewModel.selectedDate,
+      firstDate: DateTime(DateTime.now().year - 2),
+      lastDate: DateTime(DateTime.now().year + 5),
+      helpText: '选择日期',
+    );
+    if (picked == null || !mounted) return;
+    viewModel.selectDate(picked);
+  }
+
+  Future<void> _showAddMenu() async {
+    final viewModel = AppScope.of(context).agenda;
+    final choice = await showModalBottomSheet<AgendaEntryKind>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      // 用 Material 而不是带底色的 Container：ListTile 的点击水波画在最近的
+      // Material 上，隔着 DecoratedBox 会看不见（调试模式会直接断言失败）。
+      builder: (context) => Material(
+        color: AppColors.card(context),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        clipBehavior: Clip.antiAlias,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 44,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: AppColors.divider(context),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.event_rounded),
+                title: const Text('新建日程'),
+                subtitle: const Text('占用一段时间，可设为全天'),
+                onTap: () => Navigator.of(context).pop(AgendaEntryKind.event),
+              ),
+              ListTile(
+                leading: const Icon(Icons.check_circle_outline_rounded),
+                title: const Text('新建待办'),
+                subtitle: const Text('可以定时，也可以不设时间'),
+                onTap: () => Navigator.of(context).pop(AgendaEntryKind.todo),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    await _openEditor(
+      choice == AgendaEntryKind.event
+          ? viewModel.draftEvent()
+          : viewModel.draftTodo(),
+    );
+  }
+
+  Future<void> _openEditor(AgendaEntry initial, {bool allowDelete = false}) async {
+    final viewModel = AppScope.of(context).agenda;
+    final result = await showAgendaEditor(
+      context,
+      initial: initial,
+      courseOptions: _courseOptions(),
+      allowDelete: allowDelete,
+    );
+    if (result == null || !mounted) return;
+    if (result.deleted) {
+      await viewModel.remove(initial.id);
+      _snack('已删除');
+      return;
+    }
+    final entry = result.entry;
+    if (entry == null) return;
+    try {
+      await viewModel.save(entry);
+      _snack(entry.isTodo ? '已保存待办' : '已保存日程');
+    } on FormatException catch (error) {
+      _snack(error.message);
+    }
+  }
+
+  Future<void> _clearCompleted(AgendaViewModel viewModel) async {
+    final removed = await viewModel.clearCompleted();
+    _snack(removed > 0 ? '已清空 $removed 条' : '没有已完成的内容');
+  }
+
+  void _showCourseSheetFor(CourseBlockData course) {
+    unawaited(
+      showAgendaCourseSheet(
+        context,
+        course: course,
+        timeText: agendaCourseTimeText(course),
+        onAdd: (kind) => _addForCourse(course, kind),
+      ),
+    );
+  }
+
+  Future<void> _addForCourse(CourseBlockData course, AgendaEntryKind kind) async {
+    final viewModel = AppScope.of(context).agenda;
+    final key = agendaCourseKeyOf(course);
+    final draft = kind == AgendaEntryKind.event
+        ? viewModel.draftEvent(
+            courseKey: key,
+            courseTitle: course.title,
+          )
+        : viewModel.draftTodo(
+            date: viewModel.selectedDate,
+            courseKey: key,
+            courseTitle: course.title,
+          );
+    await _openEditor(draft);
+  }
+
+  List<CourseBlockData> _courseOptions() {
+    final schedule = AppScope.of(context).schedule;
+    final all = [
+      ...schedule.scheduleCourses,
+      ...schedule.examCourses(),
+    ];
+    final seen = <String>{};
+    final result = <CourseBlockData>[];
+    for (final course in all) {
+      final key = agendaCourseKeyOf(course);
+      if (seen.add(key)) result.add(course);
+    }
+    result.sort((left, right) => left.title.compareTo(right.title));
+    return result;
+  }
+
+  /// 某一天实际要上的课。
+  List<CourseBlockData> _coursesOn(BuildContext context, DateTime date) {
+    final schedule = AppScope.of(context).schedule;
+    return agendaCoursesOn(
+      date: date,
+      semesterStartDate: schedule.semesterStartDate,
+      courses: [...schedule.scheduleCourses, ...schedule.examCourses()],
+      effective: (course, week) => schedule.effectiveCourse(course, week: week),
+    );
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+class _DayChip extends StatelessWidget {
+  const _DayChip({
+    required this.date,
+    required this.selected,
+    required this.isToday,
+    required this.label,
+    required this.onTap,
+  });
+
+  final DateTime date;
+  final bool selected;
+  final bool isToday;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentDeep(context);
+    final surface = selected ? accent : AppColors.cardSoft(context);
+    final ink = selected ? Colors.white : AppColors.textPrimary(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: MotionSpec.durationOf(context, MotionSpec.short),
+          decoration: BoxDecoration(
+            color: surface,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: selected
+                      ? Colors.white.withValues(alpha: 0.85)
+                      : AppColors.textSecondary(context),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                '${date.day}',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: ink,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Container(
+                width: 4,
+                height: 4,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isToday
+                      ? (selected ? Colors.white : accent)
+                      : Colors.transparent,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+

@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>课表分享服务 管理后台</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --border: #e2e5ea;
+    --text: #1c1f24;
+    --muted: #6b7280;
+    --accent: #4f46e5;
+    --accent-soft: #eef0ff;
+    --danger: #dc2626;
+    --ok: #12805c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171b;
+      --surface: #1d2026;
+      --border: #2c313a;
+      --text: #e8eaf0;
+      --muted: #9aa1ac;
+      --accent: #8b8cf7;
+      --accent-soft: #262a45;
+      --danger: #f87171;
+      --ok: #4ade80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  button { font: inherit; cursor: pointer; }
+  input, textarea, select {
+    font: inherit;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    width: 100%;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 24px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .brand { font-weight: 600; font-size: 15px; }
+  .brand span { color: var(--muted); font-weight: 400; margin-left: 8px; font-size: 13px; }
+  nav { display: flex; gap: 4px; flex-wrap: wrap; }
+  nav button {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 6px 12px;
+    border-radius: 8px;
+  }
+  nav button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  main { padding: 24px; max-width: 1080px; margin: 0 auto; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .card .label { color: var(--muted); font-size: 12.5px; }
+  .card .value { font-size: 26px; font-weight: 600; margin-top: 6px; }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-top: 16px;
+  }
+  .panel h2 { font-size: 15px; margin: 0 0 12px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row > * { flex: 0 0 auto; }
+  .grow { flex: 1 1 220px; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 8px 14px;
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { color: var(--danger); border-color: var(--danger); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  code, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  .tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .tag.expired { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+  .muted { color: var(--muted); }
+  .hidden { display: none !important; }
+  pre {
+    margin: 0;
+    padding: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: auto;
+    max-height: 420px;
+    font-size: 12.5px;
+  }
+  .login {
+    max-width: 360px;
+    margin: 80px auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 24px;
+  }
+  .login h1 { font-size: 17px; margin: 0 0 4px; }
+  .login p { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 13px; margin-bottom: 6px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .error { color: var(--danger); font-size: 13px; margin-top: 10px; min-height: 18px; }
+  dialog {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--text);
+    max-width: 760px;
+    width: calc(100% - 40px);
+    padding: 0;
+  }
+  dialog header { position: static; background: transparent; padding: 16px 20px; }
+  dialog .body { padding: 0 20px 20px; }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 28px;
+    transform: translateX(-50%);
+    background: var(--text);
+    color: var(--bg);
+    padding: 9px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    opacity: 0;
+    transition: opacity .18s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div id="loginView" class="login hidden">
+  <h1>课表分享服务</h1>
+  <p>请输入管理口令。口令保存在服务器数据目录的 config.json 中。</p>
+  <div class="field">
+    <label for="tokenInput">管理口令</label>
+    <input id="tokenInput" type="password" autocomplete="current-password" placeholder="adminToken">
+  </div>
+  <button class="btn primary" style="width:100%" id="loginBtn">登录</button>
+  <div class="error" id="loginError"></div>
+</div>
+
+<div id="appView" class="hidden">
+  <header>
+    <div class="brand">课表分享服务<span>管理后台</span></div>
+    <nav>
+      <button data-tab="overview" class="active">概览</button>
+      <button data-tab="shares">分享码</button>
+      <button data-tab="ics">日历短链</button>
+      <button data-tab="rooms">房间</button>
+      <button data-tab="settings">设置</button>
+      <button data-tab="audit">审计日志</button>
+      <button data-tab="tools">口令解析</button>
+    </nav>
+    <button class="btn" id="logoutBtn">退出登录</button>
+  </header>
+
+  <main>
+    <section id="tab-overview">
+      <div class="cards" id="statCards"></div>
+      <div class="panel">
+        <h2>运行信息</h2>
+        <table id="runtimeTable"></table>
+      </div>
+    </section>
+
+    <section id="tab-shares" class="hidden">
+      <div class="panel">
+        <div class="row">
+          <input id="searchInput" class="grow" placeholder="按分享码、昵称或课表名搜索">
+          <button class="btn primary" id="searchBtn">搜索</button>
+        </div>
+        <div id="sharesTable" style="margin-top:14px"></div>
+        <div class="row" style="margin-top:12px; justify-content:flex-end">
+          <button class="btn" id="prevPage">上一页</button>
+          <span class="muted" id="pageLabel">第 1 页</span>
+          <button class="btn" id="nextPage">下一页</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="hidden">
+      <div class="panel">
+        <h2>分享参数</h2>
+        <div class="row" style="align-items:flex-start">
+          <div class="grow">
+            <div class="field">
+              <label for="ttlInput">分享码有效期（分钟，1 至 1440）</label>
+              <input id="ttlInput" type="number" min="1" max="1440">
+            </div>
+            <div class="field">
+              <label for="maxCoursesInput">单次分享课程条目上限（1 至 500）</label>
+              <input id="maxCoursesInput" type="number" min="1" max="500">
+            </div>
+            <div class="field">
+              <label for="createRateInput">单 IP 每分钟创建次数</label>
+              <input id="createRateInput" type="number" min="1">
+            </div>
+            <div class="field">
+              <label for="importRateInput">单 IP 每分钟口令解析次数</label>
+              <input id="importRateInput" type="number" min="1">
+            </div>
+            <div class="field">
+              <label for="icsTtlInput">日历短链有效期（分钟，1 至 1440）</label>
+              <input id="icsTtlInput" type="number" min="1" max="1440">
+            </div>
+            <div class="field">
+              <label for="roomTtlInput">房间有效期（分钟，15 至 1440）</label>
+              <input id="roomTtlInput" type="number" min="15" max="1440">
+            </div>
+          </div>
+          <div class="grow">
+            <div class="field">
+              <label><input id="createEnabledInput" type="checkbox" style="width:auto"> 允许创建分享码</label>
+            </div>
+            <div class="field">
+              <label><input id="importEnabledInput" type="checkbox" style="width:auto"> 允许解析 WakeUp 分享口令</label>
+            </div>
+            <div class="field">
+              <label><input id="icsEnabledInput" type="checkbox" style="width:auto"> 允许生成日历短链</label>
+            </div>
+            <div class="field">
+              <label><input id="roomsEnabledInput" type="checkbox" style="width:auto"> 允许创建房间</label>
+            </div>
+            <div class="field">
+              <label for="noticeInput">客户端提示文案（留空不展示）</label>
+              <textarea id="noticeInput" rows="3" placeholder="例如：分享服务将于本周日凌晨维护"></textarea>
+            </div>
+          </div>
+        </div>
+        <button class="btn primary" id="saveSettingsBtn">保存设置</button>
+      </div>
+
+      <div class="panel">
+        <h2>日历短链存储</h2>
+        <p class="hint">上传的 .ics 文件可以放服务端本地目录，也可以放兼容 S3 的对象存储。切换后立即生效，已有短链仍按原记录读取，直到过期。</p>
+        <div class="hint" id="storageState"></div>
+        <div class="row" style="align-items:flex-start; margin-top:12px">
+          <div class="grow">
+            <div class="field">
+              <label for="storageDriver">存储方式</label>
+              <select id="storageDriver">
+                <option value="local">本地目录</option>
+                <option value="s3">兼容 S3 的对象存储</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="localDirInput">本地子目录（相对数据目录）</label>
+              <input id="localDirInput" placeholder="ics-files">
+            </div>
+            <div class="field">
+              <label for="s3EndpointInput">S3 Endpoint</label>
+              <input id="s3EndpointInput" placeholder="https://s3.example.com">
+            </div>
+            <div class="field">
+              <label for="s3BucketInput">Bucket</label>
+              <input id="s3BucketInput" placeholder="schedule">
+            </div>
+            <div class="field">
+              <label for="s3RegionInput">Region</label>
+              <input id="s3RegionInput" placeholder="auto">
+            </div>
+          </div>
+          <div class="grow">
+            <div class="field">
+              <label for="s3AccessInput">AccessKey（留空保持原值）</label>
+              <input id="s3AccessInput" placeholder="****">
+            </div>
+            <div class="field">
+              <label for="s3SecretInput">SecretKey（留空保持原值）</label>
+              <input id="s3SecretInput" type="password" placeholder="****">
+            </div>
+            <div class="field">
+              <label for="s3PrefixInput">对象前缀</label>
+              <input id="s3PrefixInput" placeholder="cal">
+            </div>
+            <div class="field">
+              <label for="s3PublicInput">对外访问域名（留空则经本站代理）</label>
+              <input id="s3PublicInput" placeholder="https://cdn.example.com">
+            </div>
+            <div class="field">
+              <label><input id="s3PathStyleInput" type="checkbox" style="width:auto"> 使用路径风格（MinIO 等）</label>
+            </div>
+            <div class="field">
+              <label><input id="s3RedirectInput" type="checkbox" style="width:auto"> 短链直接跳转到对象存储</label>
+            </div>
+          </div>
+        </div>
+        <button class="btn primary" id="saveStorageBtn">保存存储配置</button>
+      </div>
+    </section>
+
+    <section id="tab-ics" class="hidden">
+      <div class="panel">
+        <div class="row">
+          <input id="icsSearchInput" class="grow" placeholder="按链接码、昵称或课表名搜索">
+          <button class="btn primary" id="icsSearchBtn">搜索</button>
+        </div>
+        <div class="hint" id="icsSummary"></div>
+        <div id="icsTable" style="margin-top:14px"></div>
+        <div class="row" style="margin-top:12px; justify-content:flex-end">
+          <button class="btn" id="icsPrevPage">上一页</button>
+          <span class="muted" id="icsPageLabel">第 1 页</span>
+          <button class="btn" id="icsNextPage">下一页</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-rooms" class="hidden">
+      <div class="panel">
+        <div class="row">
+          <input id="roomSearchInput" class="grow" placeholder="按房间号或昵称搜索">
+          <button class="btn primary" id="roomSearchBtn">搜索</button>
+        </div>
+        <div class="hint" id="roomSummary"></div>
+        <div id="roomsTable" style="margin-top:14px"></div>
+        <div class="row" style="margin-top:12px; justify-content:flex-end">
+          <button class="btn" id="roomPrevPage">上一页</button>
+          <span class="muted" id="roomPageLabel">第 1 页</span>
+          <button class="btn" id="roomNextPage">下一页</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-audit" class="hidden">
+      <div class="panel">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">最近操作</h2>
+          <button class="btn" id="refreshAuditBtn">刷新</button>
+        </div>
+        <div id="auditTable" style="margin-top:14px"></div>
+      </div>
+    </section>
+
+    <section id="tab-tools" class="hidden">
+      <div class="panel">
+        <h2>解析 WakeUp 分享口令</h2>
+        <div class="row">
+          <input id="testCodeInput" class="grow mono" placeholder="32 位十六进制分享口令" maxlength="40">
+          <button class="btn primary" id="testImportBtn">解析</button>
+        </div>
+        <div class="hint">解析结果只用于核对字段映射，不会写入分享码存储。</div>
+        <div id="testResult" style="margin-top:14px"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="detailDialog">
+  <header>
+    <div class="row" style="justify-content:space-between">
+      <strong>分享码详情</strong>
+      <button class="btn" id="closeDetail">关闭</button>
+    </div>
+  </header>
+  <div class="body" id="detailBody"></div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const state = {
+  tab: 'overview', page: 1, size: 20, total: 0, query: '',
+  icsPage: 1, icsSize: 20, icsTotal: 0, icsQuery: '',
+  roomPage: 1, roomSize: 20, roomTotal: 0, roomQuery: ''
+};
+
+function $(id) { return document.getElementById(id); }
+
+function toast(text) {
+  const node = $('toast');
+  node.textContent = text;
+  node.classList.add('show');
+  clearTimeout(node._timer);
+  node._timer = setTimeout(() => node.classList.remove('show'), 1800);
+}
+
+async function api(path, options) {
+  const response = await fetch(path, Object.assign({
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' }
+  }, options || {}));
+  if (response.status === 401) {
+    showLogin();
+    throw new Error('unauthorized');
+  }
+  const text = await response.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch (e) { body = { error: { message: text } }; }
+  if (!response.ok) {
+    const message = body && body.error ? body.error.message : '请求失败';
+    throw new Error(message);
+  }
+  return body;
+}
+
+function showLogin() {
+  $('appView').classList.add('hidden');
+  $('loginView').classList.remove('hidden');
+}
+
+function showApp() {
+  $('loginView').classList.add('hidden');
+  $('appView').classList.remove('hidden');
+  switchTab(state.tab);
+}
+
+function formatTime(unix) {
+  if (!unix) return '-';
+  const date = new Date(unix * 1000);
+  const pad = n => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function escapeHtml(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+async function loadOverview() {
+  const data = await api('/admin/api/overview');
+  const stats = data.stats;
+  $('statCards').innerHTML = [
+    ['总分享码', stats.total],
+    ['有效中', stats.active],
+    ['今日创建', stats.createdToday],
+    ['累计浏览', stats.viewsTotal]
+  ].map(([label, value]) =>
+    `<div class="card"><div class="label">${label}</div><div class="value">${value}</div></div>`
+  ).join('');
+  $('runtimeTable').innerHTML = `
+    <tr><th>服务运行时长</th><td>${Math.floor(data.uptimeSeconds / 60)} 分钟</td></tr>
+    <tr><th>WakeUp 协议版本</th><td class="mono">${escapeHtml(data.wakeupVersion)}（${escapeHtml(data.wakeupPackage)}）</td></tr>
+    <tr><th>最近一次创建</th><td>${formatTime(stats.lastCreated)}</td></tr>
+    <tr><th>操作次数</th><td class="mono">${Object.entries(data.actions).map(([k, v]) => `${k}: ${v}`).join('　')}</td></tr>
+  `;
+}
+
+async function loadShares() {
+  const params = new URLSearchParams({ page: state.page, size: state.size });
+  if (state.query) params.set('q', state.query);
+  const data = await api('/admin/api/shares?' + params.toString());
+  state.total = data.total;
+  const pages = Math.max(1, Math.ceil(data.total / state.size));
+  $('pageLabel').textContent = `第 ${state.page} 页，共 ${pages} 页，${data.total} 条`;
+  if (!data.items.length) {
+    $('sharesTable').innerHTML = '<p class="muted">没有记录。</p>';
+    return;
+  }
+  $('sharesTable').innerHTML = `
+    <table>
+      <thead><tr>
+        <th>分享码</th><th>昵称</th><th>课表名</th><th>课程</th>
+        <th>来源</th><th>浏览</th><th>创建时间</th><th>状态</th><th></th>
+      </tr></thead>
+      <tbody>
+      ${data.items.map(item => `
+        <tr>
+          <td class="mono">${escapeHtml(item.code)}</td>
+          <td>${escapeHtml(item.owner || '-')}</td>
+          <td>${escapeHtml(item.title || '-')}</td>
+          <td>${item.courseCount}</td>
+          <td>${escapeHtml(item.source || '-')}</td>
+          <td>${item.views}</td>
+          <td>${formatTime(item.createdAt)}</td>
+          <td>${item.expired ? '<span class="tag expired">已过期</span>' : '<span class="tag">有效</span>'}</td>
+          <td><button class="btn" data-view="${escapeHtml(item.code)}">查看</button>
+              <button class="btn danger" data-delete="${escapeHtml(item.code)}">删除</button></td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+  $('sharesTable').querySelectorAll('[data-view]').forEach(button => {
+    button.addEventListener('click', () => openDetail(button.dataset.view));
+  });
+  $('sharesTable').querySelectorAll('[data-delete]').forEach(button => {
+    button.addEventListener('click', () => removeShare(button.dataset.delete));
+  });
+}
+
+async function openDetail(code) {
+  const data = await api('/admin/api/shares/' + encodeURIComponent(code));
+  $('detailBody').innerHTML = `
+    <table>
+      <tr><th>分享码</th><td class="mono">${escapeHtml(data.code)}</td></tr>
+      <tr><th>昵称</th><td>${escapeHtml(data.owner || '-')}</td></tr>
+      <tr><th>课表名</th><td>${escapeHtml(data.title || '-')}</td></tr>
+      <tr><th>来源</th><td>${escapeHtml(data.source || '-')}</td></tr>
+      <tr><th>创建时间</th><td>${formatTime(data.createdAt)}</td></tr>
+      <tr><th>过期时间</th><td>${formatTime(data.expiresAt)}</td></tr>
+      <tr><th>浏览次数</th><td>${data.views}</td></tr>
+      <tr><th>创建 IP</th><td class="mono">${escapeHtml(data.creatorIp || '-')}</td></tr>
+      <tr><th>User-Agent</th><td class="mono" style="word-break:break-all">${escapeHtml(data.userAgent || '-')}</td></tr>
+      <tr><th>课程摘要</th><td>${escapeHtml(data.preview || '-')}</td></tr>
+    </table>
+    <h2 style="font-size:14px;margin:16px 0 8px">课表正文</h2>
+    <pre>${escapeHtml(JSON.stringify(data.payload, null, 2))}</pre>`;
+  $('detailDialog').showModal();
+}
+
+async function removeShare(code) {
+  if (!confirm('删除分享码 ' + code + ' ？此操作不可撤销。')) return;
+  await api('/admin/api/shares/' + encodeURIComponent(code), { method: 'DELETE' });
+  toast('已删除');
+  loadShares();
+}
+
+async function loadSettings() {
+  const data = await api('/admin/api/settings');
+  $('ttlInput').value = data.shareTtlMinutes;
+  $('maxCoursesInput').value = data.maxCourses;
+  $('createRateInput').value = data.createPerMinute;
+  $('importRateInput').value = data.importPerMinute;
+  $('createEnabledInput').checked = !!data.createEnabled;
+  $('importEnabledInput').checked = !!data.wakeupImportEnabled;
+  $('icsEnabledInput').checked = !!data.icsEnabled;
+  $('icsTtlInput').value = data.icsTtlMinutes;
+  $('roomsEnabledInput').checked = !!data.roomsEnabled;
+  $('roomTtlInput').value = data.roomTtlMinutes;
+  $('noticeInput').value = data.notice || '';
+}
+
+async function saveSettings() {
+  await api('/admin/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({
+      shareTtlMinutes: Number($('ttlInput').value),
+      maxCourses: Number($('maxCoursesInput').value),
+      createPerMinute: Number($('createRateInput').value),
+      importPerMinute: Number($('importRateInput').value),
+      createEnabled: $('createEnabledInput').checked,
+      wakeupImportEnabled: $('importEnabledInput').checked,
+      icsEnabled: $('icsEnabledInput').checked,
+      icsTtlMinutes: Number($('icsTtlInput').value),
+      roomsEnabled: $('roomsEnabledInput').checked,
+      roomTtlMinutes: Number($('roomTtlInput').value),
+      notice: $('noticeInput').value
+    })
+  });
+  toast('已保存');
+}
+
+async function loadAudit() {
+  const data = await api('/admin/api/audit?limit=200');
+  if (!data.items.length) {
+    $('auditTable').innerHTML = '<p class="muted">暂无记录。</p>';
+    return;
+  }
+  $('auditTable').innerHTML = `
+    <table>
+      <thead><tr><th>时间</th><th>动作</th><th>分享码</th><th>IP</th><th>说明</th></tr></thead>
+      <tbody>
+      ${data.items.map(item => `
+        <tr>
+          <td>${formatTime(item.ts)}</td>
+          <td class="mono">${escapeHtml(item.action)}</td>
+          <td class="mono">${escapeHtml(item.code || '-')}</td>
+          <td class="mono">${escapeHtml(item.ip || '-')}</td>
+          <td>${escapeHtml(item.detail || '')}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+async function runImportTest() {
+  const code = $('testCodeInput').value.trim();
+  if (!code) return;
+  $('testResult').innerHTML = '<p class="muted">解析中，最多需要等待约 20 秒。</p>';
+  try {
+    const data = await api('/admin/api/import-test', {
+      method: 'POST', body: JSON.stringify({ code })
+    });
+    const warnings = (data.warnings || []).map(text => `<li>${escapeHtml(text)}</li>`).join('');
+    $('testResult').innerHTML = `
+      <p>课表名：${escapeHtml(data.title || '-')}　学校：${escapeHtml(data.school || '-')}　最大周次：${data.maxWeek}</p>
+      ${warnings ? `<p class="muted">告警：</p><ul>${warnings}</ul>` : '<p class="muted">无告警。</p>'}
+      <pre>${escapeHtml(JSON.stringify(data.courses, null, 2))}</pre>`;
+  } catch (error) {
+    $('testResult').innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+
+async function loadIcs() {
+  const params = new URLSearchParams({ page: state.icsPage, size: state.icsSize });
+  if (state.icsQuery) params.set('q', state.icsQuery);
+  const data = await api('/admin/api/ics?' + params.toString());
+  state.icsTotal = data.total;
+  const pages = Math.max(1, Math.ceil(data.total / state.icsSize));
+  $('icsPageLabel').textContent = '第 ' + state.icsPage + ' 页，共 ' + pages + ' 页，' + data.total + ' 条';
+  $('icsSummary').textContent =
+    '当前后端：' + data.backend + '　有效 ' + data.stats.active + ' 条　过期 ' + data.stats.expired + ' 条　' +
+    '累计事件 ' + data.stats.eventsTotal + ' 个　占用 ' + formatBytes(data.stats.bytesTotal);
+  if (!data.items.length) {
+    $('icsTable').innerHTML = '<p class="muted">没有记录。</p>';
+    return;
+  }
+  $('icsTable').innerHTML = `
+    <table>
+      <thead><tr>
+        <th>链接码</th><th>昵称</th><th>课表名</th><th>事件</th>
+        <th>大小</th><th>后端</th><th>浏览</th><th>创建时间</th><th>状态</th><th></th>
+      </tr></thead>
+      <tbody>
+      ${data.items.map(item => `
+        <tr>
+          <td class="mono">${escapeHtml(item.code)}</td>
+          <td>${escapeHtml(item.owner || '-')}</td>
+          <td>${escapeHtml(item.title || '-')}</td>
+          <td>${item.eventCount}</td>
+          <td>${formatBytes(item.bytes)}</td>
+          <td>${escapeHtml(item.backend || '-')}</td>
+          <td>${item.views}</td>
+          <td>${formatTime(item.createdAt)}</td>
+          <td>${item.expired ? '<span class="tag expired">已过期</span>' : '<span class="tag">有效</span>'}</td>
+          <td><button class="btn" data-ics-view="${escapeHtml(item.code)}">查看</button>
+              <button class="btn danger" data-ics-delete="${escapeHtml(item.code)}">删除</button></td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+  $('icsTable').querySelectorAll('[data-ics-view]').forEach(button => {
+    button.addEventListener('click', () => openIcsDetail(button.dataset.icsView));
+  });
+  $('icsTable').querySelectorAll('[data-ics-delete]').forEach(button => {
+    button.addEventListener('click', () => removeIcs(button.dataset.icsDelete));
+  });
+}
+
+async function openIcsDetail(code) {
+  const data = await api('/admin/api/ics/' + encodeURIComponent(code));
+  const warnings = (data.warnings || []).map(text => '<li>' + escapeHtml(text) + '</li>').join('');
+  $('detailBody').innerHTML = `
+    <table>
+      <tr><th>链接码</th><td class="mono">${escapeHtml(data.code)}</td></tr>
+      <tr><th>短链</th><td class="mono">${escapeHtml('/s/' + data.code + '.ics')}</td></tr>
+      <tr><th>昵称</th><td>${escapeHtml(data.owner || '-')}</td></tr>
+      <tr><th>课表名</th><td>${escapeHtml(data.title || '-')}</td></tr>
+      <tr><th>事件数</th><td>${data.eventCount}</td></tr>
+      <tr><th>文件大小</th><td>${formatBytes(data.bytes)}</td></tr>
+      <tr><th>存储后端</th><td>${escapeHtml(data.backend || '-')}</td></tr>
+      <tr><th>对象键</th><td class="mono">${escapeHtml(data.objectKey || '-')}</td></tr>
+      <tr><th>创建时间</th><td>${formatTime(data.createdAt)}</td></tr>
+      <tr><th>过期时间</th><td>${formatTime(data.expiresAt)}</td></tr>
+      <tr><th>浏览次数</th><td>${data.views}</td></tr>
+      <tr><th>创建 IP</th><td class="mono">${escapeHtml(data.creatorIp || '-')}</td></tr>
+      <tr><th>User-Agent</th><td class="mono" style="word-break:break-all">${escapeHtml(data.userAgent || '-')}</td></tr>
+    </table>
+    ${warnings ? '<h2 style="font-size:14px;margin:16px 0 8px">渲染告警</h2><ul>' + warnings + '</ul>' : ''}`;
+  $('detailDialog').showModal();
+}
+
+async function removeIcs(code) {
+  if (!confirm('删除日历短链 ' + code + ' ？文件会同时从存储中删除。')) return;
+  await api('/admin/api/ics/' + encodeURIComponent(code), { method: 'DELETE' });
+  toast('已删除');
+  loadIcs();
+}
+
+async function loadStorage() {
+  const data = await api('/admin/api/storage');
+  const config = data.config;
+  $('storageDriver').value = config.driver || 'local';
+  $('localDirInput').value = config.localDir || 'ics-files';
+  $('s3EndpointInput').value = config.s3Endpoint || '';
+  $('s3BucketInput').value = config.s3Bucket || '';
+  $('s3RegionInput').value = config.s3Region || 'auto';
+  $('s3AccessInput').value = '';
+  $('s3SecretInput').value = '';
+  $('s3AccessInput').placeholder = config.s3AccessKey || '未设置';
+  $('s3SecretInput').placeholder = config.s3SecretKey || '未设置';
+  $('s3PrefixInput').value = config.s3PathPrefix || '';
+  $('s3PublicInput').value = config.s3PublicBaseUrl || '';
+  $('s3PathStyleInput').checked = !!config.s3ForcePathStyle;
+  $('s3RedirectInput').checked = !!config.s3Redirect;
+  $('storageState').textContent = '当前后端：' + data.backend;
+}
+
+async function saveStorage() {
+  await api('/admin/api/storage', {
+    method: 'PUT',
+    body: JSON.stringify({
+      driver: $('storageDriver').value,
+      localDir: $('localDirInput').value.trim(),
+      s3Endpoint: $('s3EndpointInput').value.trim(),
+      s3Bucket: $('s3BucketInput').value.trim(),
+      s3Region: $('s3RegionInput').value.trim(),
+      s3AccessKey: $('s3AccessInput').value.trim(),
+      s3SecretKey: $('s3SecretInput').value.trim(),
+      s3PathPrefix: $('s3PrefixInput').value.trim(),
+      s3PublicBaseUrl: $('s3PublicInput').value.trim(),
+      s3ForcePathStyle: $('s3PathStyleInput').checked,
+      s3Redirect: $('s3RedirectInput').checked
+    })
+  });
+  toast('存储配置已保存');
+  loadStorage().catch(report);
+}
+
+function formatBytes(value) {
+  if (!value) return '0 B';
+  if (value < 1024) return value + ' B';
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
+  return (value / 1024 / 1024).toFixed(2) + ' MB';
+}
+
+
+async function loadRooms() {
+  const params = new URLSearchParams({ page: state.roomPage, size: state.roomSize });
+  if (state.roomQuery) params.set('q', state.roomQuery);
+  const data = await api('/admin/api/rooms?' + params.toString());
+  state.roomTotal = data.total;
+  const pages = Math.max(1, Math.ceil(data.total / state.roomSize));
+  $('roomPageLabel').textContent = '第 ' + state.roomPage + ' 页，共 ' + pages + ' 页，' + data.total + ' 个';
+  $('roomSummary').textContent =
+    '房间 ' + data.stats.rooms + ' 个，有效 ' + data.stats.active + ' 个，成员合计 ' + data.stats.members + ' 人';
+  if (!data.items.length) {
+    $('roomsTable').innerHTML = '<p class="muted">没有记录。</p>';
+    return;
+  }
+  $('roomsTable').innerHTML = `
+    <table>
+      <thead><tr>
+        <th>房间号</th><th>成员</th><th>昵称</th><th>创建时间</th><th>失效时间</th><th>状态</th><th></th>
+      </tr></thead>
+      <tbody>
+      ${data.items.map(item => `
+        <tr>
+          <td class="mono">${escapeHtml(item.code)}</td>
+          <td>${item.members}</td>
+          <td>${escapeHtml(item.nicknames || '-')}</td>
+          <td>${formatTime(item.createdAt)}</td>
+          <td>${formatTime(item.expiresAt)}</td>
+          <td>${item.expired ? '<span class="tag expired">已过期</span>' : '<span class="tag">有效</span>'}</td>
+          <td><button class="btn danger" data-room-delete="${escapeHtml(item.code)}">删除</button></td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+  $('roomsTable').querySelectorAll('[data-room-delete]').forEach(button => {
+    button.addEventListener('click', () => removeRoom(button.dataset.roomDelete));
+  });
+}
+
+async function removeRoom(code) {
+  if (!confirm('删除房间 ' + code + ' ？所有成员的课表快照会一并删除。')) return;
+  await api('/admin/api/rooms/' + encodeURIComponent(code), { method: 'DELETE' });
+  toast('已删除');
+  loadRooms();
+}
+
+function switchTab(name) {
+  state.tab = name;
+  document.querySelectorAll('nav button').forEach(button => {
+    button.classList.toggle('active', button.dataset.tab === name);
+  });
+  ['overview', 'shares', 'ics', 'rooms', 'settings', 'audit', 'tools'].forEach(tab => {
+    $('tab-' + tab).classList.toggle('hidden', tab !== name);
+  });
+  if (name === 'overview') loadOverview().catch(report);
+  if (name === 'shares') loadShares().catch(report);
+  if (name === 'ics') loadIcs().catch(report);
+  if (name === 'rooms') loadRooms().catch(report);
+  if (name === 'settings') { loadSettings().catch(report); loadStorage().catch(report); }
+  if (name === 'audit') loadAudit().catch(report);
+}
+
+function report(error) {
+  if (error && error.message === 'unauthorized') return;
+  toast(error.message || '操作失败');
+}
+
+$('loginBtn').addEventListener('click', async () => {
+  $('loginError').textContent = '';
+  try {
+    const response = await fetch('/admin/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: $('tokenInput').value.trim() })
+    });
+    if (!response.ok) {
+      $('loginError').textContent = '口令不正确';
+      return;
+    }
+    showApp();
+  } catch (error) {
+    $('loginError').textContent = '无法连接服务';
+  }
+});
+
+$('tokenInput').addEventListener('keydown', event => {
+  if (event.key === 'Enter') $('loginBtn').click();
+});
+
+$('logoutBtn').addEventListener('click', async () => {
+  await fetch('/admin/api/logout', { method: 'POST' });
+  showLogin();
+});
+
+document.querySelectorAll('nav button').forEach(button => {
+  button.addEventListener('click', () => switchTab(button.dataset.tab));
+});
+
+$('searchBtn').addEventListener('click', () => {
+  state.query = $('searchInput').value.trim();
+  state.page = 1;
+  loadShares().catch(report);
+});
+
+$('searchInput').addEventListener('keydown', event => {
+  if (event.key === 'Enter') $('searchBtn').click();
+});
+
+$('prevPage').addEventListener('click', () => {
+  if (state.page > 1) { state.page--; loadShares().catch(report); }
+});
+
+$('nextPage').addEventListener('click', () => {
+  const pages = Math.max(1, Math.ceil(state.total / state.size));
+  if (state.page < pages) { state.page++; loadShares().catch(report); }
+});
+
+$('saveSettingsBtn').addEventListener('click', () => saveSettings().catch(report));
+$('roomSearchBtn').addEventListener('click', () => {
+  state.roomQuery = $('roomSearchInput').value.trim();
+  state.roomPage = 1;
+  loadRooms().catch(report);
+});
+$('roomSearchInput').addEventListener('keydown', event => {
+  if (event.key === 'Enter') $('roomSearchBtn').click();
+});
+$('roomPrevPage').addEventListener('click', () => {
+  if (state.roomPage > 1) { state.roomPage--; loadRooms().catch(report); }
+});
+$('roomNextPage').addEventListener('click', () => {
+  const pages = Math.max(1, Math.ceil(state.roomTotal / state.roomSize));
+  if (state.roomPage < pages) { state.roomPage++; loadRooms().catch(report); }
+});
+$('saveStorageBtn').addEventListener('click', () => saveStorage().catch(report));
+$('icsSearchBtn').addEventListener('click', () => {
+  state.icsQuery = $('icsSearchInput').value.trim();
+  state.icsPage = 1;
+  loadIcs().catch(report);
+});
+$('icsSearchInput').addEventListener('keydown', event => {
+  if (event.key === 'Enter') $('icsSearchBtn').click();
+});
+$('icsPrevPage').addEventListener('click', () => {
+  if (state.icsPage > 1) { state.icsPage--; loadIcs().catch(report); }
+});
+$('icsNextPage').addEventListener('click', () => {
+  const pages = Math.max(1, Math.ceil(state.icsTotal / state.icsSize));
+  if (state.icsPage < pages) { state.icsPage++; loadIcs().catch(report); }
+});
+$('refreshAuditBtn').addEventListener('click', () => loadAudit().catch(report));
+$('testImportBtn').addEventListener('click', runImportTest);
+$('closeDetail').addEventListener('click', () => $('detailDialog').close());
+
+api('/admin/api/overview').then(showApp).catch(() => showLogin());
+</script>
+</body>
+</html>

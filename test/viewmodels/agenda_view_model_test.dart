@@ -1,0 +1,293 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:njust_schedule/models/agenda_entry.dart';
+import 'package:njust_schedule/repositories/agenda_repository.dart';
+import 'package:njust_schedule/viewmodels/agenda_view_model.dart';
+
+/// 2026-11-27 是周五。
+final _now = DateTime(2026, 11, 27, 10, 0);
+
+AgendaEntry _todo({
+  String id = 't1',
+  String title = '交作业',
+  DateTime? date,
+  int? minute,
+  bool done = false,
+  String courseKey = '',
+}) {
+  return AgendaEntry(
+    id: id,
+    kind: AgendaEntryKind.todo,
+    title: title,
+    date: date,
+    startMinute: minute,
+    done: done,
+    courseKey: courseKey,
+    createdAt: _now,
+    completedAt: done ? _now : null,
+  );
+}
+
+AgendaEntry _event({
+  String id = 'e1',
+  DateTime? date,
+  int start = 9 * 60,
+  int end = 10 * 60,
+  bool allDay = false,
+}) {
+  return AgendaEntry(
+    id: id,
+    kind: AgendaEntryKind.event,
+    title: '日程 $id',
+    date: date ?? DateTime(2026, 11, 27),
+    startMinute: start,
+    endMinute: end,
+    allDay: allDay,
+    createdAt: _now,
+  );
+}
+
+void main() {
+  late MemoryAgendaRepository repository;
+  late AgendaViewModel viewModel;
+
+  setUp(() async {
+    repository = MemoryAgendaRepository();
+    viewModel = AgendaViewModel(repository, now: () => _now);
+    await viewModel.ready;
+  });
+
+  tearDown(() {
+    viewModel.dispose();
+  });
+
+  group('默认值', () {
+    test('默认选中今天', () {
+      expect(AgendaEntry.isSameDay(viewModel.selectedDate, _now), isTrue);
+      expect(AgendaEntry.isSameDay(viewModel.today, _now), isTrue);
+    });
+
+    test('新建日程默认长 60 分钟', () {
+      final draft = viewModel.draftEvent(startMinute: 8 * 60);
+      expect(draft.startMinute, 8 * 60);
+      expect(draft.endMinute, 9 * 60);
+      expect(draft.date, DateTime(2026, 11, 27));
+      expect(draft.kind, AgendaEntryKind.event);
+    });
+
+    test('新建日程不指定时刻时按全天处理', () {
+      final draft = viewModel.draftEvent();
+      expect(draft.startMinute, isNull);
+      expect(draft.isTimed, isFalse);
+    });
+
+    test('新建待办默认落在选中日期、不带时刻', () {
+      final draft = viewModel.draftTodo();
+      expect(draft.isTodo, isTrue);
+      expect(draft.date, DateTime(2026, 11, 27));
+      expect(draft.startMinute, isNull);
+    });
+
+    test('每次生成的 id 都不同', () {
+      final ids = {for (var i = 0; i < 20; i++) viewModel.newId()};
+      expect(ids.length, 20);
+    });
+  });
+
+  group('保存', () {
+    test('标题为空时报错且不写入', () async {
+      expect(
+        () => viewModel.save(viewModel.draftEvent()),
+        throwsA(isA<FormatException>()),
+      );
+      expect(viewModel.entries, isEmpty);
+    });
+
+    test('标题两端空白被去掉', () async {
+      final draft = viewModel.draftEvent(startMinute: 8 * 60);
+      await viewModel.save(draft.copyWith(title: '  小组讨论  '));
+      expect(viewModel.entries.single.title, '小组讨论');
+    });
+
+    test('日程缺日期时补为选中日期', () async {
+      final draft = AgendaEntry(
+        id: 'x',
+        kind: AgendaEntryKind.event,
+        title: '补日期',
+        createdAt: _now,
+      );
+      await viewModel.save(draft);
+      expect(viewModel.entries.single.date, DateTime(2026, 11, 27));
+      // 没有时刻的日程被归一化为全天，否则它既不在时间轴上也不在顶部区。
+      expect(viewModel.entries.single.allDay, isTrue);
+    });
+
+    test('全天日程清掉起止时刻', () async {
+      final draft = viewModel
+          .draftEvent(startMinute: 9 * 60)
+          .copyWith(title: '全天', allDay: true);
+      await viewModel.save(draft);
+      final saved = viewModel.entries.single;
+      expect(saved.startMinute, isNull);
+      expect(saved.endMinute, isNull);
+      expect(saved.allDay, isTrue);
+    });
+
+    test('待办清掉结束时刻', () async {
+      final draft = viewModel
+          .draftTodo(dueMinute: 20 * 60)
+          .copyWith(title: '交作业', endMinute: 21 * 60);
+      await viewModel.save(draft);
+      expect(viewModel.entries.single.endMinute, isNull);
+    });
+
+    test('保存到别的日期时选中日期跟过去', () async {
+      final draft = viewModel.draftEvent(date: DateTime(2026, 12, 1));
+      await viewModel.save(draft.copyWith(title: '下周'));
+      expect(viewModel.selectedDate, DateTime(2026, 12, 1));
+    });
+  });
+
+  group('按日筛选', () {
+    test('时间轴与顶部固定区分开', () async {
+      await repository.upsert(_event(id: 'a'));
+      await repository.upsert(_event(id: 'b', allDay: true));
+      await repository.upsert(_todo(id: 'c', date: DateTime(2026, 11, 27)));
+      await repository.upsert(
+        _todo(id: 'd', date: DateTime(2026, 11, 28)),
+      );
+
+      expect(
+        viewModel.selectedDayTimedEntries.map((entry) => entry.id),
+        ['a'],
+      );
+      expect(
+        viewModel.selectedDayAllDayEntries.map((entry) => entry.id).toSet(),
+        {'b', 'c'},
+      );
+    });
+
+    test('已完成的待办仍留在当天，只是状态为已完成', () async {
+      // 曾经把已完成的待办从当天过滤掉，用户打钩后条目消失，看起来像被删除。
+      await repository.upsert(
+        _todo(id: 'done', date: DateTime(2026, 11, 27), done: true),
+      );
+      expect(
+        viewModel.selectedDayAllDayEntries.map((entry) => entry.id),
+        ['done'],
+      );
+      expect(viewModel.selectedDayAllDayEntries.single.done, isTrue);
+    });
+  });
+
+  group('分组', () {
+    test('按今天、本周、更晚、未安排划分，已完成的按开关隐藏', () async {
+      await repository.upsert(_event(id: 'today'));
+      await repository.upsert(_todo(id: 'overdue', date: DateTime(2026, 11, 25)));
+      await repository.upsert(_todo(id: 'weekend', date: DateTime(2026, 11, 29)));
+      await repository.upsert(_todo(id: 'later', date: DateTime(2026, 12, 20)));
+      await repository.upsert(_todo(id: 'none'));
+      await repository.upsert(_todo(id: 'done', done: true));
+
+      var groups = viewModel.buildGroups();
+      expect(
+        groups.map((group) => group.group),
+        [
+          AgendaGroup.today,
+          AgendaGroup.thisWeek,
+          AgendaGroup.later,
+          AgendaGroup.unscheduled,
+        ],
+      );
+      // 逾期未完成的条目归入今天，不会消失。
+      expect(
+        groups.first.entries.map((entry) => entry.id).toSet(),
+        {'today', 'overdue'},
+      );
+
+      viewModel.showCompleted = true;
+      groups = viewModel.buildGroups();
+      expect(groups.last.group, AgendaGroup.completed);
+      expect(groups.last.entries.single.id, 'done');
+    });
+
+    test('空分组不返回', () {
+      expect(viewModel.buildGroups(), isEmpty);
+    });
+
+    test('周日仍算在本周内', () async {
+      // 2026-11-29 是周日。
+      final sunday = AgendaViewModel(
+        MemoryAgendaRepository([
+          _todo(id: 'sunday', date: DateTime(2026, 11, 29)),
+        ]),
+        now: () => _now,
+      );
+      addTearDown(sunday.dispose);
+      await sunday.ready;
+      final groups = sunday.buildGroups();
+      expect(groups.map((group) => group.group), [AgendaGroup.thisWeek]);
+    });
+  });
+
+  group('完成状态', () {
+    test('勾选写入完成时间，取消勾选清空', () async {
+      await repository.upsert(_todo(id: 'a'));
+      await viewModel.toggleDone('a');
+      expect(viewModel.entries.single.done, isTrue);
+      expect(viewModel.entries.single.completedAt, isNotNull);
+
+      await viewModel.toggleDone('a');
+      expect(viewModel.entries.single.done, isFalse);
+      expect(viewModel.entries.single.completedAt, isNull);
+    });
+
+    test('日程不会被勾选', () async {
+      await repository.upsert(_event(id: 'e'));
+      await viewModel.toggleDone('e');
+      expect(viewModel.entries.single.done, isFalse);
+    });
+
+    test('清空已完成返回删除条数', () async {
+      await repository.upsert(_todo(id: 'a', done: true));
+      await repository.upsert(_todo(id: 'b'));
+      await repository.upsert(_event(id: 'e'));
+
+      expect(await viewModel.clearCompleted(), 1);
+      expect(viewModel.entries.map((entry) => entry.id).toSet(), {'b', 'e'});
+      expect(await viewModel.clearCompleted(), 0);
+    });
+
+    test('未完成计数只看未完成的待办', () async {
+      await repository.upsert(_todo(id: 'a'));
+      await repository.upsert(_todo(id: 'b', done: true));
+      await repository.upsert(_event(id: 'e'));
+      expect(viewModel.unfinishedTodoCount, 1);
+    });
+
+    test('课程未完成计数按课程键', () async {
+      await repository.upsert(_todo(id: 'a', courseKey: 'code:1'));
+      await repository.upsert(_todo(id: 'b', courseKey: 'code:1', done: true));
+      await repository.upsert(_todo(id: 'c', courseKey: 'code:2'));
+      expect(viewModel.unfinishedTodoCountForCourse('code:1'), 1);
+      expect(viewModel.unfinishedTodoCountForCourse(''), 0);
+    });
+  });
+
+  group('日期导航', () {
+    test('前后移动一天并回到今天', () {
+      viewModel.shiftDay(1);
+      expect(viewModel.selectedDate, DateTime(2026, 11, 28));
+      viewModel.shiftDay(-2);
+      expect(viewModel.selectedDate, DateTime(2026, 11, 26));
+      viewModel.goToToday();
+      expect(viewModel.selectedDate, DateTime(2026, 11, 27));
+    });
+
+    test('移动 0 天不触发通知', () {
+      var notified = 0;
+      viewModel.addListener(() => notified += 1);
+      viewModel.shiftDay(0);
+      expect(notified, 0);
+    });
+  });
+}

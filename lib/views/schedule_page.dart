@@ -9,11 +9,15 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/route_observer.dart';
 import '../app/deferred_navigation.dart';
+import '../models/agenda_entry.dart';
+import '../models/agenda_schedule_link.dart';
+import '../models/course_block_data.dart';
 import '../models/peer_overlay_course.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../models/schedule_snapshot.dart';
 import '../services/peer_schedule_service.dart';
 import '../services/screenshot_watch.dart';
+import '../viewmodels/agenda_view_model.dart';
 import '../viewmodels/schedule_view_model.dart';
 import '../data/schedule_data.dart';
 // 设置页与自定义课程编辑器都只在用户点开时才用得到，改成 deferred 导入：
@@ -22,8 +26,11 @@ import '../data/schedule_data.dart';
 import 'custom_courses_page.dart' deferred as custom_courses_page;
 import 'settings_page.dart' deferred as settings_page;
 import 'schedule_fullscreen_page.dart';
+import '../widgets/agenda_course_sheet.dart';
+import '../widgets/agenda_editor_sheet.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/course_week_change_card.dart';
+import '../widgets/day_agenda_view.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/schedule_grid.dart';
 import '../widgets/schedule_share_card.dart';
@@ -47,6 +54,11 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
 
   /// 分享图正在生成：避免连点叠出好几张离屏画布。
   bool _sharingSchedule = false;
+
+  /// 课表页当前是否显示单日视图。
+  ///
+  /// 只存在会话内，不落盘：它是「看哪一屏」的临时选择，不该影响下次启动。
+  bool _dayMode = false;
 
   @override
   void initState() {
@@ -445,6 +457,269 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       );
   }
 
+  /// 周课表与单日视图的切换。
+  ///
+  /// 单日视图仍是课表页自己的一种看法，不新增导航项。进入时把日程模块的
+  /// 选中日期对齐到「正在看的那一周」：看当前周取今天，看别的周取那一周的
+  /// 周一，避免切过去先看到一片空白。
+  void _toggleDayMode() {
+    final agenda = AppScope.of(context).agenda;
+    setState(() {
+      _dayMode = !_dayMode;
+      if (_dayMode) viewModel.showWholeSemester = false;
+    });
+    if (_dayMode) _alignAgendaDate(agenda);
+    AppScope.of(context).diagnostics.addAction(_dayMode ? '切换到单日视图' : '切换到周课表');
+  }
+
+  void _alignAgendaDate(AgendaViewModel agenda) {
+    final start = viewModel.semesterStartDate;
+    if (start == null) return;
+    final weekStart = DateTime(
+      start.year,
+      start.month,
+      start.day,
+    ).add(Duration(days: (viewModel.selectedWeek - 1) * 7));
+    // 看当前周时对齐到今天，看别的周时对齐到那一周的周一。
+    final highlighted = viewModel.highlightedDayIndex();
+    agenda.selectDate(highlighted == null ? weekStart : DateTime.now());
+  }
+
+  Widget _buildDayAgenda(BuildContext context) {
+    final agenda = AppScope.of(context).agenda;
+    return ListenableBuilder(
+      listenable: agenda,
+      builder: (context, child) {
+        final date = agenda.selectedDate;
+        final courses = agendaCoursesOn(
+          date: date,
+          semesterStartDate: viewModel.semesterStartDate,
+          courses: [...viewModel.scheduleCourses, ...viewModel.examCourses()],
+          effective: (course, week) =>
+              viewModel.effectiveCourse(course, week: week),
+        );
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildDayNavBar(context, agenda, date),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 0),
+                    child: DayAgendaView(
+                      date: date,
+                      courses: courses,
+                      timedEntries: agenda.selectedDayTimedEntries,
+                      allDayEntries: agenda.selectedDayAllDayEntries,
+                      onEntryTap: (entry) =>
+                          _openAgendaEditor(entry, allowDelete: true),
+                      onEntryToggle: (entry) => agenda.toggleDone(entry.id),
+                      onCourseTap: _showAgendaCourseSheet,
+                      onEmptySlotTap: (minute) => _openAgendaEditor(
+                        agenda.draftEvent(startMinute: minute),
+                      ),
+                      onEmptyAllDayTap: () => _openAgendaEditor(
+                        agenda.draftEvent().copyWith(allDay: true),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Positioned(
+              right: 14,
+              // 底栏浮在内容上时，加号要落在胶囊上方，否则会被挡住。
+              bottom: floatingNavBarCoverHeight(context) + 14,
+              child: FloatingActionButton.small(
+                heroTag: 'schedule-day-agenda-fab',
+                tooltip: '新建日程或待办',
+                onPressed: _createAgendaEntry,
+                backgroundColor: AppColors.accentDeep(context),
+                foregroundColor: Colors.white,
+                child: const Icon(Icons.add_rounded),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildDayNavBar(
+    BuildContext context,
+    AgendaViewModel agenda,
+    DateTime date,
+  ) {
+    const labels = ['一', '二', '三', '四', '五', '六', '日'];
+    final isToday = AgendaEntry.isSameDay(date, agenda.today);
+    final secondary = AppColors.textSecondary(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: SizedBox(
+        height: 42,
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: '前一天',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => agenda.shiftDay(-1),
+              icon: Icon(
+                Icons.chevron_left_rounded,
+                size: 22,
+                color: secondary,
+              ),
+            ),
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _pickAgendaDate(agenda),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      '${date.month} 月 ${date.day} 日',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary(context),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      isToday ? '今天' : '周${labels[date.weekday - 1]}',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: isToday ? FontWeight.w700 : FontWeight.w400,
+                        color: isToday
+                            ? AppColors.accentDeep(context)
+                            : secondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: agenda.goToToday,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.accentDeep(context),
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('今天'),
+            ),
+            IconButton(
+              tooltip: '后一天',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => agenda.shiftDay(1),
+              icon: Icon(
+                Icons.chevron_right_rounded,
+                size: 22,
+                color: secondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAgendaDate(AgendaViewModel agenda) async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: agenda.selectedDate,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year + 5),
+      helpText: '选择日期',
+    );
+    if (picked == null || !mounted) return;
+    agenda.selectDate(picked);
+  }
+
+  /// 直接从课表页新建一条日程（在编辑器里可以切成待办）。
+  Future<void> _createAgendaEntry() async {
+    final agenda = AppScope.of(context).agenda;
+    // 新建条目的日期跟随正在看的那一周，避免默认落在今天、保存后却看不见。
+    _alignAgendaDate(agenda);
+    await _openAgendaEditor(agenda.draftEvent());
+  }
+
+  Future<void> _openAgendaEditor(
+    AgendaEntry initial, {
+    bool allowDelete = false,
+  }) async {
+    final agenda = AppScope.of(context).agenda;
+    final result = await showAgendaEditor(
+      context,
+      initial: initial,
+      courseOptions: _agendaCourseOptions(),
+      allowDelete: allowDelete,
+    );
+    if (result == null || !mounted) return;
+    if (result.deleted) {
+      await agenda.remove(initial.id);
+      _showAgendaSnack('已删除');
+      return;
+    }
+    final entry = result.entry;
+    if (entry == null) return;
+    try {
+      await agenda.save(entry);
+      _showAgendaSnack(entry.isTodo ? '已保存待办' : '已保存日程');
+    } on FormatException catch (error) {
+      _showAgendaSnack(error.message);
+    }
+  }
+
+  void _showAgendaCourseSheet(CourseBlockData course) {
+    unawaited(
+      showAgendaCourseSheet(
+        context,
+        course: course,
+        timeText: agendaCourseTimeText(course),
+        onAdd: (kind) => _addAgendaForCourse(course, kind),
+      ),
+    );
+  }
+
+  Future<void> _addAgendaForCourse(
+    CourseBlockData course,
+    AgendaEntryKind kind,
+  ) async {
+    final agenda = AppScope.of(context).agenda;
+    final key = agendaCourseKeyOf(course);
+    final draft = kind == AgendaEntryKind.event
+        ? agenda.draftEvent(courseKey: key, courseTitle: course.title)
+        : agenda.draftTodo(
+            date: agenda.selectedDate,
+            courseKey: key,
+            courseTitle: course.title,
+          );
+    await _openAgendaEditor(draft);
+  }
+
+  List<CourseBlockData> _agendaCourseOptions() {
+    final all = [...viewModel.scheduleCourses, ...viewModel.examCourses()];
+    final seen = <String>{};
+    final result = <CourseBlockData>[];
+    for (final course in all) {
+      if (seen.add(agendaCourseKeyOf(course))) result.add(course);
+    }
+    result.sort((left, right) => left.title.compareTo(right.title));
+    return result;
+  }
+
+  void _showAgendaSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   void _changeWeek(int delta) {
     if (delta == 0) {
       return;
@@ -491,7 +766,6 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       initialDayIndex: dayIndex,
       initialStartSection: startSection,
       initialWeeks: [viewModel.selectedWeek],
-      useDialog: true,
     );
   }
 
@@ -751,11 +1025,13 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 Opacity(
-                                  opacity: viewModel.showWholeSemester
+                                  opacity:
+                                      (viewModel.showWholeSemester || _dayMode)
                                       ? 0.55
                                       : 1,
                                   child: IgnorePointer(
-                                    ignoring: viewModel.showWholeSemester,
+                                    ignoring:
+                                        viewModel.showWholeSemester || _dayMode,
                                     child: WeekSelector(
                                       compact: compact,
                                       value: viewModel.selectedWeek,
@@ -807,9 +1083,52 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                           _openFullscreen();
                                         case 2:
                                           _toggleWholeSemester();
+                                        case 3:
+                                          _toggleDayMode();
+                                        case 4:
+                                          _createAgendaEntry();
                                       }
                                     },
                                     itemBuilder: (context) => [
+                                      // 单日视图与周课表是同一个页面的两种看法，
+                                      // 放在最前，与下面的整学期切换同属「看什么」。
+                                      PopupMenuItem<int>(
+                                        value: 3,
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              _dayMode
+                                                  ? Icons
+                                                        .calendar_view_week_rounded
+                                                  : Icons.view_day_rounded,
+                                              size: 18,
+                                              color: AppColors.accentDeep(
+                                                context,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(_dayMode ? '周课表' : '单日视图'),
+                                          ],
+                                        ),
+                                      ),
+                                      // 在课表页的两个视图里都能直接新建日程；
+                                      // 新建待办由编辑器里切换类型完成，不再多占一项。
+                                      PopupMenuItem<int>(
+                                        value: 4,
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.add_task_rounded,
+                                              size: 18,
+                                              color: AppColors.accentDeep(
+                                                context,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            const Text('新建日程'),
+                                          ],
+                                        ),
+                                      ),
                                       // 视图切换放在最前：它是"看什么"，比"怎么分享"
                                       // 更常用，也给周次栏腾出横向空间。
                                       PopupMenuItem<int>(
@@ -917,6 +1236,14 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  _ScheduleViewSwitch(
+                    dayMode: _dayMode,
+                    onChanged: (dayMode) {
+                      if (dayMode == _dayMode) return;
+                      _toggleDayMode();
+                    },
+                  ),
                   if (!viewModel.hasSemesterStartDate)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
@@ -970,6 +1297,20 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                 backgroundOverlay:
                                     scheduleBackgroundBytes != null,
                                 onRefresh: _handleRefresh,
+                              )
+                            : _dayMode
+                            ? GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onHorizontalDragEnd: (details) {
+                                  final velocity = details.primaryVelocity ?? 0;
+                                  if (velocity.abs() < 250) {
+                                    return;
+                                  }
+                                  AppScope.of(
+                                    context,
+                                  ).agenda.shiftDay(velocity < 0 ? 1 : -1);
+                                },
+                                child: _buildDayAgenda(context),
                               )
                             : GestureDetector(
                                 behavior: HitTestBehavior.opaque,
@@ -1114,6 +1455,85 @@ class _SchedulePlaceholder extends StatelessWidget {
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// 课表页顶部的「课表 / 日程」切换。
+///
+/// 两个胶囊并排，不做整宽分段条：它只是换一种看法，不需要占满一行，
+/// 也给右侧留出将来加入其它视图的余地。
+class _ScheduleViewSwitch extends StatelessWidget {
+  const _ScheduleViewSwitch({required this.dayMode, required this.onChanged});
+
+  final bool dayMode;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        _ScheduleViewSegment(
+          label: '课表',
+          icon: Icons.calendar_view_week_rounded,
+          selected: !dayMode,
+          onTap: () => onChanged(false),
+        ),
+        const SizedBox(width: 6),
+        _ScheduleViewSegment(
+          label: '日程',
+          icon: Icons.view_day_rounded,
+          selected: dayMode,
+          onTap: () => onChanged(true),
+        ),
+      ],
+    );
+  }
+}
+
+class _ScheduleViewSegment extends StatelessWidget {
+  const _ScheduleViewSegment({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = selected ? Colors.white : AppColors.textSecondary(context);
+    return Material(
+      color: selected
+          ? AppColors.accentDeep(context)
+          : AppColors.cardSoft(context),
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: ink),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: ink,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

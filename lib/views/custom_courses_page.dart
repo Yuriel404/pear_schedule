@@ -6,6 +6,7 @@ import '../viewmodels/custom_courses_view_model.dart';
 import '../viewmodels/schedule_view_model.dart' show ScheduleViewModel;
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
+import '../models/section_clock.dart';
 import '../models/week_spec.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -70,7 +71,7 @@ class CustomCoursesPage extends StatelessWidget {
   }
 }
 
-/// 打开自定义课程编辑器（默认整页，[useDialog] 为 true 时用弹窗，供课表详情复用）。
+/// 打开自定义课程编辑器（整页）。
 ///
 /// 返回保存后的课程；用户取消时返回 null。新增 / 更新的持久化在这里完成，
 /// 调用方（如课表详情面板）只需根据返回值刷新界面。
@@ -80,30 +81,19 @@ Future<CourseBlockData?> openCustomCourseEditor(
   int? initialDayIndex,
   int? initialStartSection,
   List<int>? initialWeeks,
-  bool useDialog = false,
 }) async {
   final viewModel = AppScope.of(context).customCourses;
-  final result = useDialog
-      ? await showDialog<CourseBlockData>(
-          context: context,
-          builder: (context) => _CustomCourseEditorDialog(
-            initialCourse: initialCourse,
-            initialDayIndex: initialDayIndex,
-            initialStartSection: initialStartSection,
-            initialWeeks: initialWeeks,
-          ),
-        )
-      : await Navigator.of(context).push<CourseBlockData>(
-          MaterialPageRoute<CourseBlockData>(
-            settings: const RouteSettings(name: '/custom-courses/editor'),
-            builder: (_) => CustomCourseEditorPage(
-              initialCourse: initialCourse,
-              initialDayIndex: initialDayIndex,
-              initialStartSection: initialStartSection,
-              initialWeeks: initialWeeks,
-            ),
-          ),
-        );
+  final result = await Navigator.of(context).push<CourseBlockData>(
+    MaterialPageRoute<CourseBlockData>(
+      settings: const RouteSettings(name: '/custom-courses/editor'),
+      builder: (_) => CustomCourseEditorPage(
+        initialCourse: initialCourse,
+        initialDayIndex: initialDayIndex,
+        initialStartSection: initialStartSection,
+        initialWeeks: initialWeeks,
+      ),
+    ),
+  );
   if (result == null) {
     return null;
   }
@@ -217,18 +207,29 @@ class _CustomCourseCard extends StatelessWidget {
     );
   }
 
-  /// 「周一  第 2-3 节  08:50-09:35」：节次号本身不直观，带上钟点区间，
-  /// 与课表详情页的「上课时间」一致；数据越界时按最近一节收口。
+  /// 「周一  第 2-3 节  09:40-11:25」：节次号本身不直观，带上钟点区间。
+  ///
+  /// 有钟点锚点时直接用真实起止，与课表上的位置保持一致；没有锚点的老数据
+  /// 仍按节次换算。网课没有钟点，只写行名。
   String _formatTimeLine(CourseBlockData course) {
-    final start = course.startSection + 1;
-    final end = course.startSection + course.sectionCount;
-    final startIndex = course.startSection.clamp(0, scheduleTimes.length - 1);
-    final endIndex = (course.startSection + course.sectionCount - 1).clamp(
-      0,
-      scheduleEndTimes.length - 1,
+    final day = scheduleDays[course.dayIndex.clamp(0, scheduleDays.length - 1)];
+    final range = SectionClock.rangeText(
+      course.startSection,
+      course.sectionCount,
     );
-    return '${scheduleDays[course.dayIndex]}  第 $start-$end 节'
-        '  ${scheduleTimes[startIndex]}-${scheduleEndTimes[endIndex]}';
+    if (!SectionClock.hasClock(course.startSection)) return '$day  $range';
+    final clock = course.hasClockAnchor
+        ? SectionClock.clockText(
+            course.clockStartMinute!,
+            course.clockEndMinute!,
+          )
+        : SectionClock.clockText(
+            SectionClock.startMinuteOf(course.startSection)!,
+            SectionClock.endMinuteOf(
+              course.startSection + course.sectionCount - 1,
+            )!,
+          );
+    return '$day  $range  $clock';
   }
 
   /// 与周次输入框同一种压缩写法：{1..7, 9} → 「第 1-7,9 周」。
@@ -415,106 +416,6 @@ class _CustomCourseEditorPageState extends State<CustomCourseEditorPage> {
   }
 }
 
-class _CustomCourseEditorDialog extends StatefulWidget {
-  const _CustomCourseEditorDialog({
-    required this.initialCourse,
-    required this.initialDayIndex,
-    required this.initialStartSection,
-    required this.initialWeeks,
-  });
-
-  final CourseBlockData? initialCourse;
-  final int? initialDayIndex;
-  final int? initialStartSection;
-  final List<int>? initialWeeks;
-
-  @override
-  State<_CustomCourseEditorDialog> createState() =>
-      _CustomCourseEditorDialogState();
-}
-
-class _CustomCourseEditorDialogState extends State<_CustomCourseEditorDialog> {
-  bool _dirty = false;
-
-  /// 右上角的 × 和系统返回键都走这里：改过没保存时先问一句。
-  Future<void> _handleExit() async {
-    final navigator = Navigator.of(context);
-    if (!_dirty) {
-      navigator.pop();
-      return;
-    }
-    final discard = await showAppConfirmDialog(
-      context,
-      title: '放弃未保存的修改？',
-      message: '这门课刚刚的改动还没有保存，直接关闭会全部丢失。',
-      confirmLabel: '放弃修改',
-      cancelLabel: '继续编辑',
-    );
-    if (!discard || !mounted) return;
-    navigator.pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope<Object?>(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        _handleExit();
-      },
-      child: Dialog(
-        backgroundColor: AppColors.card(context),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 460,
-            maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.initialCourse == null ? '添加课程' : '编辑课程',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary(context),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _handleExit,
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  _CustomCourseEditorForm(
-                    initialCourse: widget.initialCourse,
-                    initialDayIndex: widget.initialDayIndex,
-                    initialStartSection: widget.initialStartSection,
-                    initialWeeks: widget.initialWeeks,
-                    onSubmitted: (course) => Navigator.of(context).pop(course),
-                    onDirtyChanged: (dirty) => _dirty = dirty,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _CustomCourseEditorForm extends StatefulWidget {
   const _CustomCourseEditorForm({
     required this.initialCourse,
@@ -555,8 +456,29 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
   final List<_NoteEntry> _noteEntries = [];
 
   late int _dayIndex;
-  late int _startSection;
-  late int _sectionCount;
+
+  /// 开始时间的输入单位。
+  _TimeUnit _startUnit = _TimeUnit.section;
+
+  /// 第二个框的语义：持续时长，或结束时刻。
+  _EndKind _endKind = _EndKind.duration;
+
+  /// 第二个框的输入单位，与 [_endKind] 独立：持续可以是分钟数，也可以是节数。
+  _TimeUnit _endUnit = _TimeUnit.section;
+
+  /// 开始与结束的时刻、节次、时长同时维护，界面按当前单位取值。
+  int _startMinute = 8 * 60;
+  int _endMinute = 9 * 60 + 35;
+  int _startSectionIndex = 0;
+  int _endSectionIndex = 1;
+  int _durationMinutes = 95;
+  int _durationSections = 2;
+
+  /// 网课：没有固定钟点，只能按 1 节占位。
+  bool _onlineCourse = false;
+
+  /// 时间区当前的校验结果；无问题时为 null。
+  String? _timeError;
 
   /// 进入时的内容指纹：与当前指纹不一致即视为「改过没保存」。
   late String _initialSignature;
@@ -576,7 +498,9 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
       _weeksController.text.trim(),
       _locationController.text.trim(),
       _teacherController.text.trim(),
-      '$_dayIndex/$_startSection/$_sectionCount',
+      '$_dayIndex/${_startUnit.name}/$_startSectionIndex/$_startMinute'
+          '/${_endKind.name}/${_endUnit.name}/$_endSectionIndex/$_endMinute'
+          '/$_durationSections/$_durationMinutes/$_onlineCourse',
       _noteController.text.trim(),
       _noteWeekController.text.trim(),
       notes,
@@ -625,8 +549,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
           : viewModel.weeksToInput(widget.initialWeeks ?? const [1]),
     );
     _dayIndex = course?.dayIndex ?? widget.initialDayIndex ?? 0;
-    _startSection = course?.startSection ?? widget.initialStartSection ?? 0;
-    _sectionCount = course?.sectionCount ?? 2;
+    _initSchedule(course);
     // 初值确定后再算指纹，作为「尚未修改」的基准。
     _initialSignature = _signature;
     for (final controller in [
@@ -658,11 +581,6 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
 
   @override
   Widget build(BuildContext context) {
-    final maxCount = scheduleTimes.length - _startSection;
-    if (_sectionCount > maxCount) {
-      _sectionCount = maxCount;
-    }
-
     return Column(
       children: [
         _EditorCard(
@@ -701,42 +619,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
                 onChanged: (value) => setState(() => _dayIndex = value!),
               ),
               const SizedBox(height: 12),
-              _DropdownField<int>(
-                label: '开始节次',
-                value: _startSection,
-                items: [
-                  for (var index = 0; index < scheduleTimes.length; index++)
-                    DropdownMenuItem<int>(
-                      value: index,
-                      child: Text('第 ${index + 1} 节'),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (value == null) {
-                    return;
-                  }
-                  setState(() {
-                    _startSection = value;
-                    final limit = scheduleTimes.length - _startSection;
-                    if (_sectionCount > limit) {
-                      _sectionCount = limit;
-                    }
-                  });
-                },
-              ),
-              const SizedBox(height: 12),
-              _DropdownField<int>(
-                label: '持续节数',
-                value: _sectionCount,
-                items: [
-                  for (var count = 1; count <= maxCount; count++)
-                    DropdownMenuItem<int>(
-                      value: count,
-                      child: Text('$count 节'),
-                    ),
-                ],
-                onChanged: (value) => setState(() => _sectionCount = value!),
-              ),
+              _buildTimeFields(),
             ],
           ),
         ),
@@ -753,6 +636,414 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
           ),
         ),
       ],
+    );
+  }
+
+  /// 上课时间：开始时间必填，第二个框在「持续」与「结束」之间切换。
+  ///
+  /// 两个值都能按时刻（hh:mm）或按节次（第 N 节）填，单位在字段右侧切换。
+  /// 时刻与节次同时维护，切换单位只换显示、不改已经选好的范围；提交时两种都写，
+  /// 网格按钟点定位，节次供小组件、提醒、打印这些只认节次的链路使用。
+  Widget _buildTimeFields() {
+    final hintStyle = TextStyle(
+      fontSize: 12,
+      height: 1.4,
+      color: AppColors.textSecondary(context),
+    );
+    final errorStyle = TextStyle(
+      fontSize: 12,
+      height: 1.4,
+      color: Theme.of(context).colorScheme.error,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!_onlineCourse) ...[
+          _buildStartField(),
+          const SizedBox(height: 12),
+          // 撑满整行，与上下两个字段同宽。
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<_EndKind>(
+              showSelectedIcon: false,
+              style: _segmentStyle(context),
+              segments: const [
+                ButtonSegment(value: _EndKind.duration, label: Text('持续')),
+                ButtonSegment(value: _EndKind.end, label: Text('结束')),
+              ],
+              selected: {_endKind},
+              onSelectionChanged: (selection) =>
+                  setState(() => _endKind = selection.first),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildEndField(),
+          const SizedBox(height: 10),
+          Text(_scheduleSummary(), style: hintStyle),
+          if (_timeError != null) ...[
+            const SizedBox(height: 4),
+            Text(_timeError!, style: errorStyle),
+          ],
+        ],
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '网课，没有固定上课时间',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textSecondary(context),
+                ),
+              ),
+            ),
+            Switch(
+              value: _onlineCourse,
+              onChanged: (value) => setState(() {
+                _onlineCourse = value;
+                _timeError = null;
+              }),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStartField() {
+    final sectionUnit = _startUnit == _TimeUnit.section;
+    return _TimeValueField(
+      label: '开始时间',
+      unit: _startUnit,
+      onUnitChanged: _changeStartUnit,
+      onTap: sectionUnit ? null : _pickStartMinute,
+      child: sectionUnit
+          ? _SectionDropdown(
+              value: _startSectionIndex,
+              onChanged: _setStartSection,
+            )
+          : _valueText(SectionClock.formatMinute(_startMinute)),
+    );
+  }
+
+  /// 持续节数的下拉文案：`2 节  11:25`，后缀是从开始那一节数到该节数后的
+  /// 下课时刻，与「结束时间」按节次选择时显示同一种信息。
+  String _durationSectionsLabel(int count) {
+    final index = (_startSectionIndex + count - 1).clamp(
+      0,
+      SectionClock.lastTimedIndex,
+    );
+    final end = SectionClock.endText(index);
+    return end.isEmpty ? '$count 节' : '$count 节  $end';
+  }
+
+  Widget _buildEndField() {
+    final label = _endKind == _EndKind.duration ? '持续时长' : '结束时间';
+    if (_endUnit == _TimeUnit.clock) {
+      return _TimeValueField(
+        label: label,
+        unit: _endUnit,
+        onUnitChanged: _changeEndUnit,
+        onTap: _endKind == _EndKind.duration ? null : _pickEndMinute,
+        child: _endKind == _EndKind.duration
+            ? _DurationInput(
+                totalMinutes: _durationMinutes,
+                onChanged: _setDurationMinutes,
+              )
+            : _valueText(SectionClock.formatMinute(_endMinute)),
+      );
+    }
+    if (_endKind == _EndKind.duration) {
+      // 持续节数：上限是「从开始那一节到最后一节」。
+      final maxCount = (SectionClock.lastTimedIndex - _startSectionIndex + 1)
+          .clamp(1, scheduleTimes.length);
+      return _TimeValueField(
+        label: label,
+        unit: _endUnit,
+        onUnitChanged: _changeEndUnit,
+        child: _BareDropdown<int>(
+          value: _durationSections.clamp(1, maxCount),
+          items: [
+            for (var count = 1; count <= maxCount; count++)
+              DropdownMenuItem<int>(
+                value: count,
+                child: Text(
+                  _durationSectionsLabel(count),
+                  style: const TextStyle(fontSize: 15),
+                ),
+              ),
+          ],
+          onChanged: (value) {
+            if (value != null) _setDurationSections(value);
+          },
+        ),
+      );
+    }
+    return _TimeValueField(
+      label: label,
+      unit: _endUnit,
+      onUnitChanged: _changeEndUnit,
+      child: _SectionDropdown(
+        value: _endSectionIndex,
+        onChanged: _setEndSection,
+        showEndClock: true,
+      ),
+    );
+  }
+
+  Widget _valueText(String text) => Text(
+    text,
+    style: TextStyle(fontSize: 15, color: AppColors.textPrimary(context)),
+  );
+
+  ButtonStyle _segmentStyle(BuildContext context) {
+    return SegmentedButton.styleFrom(
+      backgroundColor: AppColors.cardSoft(context),
+      foregroundColor: AppColors.textSecondary(context),
+      selectedBackgroundColor: AppColors.accentDeep(
+        context,
+      ).withValues(alpha: 0.12),
+      selectedForegroundColor: AppColors.accentDeep(context),
+      side: BorderSide.none,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+    );
+  }
+
+  // ---- 时间状态 ----
+  //
+  // 时刻与节次同时维护：任何一次改动都先算出新的「开始 / 结束」分钟，再由
+  // [_applyRange] 把节次、时长一并刷新。因此切换单位或切换「持续 / 结束」时
+  // 只需要改一个枚举，界面上的范围不会跳动。
+
+  void _applyRange(int start, int end) {
+    final safeStart = start.clamp(0, 23 * 60 + 59);
+    final safeEnd = end.clamp(0, 23 * 60 + 59);
+    _startMinute = safeStart;
+    _endMinute = safeEnd;
+    _startSectionIndex = SectionClock.sectionAtMinute(safeStart);
+    _endSectionIndex = SectionClock.sectionEndingAt(safeEnd);
+    _durationMinutes = safeEnd - safeStart;
+    _durationSections = (_endSectionIndex - _startSectionIndex + 1).clamp(
+      1,
+      99,
+    );
+  }
+
+  /// 当前第二个框解析出的结束时刻。
+  int get _endMinuteResolved {
+    if (_endKind == _EndKind.end) {
+      if (_endUnit == _TimeUnit.clock) return _endMinute;
+      return SectionClock.endMinuteOf(_endSectionIndex) ?? _endMinute;
+    }
+    if (_endUnit == _TimeUnit.clock) return _startMinute + _durationMinutes;
+    final index = (_startSectionIndex + _durationSections - 1).clamp(
+      0,
+      SectionClock.lastTimedIndex,
+    );
+    return SectionClock.endMinuteOf(index) ?? _endMinute;
+  }
+
+  /// 开始时间变了，保持已经选好的长度；固定的结束时刻若被越过就顺延一节。
+  void _applyStart(int start) {
+    final index = SectionClock.sectionAtMinute(start);
+    int end;
+    if (_endKind == _EndKind.duration) {
+      end = _endUnit == _TimeUnit.clock
+          ? start + _durationMinutes
+          : SectionClock.endMinuteOf(
+                  (index + _durationSections - 1).clamp(
+                    0,
+                    SectionClock.lastTimedIndex,
+                  ),
+                ) ??
+                _endMinute;
+    } else {
+      end = _endMinuteResolved;
+      if (end <= start) {
+        end =
+            SectionClock.endMinuteOf(
+              (index + 1).clamp(0, SectionClock.lastTimedIndex),
+            ) ??
+            _endMinute;
+      }
+    }
+    _applyRange(start, end);
+  }
+
+  /// 切换开始时间的单位。换到节次时把时刻对齐到该节的上课时刻，否则字段写
+  /// 「第 3 节」而汇总行还是 10:05，两处对不上。
+  void _changeStartUnit(_TimeUnit unit) {
+    if (unit == _startUnit) return;
+    setState(() {
+      _startUnit = unit;
+      if (unit == _TimeUnit.section) {
+        final start = SectionClock.startMinuteOf(_startSectionIndex);
+        if (start != null) _applyStart(start);
+      }
+      _timeError = _checkTime();
+    });
+  }
+
+  /// 切换第二个框的单位。换到节次时把结束时刻对齐到节次下沿，理由同上。
+  void _changeEndUnit(_TimeUnit unit) {
+    if (unit == _endUnit) return;
+    setState(() {
+      _endUnit = unit;
+      if (unit == _TimeUnit.section) {
+        final end = SectionClock.endMinuteOf(_endSectionIndex);
+        if (end != null) _applyRange(_startMinute, end);
+      }
+      _timeError = _checkTime();
+    });
+  }
+
+  void _setStartSection(int index) {
+    final start = SectionClock.startMinuteOf(index);
+    if (start == null) return;
+    setState(() {
+      _applyStart(start);
+      _timeError = _checkTime();
+    });
+  }
+
+  void _setEndSection(int index) {
+    final end = SectionClock.endMinuteOf(index);
+    if (end == null) return;
+    setState(() {
+      _applyRange(_startMinute, end);
+      _timeError = _checkTime();
+    });
+  }
+
+  void _setDurationSections(int count) {
+    final index = (_startSectionIndex + count - 1).clamp(
+      0,
+      SectionClock.lastTimedIndex,
+    );
+    final end = SectionClock.endMinuteOf(index);
+    if (end == null) return;
+    setState(() {
+      _applyRange(_startMinute, end);
+      _timeError = _checkTime();
+    });
+  }
+
+  void _setDurationMinutes(int minutes) {
+    setState(() {
+      _applyRange(_startMinute, _startMinute + minutes);
+      _timeError = _checkTime();
+    });
+  }
+
+  Future<void> _pickStartMinute() async {
+    final picked = await _pickClock(_startMinute, '选择开始时间');
+    if (picked == null) return;
+    setState(() {
+      _applyStart(picked);
+      _timeError = _checkTime();
+    });
+  }
+
+  Future<void> _pickEndMinute() async {
+    final picked = await _pickClock(_endMinuteResolved, '选择结束时间');
+    if (picked == null) return;
+    setState(() {
+      _applyRange(_startMinute, picked);
+      _timeError = _checkTime();
+    });
+  }
+
+  Future<int?> _pickClock(int initialMinute, String helpText) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: (initialMinute ~/ 60) % 24,
+        minute: initialMinute % 60,
+      ),
+      helpText: helpText,
+      cancelText: '取消',
+      confirmText: '确定',
+      // 与考试编辑器同一口径：项目里全部是 24 小时制，跟随系统 12 小时制
+      // 会出现 2:00 PM 与课表上的 14:00 对不上。
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child ?? const SizedBox.shrink(),
+      ),
+    );
+    if (picked == null) return null;
+    return picked.hour * 60 + picked.minute;
+  }
+
+  String? _checkTime() {
+    if (_onlineCourse) return null;
+    final end = _endMinuteResolved;
+    if (end <= _startMinute) {
+      return _endKind == _EndKind.duration ? '持续时间要大于 0' : '结束时间要晚于开始时间';
+    }
+    return null;
+  }
+
+  String _scheduleSummary() {
+    if (_onlineCourse) return '网课按 1 节占位，不参与按时刻定位。';
+    final end = _endMinuteResolved;
+    final range = SectionClock.rangeText(_startSectionIndex, _durationSections);
+    return '$range，${SectionClock.clockText(_startMinute, end)}，'
+        '共 ${SectionClock.durationText(end - _startMinute)}';
+  }
+
+  /// 存档用的节次：两端都按节次填时直接取节次，否则由时刻推出近似值。
+  ({int startSection, int sectionCount}) _sectionsToStore() {
+    if (_onlineCourse) {
+      return (startSection: SectionClock.lastTimedIndex + 1, sectionCount: 1);
+    }
+    if (_startUnit == _TimeUnit.section && _endUnit == _TimeUnit.section) {
+      final endIndex = _endKind == _EndKind.duration
+          ? _startSectionIndex + _durationSections - 1
+          : _endSectionIndex;
+      return (
+        startSection: _startSectionIndex,
+        sectionCount: (endIndex - _startSectionIndex + 1).clamp(1, 99),
+      );
+    }
+    return SectionClock.rangeFor(_startMinute, _endMinuteResolved);
+  }
+
+  /// 初值：带钟点锚点的课程还原成「时刻 + 结束时刻」，其余按节次还原。
+  void _initSchedule(CourseBlockData? course) {
+    if (course != null && course.hasClockAnchor) {
+      _applyRange(course.clockStartMinute!, course.clockEndMinute!);
+      _startUnit = _TimeUnit.clock;
+      _endKind = _EndKind.end;
+      _endUnit = _TimeUnit.clock;
+      return;
+    }
+    if (course != null) {
+      if (!SectionClock.hasClock(course.startSection)) {
+        _onlineCourse = true;
+        _applyRange(
+          SectionClock.startMinuteOf(0) ?? 8 * 60,
+          SectionClock.endMinuteOf(0) ?? 9 * 60,
+        );
+        return;
+      }
+      final last = SectionClock.lastTimedIndex;
+      final startIndex = course.startSection.clamp(0, last);
+      final endIndex = (startIndex + course.sectionCount - 1).clamp(0, last);
+      _applyRange(
+        SectionClock.startMinuteOf(startIndex) ?? 8 * 60,
+        SectionClock.endMinuteOf(endIndex) ?? 9 * 60,
+      );
+      return;
+    }
+    final last = SectionClock.lastTimedIndex;
+    final startIndex = (widget.initialStartSection ?? 0).clamp(0, last);
+    // 新课程的默认长度是两节；从最后一节开始时就只有一节。
+    final endIndex = (startIndex + 1).clamp(0, last);
+    _applyRange(
+      SectionClock.startMinuteOf(startIndex) ?? 8 * 60,
+      SectionClock.endMinuteOf(endIndex) ?? 9 * 60,
     );
   }
 
@@ -907,6 +1198,12 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
   }
 
   Future<void> _submit() async {
+    // 时刻不合法就不往下走：节次由时刻推出，时刻错了节次也没有意义。
+    final timeError = _checkTime();
+    if (timeError != null) {
+      setState(() => _timeError = timeError);
+      return;
+    }
     // 没点「添加」的备注内容在保存时自动收进列表，避免输入丢失。
     if (_noteController.text.trim().isNotEmpty && !await _addNoteEntry()) {
       return;
@@ -923,6 +1220,12 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
       }
     }
     try {
+      final sections = _sectionsToStore();
+      // 两端都按节次填时不写钟点锚点：既有的按节次课程保持原样，
+      // 网格走的还是节次分支。
+      final usesClock =
+          !_onlineCourse &&
+          (_startUnit == _TimeUnit.clock || _endUnit == _TimeUnit.clock);
       widget.onSubmitted(
         viewModel.buildCourse(
           id: widget.initialCourse?.id ?? '',
@@ -933,8 +1236,10 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
           location: _locationController.text,
           teacher: _teacherController.text,
           dayIndex: _dayIndex,
-          startSection: _startSection,
-          sectionCount: _sectionCount,
+          startSection: sections.startSection,
+          sectionCount: sections.sectionCount,
+          clockStartMinute: usesClock ? _startMinute : null,
+          clockEndMinute: usesClock ? _endMinuteResolved : null,
         ),
       );
     } on FormatException catch (error) {
@@ -948,6 +1253,12 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 }
+
+/// 一个时间字段的输入单位：按钟点，或按节次。
+enum _TimeUnit { clock, section }
+
+/// 第二个框的语义：持续的时长，或结束的时刻。
+enum _EndKind { duration, end }
 
 /// 编辑器里的一条备注：全学期（[weeks] 为 null）或指定周次。
 class _NoteEntry {
@@ -1008,6 +1319,218 @@ class _Field extends StatelessWidget {
         fillColor: AppColors.cardSoft(context),
         border: border,
         enabledBorder: border,
+      ),
+    );
+  }
+}
+
+/// 只读的时刻字段：点一下打开系统时间选择器。
+///
+/// 外观与 [_DropdownField] 一致，避免同一张卡片里出现两种输入框。
+/// 时间字段：左为值，右侧是单位切换（时刻 / 节次）。
+///
+/// 值为按时刻时整块可点，点了弹系统时间选择器；值为按节次时里面放下拉，
+/// 下拉自己处理手势，外层不再拦截。
+class _TimeValueField extends StatelessWidget {
+  const _TimeValueField({
+    required this.label,
+    required this.unit,
+    required this.onUnitChanged,
+    required this.child,
+    this.onTap,
+  });
+
+  final String label;
+  final _TimeUnit unit;
+  final ValueChanged<_TimeUnit> onUnitChanged;
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(18),
+      borderSide: BorderSide(color: AppColors.divider(context)),
+    );
+    final field = InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        filled: true,
+        fillColor: AppColors.cardSoft(context),
+        border: border,
+        enabledBorder: border,
+        suffixIcon: _UnitSwitch(unit: unit, onChanged: onUnitChanged),
+        suffixIconConstraints: const BoxConstraints(minWidth: 76),
+      ),
+      child: child,
+    );
+    if (onTap == null) return field;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: field,
+    );
+  }
+}
+
+/// 字段右侧的单位切换：显示当前单位，点开选另一种。
+class _UnitSwitch extends StatelessWidget {
+  const _UnitSwitch({required this.unit, required this.onChanged});
+
+  final _TimeUnit unit;
+  final ValueChanged<_TimeUnit> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = AppColors.accentDeep(context);
+    return PopupMenuButton<_TimeUnit>(
+      tooltip: '切换单位',
+      initialValue: unit,
+      onSelected: onChanged,
+      itemBuilder: (context) => const [
+        PopupMenuItem(value: _TimeUnit.clock, child: Text('时刻')),
+        PopupMenuItem(value: _TimeUnit.section, child: Text('节次')),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.only(left: 4, right: 12),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              unit == _TimeUnit.clock ? '时刻' : '节次',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+            Icon(Icons.arrow_drop_down_rounded, size: 18, color: color),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 节次下拉：`第 3 节  09:40-10:25`，钟点和节次一起给，省得用户自己换算。
+/// 节次下拉：每项给出节次与该节的定格时刻。
+///
+/// 开始位置显示上课时刻（`第 3 节  09:40`），结束位置显示下课时刻
+///（`第 4 节  11:25`），与字段的实际含义一致；节次号本身不直观，把钟点
+/// 并列出来，用户不必自己换算。
+class _SectionDropdown extends StatelessWidget {
+  const _SectionDropdown({
+    required this.value,
+    required this.onChanged,
+    this.showEndClock = false,
+  });
+
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  /// 为真时每项显示该节的下课时刻，用于「结束时间」按节次选择。
+  final bool showEndClock;
+
+  @override
+  Widget build(BuildContext context) {
+    final last = SectionClock.lastTimedIndex;
+    return _BareDropdown<int>(
+      value: value.clamp(0, last),
+      items: [
+        for (var index = 0; index <= last; index++)
+          DropdownMenuItem<int>(
+            value: index,
+            child: Text(
+              '第 ${index + 1} 节  '
+              '${showEndClock ? SectionClock.endText(index) : SectionClock.startText(index)}',
+              style: const TextStyle(fontSize: 15),
+            ),
+          ),
+      ],
+      onChanged: (next) {
+        if (next != null) onChanged(next);
+      },
+    );
+  }
+}
+
+/// 持续时长：小时与分钟两个下拉，写回的总分钟数由调用方决定。
+///
+/// 用下拉而不是预设时长，是因为连堂的墙钟跨度不都是 15 分钟的倍数
+///（第 1-2 节是 95 分钟）。当前值不在整 5 分钟上时也会补进列表，
+/// 否则 DropdownButton 会因为找不到对应项而报错。
+class _DurationInput extends StatelessWidget {
+  const _DurationInput({required this.totalMinutes, required this.onChanged});
+
+  final int totalMinutes;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final hours = totalMinutes ~/ 60;
+    final minutes = totalMinutes % 60;
+    final hourItems = <int>{
+      for (var hour = 0; hour <= 6; hour++) hour,
+      hours,
+    }.toList()..sort();
+    final minuteItems = <int>{
+      for (var minute = 0; minute < 60; minute += 5) minute,
+      minutes,
+    }.toList()..sort();
+    return Row(
+      children: [
+        Expanded(
+          child: _BareDropdown<int>(
+            value: hours,
+            items: [
+              for (final hour in hourItems)
+                DropdownMenuItem<int>(value: hour, child: Text('$hour 小时')),
+            ],
+            onChanged: (hour) {
+              if (hour != null) onChanged(hour * 60 + minutes);
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _BareDropdown<int>(
+            value: minutes,
+            items: [
+              for (final minute in minuteItems)
+                DropdownMenuItem<int>(value: minute, child: Text('$minute 分')),
+            ],
+            onChanged: (minute) {
+              if (minute != null) onChanged(hours * 60 + minute);
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 不带外框的下拉，供已经套了 InputDecorator 的字段使用。
+class _BareDropdown<T> extends StatelessWidget {
+  const _BareDropdown({
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  final T value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return DropdownButtonHideUnderline(
+      child: DropdownButton<T>(
+        value: value,
+        isExpanded: true,
+        isDense: true,
+        dropdownColor: AppColors.dropdownSurface(context),
+        items: items,
+        onChanged: onChanged,
       ),
     );
   }

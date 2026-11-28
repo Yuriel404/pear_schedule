@@ -100,7 +100,7 @@ class WidgetTimelineTest {
     }
 
     @Test
-    fun `in class without near end focuses next course`() {
+    fun `in class focuses the current course instead of the next one`() {
         val current = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
         val next = course("b", "高等数学", section = 2, start = "10:00", end = "11:40", location = "三教 201")
         val state = computeWidgetState(
@@ -109,8 +109,54 @@ class WidgetTimelineTest {
             config = WidgetConfig(),
         )
 
-        assertEquals(WidgetMode.FOCUS_NEXT, state.mode)
-        assertEquals("高等数学", state.primary.title)
+        // 过了上课时间焦点就必须落在本节上：显示下一节会让用户以为课已经结束。
+        assertEquals(WidgetMode.FOCUS_CURRENT, state.mode)
+        assertEquals("上课中", state.primary.label)
+        assertEquals("大学物理", state.primary.title)
+        assertEquals(at("09:40"), state.primary.countdownTargetAt)
+        // 下一节没有被吞掉，右栏「随后」照常列出。
+        assertEquals("高等数学", state.secondary.single().title)
+    }
+
+    @Test
+    fun `merged morning block keeps the focus at class start`() {
+        // 回归：08:00-10:25 与 10:40-12:15 两段课，08:05 曾经直接显示下一节。
+        val first = course("a", "大学物理", section = 0, start = "08:00", end = "10:25")
+        val second = course("b", "高等数学", section = 4, start = "10:40", end = "12:15", location = "三教 201")
+        val state = computeWidgetState(
+            now = at("08:05"),
+            courses = listOf(first, second),
+            config = WidgetConfig(),
+        )
+
+        assertEquals(WidgetMode.FOCUS_CURRENT, state.mode)
+        assertEquals("上课中", state.primary.label)
+        assertEquals("大学物理", state.primary.title)
+        assertEquals("08:00-10:25", state.primary.timeRangeText)
+        assertEquals("高等数学", state.secondary.single().title)
+    }
+
+    @Test
+    fun `merged morning block switches to near end only in the last ten minutes`() {
+        val first = course("a", "大学物理", section = 0, start = "08:00", end = "10:25")
+        val second = course("b", "高等数学", section = 4, start = "10:40", end = "12:15", location = "三教 201")
+
+        val inClass = computeWidgetState(
+            now = at("10:14"),
+            courses = listOf(first, second),
+            config = WidgetConfig(),
+        )
+        val nearEnd = computeWidgetState(
+            now = at("10:16"),
+            courses = listOf(first, second),
+            config = WidgetConfig(),
+        )
+
+        assertEquals("上课中", inClass.primary.label)
+        assertEquals("即将下课", nearEnd.primary.label)
+        assertEquals("大学物理", nearEnd.primary.title)
+        // 10:15 是「上课中」到「即将下课」的切换点，必须出现在下一次刷新列表里。
+        assertTrue(inClass.nextRefreshAt.contains(at("10:15")))
     }
 
     @Test
@@ -132,7 +178,6 @@ class WidgetTimelineTest {
 
     @Test
     fun `last course shows leaving soon when close to the end`() {
-        // 最后一节没有"下一节"衔接，nearEndTriggered 默认不成立，但文案仍要贴近事实。
         val only = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
         val state = computeWidgetState(
             now = at("09:35"),
@@ -140,7 +185,7 @@ class WidgetTimelineTest {
             config = WidgetConfig(),
         )
 
-        assertEquals(WidgetMode.FOCUS_CURRENT, state.mode)
+        assertEquals(WidgetMode.FOCUS_NEAR_END, state.mode)
         assertEquals("即将下课", state.primary.label)
         assertEquals("大学物理", state.primary.title)
     }
@@ -176,7 +221,7 @@ class WidgetTimelineTest {
     }
 
     @Test
-    fun `near end with distant next and manual disabled focuses next`() {
+    fun `near end keeps the current course even when the next one is far`() {
         val current = course("a", "大学物理", section = 0, start = "08:00", end = "09:40")
         val next = course("b", "高等数学", section = 4, start = "10:40", end = "12:20")
         val state = computeWidgetState(
@@ -185,8 +230,10 @@ class WidgetTimelineTest {
             config = WidgetConfig(nearEndNotifyEnabled = false),
         )
 
-        assertEquals(WidgetMode.FOCUS_NEXT, state.mode)
-        assertEquals("高等数学", state.primary.title)
+        // 标签只看本节剩余时间，不受「后面有没有课」影响。
+        assertEquals(WidgetMode.FOCUS_NEAR_END, state.mode)
+        assertEquals("即将下课", state.primary.label)
+        assertEquals("大学物理", state.primary.title)
     }
 
     @Test

@@ -98,6 +98,8 @@ class CustomCoursesViewModel extends ViewModel {
     required int dayIndex,
     required int startSection,
     required int sectionCount,
+    int? clockStartMinute,
+    int? clockEndMinute,
   }) {
     final name = title.trim();
     if (name.isEmpty) throw const FormatException('请输入课程名称');
@@ -121,6 +123,8 @@ class CustomCoursesViewModel extends ViewModel {
       dayIndex: dayIndex,
       startSection: startSection,
       sectionCount: sectionCount,
+      clockStartMinute: clockStartMinute,
+      clockEndMinute: clockEndMinute,
       color: colorForCustomCourse(name),
       activeWeeks: activeWeeks,
     );

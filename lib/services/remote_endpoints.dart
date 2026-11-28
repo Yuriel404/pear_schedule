@@ -73,6 +73,15 @@ class RemoteEndpoints {
         'https://course-cdn.njust.store/NJUSTSchedule/feature_flags.json',
   );
 
+  /// 分享服务（本站分享码与 WakeUp 口令解析）。
+  ///
+  /// 留空表示该功能在构建中关闭：界面会提示「分享服务未配置」，
+  /// 不会去请求不存在的域名。本地联调用 `--dart-define=SHARE_SERVICE_URL`。
+  static const String shareServiceUrl = String.fromEnvironment(
+    'SHARE_SERVICE_URL',
+    defaultValue: '',
+  );
+
   /// 选修课分类表（课程号 / 课程名 → 类别）。
   ///
   /// 这份数据由学生维护在 `enhance.njust.store`（非学校系统），Web 端该站

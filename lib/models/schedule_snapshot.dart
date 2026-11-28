@@ -108,22 +108,30 @@ class ScheduleSnapshot {
       final json = utf8.decode(base64Url.decode(padded));
       final payload = jsonDecode(json);
       if (payload is! Map) return null;
-      final owner = (payload['n']?.toString() ?? '').trim();
-      final createdAt = payload['a'];
-      final rawCourses = payload['c'];
-      if (rawCourses is! List) return null;
-      final courses = <SnapshotCourse>[
-        for (final item in rawCourses) ?SnapshotCourse.fromJson(item),
-      ];
-      if (courses.isEmpty) return null;
-      return ScheduleSnapshot(
-        owner: owner,
-        createdAt: createdAt is int ? createdAt : 0,
-        courses: courses,
-      );
+      return fromJsonObject(payload);
     } catch (_) {
       return null;
     }
+  }
+
+  /// 从 [toJson] 产出的结构还原。
+  ///
+  /// 房间接口返回的快照用的是同一份结构，两条链路共用这一份解析，
+  /// 避免两处规则不一致导致同一个人的课表在文本码和房间里条数不同。
+  static ScheduleSnapshot? fromJsonObject(Map<dynamic, dynamic> payload) {
+    final owner = (payload['n']?.toString() ?? '').trim();
+    final createdAt = payload['a'];
+    final rawCourses = payload['c'];
+    if (rawCourses is! List) return null;
+    final courses = <SnapshotCourse>[
+      for (final item in rawCourses) ?SnapshotCourse.fromJson(item),
+    ];
+    if (courses.isEmpty) return null;
+    return ScheduleSnapshot(
+      owner: owner,
+      createdAt: createdAt is int ? createdAt : 0,
+      courses: courses,
+    );
   }
 }
 

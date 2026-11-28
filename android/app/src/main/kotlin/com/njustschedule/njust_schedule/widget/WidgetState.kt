@@ -6,7 +6,7 @@ import java.util.Calendar
 enum class WidgetMode {
     FOCUS_NEXT,
 
-    /// 今天最后一节课正在上：没有"下一节"可显示，也不能说"今日课程已结束"。
+    /// 本节课正在进行，且还没进入临近下课窗口。
     FOCUS_CURRENT,
     FOCUS_NEAR_END,
     FREE,
@@ -356,58 +356,32 @@ private fun computeFocusState(
             nextRefreshAt = refreshPoints,
         )
     }
+    // 本节课正在进行：焦点恒给本节，不再让位给「下一节」。
+    //
+    // 小组件只在边界时刻重绘，标签必须是两次重绘之间始终成立的事实：
+    // 「上课中」在整节课内恒真，「即将下课」在最后 nearEndThresholdMin 分钟内
+    // 恒真，两者都不取决于后面还有没有课。下一节不会因此丢失：4×2 的右栏
+    // 时间轴照常列出它，这里再放进 secondary，供只用焦点区的布局取用。
     if (active != null) {
-        val remainingMillis = active.endAt - now
-        val nextGapMillis = next?.let { it.startAt - active.endAt }
-        val nearEndGapSatisfied =
-            nextGapMillis != null && nextGapMillis <= config.nearEndGapThresholdMin * 60_000L
-        val nearEndTriggered =
-            remainingMillis <= config.nearEndThresholdMin * 60_000L &&
-                (config.nearEndNotifyEnabled || nearEndGapSatisfied)
-        if (nearEndTriggered) {
-            return WidgetState(
-                mode = WidgetMode.FOCUS_NEAR_END,
-                primary = WidgetPrimary(
-                    label = "即将下课",
-                    title = active.title,
-                    subtitle = locationOf(active),
-                    color = active.color,
-                    // 分钟数会被系统刷新延迟拉长成假消息，交给 Chronometer 自己走秒。
-                    countdownText = "",
-                    countdownTargetAt = active.endAt,
-                    timeRangeText = active.timeRangeText,
-                    sectionRangeText = active.sectionRangeText,
-                ),
-                secondary = followUpsAfter(timeline, active.startAt),
-                nextRefreshAt = refreshPoints,
-                focusCourseId = active.stableId,
-            )
-        }
-
-        // 今天最后一节正在上：既没到下课前窗口，也没有"下一节"可换。
-        // 这里必须显式返回，否则会掉到最底下的 FREE 分支，文案变成
-        // 「今日课程已结束」——课明明还在上。
-        if (next == null) {
-            // 最后一节没有"下一节"可衔接，所以 nearEndTriggered 默认不会成立；
-            // 但临近下课时标签仍该是「即将下课」，比「上课中」有信息量。
-            // 只改 widget 文案，不影响下课提醒通知的开关语义。
-            val nearingEnd = remainingMillis <= config.nearEndThresholdMin * 60_000L
-            return WidgetState(
-                mode = WidgetMode.FOCUS_CURRENT,
-                primary = WidgetPrimary(
-                    label = if (nearingEnd) "即将下课" else "上课中",
-                    title = active.title,
-                    subtitle = locationOf(active),
-                    color = active.color,
-                    countdownText = "",
-                    countdownTargetAt = active.endAt,
-                    timeRangeText = active.timeRangeText,
-                    sectionRangeText = active.sectionRangeText,
-                ),
-                nextRefreshAt = refreshPoints,
-                focusCourseId = active.stableId,
-            )
-        }
+        val nearingEnd =
+            active.endAt - now <= config.nearEndThresholdMin.coerceAtLeast(1) * 60_000L
+        return WidgetState(
+            mode = if (nearingEnd) WidgetMode.FOCUS_NEAR_END else WidgetMode.FOCUS_CURRENT,
+            primary = WidgetPrimary(
+                label = if (nearingEnd) "即将下课" else "上课中",
+                title = active.title,
+                subtitle = locationOf(active),
+                color = active.color,
+                // 分钟数会被系统刷新延迟拉长成假消息，交给 Chronometer 自己走秒。
+                countdownText = "",
+                countdownTargetAt = active.endAt,
+                timeRangeText = active.timeRangeText,
+                sectionRangeText = active.sectionRangeText,
+            ),
+            secondary = followUpsAfter(timeline, active.startAt),
+            nextRefreshAt = refreshPoints,
+            focusCourseId = active.stableId,
+        )
     }
 
     if (next != null) {
@@ -443,7 +417,8 @@ private fun computeFocusState(
     // 今天还没考完的考试在上面两道分支（考试中 / 下一场考试比课程更近）里
     // 已经被消费掉了：走到这里说明今天既没有待上的课，也没有剩余的考试。
 
-    val freeTitle = if (hadTodayCourse || active != null) "今日课程已结束" else "今日无课"
+    // 走到这里 active 必定为 null：正在上的课已在上面返回。
+    val freeTitle = if (hadTodayCourse) "今日课程已结束" else "今日无课"
     val tomorrowStart = tomorrowFirst?.start?.ifBlank { "线上" }.orEmpty()
     val freeCountdown = if (tomorrowFirst == null) {
         "明天暂无课程"
@@ -707,23 +682,20 @@ private fun refreshPoints(
 ): List<Long> {
     val tomorrowDate = WidgetDates.addDays(todayDate, 1)
     val nearEndMillis = config.nearEndThresholdMin.coerceAtLeast(1) * 60_000L
-    val nearEndGapMillis = config.nearEndGapThresholdMin.coerceAtLeast(0) * 60_000L
     val preClassMillis = config.preClassThresholdMin.coerceIn(10, 60) * 60_000L
     val points = linkedSetOf<Long>()
     val relevant = courses
         .filter { it.date == todayDate || it.date == tomorrowDate }
         .sortedWith(compareBy<WidgetCourse>({ it.startAt }, { it.startSection }))
-    for ((index, course) in relevant.withIndex()) {
+    for (course in relevant) {
         if (course.startAt <= 0L || course.endAt <= course.startAt) continue
         points.add(course.startAt - preClassMillis)
         points.add(course.startAt)
         points.add(course.endAt)
-        val next = relevant.drop(index + 1).firstOrNull { it.date == course.date }
-        val hasImmediateNext =
-            next != null && next.startAt - course.endAt <= nearEndGapMillis
-        if (config.nearEndNotifyEnabled || hasImmediateNext) {
-            points.add(course.endAt - nearEndMillis)
-        }
+        // 「上课中」到「即将下课」的切换点。焦点标签只看本节剩余时间，
+        // 与后面有没有课、用户是否打开下课提醒都无关，所以必须无条件预约；
+        // 少了它，标签要到本节结束时才会从「上课中」跳走。
+        points.add(course.endAt - nearEndMillis)
     }
     // 考试行的「正在考 / 已考完」也靠边界时刻切换：没有这一项，只有考试的
     // 日子小组件要等到次日边界才会更新状态。「即将开考」同理，标签切换必须

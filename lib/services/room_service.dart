@@ -1,0 +1,183 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/room.dart';
+import '../models/schedule_snapshot.dart';
+import 'share_api_client.dart';
+import 'share_service_base.dart';
+
+/// 房间（一起找时间）的客户端。
+///
+/// 房间把「怎么把课表传给别人」从扫码、复制、蓝牙简化成 6 位数字：
+/// 发起人建房，其他人输号加入，各自的课表快照在服务端存活到房间过期。
+/// 共同空闲仍然在本地计算，服务端不下发任何「谁有空」的结论。
+class RoomService {
+  RoomService({ShareApiClient? api}) : _api = api ?? ShareApiClient();
+
+  final ShareApiClient _api;
+
+  static const String _sessionKey = 'share_room_session';
+  static const String _cacheKey = 'share_room_cache';
+
+  bool get isAvailable => _api.isAvailable;
+
+  Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
+
+  /// 创建房间，创建者自动成为房主与第一位成员。
+  Future<RoomSession> create({
+    required String nickname,
+    required ScheduleSnapshot snapshot,
+  }) async {
+    final body = await _api.post('/api/v1/rooms', {
+      'nickname': nickname,
+      'snapshot': snapshot.toJson(),
+    });
+    return _sessionFrom(body, nickname);
+  }
+
+  /// 用 6 位房间号加入。
+  Future<RoomSession> join({
+    required String code,
+    required String nickname,
+    required ScheduleSnapshot snapshot,
+  }) async {
+    final normalized = code.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(normalized)) {
+      throw const ShareCodeException('房间号是 6 位数字');
+    }
+    final body = await _api.post('/api/v1/rooms/$normalized/members', {
+      'nickname': nickname,
+      'snapshot': snapshot.toJson(),
+    });
+    return _sessionFrom(body, nickname);
+  }
+
+  /// 读取房间全部成员与课表。
+  Future<RoomInfo> fetch(String code) async {
+    final body = await _api.get('/api/v1/rooms/${code.trim()}');
+    final room = RoomInfo.fromJson(body);
+    if (room == null) {
+      throw const ShareCodeException('房间数据不完整');
+    }
+    return room;
+  }
+
+  /// 更新自己的昵称或课表快照。
+  Future<RoomInfo> updateSnapshot({
+    required RoomSession session,
+    required ScheduleSnapshot snapshot,
+  }) async {
+    final body = await _api.put(
+      '/api/v1/rooms/${session.code}/members/${session.memberId}',
+      {'token': session.token, 'snapshot': snapshot.toJson()},
+    );
+    final room = RoomInfo.fromJson(body);
+    if (room == null) {
+      throw const ShareCodeException('房间数据不完整');
+    }
+    return room;
+  }
+
+  /// 退出房间；房主退出时服务端会把房主转给最早加入的人。
+  Future<void> leave(RoomSession session) async {
+    await _api.delete(
+      '/api/v1/rooms/${session.code}/members/${session.memberId}',
+      {'token': session.token, 'actor': session.memberId},
+    );
+  }
+
+  /// 房主移除成员。
+  Future<void> kick(RoomSession session, String memberId) async {
+    await _api.delete(
+      '/api/v1/rooms/${session.code}/members/$memberId',
+      {'token': session.token, 'actor': session.memberId},
+    );
+  }
+
+  /// 解散房间（仅房主）。
+  Future<void> dissolve(RoomSession session) async {
+    await _api.delete('/api/v1/rooms/${session.code}', {
+      'token': session.token,
+      'memberId': session.memberId,
+    });
+  }
+
+  RoomSession _sessionFrom(Map<String, dynamic> body, String nickname) {
+    final code = body['code']?.toString() ?? '';
+    final memberId = body['memberId']?.toString() ?? '';
+    final token = body['token']?.toString() ?? '';
+    if (code.isEmpty || memberId.isEmpty || token.isEmpty) {
+      throw const ShareCodeException('服务未返回房间凭证');
+    }
+    return RoomSession(
+      code: code,
+      memberId: memberId,
+      token: token,
+      nickname: nickname,
+      expiresAt: (body['expiresAt'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// 读取本机保存的房间身份。
+  Future<RoomSession?> loadSession() async {
+    final prefs = await _prefs;
+    final raw = prefs.getString(_sessionKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return RoomSession.fromJson(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveSession(RoomSession? session) async {
+    final prefs = await _prefs;
+    if (session == null) {
+      await prefs.remove(_sessionKey);
+      return;
+    }
+    await prefs.setString(_sessionKey, jsonEncode(session.toJson()));
+  }
+
+  /// 读取最后一次成功同步的房间内容。
+  ///
+  /// 房间过期后服务端已经没有数据，但成员刚才看到的内容不该立刻消失，
+  /// 所以本地留一份缓存，界面据此标注「已过期，显示的是某时的数据」。
+  Future<RoomInfo?> loadCachedRoom() async {
+    final prefs = await _prefs;
+    final raw = prefs.getString(_cacheKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return RoomInfo.fromJson(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveCachedRoom(RoomInfo? room) async {
+    final prefs = await _prefs;
+    if (room == null) {
+      await prefs.remove(_cacheKey);
+      return;
+    }
+    await prefs.setString(_cacheKey, jsonEncode(_roomToJson(room)));
+  }
+
+  Map<String, Object?> _roomToJson(RoomInfo room) => {
+    'code': room.code,
+    'expiresAt': room.expiresAt,
+    'ownerId': room.ownerId,
+    'members': [
+      for (final member in room.members)
+        {
+          'id': member.id,
+          'nickname': member.nickname,
+          'owner': member.isOwner,
+          'snapshot': member.snapshot.toJson(),
+        },
+    ],
+  };
+
+  void dispose() => _api.dispose();
+}

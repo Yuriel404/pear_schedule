@@ -8,6 +8,7 @@ import '../data/schedule_data.dart';
 import '../data/course_abbreviations.dart';
 import '../models/course_block_data.dart';
 import '../models/exam_entry.dart';
+import '../models/section_clock.dart';
 import '../repositories/exams_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/settings_repository.dart';
@@ -137,8 +138,15 @@ class TodayWidgetSync {
     final startIndex = course.startSection;
     if (startIndex < 0 || startIndex >= scheduleTimes.length) return null;
     final endIndex = course.startSection + course.sectionCount - 1;
-    final start = scheduleTimes[startIndex];
-    final end = endIndex >= 0 && endIndex < scheduleEndTimes.length
+    // 自定义课程可以填任意起止时刻，节次只是近似值。带钟点锚点时直接用
+    // 真实时刻，否则小组件会把 10:05 的课写成 10:40-11:25。
+    final clock = course.hasClockAnchor;
+    final start = clock
+        ? SectionClock.formatMinute(course.clockStartMinute!)
+        : scheduleTimes[startIndex];
+    final end = clock
+        ? SectionClock.formatMinute(course.clockEndMinute!)
+        : endIndex >= 0 && endIndex < scheduleEndTimes.length
         ? scheduleEndTimes[endIndex]
         : start;
     return {
@@ -151,7 +159,7 @@ class TodayWidgetSync {
       'teacher': course.teacher,
       'start': start,
       'end': end,
-      'online': start == '网课' || end == '网课',
+      'online': !clock && (start == '网课' || end == '网课'),
       'startSection': course.startSection,
       'sectionCount': course.sectionCount,
       'color': course.color.toARGB32(),
