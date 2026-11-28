@@ -18,6 +18,8 @@ enum AgendaEntryKind {
 /// - [date] 只取年月日；待办允许为 null，表示「未安排日期」。
 /// - [startMinute] / [endMinute] 是距零点的分钟数。日程用两个；待办只用
 ///   [startMinute] 表示截止时刻，可空（表示当天之内完成即可）。
+/// - [endMinute] 允许超过 1440，表示结束时刻落在次日（例如 22:30 到次日 01:00
+///   存为 start = 1350、end = 1500）。日期仍然只到天，不引入结束日期字段。
 /// - [allDay] 只对日程有效；为真时忽略起止分钟。
 /// - [courseKey] 是课程身份键（见 `courseKeyOf`），为空表示不关联课程。
 ///   [courseTitle] 是创建时的课名快照，课程被删除后仍然能把条目显示出来。
@@ -77,6 +79,18 @@ class AgendaEntry {
   /// 没有日期、也没有时刻：只在日程页的「未安排」分组里出现。
   bool get isUnscheduled => date == null;
 
+  /// 日程是否跨越零点。
+  bool get crossesMidnight {
+    final end = endMinute;
+    return isEvent && end != null && end > 24 * 60;
+  }
+
+  /// 跨零点时，次日部分的结束分钟数（已减去 1440）。
+  int? get nextDayEndMinute {
+    if (!crossesMidnight) return null;
+    return endMinute! - 24 * 60;
+  }
+
   /// 日程的结束时刻；缺省时按开始后 60 分钟补齐，只为绘制服务。
   int get effectiveEndMinute {
     final start = startMinute;
@@ -102,6 +116,9 @@ class AgendaEntry {
     if (start == null) return '全天';
     final end = endMinute;
     if (end == null || end <= start) return formatMinute(start);
+    if (end > 24 * 60) {
+      return '${formatMinute(start)}-次日 ${formatMinute(end - 24 * 60)}';
+    }
     return '${formatMinute(start)}-${formatMinute(end)}';
   }
 
@@ -157,8 +174,7 @@ class AgendaEntry {
     if (courseKey.isNotEmpty) 'courseKey': courseKey,
     if (courseTitle.isNotEmpty) 'courseTitle': courseTitle,
     'createdAt': createdAt.millisecondsSinceEpoch,
-    if (completedAt != null)
-      'completedAt': completedAt!.millisecondsSinceEpoch,
+    if (completedAt != null) 'completedAt': completedAt!.millisecondsSinceEpoch,
   };
 
   /// 解析一条存档记录。字段缺失或非法时返回 null，由调用方跳过该条，
@@ -172,8 +188,8 @@ class AgendaEntry {
       (value) => value.name == json['kind']?.toString(),
       orElse: () => AgendaEntryKind.event,
     );
-    final start = _readMinute(json['start']);
-    final end = _readMinute(json['end']);
+    final start = _readMinute(json['start'], max: 24 * 60 - 1);
+    final end = _readMinute(json['end'], max: 48 * 60);
     final created = _readEpoch(json['createdAt']);
     if (created == null) return null;
     final completed = _readEpoch(json['completedAt']);
@@ -198,9 +214,9 @@ class AgendaEntry {
     );
   }
 
-  static int? _readMinute(Object? raw) {
+  static int? _readMinute(Object? raw, {int max = 24 * 60}) {
     final value = raw is num ? raw.toInt() : int.tryParse('${raw ?? ''}');
-    if (value == null || value < 0 || value > 24 * 60) return null;
+    if (value == null || value < 0 || value > max) return null;
     return value;
   }
 

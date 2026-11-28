@@ -513,6 +513,8 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       courses: courses,
                       timedEntries: agenda.selectedDayTimedEntries,
                       allDayEntries: agenda.selectedDayAllDayEntries,
+                      previousNightEntries:
+                          agenda.selectedDayPreviousNightEntries,
                       showCompleted: agenda.showCompleted,
                       onEntryTap: (entry) =>
                           _openAgendaEditor(entry, allowDelete: true),

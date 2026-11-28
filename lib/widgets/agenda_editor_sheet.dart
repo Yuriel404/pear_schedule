@@ -160,7 +160,10 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
                         onSubmitted: (_) => _submit(),
                       ),
                       const SizedBox(height: 4),
-                      if (_isTodo) ..._buildTodoFields() else ..._buildEventFields(),
+                      if (_isTodo)
+                        ..._buildTodoFields()
+                      else
+                        ..._buildEventFields(),
                       const SizedBox(height: 8),
                       _buildCourseRow(),
                       if (!_isTodo) ...[
@@ -286,6 +289,8 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
           label: '结束',
           value: _endMinute == null
               ? '未设置'
+              : _endMinute! > 24 * 60
+              ? '次日 ${AgendaEntry.formatMinute(_endMinute! - 24 * 60)}'
               : AgendaEntry.formatMinute(_endMinute!),
           onTap: () => _pickTime(isStart: false),
         ),
@@ -349,7 +354,9 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
   }
 
   Future<void> _pickTime({required bool isStart}) async {
-    final initialMinute = (isStart ? _startMinute : _endMinute) ?? 8 * 60;
+    final raw = (isStart ? _startMinute : _endMinute) ?? 8 * 60;
+    // 结束时刻可能带次日偏移（> 1440），选择器只接受 0..1439。
+    final initialMinute = raw % (24 * 60);
     final picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(
@@ -368,11 +375,10 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
           _endMinute = (minute + 60).clamp(0, 24 * 60);
         }
       } else {
-        _endMinute = minute;
-        final start = _startMinute;
-        if (start == null || start >= minute) {
-          _startMinute = (minute - 60).clamp(0, 24 * 60 - 1);
-        }
+        // 选的结束时刻不晚于开始时刻时按次日处理，例如 22:30 到 01:00
+        // 存成 start = 1350、end = 1500，不再强行把开始时间往前拽。
+        final start = _startMinute ?? 0;
+        _endMinute = minute <= start ? minute + 24 * 60 : minute;
       }
       _error = null;
     });
@@ -427,9 +433,8 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
                         subtitle: course.location.isEmpty
                             ? null
                             : Text(course.location),
-                        onTap: () => Navigator.of(context).pop(
-                          _CourseOption(course),
-                        ),
+                        onTap: () =>
+                            Navigator.of(context).pop(_CourseOption(course)),
                       ),
                   ],
                 ),

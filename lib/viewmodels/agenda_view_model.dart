@@ -74,7 +74,8 @@ class AgendaViewModel extends ViewModel {
   /// 日程页的呈现方式，持久化在仓库里。
   AgendaViewMode get viewMode => _repository.viewMode;
 
-  Future<void> setViewMode(AgendaViewMode mode) => _repository.setViewMode(mode);
+  Future<void> setViewMode(AgendaViewMode mode) =>
+      _repository.setViewMode(mode);
 
   bool get showCompleted => _showCompleted;
 
@@ -93,9 +94,7 @@ class AgendaViewModel extends ViewModel {
   /// 已完成的待办**保留**在时间轴上（划线显示），不隐藏。曾经把它过滤掉，
   /// 结果是「一打钩条目就消失」，看起来像被删了。
   List<AgendaEntry> get selectedDayTimedEntries {
-    final list = selectedDayEntries
-        .where((entry) => entry.isTimed)
-        .toList();
+    final list = selectedDayEntries.where((entry) => entry.isTimed).toList();
     list.sort(AgendaEntry.compareEntries);
     return list;
   }
@@ -104,11 +103,23 @@ class AgendaViewModel extends ViewModel {
   ///
   /// 已完成的同样保留，与时间轴保持一致。
   List<AgendaEntry> get selectedDayAllDayEntries {
-    final list = selectedDayEntries
-        .where((entry) => !entry.isTimed)
-        .toList();
+    final list = selectedDayEntries.where((entry) => !entry.isTimed).toList();
     list.sort(AgendaEntry.compareEntries);
     return list;
+  }
+
+  /// 前一天跨零点、延续到当天的日程。
+  ///
+  /// 单日视图把它渲染成 00:00 到结束时刻的一段，块上标明接昨日；
+  /// 存储仍然是前一天的一条记录，不复制数据。
+  List<AgendaEntry> get selectedDayPreviousNightEntries {
+    final previous = AgendaEntry.dayOnly(
+      _selectedDate.subtract(const Duration(days: 1)),
+    );
+    return [
+      for (final entry in _repository.entriesOn(previous))
+        if (entry.crossesMidnight) entry,
+    ];
   }
 
   /// 当天已完成的待办。单日视图把它们集中放在顶部，不占时间轴列宽。
@@ -263,8 +274,7 @@ class AgendaViewModel extends ViewModel {
     }
     await _repository.upsert(normalized);
     final date = normalized.date;
-    final moved =
-        date != null && !AgendaEntry.isSameDay(date, _selectedDate);
+    final moved = date != null && !AgendaEntry.isSameDay(date, _selectedDate);
     notifyListeners();
     return AgendaSaveResult(entry: normalized, movedToOtherDay: moved);
   }

@@ -205,6 +205,48 @@ void main() {
     });
   });
 
+  group('跨零点', () {
+    test('结束时刻超过 24:00 表示次日', () {
+      final entry = _event(start: 22 * 60 + 30, end: 24 * 60 + 60);
+      expect(entry.crossesMidnight, isTrue);
+      expect(entry.nextDayEndMinute, 60);
+      expect(entry.timeLabel, '22:30-次日 01:00');
+    });
+
+    test('当天内结束不算跨零点', () {
+      expect(_event().crossesMidnight, isFalse);
+      expect(_event().nextDayEndMinute, isNull);
+    });
+
+    test('存档允许次日结束时刻', () {
+      final json = {
+        'id': 'a',
+        'kind': 'event',
+        'title': '熬夜自习',
+        'date': '2026-11-27',
+        'start': 22 * 60 + 30,
+        'end': 24 * 60 + 90,
+        'createdAt': DateTime(2026, 11, 26).millisecondsSinceEpoch,
+      };
+      final entry = AgendaEntry.fromJson(json);
+      expect(entry, isNotNull);
+      expect(entry!.endMinute, 24 * 60 + 90);
+      expect(entry.timeLabel, '22:30-次日 01:30');
+    });
+
+    test('开始时刻仍然不能越过 23:59', () {
+      final json = {
+        'id': 'a',
+        'kind': 'event',
+        'title': 'x',
+        'date': '2026-11-27',
+        'start': 24 * 60,
+        'createdAt': DateTime(2026, 11, 26).millisecondsSinceEpoch,
+      };
+      expect(AgendaEntry.fromJson(json)!.startMinute, isNull);
+    });
+  });
+
   group('排序', () {
     test('按日期、无时刻在前、时刻、创建时间', () {
       final entries = [

@@ -284,6 +284,25 @@ void main() {
     });
   });
 
+  group('跨零点', () {
+    test('前一天的隔夜日程进入当天视图', () async {
+      await repository.upsert(
+        _event(id: 'late', date: DateTime(2026, 11, 26), start: 22 * 60 + 30)
+            .copyWith(endMinute: 24 * 60 + 60),
+      );
+      await repository.upsert(
+        _event(id: 'normal', date: DateTime(2026, 11, 26), end: 23 * 60),
+      );
+      final carried = viewModel.selectedDayPreviousNightEntries;
+      expect(carried.map((entry) => entry.id), ['late']);
+      // 当天自己的条目里不会重复出现这一条。
+      expect(
+        viewModel.selectedDayTimedEntries.map((entry) => entry.id),
+        isNot(contains('late')),
+      );
+    });
+  });
+
   group('呈现方式', () {
     test('默认时间轴，切换后写回仓库', () async {
       expect(viewModel.viewMode, AgendaViewMode.timeline);

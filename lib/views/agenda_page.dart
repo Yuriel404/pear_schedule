@@ -28,6 +28,53 @@ class AgendaPage extends StatefulWidget {
 class _AgendaPageState extends State<AgendaPage> {
   static const _weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
 
+  /// 周条的基准页。向前翻到 0 页约合两年前，向后不限。
+  static const int _homePage = 100;
+
+  PageController? _weekController;
+
+  /// 第 [_homePage] 页那一周的周一。
+  DateTime? _weekAnchor;
+
+  /// 当前可见的周页。翻页不改选中日期，只改这个。
+  int _weekPage = _homePage;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_weekController != null) return;
+    final date = AppScope.of(context).agenda.selectedDate;
+    _weekAnchor = date.subtract(Duration(days: date.weekday - 1));
+    _weekController = PageController(initialPage: _homePage);
+  }
+
+  @override
+  void dispose() {
+    _weekController?.dispose();
+    super.dispose();
+  }
+
+  DateTime _weekStartOfPage(int page) =>
+      _weekAnchor!.add(Duration(days: (page - _homePage) * 7));
+
+  int _pageOfWeek(DateTime date) {
+    final day = AgendaEntry.dayOnly(date);
+    final weekStart = day.subtract(Duration(days: day.weekday - 1));
+    final diff = weekStart.difference(_weekAnchor!).inDays;
+    return _homePage + (diff / 7).round();
+  }
+
+  void _goToToday(AgendaViewModel viewModel) {
+    final page = _pageOfWeek(viewModel.today);
+    viewModel.goToToday();
+    setState(() => _weekPage = page);
+    _weekController?.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dependencies = AppScope.of(context);
@@ -105,6 +152,8 @@ class _AgendaPageState extends State<AgendaPage> {
                       courses: courses,
                       timedEntries: viewModel.selectedDayTimedEntries,
                       allDayEntries: viewModel.selectedDayAllDayEntries,
+                      previousNightEntries:
+                          viewModel.selectedDayPreviousNightEntries,
                       onEntryTap: (entry) =>
                           _openEditor(entry, allowDelete: true),
                       onEntryToggle: (entry) => viewModel.toggleDone(entry.id),
@@ -231,10 +280,18 @@ class _AgendaPageState extends State<AgendaPage> {
 
   Widget _buildMonthRow(AgendaViewModel viewModel) {
     final date = viewModel.selectedDate;
+    // 时间轴模式下月份跟随可见周，翻页时立即变化；清单模式没有周条，用选中日期。
+    final visibleStart = viewModel.viewMode == AgendaViewMode.timeline
+        ? _weekStartOfPage(_weekPage)
+        : date;
+    final visibleEnd = visibleStart.add(const Duration(days: 6));
+    final monthLabel = visibleStart.month == visibleEnd.month
+        ? '${visibleStart.year} 年 ${visibleStart.month} 月'
+        : '${visibleStart.month} 月 / ${visibleEnd.month} 月';
     return Row(
       children: [
         Text(
-          '${date.year} 年 ${date.month} 月',
+          monthLabel,
           style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w700,
@@ -252,7 +309,7 @@ class _AgendaPageState extends State<AgendaPage> {
         const Spacer(),
         if (!AgendaEntry.isSameDay(date, viewModel.today))
           TextButton(
-            onPressed: viewModel.goToToday,
+            onPressed: () => _goToToday(viewModel),
             style: TextButton.styleFrom(
               foregroundColor: AppColors.accentDeep(context),
               minimumSize: const Size(0, 32),
@@ -275,33 +332,38 @@ class _AgendaPageState extends State<AgendaPage> {
     );
   }
 
+  /// 7 天日期条，按自然周分页。
+  ///
+  /// 左右滑动只换可见的一周，不改选中日期；点具体某天才切换下方视图。
   Widget _buildDayStrip(AgendaViewModel viewModel) {
     final selected = viewModel.selectedDate;
-    final start = selected.subtract(const Duration(days: 3));
     return SizedBox(
       height: 58,
-      child: Row(
-        children: [
-          for (var index = 0; index < 7; index++)
-            Expanded(
-              child: _DayChip(
-                date: start.add(Duration(days: index)),
-                selected: AgendaEntry.isSameDay(
-                  start.add(Duration(days: index)),
-                  selected,
+      child: PageView.builder(
+        controller: _weekController,
+        onPageChanged: (page) => setState(() => _weekPage = page),
+        itemBuilder: (context, page) {
+          final start = _weekStartOfPage(page);
+          return Row(
+            children: [
+              for (var index = 0; index < 7; index++)
+                Expanded(
+                  child: Builder(
+                    builder: (context) {
+                      final date = start.add(Duration(days: index));
+                      return _DayChip(
+                        date: date,
+                        selected: AgendaEntry.isSameDay(date, selected),
+                        isToday: AgendaEntry.isSameDay(date, viewModel.today),
+                        label: _weekdayLabels[date.weekday - 1],
+                        onTap: () => viewModel.selectDate(date),
+                      );
+                    },
+                  ),
                 ),
-                isToday: AgendaEntry.isSameDay(
-                  start.add(Duration(days: index)),
-                  viewModel.today,
-                ),
-                label:
-                    _weekdayLabels[start.add(Duration(days: index)).weekday -
-                        1],
-                onTap: () =>
-                    viewModel.selectDate(start.add(Duration(days: index))),
-              ),
-            ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

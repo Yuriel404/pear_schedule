@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -43,6 +44,7 @@ class DayAgendaView extends StatefulWidget {
     this.onRefresh,
     this.bottomObstruction = 0,
     this.showCompleted = false,
+    this.previousNightEntries = const [],
   });
 
   /// 查看的日期（只取年月日）。
@@ -75,6 +77,9 @@ class DayAgendaView extends StatefulWidget {
   /// 是否显示已完成的待办。关闭时直接不渲染；打开时集中在顶部「已完成」区，
   /// 不参与时间轴的分列，避免占掉未完成条目的列宽。
   final bool showCompleted;
+
+  /// 前一天跨零点、延续到当天的日程，渲染为从 00:00 开始的一段。
+  final List<AgendaEntry> previousNightEntries;
 
   @override
   State<DayAgendaView> createState() => _DayAgendaViewState();
@@ -145,6 +150,16 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     final timed = <_AgendaBlock>[
       for (final entry in widget.timedEntries)
         if (!isCompletedTodo(entry)) _entryBlock(entry, timed: true),
+      for (final entry in widget.previousNightEntries)
+        _AgendaBlock(
+          id: 'carry-${entry.id}',
+          title: entry.title,
+          subtitle: entry.location.isNotEmpty ? entry.location : entry.note,
+          startMinute: 0,
+          endMinute: entry.nextDayEndMinute ?? 0,
+          entry: entry,
+          carriesFromPreviousDay: true,
+        ),
       for (final course in widget.courses) ?_courseBlock(course),
     ];
 
@@ -238,18 +253,68 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (allDay.isNotEmpty || completed.isNotEmpty)
-          _buildAllDayStrip(allDay, completed),
+        _buildAllDayStrip(allDay, completed),
         Expanded(child: body),
       ],
     );
   }
 
   /// 顶部固定区：全天日程、没有时刻的待办、网课，以及已完成待办的折叠行。
+  ///
+  /// 没有内容时保留一条 32 像素的「全天」窄条，作为「添加全天日程」的常驻
+  /// 入口。以前整块隐藏，用户想加全天条目时在时间轴上找不到落点。
   Widget _buildAllDayStrip(
     List<_AgendaBlock> items,
     List<AgendaEntry> completed,
   ) {
+    if (items.isEmpty && completed.isEmpty) {
+      final onAdd = widget.onEmptyAllDayTap;
+      if (onAdd == null) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Material(
+          color: AppColors.cardSoft(context),
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onAdd,
+            child: SizedBox(
+              height: 32,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    Text(
+                      '全天',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary(context),
+                      ),
+                    ),
+                    const Spacer(),
+                    Icon(
+                      Icons.add_rounded,
+                      size: 15,
+                      color: AppColors.accentDeep(context),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '添加',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.accentDeep(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Container(
       margin: const EdgeInsets.fromLTRB(0, 0, 0, 8),
       padding: const EdgeInsets.all(10),
@@ -614,7 +679,8 @@ class _DayAgendaViewState extends State<DayAgendaView> {
 
   int _endOf(_AgendaBlock block) {
     final start = _startOf(block);
-    final end = block.endMinute ?? start + 30;
+    // 跨零点条目在当天只画到 24:00，次日部分由次日视图的另一段承担。
+    final end = math.min(block.endMinute ?? start + 30, 24 * 60);
     return end > start ? end : start + 30;
   }
 
@@ -649,6 +715,7 @@ class _AgendaBlock {
     this.endMinute,
     this.entry,
     this.course,
+    this.carriesFromPreviousDay = false,
   });
 
   final String id;
@@ -659,10 +726,21 @@ class _AgendaBlock {
   final AgendaEntry? entry;
   final CourseBlockData? course;
 
+  /// 这一段是前一天跨零点条目的次日部分。
+  final bool carriesFromPreviousDay;
+
   bool get isCourse => course != null;
 
   String get timeLabel {
     final entry = this.entry;
+    if (carriesFromPreviousDay && entry != null) {
+      final startMinute = entry.startMinute;
+      final from = startMinute == null
+          ? ''
+          : '（接昨日 ${AgendaEntry.formatMinute(startMinute)}）';
+      final end = endMinute ?? 0;
+      return '00:00-${AgendaEntry.formatMinute(end)}$from';
+    }
     if (entry != null) return entry.timeLabel;
     final start = startMinute;
     final end = endMinute;
