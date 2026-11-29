@@ -1051,6 +1051,17 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
+                                // 视图切换与周次下拉同一行：它只换一种看法，
+                                // 单独占一行会把课表往下推 34 像素。
+                                _ScheduleViewToggle(
+                                  dayMode: _dayMode,
+                                  compact: compact,
+                                  onChanged: (dayMode) {
+                                    if (dayMode == _dayMode) return;
+                                    _toggleDayMode();
+                                  },
+                                ),
+                                SizedBox(width: compact ? 4 : 6),
                                 Opacity(
                                   opacity:
                                       (viewModel.showWholeSemester || _dayMode)
@@ -1263,14 +1274,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  _ScheduleViewSwitch(
-                    dayMode: _dayMode,
-                    onChanged: (dayMode) {
-                      if (dayMode == _dayMode) return;
-                      _toggleDayMode();
-                    },
-                  ),
+
                   if (!viewModel.hasSemesterStartDate)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
@@ -1490,79 +1494,118 @@ class _SchedulePlaceholder extends StatelessWidget {
 
 /// 课表页顶部的「课表 / 日程」切换。
 ///
-/// 两个胶囊并排，不做整宽分段条：它只是换一种看法，不需要占满一行，
-/// 也给右侧留出将来加入其它视图的余地。
-class _ScheduleViewSwitch extends StatelessWidget {
-  const _ScheduleViewSwitch({required this.dayMode, required this.onChanged});
+/// 放在 Hero 首行、与「第 X 周」同一行：它只是换一种看法，单独占一行会把
+/// 课表往下推 34 像素。因此这里不用带文字的胶囊，改用两个图标按钮，
+/// 宽度只有 56 像素，学期名不会被挤掉。
+///
+/// 窄屏（与页面其它地方的 compact 判定一致，小于 420 逻辑像素）只留一个
+/// 按钮，显示「要切到的那一边」的图标，避免和第 X 周、更多按钮一起把学期名
+/// 挤压成省略号。
+///
+/// 配色只用白色系：Hero 底色本身是主题色，选中态用白色实心底，未选中态用
+/// 白色 14% 透明底。以前选中用深色 accentDeep、未选中用近白的 cardSoft，
+/// 等于在主题色卡片上再贴两块不同颜色的膏药。
+class _ScheduleViewToggle extends StatelessWidget {
+  const _ScheduleViewToggle({
+    required this.dayMode,
+    required this.compact,
+    required this.onChanged,
+  });
 
   final bool dayMode;
+  final bool compact;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _ScheduleViewSegment(
-          label: '课表',
-          icon: Icons.calendar_view_week_rounded,
-          selected: !dayMode,
-          onTap: () => onChanged(false),
+    // 窄屏与页面其它地方的 compact 判定保持一致：小于 420 逻辑像素时，
+    // 右侧已经放了「第 X 周」与「更多」，再塞两个按钮会把学期名挤成省略号。
+    if (compact) {
+      // 只显示「切过去」那一侧的图标，点一下换边。
+      final target = !dayMode;
+      return Tooltip(
+        message: target ? '切换到日程' : '切换到课表',
+        child: _SegmentButton(
+          icon: target
+              ? Icons.view_day_rounded
+              : Icons.calendar_view_week_rounded,
+          selected: true,
+          size: 28,
+          onTap: () => onChanged(target),
         ),
-        const SizedBox(width: 6),
-        _ScheduleViewSegment(
-          label: '日程',
-          icon: Icons.view_day_rounded,
-          selected: dayMode,
-          onTap: () => onChanged(true),
-        ),
-      ],
-    );
-  }
-}
-
-class _ScheduleViewSegment extends StatelessWidget {
-  const _ScheduleViewSegment({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = selected ? Colors.white : AppColors.textSecondary(context);
-    return Material(
-      color: selected
-          ? AppColors.accentDeep(context)
-          : AppColors.cardSoft(context),
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
+      );
+    }
+    const size = 30.0;
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: AppColors.heroOnSurface(context).withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 16, color: ink),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: ink,
-                ),
-              ),
-            ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _SegmentButton(
+            icon: Icons.calendar_view_week_rounded,
+            selected: !dayMode,
+            size: size,
+            tooltip: '课表',
+            onTap: () => onChanged(false),
           ),
-        ),
+          _SegmentButton(
+            icon: Icons.view_day_rounded,
+            selected: dayMode,
+            size: size,
+            tooltip: '日程',
+            onTap: () => onChanged(true),
+          ),
+        ],
       ),
     );
   }
 }
+
+class _SegmentButton extends StatelessWidget {
+  const _SegmentButton({
+    required this.icon,
+    required this.selected,
+    required this.size,
+    required this.onTap,
+    this.tooltip,
+  });
+
+  final IconData icon;
+  final bool selected;
+  final double size;
+  final VoidCallback onTap;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = Material(
+      color: selected
+          ? AppColors.heroOnSurface(context).withValues(alpha: 0.92)
+          : Colors.transparent,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Icon(
+            icon,
+            size: size * 0.56,
+            color: selected
+                ? AppColors.accentDeep(context)
+                : AppColors.heroOnSurface(context).withValues(alpha: 0.72),
+          ),
+        ),
+      ),
+    );
+    final message = tooltip;
+    if (message == null) return button;
+    return Tooltip(message: message, child: button);
+  }
+}
+
