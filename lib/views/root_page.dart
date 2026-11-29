@@ -20,12 +20,14 @@ import '../widgets/notice_dialog.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
 import '../services/exam_score_alerts.dart';
+import '../services/agenda_reminder_plan.dart';
 import '../services/notification_service.dart';
 import 'apps_page.dart';
 // 诊断日志页也走延迟加载：只在隐藏入口或「关于」里打开，平时不该进首屏包。
 import 'diagnostic_page.dart' deferred as diagnostic_page;
 // 成绩与考试页只由「点通知」进入，改成 deferred：Web 端切出主 chunk，加载与
 // 压栈统一走 pushDeferredPage（见 _openNotificationTarget）。
+import 'agenda_page.dart' deferred as agenda_page;
 import 'exams_page.dart' deferred as exams_page;
 import 'login_page.dart';
 import 'schedule_page.dart';
@@ -39,7 +41,8 @@ class RootPage extends StatefulWidget {
   State<RootPage> createState() => _RootPageState();
 }
 
-class _RootPageState extends State<RootPage> {
+class _RootPageState extends State<RootPage>
+    with WidgetsBindingObserver {
   late final AppViewModel viewModel = AppScope.of(context).root;
   late final NoticeViewModel _notices = AppScope.of(context).notices;
 
@@ -91,6 +94,7 @@ class _RootPageState extends State<RootPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     viewModel.addListener(_handleLoginStateChanged);
     _notices.addListener(_handleNoticeStateChanged);
     // 考试与成绩是「数据到了才谈得上提醒」：监听它们自己的变化，冷启动的
@@ -161,9 +165,11 @@ class _RootPageState extends State<RootPage> {
     final notifier = AppScope.of(context).notifications.tapPayload;
     final payload = notifier.value;
     if (payload == null) return;
+    // 日程提醒不依赖登录：未登录时日程照样能用，点了就要能进去。
+    final isAgenda = agendaEntryIdFromPayload(payload) != null;
     // 未登录（含自动登录还没完成）时先不跳：考试 / 成绩页此刻没有内容可看，
     // 跳过去只会看到空页面。payload 留着，登录态变化时再试一次。
-    if (!viewModel.isLoggedIn) return;
+    if (!isAgenda && !viewModel.isLoggedIn) return;
     // 先清空：同一次点击不应被处理两次。
     notifier.value = null;
     _openNotificationTarget(payload);
@@ -189,6 +195,25 @@ class _RootPageState extends State<RootPage> {
             load: exams_page.loadLibrary,
             path: '/exams',
             builder: () => exams_page.ExamsPage(),
+          ),
+        );
+      case final String payload when agendaEntryIdFromPayload(payload) != null:
+        // 日程提醒点进来：先把日程页切到那条所在的日期，再压栈。
+        final entryId = agendaEntryIdFromPayload(payload)!;
+        final agenda = AppScope.of(context).agenda;
+        final target = agenda.entries
+            .where((entry) => entry.id == entryId)
+            .firstOrNull;
+        if (target?.date != null) {
+          agenda.selectDate(target!.date!);
+          agenda.focusEntry(entryId);
+        }
+        unawaited(
+          pushDeferredPage(
+            context,
+            load: agenda_page.loadLibrary,
+            path: '/agenda',
+            builder: () => agenda_page.AgendaPage(),
           ),
         );
       case AppNotificationService.weekChangePayload:
@@ -272,6 +297,7 @@ class _RootPageState extends State<RootPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     AppScope.of(
       context,
     ).guestMergePrompt.removeListener(_handleGuestMergePrompt);
@@ -588,6 +614,15 @@ class _RootPageState extends State<RootPage> {
   /// 协议与数据收集合在同一个弹窗里（用户启动一次只需做一次决定），但**按钮分开**：
   /// 「同意，不收集」与「同意并允许」是两条独立的路——把同意收集做成同意协议的
   /// 默认附属属于搭售，不合规。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    // 回到前台时对账一次：退到后台期间系统可能清过通知，也可能跨了天。
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(AppScope.of(context).scheduleAgendaReminders());
+    }
+  }
+
   void _handleGuestMergePrompt() {
     if (!mounted) return;
     _maybeShowGuestMergeDialog();

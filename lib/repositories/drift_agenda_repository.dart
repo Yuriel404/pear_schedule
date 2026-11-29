@@ -38,7 +38,31 @@ class DriftAgendaRepository extends AgendaRepository {
     final query = database.select(database.agendaEntries)
       ..where((table) => table.accountId.equals(accountId));
     final rows = await query.get();
-    return [for (final row in rows) _toEntry(row)];
+    if (rows.isEmpty) return const [];
+    final reminders = await _readReminders(rows.map((row) => row.id).toList());
+    return [
+      for (final row in rows)
+        _toEntry(row, reminders[row.id] ?? const []),
+    ];
+  }
+
+  /// 读出这批条目挂的提醒，按「提前分钟数」升序整理。
+  Future<Map<String, List<int>>> _readReminders(List<String> entryIds) async {
+    if (entryIds.isEmpty) return const {};
+    final rows = await (database.select(database.agendaReminders)
+          ..where((table) => table.entryId.isIn(entryIds)))
+        .get();
+    final grouped = <String, List<int>>{};
+    for (final row in rows) {
+      final offset = row.offsetMinutes;
+      if (offset == null) continue;
+      final minutesBefore = offset > 0 ? offset : -offset;
+      grouped.putIfAbsent(row.entryId, () => <int>[]).add(minutesBefore);
+    }
+    for (final list in grouped.values) {
+      list.sort();
+    }
+    return grouped;
   }
 
   @override
@@ -62,8 +86,51 @@ class DriftAgendaRepository extends AgendaRepository {
           for (final entry in rows) _toCompanion(accountId, entry),
         ]);
       });
+      await _syncReminders(rows);
     });
   }
+
+  /// 提醒是子表：内容与条目的 reminderOffsets 保持一致。
+  ///
+  /// 条目行在写入时整体覆盖，提醒也整体覆盖；只在集合真的变了时才重建，
+  /// 避免每次保存都白删一遍。
+  Future<void> _syncReminders(List<AgendaEntry> rows) async {
+    if (rows.isEmpty) return;
+    final ids = [for (final row in rows) row.id];
+    final desiredIds = <String>{
+      for (final entry in rows)
+        for (final minutesBefore in entry.reminderOffsets)
+          _reminderRowId(entry.id, minutesBefore),
+    };
+    final existing = await (database.select(database.agendaReminders)
+          ..where((table) => table.entryId.isIn(ids)))
+        .get();
+    final current = {for (final row in existing) row.id};
+    final unchanged =
+        current.length == desiredIds.length &&
+        current.containsAll(desiredIds);
+    if (unchanged) return;
+    await (database.delete(database.agendaReminders)
+          ..where((table) => table.entryId.isIn(ids)))
+        .go();
+    if (desiredIds.isEmpty) return;
+    await database.batch((batch) {
+      batch.insertAll(database.agendaReminders, [
+        for (final entry in rows)
+          for (final minutesBefore in entry.reminderOffsets)
+            AgendaRemindersCompanion.insert(
+              id: _reminderRowId(entry.id, minutesBefore),
+              entryId: entry.id,
+              // 提前为负，准点为 0，与列语义一致。
+              offsetMinutes: Value(-minutesBefore),
+              osNotificationId: 0,
+            ),
+      ]);
+    });
+  }
+
+  String _reminderRowId(String entryId, int minutesBefore) =>
+      '$entryId#reminder#$minutesBefore';
 
   @override
   Future<void> deleteRows(String accountId) async {
@@ -96,7 +163,12 @@ class DriftAgendaRepository extends AgendaRepository {
   /// 全文检索。只返回未软删除的条目。
   Future<List<AgendaEntry>> search(String query, {int limit = 50}) async {
     final rows = await database.search(accountId, query, limit: limit);
-    return [for (final row in rows) _toEntry(row)];
+    if (rows.isEmpty) return const [];
+    final reminders = await _readReminders(rows.map((row) => row.id).toList());
+    return [
+      for (final row in rows)
+        _toEntry(row, reminders[row.id] ?? const []),
+    ];
   }
 
   @override
@@ -108,7 +180,7 @@ class DriftAgendaRepository extends AgendaRepository {
     super.dispose();
   }
 
-  AgendaEntry _toEntry(AgendaEntryRow row) {
+  AgendaEntry _toEntry(AgendaEntryRow row, List<int> reminderOffsets) {
     return AgendaEntry(
       id: row.id,
       kind: row.kind == AgendaEntryKind.todo.name
@@ -131,6 +203,7 @@ class DriftAgendaRepository extends AgendaRepository {
       deadline: AgendaEntry.parseDateKey(row.deadlineKey),
       rrule: row.rrule,
       exdates: AgendaEntry.decodeDateKeys(row.exdatesJson),
+      reminderOffsets: reminderOffsets,
       updatedAt: DateTime.fromMillisecondsSinceEpoch(row.updatedAt),
       deletedAt: row.deletedAt == null
           ? null

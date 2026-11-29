@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
@@ -77,6 +80,13 @@ class AppNotificationService {
     id: 'score_alerts',
     name: '成绩通知',
     description: '教务成绩出现新增、改分或记录变更时提醒',
+  );
+
+  /// 日程提醒频道。用户在系统设置里可以单独关掉它而不影响考试与成绩。
+  static const agendaChannel = (
+    id: 'agenda_reminders',
+    name: '日程提醒',
+    description: '日程与待办到点前提醒',
   );
 
   /// 后台同步记录（**只有开发包会用到**）。
@@ -246,6 +256,139 @@ class AppNotificationService {
 
   String _joinParts(List<String> parts) =>
       parts.where((part) => part.trim().isNotEmpty).join('  ');
+
+  /// 时区是否已就绪。排程要用带时区的绝对时间，未初始化时算出来的时刻是错的。
+  bool _timezoneReady = false;
+
+  /// 初始化时区数据。失败时退回「设备当前偏移」的固定时区：
+  /// 宁可少一次夏令时切换，也不要因为一个平台通道缺实现就整块提醒不可用。
+  Future<bool> _ensureTimezone() async {
+    if (_timezoneReady) return true;
+    tzdata.initializeTimeZones();
+    try {
+      final info = await FlutterTimezone.getLocalTimezone();
+      tz.setLocalLocation(tz.getLocation(info.identifier));
+      _timezoneReady = true;
+      return true;
+    } catch (error) {
+      try {
+        final offset = DateTime.now().timeZoneOffset;
+        tz.setLocalLocation(
+          tz.Location(
+            'LocalOffset',
+            [0],
+            [0],
+            [tz.TimeZone(offset, isDst: false, abbreviation: 'LOCAL')],
+          ),
+        );
+        _timezoneReady = true;
+      } catch (_) {
+        return false;
+      }
+      _diagnostics?.addAction(
+        '读取设备时区  失败，改用固定偏移',
+        detail: '$error',
+        isError: true,
+      );
+      return true;
+    }
+  }
+
+  /// 挂起一条定时通知。
+  ///
+  /// [exact] 为 false 时退回非精确闹钟：系统会在 Doze 窗口里合并唤醒，
+  /// 最多可能延迟十几分钟，这是 Android 14 上未授予精确闹钟权限后的合法降级。
+  Future<bool> scheduleNotification({
+    required int id,
+    required DateTime when,
+    required String title,
+    required String body,
+    required String payload,
+    required bool exact,
+  }) async {
+    if (!await _ensureReady()) return false;
+    if (!await _ensureTimezone()) return false;
+    try {
+      final scheduled = tz.TZDateTime.from(when, tz.local);
+      await _plugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        payload: payload,
+        scheduledDate: scheduled,
+        androidScheduleMode: exact
+            ? AndroidScheduleMode.exactAllowWhileIdle
+            : AndroidScheduleMode.inexactAllowWhileIdle,
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            agendaChannel.id,
+            agendaChannel.name,
+            channelDescription: agendaChannel.description,
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+          iOS: const DarwinNotificationDetails(),
+          macOS: const DarwinNotificationDetails(),
+        ),
+      );
+      return true;
+    } catch (error) {
+      _diagnostics?.addAction('排程日程提醒  失败', detail: '$error', isError: true);
+      return false;
+    }
+  }
+
+  Future<void> cancelNotification(int id) async {
+    if (!await _ensureReady()) return;
+    try {
+      await _plugin.cancel(id: id);
+    } catch (error) {
+      _diagnostics?.addAction('撤销通知  失败', detail: '$error', isError: true);
+    }
+  }
+
+  /// 当前挂起的通知 id 集合。取不到时返回空集：调用方会当成「没有可撤销的」。
+  Future<Set<int>> pendingNotificationIds() async {
+    if (!await _ensureReady()) return const {};
+    try {
+      final pending = await _plugin.pendingNotificationRequests();
+      return {for (final request in pending) request.id};
+    } catch (error) {
+      _diagnostics?.addAction('读取挂起通知  失败', detail: '$error', isError: true);
+      return const {};
+    }
+  }
+
+  /// Android 14+ 是否允许精确闹钟。其它平台恒为 true。
+  Future<bool> exactAlarmsAllowed() async {
+    if (!await _ensureReady()) return false;
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android == null) return true;
+    try {
+      return await android.canScheduleExactNotifications() ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// 跳系统设置申请精确闹钟权限。非 Android 直接返回 true。
+  Future<bool> requestExactAlarmsPermission() async {
+    if (!await _ensureReady()) return false;
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android == null) return true;
+    try {
+      return await android.requestExactAlarmsPermission() ?? false;
+    } catch (error) {
+      _diagnostics?.addAction('申请精确闹钟  失败', detail: '$error', isError: true);
+      return false;
+    }
+  }
 
   Future<bool> _show({
     required int id,

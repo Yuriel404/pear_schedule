@@ -50,6 +50,9 @@ import '../repositories/teacher_schedule_repository.dart';
 import '../repositories/agenda_repository.dart';
 import '../repositories/agenda_repository_factory.dart';
 import '../data/agenda_database.dart';
+import '../data/agenda_guest_merge.dart';
+import '../services/agenda_reminder_gateway.dart';
+import '../services/agenda_reminder_scheduler.dart';
 import '../data/agenda_legacy_migrator.dart';
 import '../services/teacher_directory_store.dart';
 import '../viewmodels/session_actions.dart';
@@ -277,7 +280,9 @@ class AppDependencies {
       // 后加的两种缓存（教师名单、课程教师对照）由各自的仓库自己报账：
       // 统计与清空都写在仓库里，以后再加缓存不必改清理服务的签名。
       extraItems: [
-        // 演示分区：演示数据由内置示例重建，清掉不影响正式学号与游客分区。
+        // 只登记演示分区。正式学号与游客分区的日程是不可再生的用户数据：
+        // 清理页的定位是「清掉之后能自动恢复的缓存」，把用户内容放进来，一次
+        // 误点就会永久丢失。P2 云同步上线前不改变这条边界。
         StorageCleanupExtraItem(
           target: StorageCleanupTarget.demoAgendaData,
           title: '演示模式的日程',
@@ -428,8 +433,23 @@ class AppDependencies {
       storage: preferences,
       repository: agendaRepository,
     );
+    agendaGuestMerge = AgendaGuestMergePolicy(
+      storage: preferences,
+      repository: agendaRepository,
+    );
     account.addListener(_syncAgendaAccount);
     agenda = AgendaViewModel(agendaRepository);
+    // 提醒排程：逻辑在 AgendaReminderScheduler，平台细节在网关里。
+    // 条目任何增删改都会触发一次防抖重排，保证系统里的挂起通知与存档一致。
+    agendaReminderScheduler = AgendaReminderScheduler(
+      gateway: PluginAgendaReminderGateway(
+        notifications: notifications,
+        diagnostics: diagnostics,
+      ),
+    );
+    _agendaChangeSubscription = agendaRepository.changes.listen(
+      (_) => scheduleAgendaRemindersSoon(),
+    );
   }
 
   /// 当前的日程数据分区：演示 → demo，已登录 → 学号，未登录 → guest。
@@ -468,6 +488,9 @@ class AppDependencies {
       }
       await ensureAgendaMigration();
       await _maybePromptGuestMerge(next);
+      // 分区变了：先撤掉旧分区挂起的提醒，再按新分区重排。
+      await agendaReminderScheduler.reset();
+      await scheduleAgendaReminders();
     } catch (error, stack) {
       diagnostics.add(
         step: '日程分区切换失败',
@@ -505,34 +528,80 @@ class AppDependencies {
 
   /// 登录正式学号后，若游客分区还有内容且没问过，提示一次是否并入。
   Future<void> _maybePromptGuestMerge(String accountId) async {
-    if (accountId == AgendaAccounts.guest || accountId == AgendaAccounts.demo) {
-      return;
+    if (await agendaGuestMerge.shouldPrompt(accountId)) {
+      guestMergePrompt.value = accountId;
     }
-    final preferences = await _preferences.open();
-    final promptedKey = 'agenda_guest_merge_prompted_$accountId';
-    if (preferences.getBool(promptedKey) ?? false) return;
-    final pending = await agendaRepository.liveEntryCount(AgendaAccounts.guest);
-    if (pending == 0) return;
-    guestMergePrompt.value = accountId;
   }
 
   /// 把游客日程并入 [accountId]。返回并入条数。
   Future<int> mergeGuestAgenda(String accountId) async {
-    final merged = await agendaRepository.mergeGuestIntoAccount(accountId);
-    await _markGuestMergePrompted(accountId);
+    final merged = await agendaGuestMerge.merge(accountId);
     guestMergePrompt.value = null;
     return merged;
   }
 
-  /// 用户选择「不合并」：只记录已询问，游客数据原样保留。
+  /// 用户选择「暂不并入」：只记录已询问，游客数据原样保留。
   Future<void> dismissGuestMergePrompt(String accountId) async {
-    await _markGuestMergePrompted(accountId);
+    await agendaGuestMerge.markPrompted(accountId);
     guestMergePrompt.value = null;
   }
 
-  Future<void> _markGuestMergePrompted(String accountId) async {
+  /// 防抖后重排提醒：连续保存多条时只在最后一次之后真正对账。
+  void scheduleAgendaRemindersSoon() {
+    _agendaScheduleDebounce?.cancel();
+    _agendaScheduleDebounce = Timer(
+      const Duration(milliseconds: 300),
+      () => unawaited(scheduleAgendaReminders()),
+    );
+  }
+
+  /// 精确闹钟被拒时是否显示引导条。用户点过「知道了」之后不再显示。
+  final ValueNotifier<bool> exactAlarmNoticeVisible = ValueNotifier<bool>(false);
+
+  static const String _exactAlarmNoticeDismissedKey =
+      'agenda_exact_alarm_notice_dismissed';
+
+  /// 立即按当前分区重排提醒。App 回到前台、切换账号、勾选完成后调用。
+  Future<void> scheduleAgendaReminders() async {
+    try {
+      await agendaReminderScheduler.reschedule(agendaRepository.entries);
+      await _refreshExactAlarmNotice();
+    } catch (error) {
+      diagnostics.add(
+        step: '日程提醒排程失败',
+        detail: '$error',
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _refreshExactAlarmNotice() async {
+    final blocked = agendaReminderScheduler.exactAlarmsBlocked.value;
+    if (!blocked || !agendaReminderScheduler.isSupported) {
+      exactAlarmNoticeVisible.value = false;
+      return;
+    }
     final preferences = await _preferences.open();
-    await preferences.setBool('agenda_guest_merge_prompted_$accountId', true);
+    final dismissed =
+        preferences.getBool(_exactAlarmNoticeDismissedKey) ?? false;
+    exactAlarmNoticeVisible.value = !dismissed;
+  }
+
+  /// 关掉精确闹钟引导条，本机不再提示。
+  Future<void> dismissExactAlarmNotice() async {
+    exactAlarmNoticeVisible.value = false;
+    final preferences = await _preferences.open();
+    await preferences.setBool(_exactAlarmNoticeDismissedKey, true);
+  }
+
+  /// 跳系统设置申请精确闹钟权限；授权成功后引导条自动消失。
+  Future<bool> requestExactAlarmPermission() async {
+    final granted = await agendaReminderScheduler.requestExactAlarms();
+    if (granted) {
+      exactAlarmNoticeVisible.value = false;
+      await scheduleAgendaReminders();
+    }
+    return granted;
   }
 
   /// 手动跑一次后台同步（设置页「立即检查一次」）。
@@ -747,6 +816,15 @@ class AppDependencies {
 
   /// 旧存档迁移器。账号恢复完成后由 [ensureAgendaMigration] 调一次。
   late final AgendaLegacyMigrator agendaMigrator;
+
+  /// 游客日程并入本账号的判定策略。
+  late final AgendaGuestMergePolicy agendaGuestMerge;
+
+  /// 日程提醒排程器。
+  late final AgendaReminderScheduler agendaReminderScheduler;
+
+  StreamSubscription<void>? _agendaChangeSubscription;
+  Timer? _agendaScheduleDebounce;
   void dispose() {
     root.dispose();
     login.dispose();
@@ -778,6 +856,9 @@ class AppDependencies {
     scoresRepository.dispose();
     examsRepository.dispose();
     settingsRepository.dispose();
+    _agendaScheduleDebounce?.cancel();
+    _agendaChangeSubscription?.cancel();
+    agendaReminderScheduler.dispose();
     agendaRepository.dispose();
     teacherScheduleRepository.dispose();
     semesterSyncRepository.dispose();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../models/agenda_entry.dart';
 import '../models/agenda_view_mode.dart';
 import '../repositories/agenda_repository.dart';
@@ -263,6 +265,22 @@ class AgendaViewModel extends ViewModel {
 
   void goToToday() => selectDate(today);
 
+  /// 从通知深链进来时要高亮的那条。几秒后自动清掉，只做一次性提示。
+  String? _highlightEntryId;
+  String? get highlightEntryId => _highlightEntryId;
+  Timer? _highlightTimer;
+
+  /// 定位到某条并高亮。通知点击走这里。
+  void focusEntry(String entryId) {
+    _highlightEntryId = entryId;
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(seconds: 4), () {
+      _highlightEntryId = null;
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
   /// 新条目的稳定标识。
   String newId() {
     _createdCounter += 1;
@@ -370,6 +388,12 @@ class AgendaViewModel extends ViewModel {
     final removed = await _repository.clearCompleted();
     if (removed > 0) notifyListeners();
     return removed;
+  }
+
+  @override
+  void dispose() {
+    _highlightTimer?.cancel();
+    super.dispose();
   }
 
   @override

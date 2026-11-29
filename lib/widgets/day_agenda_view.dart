@@ -45,6 +45,7 @@ class DayAgendaView extends StatefulWidget {
     this.bottomObstruction = 0,
     this.showCompleted = false,
     this.previousNightEntries = const [],
+    this.highlightEntryId,
   });
 
   /// 查看的日期（只取年月日）。
@@ -73,6 +74,9 @@ class DayAgendaView extends StatefulWidget {
 
   /// 列表底部需要让出的高度（给悬浮导航条）。
   final double bottomObstruction;
+
+  /// 需要高亮的条目 id（从通知深链进来时用），为空表示不高亮。
+  final String? highlightEntryId;
 
   /// 是否显示已完成的待办。关闭时直接不渲染；打开时集中在顶部「已完成」区，
   /// 不参与时间轴的分列，避免占掉未完成条目的列宽。
@@ -229,7 +233,10 @@ class _DayAgendaViewState extends State<DayAgendaView> {
                             width:
                                 (available - gap * (item.columns - 1)) /
                                 item.columns,
-                            child: _buildBlock(item.block),
+                            child: _withHighlight(
+                              item.block,
+                              _buildBlock(item.block),
+                            ),
                           ),
                       ],
                     );
@@ -495,6 +502,22 @@ class _DayAgendaViewState extends State<DayAgendaView> {
 
   /// 时间轴上的块。已完成的待办不会进到这里：`build` 已把它们抽到顶部折叠行，
   /// 所以这里不需要处理完成态的不透明度与删除线。
+  /// 从通知深链进来时，给目标块加一圈描边，几秒后自动消失。
+  Widget _withHighlight(_AgendaBlock block, Widget child) {
+    final target = widget.highlightEntryId;
+    if (target == null || block.entry?.id != target) return child;
+    return Container(
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppColors.accentDeep(context),
+          width: 2,
+        ),
+      ),
+      child: child,
+    );
+  }
+
   Widget _buildBlock(_AgendaBlock block) {
     final entry = block.entry;
     final isTodo = entry?.isTodo ?? false;

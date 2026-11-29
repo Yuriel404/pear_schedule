@@ -42,6 +42,7 @@ class AgendaEntry {
     this.deadline,
     this.rrule,
     this.exdates = const [],
+    this.reminderOffsets = const [],
     this.updatedAt,
     this.deletedAt,
     this.version = 1,
@@ -79,6 +80,12 @@ class AgendaEntry {
 
   /// 重复规则的例外日期（`yyyy-MM-dd`），P0 阶段只存不用。
   final List<String> exdates;
+
+  /// 提醒：相对开始时刻提前的分钟数，0 表示准点。
+  ///
+  /// 只有「有确定时刻」的条目能配提醒：全天日程与没有截止时刻的待办没有时间
+  /// 锚点，编辑器不会给出这一项。
+  final List<int> reminderOffsets;
 
   /// 最后一次写入时间。为 null 表示创建后从未修改（此时以 [createdAt] 计）。
   final DateTime? updatedAt;
@@ -175,6 +182,7 @@ class AgendaEntry {
     DateTime? deadline,
     String? rrule,
     List<String>? exdates,
+    List<int>? reminderOffsets,
     DateTime? updatedAt,
     DateTime? deletedAt,
     int? version,
@@ -203,6 +211,7 @@ class AgendaEntry {
       deadline: clearDeadline ? null : deadline ?? this.deadline,
       rrule: rrule ?? this.rrule,
       exdates: exdates ?? this.exdates,
+      reminderOffsets: reminderOffsets ?? this.reminderOffsets,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: clearDeletedAt ? null : deletedAt ?? this.deletedAt,
       version: version ?? this.version,
@@ -227,6 +236,7 @@ class AgendaEntry {
     if (deadline != null) 'deadline': deadlineKey,
     if (rrule != null && rrule!.isNotEmpty) 'rrule': rrule,
     if (exdates.isNotEmpty) 'exdates': exdates,
+    if (reminderOffsets.isNotEmpty) 'reminders': reminderOffsets,
     if (updatedAt != null) 'updatedAt': updatedAt!.millisecondsSinceEpoch,
     if (deletedAt != null) 'deletedAt': deletedAt!.millisecondsSinceEpoch,
     if (version != 1) 'version': version,
@@ -271,6 +281,7 @@ class AgendaEntry {
           ? null
           : json['rrule'].toString().trim(),
       exdates: _readDateKeys(json['exdates']),
+      reminderOffsets: readReminderOffsets(json['reminders']),
       updatedAt: _readEpoch(json['updatedAt']),
       deletedAt: _readEpoch(json['deletedAt']),
       version: _readVersion(json['version']),
@@ -300,6 +311,23 @@ class AgendaEntry {
       for (final item in raw)
         if (parseDateKey(item?.toString()) != null) item.toString(),
     ];
+  }
+
+  /// 允许的提醒提前量（分钟）。0 为准点，1440 为提前一天。
+  static const List<int> allowedReminderOffsets = [0, 5, 15, 30, 60, 1440];
+
+  /// 解析并过滤提醒提前量：只保留白名单内的值，去重后升序。
+  static List<int> readReminderOffsets(Object? raw) {
+    if (raw is! List) return const [];
+    final values = <int>{};
+    for (final item in raw) {
+      final value = item is num ? item.toInt() : int.tryParse('$item');
+      if (value == null) continue;
+      if (!allowedReminderOffsets.contains(value)) continue;
+      values.add(value);
+    }
+    final sorted = values.toList()..sort();
+    return sorted;
   }
 
   static int _readVersion(Object? raw) {

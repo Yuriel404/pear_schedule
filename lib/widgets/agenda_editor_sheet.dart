@@ -63,6 +63,7 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
   late bool _allDay;
   late String _courseKey;
   late String _courseTitle;
+  late Set<int> _reminders;
   String? _error;
 
   // 切到待办时把日程的草稿暂存起来，切回日程原样恢复。
@@ -72,6 +73,11 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
   bool _stashAllDay = false;
 
   bool get _isTodo => _kind == AgendaEntryKind.todo;
+
+  /// 有没有确定的时刻。全天日程与没有截止时刻的待办算不出提醒时间，
+  /// 因此不给提醒选项，而不是给一个会被忽略的开关。
+  bool get _hasTimeAnchor =>
+      _date != null && _startMinute != null && (_isTodo || !_allDay);
 
   @override
   void initState() {
@@ -87,6 +93,7 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
     _allDay = initial.allDay;
     _courseKey = initial.courseKey;
     _courseTitle = initial.courseTitle;
+    _reminders = {...initial.reminderOffsets};
     if (initial.kind == AgendaEntryKind.event) {
       _stashEventStart = initial.startMinute;
       _stashEventEnd = initial.endMinute;
@@ -186,6 +193,10 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
                           ),
                           decoration: _fieldDecoration(context, '地点'),
                         ),
+                      ],
+                      if (_hasTimeAnchor) ...[
+                        const SizedBox(height: 12),
+                        _buildReminderRow(),
                       ],
                       const SizedBox(height: 12),
                       TextField(
@@ -340,6 +351,51 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
             : () => setState(() => _startMinute = null),
       ),
     ];
+  }
+
+  /// 提醒选择：可多选，点一下加上，再点一下去掉。
+  Widget _buildReminderRow() {
+    final options = <(int, String)>[
+      (0, '准点'),
+      (5, '提前 5 分钟'),
+      (15, '提前 15 分钟'),
+      (30, '提前 30 分钟'),
+      (60, '提前 1 小时'),
+      (1440, '提前 1 天'),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '提醒',
+          style: TextStyle(
+            fontSize: 12.5,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final option in options)
+              FilterChip(
+                label: Text(option.$2),
+                selected: _reminders.contains(option.$1),
+                onSelected: (selected) {
+                  setState(() {
+                    if (selected) {
+                      _reminders.add(option.$1);
+                    } else {
+                      _reminders.remove(option.$1);
+                    }
+                  });
+                },
+              ),
+          ],
+        ),
+      ],
+    );
   }
 
   Widget _buildCourseRow() {
@@ -522,6 +578,15 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
       courseTitle: _courseTitle,
       createdAt: widget.initial.createdAt,
       completedAt: widget.initial.completedAt,
+      // 编辑不改这些字段，但要原样带回去：重建对象时漏掉就等于把它们清空了。
+      deadline: widget.initial.deadline,
+      rrule: widget.initial.rrule,
+      exdates: widget.initial.exdates,
+      updatedAt: widget.initial.updatedAt,
+      version: widget.initial.version,
+      reminderOffsets: _hasTimeAnchor
+          ? (_reminders.toList()..sort())
+          : const <int>[],
     );
     Navigator.of(context).pop(AgendaEditorResult.save(entry));
   }

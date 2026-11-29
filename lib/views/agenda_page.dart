@@ -11,6 +11,7 @@ import '../models/agenda_schedule_link.dart';
 import '../models/course_block_data.dart';
 import '../viewmodels/agenda_view_model.dart';
 import '../widgets/agenda_course_sheet.dart';
+import '../widgets/reminder_permission_banner.dart';
 import '../widgets/day_agenda_view.dart';
 import '../widgets/agenda_editor_sheet.dart';
 
@@ -167,6 +168,7 @@ class _AgendaPageState extends State<AgendaPage> {
               children: [
                 _buildMonthRow(viewModel),
                 const SizedBox(height: 6),
+                const ReminderPermissionBanner(),
                 _buildModeSwitch(viewModel),
                 const SizedBox(height: 8),
                 if (viewModel.viewMode == AgendaViewMode.grouped)
@@ -197,6 +199,7 @@ class _AgendaPageState extends State<AgendaPage> {
                         viewModel.draftEvent().copyWith(allDay: true),
                       ),
                       // 二级页铺满整屏，底部导航条被路由盖住，不需要再让位。
+                      highlightEntryId: viewModel.highlightEntryId,
                       bottomObstruction: 0,
                       showCompleted: viewModel.showCompleted,
                     ),
