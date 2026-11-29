@@ -1,3 +1,5 @@
+import 'package:njust_schedule/data/agenda_database.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
@@ -62,7 +64,11 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    final dependencies = AppDependencies(storage: _MemoryStorage());
+    final dependencies = AppDependencies(
+      storage: _MemoryStorage(),
+      // 日程仓库在移动端走 Drift：测试里给一个内存库，不碰真实文件。
+      agendaDatabase: AgendaDatabase(NativeDatabase.memory()),
+    );
     // 依赖里带了定时器（诊断上报、会话落盘等），不释放会让测试框架报
     // "A Timer is still pending"。
     addTearDown(dependencies.dispose);

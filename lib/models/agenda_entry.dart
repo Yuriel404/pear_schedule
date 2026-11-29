@@ -39,6 +39,12 @@ class AgendaEntry {
     this.courseTitle = '',
     required this.createdAt,
     this.completedAt,
+    this.deadline,
+    this.rrule,
+    this.exdates = const [],
+    this.updatedAt,
+    this.deletedAt,
+    this.version = 1,
   });
 
   final String id;
@@ -63,7 +69,36 @@ class AgendaEntry {
   final DateTime createdAt;
   final DateTime? completedAt;
 
+  /// 硬性截止日。与 [date]（执行日）分离：待办可以「今天做、周五交」。
+  ///
+  /// P0 阶段恒为 null 且不开放界面，字段先落位，避免 P1 再加一次表结构迁移。
+  final DateTime? deadline;
+
+  /// RFC 5545 重复规则。null 表示不重复，P0 阶段只存不用。
+  final String? rrule;
+
+  /// 重复规则的例外日期（`yyyy-MM-dd`），P0 阶段只存不用。
+  final List<String> exdates;
+
+  /// 最后一次写入时间。为 null 表示创建后从未修改（此时以 [createdAt] 计）。
+  final DateTime? updatedAt;
+
+  /// 软删除时间。非 null 的条目不再出现在任何常规查询与检索里，
+  /// 但仍留在本地，供撤销与后续同步墓碑使用。
+  final DateTime? deletedAt;
+
+  /// 乐观锁版本号。每次成功写入 +1，用于多端同步的字段级比较。
+  final int version;
+
   bool get isTodo => kind == AgendaEntryKind.todo;
+
+  bool get isDeleted => deletedAt != null;
+
+  /// 用于同步与提醒对账的「最后写入时间」。
+  DateTime get effectiveUpdatedAt => updatedAt ?? createdAt;
+
+  /// 硬性截止日的 `yyyy-MM-dd`；未设置时返回空串。
+  String get deadlineKey => deadline == null ? '' : formatDateKey(deadline!);
 
   bool get isEvent => kind == AgendaEntryKind.event;
 
@@ -137,10 +172,18 @@ class AgendaEntry {
     String? courseTitle,
     DateTime? createdAt,
     DateTime? completedAt,
+    DateTime? deadline,
+    String? rrule,
+    List<String>? exdates,
+    DateTime? updatedAt,
+    DateTime? deletedAt,
+    int? version,
     bool clearDate = false,
     bool clearStartMinute = false,
     bool clearEndMinute = false,
     bool clearCompletedAt = false,
+    bool clearDeadline = false,
+    bool clearDeletedAt = false,
   }) {
     return AgendaEntry(
       id: id ?? this.id,
@@ -157,6 +200,12 @@ class AgendaEntry {
       courseTitle: courseTitle ?? this.courseTitle,
       createdAt: createdAt ?? this.createdAt,
       completedAt: clearCompletedAt ? null : completedAt ?? this.completedAt,
+      deadline: clearDeadline ? null : deadline ?? this.deadline,
+      rrule: rrule ?? this.rrule,
+      exdates: exdates ?? this.exdates,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: clearDeletedAt ? null : deletedAt ?? this.deletedAt,
+      version: version ?? this.version,
     );
   }
 
@@ -175,6 +224,12 @@ class AgendaEntry {
     if (courseTitle.isNotEmpty) 'courseTitle': courseTitle,
     'createdAt': createdAt.millisecondsSinceEpoch,
     if (completedAt != null) 'completedAt': completedAt!.millisecondsSinceEpoch,
+    if (deadline != null) 'deadline': deadlineKey,
+    if (rrule != null && rrule!.isNotEmpty) 'rrule': rrule,
+    if (exdates.isNotEmpty) 'exdates': exdates,
+    if (updatedAt != null) 'updatedAt': updatedAt!.millisecondsSinceEpoch,
+    if (deletedAt != null) 'deletedAt': deletedAt!.millisecondsSinceEpoch,
+    if (version != 1) 'version': version,
   };
 
   /// 解析一条存档记录。字段缺失或非法时返回 null，由调用方跳过该条，
@@ -211,7 +266,46 @@ class AgendaEntry {
       courseTitle: json['courseTitle']?.toString() ?? '',
       createdAt: created,
       completedAt: completed,
+      deadline: parseDateKey(json['deadline']?.toString()),
+      rrule: (json['rrule']?.toString().trim().isEmpty ?? true)
+          ? null
+          : json['rrule'].toString().trim(),
+      exdates: _readDateKeys(json['exdates']),
+      updatedAt: _readEpoch(json['updatedAt']),
+      deletedAt: _readEpoch(json['deletedAt']),
+      version: _readVersion(json['version']),
     );
+  }
+
+  /// 解码重复规则的例外日期列表（存储里是 JSON 数组文本）。
+  static List<String> decodeDateKeys(String? raw) {
+    final text = raw?.trim() ?? '';
+    if (text.isEmpty) return const [];
+    try {
+      return _readDateKeys(jsonDecode(text));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 编码例外日期列表；空列表返回 `[]`，与存档默认值一致。
+  static String encodeDateKeys(List<String> keys) {
+    if (keys.isEmpty) return '[]';
+    return jsonEncode(keys);
+  }
+
+  static List<String> _readDateKeys(Object? raw) {
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (parseDateKey(item?.toString()) != null) item.toString(),
+    ];
+  }
+
+  static int _readVersion(Object? raw) {
+    final value = raw is num ? raw.toInt() : int.tryParse('${raw ?? ''}');
+    if (value == null || value < 1) return 1;
+    return value;
   }
 
   static int? _readMinute(Object? raw, {int max = 24 * 60}) {
@@ -273,18 +367,37 @@ class AgendaEntry {
   }
 
   /// 解码存档；任何异常都退化成空列表，不向界面抛错。
-  static List<AgendaEntry> decodeAll(String? raw) {
+  static List<AgendaEntry> decodeAll(String? raw) => decodeWithReport(raw).entries;
+
+  /// 解码存档并给出损坏统计。迁移器要靠它区分「空存档」与「坏存档」，
+  /// 后者不能当成空数据直接丢弃。
+  static AgendaDecodeReport decodeWithReport(String? raw) {
     final text = raw?.trim() ?? '';
-    if (text.isEmpty) return const [];
+    if (text.isEmpty) return const AgendaDecodeReport(entries: [], corrupt: false);
     try {
       final payload = jsonDecode(text);
-      if (payload is! List) return const [];
-      final entries = <AgendaEntry>[
-        for (final item in payload) ?AgendaEntry.fromJson(item),
-      ];
-      return entries..sort(compareEntries);
+      if (payload is! List) {
+        return const AgendaDecodeReport(entries: [], corrupt: true);
+      }
+      final entries = <AgendaEntry>[];
+      var invalid = 0;
+      for (final item in payload) {
+        final entry = AgendaEntry.fromJson(item);
+        if (entry == null) {
+          invalid++;
+        } else {
+          entries.add(entry);
+        }
+      }
+      entries.sort(compareEntries);
+      return AgendaDecodeReport(
+        entries: entries,
+        corrupt: false,
+        invalid: invalid,
+        total: payload.length,
+      );
     } catch (_) {
-      return const [];
+      return const AgendaDecodeReport(entries: [], corrupt: true);
     }
   }
 
@@ -309,4 +422,24 @@ class AgendaEntry {
     }
     return left.createdAt.compareTo(right.createdAt);
   }
+}
+
+/// 一次存档解码的结果。
+///
+/// [corrupt] 表示整份文本不是合法 JSON 数组；[invalid] 是数组里解析失败的
+/// 单条数量。两者都为 0 才是「干净的空存档」。
+class AgendaDecodeReport {
+  const AgendaDecodeReport({
+    required this.entries,
+    required this.corrupt,
+    this.invalid = 0,
+    this.total = 0,
+  });
+
+  final List<AgendaEntry> entries;
+  final bool corrupt;
+  final int invalid;
+  final int total;
+
+  bool get isEmpty => entries.isEmpty && !corrupt && invalid == 0;
 }

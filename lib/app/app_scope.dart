@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../repositories/notice_repository.dart';
 import '../repositories/common_links_repository.dart';
 import '../repositories/credits_repository.dart';
@@ -46,6 +48,9 @@ import '../repositories/classroom_schedule_repository.dart';
 import '../repositories/course_teacher_repository.dart';
 import '../repositories/teacher_schedule_repository.dart';
 import '../repositories/agenda_repository.dart';
+import '../repositories/agenda_repository_factory.dart';
+import '../data/agenda_database.dart';
+import '../data/agenda_legacy_migrator.dart';
 import '../services/teacher_directory_store.dart';
 import '../viewmodels/session_actions.dart';
 import '../viewmodels/root_view_model.dart';
@@ -77,6 +82,8 @@ class AppDependencies {
     PreferencesService? storage,
     NjustJwcService? api,
     ImagePickerService? images,
+    // 测试用：传一个内存库，避免测试进程去碰真实数据库文件。
+    AgendaDatabase? agendaDatabase,
   }) {
     final preferences = storage ?? SharedPreferencesService();
     _preferences = preferences;
@@ -270,6 +277,17 @@ class AppDependencies {
       // 后加的两种缓存（教师名单、课程教师对照）由各自的仓库自己报账：
       // 统计与清空都写在仓库里，以后再加缓存不必改清理服务的签名。
       extraItems: [
+        // 演示分区：演示数据由内置示例重建，清掉不影响正式学号与游客分区。
+        StorageCleanupExtraItem(
+          target: StorageCleanupTarget.demoAgendaData,
+          title: '演示模式的日程',
+          description: '本地演示里新增的日程与待办',
+          note: '清除后重新进入演示会重新生成示例内容',
+          measure: () => agendaRepository.partitionBytes(AgendaAccounts.demo),
+          clear: () async {
+            await agendaRepository.wipePartition(AgendaAccounts.demo);
+          },
+        ),
         StorageCleanupExtraItem(
           target: StorageCleanupTarget.teacherDirectoryCache,
           title: '教师名单缓存',
@@ -396,10 +414,125 @@ class AppDependencies {
     // 师生服务平台（在线咨询）：同一个 ehall 旧门户的微应用，带提问 / 追问 /
     // 删除等学生本人可用的写操作；Web 端同样受跨域限制不提供入口。
     zxzxConsult = ZxzxConsultViewModel(_api);
-    // 日程与待办：本地数据，不按学号分档、不随账号清理。构造时自行读盘，
-    // 不阻塞首屏；读完后会通过 notifyListeners 刷新界面。
-    agendaRepository = LocalAgendaRepository(preferences);
+    // 日程与待办：按数据分区隔离（正式学号 / guest / demo）。移动端与桌面端走
+    // Drift，Web 端走 SharedPreferences，两者行为由共享契约测试约束。
+    // 构造时按「此刻的账号状态」定分区；账号恢复与登录退出后由
+    // [_syncAgendaAccount] 切到新分区，切号不会串数据。
+    agendaRepository = createAgendaRepository(
+      preferences: preferences,
+      accountId: agendaAccountId(),
+      database: agendaDatabase,
+      ownsDatabase: true,
+    );
+    agendaMigrator = AgendaLegacyMigrator(
+      storage: preferences,
+      repository: agendaRepository,
+    );
+    account.addListener(_syncAgendaAccount);
     agenda = AgendaViewModel(agendaRepository);
+  }
+
+  /// 当前的日程数据分区：演示 → demo，已登录 → 学号，未登录 → guest。
+  String agendaAccountId() => AgendaAccounts.of(
+    demoActive: demoSession.active,
+    username: account.savedUsername,
+  );
+
+  /// 游客日程并入本账号的一次性询问。非空表示「该问这个学号了」，
+  /// 由界面弹一次确认框后调用 [mergeGuestAgenda] 或 [dismissGuestMergePrompt]。
+  final ValueNotifier<String?> guestMergePrompt = ValueNotifier<String?>(null);
+
+  bool _agendaMigrationStarted = false;
+  bool _applyingAgendaAccount = false;
+
+  /// 账号状态变化时切换日程分区，并补做一次旧存档迁移。
+  ///
+  /// 账号恢复发生在根 ViewModel 的启动流程里，早于任何界面读取日程；
+  /// 恢复结束会 `notifyListeners`，迁移因此总能拿到正确的归属分区。
+  void _syncAgendaAccount() {
+    if (_applyingAgendaAccount) return;
+    unawaited(_applyAgendaAccount(agendaAccountId()));
+  }
+
+  Future<void> _applyAgendaAccount(String next) async {
+    if (_applyingAgendaAccount) return;
+    _applyingAgendaAccount = true;
+    try {
+      final previous = agendaRepository.accountId;
+      if (next != previous) {
+        await agendaRepository.switchAccount(next);
+      }
+      // 退出演示：演示分区整档清掉，下次进演示不残留上次的内容。
+      if (previous == AgendaAccounts.demo && next != AgendaAccounts.demo) {
+        await agendaRepository.wipePartition(AgendaAccounts.demo);
+      }
+      await ensureAgendaMigration();
+      await _maybePromptGuestMerge(next);
+    } catch (error, stack) {
+      diagnostics.add(
+        step: '日程分区切换失败',
+        detail: '$error\n$stack',
+        isError: true,
+      );
+    } finally {
+      _applyingAgendaAccount = false;
+    }
+  }
+
+  /// 迁移旧版无分区存档。幂等，可重复调用。
+  Future<AgendaLegacyMigrationReport> ensureAgendaMigration() async {
+    if (_agendaMigrationStarted) {
+      return const AgendaLegacyMigrationReport(
+        imported: 0,
+        skippedReason: 'already-migrated',
+      );
+    }
+    _agendaMigrationStarted = true;
+    final report = await agendaMigrator.run(
+      accountId: agendaRepository.accountId,
+    );
+    if (report.imported > 0 || report.corrupt || report.invalid > 0) {
+      diagnostics.add(
+        step: '日程旧存档迁移',
+        detail:
+            '并入 ${report.imported} 条，跳过 ${report.invalid} 条，'
+            '整份损坏：${report.corrupt}',
+        isError: report.corrupt,
+      );
+    }
+    return report;
+  }
+
+  /// 登录正式学号后，若游客分区还有内容且没问过，提示一次是否并入。
+  Future<void> _maybePromptGuestMerge(String accountId) async {
+    if (accountId == AgendaAccounts.guest || accountId == AgendaAccounts.demo) {
+      return;
+    }
+    final preferences = await _preferences.open();
+    final promptedKey = 'agenda_guest_merge_prompted_$accountId';
+    if (preferences.getBool(promptedKey) ?? false) return;
+    final pending = await agendaRepository.liveEntryCount(AgendaAccounts.guest);
+    if (pending == 0) return;
+    guestMergePrompt.value = accountId;
+  }
+
+  /// 把游客日程并入 [accountId]。返回并入条数。
+  Future<int> mergeGuestAgenda(String accountId) async {
+    final merged = await agendaRepository.mergeGuestIntoAccount(accountId);
+    await _markGuestMergePrompted(accountId);
+    guestMergePrompt.value = null;
+    return merged;
+  }
+
+  /// 用户选择「不合并」：只记录已询问，游客数据原样保留。
+  Future<void> dismissGuestMergePrompt(String accountId) async {
+    await _markGuestMergePrompted(accountId);
+    guestMergePrompt.value = null;
+  }
+
+  Future<void> _markGuestMergePrompted(String accountId) async {
+    final preferences = await _preferences.open();
+    await preferences.setBool('agenda_guest_merge_prompted_$accountId', true);
   }
 
   /// 手动跑一次后台同步（设置页「立即检查一次」）。
@@ -611,6 +744,9 @@ class AppDependencies {
 
   /// 日程与待办的界面状态（日程页与课表单日视图共用）。
   late final AgendaViewModel agenda;
+
+  /// 旧存档迁移器。账号恢复完成后由 [ensureAgendaMigration] 调一次。
+  late final AgendaLegacyMigrator agendaMigrator;
   void dispose() {
     root.dispose();
     login.dispose();

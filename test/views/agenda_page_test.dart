@@ -1,3 +1,5 @@
+import 'package:njust_schedule/data/agenda_database.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
@@ -47,7 +49,11 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
 
-    final dependencies = AppDependencies(storage: _MemoryStorage());
+    final dependencies = AppDependencies(
+      storage: _MemoryStorage(),
+      // 日程仓库在移动端走 Drift：测试里给一个内存库，不碰真实文件。
+      agendaDatabase: AgendaDatabase(NativeDatabase.memory()),
+    );
     addTearDown(dependencies.dispose);
     await dependencies.settingsRepository.restore();
     await dependencies.agenda.ready;

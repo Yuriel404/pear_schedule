@@ -227,7 +227,7 @@ void main() {
     test('周日仍算在本周内', () async {
       // 2026-11-29 是周日。
       final sunday = AgendaViewModel(
-        MemoryAgendaRepository([
+        MemoryAgendaRepository.withEntries([
           _todo(id: 'sunday', date: DateTime(2026, 11, 29)),
         ]),
         now: () => _now,
