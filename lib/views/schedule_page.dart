@@ -1494,17 +1494,12 @@ class _SchedulePlaceholder extends StatelessWidget {
 
 /// 课表页顶部的「课表 / 日程」切换。
 ///
-/// 放在 Hero 首行、与「第 X 周」同一行：它只是换一种看法，单独占一行会把
-/// 课表往下推 34 像素。因此这里不用带文字的胶囊，改用两个图标按钮，
-/// 宽度只有 56 像素，学期名不会被挤掉。
+/// 只有一个圆形按钮：外圈是循环箭头，正中写当前视图（日 / 周）。点一下换边。
+/// 这样只占一个 28 到 30 像素的圆，嵌在 Hero 首行「第 X 周」左侧，学期名不会
+/// 被挤掉，也不用在主题色卡片上贴两块异色块。
 ///
-/// 窄屏（与页面其它地方的 compact 判定一致，小于 420 逻辑像素）只留一个
-/// 按钮，显示「要切到的那一边」的图标，避免和第 X 周、更多按钮一起把学期名
-/// 挤压成省略号。
-///
-/// 配色只用白色系：Hero 底色本身是主题色，选中态用白色实心底，未选中态用
-/// 白色 14% 透明底。以前选中用深色 accentDeep、未选中用近白的 cardSoft，
-/// 等于在主题色卡片上再贴两块不同颜色的膏药。
+/// 显示的是**当前**状态而不是目标状态：按钮的形状已经表达了「可切换」，
+/// 中心再写一个「要切到哪」会让人每次都要想一遍现在到底在哪一屏。
 class _ScheduleViewToggle extends StatelessWidget {
   const _ScheduleViewToggle({
     required this.dayMode,
@@ -1518,94 +1513,43 @@ class _ScheduleViewToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 窄屏与页面其它地方的 compact 判定保持一致：小于 420 逻辑像素时，
-    // 右侧已经放了「第 X 周」与「更多」，再塞两个按钮会把学期名挤成省略号。
-    if (compact) {
-      // 只显示「切过去」那一侧的图标，点一下换边。
-      final target = !dayMode;
-      return Tooltip(
-        message: target ? '切换到日程' : '切换到课表',
-        child: _SegmentButton(
-          icon: target
-              ? Icons.view_day_rounded
-              : Icons.calendar_view_week_rounded,
-          selected: true,
-          size: 28,
-          onTap: () => onChanged(target),
-        ),
-      );
-    }
-    const size = 30.0;
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: AppColors.heroOnSurface(context).withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _SegmentButton(
-            icon: Icons.calendar_view_week_rounded,
-            selected: !dayMode,
-            size: size,
-            tooltip: '课表',
-            onTap: () => onChanged(false),
-          ),
-          _SegmentButton(
-            icon: Icons.view_day_rounded,
-            selected: dayMode,
-            size: size,
-            tooltip: '日程',
-            onTap: () => onChanged(true),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SegmentButton extends StatelessWidget {
-  const _SegmentButton({
-    required this.icon,
-    required this.selected,
-    required this.size,
-    required this.onTap,
-    this.tooltip,
-  });
-
-  final IconData icon;
-  final bool selected;
-  final double size;
-  final VoidCallback onTap;
-  final String? tooltip;
-
-  @override
-  Widget build(BuildContext context) {
-    final button = Material(
-      color: selected
-          ? AppColors.heroOnSurface(context).withValues(alpha: 0.92)
-          : Colors.transparent,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: SizedBox(
-          width: size,
-          height: size,
-          child: Icon(
-            icon,
-            size: size * 0.56,
-            color: selected
-                ? AppColors.accentDeep(context)
-                : AppColors.heroOnSurface(context).withValues(alpha: 0.72),
+    final size = compact ? 28.0 : 30.0;
+    final accent = AppColors.accentDeep(context);
+    return Tooltip(
+      message: dayMode ? '当前是日程，点按切换到课表' : '当前是课表，点按切换到日程',
+      child: Material(
+        color: AppColors.heroOnSurface(context).withValues(alpha: 0.94),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => onChanged(!dayMode),
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // 循环箭头压得很淡：它只提示「这里可以换」，信息量在中间那个字。
+                Icon(
+                  Icons.autorenew_rounded,
+                  size: size,
+                  color: accent.withValues(alpha: 0.38),
+                ),
+                Text(
+                  dayMode ? '日' : '周',
+                  style: TextStyle(
+                    fontSize: size * 0.36,
+                    height: 1,
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
-    final message = tooltip;
-    if (message == null) return button;
-    return Tooltip(message: message, child: button);
   }
 }
 
