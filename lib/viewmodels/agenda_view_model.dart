@@ -4,7 +4,7 @@ import '../repositories/agenda_repository.dart';
 import 'view_model.dart';
 
 /// 日程页的一个分组。
-enum AgendaGroup { today, thisWeek, later, unscheduled, completed }
+enum AgendaGroup { overdue, today, thisWeek, later, unscheduled, completed }
 
 class AgendaGroupData {
   const AgendaGroupData(this.group, this.entries);
@@ -14,6 +14,8 @@ class AgendaGroupData {
 
   String get label {
     switch (group) {
+      case AgendaGroup.overdue:
+        return '已逾期';
       case AgendaGroup.today:
         return '今天';
       case AgendaGroup.thisWeek:
@@ -89,19 +91,21 @@ class AgendaViewModel extends ViewModel {
   List<AgendaEntry> get selectedDayEntries =>
       _repository.entriesOn(_selectedDate);
 
-  /// 待落时间轴的条目：有日期且有时刻。
+  /// 有日期且有时刻的条目。
   ///
-  /// 已完成的待办**保留**在时间轴上（划线显示），不隐藏。曾经把它过滤掉，
-  /// 结果是「一打钩条目就消失」，看起来像被删了。
+  /// 这里**不过滤**已完成待办：单日视图要按 `showCompleted` 决定它们的去向。
+  /// 实际渲染时，`DayAgendaView` 会把已完成的待办抽到顶部折叠行，
+  /// 时间轴上只画未完成的条目。
   List<AgendaEntry> get selectedDayTimedEntries {
     final list = selectedDayEntries.where((entry) => entry.isTimed).toList();
     list.sort(AgendaEntry.compareEntries);
     return list;
   }
 
-  /// 落在选中日期顶部固定区的条目：全天日程、没有时刻的当天待办。
+  /// 落在选中日期顶部固定区的候选：全天日程、没有时刻的当天待办。
   ///
-  /// 已完成的同样保留，与时间轴保持一致。
+  /// 同样不过滤已完成待办，由 `DayAgendaView` 按 `showCompleted` 分流：
+  /// 已完成的进顶部折叠行，其余才画成普通行。
   List<AgendaEntry> get selectedDayAllDayEntries {
     final list = selectedDayEntries.where((entry) => !entry.isTimed).toList();
     list.sort(AgendaEntry.compareEntries);
@@ -164,8 +168,15 @@ class AgendaViewModel extends ViewModel {
         continue;
       }
       final day = AgendaEntry.dayOnly(date);
-      if (!day.isAfter(today)) {
-        // 逾期未完成的条目归入「今天」，避免出现一个看不到的分组。
+      if (day.isBefore(today)) {
+        // 只有「未完成的待办」算逾期，单独成组。过去的日程不进逾期：
+        // 日程没有完成状态，过期只表示时间已过，归到「今天」保持可见即可。
+        if (entry.isTodo && !entry.done) {
+          buckets[AgendaGroup.overdue]!.add(entry);
+        } else {
+          buckets[AgendaGroup.today]!.add(entry);
+        }
+      } else if (AgendaEntry.isSameDay(day, today)) {
         buckets[AgendaGroup.today]!.add(entry);
       } else if (!day.isAfter(weekEnd)) {
         buckets[AgendaGroup.thisWeek]!.add(entry);
@@ -187,6 +198,57 @@ class AgendaViewModel extends ViewModel {
       result.add(AgendaGroupData(group, list));
     }
     return result;
+  }
+
+  /// 逾期未完成的待办条数。
+  int get overdueTodoCount => [
+    for (final entry in entries)
+      if (_isOverdue(entry)) entry,
+  ].length;
+
+  /// 某门课是否有逾期未完成的待办，用于课程卡圆点换成警示色。
+  bool hasOverdueTodoForCourse(String courseKey) {
+    if (courseKey.trim().isEmpty) return false;
+    return entries.any(
+      (entry) => entry.courseKey == courseKey && _isOverdue(entry),
+    );
+  }
+
+  bool _isOverdue(AgendaEntry entry) {
+    final date = entry.date;
+    if (date == null || !entry.isTodo || entry.done) return false;
+    return AgendaEntry.dayOnly(date).isBefore(today);
+  }
+
+  /// 上一次批量顺延前的快照，供撤销使用。
+  List<AgendaEntry> _lastOverdueShift = const [];
+
+  /// 把全部逾期未完成待办顺延到今天，返回条数。
+  Future<int> shiftOverdueToToday() async {
+    final overdue = [
+      for (final entry in entries)
+        if (_isOverdue(entry)) entry,
+    ];
+    if (overdue.isEmpty) return 0;
+    final today = this.today;
+    _lastOverdueShift = overdue;
+    for (final entry in overdue) {
+      await _repository.upsert(entry.copyWith(date: today));
+    }
+    notifyListeners();
+    return overdue.length;
+  }
+
+  /// 撤销上一次顺延，返回恢复条数。
+  Future<int> undoOverdueShift() async {
+    final snapshot = _lastOverdueShift;
+    if (snapshot.isEmpty) return 0;
+    _lastOverdueShift = const [];
+    for (final entry in snapshot) {
+      await _repository.upsert(entry);
+    }
+    notifyListeners();
+    return snapshot.length;
   }
 
   void selectDate(DateTime date) {

@@ -39,19 +39,51 @@ class _AgendaPageState extends State<AgendaPage> {
   /// 当前可见的周页。翻页不改选中日期，只改这个。
   int _weekPage = _homePage;
 
+  AgendaViewModel? _agenda;
+  DateTime? _lastSyncedDate;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_weekController != null) return;
-    final date = AppScope.of(context).agenda.selectedDate;
+    final agenda = AppScope.of(context).agenda;
+    final date = agenda.selectedDate;
     _weekAnchor = date.subtract(Duration(days: date.weekday - 1));
     _weekController = PageController(initialPage: _homePage);
+    _agenda = agenda;
+    _lastSyncedDate = date;
+    agenda.addListener(_syncWeekToSelectedDate);
   }
 
   @override
   void dispose() {
+    _agenda?.removeListener(_syncWeekToSelectedDate);
     _weekController?.dispose();
     super.dispose();
+  }
+
+  /// 选中日期一变就把周条滚到对应周。
+  ///
+  /// 只跟日期走，不跟翻页走：手动翻页只改 `_weekPage`，不会触发 ViewModel 通知，
+  /// 所以「翻页不改选中日期」的规则不受影响。覆盖三条路径：从清单切回时间轴、
+  /// 保存提示条点「查看」、日期选择器跳日。
+  void _syncWeekToSelectedDate() {
+    final agenda = _agenda;
+    final controller = _weekController;
+    if (agenda == null || controller == null) return;
+    final date = agenda.selectedDate;
+    final last = _lastSyncedDate;
+    _lastSyncedDate = date;
+    if (last != null && AgendaEntry.isSameDay(last, date)) return;
+    if (!controller.hasClients) return;
+    final page = _pageOfWeek(date);
+    if (page == _weekPage) return;
+    setState(() => _weekPage = page);
+    controller.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   DateTime _weekStartOfPage(int page) =>
@@ -234,7 +266,9 @@ class _AgendaPageState extends State<AgendaPage> {
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary(context),
+                    color: group.group == AgendaGroup.overdue
+                        ? Theme.of(context).colorScheme.error
+                        : AppColors.textPrimary(context),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -242,15 +276,37 @@ class _AgendaPageState extends State<AgendaPage> {
                   '${group.entries.length}',
                   style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.textSecondary(context),
+                    color: group.group == AgendaGroup.overdue
+                        ? Theme.of(context).colorScheme.error
+                        : AppColors.textSecondary(context),
                   ),
                 ),
+                const Spacer(),
+                if (group.group == AgendaGroup.overdue)
+                  TextButton(
+                    onPressed: () => _shiftOverdue(viewModel),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text(
+                      '全部顺延至今天',
+                      style: TextStyle(fontSize: 12.5),
+                    ),
+                  ),
               ],
             ),
           ),
           for (final entry in group.entries)
             _GroupedRow(
               entry: entry,
+              overdueDays: group.group == AgendaGroup.overdue
+                  ? viewModel.today
+                        .difference(AgendaEntry.dayOnly(entry.date!))
+                        .inDays
+                  : null,
               onTap: () => _openEditor(entry, allowDelete: true),
               onToggle: entry.isTodo
                   ? () => viewModel.toggleDone(entry.id)
@@ -259,6 +315,23 @@ class _AgendaPageState extends State<AgendaPage> {
         ],
       ],
     );
+  }
+
+  /// 一键把逾期条目顺延到今天，带撤销。
+  Future<void> _shiftOverdue(AgendaViewModel viewModel) async {
+    final shifted = await viewModel.shiftOverdueToToday();
+    if (!mounted || shifted == 0) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已顺延 $shifted 条到今天'),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () => viewModel.undoOverdueShift(),
+          ),
+        ),
+      );
   }
 
   /// 保存到别的日期时的提示，带「查看」跳转。
@@ -713,11 +786,19 @@ class _ModeChip extends StatelessWidget {
 
 /// 分组清单里的一行。
 class _GroupedRow extends StatelessWidget {
-  const _GroupedRow({required this.entry, required this.onTap, this.onToggle});
+  const _GroupedRow({
+    required this.entry,
+    required this.onTap,
+    this.onToggle,
+    this.overdueDays,
+  });
 
   final AgendaEntry entry;
   final VoidCallback onTap;
   final VoidCallback? onToggle;
+
+  /// 仅「已逾期」分组传入，用于在副标题前标注逾期天数。
+  final int? overdueDays;
 
   @override
   Widget build(BuildContext context) {
@@ -770,7 +851,7 @@ class _GroupedRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    _subtitle(entry),
+                    _subtitle(),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -793,8 +874,9 @@ class _GroupedRow extends StatelessWidget {
     );
   }
 
-  static String _subtitle(AgendaEntry entry) {
+  String _subtitle() {
     final parts = <String>[
+      if (overdueDays != null) '已逾期 $overdueDays 天',
       if (entry.date == null)
         entry.timeLabel
       else

@@ -203,17 +203,16 @@ void main() {
       expect(
         groups.map((group) => group.group),
         [
+          AgendaGroup.overdue,
           AgendaGroup.today,
           AgendaGroup.thisWeek,
           AgendaGroup.later,
           AgendaGroup.unscheduled,
         ],
       );
-      // 逾期未完成的条目归入今天，不会消失。
-      expect(
-        groups.first.entries.map((entry) => entry.id).toSet(),
-        {'today', 'overdue'},
-      );
+      // 逾期未完成的待办单独成组，不再并入今天。
+      expect(groups.first.entries.map((entry) => entry.id), ['overdue']);
+      expect(groups[1].entries.map((entry) => entry.id), ['today']);
 
       viewModel.showCompleted = true;
       groups = viewModel.buildGroups();
@@ -316,6 +315,63 @@ void main() {
       viewModel.addListener(() => notified += 1);
       await viewModel.setViewMode(AgendaViewMode.timeline);
       expect(notified, 0);
+    });
+  });
+
+  group('逾期', () {
+    test('只有未完成的待办算逾期，过期日程归今天', () async {
+      await repository.upsert(_todo(id: 'late', date: DateTime(2026, 11, 25)));
+      await repository.upsert(
+        _event(id: 'past', date: DateTime(2026, 11, 25)),
+      );
+      expect(viewModel.overdueTodoCount, 1);
+      final groups = viewModel.buildGroups();
+      final overdue = groups.firstWhere(
+        (group) => group.group == AgendaGroup.overdue,
+      );
+      expect(overdue.entries.map((entry) => entry.id), ['late']);
+      final todayGroup = groups.firstWhere(
+        (group) => group.group == AgendaGroup.today,
+      );
+      expect(todayGroup.entries.map((entry) => entry.id), contains('past'));
+    });
+
+    test('已完成的待办不算逾期', () async {
+      await repository.upsert(
+        _todo(id: 'done', date: DateTime(2026, 11, 25), done: true),
+      );
+      expect(viewModel.overdueTodoCount, 0);
+    });
+
+    test('全部顺延到今天并可撤销', () async {
+      await repository.upsert(_todo(id: 'a', date: DateTime(2026, 11, 25)));
+      await repository.upsert(_todo(id: 'b', date: DateTime(2026, 11, 26)));
+
+      expect(await viewModel.shiftOverdueToToday(), 2);
+      expect(viewModel.overdueTodoCount, 0);
+      final todayEntries = viewModel.entries.where(
+        (entry) =>
+            entry.date != null &&
+            AgendaEntry.isSameDay(entry.date!, DateTime(2026, 11, 27)),
+      );
+      expect(todayEntries.length, 2);
+
+      expect(await viewModel.undoOverdueShift(), 2);
+      expect(viewModel.overdueTodoCount, 2);
+    });
+
+    test('没有逾期时顺延返回 0', () async {
+      expect(await viewModel.shiftOverdueToToday(), 0);
+      expect(await viewModel.undoOverdueShift(), 0);
+    });
+
+    test('课程维度能查出是否存在逾期', () async {
+      await repository.upsert(
+        _todo(id: 'a', date: DateTime(2026, 11, 25), courseKey: 'code:1'),
+      );
+      expect(viewModel.hasOverdueTodoForCourse('code:1'), isTrue);
+      expect(viewModel.hasOverdueTodoForCourse('code:2'), isFalse);
+      expect(viewModel.hasOverdueTodoForCourse(''), isFalse);
     });
   });
 
