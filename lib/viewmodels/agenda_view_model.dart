@@ -169,12 +169,11 @@ class AgendaViewModel extends ViewModel {
       }
       final day = AgendaEntry.dayOnly(date);
       if (day.isBefore(today)) {
-        // 只有「未完成的待办」算逾期，单独成组。过去的日程不进逾期：
-        // 日程没有完成状态，过期只表示时间已过，归到「今天」保持可见即可。
-        if (entry.isTodo && !entry.done) {
+        // 只有「未完成的待办」算逾期，单独成组。
+        // 已过去的日程不进逾期也不留在「今天」：日程没有完成状态，
+        // 过期只表示时间已过，从默认清单里自然退出（时间轴回翻仍可查看）。
+        if (entry.isTodo) {
           buckets[AgendaGroup.overdue]!.add(entry);
-        } else {
-          buckets[AgendaGroup.today]!.add(entry);
         }
       } else if (AgendaEntry.isSameDay(day, today)) {
         buckets[AgendaGroup.today]!.add(entry);
@@ -349,6 +348,18 @@ class AgendaViewModel extends ViewModel {
     await _repository.remove(id);
     notifyListeners();
   }
+
+  /// 撤销软删除。界面在 Snackbar 的「撤销」里调用。
+  Future<void> restoreDeleted(Iterable<String> ids) async {
+    await _repository.restoreDeleted(ids);
+    notifyListeners();
+  }
+
+  /// 当前已完成待办的 id。清空前先取一份，撤销时按 id 恢复。
+  List<String> get completedTodoIds => [
+    for (final entry in entries)
+      if (entry.isTodo && entry.done) entry.id,
+  ];
 
   Future<void> toggleDone(String id) async {
     await _repository.toggleDone(id);

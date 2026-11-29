@@ -319,7 +319,7 @@ void main() {
   });
 
   group('逾期', () {
-    test('只有未完成的待办算逾期，过期日程归今天', () async {
+    test('只有未完成的待办算逾期，过期日程从清单退出', () async {
       await repository.upsert(_todo(id: 'late', date: DateTime(2026, 11, 25)));
       await repository.upsert(
         _event(id: 'past', date: DateTime(2026, 11, 25)),
@@ -330,10 +330,38 @@ void main() {
         (group) => group.group == AgendaGroup.overdue,
       );
       expect(overdue.entries.map((entry) => entry.id), ['late']);
-      final todayGroup = groups.firstWhere(
-        (group) => group.group == AgendaGroup.today,
+      // 过期日程不进逾期，也不留在「今天」：它从默认清单里自然退出。
+      expect(
+        groups.any(
+          (group) => group.entries.any((entry) => entry.id == 'past'),
+        ),
+        isFalse,
       );
-      expect(todayGroup.entries.map((entry) => entry.id), contains('past'));
+    });
+
+    test('软删除可以撤销，撤销后条目回到原分组', () async {
+      await repository.upsert(_todo(id: 'undo', date: DateTime(2026, 11, 27)));
+      expect(viewModel.selectedDayAllDayEntries.map((e) => e.id), ['undo']);
+
+      await viewModel.remove('undo');
+      expect(viewModel.selectedDayAllDayEntries, isEmpty);
+
+      await viewModel.restoreDeleted(['undo']);
+      expect(viewModel.selectedDayAllDayEntries.map((e) => e.id), ['undo']);
+    });
+
+    test('清空前能拿到已完成待办的 id，撤销按 id 恢复', () async {
+      await repository.upsert(
+        _todo(id: 'done', date: DateTime(2026, 11, 27), done: true),
+      );
+      expect(viewModel.completedTodoIds, ['done']);
+
+      final removed = await viewModel.clearCompleted();
+      expect(removed, 1);
+      expect(viewModel.completedTodoIds, isEmpty);
+
+      await viewModel.restoreDeleted(['done']);
+      expect(viewModel.completedTodoIds, ['done']);
     });
 
     test('已完成的待办不算逾期', () async {

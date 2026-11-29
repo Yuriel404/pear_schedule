@@ -566,7 +566,8 @@ class _AgendaPageState extends State<AgendaPage> {
     if (result == null || !mounted) return;
     if (result.deleted) {
       await viewModel.remove(initial.id);
-      _snack('已删除');
+      if (!mounted) return;
+      _snackWithUndo('已删除', () => viewModel.restoreDeleted([initial.id]));
       return;
     }
     final entry = result.entry;
@@ -585,10 +586,8 @@ class _AgendaPageState extends State<AgendaPage> {
   }
 
   Future<void> _clearCompleted(AgendaViewModel viewModel) async {
-    final count = viewModel.entries
-        .where((entry) => entry.isTodo && entry.done)
-        .length;
-    if (count == 0) {
+    final ids = viewModel.completedTodoIds;
+    if (ids.isEmpty) {
       _snack('没有已完成的内容');
       return;
     }
@@ -596,7 +595,7 @@ class _AgendaPageState extends State<AgendaPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清空已完成？'),
-        content: Text('将永久删除 $count 条已完成待办，删除后不能恢复。'),
+        content: Text('将移除 ${ids.length} 条已完成待办，4 秒内可以撤销。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -612,7 +611,11 @@ class _AgendaPageState extends State<AgendaPage> {
     if (confirmed != true || !mounted) return;
     final removed = await viewModel.clearCompleted();
     if (!mounted) return;
-    _snack(removed > 0 ? '已清空 $removed 条' : '没有已完成的内容');
+    if (removed == 0) {
+      _snack('没有已完成的内容');
+      return;
+    }
+    _snackWithUndo('已清空 $removed 条', () => viewModel.restoreDeleted(ids));
   }
 
   void _showCourseSheetFor(CourseBlockData course) {
@@ -664,6 +667,23 @@ class _AgendaPageState extends State<AgendaPage> {
       courses: [...schedule.scheduleCourses, ...schedule.examCourses()],
       effective: (course, week) => schedule.effectiveCourse(course, week: week),
     );
+  }
+
+  /// 带「撤销」的提示条。软删除都能从存档里恢复，界面上给 4 秒后悔期。
+  void _snackWithUndo(String message, Future<void> Function() onUndo) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () => unawaited(onUndo()),
+          ),
+        ),
+      );
   }
 
   void _snack(String message) {
