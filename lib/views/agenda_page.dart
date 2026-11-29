@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/motion_spec.dart';
 import '../models/agenda_entry.dart';
+import '../models/agenda_recurrence.dart';
 import '../models/agenda_view_mode.dart';
 import '../models/agenda_schedule_link.dart';
 import '../models/course_block_data.dart';
@@ -568,6 +569,18 @@ class _AgendaPageState extends State<AgendaPage> {
     );
     if (result == null || !mounted) return;
     if (result.deleted) {
+      // 重复系列删一条时先问范围：只删这一次，还是整个系列。
+      if (isRecurringInstanceId(initial.id)) {
+        final scope = await _askRecurringDeleteScope();
+        if (!mounted || scope == null) return;
+        final target = scope == _RecurringDeleteScope.series
+            ? recurringSeriesIdOf(initial.id)
+            : initial.id;
+        await viewModel.remove(target);
+        if (!mounted) return;
+        _snackWithUndo('已删除', () => viewModel.restoreDeleted([target]));
+        return;
+      }
       await viewModel.remove(initial.id);
       if (!mounted) return;
       _snackWithUndo('已删除', () => viewModel.restoreDeleted([initial.id]));
@@ -586,6 +599,35 @@ class _AgendaPageState extends State<AgendaPage> {
     } on FormatException catch (error) {
       _snack(error.message);
     }
+  }
+
+  /// 重复条目的删除范围。
+  Future<_RecurringDeleteScope?> _askRecurringDeleteScope() {
+    return showDialog<_RecurringDeleteScope>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除重复条目'),
+        content: const Text('这条内容会重复出现，要删除哪一部分？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(
+              _RecurringDeleteScope.single,
+            ),
+            child: const Text('仅这一次'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(
+              _RecurringDeleteScope.series,
+            ),
+            child: const Text('整个系列'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _clearCompleted(AgendaViewModel viewModel) async {
@@ -909,3 +951,6 @@ class _GroupedRow extends StatelessWidget {
     return parts.join('  ');
   }
 }
+
+/// 重复条目的删除范围。
+enum _RecurringDeleteScope { single, series }

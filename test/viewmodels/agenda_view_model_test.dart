@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/agenda_entry.dart';
+import 'package:njust_schedule/models/agenda_recurrence.dart';
 import 'package:njust_schedule/models/agenda_view_mode.dart';
 import 'package:njust_schedule/repositories/agenda_repository.dart';
 import 'package:njust_schedule/viewmodels/agenda_view_model.dart';
@@ -428,6 +429,67 @@ void main() {
         (group) => group.group == AgendaGroup.completed,
       );
       expect(completed.entries.map((entry) => entry.id), ['newer', 'older']);
+    });
+  });
+
+  group('重复系列', () {
+    // 2026-11-27 是周五，系列就按「每周五」建，实例与选中日期对齐。
+    AgendaEntry weekly(String id, DateTime start, {bool done = false}) {
+      return AgendaEntry(
+        id: id,
+        kind: AgendaEntryKind.todo,
+        title: '每周交作业',
+        date: start,
+        startMinute: 20 * 60,
+        done: done,
+        rrule: 'FREQ=WEEKLY;BYDAY=FR',
+        createdAt: DateTime(2026, 11, 1),
+      );
+    }
+
+    test('系列在每一天的实例都能被选中日期取到', () async {
+      await repository.upsert(weekly('series', DateTime(2026, 11, 20)));
+
+      expect(
+        viewModel.selectedDayEntries.map((entry) => entry.dateKey),
+        ['2026-11-27'],
+      );
+      expect(viewModel.selectedDayEntries.single.done, isFalse);
+    });
+
+    test('勾选实例只影响这一天，系列定义不变', () async {
+      await repository.upsert(weekly('series', DateTime(2026, 11, 20)));
+
+      await viewModel.toggleDone('series@2026-11-27');
+
+      expect(viewModel.selectedDayEntries.single.done, isTrue);
+      viewModel.selectDate(DateTime(2026, 12, 4));
+      expect(viewModel.selectedDayEntries.single.done, isFalse);
+      expect(repository.overrides.length, 1);
+    });
+
+    test('删除实例只取消这一次，删除系列才整条消失', () async {
+      await repository.upsert(weekly('series', DateTime(2026, 11, 20)));
+
+      await viewModel.remove('series@2026-11-27');
+      expect(viewModel.selectedDayEntries, isEmpty);
+      expect(repository.entries.length, 1, reason: '系列本身还在');
+      expect(repository.overrides.single.cancelled, isTrue);
+
+      await viewModel.remove('series');
+      expect(repository.entries.where((entry) => !entry.isDeleted), isEmpty);
+      expect(repository.overrides, isEmpty, reason: '系列删掉后覆写也要清掉');
+    });
+
+    test('撤销删除实例会恢复这一天', () async {
+      await repository.upsert(weekly('series', DateTime(2026, 11, 20)));
+      await viewModel.remove('series@2026-11-27');
+
+      await viewModel.restoreDeleted(['series@2026-11-27']);
+
+      expect(viewModel.selectedDayEntries.map((e) => e.id), [
+        'series@2026-11-27',
+      ]);
     });
   });
 

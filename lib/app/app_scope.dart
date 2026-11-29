@@ -50,6 +50,7 @@ import '../repositories/teacher_schedule_repository.dart';
 import '../repositories/agenda_repository.dart';
 import '../repositories/agenda_repository_factory.dart';
 import '../data/agenda_database.dart';
+import '../models/agenda_entry.dart';
 import '../data/agenda_guest_merge.dart';
 import '../services/agenda_reminder_gateway.dart';
 import '../services/agenda_reminder_scheduler.dart';
@@ -564,7 +565,12 @@ class AppDependencies {
   /// 立即按当前分区重排提醒。App 回到前台、切换账号、勾选完成后调用。
   Future<void> scheduleAgendaReminders() async {
     try {
-      await agendaReminderScheduler.reschedule(agendaRepository.entries);
+      // 排程看的是「接下来七天会发生什么」，重复系列必须先展开成实例。
+      final now = DateTime.now();
+      final horizon = AgendaEntry.dayOnly(now).add(const Duration(days: 8));
+      await agendaReminderScheduler.reschedule(
+        agenda.entriesBetween(AgendaEntry.dayOnly(now), horizon),
+      );
       await _refreshExactAlarmNotice();
     } catch (error) {
       diagnostics.add(

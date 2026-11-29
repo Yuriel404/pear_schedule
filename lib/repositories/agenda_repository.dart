@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../models/agenda_entry.dart';
+import '../models/agenda_recurrence.dart';
 import '../models/agenda_view_mode.dart';
 import 'repository.dart';
 
@@ -44,6 +45,7 @@ abstract class AgendaRepository extends Repository {
 
   List<AgendaEntry> _rows = const [];
   List<AgendaEntry> _entries = const [];
+  List<AgendaRecurrenceOverride> _overrides = const [];
   AgendaViewMode _viewMode = AgendaViewMode.timeline;
   bool _loaded = false;
   final StreamController<void> _changes = StreamController<void>.broadcast();
@@ -66,6 +68,17 @@ abstract class AgendaRepository extends Repository {
   /// 数据变化通知。与 [ChangeNotifier] 并存：界面用监听，服务层用流。
   Stream<void> get changes => _changes.stream;
 
+  /// 重复系列的「单次覆写」。键为 `<系列 id>@<日期键>`，查询实例时按它合并。
+  List<AgendaRecurrenceOverride> get overrides => List.unmodifiable(_overrides);
+
+  Map<String, Map<String, AgendaRecurrenceOverride>> get overrideIndex {
+    final index = <String, Map<String, AgendaRecurrenceOverride>>{};
+    for (final item in _overrides) {
+      index.putIfAbsent(item.entryId, () => {})[item.instanceDateKey] = item;
+    }
+    return index;
+  }
+
   AgendaViewMode get viewMode => _viewMode;
 
   bool get isLoaded => _loaded;
@@ -86,6 +99,17 @@ abstract class AgendaRepository extends Repository {
   @protected
   Future<void> deleteRows(String accountId);
 
+  /// 读取某个分区的单次覆写。
+  @protected
+  Future<List<AgendaRecurrenceOverride>> readOverrides(String accountId);
+
+  /// 用 [overrides] 完整覆盖某个分区的单次覆写。
+  @protected
+  Future<void> writeOverrides(
+    String accountId,
+    List<AgendaRecurrenceOverride> overrides,
+  );
+
   @protected
   Future<AgendaViewMode> readViewMode();
 
@@ -101,6 +125,7 @@ abstract class AgendaRepository extends Repository {
     final loaded = await readRows(_accountId);
     final kept = _purgeExpiredTombstones(loaded);
     _rows = kept..sort(AgendaEntry.compareEntries);
+    _overrides = await readOverrides(_accountId);
     _viewMode = await readViewMode();
     _loaded = true;
     if (kept.length != loaded.length) {
@@ -121,6 +146,7 @@ abstract class AgendaRepository extends Repository {
     _loaded = false;
     _rows = const [];
     _entries = const [];
+    _overrides = const [];
     _publish();
     await restore();
   }
@@ -128,14 +154,17 @@ abstract class AgendaRepository extends Repository {
   /// 清空当前分区（存储清理、退出演示）。
   Future<void> deleteAll() async {
     await deleteRows(_accountId);
+    await writeOverrides(_accountId, const []);
     _rows = const [];
     _entries = const [];
+    _overrides = const [];
     _publish();
   }
 
   /// 清空指定分区。当前分区被清空时同步清掉内存缓存。
   Future<void> wipePartition(String targetAccountId) async {
     await deleteRows(targetAccountId);
+    await writeOverrides(targetAccountId, const []);
     if (targetAccountId != _accountId) return;
     _rows = const [];
     _entries = const [];
@@ -271,6 +300,58 @@ abstract class AgendaRepository extends Repository {
     if (removed == 0) return 0;
     await _commit(list);
     return removed;
+  }
+
+  /// 写入一条单次覆写（同一天同一条目覆盖旧的）。
+  Future<void> upsertOverride(AgendaRecurrenceOverride override) async {
+    final next = [..._overrides];
+    final index = next.indexWhere(
+      (item) =>
+          item.entryId == override.entryId &&
+          item.instanceDateKey == override.instanceDateKey,
+    );
+    if (index >= 0) {
+      next[index] = override;
+    } else {
+      next.add(override);
+    }
+    await _commitOverrides(next);
+  }
+
+  /// 删除某一天的覆写（撤销完成、恢复被取消的那一次）。
+  Future<void> removeOverride(String entryId, String instanceDateKey) async {
+    final next = [
+      for (final item in _overrides)
+        if (item.entryId != entryId || item.instanceDateKey != instanceDateKey)
+          item,
+    ];
+    if (next.length == _overrides.length) return;
+    await _commitOverrides(next);
+  }
+
+  /// 删除一个系列的全部覆写。删除整个系列时调用，避免孤儿行。
+  Future<void> removeOverridesForEntry(String entryId) async {
+    final next = [
+      for (final item in _overrides)
+        if (item.entryId != entryId) item,
+    ];
+    if (next.length == _overrides.length) return;
+    await _commitOverrides(next);
+  }
+
+  Future<void> _commitOverrides(
+    List<AgendaRecurrenceOverride> next,
+  ) async {
+    final previous = _overrides;
+    _overrides = next;
+    notifyListeners();
+    try {
+      await writeOverrides(_accountId, next);
+    } catch (_) {
+      _overrides = previous;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   Future<void> setViewMode(AgendaViewMode mode) async {
@@ -447,7 +528,20 @@ class MemoryAgendaRepository extends AgendaRepository {
   }) : this(accountId: accountId, seed: {accountId: initial}, now: now);
 
   final Map<String, List<AgendaEntry>> _seed;
+  final Map<String, List<AgendaRecurrenceOverride>> _overrideSeed = {};
   AgendaViewMode _storedViewMode = AgendaViewMode.timeline;
+
+  @override
+  Future<List<AgendaRecurrenceOverride>> readOverrides(String accountId) async =>
+      [...?_overrideSeed[accountId]];
+
+  @override
+  Future<void> writeOverrides(
+    String accountId,
+    List<AgendaRecurrenceOverride> overrides,
+  ) async {
+    _overrideSeed[accountId] = [...overrides];
+  }
 
   @override
   Future<List<AgendaEntry>> readRows(String accountId) async =>

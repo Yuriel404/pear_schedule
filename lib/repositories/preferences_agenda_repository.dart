@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import '../models/agenda_entry.dart';
+import '../models/agenda_recurrence.dart';
 import '../models/agenda_view_mode.dart';
 import '../services/preferences_service.dart';
 import 'agenda_repository.dart';
@@ -24,8 +27,14 @@ class PreferencesAgendaRepository extends AgendaRepository {
   /// 呈现方式的偏好键。它是一条界面偏好，不属于任何数据分区。
   static const String viewModeKey = 'agenda_view_mode';
 
+  /// 单次覆写的分区键前缀。
+  static const String overrideKeyPrefix = 'agenda_overrides_v2_';
+
   static String storageKeyOf(String accountId) =>
       '$storageKeyPrefix$accountId';
+
+  static String overrideKeyOf(String accountId) =>
+      '$overrideKeyPrefix$accountId';
 
   @override
   Future<List<AgendaEntry>> readRows(String accountId) async {
@@ -49,6 +58,41 @@ class PreferencesAgendaRepository extends AgendaRepository {
   Future<void> deleteRows(String accountId) async {
     final prefs = await _storage.open();
     await prefs.remove(storageKeyOf(accountId));
+  }
+
+  @override
+  Future<List<AgendaRecurrenceOverride>> readOverrides(
+    String accountId,
+  ) async {
+    final prefs = await _storage.open();
+    final raw = prefs.getString(overrideKeyOf(accountId))?.trim() ?? '';
+    if (raw.isEmpty) return const [];
+    try {
+      final payload = jsonDecode(raw);
+      if (payload is! List) return const [];
+      return [
+        for (final item in payload) ?AgendaRecurrenceOverride.fromJson(item),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  Future<void> writeOverrides(
+    String accountId,
+    List<AgendaRecurrenceOverride> overrides,
+  ) async {
+    final prefs = await _storage.open();
+    final key = overrideKeyOf(accountId);
+    if (overrides.isEmpty) {
+      await prefs.remove(key);
+      return;
+    }
+    await prefs.setString(
+      key,
+      jsonEncode([for (final item in overrides) item.toJson()]),
+    );
   }
 
   @override

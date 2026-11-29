@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import '../models/agenda_entry.dart';
+import '../models/agenda_recurrence.dart';
 import '../models/agenda_view_mode.dart';
+import '../services/agenda_recurrence_engine.dart';
 import '../repositories/agenda_repository.dart';
 import 'view_model.dart';
 
@@ -58,6 +60,9 @@ class AgendaViewModel extends ViewModel {
 
   final AgendaRepository _repository;
   final DateTime Function() _now;
+
+  /// 重复规则展开。系列本身只存一条记录，实例在查询时算出来。
+  static const AgendaRecurrenceEngine _recurrence = AgendaRecurrenceEngine();
   late final Future<void> _pendingRestore;
 
   DateTime _selectedDate;
@@ -89,9 +94,18 @@ class AgendaViewModel extends ViewModel {
     notifyListeners();
   }
 
-  /// 选中日期的全部条目（已排序）。
+  /// 把重复系列展开到某个区间。区间两端都含。
+  List<AgendaEntry> entriesBetween(DateTime from, DateTime to) =>
+      _recurrence.expand(
+        _repository.entries,
+        from: from,
+        to: to,
+        overrides: _repository.overrideIndex,
+      );
+
+  /// 选中日期的全部条目（已排序）。重复系列在这一天有实例时按实例出现。
   List<AgendaEntry> get selectedDayEntries =>
-      _repository.entriesOn(_selectedDate);
+      entriesBetween(_selectedDate, _selectedDate);
 
   /// 有日期且有时刻的条目。
   ///
@@ -123,7 +137,7 @@ class AgendaViewModel extends ViewModel {
       _selectedDate.subtract(const Duration(days: 1)),
     );
     return [
-      for (final entry in _repository.entriesOn(previous))
+      for (final entry in entriesBetween(previous, previous))
         if (entry.crossesMidnight) entry,
     ];
   }
@@ -158,7 +172,18 @@ class AgendaViewModel extends ViewModel {
     final buckets = <AgendaGroup, List<AgendaEntry>>{
       for (final group in AgendaGroup.values) group: <AgendaEntry>[],
     };
-    final sorted = [...entries]..sort(AgendaEntry.compareEntries);
+    // 重复系列要展开成实例才能分组。区间取前后一年半：
+    // 往前覆盖逾期，往后覆盖「更晚」，再远的内容用搜索找。
+    final sorted =
+        [
+          ...entriesBetween(
+            today.subtract(const Duration(days: 540)),
+            today.add(const Duration(days: 540)),
+          ),
+          // 没有日期的条目不属于任何区间，但它们必须出现在「未安排」里。
+          for (final entry in _repository.entries)
+            if (entry.date == null) entry,
+        ]..sort(AgendaEntry.compareEntries);
     for (final entry in sorted) {
       if (entry.isTodo && entry.done) {
         buckets[AgendaGroup.completed]!.add(entry);
@@ -362,14 +387,43 @@ class AgendaViewModel extends ViewModel {
     return AgendaSaveResult(entry: normalized, movedToOtherDay: moved);
   }
 
+  /// 删除。重复实例走「取消这一次」，系列走「删除整条系列」。
   Future<void> remove(String id) async {
+    final instanceDate = recurringInstanceDateKeyOf(id);
+    if (instanceDate.isNotEmpty) {
+      final now = _now();
+      await _repository.upsertOverride(
+        AgendaRecurrenceOverride(
+          entryId: recurringSeriesIdOf(id),
+          instanceDateKey: instanceDate,
+          cancelled: true,
+          updatedAt: now,
+        ),
+      );
+      notifyListeners();
+      return;
+    }
     await _repository.remove(id);
+    await _repository.removeOverridesForEntry(id);
     notifyListeners();
   }
 
-  /// 撤销软删除。界面在 Snackbar 的「撤销」里调用。
+  /// 撤销删除。实例的「删除」是取消这一次，撤销就是把那条覆写照旧恢复。
   Future<void> restoreDeleted(Iterable<String> ids) async {
-    await _repository.restoreDeleted(ids);
+    final seriesIds = <String>[];
+    for (final id in ids) {
+      final instanceDate = recurringInstanceDateKeyOf(id);
+      if (instanceDate.isEmpty) continue;
+      await _repository.removeOverride(recurringSeriesIdOf(id), instanceDate);
+      seriesIds.add(id);
+    }
+    final plain = [
+      for (final id in ids)
+        if (!seriesIds.contains(id)) id,
+    ];
+    if (plain.isNotEmpty) {
+      await _repository.restoreDeleted(plain);
+    }
     notifyListeners();
   }
 
@@ -379,7 +433,27 @@ class AgendaViewModel extends ViewModel {
       if (entry.isTodo && entry.done) entry.id,
   ];
 
+  /// 勾选 / 取消勾选。重复实例的完成状态写成这一天的覆写，系列定义不动。
   Future<void> toggleDone(String id) async {
+    final instanceDate = recurringInstanceDateKeyOf(id);
+    if (instanceDate.isNotEmpty) {
+      final current = selectedDayEntries
+          .where((entry) => entry.id == id)
+          .firstOrNull;
+      final done = !(current?.done ?? false);
+      final now = _now();
+      await _repository.upsertOverride(
+        AgendaRecurrenceOverride(
+          entryId: recurringSeriesIdOf(id),
+          instanceDateKey: instanceDate,
+          done: done,
+          completedAt: done ? now : null,
+          updatedAt: now,
+        ),
+      );
+      notifyListeners();
+      return;
+    }
     await _repository.toggleDone(id);
     notifyListeners();
   }

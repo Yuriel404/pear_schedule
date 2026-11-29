@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../data/agenda_database.dart';
 import '../models/agenda_entry.dart';
+import '../models/agenda_recurrence.dart';
 import '../models/agenda_view_mode.dart';
 import '../services/preferences_service.dart';
 import 'agenda_repository.dart';
@@ -137,6 +138,76 @@ class DriftAgendaRepository extends AgendaRepository {
     await (database.delete(database.agendaEntries)
           ..where((table) => table.accountId.equals(accountId)))
         .go();
+  }
+
+  @override
+  Future<List<AgendaRecurrenceOverride>> readOverrides(
+    String accountId,
+  ) async {
+    // 覆写表按 entry_id 关联，没有 account 列：通过条目表限定分区。
+    final owned = await (database.select(database.agendaEntries)
+          ..where((table) => table.accountId.equals(accountId)))
+        .get();
+    final ids = [for (final row in owned) row.id];
+    if (ids.isEmpty) return const [];
+    final rows = await (database.select(database.agendaRecurrenceOverrides)
+          ..where((table) => table.entryId.isIn(ids)))
+        .get();
+    return [for (final row in rows) _toOverride(row)];
+  }
+
+  @override
+  Future<void> writeOverrides(
+    String accountId,
+    List<AgendaRecurrenceOverride> overrides,
+  ) async {
+    final owned = await (database.select(database.agendaEntries)
+          ..where((table) => table.accountId.equals(accountId)))
+        .get();
+    final ids = [for (final row in owned) row.id];
+    await database.transaction(() async {
+      if (ids.isNotEmpty) {
+        await (database.delete(database.agendaRecurrenceOverrides)
+              ..where((table) => table.entryId.isIn(ids)))
+            .go();
+      }
+      if (overrides.isEmpty) return;
+      await database.batch((batch) {
+        batch.insertAllOnConflictUpdate(database.agendaRecurrenceOverrides, [
+          for (final item in overrides)
+            if (ids.contains(item.entryId))
+              AgendaRecurrenceOverridesCompanion(
+                entryId: Value(item.entryId),
+                instanceDateKey: Value(item.instanceDateKey),
+                overrideTitle: Value(item.title),
+                overrideStartMin: Value(item.startMinute),
+                overrideEndMin: Value(item.endMinute),
+                overrideLocation: Value(item.location),
+                done: Value(item.done),
+                completedAt: Value(item.completedAt?.millisecondsSinceEpoch),
+                cancelled: Value(item.cancelled),
+                updatedAt: Value(item.updatedAt.millisecondsSinceEpoch),
+              ),
+        ]);
+      });
+    });
+  }
+
+  AgendaRecurrenceOverride _toOverride(AgendaRecurrenceOverrideRow row) {
+    return AgendaRecurrenceOverride(
+      entryId: row.entryId,
+      instanceDateKey: row.instanceDateKey,
+      title: row.overrideTitle,
+      startMinute: row.overrideStartMin,
+      endMinute: row.overrideEndMin,
+      location: row.overrideLocation,
+      done: row.done,
+      completedAt: row.completedAt == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(row.completedAt!),
+      cancelled: row.cancelled,
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(row.updatedAt),
+    );
   }
 
   @override

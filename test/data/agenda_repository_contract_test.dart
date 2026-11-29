@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/data/agenda_database.dart';
 import 'package:njust_schedule/models/agenda_entry.dart';
+import 'package:njust_schedule/models/agenda_recurrence.dart';
 import 'package:njust_schedule/models/agenda_view_mode.dart';
 import 'package:njust_schedule/repositories/agenda_repository.dart';
 import 'package:njust_schedule/repositories/drift_agenda_repository.dart';
@@ -193,6 +194,34 @@ void _contractTests(String label, _HarnessFactory factory) {
         repository.hasOverdueTodoForCourse('code:1101', DateTime(2026, 12, 2)),
         isTrue,
       );
+    });
+
+    test('单次覆写按分区保存，可改可删', () async {
+      await repository.upsert(_event(id: 'series', date: DateTime(2026, 12, 1)));
+      await repository.upsertOverride(
+        AgendaRecurrenceOverride(
+          entryId: 'series',
+          instanceDateKey: '2026-12-08',
+          title: '改过的一次',
+          updatedAt: DateTime(2026, 12, 1),
+        ),
+      );
+
+      final reopened = harness.repository('2026000001');
+      addTearDown(reopened.dispose);
+      await reopened.restore();
+      expect(reopened.overrides.length, 1);
+      expect(reopened.overrides.single.title, '改过的一次');
+      expect(reopened.overrideIndex['series']?['2026-12-08']?.title, '改过的一次');
+
+      await reopened.removeOverride('series', '2026-12-08');
+      expect(reopened.overrides, isEmpty);
+
+      // 另一个分区看不到这条覆写。
+      final other = harness.repository('2026000002');
+      addTearDown(other.dispose);
+      await other.restore();
+      expect(other.overrides, isEmpty);
     });
 
     test('呈现方式可持久化', () async {

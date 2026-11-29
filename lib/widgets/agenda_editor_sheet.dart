@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../models/agenda_entry.dart';
+import '../models/agenda_recurrence.dart';
 import '../models/course_block_data.dart';
 
 /// 编辑弹层的结果。
@@ -64,6 +65,8 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
   late String _courseKey;
   late String _courseTitle;
   late Set<int> _reminders;
+  late AgendaRepeatPreset _repeat;
+  late final TextEditingController _customRule;
   String? _error;
 
   // 切到待办时把日程的草稿暂存起来，切回日程原样恢复。
@@ -94,6 +97,10 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
     _courseKey = initial.courseKey;
     _courseTitle = initial.courseTitle;
     _reminders = {...initial.reminderOffsets};
+    _repeat = AgendaRepeat.presetOf(initial.rrule, initial.date ?? _date ?? DateTime.now());
+    _customRule = TextEditingController(
+      text: _repeat == AgendaRepeatPreset.custom ? (initial.rrule ?? '') : '',
+    );
     if (initial.kind == AgendaEntryKind.event) {
       _stashEventStart = initial.startMinute;
       _stashEventEnd = initial.endMinute;
@@ -106,6 +113,7 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
     _title.dispose();
     _note.dispose();
     _location.dispose();
+    _customRule.dispose();
     super.dispose();
   }
 
@@ -182,6 +190,10 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
                         ..._buildTodoFields()
                       else
                         ..._buildEventFields(),
+                      if (_date != null) ...[
+                        const SizedBox(height: 8),
+                        _buildRepeatRow(),
+                      ],
                       const SizedBox(height: 8),
                       _buildCourseRow(),
                       if (!_isTodo) ...[
@@ -351,6 +363,54 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
             : () => setState(() => _startMinute = null),
       ),
     ];
+  }
+
+  /// 把预设与自定义输入折成 RRULE 文本；不重复时返回 null。
+  String? _resolvedRule() {
+    if (_repeat == AgendaRepeatPreset.none) return null;
+    if (_repeat == AgendaRepeatPreset.custom) {
+      final text = _customRule.text.trim();
+      return text.isEmpty ? null : text;
+    }
+    final date = _date;
+    if (date == null) return null;
+    return AgendaRepeat.ruleOf(_repeat, date);
+  }
+
+  /// 重复规则。只在有日期时出现：没有锚点算不出「每周几」。
+  Widget _buildRepeatRow() {
+    return Row(
+      children: [
+        Expanded(
+          child: DropdownButtonFormField<AgendaRepeatPreset>(
+            initialValue: _repeat,
+            isExpanded: true,
+            decoration: _fieldDecoration(context, '重复'),
+            items: [
+              for (final preset in AgendaRepeatPreset.values)
+                DropdownMenuItem(
+                  value: preset,
+                  child: Text(AgendaRepeat.labelOf(preset)),
+                ),
+            ],
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() => _repeat = value);
+            },
+          ),
+        ),
+        if (_repeat == AgendaRepeatPreset.custom) ...[
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _customRule,
+              style: TextStyle(color: AppColors.textPrimary(context)),
+              decoration: _fieldDecoration(context, '如 FREQ=WEEKLY;INTERVAL=2'),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   /// 提醒选择：可多选，点一下加上，再点一下去掉。
@@ -580,7 +640,7 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
       completedAt: widget.initial.completedAt,
       // 编辑不改这些字段，但要原样带回去：重建对象时漏掉就等于把它们清空了。
       deadline: widget.initial.deadline,
-      rrule: widget.initial.rrule,
+      rrule: _resolvedRule(),
       exdates: widget.initial.exdates,
       updatedAt: widget.initial.updatedAt,
       version: widget.initial.version,
