@@ -353,6 +353,7 @@ class _FakeSession extends NjustSession {
     bool followRedirects = true,
     String label = '',
     bool redactResponse = false,
+    Duration? timeout,
   }) async {
     world.log.add('GET $uri');
     return world.handle('GET', uri, followRedirects);
@@ -367,10 +368,14 @@ class _FakeSession extends NjustSession {
     String label = '',
     bool redactResponse = false,
     bool redactRequestBody = false,
+    Duration? timeout,
   }) async {
     world.log.add('POST $uri');
     return world.handle('POST', uri, followRedirects);
   }
+
+  @override
+  List<String> cookieNamesFor(Uri uri) => const [];
 
   @override
   void close() {}

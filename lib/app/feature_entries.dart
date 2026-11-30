@@ -84,6 +84,10 @@ const featureEntries = <FeatureEntry>[
     data: QuickEntryData('i图书馆', Icons.local_library_outlined),
   ),
   FeatureEntry(
+    id: 'dorm-energy',
+    data: QuickEntryData('宿舍电费', Icons.bolt_rounded),
+  ),
+  FeatureEntry(
     id: 'lost-found',
     data: QuickEntryData('失物招领', Icons.volunteer_activism_outlined),
     webUrl: lostFoundPortalUrl,
@@ -121,6 +125,13 @@ const featureEntries = <FeatureEntry>[
     id: 'semester-report',
     data: QuickEntryData('学期报告', Icons.emoji_events_outlined),
     kind: FeatureEntryKind.undergraduateOnly,
+  ),
+  FeatureEntry(
+    id: 'experiment',
+    data: QuickEntryData('实验系统', Icons.science_outlined),
+    kind: FeatureEntryKind.undergraduateOnly,
+    // 实验系统是 syjx 域，同源代理白名单没有它，Web 端只能去官方页面。
+    webUrl: 'https://syjx.njust.edu.cn/',
   ),
   FeatureEntry(
     id: 'exams',

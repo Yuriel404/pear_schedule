@@ -8,6 +8,7 @@ import '../models/course_adjustment_resolver.dart';
 import '../models/background_image_transform.dart';
 import '../models/exam_entry.dart';
 import '../models/course_block_data.dart';
+import '../models/course_override.dart';
 import 'dart:typed_data';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
@@ -154,13 +155,30 @@ class ScheduleViewModel extends ViewModel {
   CourseBlockData? originalCourseOf(CourseBlockData course) =>
       _schedule.originalCourseOf(course);
 
-  /// 教务课程的本地整体编辑（与自定义课程共用同一编辑器）。
-  Future<void> Function(CourseBlockData) get upsertCourseOverride =>
-      _schedule.upsertCourseOverride;
+  /// 教务课程的本地编辑（与自定义课程共用同一编辑器）。
+  ///
+  /// [base] 为编辑器打开时的课程块，用来确定修改属于哪一个周次段。
+  Future<void> upsertCourseOverride(
+    CourseBlockData course, {
+    CourseBlockData? base,
+  }) => _schedule.upsertCourseOverride(course, base: base);
+
   Future<void> Function(CourseBlockData) get removeCourseOverride =>
       _schedule.removeCourseOverride;
-  CourseBlockData? Function(CourseBlockData) get courseOverrideOf =>
+  CourseOverride? Function(CourseBlockData) get courseOverrideOf =>
       _schedule.courseOverrideOf;
+
+  /// 编辑基准：教务原值套用已有修改记录，不含本地调整。
+  CourseBlockData? editableBaseOf(CourseBlockData course) =>
+      _schedule.editableBaseOf(course);
+
+  /// 「已编辑的教务课程」列表数据。
+  List<CourseOverrideEntry> get courseOverrideEntries =>
+      _schedule.courseOverrideEntries;
+
+  /// 按记录键撤回一条修改。
+  Future<void> removeCourseOverrideByKey(String key) =>
+      _schedule.removeCourseOverrideByKey(key);
 
   List<CourseAdjustment> adjustmentsFor(CourseBlockData course) =>
       _schedule.adjustmentsFor(course);

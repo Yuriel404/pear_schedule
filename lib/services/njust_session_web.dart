@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/browser_client.dart';
 import 'package:http/http.dart' as http;
 
 import 'diagnostic_sink.dart';
+import 'form_encoding.dart';
 import 'network_retry.dart';
+import 'request_serial_queue.dart';
+import 'session_exception.dart';
 import 'web_proxy_config.dart';
 import 'web_network_options.dart';
 
@@ -19,6 +23,13 @@ class NjustSession {
   final DiagnosticSink? _diagnostics;
   bool _hasActiveLogin = false;
   bool _didInitializeProxySession = false;
+
+  /// 是否已 [close]。关闭后 `BrowserClient` 会拒绝对话，再发请求只会得到
+  /// `StateError: Client is closed`；上层不会把它当成「会话失效」去静默重登，
+  /// 用户就会看到 `Bad state: Client is closed`（并发换会话时会真的发生）。
+  bool _closed = false;
+
+  bool get isClosed => _closed;
 
   /// 代理会话初始化的 in-flight 句柄（并发去重）。
   ///
@@ -52,6 +63,21 @@ class NjustSession {
   /// 调用方会因此多走一次 CAS 跳转，但不会误判「已有会话」。
   bool hasCookieFor(Uri uri, String name) => false;
 
+  /// Web 端拿不到上游 Cookie 名称（都在代理服务端），恒为空。
+  List<String> cookieNamesFor(Uri uri) => const [];
+
+  /// Web 端的 Cookie 在代理服务端，本地没有可丢弃的东西。
+  ///
+  /// 需要让上游复位时走 [requestProxySessionReset]（下一次建代理会话带上
+  /// `reset: true`），不在这一层处理。
+  void dropCookiesFor(Uri uri, {String? name}) {}
+
+  /// 与原生端同一个时限：从发出到响应正文读完。
+  ///
+  /// 串行之后，一个挂死的请求会把整条队列堵住，必须有兜底。30 秒只会在连接
+  /// 真的废掉时命中，正常接口（最慢的课表导出、成绩查询在 2~5 秒）不会误杀。
+  static const requestTimeout = Duration(seconds: 30);
+
   /// 探测「代理服务端是否已保持登录态」。
   ///
   /// Web 端的上游登录态保存在代理服务端（Worker 的 CookieJar 里），本地既不落盘
@@ -83,6 +109,7 @@ class NjustSession {
     bool followRedirects = true,
     String label = '',
     bool redactResponse = false,
+    Duration? timeout,
   }) {
     return _send(
       'GET',
@@ -91,6 +118,7 @@ class NjustSession {
       followRedirects: followRedirects,
       label: label,
       redactResponse: redactResponse,
+      timeout: timeout,
     );
   }
 
@@ -102,6 +130,7 @@ class NjustSession {
     String label = '',
     bool redactResponse = false,
     bool redactRequestBody = false,
+    Duration? timeout,
   }) {
     return _send(
       'POST',
@@ -110,11 +139,12 @@ class NjustSession {
         ...headers,
         'Content-Type': 'application/x-www-form-urlencoded',
       },
-      bodyBytes: utf8.encode(Uri(queryParameters: fields).query),
+      bodyBytes: utf8.encode(encodeFormFields(fields)),
       followRedirects: followRedirects,
       label: label,
       redactResponse: redactResponse,
       redactRequestBody: redactRequestBody,
+      timeout: timeout,
     );
   }
 
@@ -128,6 +158,7 @@ class NjustSession {
     String label = '',
     bool redactResponse = false,
     bool redactRequestBody = false,
+    Duration? timeout,
   }) {
     return _send(
       method,
@@ -138,14 +169,14 @@ class NjustSession {
       label: label,
       redactResponse: redactResponse,
       redactRequestBody: redactRequestBody,
+      timeout: timeout,
     );
   }
 
-  /// 浏览器抛出的是 `NetworkError` / `XMLHttpRequest` 这类前端错误，无法判断
-  /// 请求到底有没有被服务端处理过，因此**只有幂等的 GET 会自动重放**，
-  /// POST（登录提交）宁可让学生再点一次，也不冒险重复提交。
+  /// 唯一网络出口：校内请求在这里统一排队，并给整体时限。
   ///
-  /// 全程静默：重试不打扰用户；重试耗尽后原样抛出原始异常。
+  /// 队列必须放在这一层而不是 [sendBytes]：`get` / `postForm` 直接走这里，
+  /// 只包 [sendBytes] 会漏掉绝大多数请求。
   Future<http.Response> _send(
     String method,
     Uri uri, {
@@ -155,11 +186,11 @@ class NjustSession {
     String label = '',
     bool redactResponse = false,
     bool redactRequestBody = false,
-  }) async {
-    final canAutoRetry = method.toUpperCase() == 'GET';
-    var attempts = 1;
-    final result = await runWithNetworkRetry(
-      () => _sendOnce(
+    Duration? timeout,
+  }) {
+    final limit = timeout ?? requestTimeout;
+    return RequestSerialQueue.instance.run(
+      () => _sendQueued(
         method,
         uri,
         headers: headers,
@@ -168,19 +199,83 @@ class NjustSession {
         label: label,
         redactResponse: redactResponse,
         redactRequestBody: redactRequestBody,
+        timeout: limit,
+      ).timeout(
+        limit,
+        onTimeout: () => throw TimeoutException('等待响应超时：${uri.host}', limit),
       ),
-      attempts: canAutoRetry ? defaultNetworkAttempts : 1,
-      shouldRetry: isTransientNetworkError,
-      onRetry: (error, attempt, delay) {
-        attempts = attempt + 1;
-        _diagnostics?.add(
-          step: '网络请求重试',
-          detail:
-              '$method ${uri.toString()}  第 ${attempt + 1} 次尝试'
-              '（${delay.inMilliseconds}ms 后）：$error',
-        );
-      },
     );
+  }
+
+  /// 浏览器抛出的是 `NetworkError` / `XMLHttpRequest` 这类前端错误，无法判断
+  /// 请求到底有没有被服务端处理过，因此**只有幂等的 GET 会自动重放**，
+  /// POST（登录提交）宁可让学生再点一次，也不冒险重复提交。
+  ///
+  /// 全程静默：重试不打扰用户；重试耗尽后原样抛出原始异常。
+  Future<http.Response> _sendQueued(
+    String method,
+    Uri uri, {
+    required Map<String, String> headers,
+    List<int>? bodyBytes,
+    required bool followRedirects,
+    String label = '',
+    bool redactResponse = false,
+    bool redactRequestBody = false,
+    Duration? timeout,
+  }) async {
+    if (_closed) {
+      throw SessionExpiredException('会话已失效，请重新登录');
+    }
+    final canAutoRetry = method.toUpperCase() == 'GET';
+    final effectiveTimeout = timeout ?? requestTimeout;
+    var attempts = 1;
+    final stopwatch = Stopwatch()..start();
+    final http.Response result;
+    try {
+      result = await runWithNetworkRetry(
+        () => _sendOnce(
+          method,
+          uri,
+          headers: headers,
+          bodyBytes: bodyBytes,
+          followRedirects: followRedirects,
+          label: label,
+          redactResponse: redactResponse,
+          redactRequestBody: redactRequestBody,
+          timeout: effectiveTimeout,
+        ),
+        attempts: canAutoRetry ? defaultNetworkAttempts : 1,
+        shouldRetry: isTransientNetworkError,
+        onRetry: (error, attempt, delay) {
+          attempts = attempt + 1;
+          _diagnostics?.add(
+            step: '网络请求重试',
+            detail:
+                '$method ${uri.toString()}  第 ${attempt + 1} 次尝试'
+                '（${delay.inMilliseconds}ms 后）：$error',
+          );
+        },
+      );
+    } catch (error) {
+      // 与原生端一致：失败也留一条记录，否则"页面一直转圈"在日志里查无此事。
+      _diagnostics?.addHttp(
+        method: method,
+        url: uri.toString(),
+        requestHeaders: headers,
+        requestBody: redactRequestBody
+            ? '（请求体已脱敏：不记录账号密码表单）'
+            : bodyBytes == null
+            ? ''
+            : utf8.decode(bodyBytes, allowMalformed: true),
+        label: label,
+        durationMs: stopwatch.elapsedMilliseconds,
+        error: attempts > 1 ? '$error  共尝试 $attempts 次' : '$error',
+      );
+      // 与原生端一致：请求途中被 close（并发换会话 / 退出登录）时，把底层技术
+      // 错误翻译成会话失效，交给静默重登处理。
+      if (_closed) throw SessionExpiredException('会话已失效，请重新登录');
+      rethrow;
+    }
     if (attempts > 1) {
       _diagnostics?.add(
         step: '网络请求重试后成功',
@@ -199,8 +294,10 @@ class NjustSession {
     String label = '',
     bool redactResponse = false,
     bool redactRequestBody = false,
+    Duration? timeout,
   }) async {
     final stopwatch = Stopwatch()..start();
+    final effectiveTimeout = timeout ?? requestTimeout;
     // 诊断时可通过 --dart-define=WEB_USE_PROXY=false 临时直连；
     // 默认仍经代理转发，以绕过学校接口的浏览器跨域限制。
     if (!useWebProxy) {
@@ -209,6 +306,7 @@ class NjustSession {
         uri,
         headers: headers,
         bodyBytes: bodyBytes,
+        timeout: effectiveTimeout,
       );
       _record(
         method: method,
@@ -226,7 +324,7 @@ class NjustSession {
     await _ensureProxySession();
     final proxyConfig = await getWebProxyConfig();
 
-    final response = await _client.post(
+    final pending = _client.post(
       proxyConfig.requestUri,
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
@@ -236,6 +334,13 @@ class NjustSession {
         'bodyBase64': bodyBytes == null ? null : base64Encode(bodyBytes),
         'followRedirects': followRedirects,
       }),
+    );
+    final response = await pending.timeout(
+      effectiveTimeout,
+      onTimeout: () => throw TimeoutException(
+        '等待响应超时：${uri.host}',
+        effectiveTimeout,
+      ),
     );
 
     if (response.statusCode != 200) {
@@ -309,6 +414,7 @@ class NjustSession {
     Uri uri, {
     required Map<String, String> headers,
     List<int>? bodyBytes,
+    Duration? timeout,
   }) async {
     // Cookie、Origin、Referer 等交给浏览器；避免手动设置受限请求头。
     const browserManagedHeaders = {
@@ -330,7 +436,16 @@ class NjustSession {
       // BrowserClient 无法手动读取跨域 302；让浏览器完成跳转。
       ..followRedirects = true;
     if (bodyBytes != null) request.bodyBytes = bodyBytes;
-    return http.Response.fromStream(await _client.send(request));
+    // 这里的 timeout 已由调用方统一成 [requestTimeout]，直接用。
+    final pending = _client.send(request);
+    final streamed = timeout == null
+        ? await pending
+        : await pending.timeout(
+            timeout,
+            onTimeout: () =>
+                throw TimeoutException('等待响应超时：${uri.host}', timeout),
+          );
+    return http.Response.fromStream(streamed);
   }
 
   /// 建立 / 复用代理侧会话：**幂等 + 并发去重 + 默认不复位**。
@@ -380,6 +495,8 @@ class NjustSession {
   }
 
   void close() {
+    if (_closed) return;
+    _closed = true;
     _hasActiveLogin = false;
     _didInitializeProxySession = false;
     _proxySessionInit = null;

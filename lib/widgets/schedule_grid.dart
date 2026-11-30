@@ -403,7 +403,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         final item = courses[index];
         // 长按才进入拖动：单击保留给卡片里的编辑 / 还原按钮，不会被拖动抢走。
         return ReorderableDelayedDragStartListener(
-          key: ValueKey(courseOrderIdentity(item)),
+          // 同一门课可能有多段周次，课程标识相同；列表键要带上周次才唯一。
+          key: ValueKey(
+            '${courseOrderIdentity(item)}|${item.activeWeeks.join(",")}',
+          ),
           index: index,
           child: Padding(
             padding: EdgeInsets.only(
@@ -678,17 +681,15 @@ class _ScheduleGridState extends State<ScheduleGrid> {
 
   /// 编辑课程：统一走自定义课程编辑器。
   ///
-  /// 自定义课程直接改写本体；教务课程保存为「整体覆盖」（重同步后按身份键重新
-  /// 套用），按周备注与本地调整数据原样保留。「还原」可一键恢复教务原值。
+  /// 自定义课程直接改写本体；教务课程按**周次段**保存修改记录：同一门课在同一
+  /// 大节可能被教务拆成多段（前后半学期、单周调课），只按课程标识存一份会把
+  /// 修改套到别的段上，那些段原本的周次就再没有课。按周备注与本地调整原样保留。
   Future<CourseBlockData?> _editCourse(CourseBlockData course) async {
-    // 自定义课程直接编辑本体；教务课程以上一次的「整体编辑」结果为基准。
-    // 这里不能退回教务原值：整体覆盖里存着用户写过的备注（含按周备注），
-    // 用原值当基准的话下次打开编辑器这些备注都看不见，像是被丢了。
+    // 教务课程的基准 = 教务原值套用已有修改记录，不含本地调整：编辑保存不该把
+    // 临时的调课/调教室固化进课程本身。
     final baseCourse = course.source == CourseDataSource.custom
         ? course
-        : (viewModel.courseOverrideOf(course) ??
-              viewModel.originalCourseOf(course) ??
-              course);
+        : (viewModel.editableBaseOf(course) ?? course);
     // 编辑器所在的库是延迟加载的（Web 端独立 chunk），先把 chunk 拉下来再打开。
     await custom_courses_page.loadLibrary();
     if (!mounted) return null;
@@ -699,8 +700,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     if (updated == null) {
       return null;
     }
-    // 返回「有效形态」，面板里展示的才是用户实际要去的教室与时间。
-    return viewModel.effectiveCourse(updated, week: widget.currentWeek);
+    // 编辑器返回的是「自定义课程」形态；教务课程要还原来源标记，否则详情面板会
+    // 显示成自定义课程、多出删除按钮，再次编辑也会走错分支。
+    return viewModel.effectiveCourse(
+      updated.copyWith(source: course.source),
+      week: widget.currentWeek,
+    );
   }
 
   /// 从课表详情里删除自定义课程（与自定义课程页共用同一条数据通路）。

@@ -19,6 +19,7 @@ class _FakeService extends NjustJwcService {
     String captcha = '',
     required bool isGraduateAccount,
     bool continueSingleSession = false,
+    bool forceFreshAuth = false,
   }) async {
     if (continueSingleSession) return true;
     throw const IdsSingleSessionRequiredException(_form);

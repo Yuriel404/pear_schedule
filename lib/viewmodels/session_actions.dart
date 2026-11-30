@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import '../models/account_type.dart';
+import '../models/score_entry.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/course_teacher_repository.dart';
 import '../repositories/schedule_repository.dart';
@@ -163,6 +164,23 @@ class SessionActions extends ChangeNotifier {
 
   String get _accountKindLabel => _account.isGraduateAccount ? '研究生' : '本科生';
 
+  /// 这次登录是否缺少必要输入。
+  ///
+  /// 只有「用户直接输账密」这条路径要求密码非空；另外两条都允许空密码——
+  /// [continueSingleSession] 复用保留的 continue 表单，[allowEmptyPassword]
+  /// 走静默续期。后者是扫码登录的唯一出路：本地只有学号与会话，没有密码，
+  /// 放行后由请求层先试复用会话，真失效了再由 lastFailureNeedsRelogin
+  /// 把文案换成「登录状态已失效」。
+  @visibleForTesting
+  static bool missingLoginInput({
+    required String username,
+    required String password,
+    bool continueSingleSession = false,
+    bool allowEmptyPassword = false,
+  }) =>
+      username.trim().isEmpty ||
+      (password.isEmpty && !continueSingleSession && !allowEmptyPassword);
+
   Future<bool> loginAndSync({
     required String username,
     required String password,
@@ -174,12 +192,20 @@ class SessionActions extends ChangeNotifier {
     // 用户已确认「继续登录（踢出其他设备）」：用保留的 continue 表单完成，
     // 不重新走账密；密码只用于成功后保存凭据，允许为空。
     bool continueSingleSession = false,
+    // 静默续期专用：扫码登录本地只有学号与会话、没有密码，空密码要能落到
+    // 请求层的「复用本地会话」（见 NjustJwcService.login）。不放开这一条时，
+    // 下面的空密码校验会先把它拦成「请输入学号和密码」，界面就凭空报错。
+    bool allowEmptyPassword = false,
   }) async {
     final isGraduateAccount =
         AccountType.fromStudentId(username) == AccountType.graduate;
     if (_running) return false;
-    if (username.trim().isEmpty ||
-        (password.isEmpty && !continueSingleSession)) {
+    if (missingLoginInput(
+      username: username,
+      password: password,
+      continueSingleSession: continueSingleSession,
+      allowEmptyPassword: allowEmptyPassword,
+    )) {
       _error = '请输入学号和密码';
       notifyListeners();
       return false;
@@ -347,6 +373,10 @@ class SessionActions extends ChangeNotifier {
         persistCredentials: false,
         refreshScores: false,
         jitter: jitter,
+        // 扫码登录没有密码：空密码必须放行到请求层的会话复用，
+        // 否则会在这里被拦成「请输入学号和密码」（真失效时另有
+        // lastFailureNeedsRelogin 把它改写成「登录状态已失效」）。
+        allowEmptyPassword: true,
       );
       if (_error != null && _account.lastFailureNeedsRelogin) {
         // 仓库层已明确这次失败是「空密码兜底必然失败」；网络等其它错误保持原样，
@@ -446,28 +476,54 @@ class SessionActions extends ChangeNotifier {
     }
   }
 
+  /// 等当前同步流程结束；超时返回 false。
+  ///
+  /// 补齐会改教务的「当前学期」，与用户操作、启动同步并行只会互相打架。
+  /// 它是后台任务，用户看不见，宁可等几秒也不要跑一轮就被打断。
+  Future<bool> _waitUntilIdle({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (_running) {
+      if (!DateTime.now().isBefore(deadline)) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+    return true;
+  }
+
   /// 补齐成绩里出现、但本地还没有课程教师的学期。
   ///
   /// 数据来源是各学期的课表（课表页本身带课程号与教师），因此要逐个学期拉课表，
   /// 每拉一个都会改教务的"当前学期"——所以按 [interval] 拉开间隔，并在最后
   /// 把教务切回用户当前学期。整个过程在后台，失败静默：查成绩读的是本地缓存，
   /// 没有教师就只显示课程名，不让用户等。
+  ///
+  /// [retryEmpty] 为真时，之前抓过但没解析出任何教师的学期也会重抓一次
+  /// （成绩页进场补齐传 true；启动后台保持 false，避免每次启动都翻旧账）。
   Future<int> backfillCourseTeachers({
     Duration interval = const Duration(seconds: 5),
+    bool retryEmpty = false,
   }) async {
     if (_account.isDemoSession) return 0;
     final courseTeachers = _courseTeachers;
     if (courseTeachers == null || !_account.canResumeSession) return 0;
+    // 启动同步还在跑时先等一会儿：补齐第一轮就会被 shouldStop 挡下，
+    // 不等就是白跑一趟（进场补齐尤其明显——用户常在同步中途点进成绩页）。
+    if (!await _waitUntilIdle()) return 0;
     final semesters = <String>{
       for (final entry in _scores.scores)
         if (entry.semester.trim().isNotEmpty) entry.semester.trim(),
-    };
+    }.toList();
     if (semesters.isEmpty) return 0;
+    // 从最近学期往前补：用户看的是最近的成绩，先补它们能更快在页面上看到
+    // 教师；更早的学期排在后面，被用户操作打断也不影响观感。
+    semesters.sort(compareSemesterNames);
     try {
       final filled = await courseTeachers.backfill(
         semesters: semesters,
         currentSemester: _schedule.semesterName ?? '',
         interval: interval,
+        retryEmpty: retryEmpty,
         // 用户中途自己同步（下拉刷新、切学期…）时让路：两边都在改教务的
         // "当前学期"，跑下去只会互相打架。
         shouldStop: () => _running,

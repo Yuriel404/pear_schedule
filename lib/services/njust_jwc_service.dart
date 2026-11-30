@@ -42,10 +42,15 @@ import 'demo_session.dart';
 import 'ids_single_session.dart';
 import 'njust_session.dart';
 import 'schedule_xls_parser.dart';
+import 'session_exception.dart';
 import 'session_json_post.dart';
 import 'session_persistence.dart';
 import 'web_proxy_failure_hint.dart';
 import 'webvpn_service.dart';
+
+// 会话异常已挪到独立文件（会话层也要抛它）；这里转出去，保持既有
+// `import 'services/njust_jwc_service.dart'` 的调用方不用改。
+export 'session_exception.dart' show SessionExpiredException;
 
 class NjustJwcService {
   NjustJwcService({
@@ -62,6 +67,12 @@ class NjustJwcService {
        _preferences = preferences;
   final NjustSession Function() _sessionFactory;
   final DiagnosticLog? _diagnostics;
+
+  /// 给 ViewModel 层补「开始加载 / 加载结束」记录用。
+  ///
+  /// HTTP 层只能证明"请求发出去了没有响应"，而"页面点了之后到底发没发请求"
+  /// 只有 ViewModel 知道；两者对不上时，缺的就是这一条。
+  DiagnosticLog? get diagnostics => _diagnostics;
 
   /// 官方大纲的 WebVPN 路径缓存要落盘：冷启动后不必从换票重新走一遍。
   final PreferencesService? _preferences;
@@ -239,6 +250,12 @@ class NjustJwcService {
     String captcha = '',
     required bool isGraduateAccount,
     bool continueSingleSession = false,
+    // 只给静默重登用：跳过下面两条会话复用路径，直接走统一身份认证。
+    //
+    // 会话刚被判失效时，落盘 Cookie 里往往是「教务还有效、ehall 的
+    // MOD_AUTH_CAS 已废」的半失效状态。复用会把这个会话原样装回来，登录
+    // 立刻报成功，但 ehall 仍然不可用，重放只会再撞一次同样的墙。
+    bool forceFreshAuth = false,
   }) async {
     final normalizedUsername = username.trim();
     if (continueSingleSession) {
@@ -309,7 +326,9 @@ class NjustJwcService {
 
     // 先尝试复用上次保存的会话。命中就跳过整段统一身份认证（通常省数秒）；
     // 用户这次带了验证码，说明是明确要求重新登录，则不试探。
-    if (captcha.trim().isEmpty &&
+    // 静默重登传 forceFreshAuth 时同样不试探（原因见参数说明）。
+    if (!forceFreshAuth &&
+        captcha.trim().isEmpty &&
         await _tryReuseSession(
           username: normalizedUsername,
           accountType: accountType,
@@ -322,7 +341,8 @@ class NjustJwcService {
     // 主动探测一次，命中就同样跳过整段统一身份认证。
     // io 端的探测恒为 false（新建实例的 CookieJar 为空），因此这条分支对原生端
     // 没有任何行为变化。
-    if (captcha.trim().isEmpty &&
+    if (!forceFreshAuth &&
+        captcha.trim().isEmpty &&
         await _tryReuseServerSession(
           username: normalizedUsername,
           accountType: accountType,
@@ -3460,12 +3480,20 @@ class NjustJwcService {
   }) async {
     await _randomJitterDelay(jitter: jitter);
     for (var attempt = 0; ; attempt++) {
+      final sessionBeforeAction = _session;
       try {
         return await action();
       } on SessionExpiredException {
         if (attempt >= _maxSessionRecoveryAttempts) rethrow;
         final recovered = await _attemptSilentRelogin();
         if (!recovered) rethrow;
+        // 恢复成功必须体现为「会话被换成新实例」。还拿着触发失效的那一个，
+        // 说明这次重登没有建立新的认证状态（典型是复用了同一份落盘会话），
+        // 重放只会再撞一次同样的失效，白等一轮。
+        if (identical(sessionBeforeAction, _session)) {
+          _recordSessionReuse('会话失效，静默重登未替换会话实例，放弃重放');
+          rethrow;
+        }
         _recordSessionReuse(
           '${label.isEmpty ? '业务请求' : label}：会话失效，已静默重登并重放（第 ${attempt + 1} 次）',
         );
@@ -3500,6 +3528,13 @@ class NjustJwcService {
       _recordSessionReuse('会话失效，但本地未保存账号密码，无法静默重登');
       return false;
     }
+    if (credentials.password.isEmpty) {
+      // 扫码登录只有学号与会话，没有密码。此时唯一能用的就是会话复用，
+      // 而复用换来的正是刚被判失效的那个会话，重登不可能成功。
+      // 直接交回界面提示重新登录（扫码用户重新扫码），不要白白发一轮请求。
+      _recordSessionReuse('会话失效，本地没有保存密码（扫码登录），无法静默重登');
+      return false;
+    }
 
     for (var attempt = 1; attempt <= _maxSilentReloginAttempts; attempt++) {
       try {
@@ -3507,6 +3542,8 @@ class NjustJwcService {
           username: credentials.username,
           password: credentials.password,
           isGraduateAccount: credentials.isGraduateAccount,
+          // 必须真正重走统一身份认证：复用落盘会话只会把半失效状态装回来。
+          forceFreshAuth: true,
         );
         if (ok) {
           _recordSessionReuse('会话失效，静默重登成功（第 $attempt 次）');
@@ -3687,36 +3724,174 @@ class NjustJwcService {
   /// 正在进行的 ehall 换票；并发调用共享同一次，避免各换一张 ST。
   Future<void>? _ehallSessionFuture;
 
+  /// [_ehallSessionFuture] 是为哪个会话实例发起的。
+  ///
+  /// 换会话后旧换票的结论不能转嫁给新会话，因此必须记住它的归属。
+  NjustSession? _ehallSessionFutureOwner;
+
+  /// 已经在本进程内确认过 ehall 会话的会话实例。
+  ///
+  /// 用它代替「本地有无 `MOD_AUTH_CAS`」当判据：换会话（登录、静默重登、
+  /// 退出）时 `_session` 换成新实例，这里的 identity 自然不再匹配，下一次
+  /// ehall 请求会重新换票，不需要在每个赋值点手动复位。
+  NjustSession? _ehallVerifiedSession;
+
   /// 确保 ehall 旧门户已有 CAS 会话。
   ///
   /// 登录流程只覆盖了 ehall2，ehall 需要单独换一次票据；换到之后 CookieJar
-  /// 会保存 `MOD_AUTH_CAS`，后续请求不再重复跳转。
+  /// 会保存 `MOD_AUTH_CAS`，同一会话后续请求不再重复跳转。
+  ///
+  /// **判据是「这个会话实例已经确认过」，不是「CookieJar 里有没有票」。**
+  /// `MOD_AUTH_CAS` 是服务端的会话票：服务端超时判它失效后，客户端那张票
+  /// 依然在（session cookie 没有 expires，`hasCookieFor` 恒为 true），于是
+  /// 换票被永久跳过，后续请求一直带着废票敲 ehall — 表现就是这两个功能长期
+  /// 打不开、只有清应用数据才恢复（2026-11-24 手机端实测）。
+  ///
+  /// 代价是每个会话周期多一次 CAS 往返（实测 200~500ms），换来的是不依赖
+  /// 一张可能已经作废的票。
   ///
   /// **并发保护**：CAS 的 ST 一次性有效，多个请求同时换票会让后一张把前一张
   /// 作废，表现就是「重登重放成功」但下一次请求仍然 302。这里把并发调用合并
   /// 成一次，完成后再放开。
   Future<void> _ensureEhallSession(NjustSession session) {
-    return _ehallSessionFuture ??= _doEnsureEhallSession(session).whenComplete(
-      () {
+    if (identical(_ehallVerifiedSession, session)) {
+      return Future<void>.value();
+    }
+    // 正在进行的换票只能给发起它的那个会话复用。登录或静默重登换成新实例后，
+    // 旧会话的换票可能还在飞：让它继续等，新会话就要白等一次超时，然后拿到
+    // 一个属于旧会话的结论。
+    final inFlight = _ehallSessionFuture;
+    if (inFlight != null && identical(_ehallSessionFutureOwner, session)) {
+      return inFlight;
+    }
+    late final Future<void> future;
+    future = _doEnsureEhallSession(session).whenComplete(() {
+      if (identical(_ehallSessionFuture, future)) {
         _ehallSessionFuture = null;
-      },
-    );
+        _ehallSessionFutureOwner = null;
+      }
+    });
+    _ehallSessionFuture = future;
+    _ehallSessionFutureOwner = session;
+    return future;
   }
 
+  static final Uri _ehallOrigin = Uri.parse('https://ehall.njust.edu.cn/');
+
   Future<void> _doEnsureEhallSession(NjustSession session) async {
-    final ehall = Uri.parse('https://ehall.njust.edu.cn/');
-    if (session.hasCookieFor(ehall, 'MOD_AUTH_CAS')) return;
+    final ehall = _ehallOrigin;
+    // 换票前先丢掉这一张。这一轮换票成功与否只能由这一轮的响应证明；
+    // 留着上一轮的 `MOD_AUTH_CAS`，「换到票没有」的检查就恒为真。
+    //
+    // 只删这一张，不动同域的 `_WEU` 等状态：那些是业务接口在用的凭据，
+    // 换票失败时它们未必无效，一并清掉会扩大影响面（彻底重置在
+    // [_resetEhallSession] 里做）。
+    _diagnostics?.add(
+      step: 'ehall 会话',
+      detail:
+          '开始换票（换票前 ehall 现有 Cookie：'
+          '${_describeCookieNames(session, ehall)}）',
+    );
+    session.dropCookiesFor(ehall, name: 'MOD_AUTH_CAS');
+    _ehallVerifiedSession = null;
     final response = await session.get(
       Uri.parse(_idsEhallLoginUrl),
       headers: _buildHeaders(),
       label: 'ehall 登录',
     );
     final body = _decodeResponseBody(response.bodyBytes);
-    if (!session.hasCookieFor(ehall, 'MOD_AUTH_CAS')) {
+    // 三个判据缺一不可：
+    // 1. 换票后拿到了票。Cookie 已在换票前清空，这张票只能是本次签发的；
+    // 2. 最终响应是 200。3xx 说明跟随跳转没有走完；
+    // 3. 正文不是登录页。CASTGC 失效时 authserver 直接回 200 登录页、不跳转，
+    //    只看前两条会把它误判成换票成功。
+    final hasTicket = session.hasCookieFor(ehall, 'MOD_AUTH_CAS');
+    final expired =
+        !hasTicket || response.statusCode != 200 || _isLoginPageBody(body);
+    if (expired) {
+      // 这一轮换票写回来的 Cookie 同样不能用，一并丢掉，避免下一轮又被当成有效票。
+      session.dropCookiesFor(ehall);
+      _diagnostics?.add(
+        step: 'ehall 会话',
+        detail:
+            '换票失败（HTTP ${response.statusCode}）；换票后 ehall Cookie：'
+            '${_describeCookieNames(session, ehall)}',
+        isError: true,
+      );
       throw SessionExpiredException(
-        '统一身份认证会话已失效，请重新登录（${_responseSummary(response, body)}）',
+        '统一身份认证会话已失效，请重新登录'
+        '（换票后 ehall 仅有 Cookie：'
+        '${_describeCookieNames(session, ehall)}；'
+        '${_responseSummary(response, body)}）',
       );
     }
+    _ehallVerifiedSession = session;
+    _diagnostics?.add(
+      step: 'ehall 会话',
+      detail:
+          '换票成功（HTTP ${response.statusCode}）；'
+          'ehall Cookie：${_describeCookieNames(session, ehall)}',
+    );
+  }
+
+  /// 把某个域的 Cookie 名称拼成一行，供诊断日志判断「哪张票没拿到」。
+  String _describeCookieNames(NjustSession session, Uri uri) {
+    final names = session.cookieNamesFor(uri);
+    return names.isEmpty ? '（无）' : names.join(', ');
+  }
+
+  /// ehall 旧门户的业务响应是不是「已经被踢回统一身份认证」。
+  ///
+  /// 两个判据，都不依赖本地 Cookie 是否存在：
+  /// 1. 3xx 且 Location 指向 CAS 登录（票还在，但网关不认）；
+  /// 2. 200 但正文是登录页（网关直接回登录页而不是跳转）。
+  ///
+  /// 之所以必须单独判：swzlxt 的接口用的是 `followRedirects: false`，
+  /// 被踢回时拿到的是一个干净的 302，服务端既没报错也没返回业务数据。
+  bool _isEhallSessionExpired(http.Response response, String body) {
+    if (response.statusCode >= 300 && response.statusCode < 400) {
+      final location = response.headers['location']?.toLowerCase() ?? '';
+      if (location.contains('authserver/login') ||
+          location.contains('cas/login') ||
+          location.contains('/login?service=') ||
+          location.contains('ehall.njust.edu.cn/login')) {
+        return true;
+      }
+    }
+    return response.statusCode == 200 && _isLoginPageBody(body);
+  }
+
+  /// 丢掉 ehall 旧门户的本地凭据，让下一次请求必须重新换票。
+  ///
+  /// 一起清掉整个域而不是只删 `MOD_AUTH_CAS`：同域还有 `_WEU`（PC 接口的
+  /// 长版凭据）等状态，留着旧的照样会被当成可用。
+  void _resetEhallSession() {
+    _session?.dropCookiesFor(_ehallOrigin);
+    _ehallVerifiedSession = null;
+  }
+
+  /// 记录并抛出「ehall 会话失效」，同时丢掉本地那张废票。
+  ///
+  /// 必须抛 [SessionExpiredException] 而不是普通异常：只有它会走进
+  /// [_withSessionRecovery] 的静默重登 + 重放。普通异常会直接把页面钉在
+  /// 错误态，用户只能重装或清数据。
+  Never _throwEhallSessionExpired(
+    String action,
+    http.Response response,
+    String body,
+  ) {
+    // 不清掉的话，下一次换票又会因为"本地已有票"而被跳过 —— 这正是
+    // 2026-11-24 手机端长期打不开失物招领的根因。
+    _resetEhallSession();
+    _diagnostics?.add(
+      step: 'ehall 会话',
+      detail:
+          '$action 被踢回统一身份认证，已丢弃本地 ehall 凭据，等待重新认证',
+      isError: true,
+    );
+    throw SessionExpiredException(
+      '$action 被踢回统一身份认证（${_responseSummary(response, body)}）',
+    );
   }
 
   Map<String, String> get _ehallSwzlHeaders => {
@@ -3768,6 +3943,9 @@ class NjustJwcService {
         label: '失物招领列表',
       );
       final body = _decodeResponseBody(response.bodyBytes);
+      if (_isEhallSessionExpired(response, body)) {
+        _throwEhallSessionExpired('失物招领请求', response, body);
+      }
       if (response.statusCode != 200) {
         throw Exception('失物招领请求失败（${_responseSummary(response, body)}）');
       }
@@ -3782,10 +3960,15 @@ class NjustJwcService {
                 if (item is Map) LostFoundItem.fromJson(item),
             ]
           : const <LostFoundItem>[];
-      return (
-        items: items,
-        total: (payload['total'] as num?)?.toInt() ?? items.length,
+      final total = (payload['total'] as num?)?.toInt() ?? items.length;
+      // 条数单独记一条：HTTP 200 + 0 条 与 HTTP 200 + 10 条 在报文里要看半天，
+      // 这一行直接回答「到底拿到数据没有」。
+      _recordParsed(
+        '失物招领列表',
+        '${type.code} 第 $pageNumber 页：${items.length} 条，共 $total 条'
+        '（itemType=$itemType，关键词=${searchText.isEmpty ? '无' : searchText}）',
       );
+      return (items: items, total: total);
     }, label: '失物招领');
   }
 
@@ -3818,6 +4001,9 @@ class NjustJwcService {
         label: '我发布的失物招领',
       );
       final body = _decodeResponseBody(response.bodyBytes);
+      if (_isEhallSessionExpired(response, body)) {
+        _throwEhallSessionExpired('读取我发布的内容', response, body);
+      }
       if (response.statusCode != 200) {
         throw Exception('读取我发布的内容失败（${_responseSummary(response, body)}）');
       }
@@ -3871,6 +4057,9 @@ class NjustJwcService {
         label: '我发布的全部记录',
       );
       final body = _decodeResponseBody(response.bodyBytes);
+      if (_isEhallSessionExpired(response, body)) {
+        _throwEhallSessionExpired('读取历史记录', response, body);
+      }
       if (response.statusCode != 200) {
         throw Exception('读取历史记录失败（${_responseSummary(response, body)}）');
       }
@@ -3918,6 +4107,9 @@ class NjustJwcService {
   }
 
   /// 当前 ehall 用户的学号；失败返回空串。
+  ///
+  /// 唯一的例外是「被踢回统一身份认证」：那个必须往上抛，否则调用方只看到
+  /// 「读取学号失败」这种业务文案，静默重登永远不会触发。
   Future<String> _currentEhallUserId(NjustSession session) async {
     try {
       final response = await session.get(
@@ -3928,12 +4120,18 @@ class NjustJwcService {
         headers: _ehallSwzlHeaders,
         label: 'ehall 用户信息',
       );
+      final body = _decodeResponseBody(response.bodyBytes);
+      if (_isEhallSessionExpired(response, body)) {
+        _throwEhallSessionExpired('读取学号', response, body);
+      }
       if (response.statusCode != 200) return '';
-      final payload = jsonDecode(_decodeResponseBody(response.bodyBytes));
+      final payload = jsonDecode(body);
       if (payload is! Map) return '';
       final info = payload['info'];
       if (info is! List || info.isEmpty) return '';
       return (info[0] ?? '').toString().trim();
+    } on SessionExpiredException {
+      rethrow;
     } catch (_) {
       return '';
     }
@@ -3981,13 +4179,15 @@ class NjustJwcService {
         label: '重新发布失物招领',
       );
       final body = _decodeResponseBody(response.bodyBytes);
+      if (_isEhallSessionExpired(response, body)) {
+        _throwEhallSessionExpired('重新发布', response, body);
+      }
       final payload = jsonDecode(body);
       if (payload is! Map || payload['success'] != true) {
         throw Exception('重新发布失败（${_responseSummary(response, body)}）');
       }
     }, label: '重新发布失物招领');
   }
-
   /// 删除（关闭）一条自己发布的记录。
   ///
   /// `type` 必须与记录类型一致：失物用 `sw`，招领用 `zl`（已实测可删除）。
@@ -4013,6 +4213,9 @@ class NjustJwcService {
         label: '关闭失物招领',
       );
       final body = _decodeResponseBody(response.bodyBytes);
+      if (_isEhallSessionExpired(response, body)) {
+        _throwEhallSessionExpired('关闭失物招领', response, body);
+      }
       final payload = jsonDecode(body);
       if (payload is! Map || payload['success'] != true) {
         throw Exception('关闭失败（${_responseSummary(response, body)}）');
@@ -4041,6 +4244,9 @@ class NjustJwcService {
         label: '失物招领详情',
       );
       final body = _decodeResponseBody(response.bodyBytes);
+      if (_isEhallSessionExpired(response, body)) {
+        _throwEhallSessionExpired('失物招领详情', response, body);
+      }
       if (response.statusCode != 200) {
         throw Exception('失物招领详情请求失败（${_responseSummary(response, body)}）');
       }
@@ -4164,6 +4370,9 @@ class NjustJwcService {
         label: 'ehall 用户信息',
       );
       final body = _decodeResponseBody(response.bodyBytes);
+      if (_isEhallSessionExpired(response, body)) {
+        _throwEhallSessionExpired('读取用户信息', response, body);
+      }
       if (response.statusCode != 200) {
         throw Exception('读取用户信息失败（${_responseSummary(response, body)}）');
       }
@@ -4238,6 +4447,9 @@ class NjustJwcService {
         label: '发布失物招领',
       );
       final body = _decodeResponseBody(response.bodyBytes);
+      if (_isEhallSessionExpired(response, body)) {
+        _throwEhallSessionExpired('发布失物招领', response, body);
+      }
       final payload = jsonDecode(body);
       if (payload is! Map || payload['success'] != true) {
         throw Exception('发布失败（${_responseSummary(response, body)}）');
@@ -4389,7 +4601,9 @@ class NjustJwcService {
 
   /// 清会话并抛会话失效，交给 [_withSessionRecovery] 静默重登后重放。
   void _throwZxzxSessionExpired(String detail) {
-    clearSession();
+    // 原来这里直接 clearSession()，会连教务会话一起清掉：师生服务平台失效
+    // 不该强迫用户重新登录教务。真正要丢的只是 ehall 旧门户那套凭据。
+    _resetEhallSession();
     throw SessionExpiredException('师生服务平台会话已失效，请重新登录（$detail）');
   }
 
@@ -4584,7 +4798,13 @@ class NjustJwcService {
       );
       final payload = _decodeZxzxJson(response, '咨询列表');
       final items = ZxzxConsultItem.listFromResponse(payload);
-      return (items: items, total: zxzxExtractTotal(payload, items.length));
+      final total = zxzxExtractTotal(payload, items.length);
+      _recordParsed(
+        '咨询列表',
+        '第 $pageNumber 页：${items.length} 条，共 $total 条'
+        '（区=$zone，关键词=${search.isEmpty ? '无' : search}）',
+      );
+      return (items: items, total: total);
     }, label: '咨询列表');
   }
 
@@ -4629,7 +4849,12 @@ class NjustJwcService {
       );
       final payload = _decodeZxzxJson(response, '我的咨询');
       final items = ZxzxConsultItem.listFromResponse(payload);
-      return (items: items, total: zxzxExtractTotal(payload, items.length));
+      final total = zxzxExtractTotal(payload, items.length);
+      _recordParsed(
+        '我的咨询',
+        '第 $pageNumber 页：${items.length} 条，共 $total 条',
+      );
+      return (items: items, total: total);
     }, label: '我的咨询');
   }
 
@@ -5118,6 +5343,14 @@ class NjustJwcService {
     if (authContext.captchaImageBytes != null &&
         (!hasPreparedContext || captcha.isEmpty)) {
       throw Exception('统一身份认证需要验证码');
+    }
+    // 走到这里说明「本地会话复用」和「CAS 已登录本账号」都没接上，只剩提交表单
+    // 这一条路。密码为空（扫码登录的静默续期）时提交只会换回一次失败登录，
+    // 对账号没有任何好处，还可能在账号保护策略里攒失败次数——直接结束，
+    // 让上层把界面切到「登录状态已失效，请重新登录」。
+    if (password.isEmpty) {
+      _clearPendingIdsAuth();
+      throw Exception('登录状态已失效，请重新登录');
     }
     late http.Response response;
     try {
@@ -7160,17 +7393,6 @@ class _PendingSingleSession {
 
 /// 会话已失效：服务端把业务请求踢回了登录页（或本地会话已被清空）。
 ///
-/// 带上独立的类型，是为了让 [NjustJwcService] 能区分“会话问题”与普通业务错误，
-/// 从而先静默重登再重放，而不是直接报错给用户。
-class SessionExpiredException implements Exception {
-  SessionExpiredException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => 'Exception: $message';
-}
-
 /// 静默重登所需的凭据（用户未手动退出登录时才可用）。
 class SilentReloginCredentials {
   const SilentReloginCredentials({

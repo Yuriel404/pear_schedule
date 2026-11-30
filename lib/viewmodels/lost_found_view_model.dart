@@ -155,6 +155,16 @@ class LostFoundViewModel extends ViewModel {
       _typeByWid.clear();
       _page = 1;
     }
+    // 「点了页面但一直停在骨架屏」时，这条记录是唯一能证明"请求到底发没发"
+    // 的依据：有开始无 HTTP 记录 = 卡在发请求之前（例如 ehall 换票挂住）。
+    final stopwatch = Stopwatch()..start();
+    _diag(
+      '加载失物招领',
+      '第 $_page 页，类型=${type?.code ?? '全部'}，类别=$itemType，'
+          '关键词=${searchText.isEmpty ? '无' : searchText}，'
+          '范围=${mine ? '我发布的' : '全部内容'}，'
+          '登录态=${_api.isLoggedIn ? '有效' : '无'}',
+    );
     notifyListeners();
     try {
       final result = await _fetchPage(
@@ -177,9 +187,22 @@ class LostFoundViewModel extends ViewModel {
         _loading = false;
         // 失败也算「跑过一次」：否则错误态会被 initialLoading 一直盖成骨架。
         _everLoaded = true;
+        final error = _error;
+        _diag(
+          '加载失物招领结束',
+          '耗时 ${stopwatch.elapsedMilliseconds}ms，'
+              '${_items.length} 条 / 共 $_total 条'
+              '${error == null ? '' : '，失败：$error'}',
+          isError: error != null,
+        );
         notifyListeners();
       }
     }
+  }
+
+  /// 写一条诊断记录（诊断日志关闭时是空操作）。
+  void _diag(String step, String detail, {bool isError = false}) {
+    _api.diagnostics?.add(step: step, detail: detail, isError: isError);
   }
 
   /// 滚到底部加载下一页。

@@ -74,7 +74,12 @@ class AppColors {
     if (_hasCustomSeed(context)) {
       return Theme.of(context).colorScheme.onSurfaceVariant;
     }
-    return isDark(context) ? const Color(0xFFD2CBE8) : const Color(0xFF7E719C);
+    // 原来的 #7E719C 在白卡上只有 4.44:1、浅卡片 4.09:1、页面底 3.70:1，
+    // 都低于 WCAG AA 对小字要求的 4.5:1。降到 #665C7E 后分别是
+    // 6.18:1、5.69:1、5.14:1，全部达标且留有余量。
+    // 深色模式原值 #D2CBE8 在深底上是 8.56:1，不动。
+    // 自定义主题色走 M3 的 onSurfaceVariant，不受这里影响。
+    return isDark(context) ? const Color(0xFFD2CBE8) : const Color(0xFF665C7E);
   }
 
   static Color divider(BuildContext context) {

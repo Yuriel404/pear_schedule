@@ -10,6 +10,7 @@ import '../models/section_clock.dart';
 import '../models/week_spec.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/edited_courses_section.dart';
 
 class CustomCoursesPage extends StatelessWidget {
   const CustomCoursesPage({super.key});
@@ -44,26 +45,33 @@ class CustomCoursesPage extends StatelessWidget {
               16,
               16 + bottomSafePadding(context),
             ),
-            child: courses.isEmpty
-                ? const _EmptyCustomCourseView()
-                : ListView(
-                    children: [
-                      for (final course in courses)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
-                          child: _CustomCourseCard(
-                            course: course,
-                            onEdit: () => openCustomCourseEditor(
-                              context,
-                              initialCourse: course,
-                            ),
-                            onDelete: () => AppScope.of(
-                              context,
-                            ).customCourses.deleteCustomCourse(course.id),
-                          ),
+            child: ListView(
+              children: [
+                // 教务课程的修改记录放在最上面：它们是「可撤回的本地改动」，
+                // 与下方用户自己新增的自定义课程分开列出。
+                const EditedCoursesSection(),
+                if (courses.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: _EmptyCustomCourseView(),
+                  )
+                else
+                  for (final course in courses)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: _CustomCourseCard(
+                        course: course,
+                        onEdit: () => openCustomCourseEditor(
+                          context,
+                          initialCourse: course,
                         ),
-                    ],
-                  ),
+                        onDelete: () => AppScope.of(
+                          context,
+                        ).customCourses.deleteCustomCourse(course.id),
+                      ),
+                    ),
+              ],
+            ),
           ),
         );
       },
@@ -100,8 +108,9 @@ Future<CourseBlockData?> openCustomCourseEditor(
   if (initialCourse == null) {
     await viewModel.addCustomCourse(result);
   } else if (initialCourse.source == CourseDataSource.remote) {
-    // 教务课程：同一编辑器，保存为「整体覆盖」，重同步后按身份键仍生效。
-    await viewModel.upsertCourseOverride(result);
+    // 教务课程：同一编辑器，按周次段保存。base 用来确定这次编辑作用于哪一段，
+    // 同一门课的其他周次段不受影响。
+    await viewModel.upsertCourseOverride(result, base: initialCourse);
   } else {
     await viewModel.updateCustomCourse(result);
   }
@@ -1240,6 +1249,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
           sectionCount: sections.sectionCount,
           clockStartMinute: usesClock ? _startMinute : null,
           clockEndMinute: usesClock ? _endMinuteResolved : null,
+          color: widget.initialCourse?.color,
         ),
       );
     } on FormatException catch (error) {

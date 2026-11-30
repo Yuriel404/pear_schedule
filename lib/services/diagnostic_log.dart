@@ -8,6 +8,7 @@ import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic/response_body.dart';
 import 'diagnostic_sink.dart';
 import 'diagnostic_store.dart';
+import 'device_model_service.dart';
 import 'preferences_service.dart';
 
 /// 界面内存窗口条数。磁盘上的历史由 [DiagnosticPolicy] 控制。
@@ -27,11 +28,13 @@ class DiagnosticHttpRecord {
     this.statusCode,
     this.reasonPhrase,
     this.durationMs,
+    this.connectMs,
     this.ttfbMs,
     this.downloadMs,
     this.redirectCount = 0,
     this.timingSource = 'http',
     this.response,
+    this.error = '',
   });
 
   factory DiagnosticHttpRecord.fromJson(Map<String, dynamic> json) {
@@ -57,11 +60,13 @@ class DiagnosticHttpRecord {
       statusCode: (json['statusCode'] as num?)?.toInt(),
       reasonPhrase: json['reasonPhrase']?.toString(),
       durationMs: (json['durationMs'] as num?)?.toInt(),
+      connectMs: (json['connectMs'] as num?)?.toInt(),
       ttfbMs: (json['ttfbMs'] as num?)?.toInt(),
       downloadMs: (json['downloadMs'] as num?)?.toInt(),
       redirectCount: (json['redirectCount'] as num?)?.toInt() ?? 0,
       timingSource: json['timingSource']?.toString() ?? 'http',
       response: response,
+      error: json['error']?.toString() ?? '',
     );
   }
 
@@ -76,6 +81,12 @@ class DiagnosticHttpRecord {
   /// 整条请求（含重定向）的墙钟耗时。
   final int? durationMs;
 
+  /// 建连接耗时：DNS + TCP + TLS，到请求可以发出为止。
+  ///
+  /// 用来区分「连不上」和「连上了没响应」：连接耗时很长说明卡在建连，
+  /// 连接很快但 TTFB 很长说明服务端不吐数据。
+  final int? connectMs;
+
   /// 首字节耗时：请求发出 → 响应头到达。
   final int? ttfbMs;
 
@@ -89,6 +100,14 @@ class DiagnosticHttpRecord {
   /// 响应正文（原文，未脱敏、未摘要）。
   final ResponseBody? response;
 
+  /// 请求失败（没有拿到响应）时的异常原文。
+  ///
+  /// [statusCode] 为空且本字段非空 = 这次请求根本没走完（断网、超时、握手
+  /// 失败、被重定向策略拦下）；[statusCode] 有值 = 服务端确实回了响应。
+  final String error;
+
+  bool get failedWithoutResponse => statusCode == null;
+
   int get responseByteLength => response?.byteLength ?? 0;
 
   Map<String, dynamic> toJson() => {
@@ -100,16 +119,20 @@ class DiagnosticHttpRecord {
     'statusCode': statusCode,
     'reasonPhrase': reasonPhrase,
     'durationMs': durationMs,
+    'connectMs': connectMs,
     'ttfbMs': ttfbMs,
     'downloadMs': downloadMs,
     'redirectCount': redirectCount,
     'timingSource': timingSource,
     if (response != null) 'response': response!.toJson(),
+    if (error.isNotEmpty) 'error': error,
   };
 
   String get statusLine {
     final code = statusCode;
-    if (code == null) return '无响应';
+    if (code == null) {
+      return error.isEmpty ? '无响应' : '请求失败';
+    }
     final reason = reasonPhrase?.trim() ?? '';
     return reason.isEmpty ? '$code' : '$code $reason';
   }
@@ -120,10 +143,11 @@ class DiagnosticHttpRecord {
     return '  ${kiloBytes < 10 ? kiloBytes.toStringAsFixed(1) : kiloBytes.round()}KB';
   }
 
-  /// 展示用的耗时摘要：总耗时 / 首字节 / 下载 / 跳转次数。
+  /// 展示用的耗时摘要：总耗时 / 连接 / 首字节 / 下载 / 跳转次数。
   String get timingLabel {
     final parts = <String>[
       if (durationMs != null) '${durationMs}ms',
+      if (connectMs != null) '连接 ${connectMs}ms',
       if (ttfbMs != null) 'TTFB ${ttfbMs}ms',
       if (downloadMs != null) '下载 ${downloadMs}ms',
       if (redirectCount > 0) '跳转 $redirectCount 次',
@@ -247,6 +271,9 @@ class DiagnosticEntry {
       '  ${record.method} ${record.url}',
       '  → ${record.statusLine}${record.sizeLabel}${record.timingLabel}',
     ];
+    if (record.error.isNotEmpty) {
+      lines.add('  失败原因: ${record.error}');
+    }
     if (record.requestHeaders.isNotEmpty) {
       lines.add('  请求头: ${_headerLine(record.requestHeaders)}');
     }
@@ -258,7 +285,7 @@ class DiagnosticEntry {
     }
     final response = record.response;
     if (response == null || response.isEmpty) {
-      lines.add('  响应体: [空]');
+      lines.add(record.failedWithoutResponse ? '  响应体: [未收到响应]' : '  响应体: [空]');
     } else {
       lines.add(
         '  响应体: kind=${response.kind}  ${response.byteLength}B'
@@ -312,6 +339,15 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
   }
 
   static const _enabledStorageKey = 'diagnostic_enabled';
+
+  /// 把记录同时打到控制台（Android logcat / 桌面终端）。
+  ///
+  /// 默认关闭，构建时用 `--dart-define=DIAG_TO_LOGCAT=true` 打开。用处是：
+  /// 排查「页面一直停在骨架屏」这类问题时，可以直接 `adb logcat` 看请求，
+  /// 不必先让用户在界面上打开日志开关、复现、再手动导出。
+  ///
+  /// 正式包不打开，不往 logcat 写业务数据。
+  static const bool _mirrorToConsole = bool.fromEnvironment('DIAG_TO_LOGCAT');
 
   /// 当前活跃实例，只为「把外部 SDK 的输出转投进来」而存在。
   ///
@@ -445,6 +481,27 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
     }
   }
 
+  /// 日志开关关闭时，可选地把这一条打到控制台（见 [_mirrorToConsole]）。
+  void _mirror({
+    required String step,
+    String detail = '',
+    bool isError = false,
+    DiagnosticHttpRecord? http,
+  }) {
+    if (!_mirrorToConsole) return;
+    final tag = isError ? '[失败] ' : '';
+    if (http != null) {
+      debugPrint(
+        '[diag] $tag$step${step.isEmpty ? '' : '  '}'
+        '${http.method} ${http.url} → ${http.statusLine}'
+        '${http.timingLabel}'
+        '${http.error.isEmpty ? '' : '\n        原因: ${http.error}'}',
+      );
+      return;
+    }
+    debugPrint('[diag] $tag$step${detail.isEmpty ? '' : '  $detail'}');
+  }
+
   /// 记录一条操作日志；[isResult] 表示这是解析结果（App 侧拿到的数据概览）。
   @override
   void add({
@@ -454,7 +511,10 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
     bool isResult = false,
     bool isAction = false,
   }) {
-    if (!_enabled) return;
+    if (!_enabled) {
+      _mirror(step: step, detail: detail, isError: isError);
+      return;
+    }
     _push(
       DiagnosticEntry(
         at: DateTime.now(),
@@ -525,7 +585,14 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
     String detail = '',
     String? traceId,
   }) {
-    if (!_enabled) return false;
+    if (!_enabled) {
+      _mirror(
+        step: step,
+        detail: detail,
+        isError: levelForEvent(eventType) == LogLevel.error,
+      );
+      return false;
+    }
     final level = levelForEvent(eventType);
     _push(
       DiagnosticEntry(
@@ -564,14 +631,33 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
     int? statusCode,
     String? reasonPhrase,
     int? durationMs,
+    int? connectMs,
     int? ttfbMs,
     int? downloadMs,
     int redirectCount = 0,
     String timingSource = 'http',
     String label = '',
     String? responseNote,
+    String error = '',
   }) {
-    if (!_enabled) return;
+    if (!_enabled) {
+      _mirror(
+        step: label,
+        isError: error.isNotEmpty || statusCode == null || statusCode >= 400,
+        http: DiagnosticHttpRecord(
+          method: method.toUpperCase(),
+          url: url,
+          statusCode: statusCode,
+          reasonPhrase: reasonPhrase,
+          durationMs: durationMs,
+          connectMs: connectMs,
+          ttfbMs: ttfbMs,
+          downloadMs: downloadMs,
+          error: error,
+        ),
+      );
+      return;
+    }
     final record = DiagnosticHttpRecord(
       method: method.toUpperCase(),
       // 原样记录：URL、请求头、请求体、响应头与正文都不改写，
@@ -600,16 +686,19 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
       statusCode: statusCode,
       reasonPhrase: reasonPhrase,
       durationMs: durationMs,
+      connectMs: connectMs,
       ttfbMs: ttfbMs,
       downloadMs: downloadMs,
       redirectCount: redirectCount,
       timingSource: timingSource,
+      error: error,
     );
     _push(
       DiagnosticEntry(
         at: DateTime.now(),
         step: label,
-        isError: statusCode == null || statusCode >= 400,
+        isError:
+            error.isNotEmpty || statusCode == null || statusCode >= 400,
         http: record,
       ),
     );
@@ -641,12 +730,15 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
   ///
   /// 内容按原样输出，包含完整响应正文；不做脱敏。
   Future<String> buildReport({String? appVersion}) async {
+    // 两台设备对比同一问题时，报告得能自证"这是哪台"。
+    final deviceModel = await DeviceModelService.model();
     final buffer = StringBuffer()
       ..writeln('== 梨课程诊断报告 ==')
       ..writeln(
         '版本：${appVersion?.trim().isNotEmpty == true ? appVersion!.trim() : '未知'}',
       )
       ..writeln('平台：${diagnosticPlatformLabel()}')
+      ..writeln('设备：$deviceModel')
       ..writeln('导出时间：${formatDiagnosticTime(DateTime.now())}')
       ..writeln(
         '说明：[操作] 为用户操作，[HTTP] 为网络报文，[结果] 为 App 解析出的数据概览，[告警] 为需留意的问题，[失败] 为错误。',

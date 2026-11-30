@@ -521,6 +521,13 @@ abstract class SettingsRepository extends Repository {
   /// 两件事在一次交互里完成，但**互不绑定**：用户可以同意协议而拒绝数据收集
   /// （[dataCollection] 传 false），弹窗上用两个独立按钮体现这一点。
   Future<void> acceptCurrentPolicy({required bool dataCollection});
+
+  /// 江阴校区宿舍电费绑定的宿舍号（如 `10103`）。null 表示未绑定。
+  ///
+  /// 只存宿舍号，不存令牌：江阴的登录只要宿舍号，进入页面时静默重登即可，
+  /// 落盘令牌等于把查询权限写进备份与分享链路。
+  String? get jiangyinDormRoom;
+  Future<void> setJiangyinDormRoom(String? value);
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -838,6 +845,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _scoreAlertPopupEnabled = true;
   bool _scoreAlertNotificationEnabled = true;
   int _acceptedPolicyVersion = 0;
+
+  /// 江阴校区宿舍电费绑定的宿舍号。空串按未绑定处理。
+  String? _jiangyinDormRoom;
   @override
   bool get hasScheduleBackground =>
       _scheduleBackgroundBytes != null || _scheduleBackgroundVideoPath != null;
@@ -860,6 +870,8 @@ class LocalSettingsRepository extends SettingsRepository {
     final seed = int.tryParse(prefs.getString(_themeSeedColorKey) ?? '');
     _themeSeedColor = seed != null && _validThemeSeedColor(seed) ? seed : null;
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
+    final dormRoom = prefs.getString(_jiangyinDormRoomKey)?.trim() ?? '';
+    _jiangyinDormRoom = dormRoom.isEmpty ? null : dormRoom;
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
     _showSemesterDateMissingNotice =
         prefs.getBool(_showSemesterDateMissingNoticeKey) ?? true;
@@ -2404,5 +2416,27 @@ class LocalSettingsRepository extends SettingsRepository {
     final month = value.month.toString().padLeft(2, '0');
     final day = value.day.toString().padLeft(2, '0');
     return '${value.year}-$month-$day';
+  }
+
+  // -------------------------------------------------------------------------
+  // 宿舍电费（江阴校区）
+  // -------------------------------------------------------------------------
+
+  static const _jiangyinDormRoomKey = 'jiangyin_dorm_room';
+
+  @override
+  String? get jiangyinDormRoom => _jiangyinDormRoom;
+
+  @override
+  Future<void> setJiangyinDormRoom(String? value) async {
+    final normalized = value?.trim() ?? '';
+    if ((_jiangyinDormRoom ?? '') == normalized) return;
+    final prefs = await _storage.open();
+    final saved = normalized.isEmpty
+        ? await prefs.remove(_jiangyinDormRoomKey)
+        : await prefs.setString(_jiangyinDormRoomKey, normalized);
+    if (!saved) throw StateError('宿舍号保存失败');
+    _jiangyinDormRoom = normalized.isEmpty ? null : normalized;
+    notifyListeners();
   }
 }

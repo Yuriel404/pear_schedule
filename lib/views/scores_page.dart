@@ -47,7 +47,21 @@ class _ScoresPageState extends State<ScoresPage> {
           content: scoresDisclaimerText,
         ),
       );
+      unawaited(_backfillPastSemesterTeachers());
     });
+  }
+
+  /// 进入成绩页时补齐往期学期的教师。
+  ///
+  /// 教师取自各学期课表，本地只有当前学期那一份，往期成绩因此没有教师。
+  /// 这里只补「成绩里出现、本地还没有」的学期，全都有时不会发起请求；
+  /// 结果由仓库通知自动刷新界面，失败静默，下次进页再试。
+  Future<void> _backfillPastSemesterTeachers() async {
+    try {
+      await viewModel.backfillSemesterTeachers();
+    } catch (_) {
+      // 补齐失败不影响成绩展示：没有教师就只显示课程名。
+    }
   }
 
   @override

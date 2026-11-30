@@ -56,12 +56,16 @@ abstract class CourseTeacherRepository extends Repository {
   /// [currentSemester]，否则用户下次"默认学期"的请求会落到最后一个被翻出来的
   /// 老学期上。返回成功补齐的学期数；单个学期失败只跳过它，下次启动再试。
   ///
+  /// [retryEmpty] 为真时，之前抓到过但一个教师都没解析出来的学期也会重抓一次
+  /// （本次运行内每学期只重试一次，见实现里的 `_emptyRetried`）。
+  ///
   /// [shouldStop] 每轮开始前问一次（典型用法：用户自己开始同步了就返回 true）：
   /// 它是唯一能打断这段后台流程的开关，避免和用户的操作抢"当前学期"。
   Future<int> backfill({
     required Iterable<String> semesters,
     required String currentSemester,
     Duration interval,
+    bool retryEmpty,
     bool Function()? shouldStop,
   });
 
@@ -80,6 +84,29 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
 
   bool _restored = false;
   bool _filling = false;
+
+  /// 用户主动同步当前学期时置位，让正在跑的补齐立刻让路。
+  ///
+  /// 两边都会改教务服务端的「当前学期」，同时跑会互相把对方切走：补齐抓回来
+  /// 的课表可能是别人的学期，用户的下拉刷新也可能落到老学期上。
+  bool _cancelRequested = false;
+
+  /// 本次运行内已经重试过空映射的学期。
+  ///
+  /// 空映射（课表里一个教师都没解析出来）默认视为「看过这个学期了」，不再重抓；
+  /// 进场补齐允许重试一次，避免首次抓取碰上会话抖动就永久没有教师。同一进程内
+  /// 只重试一次，防止每次进页面都白跑一趟。
+  final Set<String> _emptyRetried = <String>{};
+
+  /// 本次运行内每个学期抓取失败的次数。
+  ///
+  /// 进场补齐每次进入成绩页都会触发，而教务可能根本切不到某些很老的学期
+  /// （请求直接失败）。这类失败既不记缓存、也不算抓过，不设上限就会每次进页
+  /// 都重新白等一遍。同一进程内每学期最多失败 [_maxAttemptsPerRun] 次，
+  /// 冷启动后重新计数（下次启动仍会重试）。
+  final Map<String, int> _failedAttempts = <String, int>{};
+
+  static const _maxAttemptsPerRun = 2;
 
   /// 学期 → （课程号 → 教师）。
   Map<String, Map<String, String>> _bySemester = const {};
@@ -131,6 +158,9 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
   @override
   Future<CourseTeacherSyncResult> refreshCurrentSemester() async {
     await restore();
+    // 用户主动同步：让正在跑的补齐立刻让路。这里**不复位**——由下一次
+    // [backfill] 开场清除，否则补齐可能在用户请求结束后的下一轮继续切学期。
+    _cancelRequested = true;
     try {
       final result = await _service.fetchSchedule();
       final teachers = _usableTeachers(result.courseTeachers);
@@ -164,16 +194,28 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
     required Iterable<String> semesters,
     required String currentSemester,
     Duration interval = const Duration(seconds: 5),
+    bool retryEmpty = false,
     bool Function()? shouldStop,
   }) async {
     if (_filling) return 0;
     await restore();
-    final missing = <String>{
-      for (final semester in semesters)
-        if (semester.trim().isNotEmpty &&
-            !_bySemester.containsKey(semester.trim()))
-          semester.trim(),
-    }.toList();
+    _cancelRequested = false;
+    final missing = <String>[];
+    for (final semester in semesters) {
+      final key = semester.trim();
+      if (key.isEmpty) continue;
+      if (!_bySemester.containsKey(key)) {
+        // 已经反复抓不到：本次运行不再为它发请求。
+        if ((_failedAttempts[key] ?? 0) >= _maxAttemptsPerRun) continue;
+        missing.add(key);
+        continue;
+      }
+      if (!retryEmpty) continue;
+      if (_bySemester[key]!.isNotEmpty) continue;
+      // 本次运行已经为它重试过一次：不再重复白跑。
+      if (!_emptyRetried.add(key)) continue;
+      missing.add(key);
+    }
     if (missing.isEmpty) return 0;
 
     _filling = true;
@@ -182,7 +224,7 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
     try {
       for (var index = 0; index < missing.length; index++) {
         // 用户自己开始同步了：立刻让路——两边同时改教务的"当前学期"会互相打架。
-        if (shouldStop?.call() ?? false) break;
+        if (_cancelRequested || (shouldStop?.call() ?? false)) break;
         try {
           final result = await _service.fetchSchedule(
             semesterName: missing[index],
@@ -193,10 +235,14 @@ class LocalCourseTeacherRepository extends CourseTeacherRepository {
           // 还反复改教务的当前学期。
           _bySemester = {..._bySemester, missing[index]: map};
           changed = true;
+          _failedAttempts.remove(missing[index]);
           if (map.isNotEmpty) filled++;
         } catch (_) {
-          // 失败**不记**：网络抖动、会话过期这类问题不该让某个学期被永久跳过，
-          // 下次启动还会重试。
+          // 失败**不落缓存**：网络抖动、会话过期这类问题不该让某个学期被永久
+          // 跳过，下次启动还会重试；但本次运行内次数有限，避免每进一次成绩页
+          // 都重跑一遍。
+          _failedAttempts[missing[index]] =
+              (_failedAttempts[missing[index]] ?? 0) + 1;
         }
         // 学期之间拉开间隔：这是在后台替用户"翻旧账"，别把教务压出问题。
         if (index != missing.length - 1) {

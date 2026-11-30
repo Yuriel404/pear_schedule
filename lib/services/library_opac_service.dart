@@ -131,9 +131,12 @@ class LibraryOpacService {
   void close() => _client.close();
 
   /// 建一次会话拿 `PHPSESSID`；实测不带也能查，带上更贴近浏览器行为。
+  ///
+  /// 只有真正拿到响应才置 [_sessionReady]：原来在发请求**之前**就置位，
+  /// 一次失败会让这个实例在生命周期内再也不重试（同样是"把本地状态当成
+  /// 已就绪"的失效模式）。
   Future<void> _ensureSession() async {
     if (_sessionReady) return;
-    _sessionReady = true;
     try {
       final response = await _client.get(
         Uri.parse('${baseUrl}search_adv.php'),
@@ -143,8 +146,10 @@ class LibraryOpacService {
       if (cookies != null && cookies.isNotEmpty) {
         _cookie = cookies.split(';').first.trim();
       }
+      _sessionReady = true;
     } catch (_) {
-      // 拿不到会话不影响检索（实测可以匿名查），失败就静默继续。
+      // 拿不到会话不影响检索（实测可以匿名查），失败就不置位、下次再试。
+      _sessionReady = false;
     }
   }
 

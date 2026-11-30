@@ -15,9 +15,11 @@ class CustomCoursesViewModel extends ViewModel {
   Future<void> Function(CourseBlockData) get updateCustomCourse =>
       _schedule.updateCustomCourse;
 
-  /// 教务课程的统一编辑：与自定义课程同一编辑器，保存为「整体覆盖」。
-  Future<void> Function(CourseBlockData) get upsertCourseOverride =>
-      _schedule.upsertCourseOverride;
+  /// 教务课程的本地编辑：与自定义课程同一编辑器，按周次段分开保存。
+  Future<void> upsertCourseOverride(
+    CourseBlockData course, {
+    CourseBlockData? base,
+  }) => _schedule.upsertCourseOverride(course, base: base);
   List<int> parseWeeks(String input) {
     final text = input
         .replaceAll('，', ',')
@@ -100,6 +102,7 @@ class CustomCoursesViewModel extends ViewModel {
     required int sectionCount,
     int? clockStartMinute,
     int? clockEndMinute,
+    Color? color,
   }) {
     final name = title.trim();
     if (name.isEmpty) throw const FormatException('请输入课程名称');
@@ -125,7 +128,9 @@ class CustomCoursesViewModel extends ViewModel {
       sectionCount: sectionCount,
       clockStartMinute: clockStartMinute,
       clockEndMinute: clockEndMinute,
-      color: colorForCustomCourse(name),
+      // 编辑已有课程时沿用原颜色：编辑界面不负责改色（改色在详情面板里），
+      // 每次保存都重新分配会把课程颜色悄悄换掉。
+      color: color ?? colorForCustomCourse(name),
       activeWeeks: activeWeeks,
     );
   }
