@@ -43,6 +43,7 @@ import 'ids_single_session.dart';
 import 'njust_session.dart';
 import 'network_channel_probe.dart';
 import 'schedule_xls_parser.dart';
+import 'school_error_page.dart';
 import 'session_exception.dart';
 import 'session_json_post.dart';
 import 'session_persistence.dart';
@@ -154,6 +155,13 @@ class NjustJwcService {
   /// 一次性消费，且只在会话未变时有效。
   http.Response? _reusedScheduleResponse;
   NjustSession? _reusedScheduleSession;
+
+  /// 上一次 [_verifyUndergraduateSession] 探测到学校 502 错误页。
+  ///
+  /// 这不是「凭证失效」，而是教务系统本身不可用。此时清掉落盘会话会让用户
+  /// 在故障恢复后还得重新输一次密码，因此 [_tryReuseSession] 见到此标记时
+  /// 保留落盘 Cookie，只放弃本次复用。
+  bool _sessionProbeSawSchoolError = false;
   _IdsAuthContext? _pendingIdsAuth;
 
   /// 登录遇到「单处登录提示」时保留的 continue 表单与账号信息。
@@ -452,6 +460,7 @@ class NjustJwcService {
       return false;
     }
 
+    _sessionProbeSawSchoolError = false;
     try {
       // 研究生门户没有轻量探测页，直接走门户初始化来验证（失败即视为失效）。
       final alive = accountType == _PortalType.graduate
@@ -463,13 +472,19 @@ class NjustJwcService {
         final recovered = await _recoverSavedIdsSession(session, accountType);
         if (!recovered) {
           session.close();
-          await persistence.clear();
+          // 教务系统故障与凭证失效要分开处理：前者只是这次用不了，
+          // 落盘 Cookie 仍可能在故障恢复后继续复用。
+          if (!_sessionProbeSawSchoolError) {
+            await persistence.clear();
+          }
           _recordSessionReuse('本科教务会话已失效，改走账号密码登录');
           _recordEvent(
             module: LogModule.http,
             eventType: 'session_reuse_anomaly',
             step: '复用本地会话失败，改走账号密码登录',
-            detail: '本科教务会话已失效，免登录票据也未恢复',
+            detail: _sessionProbeSawSchoolError
+                ? '教务系统返回 502 错误页，本次不复用但保留落盘会话'
+                : '本科教务会话已失效，免登录票据也未恢复',
           );
           return false;
         }
@@ -628,9 +643,17 @@ class NjustJwcService {
     if (response.statusCode != 200) return false;
     final body = _decodeResponseBody(response.bodyBytes);
     if (_isLoginPageBody(body)) return false;
+    // 教务系统故障时业务路径会 302 到学校错误页，而那张页面自身是 200、
+    // 既没有登录表单也没有课表表格。若不在这里拦下，它会被判成「会话仍有效」，
+    // 登录被视为成功并触发本地缓存清空，故障恢复后用户才发现课表与考试全没了。
+    if (SchoolErrorPage.matches(body)) {
+      _sessionProbeSawSchoolError = true;
+      _recordSessionReuse('课表页返回教务系统错误页，不复用本地会话');
+      return false;
+    }
     // 拦截页（如「IP 被冻结」）既没有登录表单也没有课表表格，只看登录标记会
-    // 被误判成「会话仍有效」，进而在首次拉课表时报「页面可能已改版」。这里把
-    // 这类页面判为不可复用，交回登录流程——那里能识别拦截页并给出明确提示。
+    // 被误判成「会话仍有效」，于是接着拉课表才失败。这里把这类页面判为不可
+    // 复用，交回登录流程——那里能识别拦截页并给出明确提示。
     if (!body.contains('#kbtable') && !body.contains('#dataList')) {
       final blocked = WebProxyFailureHint.describeBlockedBody(body);
       if (blocked != null) {
@@ -674,6 +697,7 @@ class NjustJwcService {
       final portalBody = _decodeResponseBody(portalResponse.bodyBytes);
       _ensureNotBlockedPage(portalBody);
       if (portalResponse.statusCode != 200 ||
+          SchoolErrorPage.matches(portalBody) ||
           portalBody.contains('pwdEncryptSalt') ||
           isIdsSingleSessionPage(portalBody)) {
         return false;
@@ -2883,8 +2907,9 @@ class NjustJwcService {
       if (pager == null && !hasTeacherScheduleTable(body)) {
         if (page == 1) {
           throw Exception(
-            '未找到教师课表数据表格（${_responseSummary(response, body)}）\n'
-            '$_diagnosticHint',
+            SchoolErrorPage.matches(body)
+                ? SchoolErrorPage.message
+                : '课表页已获取，但页面中没有课表表格。',
           );
         }
         break;
@@ -3076,8 +3101,9 @@ class NjustJwcService {
     final options = parseCourseLocationFilterHtml(body);
     if (options.isEmpty) {
       throw Exception(
-        '未能解析到院系 / 课程属性筛选条件（${_responseSummary(response, body)}）'
-        '\n$_diagnosticHint',
+        SchoolErrorPage.matches(body)
+            ? SchoolErrorPage.message
+            : '未能解析到院系 / 课程属性筛选条件（HTTP ${response.statusCode}）',
       );
     }
     _courseLocationFilterOptions = options;
@@ -5500,6 +5526,11 @@ class NjustJwcService {
       );
       final portalBody = _decodeResponseBody(portalResponse.bodyBytes);
       _ensureNotBlockedPage(portalBody);
+      // 统一身份认证已经放行，落回教务却拿到 502 提示页：这不是登录问题，
+      // 报「登录未完成」会让用户以为密码错了，反复重试。
+      if (SchoolErrorPage.matches(portalBody)) {
+        throw Exception(SchoolErrorPage.message);
+      }
       if (portalResponse.statusCode != 200 ||
           portalBody.contains('pwdEncryptSalt')) {
         throw Exception('统一身份认证未完成，请重新登录');
@@ -5517,6 +5548,9 @@ class NjustJwcService {
         );
         final body = _decodeResponseBody(main.bodyBytes);
         _ensureNotBlockedPage(body);
+        if (SchoolErrorPage.matches(body)) {
+          throw Exception(SchoolErrorPage.message);
+        }
         if (main.statusCode != 200 ||
             !(body.contains('Top1_divLoginName') || body.contains('学生个人中心'))) {
           throw Exception('本科教务系统登录未完成，请重新登录');
@@ -6286,6 +6320,9 @@ class NjustJwcService {
     var response = await _get(courseQueryUrl, referer: courseQueryUrl);
     var body = _decodeResponseBody(response.bodyBytes);
     _ensureGraduateLoggedIn(body);
+    if (SchoolErrorPage.matches(body)) {
+      throw Exception(SchoolErrorPage.message);
+    }
     var document = html_parser.parse(body);
 
     if (semesterName?.isNotEmpty ?? false) {
@@ -6304,6 +6341,9 @@ class NjustJwcService {
         );
         body = _decodeResponseBody(response.bodyBytes);
         _ensureGraduateLoggedIn(body);
+        if (SchoolErrorPage.matches(body)) {
+          throw Exception(SchoolErrorPage.message);
+        }
         document = html_parser.parse(body);
       }
     }
