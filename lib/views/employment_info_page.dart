@@ -534,7 +534,7 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
           child: Row(
             children: [
               Icon(
-                Icons.attach_file_rounded,
+                _attachmentIcon(attachment.url),
                 size: 18,
                 color: AppColors.accentDeep(context),
               ),
@@ -556,6 +556,26 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
         ),
       ),
     );
+  }
+
+  /// 附件按扩展名换图标，PDF 这类正文即文件的条目一眼能看出来。
+  IconData _attachmentIcon(String url) {
+    final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
+    if (path.endsWith('.pdf')) return Icons.picture_as_pdf_rounded;
+    if (path.endsWith('.xls') ||
+        path.endsWith('.xlsx') ||
+        path.endsWith('.csv')) {
+      return Icons.table_chart_rounded;
+    }
+    if (path.endsWith('.doc') || path.endsWith('.docx')) {
+      return Icons.description_rounded;
+    }
+    if (path.endsWith('.zip') ||
+        path.endsWith('.rar') ||
+        path.endsWith('.7z')) {
+      return Icons.folder_zip_rounded;
+    }
+    return Icons.attach_file_rounded;
   }
 
   Widget _buildMeta(BuildContext context, String text) {

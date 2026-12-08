@@ -182,6 +182,43 @@ void main() {
     expect(detail.attachments.single.url, contains('/pub/file/download/1'));
   });
 
+  test('正文为空时把 wjlj 当成整篇内容，标题取地址里的文件名', () {
+    final detail = EmploymentDetail.fromJson(EmploymentColumn.notices, {
+      'xwbt': '南京理工大学2027届毕业生智慧就业系统使用手册',
+      'xwnr': null,
+      'wjlj':
+          'https://91job.oos-jssz.ctyunapi.cn/xwgl/2026/10/15/'
+          '8b36c9f47f90de3a9a516707067c8f85_1792031798_'
+          '2027%E5%B1%8A%E6%AF%95%E4%B8%9A%E7%94%9F%E6%89%8B%E5%86%8C.pdf'
+          '?Signature=abc&Expires=1796758793',
+    });
+    expect(detail.sections, isEmpty);
+    expect(detail.attachments.single.title, '2027届毕业生手册.pdf');
+    expect(detail.attachments.single.url, contains('Signature=abc'));
+  });
+
+  test('wjlj 与正文附件重复时只保留一条', () {
+    const url = 'https://njust.91job.org.cn/pub/file/download/9';
+    final detail = EmploymentDetail.fromJson(EmploymentColumn.news, {
+      'xwbt': '标题',
+      'xwnr': '<p><a href="$url">名单.pdf</a></p>',
+      'wjlj': url,
+    });
+    expect(detail.attachments.length, 1);
+    expect(detail.attachments.single.title, '名单.pdf');
+  });
+
+  test('wjlj 为空或不是绝对地址时不产生附件', () {
+    for (final value in [null, '', 'javascript:void(0)']) {
+      final detail = EmploymentDetail.fromJson(EmploymentColumn.news, {
+        'xwbt': '标题',
+        'xwnr': '<p>正文</p>',
+        'wjlj': value,
+      });
+      expect(detail.attachments, isEmpty);
+    }
+  });
+
   test('岗位详情的 zwms 拆成带标题的分段', () {
     final detail = EmploymentDetail.fromJson(EmploymentColumn.jobs, {
       'zwmc': 'KA大客户销售',

@@ -246,12 +246,19 @@ class EmploymentDetail {
       case EmploymentColumn.news:
       case EmploymentColumn.publicNotices:
       case EmploymentColumn.grassroots:
+        final body = _field(json, 'xwnr');
+        final attachments = [...htmlAttachments(body)];
+        // 少数文章的 `xwnr` 为空，整篇内容就是一份 PDF，地址放在 `wjlj`。
+        final file = _fileAttachment(_field(json, 'wjlj'));
+        if (file != null && !attachments.any((item) => item.url == file.url)) {
+          attachments.add(file);
+        }
         return EmploymentDetail(
           title: _field(json, 'xwbt'),
           dateLabel: _field(json, 'fbsj'),
-          sections: _singleSection(_field(json, 'xwnr')),
-          attachments: htmlAttachments(_field(json, 'xwnr')),
-          imageUrls: htmlImageUrls(_field(json, 'xwnr')),
+          sections: _singleSection(body),
+          attachments: attachments,
+          imageUrls: htmlImageUrls(body),
           link: _nullable(_field(json, 'tzljdz')),
         );
     }
@@ -528,9 +535,29 @@ String _attachmentTitle(Element node, String url, String? download) {
   if (name.isNotEmpty) return name;
   final label = node.text.replaceAll(RegExp(r'\s+'), ' ').trim();
   if (label.isNotEmpty && !label.startsWith('http')) return label;
-  final segments = Uri.parse(url).pathSegments;
-  if (segments.isNotEmpty && segments.last.isNotEmpty) return segments.last;
+  final fileName = _fileNameFromUrl(url);
+  if (fileName.isNotEmpty) return fileName;
   return label.isEmpty ? url : label;
+}
+
+/// `wjlj` 是整篇文章的文件本身。正文为空时，正文就是这份文件。
+EmploymentAttachment? _fileAttachment(String url) {
+  final href = _absoluteHref(url);
+  if (href == null) return null;
+  return EmploymentAttachment(title: _fileNameFromUrl(href), url: href);
+}
+
+/// 从地址里取可读的文件名。
+///
+/// 对象存储的文件名形如 `<32 位哈希>_<时间戳>_<真实文件名>`，前缀要去掉，
+/// 否则附件卡片上显示的是一串十六进制字符。
+String _fileNameFromUrl(String url) {
+  final segments = Uri.tryParse(url)?.pathSegments ?? const <String>[];
+  if (segments.isEmpty) return '';
+  final name = segments.last
+      .replaceFirst(RegExp(r'^[0-9a-fA-F]{16,}_\d+_'), '')
+      .trim();
+  return name;
 }
 
 /// 从富文本里取出绝对地址的图片，供列表或详情直接加载。
