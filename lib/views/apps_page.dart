@@ -35,6 +35,7 @@ import 'course_selection_page.dart' deferred as course_selection_page;
 import 'custom_courses_page.dart' deferred as custom_courses_page;
 import 'agenda_page.dart' deferred as agenda_page;
 import 'dorm_energy_page.dart' deferred as dorm_energy_page;
+import 'employment_info_page.dart' deferred as employment_info_page;
 import 'exams_page.dart' deferred as exams_page;
 import 'experiment_page.dart' deferred as experiment_page;
 import 'free_classrooms_page.dart' deferred as free_classrooms_page;
@@ -608,6 +609,8 @@ class _AppsPageState extends State<AppsPage> {
         return '校园日历与校园地图';
       case '常用链接':
         return '常用链接入口';
+      case '就业信息':
+        return '招聘会与宣讲会';
       case '导师信息':
         return '研究生导师目录';
       case 'WebVPN':
@@ -945,6 +948,20 @@ class _AppsPageState extends State<AppsPage> {
           load: common_links_page.loadLibrary,
           path: '/common-links',
           builder: () => common_links_page.CommonLinksPage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '就业信息') {
+      // 91job 是公开数据，不需要登录，也不受账号类型限制。
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: employment_info_page.loadLibrary,
+          path: '/employment-info',
+          builder: () => employment_info_page.EmploymentInfoPage(),
         ),
       );
       return;
