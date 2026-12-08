@@ -498,7 +498,63 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
             ),
           ),
         ],
+        if (detail.attachments.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text(
+            '附件',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary(context),
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final attachment in detail.attachments)
+            _buildAttachment(context, attachment),
+        ],
       ],
+    );
+  }
+
+  Widget _buildAttachment(
+    BuildContext context,
+    EmploymentAttachment attachment,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => _openLink(context, Uri.parse(attachment.url)),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.accentTint(context),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.attach_file_rounded,
+                size: 18,
+                color: AppColors.accentDeep(context),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  attachment.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.4,
+                    color: AppColors.accentDeep(context),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

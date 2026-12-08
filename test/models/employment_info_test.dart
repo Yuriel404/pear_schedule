@@ -119,6 +119,69 @@ void main() {
     );
   });
 
+  test('相对链接补成绝对地址', () {
+    expect(
+      htmlToText('<p><a href="/sub-station/detail?xwid=1">点此查看</a></p>'),
+      '点此查看 https://njust.91job.org.cn/sub-station/detail?xwid=1',
+    );
+  });
+
+  test('文件附件单独提取，正文里不再重复地址', () {
+    const html =
+        '<p>材料见附件。</p>'
+        '<p><a href="https://www.91job.org.cn/pub/file/download/123" '
+        'target="_blank">附件1：报名表.xls</a></p>'
+        '<p><a href="/pub/file/download/456">附件2：职位表.pdf</a></p>'
+        '<p><a href="https://a.example.com/x">相关通知</a></p>';
+    final attachments = htmlAttachments(html);
+    expect(attachments, hasLength(2));
+    expect(attachments.first.title, '附件1：报名表.xls');
+    expect(
+      attachments.first.url,
+      'https://www.91job.org.cn/pub/file/download/123',
+    );
+    expect(
+      attachments.last.url,
+      'https://njust.91job.org.cn/pub/file/download/456',
+    );
+    final text = htmlToText(html);
+    expect(text, isNot(contains('/pub/file/download/')));
+    expect(text, contains('附件1：报名表.xls'));
+    expect(text, contains('相关通知 https://a.example.com/x'));
+  });
+
+  test('附件按地址去重，同一地址只出现一次', () {
+    const html =
+        '<p><a href="https://a.example.com/1.pdf">表一.pdf</a></p>'
+        '<p><a href="https://a.example.com/1.pdf">表一.pdf</a></p>';
+    expect(htmlAttachments(html), hasLength(1));
+  });
+
+  test('带 download 属性或文档扩展名的链接算附件，邮件与网页链接不算', () {
+    const html =
+        '<p><a href="https://a.example.com/get?id=1" download="附件.zip">'
+        '下载</a></p>'
+        '<p><a href="https://a.example.com/a.docx">正文</a></p>'
+        '<p><a href="mailto:a@b.com">a@b.com</a></p>'
+        '<p><a href="https://a.example.com/news/1">新闻</a></p>';
+    expect(htmlAttachments(html).map((attachment) => attachment.title), [
+      '附件.zip',
+      '正文',
+    ]);
+  });
+
+  test('详情把正文附件带出来', () {
+    final detail = EmploymentDetail.fromJson(EmploymentColumn.news, {
+      'xwbt': '标题',
+      'xwnr':
+          '<p>正文</p><p>'
+          '<a href="https://www.91job.org.cn/pub/file/download/1">名单.xlsx</a>'
+          '</p>',
+    });
+    expect(detail.attachments.single.title, '名单.xlsx');
+    expect(detail.attachments.single.url, contains('/pub/file/download/1'));
+  });
+
   test('岗位详情的 zwms 拆成带标题的分段', () {
     final detail = EmploymentDetail.fromJson(EmploymentColumn.jobs, {
       'zwmc': 'KA大客户销售',

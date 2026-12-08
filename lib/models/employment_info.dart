@@ -164,7 +164,15 @@ class EmploymentSection {
   String get text => title == null ? body : '$title\n$body';
 }
 
-/// 详情页内容。正文 HTML 在本地转成纯文本与图片列表，不引入网页视图。
+/// 详情正文里的附件。
+class EmploymentAttachment {
+  const EmploymentAttachment({required this.title, required this.url});
+
+  final String title;
+  final String url;
+}
+
+/// 详情页内容。正文 HTML 在本地转成纯文本、附件与图片列表，不引入网页视图。
 class EmploymentDetail {
   const EmploymentDetail({
     required this.title,
@@ -173,6 +181,7 @@ class EmploymentDetail {
     this.venue,
     this.contact,
     this.sections = const [],
+    this.attachments = const [],
     this.imageUrls = const [],
     this.link,
   });
@@ -185,6 +194,9 @@ class EmploymentDetail {
 
   /// 正文分段。空段落已在解析时剔除。
   final List<EmploymentSection> sections;
+
+  /// 正文里的文件附件，按出现顺序去重。
+  final List<EmploymentAttachment> attachments;
   final List<String> imageUrls;
   final String? link;
 
@@ -216,6 +228,7 @@ class EmploymentDetail {
           venue: _field(json, 'jbcd'),
           contact: _field(json, 'lxr'),
           sections: _singleSection(_field(json, 'zphsmnr')),
+          attachments: htmlAttachments(_field(json, 'zphsmnr')),
           imageUrls: htmlImageUrls(_field(json, 'zphsmnr')),
         );
       case EmploymentColumn.lectures:
@@ -226,6 +239,7 @@ class EmploymentDetail {
           venue: _field(json, 'jbcd'),
           contact: _field(json, 'zplxr'),
           sections: _singleSection(_field(json, 'ggnr')),
+          attachments: htmlAttachments(_field(json, 'ggnr')),
           imageUrls: htmlImageUrls(_field(json, 'ggnr')),
         );
       case EmploymentColumn.notices:
@@ -236,6 +250,7 @@ class EmploymentDetail {
           title: _field(json, 'xwbt'),
           dateLabel: _field(json, 'fbsj'),
           sections: _singleSection(_field(json, 'xwnr')),
+          attachments: htmlAttachments(_field(json, 'xwnr')),
           imageUrls: htmlImageUrls(_field(json, 'xwnr')),
           link: _nullable(_field(json, 'tzljdz')),
         );
@@ -380,11 +395,13 @@ void _writeText(Node node, StringBuffer out) {
       continue;
     }
     if (tag == 'img') continue;
-    // 链接文字不是地址时，把地址补在文字后面，否则转成纯文本会丢掉链接。
+    // 正文里的链接补成绝对地址；文件附件单独列在「附件」里，这里不重复写地址。
     if (tag == 'a') {
       _writeText(child, out);
-      final href = child.attributes['href']?.trim() ?? '';
-      if (href.startsWith('http') && !child.text.contains(href)) {
+      final href = _absoluteHref(child.attributes['href']);
+      if (href != null &&
+          !_isFileLink(href, download: child.attributes['download']) &&
+          !child.text.contains(href)) {
         out.write(' $href');
       }
       continue;
@@ -452,6 +469,68 @@ String _tidyText(String raw) {
 String plainText(String source) {
   if (source.contains('<')) return htmlToText(source);
   return _tidyText(source.replaceAll('\r\n', '\n'));
+}
+
+/// 站点根地址，用于把正文里的相对链接补成绝对地址。
+const employmentSiteBase = 'https://njust.91job.org.cn';
+
+/// 常见附件扩展名。
+final _fileExtensionPattern = RegExp(
+  r'\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|txt|csv|wps|et|ofd)$',
+  caseSensitive: false,
+);
+
+/// 附件：指向文件下载的链接。
+///
+/// 判定依据是下载接口路径、`download` 属性，或者路径以常见文档扩展名结尾。
+/// 正文里的普通网页链接不算附件。
+List<EmploymentAttachment> htmlAttachments(String html) {
+  if (html.trim().isEmpty) return const [];
+  final fragment = parseFragment(html);
+  final seen = <String>{};
+  final attachments = <EmploymentAttachment>[];
+  for (final node in fragment.querySelectorAll('a')) {
+    final href = _absoluteHref(node.attributes['href']);
+    if (href == null) continue;
+    final download = node.attributes['download'];
+    if (!_isFileLink(href, download: download)) continue;
+    if (!seen.add(href)) continue;
+    attachments.add(
+      EmploymentAttachment(
+        title: _attachmentTitle(node, href, download),
+        url: href,
+      ),
+    );
+  }
+  return attachments;
+}
+
+/// 把相对链接补成绝对地址；`mailto:`、`javascript:` 这类返回 null。
+String? _absoluteHref(String? raw) {
+  final href = raw?.trim() ?? '';
+  if (href.isEmpty) return null;
+  if (href.startsWith('http://') || href.startsWith('https://')) return href;
+  if (href.startsWith('//')) return 'https:$href';
+  if (href.startsWith('/')) return '$employmentSiteBase$href';
+  return null;
+}
+
+bool _isFileLink(String url, {String? download}) {
+  if ((download?.trim() ?? '').isNotEmpty) return true;
+  if (url.contains('/pub/file/download/')) return true;
+  final path = Uri.tryParse(url)?.path ?? url;
+  return _fileExtensionPattern.hasMatch(path);
+}
+
+/// 附件标题：优先用 `download` 属性给出的文件名，其次用链接文字，最后取路径末段。
+String _attachmentTitle(Element node, String url, String? download) {
+  final name = download?.trim() ?? '';
+  if (name.isNotEmpty) return name;
+  final label = node.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (label.isNotEmpty && !label.startsWith('http')) return label;
+  final segments = Uri.parse(url).pathSegments;
+  if (segments.isNotEmpty && segments.last.isNotEmpty) return segments.last;
+  return label.isEmpty ? url : label;
 }
 
 /// 从富文本里取出绝对地址的图片，供列表或详情直接加载。
