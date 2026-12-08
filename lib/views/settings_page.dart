@@ -16,6 +16,7 @@ import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
 import 'course_color_sets_page.dart';
 import 'exam_score_settings_page.dart';
+import 'network_channel_settings_page.dart';
 import 'storage_cleanup_page.dart';
 import 'widget_settings_page.dart';
 import 'week_change_settings_page.dart';
@@ -270,6 +271,49 @@ class SettingsPage extends StatelessWidget {
                       onChanged: AppScope.of(
                         context,
                       ).settings.setShowSemesterDateMissingNotice,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '网络',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _buildNavCard(
+                      context,
+                      title: '网络连接方式',
+                      description: '直连、自动或仅 WebVPN，带通道自检',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const NetworkChannelSettingsPage(),
+                          settings: const RouteSettings(
+                            name: '/settings/network-channel',
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),

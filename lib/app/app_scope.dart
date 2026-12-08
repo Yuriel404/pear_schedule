@@ -64,12 +64,14 @@ import '../viewmodels/background_settings_view_model.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../viewmodels/classroom_schedule_view_model.dart';
 import '../viewmodels/free_classrooms_view_model.dart';
+import '../viewmodels/network_channel_view_model.dart';
 import '../viewmodels/network_diagnostic_view_model.dart';
 import '../viewmodels/teacher_schedule_view_model.dart';
 import '../viewmodels/course_selection_view_model.dart';
 import '../services/course_category_service.dart';
 import '../services/course_outline_service.dart';
 import '../services/official_course_outline_service.dart';
+import '../services/webvpn_channel.dart';
 
 /// Composition root. No process-global mutable application state.
 class AppDependencies {
@@ -161,6 +163,13 @@ class AppDependencies {
       images ?? ImagePickerService(),
       demoSession: demoSession,
     );
+    // 网络通道是进程级状态（网络层不持有设置对象）。启动时装一次，
+    // 之后设置改动由监听同步，切换账号不需要重新装配。
+    //
+    // 监听注册要等到 networkChannel（自检状态）建好之后：设置对象在装配期间
+    // 就会通知，提前注册会碰到还没初始化的字段。
+    WebVpnChannel.configure(settingsRepository.networkChannel);
+    _syncedChannel = settingsRepository.networkChannel;
     classrooms = ClassroomRepository(_api);
     // 教室课表：整楼整周数据在仓库里做内存在场缓存；上次浏览的校区/教学楼
     // 也由它自己保管（只服务这个页面，不塞进全局设置接口）。
@@ -391,6 +400,9 @@ class AppDependencies {
     );
     // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
     networkDiagnostic = NetworkDiagnosticViewModel();
+    // 通道自检要发真实的校内请求（含换票），因此必须拿着教务会话。
+    networkChannel = NetworkChannelViewModel(_api);
+    settingsRepository.addListener(_syncWebVpnChannel);
     // 失物招领：ehall 旧门户的微应用，只读；Web 端受跨域限制不提供入口。
     lostFound = LostFoundViewModel(_api);
     // 师生服务平台（在线咨询）：同一个 ehall 旧门户的微应用，带提问 / 追问 /
@@ -600,6 +612,9 @@ class AppDependencies {
   /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务）。
   late final NetworkDiagnosticViewModel networkDiagnostic;
 
+  /// 网络连接方式设置页里的通道自检。
+  late final NetworkChannelViewModel networkChannel;
+
   /// 失物招领（ehall 微应用 swzlxt，只读）。
   late final LostFoundViewModel lostFound;
 
@@ -611,7 +626,23 @@ class AppDependencies {
 
   /// 日程与待办的界面状态（日程页与课表单日视图共用）。
   late final AgendaViewModel agenda;
+
+  /// 上一次同步到网络层的通道，避免无关设置变更也重置通道状态。
+  NetworkChannel _syncedChannel = NetworkChannel.direct;
+
+  /// 设置里的网络通道变化时同步到网络层。
+  void _syncWebVpnChannel() {
+    final channel = settingsRepository.networkChannel;
+    // 设置对象几乎每个开关都会 notify；通道没变时不要动网络层的进程级记录，
+    // 否则「自动模式已判定直连不可用」会被反复清掉，每次都先白撞一次直连。
+    if (channel == _syncedChannel) return;
+    _syncedChannel = channel;
+    WebVpnChannel.configure(channel);
+    // 换了通道，「按旧设置测出来」的结论就不成立了。
+    networkChannel.clearReport();
+  }
   void dispose() {
+    settingsRepository.removeListener(_syncWebVpnChannel);
     root.dispose();
     login.dispose();
     schedule.dispose();
@@ -628,6 +659,7 @@ class AppDependencies {
     teacherSchedule.dispose();
     courseLocation.dispose();
     networkDiagnostic.dispose();
+    networkChannel.dispose();
     lostFound.dispose();
     zxzxConsult.dispose();
     agenda.dispose();

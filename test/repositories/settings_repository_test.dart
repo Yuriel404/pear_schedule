@@ -9,6 +9,7 @@ import 'package:njust_schedule/models/course_color_override.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
 import 'package:njust_schedule/services/image_picker_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
+import 'package:njust_schedule/services/webvpn_channel.dart';
 
 /// 内存版存档，与 `test/widgets/course_text_display_test.dart` 里的同款。
 class _MemoryStorage implements PreferencesService {
@@ -727,6 +728,47 @@ void main() {
       await reopened.restore();
       await reopened.acceptCurrentPolicy(dataCollection: false);
       expect(reopened.appCenterFavorites, isEmpty);
+    });
+  });
+
+  group('网络连接方式', () {
+    test('默认直连，改动后持久化', () async {
+      final storage = _MemoryStorage();
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      expect(settings.networkChannel, NetworkChannel.direct);
+
+      await settings.setNetworkChannel(NetworkChannel.webvpn);
+
+      // 存档值是固定字符串：改了会让旧版本读不到。
+      expect(storage.values['network_channel'], 'webvpn');
+      final reopened = LocalSettingsRepository(storage, ImagePickerService());
+      await reopened.restore();
+      expect(reopened.networkChannel, NetworkChannel.webvpn);
+      expect(reopened.networkChannel.storageValue, 'webvpn');
+      expect(reopened.networkChannel.label, '仅 WebVPN');
+    });
+
+    test('存档损坏或未知取值时回落到直连', () async {
+      final storage = _MemoryStorage()
+        ..values['network_channel'] = 'sangfor';
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      expect(settings.networkChannel, NetworkChannel.direct);
+    });
+
+    test('切换后通知监听者，便于网络层同步', () async {
+      final settings = LocalSettingsRepository(
+        _MemoryStorage(),
+        ImagePickerService(),
+      );
+      await settings.restore();
+      var notified = 0;
+      settings.addListener(() => notified += 1);
+
+      await settings.setNetworkChannel(NetworkChannel.automatic);
+
+      expect(notified, 1);
     });
   });
 }

@@ -354,6 +354,7 @@ class _FakeSession extends NjustSession {
     String label = '',
     bool redactResponse = false,
     Duration? timeout,
+    bool bypassChannel = false,
   }) async {
     world.log.add('GET $uri');
     return world.handle('GET', uri, followRedirects);

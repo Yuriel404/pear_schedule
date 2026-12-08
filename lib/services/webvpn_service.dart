@@ -61,6 +61,82 @@ class WebVpnService {
     return null;
   }
 
+  /// 主机名对应的路径编码段（含口令前缀）。失败返回空串。
+  static String encodeHost(String host) {
+    final encrypted = _encryptHex(host);
+    if (encrypted.isEmpty) return '';
+    return '$_keyHex$encrypted';
+  }
+
+  /// 把包装地址还原成目标直连地址；不是本网关的包装地址时返回 null。
+  ///
+  /// 只用于诊断显示与「CAS 那一跳改直连」：路径前缀里记录了协议与端口，
+  /// 主机名需要用同一套 AES-128-CFB 解回来。
+  static Uri? unwrap(Uri uri) {
+    if (uri.host != host) return null;
+    final match = RegExp(
+      r'^/(https?)(?:-(\d+))?/([0-9a-fA-F]+)(/.*)?$',
+    ).firstMatch(uri.path);
+    if (match == null) return null;
+    final scheme = match.group(1)!;
+    final port = match.group(2);
+    final decoded = _decryptHex(match.group(3)!);
+    if (decoded == null || decoded.isEmpty) return null;
+    var path = match.group(4) ?? '/';
+    if (path.isEmpty) path = '/';
+    return Uri(
+      scheme: scheme,
+      host: decoded,
+      port: port == null ? null : int.tryParse(port),
+      path: path,
+      query: uri.hasQuery ? uri.query : null,
+    );
+  }
+
+  /// 路径里的 hex 段解码：`hex(口令 || 密文)` → 主机名。
+  static String? _decryptHex(String encoded) {
+    try {
+      final raw = _hexToBytes(encoded);
+      if (raw.length <= 16) return null;
+      final aes = AESEngine()
+        ..init(true, KeyParameter(Uint8List.fromList(utf8.encode(_cryptoKey))));
+      // CFB128 解密：密钥流由上一段密文生成，首段用 IV。
+      var feedback = Uint8List.fromList(utf8.encode(_cryptoIv));
+      final output = Uint8List(raw.length - 16);
+      final keystream = Uint8List(16);
+      var offset = 16;
+      while (offset < raw.length) {
+        aes.processBlock(feedback, 0, keystream, 0);
+        final remaining = raw.length - offset;
+        final length = remaining >= 16 ? 16 : remaining;
+        final block = Uint8List(16);
+        for (var index = 0; index < length; index += 1) {
+          block[index] = raw[offset + index] ^ keystream[index];
+        }
+        output.setRange(offset - 16, offset - 16 + length, block);
+        feedback = Uint8List.fromList(
+          raw.sublist(offset, offset + length),
+        );
+        offset += length;
+      }
+      return utf8.decode(output, allowMalformed: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Uint8List _hexToBytes(String hex) {
+    if (hex.length.isOdd) throw const FormatException('hex 长度必须是偶数');
+    final bytes = Uint8List(hex.length ~/ 2);
+    for (var index = 0; index < bytes.length; index += 1) {
+      bytes[index] = int.parse(
+        hex.substring(index * 2, index * 2 + 2),
+        radix: 16,
+      );
+    }
+    return bytes;
+  }
+
   /// 转成 WebVPN 代理链接；输入非法时返回 null。
   static String? convert(String raw) {
     final uri = normalize(raw);

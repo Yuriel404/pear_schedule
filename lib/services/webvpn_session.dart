@@ -1,5 +1,13 @@
-import 'njust_session.dart';
+import 'package:http/http.dart' as http;
+
 import 'webvpn_service.dart';
+
+/// 换票过程需要的最小能力：按给定地址发一次**不跟随跳转**的 GET。
+///
+/// 不直接收 `NjustSession`：`NjustSession` 是按平台条件导入的两个实现，
+/// 把它写进这里会让 `webvpn_session.dart` 在分析时被固定成 io 那份，另一端
+/// 调用处就会报类型不匹配。用函数类型反而把「只用得到 GET」讲清楚了。
+typedef WebVpnTicketFetcher = Future<http.Response> Function(Uri uri);
 
 /// 用已有的统一身份认证凭据（`CASTGC`）静默换出 WebVPN 门票。
 ///
@@ -28,23 +36,21 @@ class WebVpnSession {
   /// ⚠️ **不能拿它判断「已登录」**：网关在第一次匿名请求时就会下发一张
   /// `wengine_vpn_ticket…`，带着它去访问校内地址只会被弹回门户页。真正的
   /// 判据是 [ensureTicket] 走完跳转链后是否停在 WebVPN 域。
-  static bool hasTicketCookie(NjustSession session) =>
-      session.hasCookieFor(Uri.parse(WebVpnService.homeOrigin), ticketCookie);
+  ///
+  /// 参数是「按名字查网关域下的 Cookie」的谓词，理由同 [WebVpnTicketFetcher]。
+  static bool hasTicketCookie(bool Function(String name) hasSessionCookie) =>
+      hasSessionCookie(ticketCookie);
 
   /// 确保会话已经拿到**可用的** WebVPN 门票。
   ///
   /// 返回 false 表示本地没有可用的 `CASTGC`（或已过期），调用方应提示用户
   /// 重新登录教务系统。**不要**在这里退回账号密码登录——研讨室用的是另一套
   /// 密码，混用会让用户以为教务密码错了。
-  static Future<bool> ensureTicket(NjustSession session) async {
+  static Future<bool> ensureTicket(WebVpnTicketFetcher fetch) async {
     var uri = Uri.parse(_loginUrl);
     // 实测三步走完（webvpn → ids → webvpn → /），留几跳余量防服务端调整顺序。
     for (var hop = 0; hop < 6; hop += 1) {
-      final response = await session.get(
-        uri,
-        followRedirects: false,
-        label: 'WebVPN 换票',
-      );
+      final response = await fetch(uri);
       final location = response.headers['location'];
       final isRedirect =
           response.statusCode >= 300 && response.statusCode < 400;

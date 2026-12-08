@@ -11,6 +11,9 @@ import 'request_serial_queue.dart';
 import 'session_exception.dart';
 import 'web_proxy_config.dart';
 import 'web_network_options.dart';
+import 'webvpn_channel.dart';
+import 'webvpn_service.dart';
+import 'webvpn_session.dart';
 
 class NjustSession {
   NjustSession({BrowserClient? client, DiagnosticSink? diagnostics})
@@ -58,6 +61,28 @@ class NjustSession {
   }
 
   bool get hasActiveLogin => _hasActiveLogin;
+
+  /// WebVPN 门票是否已经建立。门票本身保存在代理服务端，本地只能记「本次运行
+  /// 走通过一次换票链路」，是否仍有效由响应里的跳转判定。
+  bool _webVpnTicketReady = false;
+
+  Future<bool>? _webVpnTicketInFlight;
+
+  /// 门票是否已建立。仅供诊断页显示，不要用来决定发不发请求。
+  bool get webVpnTicketReady => _webVpnTicketReady;
+
+  /// 主动建立 WebVPN 门票（只读操作：只走换票跳转链，不碰业务数据）。
+  ///
+  /// 通道自检需要把「换票」与「访问目标站」分成两步单独报告结果，才需要这个
+  /// 显式入口；正常请求不必调用，[_sendFollowing] 会自己建。
+  Future<void> ensureWebVpnTicket() async {
+    if (await _ensureWebVpnTicket()) return;
+    throw SessionExpiredException('无法建立 WebVPN 会话，请重新登录统一身份认证');
+  }
+
+  /// 目标站的 Cookie 全部保存在代理服务端，本地看不到，判断「换票是否成功」
+  /// 只能看响应本身。
+  bool cookiesManagedFor(Uri uri) => true;
 
   /// Web 端的上游 Cookie 保存在代理服务端，本地不可见；这里恒为 false，
   /// 调用方会因此多走一次 CAS 跳转，但不会误判「已有会话」。
@@ -110,6 +135,7 @@ class NjustSession {
     String label = '',
     bool redactResponse = false,
     Duration? timeout,
+    bool bypassChannel = false,
   }) {
     return _send(
       'GET',
@@ -119,6 +145,7 @@ class NjustSession {
       label: label,
       redactResponse: redactResponse,
       timeout: timeout,
+      bypassChannel: bypassChannel,
     );
   }
 
@@ -159,6 +186,7 @@ class NjustSession {
     bool redactResponse = false,
     bool redactRequestBody = false,
     Duration? timeout,
+    bool bypassChannel = false,
   }) {
     return _send(
       method,
@@ -170,6 +198,7 @@ class NjustSession {
       redactResponse: redactResponse,
       redactRequestBody: redactRequestBody,
       timeout: timeout,
+      bypassChannel: bypassChannel,
     );
   }
 
@@ -187,6 +216,7 @@ class NjustSession {
     bool redactResponse = false,
     bool redactRequestBody = false,
     Duration? timeout,
+    bool bypassChannel = false,
   }) {
     final limit = timeout ?? requestTimeout;
     return RequestSerialQueue.instance.run(
@@ -200,6 +230,7 @@ class NjustSession {
         redactResponse: redactResponse,
         redactRequestBody: redactRequestBody,
         timeout: limit,
+        bypassChannel: bypassChannel,
       ).timeout(
         limit,
         onTimeout: () => throw TimeoutException('等待响应超时：${uri.host}', limit),
@@ -222,6 +253,7 @@ class NjustSession {
     bool redactResponse = false,
     bool redactRequestBody = false,
     Duration? timeout,
+    bool bypassChannel = false,
   }) async {
     if (_closed) {
       throw SessionExpiredException('会话已失效，请重新登录');
@@ -233,7 +265,7 @@ class NjustSession {
     final http.Response result;
     try {
       result = await runWithNetworkRetry(
-        () => _sendOnce(
+        () => _sendFollowing(
           method,
           uri,
           headers: headers,
@@ -243,6 +275,7 @@ class NjustSession {
           redactResponse: redactResponse,
           redactRequestBody: redactRequestBody,
           timeout: effectiveTimeout,
+          bypassChannel: bypassChannel,
         ),
         attempts: canAutoRetry ? defaultNetworkAttempts : 1,
         shouldRetry: isTransientNetworkError,
@@ -274,6 +307,25 @@ class NjustSession {
       // 与原生端一致：请求途中被 close（并发换会话 / 退出登录）时，把底层技术
       // 错误翻译成会话失效，交给静默重登处理。
       if (_closed) throw SessionExpiredException('会话已失效，请重新登录');
+      if (_shouldFallbackToChannel(error, method, uri, bypassChannel)) {
+        WebVpnChannel.markAutoFallback(uri);
+        _diagnostics?.add(
+          step: '自动切换 WebVPN',
+          detail: '$method ${uri.toString()}：直连失败（$error），改走 WebVPN 重试',
+          isError: true,
+        );
+        return _sendFollowing(
+          method,
+          uri,
+          headers: headers,
+          bodyBytes: bodyBytes,
+          followRedirects: followRedirects,
+          label: label,
+          redactResponse: redactResponse,
+          redactRequestBody: redactRequestBody,
+          timeout: effectiveTimeout,
+        );
+      }
       rethrow;
     }
     if (attempts > 1) {
@@ -283,6 +335,192 @@ class NjustSession {
       );
     }
     return result;
+  }
+
+  /// 一次逻辑请求（可能包含多跳）。
+  ///
+  /// 非通道模式下行为与以前完全一致：把 `followRedirects` 原样交给代理服务端。
+  /// 通道模式必须由客户端逐跳处理，因为 CAS 那一跳要换回直连地址、票据回跳
+  /// 要重新包装，代理看不见这些语义。
+  Future<http.Response> _sendFollowing(
+    String method,
+    Uri uri, {
+    required Map<String, String> headers,
+    List<int>? bodyBytes,
+    required bool followRedirects,
+    String label = '',
+    bool redactResponse = false,
+    bool redactRequestBody = false,
+    Duration? timeout,
+    int redirectCount = 0,
+    bool webVpnTicketRetried = false,
+    bool webVpnCasRelayed = false,
+    bool bypassChannel = false,
+  }) async {
+    final useChannel = !bypassChannel && WebVpnChannel.shouldWrap(uri);
+    if (useChannel) {
+      final ready = await _ensureWebVpnTicket();
+      if (!ready) {
+        throw SessionExpiredException('无法建立 WebVPN 会话，请重新登录统一身份认证');
+      }
+    }
+    // [bypassChannel] 连地址改写一起关掉，否则请求仍会打到网关上。
+    final wireUri = WebVpnChannel.wireUriFor(uri, bypass: bypassChannel);
+    final onChannel = useChannel || WebVpnChannel.isWrapped(wireUri);
+    final wireHeaders = WebVpnChannel.channelHeaders(headers, wireUri);
+    final response = await _sendOnce(
+      method,
+      wireUri,
+      logicalUri: uri,
+      headers: wireHeaders,
+      bodyBytes: bodyBytes,
+      followRedirects: onChannel ? false : followRedirects,
+      label: label,
+      redactResponse: redactResponse,
+      redactRequestBody: redactRequestBody,
+      timeout: timeout,
+    );
+    final location = response.headers['location'];
+    final isRedirect = [301, 302, 303, 307, 308].contains(response.statusCode);
+    if (!onChannel || !followRedirects || !isRedirect) return response;
+    if (location == null || location.isEmpty) return response;
+    if (redirectCount >= 15) throw Exception('重定向次数过多');
+
+    var nextWire = wireUri.resolve(location);
+    if (nextWire.host == WebVpnService.host &&
+        !WebVpnChannel.isWrapped(nextWire) &&
+        !WebVpnChannel.isTicketLoginLocation(nextWire)) {
+      final logicalBase = WebVpnService.unwrap(wireUri) ?? uri;
+      nextWire = WebVpnChannel.wireUri(logicalBase.resolve(location));
+    }
+
+    // 门票失效：网关把请求送到自己的登录路径。
+    if (!webVpnTicketRetried &&
+        WebVpnChannel.isTicketLoginLocation(nextWire)) {
+      _diagnostics?.add(
+        step: 'WebVPN 门票失效',
+        detail: '网关要求重新登录，换票后重放 $method ${uri.toString()}',
+        isError: true,
+      );
+      _resetWebVpnTicket();
+      final ready = await _ensureWebVpnTicket();
+      if (!ready) {
+        throw SessionExpiredException('WebVPN 会话已失效，请重新登录统一身份认证');
+      }
+      return _sendFollowing(
+        method,
+        uri,
+        headers: headers,
+        bodyBytes: bodyBytes,
+        followRedirects: followRedirects,
+        label: label,
+        redactResponse: redactResponse,
+        redactRequestBody: redactRequestBody,
+        timeout: timeout,
+        redirectCount: redirectCount,
+        webVpnTicketRetried: true,
+        webVpnCasRelayed: webVpnCasRelayed,
+        bypassChannel: bypassChannel,
+      );
+    }
+
+    // 业务系统未登录，被踢到统一身份认证：换回直连 CAS 换票。
+    final casUri = WebVpnChannel.casDirectUri(nextWire);
+    if (casUri != null && !webVpnCasRelayed) {
+      final casResponse = await _sendFollowing(
+        'GET',
+        casUri,
+        headers: WebVpnChannel.casHeaders(headers),
+        followRedirects: false,
+        label: label,
+        redactResponse: redactResponse,
+        timeout: timeout,
+        redirectCount: redirectCount + 1,
+        webVpnTicketRetried: webVpnTicketRetried,
+        webVpnCasRelayed: true,
+        bypassChannel: bypassChannel,
+      );
+      final casLocation = casResponse.headers['location'] ?? '';
+      final casIsRedirect = [301, 302, 303, 307, 308].contains(
+        casResponse.statusCode,
+      );
+      if (!casIsRedirect || casLocation.isEmpty) return casResponse;
+      final target = casUri.resolve(casLocation);
+      if (!WebVpnChannel.isSchoolHost(target.host)) {
+        throw Exception('WebVPN 跳转到了未知地址：${target.host}');
+      }
+      return _sendFollowing(
+        'GET',
+        target,
+        headers: headers,
+        redirectCount: redirectCount + 1,
+        followRedirects: true,
+        label: label,
+        redactResponse: redactResponse,
+        timeout: timeout,
+        webVpnTicketRetried: webVpnTicketRetried,
+        webVpnCasRelayed: true,
+        bypassChannel: bypassChannel,
+      );
+    }
+
+    final toGet =
+        response.statusCode == 303 ||
+        (method == 'POST' && [301, 302].contains(response.statusCode));
+    return _sendFollowing(
+      toGet ? 'GET' : method,
+      nextWire,
+      headers: headers,
+      bodyBytes: toGet ? null : bodyBytes,
+      redirectCount: redirectCount + 1,
+      followRedirects: true,
+      label: label,
+      redactResponse: redactResponse,
+      redactRequestBody: redactRequestBody,
+      timeout: timeout,
+      webVpnTicketRetried: webVpnTicketRetried,
+      webVpnCasRelayed: webVpnCasRelayed,
+      bypassChannel: bypassChannel,
+    );
+  }
+
+  Future<bool> _ensureWebVpnTicket() {
+    if (_webVpnTicketReady) return Future<bool>.value(true);
+    final existing = _webVpnTicketInFlight;
+    if (existing != null) return existing;
+    final future = _establishWebVpnTicket();
+    _webVpnTicketInFlight = future;
+    return future;
+  }
+
+  Future<bool> _establishWebVpnTicket() async {
+    try {
+      final ok = await WebVpnSession.ensureTicket(
+        (uri) => get(uri, followRedirects: false, label: 'WebVPN 换票'),
+      );
+      _webVpnTicketReady = ok;
+      _diagnostics?.add(
+        step: 'WebVPN 门票',
+        detail: ok ? '已建立' : '本地没有可用的统一身份认证凭据',
+        isError: !ok,
+      );
+      return ok;
+    } catch (error) {
+      _diagnostics?.add(
+        step: 'WebVPN 门票',
+        detail: '换票失败：$error',
+        isError: true,
+      );
+      return false;
+    } finally {
+      _webVpnTicketInFlight = null;
+    }
+  }
+
+  /// 门票与上游 Cookie 都在代理服务端，本地无法逐条清理，只能重置标记，
+  /// 下一次通道请求会重新走一遍换票链路。
+  void _resetWebVpnTicket() {
+    _webVpnTicketReady = false;
   }
 
   Future<http.Response> _sendOnce(
@@ -295,7 +533,10 @@ class NjustSession {
     bool redactResponse = false,
     bool redactRequestBody = false,
     Duration? timeout,
+    // 逻辑地址（未包装）。诊断与超时提示都用它，避免日志里全是 hex。
+    Uri? logicalUri,
   }) async {
+    final logUri = logicalUri ?? uri;
     final stopwatch = Stopwatch()..start();
     final effectiveTimeout = timeout ?? requestTimeout;
     // 诊断时可通过 --dart-define=WEB_USE_PROXY=false 临时直连；
@@ -310,7 +551,7 @@ class NjustSession {
       );
       _record(
         method: method,
-        uri: uri,
+        uri: logUri,
         headers: headers,
         bodyBytes: bodyBytes,
         response: response,
@@ -338,7 +579,7 @@ class NjustSession {
     final response = await pending.timeout(
       effectiveTimeout,
       onTimeout: () => throw TimeoutException(
-        '等待响应超时：${uri.host}',
+        '等待响应超时：${logUri.host}',
         effectiveTimeout,
       ),
     );
@@ -367,7 +608,7 @@ class NjustSession {
     );
     _record(
       method: method,
-      uri: uri,
+      uri: logUri,
       headers: headers,
       bodyBytes: bodyBytes,
       response: targetResponse,
@@ -377,6 +618,30 @@ class NjustSession {
       redactRequestBody: redactRequestBody,
     );
     return targetResponse;
+  }
+
+  /// 自动模式是否值得改用通道重试。
+  ///
+  /// Web 端所有请求都经代理发出，能看到的失败只有「代理自身连不上上游」。
+  /// 这里只认这类失败与网络类异常，GET 才重试。
+  bool _shouldFallbackToChannel(
+    Object error,
+    String method,
+    Uri uri,
+    bool bypassChannel,
+  ) {
+    if (bypassChannel) return false;
+    if (WebVpnChannel.mode != NetworkChannel.automatic) return false;
+    if (method.toUpperCase() != 'GET') return false;
+    if (WebVpnChannel.hasAutoFallback(uri)) return false;
+    if (!WebVpnChannel.isSchoolHost(uri.host)) return false;
+    if (uri.host == WebVpnService.idsHost) return false;
+    final message = error.toString();
+    return message.contains('代理请求失败') ||
+        message.contains('上游代理请求失败') ||
+        message.contains('网络') ||
+        message.contains('TimeoutException') ||
+        message.contains('ClientException');
   }
 
   void _record({
@@ -498,6 +763,8 @@ class NjustSession {
     if (_closed) return;
     _closed = true;
     _hasActiveLogin = false;
+    _webVpnTicketReady = false;
+    _webVpnTicketInFlight = null;
     _didInitializeProxySession = false;
     _proxySessionInit = null;
     _client.close();

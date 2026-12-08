@@ -41,11 +41,13 @@ import 'demo_data.dart';
 import 'demo_session.dart';
 import 'ids_single_session.dart';
 import 'njust_session.dart';
+import 'network_channel_probe.dart';
 import 'schedule_xls_parser.dart';
 import 'session_exception.dart';
 import 'session_json_post.dart';
 import 'session_persistence.dart';
 import 'web_proxy_failure_hint.dart';
+import 'webvpn_channel.dart';
 import 'webvpn_service.dart';
 
 // 会话异常已挪到独立文件（会话层也要抛它）；这里转出去，保持既有
@@ -243,6 +245,28 @@ class NjustJwcService {
   String? get activeUsername => _activeUsername;
 
   Uint8List? get pendingCaptchaImageBytes => _pendingIdsAuth?.captchaImageBytes;
+
+  /// 网络通道自检：按当前设置逐段验证直连、门票、目标站。
+  ///
+  /// 只读：不发登录请求、不刷新业务缓存、不改通道设置。未登录时无从验证，
+  /// 直接返回一条失败结论。
+  Future<ChannelProbeReport> probeNetworkChannel() async {
+    final session = _session;
+    if (session == null) {
+      return ChannelProbeReport(
+        mode: WebVpnChannel.mode,
+        steps: const [
+          ChannelProbeStep(
+            title: '登录状态',
+            outcome: ChannelProbeOutcome.failed,
+            detail: '尚未登录教务系统，无法自检',
+          ),
+        ],
+        finishedAt: DateTime.now(),
+      );
+    }
+    return NetworkChannelProbe(session).run();
+  }
 
   Future<bool> login({
     required String username,
@@ -3805,7 +3829,12 @@ class NjustJwcService {
     // 2. 最终响应是 200。3xx 说明跟随跳转没有走完；
     // 3. 正文不是登录页。CASTGC 失效时 authserver 直接回 200 登录页、不跳转，
     //    只看前两条会把它误判成换票成功。
-    final hasTicket = session.hasCookieFor(ehall, 'MOD_AUTH_CAS');
+    // 通道模式（WebVPN 或 Web 端代理）下，业务系统的 Cookie 由上游保存，
+    // 本地只有网关门票，`hasCookieFor` 必然为 false。此时这条判据没有意义，
+    // 只能以「响应是否为登录页」为准，否则每次换票都会被误判成失败。
+    final hasTicket = session.cookiesManagedFor(ehall)
+        ? response.statusCode == 200
+        : session.hasCookieFor(ehall, 'MOD_AUTH_CAS');
     final expired =
         !hasTicket || response.statusCode != 200 || _isLoginPageBody(body);
     if (expired) {

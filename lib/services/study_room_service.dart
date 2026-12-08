@@ -100,7 +100,10 @@ class StudyRoomService {
       final saved = await persistence.read();
       if (saved != null) _session.importSessionCookies(saved.cookies);
     }
-    final ok = await WebVpnSession.ensureTicket(_session);
+    final ok = await WebVpnSession.ensureTicket(
+      (uri) =>
+          _session.get(uri, followRedirects: false, label: 'WebVPN 换票'),
+    );
     if (!ok) {
       throw const StudyRoomException(
         '无法建立 WebVPN 会话：本地没有可用的统一身份认证凭据，请先登录教务系统',

@@ -14,6 +14,7 @@ import '../services/credential_obfuscation.dart';
 import '../services/image_picker_service.dart';
 import '../services/demo_session.dart';
 import '../services/background_video_store.dart';
+import '../services/webvpn_channel.dart';
 
 /// 课表「自动更新间隔」策略。
 ///
@@ -339,6 +340,14 @@ abstract class SettingsRepository extends Repository {
 
   /// 课表卡片上是否移除地点里冗余的「江阴」（详情页仍保留原文）。
   bool get hideJiangyinInSchedule;
+
+  /// 校内服务使用哪条网络通道。
+  ///
+  /// 默认直连。学校把某些系统限制为仅校园网可达时，用户可切到「仅 WebVPN」，
+  /// 或选「自动」让连接类失败首次发生时自动回退。
+  NetworkChannel get networkChannel;
+
+  Future<void> setNetworkChannel(NetworkChannel value);
 
   /// 详情页地点含 I/II/III/IV（或罗马数字）时，是否补注「（南京 第X教学楼）」。
   bool get showBuildingHintInDetail;
@@ -694,6 +703,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get hideJiangyinInSchedule => _hideJiangyinInSchedule;
 
   @override
+  NetworkChannel get networkChannel => _networkChannel;
+
+  @override
   bool get showBuildingHintInDetail => _showBuildingHintInDetail;
 
   @override
@@ -821,6 +833,7 @@ class LocalSettingsRepository extends SettingsRepository {
   List<String> _visiblePeerIds = const [];
   bool _showAllScoreRecords = false;
   bool _hideJiangyinInSchedule = false;
+  NetworkChannel _networkChannel = NetworkChannel.direct;
   bool _showBuildingHintInDetail = true;
   bool _halfWidthBracketsInSchedule = false;
   bool _useCourseAbbreviations = false;
@@ -976,6 +989,9 @@ class LocalSettingsRepository extends SettingsRepository {
     _showAllScoreRecords = prefs.getBool(_showAllScoreRecordsKey) ?? false;
     _hideJiangyinInSchedule =
         prefs.getBool(_hideJiangyinInScheduleKey) ?? false;
+    _networkChannel = NetworkChannel.fromStorage(
+      prefs.getString(_networkChannelKey),
+    );
     _showBuildingHintInDetail =
         prefs.getBool(_showBuildingHintInDetailKey) ?? true;
     _halfWidthBracketsInSchedule =
@@ -1341,6 +1357,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _visiblePeerIdsKey = 'visible_peer_ids';
   static const _showAllScoreRecordsKey = 'score_show_all_records';
   static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
+  static const _networkChannelKey = 'network_channel';
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
   static const _halfWidthBracketsInScheduleKey =
       'half_width_brackets_in_schedule';
@@ -2132,6 +2149,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_hideJiangyinInScheduleKey, value);
+  }
+
+  @override
+  Future<void> setNetworkChannel(NetworkChannel value) async {
+    if (_networkChannel == value) return;
+    _networkChannel = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_networkChannelKey, value.storageValue);
   }
 
   @override
