@@ -6,6 +6,18 @@ import '../models/employment_info.dart';
 import 'njust_session.dart';
 import 'session_exception.dart';
 
+/// 详情接口地址。岗位用查询参数，其余栏目用路径参数。
+Uri employmentDetailUri(EmploymentColumn column, String id) {
+  if (column == EmploymentColumn.jobs) {
+    return Uri.parse(
+      '${EmploymentService.baseUrl}${column.detailPath}',
+    ).replace(
+      queryParameters: {'zpgwid': id, 'xxdm': EmploymentService.schoolCode},
+    );
+  }
+  return Uri.parse('${EmploymentService.baseUrl}${column.detailPath}/$id');
+}
+
 /// 91job 公开接口的访问异常。
 class EmploymentException implements Exception {
   const EmploymentException(this.message);
@@ -39,14 +51,13 @@ class EmploymentService {
   }) async {
     final session = _sessionFactory();
     final uri = Uri.parse('$baseUrl${column.listPath}');
-    final body = jsonEncode(_listBody(column, page: page, size: size, keyword: keyword));
+    final body = jsonEncode(
+      _listBody(column, page: page, size: size, keyword: keyword),
+    );
     final response = await session.sendBytes(
       'POST',
       uri,
-      headers: const {
-        'Content-Type': 'application/json',
-        'Referer': homeUrl,
-      },
+      headers: const {'Content-Type': 'application/json', 'Referer': homeUrl},
       bodyBytes: utf8.encode(body),
       followRedirects: true,
       label: '就业信息 ${column.label}',
@@ -70,13 +81,7 @@ class EmploymentService {
     String id,
   ) async {
     final session = _sessionFactory();
-    final uri = column.isArticle
-        ? Uri.parse('$baseUrl${column.detailPath}/$id')
-        : Uri.parse('$baseUrl${column.detailPath}').replace(
-            queryParameters: column == EmploymentColumn.jobs
-                ? {'zpgwid': id, 'xxdm': schoolCode}
-                : {'id': id},
-          );
+    final uri = employmentDetailUri(column, id);
     final response = await session.get(
       uri,
       headers: const {'Referer': homeUrl},
@@ -120,12 +125,7 @@ class EmploymentService {
       case EmploymentColumn.news:
       case EmploymentColumn.publicNotices:
       case EmploymentColumn.grassroots:
-        body.addAll({
-          'lmid': column.lmid,
-          'jbdd': '',
-          'kssj': '',
-          'jssj': '',
-        });
+        body.addAll({'lmid': column.lmid, 'jbdd': '', 'kssj': '', 'jssj': ''});
     }
     return body;
   }
@@ -162,7 +162,8 @@ class EmploymentService {
     NjustSession session,
   ) {
     final body = utf8.decode(response.bodyBytes, allowMalformed: true);
-    final expired = response.statusCode == 403 ||
+    final expired =
+        response.statusCode == 403 ||
         body.contains('authserver/login') ||
         body.contains('pwdEncryptSalt');
     if (!expired) return;
@@ -170,6 +171,7 @@ class EmploymentService {
     throw SessionExpiredException('就业信息会话已过期');
   }
 
-  int _intOf(Object? value, {int fallback = 0}) =>
-      value is num ? value.toInt() : int.tryParse(value?.toString() ?? '') ?? fallback;
+  int _intOf(Object? value, {int fallback = 0}) => value is num
+      ? value.toInt()
+      : int.tryParse(value?.toString() ?? '') ?? fallback;
 }

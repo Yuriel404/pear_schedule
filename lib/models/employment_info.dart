@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:html/dom.dart' show Element, Node, Text;
 import 'package:html/parser.dart' show parseFragment;
 
 /// 就业信息的七个公开栏目。
@@ -148,6 +151,19 @@ class EmploymentPage {
   bool get hasMore => page < totalPages;
 }
 
+/// 详情正文的一个段落块。
+///
+/// 岗位详情的岗位职责、任职资格、薪资福利各自带标题；文章与招聘会正文只有一个
+/// 无标题块。正文内部用换行区分行，用空行区分段。
+class EmploymentSection {
+  const EmploymentSection({required this.body, this.title});
+
+  final String? title;
+  final String body;
+
+  String get text => title == null ? body : '$title\n$body';
+}
+
 /// 详情页内容。正文 HTML 在本地转成纯文本与图片列表，不引入网页视图。
 class EmploymentDetail {
   const EmploymentDetail({
@@ -156,7 +172,7 @@ class EmploymentDetail {
     this.organization,
     this.venue,
     this.contact,
-    this.description = '',
+    this.sections = const [],
     this.imageUrls = const [],
     this.link,
   });
@@ -166,9 +182,17 @@ class EmploymentDetail {
   final String? organization;
   final String? venue;
   final String? contact;
-  final String description;
+
+  /// 正文分段。空段落已在解析时剔除。
+  final List<EmploymentSection> sections;
   final List<String> imageUrls;
   final String? link;
+
+  /// 正文纯文本，段落之间空一行。
+  String get description => sections
+      .map((section) => section.text)
+      .where((text) => text.isNotEmpty)
+      .join('\n\n');
 
   static EmploymentDetail fromJson(
     EmploymentColumn column,
@@ -176,19 +200,13 @@ class EmploymentDetail {
   ) {
     switch (column) {
       case EmploymentColumn.jobs:
-        final description = <String>[
-          _field(json, 'zwms'),
-          _field(json, 'xqzy'),
-          _field(json, 'wyyq'),
-          _field(json, 'dwjj'),
-        ].where((value) => value.isNotEmpty).join('\n');
         return EmploymentDetail(
           title: _field(json, 'zwmc'),
           organization: _field(json, 'dwmc'),
           dateLabel: _field(json, 'fbsj'),
           venue: _field(json, 'gzdd'),
           contact: _field(json, 'zwlxr'),
-          description: htmlToText(description),
+          sections: _jobSections(json),
           imageUrls: htmlImageUrls(_field(json, 'zpbmdh')),
         );
       case EmploymentColumn.fairs:
@@ -197,7 +215,7 @@ class EmploymentDetail {
           dateLabel: _field(json, 'jbkssj'),
           venue: _field(json, 'jbcd'),
           contact: _field(json, 'lxr'),
-          description: htmlToText(_field(json, 'zphsmnr')),
+          sections: _singleSection(_field(json, 'zphsmnr')),
           imageUrls: htmlImageUrls(_field(json, 'zphsmnr')),
         );
       case EmploymentColumn.lectures:
@@ -207,7 +225,7 @@ class EmploymentDetail {
           dateLabel: _field(json, 'jbrq'),
           venue: _field(json, 'jbcd'),
           contact: _field(json, 'zplxr'),
-          description: htmlToText(_field(json, 'ggnr')),
+          sections: _singleSection(_field(json, 'ggnr')),
           imageUrls: htmlImageUrls(_field(json, 'ggnr')),
         );
       case EmploymentColumn.notices:
@@ -217,7 +235,7 @@ class EmploymentDetail {
         return EmploymentDetail(
           title: _field(json, 'xwbt'),
           dateLabel: _field(json, 'fbsj'),
-          description: htmlToText(_field(json, 'xwnr')),
+          sections: _singleSection(_field(json, 'xwnr')),
           imageUrls: htmlImageUrls(_field(json, 'xwnr')),
           link: _nullable(_field(json, 'tzljdz')),
         );
@@ -228,23 +246,223 @@ class EmploymentDetail {
       json[key]?.toString().trim() ?? '';
 
   static String? _nullable(String value) => value.isEmpty ? null : value;
+
+  static List<EmploymentSection> _singleSection(String html) {
+    final body = htmlToText(html);
+    return body.isEmpty ? const [] : [EmploymentSection(body: body)];
+  }
+
+  /// 岗位详情的 [`zwms`] 是 JSON 字符串，三个字段分别对应岗位职责、任职资格、
+  /// 薪资福利。解析失败时退回整段文本，不丢内容。
+  static List<EmploymentSection> _jobSections(Map<String, dynamic> json) {
+    const titles = {'gwzz': '岗位职责', 'rzzg': '任职资格', 'xzfl': '薪资福利'};
+    final sections = <EmploymentSection>[];
+    final decoded = _decodeObject(_field(json, 'zwms'));
+    if (decoded == null) {
+      sections.addAll(_singleSection(_field(json, 'zwms')));
+    } else {
+      const order = ['gwzz', 'rzzg', 'xzfl'];
+      for (final key in order) {
+        final body = plainText(decoded[key]?.toString() ?? '');
+        if (body.isNotEmpty) {
+          sections.add(EmploymentSection(title: titles[key], body: body));
+        }
+      }
+      // 接口以后可能增加字段，未识别的键也要显示出来，不能静默丢弃。
+      for (final entry in decoded.entries) {
+        if (order.contains(entry.key)) continue;
+        final body = plainText(entry.value?.toString() ?? '');
+        if (body.isEmpty) continue;
+        sections.add(EmploymentSection(title: titles[entry.key], body: body));
+      }
+    }
+    for (final entry in const {'xqzy': '专业要求', 'wyyq': '外语要求'}.entries) {
+      final body = plainText(_field(json, entry.key));
+      if (body.isNotEmpty) {
+        sections.add(EmploymentSection(title: entry.value, body: body));
+      }
+    }
+    sections.addAll(
+      _singleSection(
+        _field(json, 'dwjj'),
+      ).map((section) => EmploymentSection(title: '公司简介', body: section.body)),
+    );
+    return sections;
+  }
+
+  static Map<String, dynamic>? _decodeObject(String source) {
+    if (!source.startsWith('{')) return null;
+    try {
+      final decoded = jsonDecode(source);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on FormatException {
+      return null;
+    }
+  }
 }
 
-/// 去掉富文本标签，保留可读正文。
+/// 详情页「查看原文」的目标地址。
+///
+/// 文章栏目优先用站点提供的 `tzljdz`；没有时用站内文章路由。
+String employmentSourceUrl(
+  EmploymentColumn column,
+  String id, {
+  String? externalLink,
+}) {
+  if (externalLink != null &&
+      (externalLink.startsWith('https://') ||
+          externalLink.startsWith('http://'))) {
+    return externalLink;
+  }
+  const schoolCode = '10288';
+  const base = 'https://njust.91job.org.cn';
+  return switch (column) {
+    EmploymentColumn.jobs =>
+      '$base/sub-station/jobDetails?zpgwid=$id&xxdm=$schoolCode',
+    EmploymentColumn.fairs =>
+      '$base/sub-station/recruitmentDetail?zphid=$id&xxdm=$schoolCode',
+    EmploymentColumn.lectures =>
+      '$base/sub-station/lectureDetail?xjhid=$id&xxdm=$schoolCode',
+    EmploymentColumn.notices ||
+    EmploymentColumn.news ||
+    EmploymentColumn.publicNotices ||
+    EmploymentColumn.grassroots =>
+      '$base/sub-station/detail?xwid=$id&xxdm=$schoolCode',
+  };
+}
+
+/// 去掉富文本标签，保留换行与分段。
+///
+/// 输出约定：空行分段，单个换行是段内换行，`- ` 开头的行是列表项。
 String htmlToText(String html) {
   if (html.trim().isEmpty) return '';
   final fragment = parseFragment(html);
-  for (final node in fragment.querySelectorAll('script, style')) {
+  for (final node in fragment.querySelectorAll('script, style, noscript')) {
     node.remove();
   }
-  return (fragment.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+  final buffer = StringBuffer();
+  _writeText(fragment, buffer);
+  return _tidyText(buffer.toString());
+}
+
+/// 块级标签两侧补空行，`<br>` 补单个换行；图片正文里单独展示，不写进文本。
+const _blockTags = {
+  'p',
+  'div',
+  'blockquote',
+  'section',
+  'article',
+  'header',
+  'footer',
+  'ul',
+  'ol',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'table',
+  'pre',
+};
+
+void _writeText(Node node, StringBuffer out) {
+  for (final child in node.nodes) {
+    if (child is Text) {
+      // HTML 源码里的换行不是语义换行，按浏览器规则折成单个空格。
+      out.write(child.data.replaceAll(RegExp(r'[ \t\r\n\u00A0]+'), ' '));
+      continue;
+    }
+    if (child is! Element) continue;
+    final tag = child.localName?.toLowerCase() ?? '';
+    if (tag == 'br') {
+      out.write('\n');
+      continue;
+    }
+    if (tag == 'img') continue;
+    // 链接文字不是地址时，把地址补在文字后面，否则转成纯文本会丢掉链接。
+    if (tag == 'a') {
+      _writeText(child, out);
+      final href = child.attributes['href']?.trim() ?? '';
+      if (href.startsWith('http') && !child.text.contains(href)) {
+        out.write(' $href');
+      }
+      continue;
+    }
+    // 表格一行一行读，单元格之间用竖线分隔。
+    if (tag == 'td' || tag == 'th') {
+      final previous = child.previousElementSibling?.localName?.toLowerCase();
+      if (previous == 'td' || previous == 'th') out.write(' | ');
+      _writeText(child, out);
+      continue;
+    }
+    if (tag == 'tr') {
+      out.write('\n');
+      _writeText(child, out);
+      out.write('\n');
+      continue;
+    }
+    if (tag == 'li') {
+      out.write('\n- ');
+      _writeText(child, out);
+      out.write('\n');
+      continue;
+    }
+    if (_blockTags.contains(tag)) {
+      out.write('\n\n');
+      _writeText(child, out);
+      out.write('\n\n');
+      continue;
+    }
+    _writeText(child, out);
+  }
+}
+
+/// 逐行去空白、合并连续空行，去掉首尾空行。
+String _tidyText(String raw) {
+  final lines = <String>[];
+  for (final line in raw.split('\n')) {
+    lines.add(line.replaceAll(RegExp(r'[ \t\u00A0]+'), ' ').trim());
+  }
+  final out = <String>[];
+  for (final line in lines) {
+    if (line.isEmpty) {
+      if (out.isNotEmpty && out.last.isNotEmpty) out.add('');
+      continue;
+    }
+    // 列表项之间不留空行。
+    if (line.startsWith('- ') &&
+        out.length >= 2 &&
+        out.last.isEmpty &&
+        out[out.length - 2].startsWith('- ')) {
+      out.removeLast();
+    }
+    out.add(line);
+  }
+  while (out.isNotEmpty && out.last.isEmpty) {
+    out.removeLast();
+  }
+  return out.join('\n');
+}
+
+/// 纯文本字段：换行本身就是语义换行，只逐行去掉多余空白。
+///
+/// 岗位详情的 `zwms` 里几个段落是纯文本加 `\n`，按 HTML 规则折叠空白会把
+/// 每条要求串成一行。个别旧记录混入标签，交给 [htmlToText] 处理。
+String plainText(String source) {
+  if (source.contains('<')) return htmlToText(source);
+  return _tidyText(source.replaceAll('\r\n', '\n'));
 }
 
 /// 从富文本里取出绝对地址的图片，供列表或详情直接加载。
 List<String> htmlImageUrls(String html) {
   if (html.trim().isEmpty) return const [];
   final fragment = parseFragment(html);
-  return fragment.querySelectorAll('img').map((node) {
-    return node.attributes['src']?.trim() ?? '';
-  }).where((url) => url.startsWith('https://') || url.startsWith('http://')).toList();
+  return fragment
+      .querySelectorAll('img')
+      .map((node) {
+        return node.attributes['src']?.trim() ?? '';
+      })
+      .where((url) => url.startsWith('https://') || url.startsWith('http://'))
+      .toList();
 }
