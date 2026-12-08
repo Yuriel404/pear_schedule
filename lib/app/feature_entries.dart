@@ -159,6 +159,12 @@ const featureEntries = <FeatureEntry>[
     kind: FeatureEntryKind.undergraduateOnly,
   ),
   FeatureEntry(
+    id: 'mentor-info',
+    data: QuickEntryData('导师信息', Icons.school_outlined),
+    // 研究生院页面不返回 CORS 头，浏览器里读不到正文字节，Web 端直接去官方页面。
+    webUrl: 'https://gs.njust.edu.cn/dsjs/list.htm',
+  ),
+  FeatureEntry(
     id: 'settings',
     data: QuickEntryData('设置', Icons.settings_outlined),
   ),

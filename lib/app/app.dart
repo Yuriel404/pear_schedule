@@ -9,6 +9,7 @@ import 'motion_spec.dart';
 import '../services/opened_backup_service.dart';
 import '../views/backup_page.dart';
 import '../views/root_page.dart';
+import '../widgets/mentor_web_bridge.dart';
 import 'app_scope.dart';
 import 'route_observer.dart';
 import 'page_view_observer.dart';
@@ -280,9 +281,14 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             // 采集与上报；用户随时开关都即时生效。放在 builder 里而不是整棵
             // MaterialApp 之外，是为了让会话类统计覆盖所有路由与弹窗，同时
             // 不影响本地化、主题这些 Ability 的初始化顺序。
-            builder: (context, child) => TelemetryGate(
-              enabled: dependencies.settings.dataCollectionEnabled,
-              child: child ?? const SizedBox.shrink(),
+            //
+            // 外层再包一层网页视图宿主：导师信息要过校内的动态防护，靠一个常驻
+            // 的隐藏网页视图排队取 DOM。没取数任务时它只透传子树，不建视图。
+            builder: (context, child) => MentorWebBridgeHost(
+              child: TelemetryGate(
+                enabled: dependencies.settings.dataCollectionEnabled,
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
             home: const _SystemUiOverlay(child: RootPage()),
           );

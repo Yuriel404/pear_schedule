@@ -1,5 +1,7 @@
 import '../repositories/notice_repository.dart';
 import '../repositories/common_links_repository.dart';
+import '../repositories/mentor_directory_repository.dart';
+import '../repositories/mentor_roster_repository.dart';
 import '../repositories/credits_repository.dart';
 import '../repositories/feature_flag_repository.dart';
 import '../repositories/update_repository.dart';
@@ -70,6 +72,8 @@ import '../viewmodels/teacher_schedule_view_model.dart';
 import '../viewmodels/course_selection_view_model.dart';
 import '../services/course_category_service.dart';
 import '../services/course_outline_service.dart';
+import '../services/mentor_directory_service.dart';
+import '../widgets/mentor_web_bridge.dart';
 import '../services/official_course_outline_service.dart';
 import '../services/webvpn_channel.dart';
 
@@ -263,6 +267,18 @@ class AppDependencies {
     // 感谢名单：「关于」弹窗里的几组人，由 headless CMS 维护，拉不到用内置名单。
     credits = CreditsRepository(
       RemoteContentService(diagnostics: diagnostics, clock: serverClock),
+    );
+    // 导师信息：研究生院公开页面的学院目录，运行时解析并落盘缓存七天。
+    // 不依赖登录态，也不经过学校会话，所以单独一条通路。
+    mentorDirectory = MentorDirectoryRepository(
+      preferences,
+      MentorDirectoryService(),
+    );
+    // 学院名单与导师档案在瑞数防护后面，只能由隐藏网页视图取 DOM 后本地解析：
+    // 每次取到都落盘并缓存七天，来回翻页不再重复加载。
+    mentorRoster = MentorRosterRepository(
+      preferences,
+      MentorWebBridge.instance.fetchHtml,
     );
     buildInfo = BuildInfoService();
     // 存储清理：清掉之后都能自动恢复的项目（图片缓存、日志、安装包、教务缓存、
@@ -502,6 +518,12 @@ class AppDependencies {
 
   /// 感谢名单（云端 JSON + 内置兜底），供「关于」弹窗渲染。
   late final CreditsRepository credits;
+
+  /// 导师目录（研究生院公开页面，七天缓存）。
+  late final MentorDirectoryRepository mentorDirectory;
+
+  /// 学院导师名单与导师档案（校内受防护站点，七天缓存）。
+  late final MentorRosterRepository mentorRoster;
 
   /// 更新提示与公告。
   late final NoticeViewModel notices;

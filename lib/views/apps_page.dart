@@ -40,6 +40,7 @@ import 'experiment_page.dart' deferred as experiment_page;
 import 'free_classrooms_page.dart' deferred as free_classrooms_page;
 import 'ilibrary_page.dart' deferred as ilibrary_page;
 import 'lost_found_page.dart' deferred as lost_found_page;
+import 'mentor_info_page.dart' deferred as mentor_info_page;
 import 'scores_page.dart' deferred as scores_page;
 import 'settings_page.dart' deferred as settings_page;
 import 'teacher_schedule_page.dart' deferred as teacher_schedule_page;
@@ -607,6 +608,8 @@ class _AppsPageState extends State<AppsPage> {
         return '校园日历与校园地图';
       case '常用链接':
         return '常用链接入口';
+      case '导师信息':
+        return '研究生导师目录';
       case 'WebVPN':
         return '校外访问校内资源';
       case '课表协作':
@@ -942,6 +945,20 @@ class _AppsPageState extends State<AppsPage> {
           load: common_links_page.loadLibrary,
           path: '/common-links',
           builder: () => common_links_page.CommonLinksPage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '导师信息') {
+      // 导师目录是公开页面，不需要登录，也不受账号类型限制。
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: mentor_info_page.loadLibrary,
+          path: '/mentor-info',
+          builder: () => mentor_info_page.MentorInfoPage(),
         ),
       );
       return;

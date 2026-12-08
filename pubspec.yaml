@@ -77,6 +77,7 @@ dependencies:
   file_picker: ^10.2.4
   excel2003: ^1.0.0
   video_player: ^2.14.1
+  webview_flutter: ^4.14.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
