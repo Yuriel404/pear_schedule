@@ -948,10 +948,49 @@ class NjustJwcService {
         : await _switchUndergraduateSemester(requestedSemester);
     final body = _decodeResponseBody(response.bodyBytes);
     _ensureLoggedIn(body, response: response);
+    if (body.trim().isEmpty) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'parse_failed',
+        step: '课表页返回空内容',
+        detail: 'HTTP ${response.statusCode}',
+      );
+      throw Exception('课表页返回空内容。');
+    }
+    if (SchoolErrorPage.matches(body)) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'parse_failed',
+        step: '课表页返回教务错误页',
+        detail: 'HTTP ${response.statusCode}',
+      );
+      throw Exception(SchoolErrorPage.message);
+    }
 
     final document = html_parser.parse(body);
     final dataList = document.querySelector('#dataList');
-    final summary = _responseSummary(response, body);
+    // 网格先解析：明细表格缺失时它是唯一的兜底数据来源，等缺表之后再补救就晚了。
+    final kbItems = _parseKbTable(document.outerHtml);
+    if (dataList == null && kbItems.isEmpty) {
+      final notice = extractPageNotice(document);
+      _recordEvent(
+        module: LogModule.parse,
+        eventType: 'parse_failed',
+        step: '课表页没有课表表格',
+        detail: notice ?? '页面正文没有可用的提示文本',
+      );
+      throw Exception(
+        notice == null ? '课表页已获取，但页面中没有课表表格。' : '教务系统提示：$notice',
+      );
+    }
+    if (dataList == null) {
+      _recordEvent(
+        module: LogModule.parse,
+        eventType: 'parse_incomplete',
+        step: '课表页缺少明细表格，按网格解析',
+        detail: '网格解析出 ${kbItems.length} 个课块；周次与教师以网格为准',
+      );
+    }
 
     final studentName =
         document.querySelector('.Nsb_top_menu_nc')?.text.trim() ?? '未知';
@@ -964,22 +1003,21 @@ class NjustJwcService {
         markedSemester != null &&
         markedSemester != requestedSemester) {
       throw Exception(
-        '教务系统未切换到所选学期（当前仍为 $markedSemester，$summary），请稍后重试\n'
-        '$_diagnosticHint',
+        '教务系统未切换到所选学期（当前仍为 $markedSemester），请稍后重试',
       );
     }
     final selectedSemester =
         markedSemester ??
         (requestedSemester.isNotEmpty ? requestedSemester : '未知');
 
-    if (dataList == null) {
-      throw Exception('未找到课表数据表格（$summary）\n$_diagnosticHint');
-    }
-
     final colorAssignments = <String, Color>{};
     final usedColorValues = <int>{};
-    final sectionRangesByKey = _parseDataListSectionMap(dataList);
-    final courseInfoByName = _parseDataListCourseInfo(dataList);
+    final sectionRangesByKey = dataList == null
+        ? const <String, List<(int, int)>>{}
+        : _parseDataListSectionMap(dataList);
+    final courseInfoByName = dataList == null
+        ? const <String, _CourseListInfo>{}
+        : _parseDataListCourseInfo(dataList);
 
     // 三份数据各补一块，缺一不可：
     // · 打印导出（xskb_print.do）：唯一给出精确周次（含单周调课）与集中实践
@@ -991,7 +1029,6 @@ class NjustJwcService {
     //   不画的中午（第 14 节）。
     // 导出不可用时同步不能失败：此时骨架退化成「网格 ∪ 明细列表」。
     final printExport = await _tryFetchSchedulePrintExport(selectedSemester);
-    final kbItems = _parseKbTable(document.outerHtml);
 
     // 集中实践课名 → 实践周次。明细列表只写「全周」不写周次，周次要从
     // 打印导出的实践区取，否则补出来的实践块会铺到整学期每一周。
@@ -1028,7 +1065,9 @@ class NjustJwcService {
       courses: courses,
       semesterNames: semesterNames,
       // 课程号 → 教师取自列表表格：成绩页显示教师靠它，课表网格里的教师不可靠。
-      courseTeachers: _teachersOfDataList(dataList),
+      courseTeachers: dataList == null
+          ? const <String, String>{}
+          : _teachersOfDataList(dataList),
       // 集中实践课只出现在打印导出里（网格和明细列表都没有），
       // 没有具体节次，交由界面单独展示，不混进课时网格。
       practiceCourses: printExport?.practices ?? const [],
@@ -2800,9 +2839,7 @@ class NjustJwcService {
     final directory = parseTeacherDirectoryHtml(body);
     // 名单是本地检索的唯一数据来源：拉空等于功能不可用，必须报错让用户能看到。
     if (directory.teachers.isEmpty) {
-      throw Exception(
-        '未能解析到教师名单（${_responseSummary(response, body)}）\n$_diagnosticHint',
-      );
+      throw Exception('未能解析到教师名单（HTTP ${response.statusCode}）');
     }
     _recordParsed(
       '解析教师名单',
@@ -3508,11 +3545,7 @@ class NjustJwcService {
         detail: response == null ? '' : _responseSummary(response, body),
       );
       clearSession();
-      throw SessionExpiredException(
-        response == null
-            ? '会话已失效，请重新登录'
-            : '会话已失效，请重新登录（${_responseSummary(response, body)}）',
-      );
+      throw SessionExpiredException('会话已失效，请重新登录');
     }
   }
 
@@ -3661,25 +3694,50 @@ class NjustJwcService {
         body.contains('verifycode.servlet');
   }
 
-  /// 错误信息里的一句结论（状态码 + 体积 + 猜测），完整报文见诊断日志。
-  String _responseSummary(http.Response response, String body) {
-    final sizeLabel = body.isEmpty
-        ? '空响应'
-        : '${(body.length / 1024).toStringAsFixed(1)}KB';
-    return [
-      'HTTP ${response.statusCode}',
-      sizeLabel,
-      if (response.statusCode != 200) '服务异常',
-      if (body.contains('authserver/login') ||
-          body.contains('pwdEncryptSalt') ||
-          body.contains('Verifyservlet') ||
-          body.contains('verifycode.servlet'))
-        '登录失效',
-      if (!body.contains('#kbtable') && !body.contains('#dataList')) '页面可能已改版',
-    ].join('  ');
+  /// 错误信息里唯一可用的客观事实：HTTP 状态码。
+  ///
+  /// 不再拼体积与「页面可能已改版」：体积是 UTF-16 码元数而非字节数，且对定位
+  /// 问题没有作用；「改版」是猜测，已由调用方按页面实际内容分支取代。
+  String _responseSummary(http.Response response, String body) =>
+      'HTTP ${response.statusCode}';
+
+  /// 页面自己给出的提示文本；取不到时返回 null。
+  ///
+  /// 教务在 200 里返回「有内容但没有课表」的页面时（选课限制、学期未开放等），
+  /// 原因只写在页面里。这里原样取出，交给调用方展示，不在客户端猜原因。
+  ///
+  /// 顺序：先找已知的提示容器；都不命中且全页可见文本很短（提示页的典型形态）
+  /// 时，退回用正文。压缩空白并截断到 60 字，避免把整页导航塞进提示。
+  @visibleForTesting
+  static String? extractPageNotice(dom.Document document) {
+    const selectors = [
+      '#formErrorTip',
+      '.Nsb_prompt',
+      '#showErrorTip',
+      '.errorMessage',
+      '.prompt',
+    ];
+    for (final selector in selectors) {
+      final text = _singleLine(document.querySelector(selector)?.text);
+      if (text != null) return text;
+    }
+    for (final node in document.querySelectorAll('script, style')) {
+      node.remove();
+    }
+    final bodyText = _singleLine(document.body?.text);
+    if (bodyText == null || bodyText.runes.length > 200) return null;
+    return _truncate(bodyText, 60);
   }
 
-  static const _diagnosticHint = '原始请求与响应见「关于 → 诊断日志」';
+  static String? _singleLine(String? raw) {
+    final text = (raw ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    return text.isEmpty ? null : text;
+  }
+
+  static String _truncate(String text, int maxRunes) =>
+      text.runes.length <= maxRunes
+      ? text
+      : String.fromCharCodes(text.runes.take(maxRunes));
 
   /// 记录 App 侧解析结果，例如“12 门课程：高等数学、大学英语…”。
   void _recordParsed(String step, String detail) {
@@ -6570,7 +6628,10 @@ class NjustJwcService {
   List<CourseBlockData> _parseGraduateScheduleTable(dom.Document document) {
     final table = document.querySelector('#ctl00_contentParent_dgData');
     if (table == null) {
-      throw Exception('未找到研究生课表数据表格');
+      final notice = extractPageNotice(document);
+      throw Exception(
+        notice == null ? '课表页已获取，但页面中没有课表表格。' : '教务系统提示：$notice',
+      );
     }
 
     final rows = table.querySelectorAll('tr');
