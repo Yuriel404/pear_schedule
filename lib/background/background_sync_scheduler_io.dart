@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../app/runtime_support.dart';
 import 'background_sync_bootstrap.dart';
 import 'background_sync_config.dart';
 
@@ -8,16 +9,22 @@ import 'background_sync_config.dart';
 ///
 /// [callbackDispatcher] 必须是**顶层函数**：它跑在独立的 Dart isolate 里，
 /// 闭包与实例方法都会因为 isolate 无法回调而失效。
-Future<void> initializeBackgroundSync() {
-  return Workmanager().initialize(backgroundSyncDispatcher);
+///
+/// 桌面端直接返回：`workmanager` 只有 Android / iOS 实现，条件导入区分不了
+/// Web 与桌面，会照常走到这里来调一个不存在的方法。判断收在
+/// [RuntimeSupport.supportsBackgroundSync] 一处，三个函数共用。
+Future<void> initializeBackgroundSync() async {
+  if (!RuntimeSupport.supportsBackgroundSync) return;
+  await Workmanager().initialize(backgroundSyncDispatcher);
 }
 
 /// 注册（或确认）周期任务。
 ///
 /// 用 [ExistingWorkPolicy.keep]：任务已经存在时保持原样，不会每次启动 App
 /// 都重新排一次——否则"首次执行时间"会被无限往后推，任务可能永远跑不到。
-Future<void> registerBackgroundSync() {
-  return Workmanager().registerPeriodicTask(
+Future<void> registerBackgroundSync() async {
+  if (!RuntimeSupport.supportsBackgroundSync) return;
+  await Workmanager().registerPeriodicTask(
     backgroundSyncTaskName,
     backgroundSyncTaskName,
     frequency: backgroundSyncInterval,
@@ -36,8 +43,9 @@ Future<void> registerBackgroundSync() {
 /// 取消周期任务（用户关闭后台检查、退出登录时调用）。
 ///
 /// 只取消调度，不碰任何考试 / 成绩数据。
-Future<void> cancelBackgroundSync() {
-  return Workmanager().cancelByUniqueName(backgroundSyncTaskName);
+Future<void> cancelBackgroundSync() async {
+  if (!RuntimeSupport.supportsBackgroundSync) return;
+  await Workmanager().cancelByUniqueName(backgroundSyncTaskName);
 }
 
 /// WorkManager 的回调入口（顶层函数 + vm:entry-point，缺一不可）。
