@@ -78,6 +78,14 @@ dependencies:
   excel2003: ^1.0.0
   video_player: ^2.14.1
   webview_flutter: ^4.14.1
+  # 桌面窗口的尺寸、位置与最小尺寸。**锁 0.6.0**：0.7.x 要求 Flutter 3.50，
+  # 本项目在 3.47.4，升上去会直接解析失败。只支持 Windows / macOS / Linux，
+  # 调用点走条件导入（见 lib/app/window_setup.dart），手机与 Web 不受影响。
+  window_manager: 0.6.0
+  # 读显示器工作区，只用于判断「上次记住的窗口位置还看不看得见」。0.3.x 没有
+  # 原生目录、不注册插件通道，纯 Dart 调 nativeapi（window_manager 0.6 的同一个
+  # 底层），不额外增加要编译的 C++。
+  screen_retriever: ^0.3.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -92,6 +100,25 @@ dev_dependencies:
   # 仅 tool/web_server.dart（纯 Dart 运行）使用：静态资源服务与路径越界校验。
   shelf: ^1.4.2
   shelf_static: ^1.1.3
+  # 打包成 MSIX（给应用一个 package identity，通知的 cancel 才有效）。
+  # 只在 tool/release_windows.dart 里用，不进运行时。
+  msix: ^3.16.8
+
+msix_config:
+  display_name: 梨课程
+  publisher_display_name: NJUST OpenLib
+  # 必须与 lib/services/notification_service.dart 里的 appUserModelId 同源，
+  # 否则 Toast 通知的归属会与桌面快捷方式对不上。
+  identity_name: com.njustschedule.njust_schedule
+  # 四段式版本号，构建时由 tool/release_windows.dart 从 pubspec 的 version 写入。
+  msix_version: 1.2.2.0
+  logo_path: assets/icon/app_icon.png
+  capabilities: internetClient
+  # 自签名：首次内测要手动把证书装进「受信任人」，安装才会通过。
+  install_certificate: false
+  # 桌面版从「开始」菜单启动，需要开始菜单入口。
+  create_desktop_shortcut: false
+  create_start_menu_shortcut: true
 
 flutter_launcher_icons:
   android: true

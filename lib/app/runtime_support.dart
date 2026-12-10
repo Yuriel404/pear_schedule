@@ -26,6 +26,12 @@ abstract final class RuntimeSupport {
   static bool get _isLinux =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
 
+  /// 桌面三平台（Windows / macOS / Linux）。
+  ///
+  /// 「手机与桌面」这个二分在窗口管理、文件打开这类能力上反复出现，收成一处，
+  /// 免得每个调用点各写一串 `Platform.isWindows || ...`。
+  static bool get isDesktop => _isWindows || _isMacOS || _isLinux;
+
   /// 后台周期同步（WorkManager / BGTaskScheduler）。
   ///
   /// 只有 Android 与 iOS 有系统级后台调度。桌面端进程退出后没有可挂靠的服务，

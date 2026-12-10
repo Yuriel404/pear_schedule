@@ -26,7 +26,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
-  Win32Window::Size size(1280, 720);
+  // 与 lib/app/window_setup_io.dart 的 _defaultWidth/_defaultHeight 保持一致：
+  // 这两个值只影响窗口在 Dart 侧接管之前的初始尺寸，不一致会让先画出来的那一
+  // 帧与最终尺寸不同，看着像闪了一下。
+  Win32Window::Size size(1280, 800);
   // 窗口标题：应用正式名「梨课程」（用 \u 转义，避免源码编码影响）。
   if (!window.Create(L"\u68a8\u8bfe\u7a0b", origin, size)) {
     return EXIT_FAILURE;
