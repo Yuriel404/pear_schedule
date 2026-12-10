@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/dorm_energy_disclaimer.dart';
 import '../data/exam_score_disclaimer.dart';
-import '../views/consent_document_page.dart';
+import 'feature_disclaimer_gate.dart';
 
 /// 是否已同意宿舍电费的授权与免责声明。
 ///
@@ -15,17 +14,13 @@ const String dormEnergyDisclaimerStorageKey =
 
 /// 展示一次电费声明，返回是否同意。
 ///
-/// 已同意过则直接返回 true，不弹页面。
-Future<bool> ensureDormEnergyDisclaimer(BuildContext context) async {
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(dormEnergyDisclaimerStorageKey) == true) return true;
-  } catch (_) {
-    // 读不到存档时照常展示：声明不能因为本地存储异常被跳过。
-  }
-  if (!context.mounted) return false;
-  final result = await showConsentDocumentPage(
+/// 已同意过则直接返回 true，不弹页面；没有「不再提醒」选项，同意即长期有效。
+/// 读档与写档的顺序见 [ensureFeatureDisclaimer]——同意后本次一定放行，不因
+/// 写盘失败被拦回。
+Future<bool> ensureDormEnergyDisclaimer(BuildContext context) {
+  return ensureFeatureDisclaimer(
     context,
+    storageKey: dormEnergyDisclaimerStorageKey,
     title: dormEnergyDisclaimerTitle,
     subtitle: dataDisclaimerSubtitle,
     appBarTitle: '授权说明',
@@ -33,13 +28,4 @@ Future<bool> ensureDormEnergyDisclaimer(BuildContext context) async {
     acceptLabel: '同意并继续',
     declineLabel: '不同意并退出',
   );
-  final accepted = result?.accepted == true;
-  if (!accepted) return false;
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(dormEnergyDisclaimerStorageKey, true);
-  } catch (_) {
-    // 写入失败只影响下次是否再次展示，不阻塞使用。
-  }
-  return true;
 }

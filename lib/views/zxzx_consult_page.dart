@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
@@ -10,8 +9,8 @@ import '../app/app_scope.dart';
 import '../app/feature_entries.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
+import '../widgets/feature_disclaimer_gate.dart';
 import '../widgets/list_skeleton.dart';
-import 'consent_document_page.dart';
 import 'zxzx_consult_ask_page.dart';
 
 /// 师生服务平台（ehall 微应用 zxzxapp，在线咨询）。
@@ -91,17 +90,12 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
   /// 进入本功能先展示免责声明：必须完整阅读后才能继续，可勾选「不再提醒」。
   ///
   /// 不接受的用户直接退出功能页面——免责声明是使用「师生服务平台」的
-  /// 前提，不是可以忽略的提示。
+  /// 前提，不是可以忽略的提示。读档、弹页与写档都在
+  /// [ensureFeatureDisclaimer] 里，这里只负责「拒绝就退出本页」。
   Future<bool> _ensureDisclaimer() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(_disclaimerAcceptedKey) == true) return true;
-    } catch (_) {
-      // 本地存储异常时照常展示：声明不能因为读不到设置被跳过。
-    }
-    if (!mounted) return false;
-    final result = await showConsentDocumentPage(
+    final accepted = await ensureFeatureDisclaimer(
       context,
+      storageKey: _disclaimerAcceptedKey,
       title: '梨课程「师生服务平台」功能免责声明',
       subtitle: '使用本功能前，请完整阅读并确认以下说明',
       content: _disclaimerText,
@@ -109,20 +103,8 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       dontRemindTitle: '不再提醒',
       dontRemindDescription: '下次进入直接使用；清除应用数据后会重新展示',
     );
-    if (!mounted) return false;
-    if (result == null || !result.accepted) {
-      Navigator.of(context).maybePop();
-      return false;
-    }
-    if (result.dontRemind) {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool(_disclaimerAcceptedKey, true);
-      } catch (_) {
-        // 写入失败只影响下次是否再次提醒，不阻塞使用。
-      }
-    }
-    return true;
+    if (!accepted && mounted) Navigator.of(context).maybePop();
+    return accepted;
   }
 
   static const String _disclaimerAcceptedKey = 'zxzx_disclaimer_accepted_v1';
