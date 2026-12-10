@@ -41,6 +41,12 @@ function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_features(${TARGET} PUBLIC cxx_std_17)
   target_compile_options(${TARGET} PRIVATE /W4 /WX /wd"4100")
   target_compile_options(${TARGET} PRIVATE /EHsc)
+  # 源码按 UTF-8 解析。中文 Windows 的默认代码页是 936，插件源码里的 UTF-8
+  # 注释（例如 flutter_ble_peripheral 3.1.0 的 windows 源码第 1220 行有一个
+  # U+2192 箭头）会触发 C4819「该文件包含不能在当前代码页中表示的字符」，
+  # 而上面已经打开 /WX，警告直接变成编译失败。加这一条后整个工程与所有插件
+  # 统一按 UTF-8 读源码，不必逐个别打补丁。
+  target_compile_options(${TARGET} PRIVATE /utf-8)
   target_compile_definitions(${TARGET} PRIVATE "_HAS_EXCEPTIONS=0")
   target_compile_definitions(${TARGET} PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
 endfunction()
