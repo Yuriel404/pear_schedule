@@ -1,5 +1,6 @@
 import '../models/app_credits.dart';
 import '../services/remote_content_service.dart';
+import 'remote_content_cache.dart';
 
 /// 感谢名单的读取与进程内缓存。
 ///
@@ -16,39 +17,20 @@ class CreditsRepository {
   /// （缓存过期后）就能看到新名单，不必等重装。
   static const _cacheTtl = Duration(minutes: 10);
 
-  AppCreditsCatalog? _cached;
-  DateTime? _cachedAt;
-  Future<AppCreditsCatalog>? _inFlight;
+  /// 缓存窗口与「进行中请求合并」的实现见 [RemoteContentCache]。
+  late final _cache = RemoteContentCache<AppCreditsCatalog>(
+    ttl: _cacheTtl,
+    fetch: _remote.fetchCredits,
+  );
 
   /// 上一次拿到的名单；没拉过（或还在拉第一次）时为 null。
   ///
   /// 界面启动时先用它同步渲染，避免「先显示内置名单、再跳成云端名单」的闪烁。
-  AppCreditsCatalog? get cached => _cached;
+  AppCreditsCatalog? get cached => _cache.cached;
 
   /// 读取名单。拉取 / 解析失败一律返回内置名单。
   ///
   /// [force] 供主动刷新使用：忽略缓存重新拉取（并发请求仍共享同一发）。
-  Future<AppCreditsCatalog> load({bool force = false}) async {
-    final cached = _cached;
-    final cachedAt = _cachedAt;
-    if (!force &&
-        cached != null &&
-        cachedAt != null &&
-        DateTime.now().difference(cachedAt) < _cacheTtl) {
-      return cached;
-    }
-    final inFlight = _inFlight;
-    if (inFlight != null) return inFlight;
-
-    final request = _remote.fetchCredits();
-    _inFlight = request;
-    try {
-      final catalog = await request;
-      _cached = catalog;
-      _cachedAt = DateTime.now();
-      return catalog;
-    } finally {
-      _inFlight = null;
-    }
-  }
+  Future<AppCreditsCatalog> load({bool force = false}) =>
+      _cache.load(force: force);
 }

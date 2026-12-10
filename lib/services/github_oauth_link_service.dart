@@ -1,49 +1,28 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'oauth_link_service.dart';
+
 /// 接收 `likecheng://oauth/github?code=...&state=...` 原生回调。
+///
+/// 与百度网盘那份共用 [OAuthLinkService]，这里只固定通道名与回调路径段，
+/// 保留既有类名与构造参数，调用方与单测不必改动。
 class GitHubOAuthLinkService {
   GitHubOAuthLinkService({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('njust_schedule/github_oauth');
+    : _inner = OAuthLinkService(
+        channelName: 'njust_schedule/github_oauth',
+        provider: 'github',
+        channel: channel,
+      );
 
-  final MethodChannel _channel;
-  final StreamController<Uri> _links = StreamController<Uri>.broadcast();
-  bool _started = false;
+  final OAuthLinkService _inner;
 
-  Stream<Uri> get links => _links.stream;
+  Stream<Uri> get links => _inner.links;
 
-  Future<void> start() async {
-    if (_started || kIsWeb) return;
-    _started = true;
-    _channel.setMethodCallHandler((call) async {
-      if (call.method == 'available') await consumeInitial();
-    });
-  }
+  Future<void> start() => _inner.start();
 
-  Future<Uri?> consumeInitial() async {
-    if (kIsWeb) return null;
-    try {
-      final raw = await _channel.invokeMethod<String>('takeInitial');
-      final uri = raw == null ? null : Uri.tryParse(raw);
-      if (uri != null &&
-          uri.scheme.toLowerCase() == 'likecheng' &&
-          uri.host.toLowerCase() == 'oauth' &&
-          uri.path == '/github') {
-        _links.add(uri);
-        return uri;
-      }
-    } on MissingPluginException {
-      return null;
-    } on PlatformException catch (error) {
-      debugPrint('[github-oauth] ${error.code}: ${error.message}');
-    }
-    return null;
-  }
+  Future<Uri?> consumeInitial() => _inner.consumeInitial();
 
-  void dispose() {
-    _channel.setMethodCallHandler(null);
-    unawaited(_links.close());
-  }
+  void dispose() => _inner.dispose();
 }

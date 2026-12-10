@@ -1,5 +1,6 @@
 import '../models/common_links.dart';
 import '../services/remote_content_service.dart';
+import 'remote_content_cache.dart';
 
 /// 常用链接表的读取与进程内缓存。
 ///
@@ -15,34 +16,15 @@ class CommonLinksRepository {
   /// 用户改完云端 JSON 重新进入页面就能拿到新表（缓存过期后），不必等到重装。
   static const _cacheTtl = Duration(minutes: 10);
 
-  CommonLinksCatalog? _cached;
-  DateTime? _cachedAt;
-  Future<CommonLinksCatalog>? _inFlight;
+  /// 缓存窗口与「进行中请求合并」的实现见 [RemoteContentCache]。
+  late final _cache = RemoteContentCache<CommonLinksCatalog>(
+    ttl: _cacheTtl,
+    fetch: _remote.fetchCommonLinks,
+  );
 
   /// 读取链接表。拉取 / 解析失败一律返回内置表。
   ///
   /// [force] 供主动刷新使用：忽略缓存重新拉取（并发请求仍共享同一发）。
-  Future<CommonLinksCatalog> load({bool force = false}) async {
-    final cached = _cached;
-    final cachedAt = _cachedAt;
-    if (!force &&
-        cached != null &&
-        cachedAt != null &&
-        DateTime.now().difference(cachedAt) < _cacheTtl) {
-      return cached;
-    }
-    final inFlight = _inFlight;
-    if (inFlight != null) return inFlight;
-
-    final request = _remote.fetchCommonLinks();
-    _inFlight = request;
-    try {
-      final catalog = await request;
-      _cached = catalog;
-      _cachedAt = DateTime.now();
-      return catalog;
-    } finally {
-      _inFlight = null;
-    }
-  }
+  Future<CommonLinksCatalog> load({bool force = false}) =>
+      _cache.load(force: force);
 }

@@ -1,6 +1,7 @@
 import '../models/remote_feature_flags.dart';
 import '../services/dev_mode_service.dart';
 import '../services/remote_content_service.dart';
+import 'remote_content_cache.dart';
 
 /// 云端功能开关的读取与进程内缓存。
 ///
@@ -19,37 +20,18 @@ class FeatureFlagRepository {
   /// 审核通过后用户重新打开页面就能拿到新开关，不必等到重装。
   static const _cacheTtl = Duration(minutes: 10);
 
-  RemoteFeatureFlags? _cached;
-  DateTime? _cachedAt;
-  Future<RemoteFeatureFlags>? _inFlight;
+  /// 缓存窗口与「进行中请求合并」的实现见 [RemoteContentCache]。
+  late final _cache = RemoteContentCache<RemoteFeatureFlags>(
+    ttl: _cacheTtl,
+    fetch: _remote.fetchFeatureFlags,
+  );
 
   /// 云端原值，不含开发模式覆盖。
   ///
   /// 开发模式面板要展示「云端：开启 / 关闭」，必须拿到这一份，
   /// 否则覆盖后的值会被当成云端配置，越看越糊涂。
-  Future<RemoteFeatureFlags> loadCloud({bool force = false}) async {
-    final cached = _cached;
-    final cachedAt = _cachedAt;
-    if (!force &&
-        cached != null &&
-        cachedAt != null &&
-        DateTime.now().difference(cachedAt) < _cacheTtl) {
-      return cached;
-    }
-    final inFlight = _inFlight;
-    if (inFlight != null) return inFlight;
-
-    final request = _remote.fetchFeatureFlags();
-    _inFlight = request;
-    try {
-      final flags = await request;
-      _cached = flags;
-      _cachedAt = DateTime.now();
-      return flags;
-    } finally {
-      _inFlight = null;
-    }
-  }
+  Future<RemoteFeatureFlags> loadCloud({bool force = false}) =>
+      _cache.load(force: force);
 
   /// 实际生效的开关：云端原值叠加开发模式覆盖。
   ///
