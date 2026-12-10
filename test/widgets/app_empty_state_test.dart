@@ -24,6 +24,30 @@ BoxDecoration _decorationOf(WidgetTester tester) {
 }
 
 void main() {
+  // 考试安排、成绩学分、选课汇总三处都把空态直接放在 Scaffold 的 body 里，
+  // 高度约束是有界的。卡片必须只有内容那么高，不能把整段可用高度铺满。
+  testWidgets('作为页面正文时卡片不拉伸到整屏', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: AppEmptyState(
+              icon: Icons.fact_check_outlined,
+              title: '尚未登录',
+              message: '先在个人页连接教务系统，再进入考试安排。',
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final card = tester.getSize(find.byType(Container).first);
+    expect(card.height, lessThan(220));
+    // 宽度仍然铺满可用宽度
+    expect(card.width, closeTo(800 - 32, 0.5));
+  });
+
   testWidgets('卡片形态自带外壳、圆角与阴影', (tester) async {
     await _pump(
       tester,

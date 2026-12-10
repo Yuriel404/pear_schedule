@@ -126,29 +126,33 @@ class AppEmptyState extends StatelessWidget {
       ],
     );
 
+    // 卡片形态：Center 必须在 Container 外面。放进里面时，Container 的高度由
+    // 一个在有界约束下会撑满的 Center 决定，卡片会拉成整段可用高度；而它正是被
+    // 直接放在 Scaffold 的 body 里用的（考试安排、成绩学分、选课汇总）。
+    if (variant == AppEmptyStateVariant.card) {
+      return Center(
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(AppSpacing.xxl),
+          decoration: BoxDecoration(
+            color: AppColors.card(context),
+            borderRadius: BorderRadius.circular(AppRadius.large),
+            boxShadow: elevated ? AppElevation.card(context) : null,
+          ),
+          child: content,
+        ),
+      );
+    }
+
     final body = Center(
       child: Padding(
-        padding: variant == AppEmptyStateVariant.card
-            ? const EdgeInsets.all(AppSpacing.xxl)
-            : const EdgeInsets.symmetric(
-                horizontal: AppSpacing.xxl + AppSpacing.xs,
-                vertical: AppSpacing.xxl,
-              ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xxl + AppSpacing.xs,
+          vertical: AppSpacing.xxl,
+        ),
         child: content,
       ),
     );
-
-    if (variant == AppEmptyStateVariant.card) {
-      return Container(
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: AppColors.card(context),
-          borderRadius: BorderRadius.circular(AppRadius.large),
-          boxShadow: elevated ? AppElevation.card(context) : null,
-        ),
-        child: body,
-      );
-    }
     if (!scrollable) return body;
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
