@@ -10,6 +10,7 @@ import '../models/course_color_preference.dart';
 import '../models/course_color_override.dart';
 import '../viewmodels/course_query_view_model.dart';
 import 'app_empty_hint.dart';
+import 'app_field.dart';
 import 'course_code_link.dart';
 import 'detail_row.dart';
 import 'text_fit.dart';
@@ -66,31 +67,23 @@ class QueryHintBanner extends StatelessWidget {
 
 /// 查询框的通用外观。
 ///
-/// 描边不能省：填充色 `cardSoft` 与页面底色 `#F8F4FF` 几乎同色（白卡上也只有
-/// 2% 差异），只靠填充的话这个框看不见，用户会觉得「输入框没样式」。
+/// 描边不能省：填充色 `cardSoft` 与页面底色 `#F8F4FF` 只差 1/255（在白卡上也只
+/// 有 2% 差异），只靠填充的话这个框看不见，用户会觉得「输入框没样式」。
+/// 圆角、提示字号、图标尺寸都交给 [appFieldDecoration]，与全项目其余输入框同一套。
 InputDecoration querySearchDecoration(
   BuildContext context, {
   required String hintText,
   required bool hasValue,
   VoidCallback? onClear,
 }) {
-  final border = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(14),
-    borderSide: BorderSide(color: AppColors.divider(context)),
-  );
-  return InputDecoration(
-    prefixIcon: const Icon(Icons.search_rounded),
+  return appFieldDecoration(
+    context,
     hintText: hintText,
-    hintStyle: TextStyle(fontSize: 14, color: AppColors.textSecondary(context)),
+    prefixIcon: Icons.search_rounded,
     suffixIcon: hasValue && onClear != null
         ? IconButton(icon: const Icon(Icons.close_rounded), onPressed: onClear)
         : null,
-    isDense: true,
-    filled: true,
-    fillColor: AppColors.cardSoft(context),
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-    border: border,
-    enabledBorder: border,
   );
 }
 

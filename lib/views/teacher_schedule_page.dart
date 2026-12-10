@@ -9,6 +9,7 @@ import '../models/course_block_data.dart';
 import '../models/teacher_ref.dart';
 import '../viewmodels/teacher_schedule_view_model.dart';
 import '../widgets/app_empty_hint.dart';
+import '../widgets/app_field.dart';
 import '../widgets/course_query_widgets.dart';
 
 /// 教师课表查询（蹭课查询）：**按教师**。
@@ -78,6 +79,7 @@ class _TeacherSearchPane extends StatelessWidget {
         children: [
           TextField(
             controller: queryTextController(viewModel.teacherQuery),
+            style: AppFieldMetrics.textStyle(context),
             decoration: querySearchDecoration(
               context,
               hintText: '搜索教师姓名',

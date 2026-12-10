@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../viewmodels/custom_courses_view_model.dart';
 import '../viewmodels/schedule_view_model.dart' show ScheduleViewModel;
@@ -10,6 +11,7 @@ import '../models/section_clock.dart';
 import '../models/week_spec.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/app_field.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/edited_courses_section.dart';
 
@@ -1265,21 +1267,13 @@ class _Field extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 描边与 `query_form_fields.dart` 一个口径：cardSoft 填充在白卡上只差 2%
-    // 亮度，没有这条边线输入框会「消失」。
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(18),
-      borderSide: BorderSide(color: AppColors.divider(context)),
-    );
     return TextField(
       controller: controller,
-      decoration: InputDecoration(
+      style: AppFieldMetrics.textStyle(context),
+      decoration: appFieldDecoration(
+        context,
         labelText: label,
         hintText: hintText,
-        filled: true,
-        fillColor: AppColors.cardSoft(context),
-        border: border,
-        enabledBorder: border,
       ),
     );
   }
@@ -1309,17 +1303,8 @@ class _TimeValueField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(18),
-      borderSide: BorderSide(color: AppColors.divider(context)),
-    );
     final field = InputDecorator(
-      decoration: InputDecoration(
-        labelText: label,
-        filled: true,
-        fillColor: AppColors.cardSoft(context),
-        border: border,
-        enabledBorder: border,
+      decoration: appFieldDecoration(context, labelText: label).copyWith(
         suffixIcon: _UnitSwitch(unit: unit, onChanged: onUnitChanged),
         suffixIconConstraints: const BoxConstraints(minWidth: 76),
       ),
@@ -1328,7 +1313,7 @@ class _TimeValueField extends StatelessWidget {
     if (onTap == null) return field;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(AppRadius.field),
       child: field,
     );
   }
@@ -1512,18 +1497,8 @@ class _DropdownField<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(18),
-      borderSide: BorderSide(color: AppColors.divider(context)),
-    );
     return InputDecorator(
-      decoration: InputDecoration(
-        labelText: label,
-        filled: true,
-        fillColor: AppColors.cardSoft(context),
-        border: border,
-        enabledBorder: border,
-      ),
+      decoration: appFieldDecoration(context, labelText: label),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           value: value,

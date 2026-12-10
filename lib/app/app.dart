@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'app_colors.dart';
+import 'app_dimens.dart';
 import 'motion_spec.dart';
 import '../services/opened_backup_service.dart';
 import '../views/backup_page.dart';
@@ -195,23 +196,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              inputDecorationTheme: InputDecorationTheme(
-                filled: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(
-                    color: lightColors.primary,
-                    width: 1.2,
-                  ),
-                ),
+              inputDecorationTheme: _inputDecorationTheme(
+                lightColors,
+                customSeed: seed != null,
               ),
               appBarTheme: const AppBarTheme(
                 backgroundColor: Colors.transparent,
@@ -247,23 +234,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              inputDecorationTheme: InputDecorationTheme(
-                filled: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(
-                    color: darkColors.primary,
-                    width: 1.2,
-                  ),
-                ),
+              inputDecorationTheme: _inputDecorationTheme(
+                darkColors,
+                customSeed: seed != null,
               ),
               appBarTheme: const AppBarTheme(
                 backgroundColor: Colors.transparent,
@@ -296,6 +269,54 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// 输入框的全局默认外观。
+///
+/// 取值与 `widgets/app_field.dart` 同一套口径：圆角 [AppRadius.field]、填充
+/// `cardSoft`、`divider` 常驻边线、聚焦 `accentDeep` 1.2。
+///
+/// 这里必须显式给出 `enabledBorder`：`InputDecorator` 取边框的顺序是
+/// `enabledBorder ?? border`，一旦主题给了 `enabledBorder`，各页面里那些
+/// `border: OutlineInputBorder()`（Flutter 默认圆角 4）就会被盖掉，不用逐页去改。
+/// 反过来，主题只给 `border` 的话，页面自己写的 `border` 会赢，圆角就永远收不齐。
+///
+/// 填充色从 `cardSoft` 取而不是沿用 M3 默认的 `surfaceContainerHighest`：默认那档
+/// 是灰紫色，和本应用的卡片、页面底色都不是一族，输入框看着像从别的应用截过来的。
+InputDecorationTheme _inputDecorationTheme(
+  ColorScheme scheme, {
+  required bool customSeed,
+}) {
+  final radius = BorderRadius.circular(AppRadius.field);
+  final restBorder = OutlineInputBorder(
+    borderRadius: radius,
+    borderSide: BorderSide(
+      color: AppColors.dividerFor(scheme, customSeed: customSeed),
+    ),
+  );
+  return InputDecorationTheme(
+    filled: true,
+    fillColor: AppColors.cardSoftFor(scheme, customSeed: customSeed),
+    border: restBorder,
+    enabledBorder: restBorder,
+    focusedBorder: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(
+        color: AppColors.accentDeepFor(scheme, customSeed: customSeed),
+        width: 1.2,
+      ),
+    ),
+    // 校验不过时 `InputDecorator` 走 `errorBorder` 而不是 `enabledBorder`，
+    // 不在这里给一份的话，出错的框会退回各页面自己写的 `border`（圆角 4 或 12）。
+    errorBorder: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(color: scheme.error),
+    ),
+    focusedErrorBorder: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(color: scheme.error, width: 1.2),
+    ),
+  );
 }
 
 /// 状态栏图标亮度跟随当前生效的主题。

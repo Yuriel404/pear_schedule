@@ -10,6 +10,7 @@ import '../app/feature_entries.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_field.dart';
 import '../widgets/feature_disclaimer_gate.dart';
 import '../widgets/list_skeleton.dart';
 import 'zxzx_consult_ask_page.dart';
@@ -413,8 +414,9 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
+                  AppTextField(
                     controller: _search,
+                    hintText: '搜索标题或问题内容',
                     // 不自动抢焦点：点开弹层时键盘会立刻顶上来，把下面的部门
                     // 选项全推走，用户还得先收键盘。
                     textInputAction: TextInputAction.search,
@@ -431,15 +433,20 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                       unawaited(viewModel.applySearch());
                       Navigator.of(sheetContext).pop();
                     },
-                    decoration: _searchDecoration(
-                      context,
-                      '搜索标题或问题内容',
-                      onSearch: () {
+                    prefixIcon: Icons.search_rounded,
+                    suffixIcon: IconButton(
+                      tooltip: '搜索',
+                      icon: const Icon(
+                        Icons.arrow_forward_rounded,
+                        size: AppFieldMetrics.iconSize,
+                      ),
+                      onPressed: () {
                         viewModel.setSearchText(_search.text);
                         unawaited(viewModel.applySearch());
                         Navigator.of(sheetContext).pop();
                       },
                     ),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                   const SizedBox(height: 20),
                   Text(
@@ -690,38 +697,6 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
           ),
         );
       },
-    );
-  }
-
-  /// 搜索框与其它页面同一套外观：填充底色、无边框、聚焦主色描边。
-  InputDecoration _searchDecoration(
-    BuildContext context,
-    String hint, {
-    VoidCallback? onSearch,
-  }) {
-    final secondary = AppColors.textSecondary(context);
-    OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: color == Colors.transparent
-          ? BorderSide.none
-          : BorderSide(color: color, width: width),
-    );
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: TextStyle(fontSize: 13, color: secondary),
-      isDense: true,
-      filled: true,
-      fillColor: AppColors.cardSoft(context),
-      prefixIcon: const Icon(Icons.search_rounded, size: 20),
-      suffixIcon: IconButton(
-        tooltip: '搜索',
-        icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-        onPressed: onSearch ?? viewModel.applySearch,
-      ),
-      contentPadding: const EdgeInsets.symmetric(vertical: 12),
-      border: border(Colors.transparent, 0),
-      enabledBorder: border(Colors.transparent, 0),
-      focusedBorder: border(AppColors.accentDeep(context), 1.2),
     );
   }
 }

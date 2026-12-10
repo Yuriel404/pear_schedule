@@ -14,6 +14,7 @@ import '../viewmodels/classroom_schedule_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
 import '../widgets/app_empty_hint.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_field.dart';
 import '../widgets/app_soft_panel.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
@@ -648,36 +649,13 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     const SizedBox(height: 14),
                     TextField(
                       controller: controller,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: AppColors.textPrimary(context),
-                      ),
-                      decoration: InputDecoration(
-                        isDense: true,
+                      style: AppFieldMetrics.textStyle(context),
+                      decoration: appFieldDecoration(
+                        context,
                         hintText: '例如 201 或 I-',
-                        hintStyle: TextStyle(
-                          fontSize: 13.5,
-                          color: AppColors.textSecondary(context),
-                        ),
-                        filled: true,
-                        fillColor: AppColors.cardSoft(context),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: 12,
-                        ),
-                        // cardSoft 与白卡只差 2% 亮度，不描边就只剩一行浮着的
-                        // hint，用户会以为这里根本没有输入框。
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(
-                            color: AppColors.divider(context),
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(
-                            color: AppColors.divider(context),
-                          ),
                         ),
                       ),
                     ),

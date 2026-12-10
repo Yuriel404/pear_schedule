@@ -1,0 +1,149 @@
+import 'package:flutter/material.dart';
+
+import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
+
+/// 输入框的统一尺寸与文字样式。
+///
+/// 定这套口径之前，全项目同时存在 11 / 12 / 14 / 18 四种输入框圆角、12.5 / 13 /
+/// 13.5 / 14 四种提示字号、20 与 24 两种前缀图标，还有「常驻描边」与「只在聚焦时
+/// 描边」两种策略。失物招领与师生服务平台的搜索框甚至是逐字相同的两份拷贝。
+/// 用户在同一台设备上连着开两个页面，看到的输入框不一样，会以为装的是两个版本。
+///
+/// 现在统一为：
+/// - 圆角 [AppRadius.field]（14）；
+/// - 提示文字 [hintSize]（13.5），输入内容 [textSize]（14）；
+/// - 前缀图标 [iconSize]（20）。
+///
+/// 描边只保留一种：填充色 `cardSoft` 配 `divider` 常驻边线，聚焦时换成
+/// `accentDeep` 1.2。**不再区分承载面**——本应用的页面底色是 `#F8F4FF`、填充色是
+/// `#F7F4FF`，两者只差 1/255，8 位色深下渲染成同一个颜色；只要不描边，输入框就
+/// 只剩一行浮着的提示文字。失物招领、师生服务平台、图书馆、WebVPN 四处原来正是
+/// 这么写的，在真机上确实看不出框。
+abstract final class AppFieldMetrics {
+  /// 提示文字字号。比输入内容小半号，退到内容之后。
+  static const double hintSize = 13.5;
+
+  /// 输入内容字号。
+  static const double textSize = 14;
+
+  /// 前缀图标边长。
+  static const double iconSize = 20;
+
+  /// 输入内容的文字样式。直接给 `TextField.style` 用。
+  static TextStyle textStyle(BuildContext context) => TextStyle(
+    fontSize: textSize,
+    color: AppColors.textPrimary(context),
+  );
+
+  /// 提示文字的样式。
+  static TextStyle hintStyle(BuildContext context) => TextStyle(
+    fontSize: hintSize,
+    color: AppColors.textSecondary(context),
+  );
+}
+
+/// 输入框的 [InputDecoration]。
+///
+/// 需要自定义 [TextField] 的其它参数时用它；只是普通单行输入用 [AppTextField]。
+/// [contentPadding] 刻意不给默认值：搜索框、带 label 的表单字段、带前后缀图标的
+/// 框，内边距本来就该不同，这里只负责圆角、填充、描边、提示字号与图标尺寸。
+InputDecoration appFieldDecoration(
+  BuildContext context, {
+  String? hintText,
+  String? labelText,
+  IconData? prefixIcon,
+  Widget? suffixIcon,
+  EdgeInsetsGeometry? contentPadding,
+  String? helperText,
+}) {
+  final radius = BorderRadius.circular(AppRadius.field);
+  final restBorder = OutlineInputBorder(
+    borderRadius: radius,
+    borderSide: BorderSide(color: AppColors.divider(context)),
+  );
+  return InputDecoration(
+    hintText: hintText,
+    hintStyle: AppFieldMetrics.hintStyle(context),
+    labelText: labelText,
+    helperText: helperText,
+    isDense: true,
+    filled: true,
+    fillColor: AppColors.cardSoft(context),
+    prefixIcon: prefixIcon == null
+        ? null
+        : Icon(prefixIcon, size: AppFieldMetrics.iconSize),
+    suffixIcon: suffixIcon,
+    contentPadding: contentPadding,
+    border: restBorder,
+    enabledBorder: restBorder,
+    focusedBorder: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(color: AppColors.accentDeep(context), width: 1.2),
+    ),
+  );
+}
+
+/// 按统一外观渲染的单行输入框。
+///
+/// 与直接用 [TextField] 的差别只有两点：装饰由 [appFieldDecoration] 给，输入内容
+/// 的字号锁在 [AppFieldMetrics.textSize]。第二点不能省——提示文字是 13.5 而输入
+/// 内容默认继承 `bodyLarge`（16），一敲字就比提示大两号，看着像换了字体。
+class AppTextField extends StatelessWidget {
+  const AppTextField({
+    super.key,
+    required this.controller,
+    this.hintText,
+    this.labelText,
+    this.prefixIcon,
+    this.suffixIcon,
+    this.onChanged,
+    this.onSubmitted,
+    this.keyboardType,
+    this.textInputAction,
+    this.contentPadding,
+    this.helperText,
+    this.focusNode,
+    this.enabled = true,
+    this.autofocus = false,
+  });
+
+  final TextEditingController controller;
+  final String? hintText;
+  final String? labelText;
+  final IconData? prefixIcon;
+  final Widget? suffixIcon;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
+  final EdgeInsetsGeometry? contentPadding;
+  final String? helperText;
+  final FocusNode? focusNode;
+  final bool enabled;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      focusNode: focusNode,
+      enabled: enabled,
+      autofocus: autofocus,
+      keyboardType: keyboardType,
+      textInputAction: textInputAction,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      style: AppFieldMetrics.textStyle(context),
+      decoration: appFieldDecoration(
+        context,
+        hintText: hintText,
+        labelText: labelText,
+        prefixIcon: prefixIcon,
+        suffixIcon: suffixIcon,
+        contentPadding: contentPadding,
+        helperText: helperText,
+      ),
+    );
+  }
+}

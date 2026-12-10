@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../widgets/animated_ellipsis.dart';
 import '../widgets/app_empty_hint.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_field.dart';
 import '../widgets/app_soft_panel.dart';
 import '../widgets/query_form_fields.dart';
 import '../viewmodels/free_classrooms_view_model.dart';
@@ -455,22 +457,14 @@ class _DateField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: AppColors.divider(context)),
-    );
     return InkWell(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(AppRadius.field),
       onTap: onTap,
       child: InputDecorator(
-        decoration: InputDecoration(
+        decoration: appFieldDecoration(
+          context,
           labelText: '日期',
-          isDense: true,
           contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-          filled: true,
-          fillColor: AppColors.cardSoft(context),
-          border: border,
-          enabledBorder: border,
         ),
         child: Row(
           children: [

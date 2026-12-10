@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../models/library_book.dart';
 import '../services/library_opac_service.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/app_field.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 馆藏检索：查学校图书馆有什么书、在哪一层哪个阅览室、能不能借。
@@ -312,21 +313,12 @@ class _LibraryPageState extends State<LibraryPage> {
     return Row(
       children: [
         Expanded(
-          child: TextField(
+          child: AppTextField(
             controller: _controller,
+            hintText: '书名 / 作者 / ISBN…',
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => unawaited(_search()),
-            decoration: InputDecoration(
-              hintText: '书名 / 作者 / ISBN…',
-              isDense: true,
-              filled: true,
-              fillColor: AppColors.cardSoft(context),
-              prefixIcon: const Icon(Icons.search_rounded, size: 20),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide.none,
-              ),
-            ),
+            prefixIcon: Icons.search_rounded,
           ),
         ),
         const SizedBox(width: 8),

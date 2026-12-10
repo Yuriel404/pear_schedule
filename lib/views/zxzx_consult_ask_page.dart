@@ -8,6 +8,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
+import '../widgets/app_field.dart';
 import '../widgets/wrapping_dropdown_form_field.dart';
 
 /// 提问（发布咨询）。
@@ -207,33 +208,22 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// 统一的输入框外观：填充底色、无边框、聚焦时主色描边。
+  /// 与项目其它页面一致，圆角、描边与提示字号见 `widgets/app_field.dart`。
   InputDecoration _field(String label, {String? hint}) {
     final secondary = AppColors.textSecondary(context);
-    OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: color == Colors.transparent
-          ? BorderSide.none
-          : BorderSide(color: color, width: width),
-    );
-    return InputDecoration(
+    return appFieldDecoration(
+      context,
       labelText: label,
       hintText: hint,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+    ).copyWith(
       counterText: '',
-      isDense: true,
-      filled: true,
-      fillColor: AppColors.cardSoft(context),
       labelStyle: TextStyle(fontSize: 12.5, color: secondary),
       floatingLabelStyle: TextStyle(
         fontSize: 12.5,
         fontWeight: FontWeight.w600,
         color: AppColors.accentDeep(context),
       ),
-      hintStyle: TextStyle(fontSize: 12.5, color: secondary),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      border: border(Colors.transparent, 0),
-      enabledBorder: border(Colors.transparent, 0),
-      focusedBorder: border(AppColors.accentDeep(context), 1.2),
     );
   }
 

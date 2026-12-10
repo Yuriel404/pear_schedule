@@ -10,6 +10,7 @@ import '../app/feature_entries.dart';
 import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_field.dart';
 import '../widgets/list_skeleton.dart';
 import 'lost_found_publish_page.dart';
 
@@ -221,16 +222,6 @@ class _LostFoundPageState extends State<LostFoundPage> {
     );
   }
 
-  /// 搜索框与其它页面同一套外观：填充底色、无边框、聚焦主色描边。
-  OutlineInputBorder _searchBorder(Color color, double width) {
-    return OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: color == Colors.transparent
-          ? BorderSide.none
-          : BorderSide(color: color, width: width),
-    );
-  }
-
   Widget _buildFilters(BuildContext context) {
     final secondary = AppColors.textSecondary(context);
     return Column(
@@ -240,35 +231,29 @@ class _LostFoundPageState extends State<LostFoundPage> {
         if (!viewModel.mine)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: TextField(
+            child: AppTextField(
               controller: _search,
+              hintText: '搜索物品名称或描述',
               textInputAction: TextInputAction.search,
               onChanged: viewModel.setSearchText,
               onSubmitted: (_) => viewModel.applySearch(),
-              decoration: InputDecoration(
-                hintText: '搜索物品名称或描述',
-                hintStyle: TextStyle(fontSize: 13, color: secondary),
-                isDense: true,
-                filled: true,
-                fillColor: AppColors.cardSoft(context),
-                prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                suffixIcon: IconButton(
-                  tooltip: '搜索',
-                  icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-                  onPressed: viewModel.applySearch,
+              prefixIcon: Icons.search_rounded,
+              suffixIcon: IconButton(
+                tooltip: '搜索',
+                icon: const Icon(
+                  Icons.arrow_forward_rounded,
+                  size: AppFieldMetrics.iconSize,
                 ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                border: _searchBorder(Colors.transparent, 0),
-                enabledBorder: _searchBorder(Colors.transparent, 0),
-                focusedBorder: _searchBorder(AppColors.accentDeep(context), 1.2),
+                onPressed: viewModel.applySearch,
               ),
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
             ),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 2),
           child: Text(
             '共 ${viewModel.total} 条',
-            style: TextStyle(fontSize: 11, color: secondary),
+            style: TextStyle(fontSize: 11.5, color: secondary),
           ),
         ),
       ],

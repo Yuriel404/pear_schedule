@@ -18,6 +18,13 @@ abstract final class AppRadius {
   /// 卡片内的次级容器、图标底板。
   static const double medium = 12;
 
+  /// 输入框。夹在 M3 的 extra small（8）与 small（12）之上、large（16）之下。
+  ///
+  /// 全项目此前同时存在 11 / 12 / 14 / 18 四种输入框圆角，同一个应用里点开两个
+  /// 页面看到的框不一样圆。统一取 14：比卡片（16）略方一点，比次级容器（12）
+  /// 略圆，贴在卡片里不会和卡片轮廓打架。
+  static const double field = 14;
+
   /// 内容卡片。M3 对应 large。
   static const double card = 16;
 

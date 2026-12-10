@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
+import '../widgets/app_field.dart';
 
 /// 发布失物 / 招领。
 ///
@@ -253,9 +255,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// 统一的输入框外观：填充底色、无边框、聚焦时主色描边。
-  ///
-  /// 与项目其它页面一致——不再用 OutlineInputBorder 的硬方框。
+  /// 与项目其它页面一致，圆角、描边与提示字号见 `widgets/app_field.dart`。
   InputDecoration _field(
     String label, {
     String? hint,
@@ -263,37 +263,31 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
     Widget? suffix,
   }) {
     final secondary = AppColors.textSecondary(context);
-    final radius = BorderRadius.circular(12);
-    OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
-      borderRadius: radius,
-      borderSide: color == Colors.transparent
-          ? BorderSide.none
-          : BorderSide(color: color, width: width),
+    final errorBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppRadius.field),
+      borderSide: const BorderSide(color: Color(0xFFB42318)),
     );
-    return InputDecoration(
+    return appFieldDecoration(
+      context,
       labelText: label,
       hintText: hint,
       helperText: helper,
+      suffixIcon: suffix,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+    ).copyWith(
       helperMaxLines: 2,
       counterText: '',
-      isDense: true,
-      filled: true,
-      fillColor: AppColors.cardSoft(context),
       labelStyle: TextStyle(fontSize: 12.5, color: secondary),
       floatingLabelStyle: TextStyle(
         fontSize: 12.5,
         fontWeight: FontWeight.w600,
         color: AppColors.accentDeep(context),
       ),
-      hintStyle: TextStyle(fontSize: 12.5, color: secondary),
       helperStyle: TextStyle(fontSize: 11, height: 1.4, color: secondary),
-      suffixIcon: suffix,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      border: border(Colors.transparent, 0),
-      enabledBorder: border(Colors.transparent, 0),
-      focusedBorder: border(AppColors.accentDeep(context), 1.2),
-      errorBorder: border(const Color(0xFFB42318), 1),
-      focusedErrorBorder: border(const Color(0xFFB42318), 1.2),
+      errorBorder: errorBorder,
+      focusedErrorBorder: errorBorder.copyWith(
+        borderSide: const BorderSide(color: Color(0xFFB42318), width: 1.2),
+      ),
     );
   }
 

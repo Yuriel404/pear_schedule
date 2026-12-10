@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
 import '../services/webvpn_service.dart';
+import '../widgets/app_field.dart';
 
 /// 用户自定义的常用服务。
 class _CustomEntry {
@@ -344,26 +345,15 @@ class _WebVpnPageState extends State<WebVpnPage> {
             ),
           ),
           const SizedBox(height: 8),
-          TextField(
+          AppTextField(
             controller: _controller,
+            hintText: '例如 jw.njust.edu.cn 或 https://www.cnki.net',
             onSubmitted: (_) => _convert(),
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.go,
-            style: TextStyle(fontSize: 14, color: textPrimary),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: '例如 jw.njust.edu.cn 或 https://www.cnki.net',
-              hintStyle: TextStyle(fontSize: 12.5, color: textSecondary),
-              filled: true,
-              fillColor: AppColors.cardSoft(context),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 12,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 12,
             ),
           ),
           const SizedBox(height: 10),

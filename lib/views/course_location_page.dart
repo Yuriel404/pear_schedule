@@ -9,6 +9,7 @@ import '../models/course_location_filter.dart';
 import '../models/course_location_search_guard.dart';
 import '../viewmodels/course_location_view_model.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_field.dart';
 import '../widgets/app_soft_panel.dart';
 import '../widgets/course_query_widgets.dart';
 import 'course_outline_page.dart';
@@ -140,6 +141,7 @@ class _CourseSearchPane extends StatelessWidget {
               Expanded(
                 child: TextField(
                   controller: queryTextController(viewModel.courseNameQuery),
+                  style: AppFieldMetrics.textStyle(context),
                   decoration: querySearchDecoration(
                     context,
                     hintText: '课程名关键词',

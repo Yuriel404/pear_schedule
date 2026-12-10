@@ -22,10 +22,14 @@ class AppColors {
   ///
   /// 不能直接用 `colorScheme.primary`：M3 会在浅色下取 tone 40，比原来的
   /// `#7F6DCE` 暗一大截，个人页的按钮和链接会明显「变了一个紫」。
-  static Color accentDeep(BuildContext context) {
-    if (_hasCustomSeed(context)) return Theme.of(context).colorScheme.primary;
-    return primaryDeep;
-  }
+  static Color accentDeep(BuildContext context) => accentDeepFor(
+    Theme.of(context).colorScheme,
+    customSeed: _hasCustomSeed(context),
+  );
+
+  /// [accentDeep] 的取值本体，供没有 [BuildContext] 的地方调用（同 [cardSoftFor]）。
+  static Color accentDeepFor(ColorScheme scheme, {required bool customSeed}) =>
+      customSeed ? scheme.primary : primaryDeep;
 
   /// 跟随当前主题色的浅色调，替代原先写死的 [primaryTint]。
   ///
@@ -49,11 +53,21 @@ class AppColors {
     return isDark(context) ? const Color(0xFF322E48) : Colors.white;
   }
 
-  static Color cardSoft(BuildContext context) {
-    if (_hasCustomSeed(context)) {
-      return Theme.of(context).colorScheme.surfaceContainer;
-    }
-    return isDark(context) ? const Color(0xFF3B3655) : const Color(0xFFF7F4FF);
+  static Color cardSoft(BuildContext context) => cardSoftFor(
+    Theme.of(context).colorScheme,
+    customSeed: _hasCustomSeed(context),
+  );
+
+  /// [cardSoft] 的取值本体，供没有 [BuildContext] 的地方（主题构建期）调用。
+  ///
+  /// 输入框的填充色与它同一取值，主题要在 `MaterialApp` 里一次性给出，那里拿不到
+  /// context，只能按「是否设过主题色」把同一套取值复刻出来。放在这里是为了让
+  /// 字面色值只存在一处，免得两边慢慢对不上。
+  static Color cardSoftFor(ColorScheme scheme, {required bool customSeed}) {
+    if (customSeed) return scheme.surfaceContainer;
+    return scheme.brightness == Brightness.dark
+        ? const Color(0xFF3B3655)
+        : const Color(0xFFF7F4FF);
   }
 
   static Color navBackground(BuildContext context) {
@@ -82,11 +96,17 @@ class AppColors {
     return isDark(context) ? const Color(0xFFD2CBE8) : const Color(0xFF665C7E);
   }
 
-  static Color divider(BuildContext context) {
-    if (_hasCustomSeed(context)) {
-      return Theme.of(context).colorScheme.outlineVariant;
-    }
-    return isDark(context) ? const Color(0xFF4B4566) : const Color(0xFFE7E0F6);
+  static Color divider(BuildContext context) => dividerFor(
+    Theme.of(context).colorScheme,
+    customSeed: _hasCustomSeed(context),
+  );
+
+  /// [divider] 的取值本体，供没有 [BuildContext] 的地方调用（同 [cardSoftFor]）。
+  static Color dividerFor(ColorScheme scheme, {required bool customSeed}) {
+    if (customSeed) return scheme.outlineVariant;
+    return scheme.brightness == Brightness.dark
+        ? const Color(0xFF4B4566)
+        : const Color(0xFFE7E0F6);
   }
 
   static Color shadow(BuildContext context) =>

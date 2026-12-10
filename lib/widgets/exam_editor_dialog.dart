@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../models/exam_entry.dart';
 import 'app_confirm_dialog.dart';
+import 'app_field.dart';
 import 'bottom_safe_area.dart';
 
 /// 新增 / 编辑一场「自建考试」。
@@ -449,26 +451,18 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
     ValueChanged<String>? onChanged,
     ValueChanged<String>? onSubmitted,
   }) {
-    // 与 _PickerTile 同一圈描边：这两行在页面上必须长得像同一组控件。
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(18),
-      borderSide: BorderSide(color: AppColors.divider(context)),
-    );
     return TextField(
       controller: controller,
       autofocus: autofocus,
       textInputAction: last ? TextInputAction.done : TextInputAction.next,
       onChanged: onChanged,
       onSubmitted: onSubmitted,
-      decoration: InputDecoration(
+      style: AppFieldMetrics.textStyle(context),
+      decoration: appFieldDecoration(
+        context,
         labelText: label,
         hintText: hint,
-        errorText: errorText,
-        filled: true,
-        fillColor: AppColors.cardSoft(context),
-        border: border,
-        enabledBorder: border,
-      ),
+      ).copyWith(errorText: errorText),
     );
   }
 }
@@ -536,7 +530,7 @@ class _PickerTile extends StatelessWidget {
     // 常规描边用 divider：cardSoft 填充在白卡上只差 2% 亮度，没有这条边线
     // 整个框等于不存在。校验不过时换成错误色。
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(AppRadius.field),
       borderSide: BorderSide(
         color: invalid ? errorColor : AppColors.divider(context),
         width: invalid ? 1.2 : 1,
@@ -544,7 +538,7 @@ class _PickerTile extends StatelessWidget {
     );
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(AppRadius.field),
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: label,
