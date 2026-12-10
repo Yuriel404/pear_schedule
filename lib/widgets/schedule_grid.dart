@@ -13,6 +13,7 @@ import '../viewmodels/schedule_view_model.dart';
 import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
 import '../app/motion_spec.dart';
+import '../app/window_size.dart';
 import '../data/course_abbreviations.dart';
 import '../data/course_color_sets.dart';
 import '../models/background_image_transform.dart';
@@ -32,6 +33,7 @@ import 'detail_row.dart';
 import 'app_color_picker.dart';
 import 'schedule_row_height.dart';
 import 'schedule_time_axis.dart';
+import 'schedule_wide_layout.dart';
 import 'text_fit.dart';
 import 'transformed_background_image.dart';
 
@@ -1207,15 +1209,27 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         );
         // 时间栏按视口比例收窄（28~34），把省下的宽度让给课程列；
         // 列内文字用 FittedBox 缩放，窄一点也不会被截断。
+        // 宽屏放宽到 40（见 ScheduleWideLayout.timeAxisMaxWidth）。
+        final widthClass = WindowWidth.of(viewportWidth);
+        final heightClass = WindowHeight.of(viewportHeight);
         final timeColumnWidth = math.min(
           viewportWidth,
-          (viewportWidth * 0.08).clamp(28.0, 34.0),
+          (viewportWidth * 0.08).clamp(
+            28.0,
+            ScheduleWideLayout.timeAxisMaxWidth(widthClass),
+          ),
         );
         final dayColumnWidth =
             (viewportWidth - timeColumnWidth) / widget.days.length;
         // Keep the whole week visible; adapt text to its actual column width
         // instead of enforcing a minimum width that requires horizontal scroll.
-        final compactMode = dayColumnWidth < 88.0;
+        // 字号与「是否紧凑档」出自同一个实例：自适应行高按这套字号反推卡片高度，
+        // 分开算会让「算出来放得下」与「画出来挤」对不上。
+        final typography = ScheduleGridTypography.of(
+          dayColumnWidth: dayColumnWidth,
+          width: widthClass,
+        );
+        final compactMode = typography.compact;
         final hasHeaderDates =
             widget.headerDates != null &&
             widget.headerDates!.length == widget.days.length;
@@ -1244,18 +1258,19 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 )
                 .toDouble();
         // —— 字号只取决于列宽，与行高无关，先定下来：自适应模式算行高时要用到。
-        final titleFontSize = (dayColumnWidth * (compactMode ? 0.17 : 0.13))
-            .clamp(compactMode ? 8.5 : 12.0, compactMode ? 12.0 : 15.0)
-            .toDouble();
-        final bodyFontSize = (dayColumnWidth * (compactMode ? 0.14 : 0.1))
-            .clamp(compactMode ? 7.5 : 10.0, compactMode ? 10.0 : 12.5)
-            .toDouble();
-        // 教室与下方「x-x节」共用同一字号，保持卡片内的信息层级一致。
-        final metaFontSize = bodyFontSize + (compactMode ? 0.6 : 1.0);
+        final titleFontSize = typography.title;
+        final bodyFontSize = typography.body;
+        final metaFontSize = typography.meta;
         // —— 行高：基准是「课表刚好铺满一屏」，再按设置决定要不要拉长。
         //    拉长后 totalHeight 超过视口，由外层的 SingleChildScrollView 接管滚动。
-        final baseRowHeight =
-            (viewportHeight - headerHeight) / totalSectionUnits;
+        //
+        //    高度不足 620 的宽窗口（平板横屏、桌面分屏）里，「刚好一屏」会把每节
+        //    压到 40 以下。下限 48 在这里就地抬起来，三种模式一致——超出视口的
+        //    部分由外层滚动，不再靠压缩行高硬塞（见 ScheduleWideLayout.minRowHeight）。
+        final baseRowHeight = math.max(
+          (viewportHeight - headerHeight) / totalSectionUnits,
+          ScheduleWideLayout.minRowHeight(widthClass, heightClass),
+        );
         final rowHeight = switch (AppScope.of(
           context,
         ).settings.scheduleRowHeightMode) {
