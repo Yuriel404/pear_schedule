@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/motion_spec.dart';
+import '../app/window_size.dart';
 import '../models/nav_bar_style.dart';
 import 'bottom_safe_area.dart';
 import 'press_scale.dart';
@@ -18,8 +19,9 @@ const double kFloatingNavBarHeight = 64;
 
 /// 宽屏下胶囊的宽度上限。
 ///
-/// 三颗按钮铺满 900dp 会拉成一条长带，看不出「胶囊」；真正的平板形态
-/// （`NavigationRail`）还没做，先封顶。
+/// 三颗按钮铺满 900dp 会拉成一条长带，看不出「胶囊」。宽度 600 以上改用
+/// 侧边导航（`NavigationRail`，见 `root_page.dart`），这个上限只影响 600
+/// 以下的窗口，保留它是为了胶囊本身不随窗口变化而变形。
 const double kFloatingNavBarMaxWidth = 420;
 
 /// 胶囊实际高度：系统字体放大时跟着长高，避免标签被压扁或溢出。
@@ -35,6 +37,11 @@ double floatingNavBarHeight(BuildContext context) {
 /// 贴底样式、或用户关掉「内容延伸到导航栏下方」时，底栏正常占据底部空间，
 /// 页面不需要再自己垫高。
 bool navBarOverlaysContent(BuildContext context) {
+  // 侧边导航形态下没有底栏，自然也不存在「压在内容上方」这回事。判据放在最前，
+  // 后面两个函数都基于它，这样各页不需要自己判断宽度。
+  if (WindowWidth.of(MediaQuery.sizeOf(context).width).usesSideNavigation) {
+    return false;
+  }
   final settings = AppScope.maybeOf(context)?.settings;
   if (settings == null) return true;
   return settings.navBarStyle == NavBarStyle.floating &&

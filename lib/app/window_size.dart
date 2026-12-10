@@ -48,6 +48,12 @@ enum WindowWidth {
   /// 与 Material 建议一致：`compact` 用底部导航，其余用侧边导航。
   bool get usesSideNavigation => this != WindowWidth.compact;
 
+  /// 是否把课表抬头换成顶部工具条。
+  ///
+  /// 600 到 839 是平板竖屏与大屏手机横屏，高度通常够用，保留抬头卡片；
+  /// 840 以上是平板横屏，高度紧张，抬头卡片（约 96）换成 48 高的工具条。
+  bool get replacesHeaderWithToolbar => this == expanded || this == large;
+
   /// 课表页是否可以常驻右侧详情面板。
   ///
   /// 只有 [large] 才够宽：1200 减 80 的导航与 320 的面板，剩 800 分给 7 列，

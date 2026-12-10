@@ -8,10 +8,10 @@ import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
 import '../app/motion_spec.dart';
 import '../models/exam_entry.dart';
-import '../models/nav_bar_style.dart';
 import '../models/score_entry.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
+import '../widgets/adaptive_nav_shell.dart';
 import '../widgets/clock_skew_notice.dart';
 import '../widgets/data_collection_consent.dart';
 import '../widgets/exam_score_alert_dialog.dart';
@@ -31,6 +31,27 @@ import 'login_page.dart';
 import 'schedule_page.dart';
 import 'week_change_settings_page.dart';
 import 'scores_page.dart' deferred as scores_page;
+
+/// 三个主 tab 的图标与文案。
+///
+/// 底部胶囊与左侧导航栏共用这一份：两处各写一遍的话，改一次文案就得记得改两处。
+const List<FloatingNavBarItem> _rootNavItems = [
+  FloatingNavBarItem(
+    icon: Icons.apps_outlined,
+    activeIcon: Icons.apps_rounded,
+    label: '应用',
+  ),
+  FloatingNavBarItem(
+    icon: Icons.calendar_view_week_outlined,
+    activeIcon: Icons.calendar_view_week_rounded,
+    label: '课表',
+  ),
+  FloatingNavBarItem(
+    icon: Icons.person_outline_rounded,
+    activeIcon: Icons.person_rounded,
+    label: '个人',
+  ),
+];
 
 class RootPage extends StatefulWidget {
   const RootPage({super.key});
@@ -757,31 +778,15 @@ class _RootPageState extends State<RootPage> {
   }
 
   /// 悬浮导航条（外壳、宽度上限、键盘让位都在 widget 里）。
-  Widget _buildFloatingNav(BuildContext context) {
-    // 贴底样式与悬浮样式共用同一套按钮，只是外壳不同（见 FloatingNavBarSlot）。
-    final docked =
-        AppScope.of(context).settings.navBarStyle == NavBarStyle.docked;
-    return FloatingNavBarSlot(
-      docked: docked,
+  ///
+  /// 侧边导航与底部胶囊的切换也在 [AdaptiveNavShell] 里：宽度 600 以上换成
+  /// 左侧固定栏，各页不需要自己判断窗口宽度。
+  Widget _buildShell(BuildContext context) {
+    return AdaptiveNavShell(
       currentIndex: viewModel.currentIndex,
       onTap: _handleNavTap,
-      items: const [
-        FloatingNavBarItem(
-          icon: Icons.apps_outlined,
-          activeIcon: Icons.apps_rounded,
-          label: '应用',
-        ),
-        FloatingNavBarItem(
-          icon: Icons.calendar_view_week_outlined,
-          activeIcon: Icons.calendar_view_week_rounded,
-          label: '课表',
-        ),
-        FloatingNavBarItem(
-          icon: Icons.person_outline_rounded,
-          activeIcon: Icons.person_rounded,
-          label: '个人',
-        ),
-      ],
+      items: _rootNavItems,
+      child: _buildPageStack(context),
     );
   }
 
@@ -807,83 +812,76 @@ class _RootPageState extends State<RootPage> {
         if (!viewModel.hasAcceptedUserAgreement) {
           return _buildConsentRequiredPage(context);
         }
-        // 底栏是否压在内容上方：悬浮 + 允许内容穿过时才为真。关掉后底栏正常
-        // 占据底部空间，各页的 floatingNavBarInset() 也按同一判据返回 0。
-        final navOverlaysContent = navBarOverlaysContent(context);
-        return Scaffold(
-          // 页面铺满整屏，导航条浮在上面：这才有「内容从条子身后穿过」的观感。
-          // 各 tab 页自己用 floatingNavBarInset() 留出底部空间（见浮条 widget）。
-          extendBody: navOverlaysContent,
-          body: SafeArea(
-            bottom: false,
-            child: Listener(
-              // 连点「个人」的过程中，只要在页面里点了任何东西（卡片、按钮、
-              // 空白处）就从头数：这个入口要求"连续且不夹杂其他操作"。
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _handleBodyPointerDown,
-              child: Column(
-                children: [
-                  // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
-                  SizedBox(
-                    height: 2,
-                    child: viewModel.isAutoSyncing
-                        ? const LinearProgressIndicator(minHeight: 2)
-                        : null,
+        // 底栏是否压在内容上方、宽度够了要不要换侧边导航，都在外壳里判断
+        // （见 AdaptiveNavShell）：各页不自己看窗口宽度，浮条留白函数也走
+        // 同一个判据，两处口径不会走散。
+        return _buildShell(context);
+      },
+    );
+  }
+
+  /// tab 页本体与切页动画。侧边导航与底部导航共用同一份。
+  Widget _buildPageStack(BuildContext context) {
+    return Listener(
+      // 连点「个人」的过程中，只要在页面里点了任何东西（卡片、按钮、
+      // 空白处）就从头数：这个入口要求"连续且不夹杂其他操作"。
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _handleBodyPointerDown,
+      child: Column(
+        children: [
+          // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
+          SizedBox(
+            height: 2,
+            child: viewModel.isAutoSyncing
+                ? const LinearProgressIndicator(minHeight: 2)
+                : null,
+          ),
+          Expanded(
+            // 切页像「换一张纸」：新页淡入 + 轻微横移，旧页朝反方向淡出。
+            // 方向由 [_lastTabIndex] 决定；系统开了「减少动态效果」时时长
+            // 归零，退化成原来的瞬时切换。
+            child: AnimatedSwitcher(
+              duration: MotionSpec.durationOf(context, MotionSpec.state),
+              reverseDuration: MotionSpec.durationOf(context, MotionSpec.short),
+              switchInCurve: MotionSpec.emphasizedDecelerate,
+              switchOutCurve: MotionSpec.emphasizedAccelerate,
+              layoutBuilder: (current, previous) => Stack(
+                // expand：不这样 Stack 的松散约束会让页面按内容收缩，
+                // 页面里的 Expanded / 全宽卡片就全乱了。
+                fit: StackFit.expand,
+                children: [...previous, ?current],
+              ),
+              transitionBuilder: (child, animation) {
+                final index = child is _TabPage
+                    ? child.index
+                    : viewModel.currentIndex;
+                final incoming = index == viewModel.currentIndex;
+                final forward = viewModel.currentIndex >= _lastTabIndex;
+                // 新页从侧前方滑进来，旧页往反方向退——两页朝同一边
+                // 移动，看起来才像「换页」而不是「弹出」。
+                final shift = incoming
+                    ? (forward ? 0.06 : -0.06)
+                    : (forward ? -0.06 : 0.06);
+                return FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: Offset(shift, 0),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
                   ),
-                  Expanded(
-                    // 切页像「换一张纸」：新页淡入 + 轻微横移，旧页朝反方向淡出。
-                    // 方向由 [_lastTabIndex] 决定；系统开了「减少动态效果」时时长
-                    // 归零，退化成原来的瞬时切换。
-                    child: AnimatedSwitcher(
-                      duration: MotionSpec.durationOf(context, MotionSpec.state),
-                      reverseDuration: MotionSpec.durationOf(
-                        context,
-                        MotionSpec.short,
-                      ),
-                      switchInCurve: MotionSpec.emphasizedDecelerate,
-                      switchOutCurve: MotionSpec.emphasizedAccelerate,
-                      layoutBuilder: (current, previous) => Stack(
-                        // expand：不这样 Stack 的松散约束会让页面按内容收缩，
-                        // 页面里的 Expanded / 全宽卡片就全乱了。
-                        fit: StackFit.expand,
-                        children: [...previous, ?current],
-                      ),
-                      transitionBuilder: (child, animation) {
-                        final index = child is _TabPage
-                            ? child.index
-                            : viewModel.currentIndex;
-                        final incoming = index == viewModel.currentIndex;
-                        final forward = viewModel.currentIndex >= _lastTabIndex;
-                        // 新页从侧前方滑进来，旧页往反方向退——两页朝同一边
-                        // 移动，看起来才像「换页」而不是「弹出」。
-                        final shift = incoming
-                            ? (forward ? 0.06 : -0.06)
-                            : (forward ? -0.06 : 0.06);
-                        return FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: Tween<Offset>(
-                              begin: Offset(shift, 0),
-                              end: Offset.zero,
-                            ).animate(animation),
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: _TabPage(
-                        key: ValueKey<int>(viewModel.currentIndex),
-                        index: viewModel.currentIndex,
-                        child: _currentPage(),
-                      ),
-                    ),
-                  ),
-                ],
+                );
+              },
+              child: _TabPage(
+                key: ValueKey<int>(viewModel.currentIndex),
+                index: viewModel.currentIndex,
+                child: _currentPage(),
               ),
             ),
           ),
-          bottomNavigationBar: _buildFloatingNav(context),
-        );
-      },
+        ],
+      ),
     );
   }
 }
