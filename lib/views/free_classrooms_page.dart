@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../widgets/animated_ellipsis.dart';
+import '../widgets/app_empty_hint.dart';
+import '../widgets/app_empty_state.dart';
+import '../widgets/app_soft_panel.dart';
 import '../widgets/query_form_fields.dart';
 import '../viewmodels/free_classrooms_view_model.dart';
 import '../models/free_classroom_entry.dart';
@@ -81,7 +84,11 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (isGraduate)
-                      _PlaceholderPanel(message: '研究生暂不支持空闲教室查询')
+                      const AppEmptyState(
+                        icon: Icons.school_outlined,
+                        title: '研究生暂不支持空闲教室查询',
+                        variant: AppEmptyStateVariant.plain,
+                      )
                     else ...[
                       Row(
                         children: [
@@ -538,40 +545,6 @@ class _QuickDateButton extends StatelessWidget {
   }
 }
 
-class _PlaceholderPanel extends StatelessWidget {
-  const _PlaceholderPanel({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      // 整页滚动后没有 Expanded 撑高度，这里给个下限，避免只剩一行字。
-      constraints: const BoxConstraints(minHeight: 160),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.divider(context)),
-      ),
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          child: Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _ResultsPanel extends StatelessWidget {
   const _ResultsPanel({
     required this.entries,
@@ -585,13 +558,9 @@ class _ResultsPanel extends StatelessWidget {
   final bool hasQueried;
   final bool isRefreshing;
 
-  /// 查询被拦截时的提示（例如未选择时间段），优先于其余文案显示。
+  /// 查询失败的提示（[FreeClassroomsViewModel.refreshError]），优先于其余文案显示。
   final String? hintMessage;
   final DateTime? lastRefreshedAt;
-
-  /// 空态最小高度：整页滚动后结果区不再被 Expanded 撑满，需要显式下限，
-  /// 否则没有结果时会塌成一条细线。
-  static const double _emptyMinHeight = 160;
 
   @override
   Widget build(BuildContext context) {
@@ -600,50 +569,42 @@ class _ResultsPanel extends StatelessWidget {
       children: [
         _RealtimeNote(lastRefreshedAt: lastRefreshedAt),
         const SizedBox(height: 8),
-        Container(
-          width: double.infinity,
-          constraints: const BoxConstraints(minHeight: _emptyMinHeight),
-          decoration: BoxDecoration(
-            color: AppColors.cardSoft(context),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.divider(context)),
-          ),
-          child: entries.isEmpty
-              ? _buildEmptyState(context)
-              : _buildGrid(context),
+        // 空态最小高度：整页滚动后结果区不再被 Expanded 撑满，需要显式下限，
+        // 否则没有结果时会塌成一条细线。
+        AppSoftPanel(
+          minHeight: 160,
+          child: entries.isEmpty ? _buildEmptyState(context) : _buildGrid(context),
         ),
       ],
     );
   }
 
   Widget _buildEmptyState(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-        child: isRefreshing
-            ? AnimatedEllipsis(
-                text: '正在查询',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary(context),
-                ),
-              )
-            : Text(
-                hintMessage?.trim().isNotEmpty == true
-                    ? hintMessage!.trim()
-                    : hasQueried
-                    ? '所选日期与时间段没有空闲教室'
-                    : '选择日期与时间段后点击「查询」',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
-      ),
+    if (isRefreshing) {
+      return Center(
+        child: AnimatedEllipsis(
+          text: '正在查询',
+          textAlign: TextAlign.center,
+          style: AppEmptyHint.textStyle(context),
+        ),
+      );
+    }
+    final error = hintMessage?.trim() ?? '';
+    if (error.isNotEmpty) {
+      return AppEmptyState(
+        icon: Icons.error_outline_rounded,
+        title: error,
+        variant: AppEmptyStateVariant.plain,
+      );
+    }
+    return AppEmptyState(
+      icon: hasQueried
+          ? Icons.search_off_rounded
+          : Icons.meeting_room_outlined,
+      title: hasQueried
+          ? '所选日期与时间段没有空闲教室'
+          : '选择日期与时间段后点击「查询」',
+      variant: AppEmptyStateVariant.plain,
     );
   }
 

@@ -8,6 +8,8 @@ import '../data/schedule_data.dart';
 import '../models/course_location_filter.dart';
 import '../models/course_location_search_guard.dart';
 import '../viewmodels/course_location_view_model.dart';
+import '../widgets/app_empty_state.dart';
+import '../widgets/app_soft_panel.dart';
 import '../widgets/course_query_widgets.dart';
 import 'course_outline_page.dart';
 
@@ -199,21 +201,24 @@ class _CourseSearchPane extends StatelessWidget {
                         _CourseLocationList(viewModel: viewModel),
                   )
                 : SingleChildScrollView(
-                    // 卡片比原来的一行字高得多：屏幕矮（横屏手机）或字体放大时
+                    // 提示卡比原来的一行字高得多：屏幕矮（横屏手机）或字体放大时
                     // 允许滚动，避免 RenderFlex 溢出。
                     padding: const EdgeInsets.only(top: 10),
-                    child: QueryEmptyState(
-                      icon: Icons.place_outlined,
-                      title: '查询某课程的上课地点',
-                      description: '输入课程名关键词，或到高级搜索里按院系、周次、节次筛选',
-                      // 未登录 / 研究生账号时点了也发不出请求，只留说明。
-                      suggestions: viewModel.blockedHint == null
-                          ? const ['高等数学', '大学物理', '数据结构']
-                          : const [],
-                      onSuggestionTap: (keyword) {
-                        viewModel.updateCourseNameQuery(keyword);
-                        _search(context);
-                      },
+                    child: AppSoftPanel(
+                      child: AppEmptyState(
+                        icon: Icons.place_outlined,
+                        title: '查询某课程的上课地点',
+                        message: '输入课程名关键词，或到高级搜索里按院系、周次、节次筛选',
+                        variant: AppEmptyStateVariant.plain,
+                        // 未登录 / 研究生账号时点了也发不出请求，只留说明。
+                        suggestions: viewModel.blockedHint == null
+                            ? const ['高等数学', '大学物理', '数据结构']
+                            : const [],
+                        onSuggestionTap: (keyword) {
+                          viewModel.updateCourseNameQuery(keyword);
+                          _search(context);
+                        },
+                      ),
                     ),
                   ),
           ),

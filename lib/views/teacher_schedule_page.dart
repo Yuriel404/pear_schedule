@@ -8,6 +8,7 @@ import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
 import '../models/teacher_ref.dart';
 import '../viewmodels/teacher_schedule_view_model.dart';
+import '../widgets/app_empty_hint.dart';
 import '../widgets/course_query_widgets.dart';
 
 /// 教师课表查询（蹭课查询）：**按教师**。
@@ -176,15 +177,13 @@ class _TeacherSearchResults extends StatelessWidget {
   Widget build(BuildContext context) {
     final results = viewModel.teacherResults;
     if (viewModel.teacherQuery.trim().isEmpty) {
-      return const QueryPlaceholderPanel(message: '输入教师姓名开始搜索');
+      return const AppEmptyHint(message: '输入教师姓名开始搜索');
     }
     if (!viewModel.hasDirectoryCache) {
-      return QueryPlaceholderPanel(
-        message: viewModel.directoryHint ?? '教师名单尚未同步完成',
-      );
+      return AppEmptyHint(message: viewModel.directoryHint ?? '教师名单尚未同步完成');
     }
     if (results.isEmpty) {
-      return const QueryPlaceholderPanel(message: '没有匹配的教师，换个关键词试试');
+      return const AppEmptyHint(message: '没有匹配的教师，换个关键词试试');
     }
     return ListView.separated(
       itemCount: results.length,

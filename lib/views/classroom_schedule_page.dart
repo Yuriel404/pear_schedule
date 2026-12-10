@@ -12,6 +12,9 @@ import '../models/course_color_preference.dart';
 import '../models/course_color_override.dart';
 import '../viewmodels/classroom_schedule_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
+import '../widgets/app_empty_hint.dart';
+import '../widgets/app_empty_state.dart';
+import '../widgets/app_soft_panel.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
 import '../widgets/course_detail_sheet.dart';
@@ -298,17 +301,13 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
 
     final rooms = viewModel.rooms;
     if (viewModel.isLoadingSchedule && viewModel.entries.isEmpty) {
-      return _Panel(
+      return AppSoftPanel(
         child: SizedBox(
           height: 160,
           child: Center(
             child: AnimatedEllipsis(
               text: '正在查询教室课表',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary(context),
-              ),
+              style: AppEmptyHint.textStyle(context),
             ),
           ),
         ),
@@ -320,21 +319,29 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            QueryEmptyState(
-              icon: _emptyIcon(),
-              // 文案唯一来源仍是 ViewModel：这里只补一句「下一步怎么做」，
-              // 不另写一份判断，避免两处口径慢慢分叉。
-              title: viewModel.emptyMessage ?? '该日期暂无排课数据',
-              description: viewModel.selectedBuildingId == null
-                  ? '选好校区和教学楼，就能看到当天各教室排了哪些课'
-                  : null,
-              actionLabel: viewModel.hasAnyFilter ? '清除筛选' : null,
-              onAction: viewModel.clearFilters,
+            AppSoftPanel(
+              child: AppEmptyState(
+                icon: _emptyIcon(),
+                // 文案唯一来源仍是 ViewModel：这里只补一句「下一步怎么做」，
+                // 不另写一份判断，避免两处口径慢慢分叉。
+                title: viewModel.emptyMessage ?? '该日期暂无排课数据',
+                message: viewModel.selectedBuildingId == null
+                    ? '选好校区和教学楼，就能看到当天各教室排了哪些课'
+                    : null,
+                variant: AppEmptyStateVariant.plain,
+                actions: <Widget>[
+                  if (viewModel.hasAnyFilter)
+                    TextButton(
+                      onPressed: viewModel.clearFilters,
+                      child: const Text('清除筛选'),
+                    ),
+                ],
+              ),
             ),
             // 「现在」模式下不在教学时段时，这是看到当天列表的唯一入口。
             if (viewModel.isNowMode && viewModel.hasLoaded) ...[
               const SizedBox(height: 8),
-              _Panel(child: _WholeDayEntry(onTap: viewModel.showWholeDay)),
+              AppSoftPanel(child: _WholeDayEntry(onTap: viewModel.showWholeDay)),
             ],
             const SizedBox(height: 8),
             _buildFootnote(context),
@@ -376,7 +383,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         const SizedBox(height: 8),
         // 懒加载：教室多时只构建屏幕内的行，避免一次性铺开造成卡顿。
         Expanded(
-          child: _Panel(
+          child: AppSoftPanel(
             child: ListView.separated(
               padding: EdgeInsets.zero,
               itemCount: rooms.length + (viewModel.isNowMode ? 1 : 0),
@@ -804,27 +811,6 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
   }
 }
 
-/// 结果面板：与空闲教室的结果区同一套底色与描边。
-class _Panel extends StatelessWidget {
-  const _Panel({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.divider(context)),
-      ),
-      child: child,
-    );
-  }
-}
-
 /// 与快捷按钮同高的小方按钮：日历图标，或「周」字。
 class _SmallFieldButton extends StatelessWidget {
   const _SmallFieldButton({
@@ -1225,7 +1211,7 @@ class _ErrorPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _Panel(
+    return AppSoftPanel(
       child: SizedBox(
         height: 160,
         child: Column(

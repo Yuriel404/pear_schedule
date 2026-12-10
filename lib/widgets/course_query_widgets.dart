@@ -9,6 +9,7 @@ import '../models/course_block_data.dart';
 import '../models/course_color_preference.dart';
 import '../models/course_color_override.dart';
 import '../viewmodels/course_query_view_model.dart';
+import 'app_empty_hint.dart';
 import 'course_code_link.dart';
 import 'detail_row.dart';
 import 'text_fit.dart';
@@ -57,159 +58,6 @@ class QueryHintBanner extends StatelessWidget {
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 空态 / 错误态的统一面板。
-class QueryPlaceholderPanel extends StatelessWidget {
-  const QueryPlaceholderPanel({super.key, required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        child: Text(
-          message,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textSecondary(context),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 查询页默认态 / 空态的引导卡。
-///
-/// 与 [QueryPlaceholderPanel] 的区别：那个只是「一句居中灰字」，用于**错误**
-/// 这类不需要引导的场合；这里带上语义图标、说明与可点示例，用在「还没查」
-/// 或「查了但没有」这两种需要告诉用户下一步怎么走的地方。
-///
-/// 刻意把示例做成可点：[suggestions] 非空时必须给 [onSuggestionTap]，
-/// 点一下即填入并直接发起查询，省掉手打。
-class QueryEmptyState extends StatelessWidget {
-  const QueryEmptyState({
-    super.key,
-    required this.icon,
-    required this.title,
-    this.description,
-    this.suggestions = const <String>[],
-    this.onSuggestionTap,
-    this.actionLabel,
-    this.onAction,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? description;
-  final List<String> suggestions;
-  final ValueChanged<String>? onSuggestionTap;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final description = this.description;
-    final actionLabel = this.actionLabel;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.divider(context)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: AppColors.placeholderTint(context),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, size: 22, color: AppColors.accentDeep(context)),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary(context),
-            ),
-          ),
-          if (description != null && description.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              description,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.45,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-          ],
-          if (suggestions.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final suggestion in suggestions)
-                  Material(
-                    color: AppColors.placeholderTint(context),
-                    borderRadius: BorderRadius.circular(999),
-                    child: InkWell(
-                      onTap: onSuggestionTap == null
-                          ? null
-                          : () => onSuggestionTap!(suggestion),
-                      borderRadius: BorderRadius.circular(999),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 7,
-                        ),
-                        child: Text(
-                          suggestion,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.accentDeep(context),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-          if (actionLabel != null && actionLabel.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            TextButton(
-              onPressed: onAction,
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.accentDeep(context),
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(actionLabel, style: const TextStyle(fontSize: 12.5)),
-            ),
-          ],
         ],
       ),
     );
@@ -368,10 +216,10 @@ class CourseQueryResultPanel extends StatelessWidget {
     }
     final error = errorMessage;
     if (error != null && error.isNotEmpty) {
-      return QueryPlaceholderPanel(message: error);
+      return AppEmptyHint(message: error);
     }
     if (blocks.isEmpty) {
-      return QueryPlaceholderPanel(message: emptyMessage);
+      return AppEmptyHint(message: emptyMessage);
     }
     if (!viewModel.showScheduleGrid) {
       return listBuilder(context);

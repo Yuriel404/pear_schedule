@@ -156,4 +156,74 @@ void main() {
     expect(find.byType(FilledButton), findsNothing);
     expect(find.byType(TextButton), findsNothing);
   });
+
+  // 查询页（教室课表、课程地点）的「还没输入」态要给出可点的示例词：
+  // 点一下即填入并直接查询。此前这组能力在 QueryEmptyState 里另写一份。
+  testWidgets('示例词是胶囊，点了回调被点的那个词', (tester) async {
+    String? tapped;
+    await _pump(
+      tester,
+      AppEmptyState(
+        icon: Icons.place_outlined,
+        title: '查询某课程的上课地点',
+        variant: AppEmptyStateVariant.plain,
+        suggestions: const ['高等数学', '大学物理'],
+        onSuggestionTap: (value) => tapped = value,
+      ),
+    );
+
+    final pill = tester.widget<Text>(find.text('高等数学'));
+    expect(pill.style!.fontSize, 12.5);
+    expect(pill.style!.fontWeight, FontWeight.w600);
+
+    final container = tester.widget<Material>(
+      find
+          .ancestor(of: find.text('高等数学'), matching: find.byType(Material))
+          .first,
+    );
+    expect(container.borderRadius, BorderRadius.circular(999));
+
+    await tester.tap(find.text('大学物理'));
+    expect(tapped, '大学物理');
+  });
+
+  testWidgets('没有点击回调时不排示例词', (tester) async {
+    await _pump(
+      tester,
+      const AppEmptyState(
+        title: '查询某课程的上课地点',
+        variant: AppEmptyStateVariant.plain,
+        suggestions: ['高等数学'],
+      ),
+    );
+
+    expect(find.text('高等数学'), findsNothing);
+  });
+
+  testWidgets('示例词排在说明之后、动作之前', (tester) async {
+    await _pump(
+      tester,
+      AppEmptyState(
+        icon: Icons.place_outlined,
+        title: '查询某课程的上课地点',
+        message: '输入课程名关键词',
+        variant: AppEmptyStateVariant.plain,
+        suggestions: const ['高等数学'],
+        onSuggestionTap: (_) {},
+        actions: <Widget>[
+          TextButton(onPressed: () {}, child: const Text('清除筛选')),
+        ],
+      ),
+    );
+
+    final title = tester.getRect(find.text('查询某课程的上课地点'));
+    final message = tester.getRect(find.text('输入课程名关键词'));
+    final pill = tester.getRect(find.text('高等数学'));
+    final action = tester.getRect(find.widgetWithText(TextButton, '清除筛选'));
+    expect(message.top, greaterThan(title.bottom));
+    expect(pill.top, greaterThan(message.bottom));
+    expect(action.top, greaterThan(pill.bottom));
+    // 整列居中：胶囊的中心落在内容的中线上
+    expect(pill.center.dx, closeTo(message.center.dx, 0.5));
+  });
 }
