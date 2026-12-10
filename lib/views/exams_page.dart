@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../data/exam_score_disclaimer.dart';
 import '../viewmodels/exams_view_model.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/course_code_link.dart';
 import '../models/exam_entry.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -105,7 +106,8 @@ class _ExamsPageState extends State<ExamsPage> {
 
   Widget _buildBody(BuildContext context, {required List<ExamEntry> exams}) {
     if (!viewModel.isLoggedIn && exams.isEmpty) {
-      return const _ExamPlaceholder(
+      return const AppEmptyState(
+        icon: Icons.fact_check_outlined,
         title: '尚未登录',
         message: '先在个人页连接教务系统，再进入考试安排。',
       );
@@ -116,7 +118,8 @@ class _ExamsPageState extends State<ExamsPage> {
     }
 
     if (exams.isEmpty) {
-      return _ExamPlaceholder(
+      return AppEmptyState(
+        icon: Icons.fact_check_outlined,
         title: '暂无考试安排',
         message: '${viewModel.semesterName ?? '当前学期'} 暂时没有可展示的考试记录。',
       );
@@ -342,63 +345,6 @@ class _ExamChip extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ExamPlaceholder extends StatelessWidget {
-  const _ExamPlaceholder({required this.title, required this.message});
-
-  final String title;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: AppColors.card(context),
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadow(context),
-              blurRadius: 18,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.fact_check_outlined,
-              size: 40,
-              color: AppColors.accentDeep(context),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                color: AppColors.textSecondary(context),
-                height: 1.5,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

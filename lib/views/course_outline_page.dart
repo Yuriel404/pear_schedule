@@ -10,6 +10,7 @@ import '../services/course_outline_service.dart';
 import '../services/external_link_service.dart';
 import '../services/official_course_outline_service.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/bottom_safe_area.dart';
 
 enum CourseOutlineDataSource { official, mirror }
@@ -968,42 +969,23 @@ class _ErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.cloud_off_rounded,
-              size: 42,
-              color: AppColors.accentDeep(context),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.6,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('重试'),
-            ),
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: onOpenBrowser,
-              icon: const Icon(Icons.open_in_new_rounded, size: 18),
-              label: const Text('打开镜像页面'),
-            ),
-          ],
+    return AppEmptyState(
+      icon: Icons.cloud_off_rounded,
+      message: message,
+      variant: AppEmptyStateVariant.plain,
+      scrollable: true,
+      actions: <Widget>[
+        FilledButton.icon(
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: const Text('重试'),
         ),
-      ),
+        TextButton.icon(
+          onPressed: onOpenBrowser,
+          icon: const Icon(Icons.open_in_new_rounded, size: 18),
+          label: const Text('打开镜像页面'),
+        ),
+      ],
     );
   }
 }

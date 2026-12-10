@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/storage_cleanup.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 「存储与清理」：把各处能自动恢复的缓存与临时文件集中到一页。
@@ -110,8 +111,6 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
 
   @override
   Widget build(BuildContext context) {
-    final textPrimary = AppColors.textPrimary(context);
-    final textSecondary = AppColors.textSecondary(context);
     return Scaffold(
       appBar: AppBar(
         title: const Text('存储与清理'),
@@ -127,82 +126,25 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                 16 + bottomSafePadding(context),
               ),
               children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: AppColors.card(context),
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.shadow(context),
-                        blurRadius: 18,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
+                AppSectionCard(
+                  title: '可清理内容',
+                  description: _hasClearable
+                      ? '当前约有 ${formatStorageBytes(_totalClearableBytes)} 缓存与临时文件'
+                      : '当前没有需要清理的缓存',
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '可清理内容',
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _hasClearable
-                            ? '当前约有 ${formatStorageBytes(_totalClearableBytes)} 缓存与临时文件'
-                            : '当前没有需要清理的缓存',
-                        style: TextStyle(color: textSecondary, fontSize: 13),
-                      ),
-                      const SizedBox(height: 8),
                       for (final item in _items) _buildRow(context, item),
                     ],
                   ),
                 ),
                 const SizedBox(height: 16),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: AppColors.card(context),
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.shadow(context),
-                        blurRadius: 18,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '不会被清理',
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '自定义课程、课程备注与按周备注、本地调课、教务课程的编辑覆盖、'
-                        '课表背景图、学期开始日期、显示偏好，以及账号与登录会话。'
-                        '这些是你自己的内容，只能由你在对应页面里显式删除。',
-                        style: TextStyle(
-                          color: textSecondary,
-                          fontSize: 13,
-                          height: 1.45,
-                        ),
-                      ),
-                    ],
-                  ),
+                AppSectionCard(
+                  title: '不会被清理',
+                  description:
+                      '自定义课程、课程备注与按周备注、本地调课、教务课程的编辑覆盖、'
+                      '课表背景图、学期开始日期、显示偏好，以及账号与登录会话。'
+                      '这些是你自己的内容，只能由你在对应页面里显式删除。',
                 ),
                 const SizedBox(height: 20),
                 SizedBox(

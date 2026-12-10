@@ -9,6 +9,7 @@ import '../app/app_scope.dart';
 import '../app/feature_entries.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/feature_disclaimer_gate.dart';
 import '../widgets/list_skeleton.dart';
 import 'zxzx_consult_ask_page.dart';
@@ -1701,43 +1702,13 @@ class _Placeholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final secondary = AppColors.textSecondary(context);
-    final content = Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 40, color: secondary),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, color: secondary, height: 1.5),
-            ),
-            if (action != null) ...[const SizedBox(height: 8), action!],
-          ],
-        ),
-      ),
-    );
-    if (!scrollable) return content;
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: constraints.maxHeight),
-          child: content,
-        ),
-      ),
+    return AppEmptyState(
+      icon: icon,
+      title: title,
+      message: message,
+      variant: AppEmptyStateVariant.plain,
+      scrollable: scrollable,
+      actions: <Widget>[?action],
     );
   }
 }

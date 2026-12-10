@@ -28,6 +28,7 @@ import 'settings_page.dart' deferred as settings_page;
 import 'schedule_fullscreen_page.dart';
 import '../widgets/agenda_course_sheet.dart';
 import '../widgets/agenda_editor_sheet.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/course_week_change_card.dart';
 import '../widgets/day_agenda_view.dart';
@@ -1443,40 +1444,11 @@ class _SchedulePlaceholder extends StatelessWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          icon,
-                          size: 42,
-                          color: AppColors.accentDeep(context),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          title,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary(context),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          message,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 14,
-                            height: 1.5,
-                            color: AppColors.textSecondary(context),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                child: AppEmptyState(
+                  icon: icon,
+                  title: title,
+                  message: message,
+                  variant: AppEmptyStateVariant.plain,
                 ),
               ),
             );

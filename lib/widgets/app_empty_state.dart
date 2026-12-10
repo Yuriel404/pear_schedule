@@ -1,0 +1,165 @@
+import 'package:flutter/material.dart';
+
+import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
+
+/// 空态与错误态的外壳形态。
+enum AppEmptyStateVariant {
+  /// 卡内整块：带卡片外壳（圆角 28、阴影、内边距 24）。
+  ///
+  /// 用于「整页正文没有内容」的场合，例如考试安排、成绩、自定义课程。
+  card,
+
+  /// 无外壳：只排图标与文字。
+  ///
+  /// 用于外面已经有卡片或容器的场合，例如课表卡片内、宿舍电费卡内。
+  plain,
+}
+
+/// 空态与错误态的统一排版：图标、标题、说明、动作。
+///
+/// 此前同一个「图标 + 标题 + 说明」在十二个页面里各写一份：图标 40 / 42 / 44，
+/// 标题 15 / 15.5 / 18，说明 12.5 / 13 / 14，圆角 20 / 28，内边距 20 到 32。
+/// 这里按 M3 的空态指引收成一套：图标放在 56 的浅色圆角方块里，标题 18，
+/// 说明 14，动作竖排、间距 8。
+///
+/// 不负责的事：
+/// - 不做成「看起来可以点」的整块热区，点击只发生在 [actions] 上。
+/// - 不处理文案。标题与说明由调用方给，缺一个就少排一行。
+/// - 不提供「一句居中灰字」的形态，那种场合直接写 `Text`。
+class AppEmptyState extends StatelessWidget {
+  const AppEmptyState({
+    super.key,
+    this.icon,
+    this.title,
+    this.message,
+    this.actions = const <Widget>[],
+    this.variant = AppEmptyStateVariant.card,
+    this.elevated = true,
+    this.scrollable = false,
+  }) : assert(
+         title != null || message != null,
+         '空态至少要给标题或说明，否则只剩一个图标',
+       );
+
+  final IconData? icon;
+
+  /// 主标题。18 号粗体，居中。
+  final String? title;
+
+  /// 标题下的说明。14 号，行高 1.5，居中。
+  final String? message;
+
+  /// 动作区，竖排，间距 8。
+  ///
+  /// 需要整宽的按钮自己包 `SizedBox(width: double.infinity)`：横向对齐是
+  /// center，无限宽会被约束夹到可用宽度，效果就是撑满。
+  final List<Widget> actions;
+
+  final AppEmptyStateVariant variant;
+
+  /// 卡片形态是否带阴影。默认带。
+  ///
+  /// 与 [AppSectionCard.elevated] 同一口径：同页其它容器都是平面卡片时才传
+  /// false，否则只有空态浮起来。无外壳形态不使用这个参数。
+  final bool elevated;
+
+  /// 外面没有可滚动容器、又需要下拉刷新时置 true。
+  ///
+  /// 会给内容套一层"撑满可用高度"的滚动视图，滚动本身不出内容，只把 overscroll
+  /// 交给外层的 `RefreshIndicator`。父级高度无界时（例如放在 `ListView` 里）
+  /// 不要置 true。
+  final bool scrollable;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = this.title;
+    final message = this.message;
+    final icon = this.icon;
+
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (icon != null) ...[
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: AppColors.placeholderTint(context),
+              borderRadius: BorderRadius.circular(AppRadius.medium + 6),
+            ),
+            child: Icon(icon, size: 28, color: AppColors.accentDeep(context)),
+          ),
+          const SizedBox(height: AppSpacing.md + AppSpacing.xxs),
+        ],
+        if (title != null)
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 18,
+              height: 1.3,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary(context),
+            ),
+          ),
+        if (title != null && message != null)
+          const SizedBox(height: AppSpacing.sm),
+        if (message != null)
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.5,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+        if (actions.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.lg + AppSpacing.xxs),
+          for (var index = 0; index < actions.length; index++) ...[
+            if (index > 0) const SizedBox(height: AppSpacing.sm),
+            actions[index],
+          ],
+        ],
+      ],
+    );
+
+    final body = Center(
+      child: Padding(
+        padding: variant == AppEmptyStateVariant.card
+            ? const EdgeInsets.all(AppSpacing.xxl)
+            : const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xxl + AppSpacing.xs,
+                vertical: AppSpacing.xxl,
+              ),
+        child: content,
+      ),
+    );
+
+    if (variant == AppEmptyStateVariant.card) {
+      return Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: AppColors.card(context),
+          borderRadius: BorderRadius.circular(AppRadius.large),
+          boxShadow: elevated ? AppElevation.card(context) : null,
+        ),
+        child: body,
+      );
+    }
+    if (!scrollable) return body;
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: constraints.hasBoundedHeight ? constraints.maxHeight : 0,
+          ),
+          child: body,
+        ),
+      ),
+    );
+  }
+}

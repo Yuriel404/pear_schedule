@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/background_image_transform.dart';
+import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/transformed_background_image.dart';
 
@@ -189,32 +190,11 @@ class _BackgroundContent extends StatelessWidget {
         ? (availableHeight * 0.34).clamp(180.0, 260.0).toDouble()
         : 220.0;
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
+    return AppSectionCard(
+      title: '自定义课表背景',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '自定义课表背景',
-            style: TextStyle(
-              color: AppColors.textPrimary(context),
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 16),
           ClipRRect(
             borderRadius: BorderRadius.circular(18),
             child: SizedBox(

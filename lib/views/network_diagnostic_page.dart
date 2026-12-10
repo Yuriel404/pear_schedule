@@ -4,6 +4,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/network_diagnostic.dart';
 import '../viewmodels/network_diagnostic_view_model.dart';
+import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 「网络诊断」页面。
@@ -76,20 +77,7 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
     final accent = _overallColor(context, overall);
     final textSecondary = AppColors.textSecondary(context);
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
+    return AppSectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

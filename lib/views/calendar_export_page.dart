@@ -5,6 +5,7 @@ import '../app/app_scope.dart';
 import '../models/course_block_data.dart';
 import '../services/calendar_export_service.dart';
 import '../services/diagnostic_export_service.dart' show shareOriginOf;
+import '../widgets/app_section_card.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/bottom_safe_area.dart';
 
@@ -345,44 +346,12 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
     String? subtitle,
     required List<Widget> children,
   }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
+    return AppSectionCard(
+      title: title,
+      description: subtitle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: AppColors.textPrimary(context),
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          if (subtitle != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              style: TextStyle(
-                color: AppColors.textSecondary(context),
-                fontSize: 13,
-              ),
-            ),
-          ],
-          const SizedBox(height: 20),
-          ...children,
-        ],
+        children: children,
       ),
     );
   }

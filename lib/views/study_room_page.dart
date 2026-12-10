@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/study_room.dart';
 import '../services/study_room_service.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/list_skeleton.dart';
 import 'study_room_book_page.dart';
@@ -773,51 +774,20 @@ class _ErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.error_outline_rounded,
-              size: 42,
-              color: AppColors.textSecondary(context),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            if (detail.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                detail,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.55,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
-            ],
-            const SizedBox(height: 18),
-            FilledButton(onPressed: onRetry, child: const Text('重试')),
-            if (changePasswordLabel != null && onChangePassword != null) ...[
-              const SizedBox(height: 4),
-              TextButton(
-                onPressed: onChangePassword,
-                child: Text(changePasswordLabel!),
-              ),
-            ],
-          ],
-        ),
-      ),
+    final changePasswordLabel = this.changePasswordLabel;
+    return AppEmptyState(
+      icon: Icons.error_outline_rounded,
+      title: title,
+      message: detail.isEmpty ? null : detail,
+      variant: AppEmptyStateVariant.plain,
+      actions: <Widget>[
+        FilledButton(onPressed: onRetry, child: const Text('重试')),
+        if (changePasswordLabel != null && onChangePassword != null)
+          TextButton(
+            onPressed: onChangePassword,
+            child: Text(changePasswordLabel),
+          ),
+      ],
     );
   }
 }

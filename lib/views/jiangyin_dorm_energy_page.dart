@@ -14,6 +14,8 @@ import '../repositories/settings_repository.dart';
 import '../services/image_save_service.dart';
 import '../services/payment_link_service.dart';
 import '../services/yff_energy_service.dart';
+import '../widgets/app_empty_state.dart';
+import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 江阴校区宿舍电费。
@@ -1239,34 +1241,12 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary(context),
-                  ),
-                ),
-              ),
-              ?trailing,
-            ],
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
-      ),
+    return AppSectionCard(
+      title: title,
+      trailing: trailing,
+      density: AppSectionDensity.compact,
+      elevated: false,
+      child: child,
     );
   }
 }
@@ -1843,32 +1823,13 @@ class _ErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.cloud_off_rounded,
-              size: 40,
-              color: AppColors.textSecondary(context),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.5,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton(onPressed: onRetry, child: const Text('重试')),
-          ],
-        ),
-      ),
+    return AppEmptyState(
+      icon: Icons.cloud_off_rounded,
+      message: message,
+      variant: AppEmptyStateVariant.plain,
+      actions: <Widget>[
+        OutlinedButton(onPressed: onRetry, child: const Text('重试')),
+      ],
     );
   }
 }

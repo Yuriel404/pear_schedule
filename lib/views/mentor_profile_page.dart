@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/mentor_roster.dart';
 import '../services/mentor_roster_service.dart';
+import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/list_skeleton.dart';
 import '../widgets/mentor_web_bridge.dart';
@@ -395,12 +396,9 @@ class _SectionCard extends StatelessWidget {
               ),
             ),
           ),
-        Container(
-          padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
-          decoration: BoxDecoration(
-            color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(16),
-          ),
+        AppSectionCard(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          elevated: false,
           child: Column(
             children: [
               for (var i = 0; i < rows.length; i++) ...[

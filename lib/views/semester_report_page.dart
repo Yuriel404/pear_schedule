@@ -11,6 +11,7 @@ import '../app/app_scope.dart';
 import '../models/course_block_data.dart';
 import '../services/course_category_catalog.dart';
 import '../services/semester_report.dart';
+import '../widgets/app_section_card.dart';
 
 /// 学期报告：分数 + 评级 + 六维指标 + 徽章，可导出整页长图分享。
 ///
@@ -656,49 +657,31 @@ class _SectionCard extends StatelessWidget {
   final String? subtitle;
   final Widget child;
 
+  /// 卡片标题右侧的副标题可能很长（「共 12/18 · 2026-11 规则」），系统字号放大后
+  /// 一行放不下；[Flexible] 让它可压缩并省略，而不是让整行溢出。外层 [Row] 由
+  /// [AppSectionCard] 提供，`Flexible` 必须是它的直接子节点。
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Text(
-                title,
+    final subtitle = this.subtitle;
+    return AppSectionCard(
+      title: title,
+      density: AppSectionDensity.compact,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      trailing: subtitle == null
+          ? null
+          : Flexible(
+              child: Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
                 style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary(context),
+                  fontSize: 11,
+                  color: AppColors.textSecondary(context),
                 ),
               ),
-              const SizedBox(width: 8),
-              // 副标题可能很长（「共 12/18 · 2026-11 规则」），系统字号放大后
-              // 一行放不下；给它可压缩的宽度并省略，而不是让整行溢出。
-              if (subtitle != null)
-                Expanded(
-                  child: Text(
-                    subtitle!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
-      ),
+            ),
+      child: child,
     );
   }
 }

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../models/course_selection_summary.dart';
 import '../viewmodels/course_selection_view_model.dart';
+import '../widgets/app_empty_state.dart';
+import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
 
@@ -71,7 +74,7 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
 
   Widget _buildBody(BuildContext context, CourseSelectionSummary summary) {
     if (!viewModel.isLoggedIn && viewModel.scores.isEmpty) {
-      return const _EmptyState(
+      return const AppEmptyState(
         icon: Icons.checklist_rounded,
         title: '尚未登录',
         message: '先在登录页连接教务系统，再查看选课情况汇总。',
@@ -83,7 +86,7 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
     }
 
     if (viewModel.scores.isEmpty) {
-      return const _EmptyState(
+      return const AppEmptyState(
         icon: Icons.checklist_rounded,
         title: '暂无成绩数据',
         message: '当前没有可汇总的成绩记录。',
@@ -141,7 +144,8 @@ class _OverviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
-    return _Card(
+    return AppSectionCard(
+      padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -279,7 +283,7 @@ class _NatureCard extends StatelessWidget {
         ? '${group.passedCount} 门通过  ${group.failedCount} 门未通过'
         : '${group.passedCount} 门通过';
 
-    return _Card(
+    return AppSectionCard(
       padding: EdgeInsets.zero,
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -582,7 +586,8 @@ class _DataNotesCard extends StatelessWidget {
       '分类表由第三方维护，可能滞后于教务系统的最新开课数据。',
       if (!catalogLoaded) '本次分类表未加载成功，通识选修课暂时全部归入「未分类」。',
     ];
-    return _Card(
+    return AppSectionCard(
+      padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -793,78 +798,4 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({
-    required this.icon,
-    required this.title,
-    required this.message,
-  });
-
-  final IconData icon;
-  final String title;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: _Card(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 40, color: AppColors.accentDeep(context)),
-              const SizedBox(height: 14),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary(context),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppColors.textSecondary(context),
-                  height: 1.5,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// 页面内统一的卡片壳：与成绩页保持同一套圆角、底色与阴影。
-class _Card extends StatelessWidget {
-  const _Card({required this.child, this.padding = const EdgeInsets.all(16)});
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: child,
-    );
-  }
-}

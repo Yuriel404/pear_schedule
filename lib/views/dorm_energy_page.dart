@@ -6,6 +6,7 @@ import '../app/app_scope.dart';
 import '../models/dorm_energy.dart';
 import '../services/ecard_energy_service.dart';
 import '../services/external_link_service.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/bottom_safe_area.dart';
 import 'jiangyin_dorm_energy_page.dart';
 
@@ -615,53 +616,21 @@ class _EmptyBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppColors.accentDeep(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 28, 20, 22),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Icon(Icons.bolt_rounded, color: accent, size: 28),
+    return AppEmptyState(
+      icon: Icons.bolt_rounded,
+      title: '还没有绑定宿舍',
+      message: '选择一次宿舍并绑定，之后进来就能直接看到剩余电量。',
+      // 本页的余额卡、提示条都没有阴影，空态跟着走平面。
+      elevated: false,
+      actions: <Widget>[
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: onPick,
+            child: const Text('选择宿舍'),
           ),
-          const SizedBox(height: 16),
-          Text(
-            '还没有绑定宿舍',
-            style: TextStyle(
-              fontSize: 15.5,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary(context),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '选择一次宿舍并绑定，之后进来就能直接看到剩余电量。',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 1.6,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: onPick,
-              child: const Text('选择宿舍'),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

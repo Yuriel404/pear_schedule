@@ -8,6 +8,7 @@ import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
 import '../models/section_clock.dart';
 import '../models/week_spec.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/edited_courses_section.dart';
@@ -53,7 +54,11 @@ class CustomCoursesPage extends StatelessWidget {
                 if (courses.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 8),
-                    child: _EmptyCustomCourseView(),
+                    child: AppEmptyState(
+                      icon: Icons.edit_calendar_outlined,
+                      title: '还没有自定义课程',
+                      message: '手动添加、编辑或删除本地课程',
+                    ),
                   )
                 else
                   for (final course in courses)
@@ -291,60 +296,6 @@ class _InfoChip extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _EmptyCustomCourseView extends StatelessWidget {
-  const _EmptyCustomCourseView();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: AppColors.card(context),
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadow(context),
-              blurRadius: 18,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.edit_calendar_outlined,
-              size: 40,
-              color: AppColors.accentDeep(context),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '还没有自定义课程',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '手动添加、编辑或删除本地课程',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.5,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

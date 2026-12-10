@@ -7,6 +7,7 @@ import '../app/app_scope.dart';
 import '../models/experiment_task.dart';
 import '../services/session_exception.dart';
 import '../services/syjx_service.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/list_skeleton.dart';
 import '../widgets/semester_selector.dart';
@@ -190,6 +191,7 @@ class _ExperimentPageState extends State<ExperimentPage> {
               title: '这个学期没有实验',
               detail: '实验教学管理系统里没有查到本学期的实验任务。',
               onRetry: () => _load(semester: _semester, force: true),
+              inline: true,
             ),
           if (unfinished.isNotEmpty) ...[
             _buildSectionTitle(context, '未完成', '${unfinished.length} 门'),
@@ -618,6 +620,7 @@ class _Placeholder extends StatelessWidget {
     required this.title,
     required this.detail,
     this.onRetry,
+    this.inline = false,
   });
 
   final IconData icon;
@@ -625,42 +628,30 @@ class _Placeholder extends StatelessWidget {
   final String detail;
   final VoidCallback? onRetry;
 
+  /// 为 true 时不自己建滚动视图，用于夹在已有列表里的场合。
+  final bool inline;
+
   @override
   Widget build(BuildContext context) {
+    final content = AppEmptyState(
+      icon: icon,
+      title: title,
+      message: detail,
+      variant: AppEmptyStateVariant.plain,
+      actions: <Widget>[
+        if (onRetry != null)
+          FilledButton.tonal(
+            onPressed: onRetry,
+            child: const Text('重新加载'),
+          ),
+      ],
+    );
+    // 作为整页正文时自己带滚动视图（顶部留出与页头一致的距离）；
+    // 夹在列表里时只排内容——列表已经在滚动，再套一层视口会因高度无界报错。
+    if (inline) return content;
     return ListView(
       padding: EdgeInsets.fromLTRB(24, 80, 24, 24 + bottomSafePadding(context)),
-      children: [
-        Icon(icon, size: 44, color: AppColors.textSecondary(context)),
-        const SizedBox(height: 14),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 15.5,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textPrimary(context),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          detail,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 12.5,
-            height: 1.5,
-            color: AppColors.textSecondary(context),
-          ),
-        ),
-        if (onRetry != null) ...[
-          const SizedBox(height: 18),
-          Center(
-            child: FilledButton.tonal(
-              onPressed: onRetry,
-              child: const Text('重新加载'),
-            ),
-          ),
-        ],
-      ],
+      children: [content],
     );
   }
 }

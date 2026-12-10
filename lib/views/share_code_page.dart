@@ -10,6 +10,7 @@ import '../data/schedule_data.dart';
 import '../models/section_clock.dart';
 import '../models/share_payload.dart';
 import '../services/share_code_service.dart';
+import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 分享码：导入外部课表、把自己的课表换成短码分享出去。
@@ -488,36 +489,12 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary(context),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 1.5,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-          const SizedBox(height: 14),
-          child,
-        ],
-      ),
+    return AppSectionCard(
+      title: title,
+      description: subtitle,
+      density: AppSectionDensity.compact,
+      elevated: false,
+      child: child,
     );
   }
 }

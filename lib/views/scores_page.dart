@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../data/exam_score_disclaimer.dart';
+import '../widgets/app_empty_state.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../services/screenshot_watch.dart';
 import '../viewmodels/scores_view_model.dart';
@@ -268,7 +269,8 @@ class _ScoresPageState extends State<ScoresPage> {
     // 用 displayScores 判空：当前学期课表里有未出分课程时也要展示，不能因为
     // 教务还没出分就说「暂无成绩数据」。
     if (!viewModel.isLoggedIn && viewModel.displayScores.isEmpty) {
-      return const _ScoresPlaceholder(
+      return const AppEmptyState(
+        icon: Icons.query_stats_rounded,
         title: '尚未登录',
         message: '先在登录页连接教务系统，再进入成绩学分。',
       );
@@ -279,7 +281,8 @@ class _ScoresPageState extends State<ScoresPage> {
     }
 
     if (viewModel.displayScores.isEmpty) {
-      return const _ScoresPlaceholder(
+      return const AppEmptyState(
+        icon: Icons.query_stats_rounded,
         title: '暂无成绩数据',
         message: '当前没有可展示的成绩记录。',
       );
@@ -911,63 +914,6 @@ class _GlobalStatsPanel extends StatelessWidget {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _ScoresPlaceholder extends StatelessWidget {
-  const _ScoresPlaceholder({required this.title, required this.message});
-
-  final String title;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: AppColors.card(context),
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadow(context),
-              blurRadius: 18,
-              offset: Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.query_stats_rounded,
-              size: 40,
-              color: AppColors.accentDeep(context),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                color: AppColors.textSecondary(context),
-                height: 1.5,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
