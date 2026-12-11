@@ -107,13 +107,24 @@ dev_dependencies:
 msix_config:
   display_name: 梨课程
   publisher_display_name: NJUST OpenLib
-  # 必须与 lib/services/notification_service.dart 里的 appUserModelId 同源，
-  # 否则 Toast 通知的归属会与桌面快捷方式对不上。
-  identity_name: com.njustschedule.njust_schedule
+  # MSIX 的身份名只允许字母、数字、点、短横（不允许下划线），长度 3 到 50。
+  # 它决定包族名，发布后不能再改（改了等于换了一个应用）。
+  #
+  # 注意：装成 MSIX 之后，Toast 通知的 AUMID 由包族名派生，与
+  # lib/services/notification_service.dart 里那个固定的 appUserModelId 不再
+  # 完全一致。桌面通知能否弹出需要在装了 MSIX 的机器上实测，见
+  # docs/大屏适配与桌面版构建方案.md 的阶段 6。
+  identity_name: com.njustschedule.PearSchedule
   # 不写 msix_version：版本号由 tool/release_windows.dart 用 --version= 传进来
   # （pubspec 的 `version: a.b.c+n` 拼成 a.b.c.n）。写在两处就会出现「改了
   # pubspec 忘了改这里」，打出的包版本号与安装包对不上。
   logo_path: assets/icon/app_icon.png
+  # 签发者主体，必须与签名证书的 Subject 完全一致，否则装包时报「清单与签名不匹配」。
+  # **只在用真证书签名时生效**：没配 certificate_path 时 msix 一律用内置测试证书
+  # （assets/test_certificate.pfx），而它会把这里的值覆盖成证书自己的
+  # 「CN=Msix Testing, O=Msix Testing Corporation」。真证书的用法见
+  # tool/release_windows.dart 的 MSIX_CERT_PATH / MSIX_CERT_PASSWORD。
+  publisher: CN=NJUST OpenLib
   capabilities: internetClient
   # 自签名：首次安装要手动把证书装进「受信任人」，安装才会通过。
   install_certificate: false

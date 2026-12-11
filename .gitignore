@@ -119,3 +119,7 @@ tool/_probe_out/
 
 # Go 服务端本地编译残留
 /server/*.exe~
+
+# Windows 安装包与校验值：单个 23MB，走 release 附件分发，不入库
+/release/*.msix
+/release/*.msix.sha256
