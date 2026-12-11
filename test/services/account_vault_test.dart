@@ -67,7 +67,7 @@ void main() {
       expect(next.accounts.single.name, '张三');
     });
 
-    test('超出上限时丢掉最久没用的非当前账号，当前账号不被挤掉', () {
+    test('超出上限时丢掉最久没用的账号，不挤掉当前账号', () {
       var state = AccountVaultState.empty;
       for (var i = 1; i <= maxSavedAccounts; i++) {
         state = state.upsert(account('$i', usedDay: i));
