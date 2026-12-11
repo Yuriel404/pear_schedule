@@ -1838,7 +1838,9 @@ class _LoggedInPanel extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
             child: Semantics(
               button: onOpenAccounts != null,
-              label: onOpenAccounts == null ? null : switchAccountLabel,
+              // 用 hint 而不是 label：label 会顶掉子节点里的姓名与学号，
+              // 读屏只念出「切换账号」就不知道当前是谁了。
+              hint: onOpenAccounts == null ? null : switchAccountLabel,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
