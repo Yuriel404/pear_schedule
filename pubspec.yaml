@@ -110,11 +110,12 @@ msix_config:
   # 必须与 lib/services/notification_service.dart 里的 appUserModelId 同源，
   # 否则 Toast 通知的归属会与桌面快捷方式对不上。
   identity_name: com.njustschedule.njust_schedule
-  # 四段式版本号，构建时由 tool/release_windows.dart 从 pubspec 的 version 写入。
-  msix_version: 1.2.2.0
+  # 不写 msix_version：版本号由 tool/release_windows.dart 用 --version= 传进来
+  # （pubspec 的 `version: a.b.c+n` 拼成 a.b.c.n）。写在两处就会出现「改了
+  # pubspec 忘了改这里」，打出的包版本号与安装包对不上。
   logo_path: assets/icon/app_icon.png
   capabilities: internetClient
-  # 自签名：首次内测要手动把证书装进「受信任人」，安装才会通过。
+  # 自签名：首次安装要手动把证书装进「受信任人」，安装才会通过。
   install_certificate: false
   # 桌面版从「开始」菜单启动，需要开始菜单入口。
   create_desktop_shortcut: false
