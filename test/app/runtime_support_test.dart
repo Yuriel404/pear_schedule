@@ -13,7 +13,7 @@ void main() {
     setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.android);
     tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    test('六项能力齐全', () {
+    test('八项能力齐全', () {
       expect(RuntimeSupport.supportsBackgroundSync, isTrue);
       expect(RuntimeSupport.supportsBleAdvertise, isTrue);
       expect(RuntimeSupport.supportsBleScan, isTrue);
@@ -21,6 +21,7 @@ void main() {
       expect(RuntimeSupport.supportsSelfUpdate, isTrue);
       expect(RuntimeSupport.supportsFileOpen, isTrue);
       expect(RuntimeSupport.supportsTelemetry, isTrue);
+      expect(RuntimeSupport.supportsHomeWidget, isTrue);
     });
   });
 
@@ -34,6 +35,8 @@ void main() {
       expect(RuntimeSupport.supportsVideoBackground, isTrue);
       expect(RuntimeSupport.supportsBleAdvertise, isTrue);
       expect(RuntimeSupport.supportsBleScan, isTrue);
+      // 小组件走的是 home_widget 推数值这套，只有 Android 接上了。
+      expect(RuntimeSupport.supportsHomeWidget, isFalse);
     });
   });
 
@@ -41,14 +44,18 @@ void main() {
     setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.macOS);
     tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    test('没有后台周期同步，其余原生能力都在', () {
+    test('没有后台周期同步与蓝牙互传，其余原生能力都在', () {
       // 桌面进程退出后没有可挂靠的后台服务。
       expect(RuntimeSupport.supportsBackgroundSync, isFalse);
       expect(RuntimeSupport.supportsSelfUpdate, isFalse);
-      expect(RuntimeSupport.supportsBleAdvertise, isTrue);
-      expect(RuntimeSupport.supportsBleScan, isTrue);
+      // 两个 BLE 插件都有 macOS 实现，但互传要先过一次权限申请，
+      // permission_handler 没有 macOS 实现，点下去必然停在「未获得蓝牙权限」。
+      expect(RuntimeSupport.supportsBleAdvertise, isFalse);
+      expect(RuntimeSupport.supportsBleScan, isFalse);
+      // video_player 与 image_picker 在 macOS 上都有实现。
       expect(RuntimeSupport.supportsVideoBackground, isTrue);
       expect(RuntimeSupport.supportsFileOpen, isTrue);
+      expect(RuntimeSupport.supportsHomeWidget, isFalse);
     });
   });
 
@@ -65,6 +72,7 @@ void main() {
       expect(RuntimeSupport.supportsSelfUpdate, isFalse);
       expect(RuntimeSupport.supportsFileOpen, isFalse);
       expect(RuntimeSupport.supportsTelemetry, isFalse);
+      expect(RuntimeSupport.supportsHomeWidget, isFalse);
     });
   });
 
@@ -72,12 +80,14 @@ void main() {
     setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.linux);
     tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    test('只能当蓝牙发送端', () {
-      // flutter_blue_plus 有 Linux 实现，flutter_ble_peripheral 没有。
-      expect(RuntimeSupport.supportsBleScan, isTrue);
+    test('蓝牙两个方向都不可用', () {
+      // flutter_blue_plus 有 Linux 实现，但互传要先过权限申请，
+      // permission_handler 没有 Linux 实现，按钮点下去走不通。
+      expect(RuntimeSupport.supportsBleScan, isFalse);
       expect(RuntimeSupport.supportsBleAdvertise, isFalse);
       expect(RuntimeSupport.supportsBackgroundSync, isFalse);
       expect(RuntimeSupport.supportsVideoBackground, isFalse);
+      expect(RuntimeSupport.supportsHomeWidget, isFalse);
     });
   });
 }

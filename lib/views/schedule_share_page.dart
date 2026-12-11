@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -8,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/course_color_shading.dart';
+import '../app/runtime_support.dart';
 import '../data/schedule_data.dart';
 import '../models/room.dart';
 import '../models/schedule_snapshot.dart';
@@ -1173,7 +1173,12 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                   },
                 ),
             ],
-            if (!kIsWeb) ...[
+            // 蓝牙互传要过两道门：「等待接收」靠 flutter_ble_peripheral，
+            // 「扫描并发送」靠 flutter_blue_plus，两者的平台覆盖不一样
+            // （Windows 只能当接收端）。都拿不到时整块不显示，免得留下点了
+            // 必然失败的按钮。
+            if (RuntimeSupport.supportsBleAdvertise ||
+                RuntimeSupport.supportsBleScan) ...[
               const SizedBox(height: 10),
               Text(
                 '两台手机靠近后直接传输，不走微信和服务器。'
@@ -1193,7 +1198,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                   ),
                 )
               else ...[
-                if (_myCode.isNotEmpty)
+                if (RuntimeSupport.supportsBleAdvertise && _myCode.isNotEmpty)
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
@@ -1231,25 +1236,29 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _bleBusy
-                            ? null
-                            : () => unawaited(_startReceiving()),
-                        icon: const Icon(Icons.download_rounded, size: 16),
-                        label: const Text('等待接收'),
+                    if (RuntimeSupport.supportsBleAdvertise)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _bleBusy
+                              ? null
+                              : () => unawaited(_startReceiving()),
+                          icon: const Icon(Icons.download_rounded, size: 16),
+                          label: const Text('等待接收'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _bleBusy
-                            ? null
-                            : () => unawaited(_scanAndSend()),
-                        icon: const Icon(Icons.upload_rounded, size: 16),
-                        label: const Text('扫描并发送'),
+                    if (RuntimeSupport.supportsBleAdvertise &&
+                        RuntimeSupport.supportsBleScan)
+                      const SizedBox(width: 10),
+                    if (RuntimeSupport.supportsBleScan)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _bleBusy
+                              ? null
+                              : () => unawaited(_scanAndSend()),
+                          icon: const Icon(Icons.upload_rounded, size: 16),
+                          label: const Text('扫描并发送'),
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ],

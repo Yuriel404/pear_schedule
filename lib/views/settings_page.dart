@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/feature_entries.dart';
 import '../app/motion_spec.dart';
+import '../app/runtime_support.dart';
 import '../models/app_center_layout.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../models/schedule_break_band.dart';
@@ -400,9 +400,9 @@ class SettingsPage extends StatelessWidget {
                         ),
                       ),
                     ),
-                    // 桌面小组件与系统通知都是 Android 能力，浏览器里没有；
-                    // 入口留着只会让人点进一页全禁用的开关。
-                    if (!kIsWeb) ...[
+                    // 桌面小组件与系统通知都是 Android 能力，浏览器与桌面端
+                    // 都没有；入口留着只会让人点进一页全禁用的开关。
+                    if (RuntimeSupport.supportsHomeWidget) ...[
                       const SizedBox(height: 16),
                       _buildNavCard(
                         context,

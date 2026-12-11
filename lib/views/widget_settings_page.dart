@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/runtime_support.dart';
 import '../repositories/settings_repository.dart';
 import '../services/widget_pin_service.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -17,8 +18,7 @@ class WidgetSettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dependencies = AppScope.of(context);
-    final isAndroid =
-        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final isAndroid = RuntimeSupport.supportsHomeWidget;
     return ListenableBuilder(
       listenable: dependencies.settings,
       builder: (context, _) {
@@ -72,7 +72,7 @@ class WidgetSettingsPage extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    defaultTargetPlatform == TargetPlatform.android
+                    isAndroid
                         ? '也可以长按桌面空白处手动添加，入口名称各厂商不同。'
                         : '桌面组件目前仅在 Android 提供。',
                     style: TextStyle(
