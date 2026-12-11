@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -33,6 +34,21 @@ class AdaptiveNavShell extends StatelessWidget {
   static bool usesSideNavigation(BuildContext context) =>
       WindowWidth.of(MediaQuery.sizeOf(context).width).usesSideNavigation;
 
+  /// 三个 tab 的快捷键：Ctrl+1/2/3（macOS 上再加 Cmd+1/2/3）。
+  ///
+  /// 只覆盖前三个 tab：再多一个就要和浏览器标签页的快捷键抢，得不偿失。
+  static const List<LogicalKeyboardKey> tabShortcutKeys = [
+    LogicalKeyboardKey.digit1,
+    LogicalKeyboardKey.digit2,
+    LogicalKeyboardKey.digit3,
+  ];
+
+  /// 切换 tab。越界或原地不动时不回调，免得父层多一次无意义的重建。
+  void _selectTab(int index) {
+    if (index < 0 || index >= items.length || index == currentIndex) return;
+    onTap(index);
+  }
+
   @override
   Widget build(BuildContext context) {
     final useSideNav = usesSideNavigation(context);
@@ -41,32 +57,52 @@ class AdaptiveNavShell extends StatelessWidget {
     final navOverlaysContent = navBarOverlaysContent(context);
     final docked =
         AppScope.maybeOf(context)?.settings.navBarStyle == NavBarStyle.docked;
-    return Scaffold(
-      // 页面铺满整屏，导航条浮在上面：这才有「内容从条子身后穿过」的观感。
-      // 各 tab 页自己用 floatingNavBarInset() 留出底部空间（见浮条 widget）。
-      extendBody: navOverlaysContent,
-      body: SafeArea(
-        bottom: false,
-        child: useSideNav
-            // 侧边导航与内容并排。侧栏不参与「连点个人」的计数：
-            // 点导航本身就是切页，跟「在页面里点了别的东西」不是一回事。
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildNavigationRail(context),
-                  Expanded(child: child),
-                ],
-              )
-            : child,
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        // Windows / Linux 用 Ctrl，macOS 用 Cmd。两套都注册：同一份代码跑在
+        // 三个桌面平台上，没必要按平台分支。
+        for (var i = 0; i < tabShortcutKeys.length; i++)
+          SingleActivator(tabShortcutKeys[i], control: true): () =>
+              _selectTab(i),
+        for (var i = 0; i < tabShortcutKeys.length; i++)
+          SingleActivator(tabShortcutKeys[i], meta: true): () => _selectTab(i),
+      },
+      // 快捷键要有焦点才派发得出去，而应用刚启动时没有任何控件拿焦点。
+      // autofocus 只在挂载时请求一次，用户点进输入框之后不会抢回来。
+      //
+      // Esc 不在这里绑：它要能关掉浮在 Navigator 之上的弹层，而弹层与外壳是
+      // 兄弟节点，键事件走的是焦点链、不经过这里。Esc 绑在弹层自己身上
+      // （见 course_detail_side_panel.dart）。
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          // 页面铺满整屏，导航条浮在上面：这才有「内容从条子身后穿过」的观感。
+          // 各 tab 页自己用 floatingNavBarInset() 留出底部空间（见浮条 widget）。
+          extendBody: navOverlaysContent,
+          body: SafeArea(
+            bottom: false,
+            child: useSideNav
+                // 侧边导航与内容并排。侧栏不参与「连点个人」的计数：
+                // 点导航本身就是切页，跟「在页面里点了别的东西」不是一回事。
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildNavigationRail(context),
+                      Expanded(child: child),
+                    ],
+                  )
+                : child,
+          ),
+          bottomNavigationBar: useSideNav
+              ? null
+              : FloatingNavBarSlot(
+                  docked: docked,
+                  currentIndex: currentIndex,
+                  onTap: onTap,
+                  items: items,
+                ),
+        ),
       ),
-      bottomNavigationBar: useSideNav
-          ? null
-          : FloatingNavBarSlot(
-              docked: docked,
-              currentIndex: currentIndex,
-              onTap: onTap,
-              items: items,
-            ),
     );
   }
 

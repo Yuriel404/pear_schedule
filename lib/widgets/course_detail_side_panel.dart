@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/motion_spec.dart';
 import '../app/window_size.dart';
@@ -51,9 +52,20 @@ Future<void> showCourseDetailSidePanel(
     barrierColor: Colors.black.withValues(alpha: 0.24),
     transitionDuration: duration,
     pageBuilder: (context, animation, secondaryAnimation) {
-      return Align(
-        alignment: Alignment.centerRight,
-        child: SizedBox(width: width, child: builder(context)),
+      // Esc 绑在面板自己身上，不绑在外壳上：弹层与外壳是 Navigator 下的兄弟
+      // 节点，键事件沿焦点链派发，外壳收不到。焦点在面板内，这里一定收得到。
+      return CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.of(context).maybePop(),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: SizedBox(width: width, child: builder(context)),
+          ),
+        ),
       );
     },
     transitionBuilder: (context, animation, secondaryAnimation, child) {

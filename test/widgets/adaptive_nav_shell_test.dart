@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/window_size.dart';
 import 'package:njust_schedule/widgets/adaptive_nav_shell.dart';
@@ -159,5 +160,43 @@ void main() {
     await tester.tap(find.text('个人'));
     await tester.tap(find.text('个人'));
     expect(tapped, [2, 2]);
+  });
+
+  group('键盘快捷键', () {
+    Future<void> pressCtrl(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    }
+
+    testWidgets('Ctrl+2 / Ctrl+3 切到对应 tab', (tester) async {
+      final tapped = <int>[];
+      await pumpShell(tester, size: const Size(1200, 900), onTap: tapped.add);
+
+      await pressCtrl(tester, LogicalKeyboardKey.digit2);
+      await pressCtrl(tester, LogicalKeyboardKey.digit3);
+      expect(tapped, [1, 2]);
+    });
+
+    testWidgets('按当前 tab 的编号不重复回调', (tester) async {
+      final tapped = <int>[];
+      await pumpShell(
+        tester,
+        size: const Size(1200, 900),
+        index: 1,
+        onTap: tapped.add,
+      );
+
+      await pressCtrl(tester, LogicalKeyboardKey.digit2);
+      expect(tapped, isEmpty);
+    });
+
+    testWidgets('没有 Ctrl 的数字键不切页', (tester) async {
+      final tapped = <int>[];
+      await pumpShell(tester, size: const Size(1200, 900), onTap: tapped.add);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      expect(tapped, isEmpty);
+    });
   });
 }

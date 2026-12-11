@@ -38,6 +38,9 @@ import 'schedule_wide_layout.dart';
 import 'text_fit.dart';
 import 'transformed_background_image.dart';
 
+/// 课程卡右键菜单的入口。
+enum _CourseCardAction { details, edit, delete }
+
 class ScheduleGrid extends StatefulWidget {
   const ScheduleGrid({
     super.key,
@@ -221,6 +224,60 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               child: box,
             ),
     );
+  }
+
+  /// 课程卡的右键菜单。
+  ///
+  /// 只放三个入口：详情、编辑、删除（自定义课程才有）。自定义颜色不放进来：
+  /// 那块面板展开在详情卡内部、还要滚动到可见位置，脱离详情面板单独叫出来
+  /// 没有落点。
+  Future<void> _showCourseContextMenu(
+    CourseBlockData course,
+    Offset globalPosition,
+  ) async {
+    final overlay = Overlay.of(context).context.findRenderObject();
+    if (overlay is! RenderBox) return;
+    final isCustom = course.source == CourseDataSource.custom;
+    final isExam = course.source == CourseDataSource.exam;
+    final selected = await showMenu<_CourseCardAction>(
+      context: context,
+      position: RelativeRect.fromRect(
+        globalPosition & const Size(1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        const PopupMenuItem(
+          value: _CourseCardAction.details,
+          child: Text('课程详情'),
+        ),
+        // 考试安排来自教务，没有可编辑的载体，不留一个点了没反应的入口。
+        if (!isExam)
+          const PopupMenuItem(
+            value: _CourseCardAction.edit,
+            child: Text('编辑课程'),
+          ),
+        if (isCustom)
+          const PopupMenuItem(
+            value: _CourseCardAction.delete,
+            child: Text('删除课程'),
+          ),
+      ],
+    );
+    if (!mounted) return;
+    switch (selected) {
+      case null:
+        return;
+      case _CourseCardAction.details:
+        _showCourseDetails(course);
+      case _CourseCardAction.edit:
+        final updated = await _editCourse(course);
+        if (!mounted || updated == null) return;
+        // 编辑器自己落盘，课表靠 viewModel 的通知重建；这里再刷一次是兜住
+        // 「编辑器只把结果返回给调用方、不写存档」的情况。
+        setState(() {});
+      case _CourseCardAction.delete:
+        await _deleteCustomCourse(course);
+    }
   }
 
   void _showCourseDetails(CourseBlockData course) {
@@ -2095,6 +2152,14 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                             ),
                                             onTap: () =>
                                                 _showCourseDetails(course),
+                                            // 桌面与平板上右键等同于点开详情，
+                                            // 只是把「编辑 / 删除」直接摆出来，
+                                            // 省得为了改一门课先开面板再找按钮。
+                                            onSecondaryTapUp: (details) =>
+                                                _showCourseContextMenu(
+                                                  course,
+                                                  details.globalPosition,
+                                                ),
                                             child: Ink(
                                               decoration: BoxDecoration(
                                                 color: AppColors.courseCardColor(

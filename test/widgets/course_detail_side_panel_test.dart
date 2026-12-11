@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/window_size.dart';
 import 'package:njust_schedule/widgets/course_detail_side_panel.dart';
@@ -59,6 +60,17 @@ void main() {
         ),
       );
     }
+
+    testWidgets('Esc 关闭面板', (tester) async {
+      await tester.pumpWidget(host(() {}));
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('panel')), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('panel')), findsNothing);
+    });
 
     testWidgets('面板贴右侧、宽度 360、占满高度', (tester) async {
       await tester.pumpWidget(host(() {}));
