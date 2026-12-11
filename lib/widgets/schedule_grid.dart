@@ -28,6 +28,7 @@ import '../models/schedule_row_height_mode.dart';
 import 'agenda_editor_sheet.dart';
 import 'app_confirm_dialog.dart';
 import 'course_code_link.dart';
+import 'course_detail_side_panel.dart';
 import 'course_text_display.dart';
 import 'detail_row.dart';
 import 'app_color_picker.dart';
@@ -229,11 +230,15 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     // 面板内容在键盘弹出时需要自己往上顶：调色区里的颜色代码输入框在列表底部，
     // 只靠 ListView 滚动的话，键盘一起来它就被盖住了。
     final scrollController = ScrollController();
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
+    // 宽窗口改右侧滑出：底部弹层在平板横屏与桌面上会被拉成整屏宽，把课表整个
+    // 盖住，用户读详情时看不到这门课在星期几的哪几节。判据见
+    // course_detail_side_panel.dart。
+    final presentation = courseDetailPresentationFor(
+      WindowWidth.of(MediaQuery.sizeOf(context).width),
+    );
+    final isSidePanel = presentation == CourseDetailPresentation.sidePanel;
+
+    Widget buildContent(BuildContext sheetContext) {
         // 默认顺序来自 _relatedCourses（时长 → 起始节 → 课程名），再套上用户
         // 拖过的顺序。存档按「组合指纹」记录，同一个重叠组合排过一次就一直
         // 生效，换周次/换学期（组合不同）互不影响。
@@ -247,40 +252,70 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           builder: (context, setSheetState) {
             // 键盘高度：面板整体上移这么多，内容就不会被输入法压住。
             final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-            // 高度随内容自适应，最多占屏 88%，内容不多时不再留大片空白，
-            // 只有真正放不下时才允许滚动。可用高度要扣掉键盘，否则「最多 88%」
-            // 再加上键盘就会顶出屏幕。
-            final maxSheetHeight =
-                (MediaQuery.sizeOf(context).height - keyboardInset) * 0.88;
+            // 可用高度要扣掉键盘，否则「最多 88%」再加上键盘就会顶出屏幕。
+            final available =
+                MediaQuery.sizeOf(context).height - keyboardInset;
+            // 底部弹层按内容自适应，最多占屏 88%，内容不多时不留大片空白；
+            // 右侧面板贴满可用高度，否则内容少时会缩成一条，看着像没打开。
+            final maxSheetHeight = isSidePanel ? available : available * 0.88;
             return Padding(
               padding: EdgeInsets.only(bottom: keyboardInset),
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: maxSheetHeight),
+                constraints: BoxConstraints(
+                  maxHeight: maxSheetHeight,
+                  minHeight: isSidePanel ? available : 0,
+                ),
                 child: Container(
                   decoration: BoxDecoration(
                     color: AppColors.card(context),
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(32),
-                    ),
+                    // 右侧面板贴满高度，圆角只在左边，右边与窗口边缘齐平。
+                    borderRadius: isSidePanel
+                        ? const BorderRadius.horizontal(
+                            left: Radius.circular(24),
+                          )
+                        : const BorderRadius.vertical(
+                            top: Radius.circular(32),
+                          ),
                   ),
                   child: SafeArea(
                     top: false,
                     child: ListView(
                       controller: scrollController,
                       shrinkWrap: true,
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        isSidePanel ? 8 : 12,
+                        isSidePanel ? 12 : 20,
+                        20,
+                      ),
                       children: [
-                        Center(
-                          child: Container(
-                            width: 44,
-                            height: 5,
-                            decoration: BoxDecoration(
-                              color: AppColors.divider(context),
-                              borderRadius: BorderRadius.circular(999),
+                        // 拖拽条只在底部弹层上有意义：右侧面板没有下拉手势，
+                        // 换成右上角的关闭按钮。
+                        if (!isSidePanel) ...[
+                          Center(
+                            child: Container(
+                              width: 44,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: AppColors.divider(context),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
+                          const SizedBox(height: 12),
+                        ] else
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: IconButton(
+                              tooltip: '关闭',
+                              onPressed: () => Navigator.of(context).pop(),
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                Icons.close_rounded,
+                                color: AppColors.textSecondary(context),
+                              ),
+                            ),
+                          ),
                         if (courses.length == 1) ...[
                           Text(
                             '课程详情',
@@ -358,8 +393,17 @@ class _ScheduleGridState extends State<ScheduleGrid> {
             );
           },
         );
-      },
-    ).whenComplete(scrollController.dispose);
+    }
+
+    final route = isSidePanel
+        ? showCourseDetailSidePanel(context, builder: buildContent)
+        : showModalBottomSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: buildContent,
+          );
+    route.whenComplete(scrollController.dispose);
   }
 
   /// 详情面板里的重叠课程列表：多门课时可以长按拖动改变上下顺序。
