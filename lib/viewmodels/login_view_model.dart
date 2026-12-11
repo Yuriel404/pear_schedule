@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../models/account_type.dart';
+import '../models/saved_account.dart';
 import '../models/student_id.dart';
 import '../repositories/scores_repository.dart';
 import '../repositories/schedule_repository.dart';
@@ -86,6 +87,19 @@ class LoginViewModel extends ViewModel {
   bool get savedIsGraduateAccount => _account.savedIsGraduateAccount;
   String? get savedPassword => _account.savedPassword;
   String? get savedUsername => _account.savedUsername;
+
+  /// 本机保存过的账号（当前账号置顶，其余按最近使用倒序）。
+  List<SavedAccount> get savedAccounts => _account.savedAccounts;
+
+  /// 当前登录态对应的学号；退出登录后为空，但 [savedAccounts] 里的记录仍在。
+  String? get activeStudentId =>
+      _account.isLoggedIn ? _account.lastLoginStudentId : null;
+
+  Future<bool> Function(String studentId) get switchAccount =>
+      _session.switchAccount;
+  Future<void> Function(String studentId) get removeSavedAccount =>
+      _account.removeSavedAccount;
+
   List<ScoreEntry> get scores => _scores.scores;
   Future<void> Function(String) get selectSemester => _session.selectSemester;
   String? get semesterName => _schedule.semesterName;

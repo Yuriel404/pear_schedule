@@ -263,6 +263,9 @@ class SessionActions extends ChangeNotifier {
         jitter: jitter,
       );
       if (succeeded) {
+        // 姓名存在账号列表里，列表才能显示「张三」而不是一串学号；
+        // 同号重登时也会跟着更新（改名、旧版本没存到）。
+        await _account.rememberAccountName(_schedule.studentName ?? '');
         _diagnostics?.add(
           step: '登录并同步（$_accountKindLabel）',
           detail: '成功，当前学期 ${_schedule.semesterName ?? '未知'}',
@@ -312,6 +315,9 @@ class SessionActions extends ChangeNotifier {
         jitter: false,
       );
       if (succeeded) {
+        // 扫码登录的账号同样把姓名存进列表，只是不保存密码（没有密码），
+        // 列表里能看出是谁、但不能一键切回。
+        await _account.rememberAccountName(_schedule.studentName ?? '');
         _diagnostics?.add(
           step: '登录并同步（二维码）',
           detail: '成功，当前学期 ${_schedule.semesterName ?? '未知'}',
@@ -612,5 +618,48 @@ class SessionActions extends ChangeNotifier {
     }
     await _account.logout();
     notifyListeners();
+  }
+
+  /// 切换到本机保存过的另一个账号。
+  ///
+  /// 走「退出当前 → 用保存的凭据重新登录」这条路，不试图搬运会话 Cookie：
+  /// 会话只有一个落盘位置，且清除路径（[NjustJwcService.clearSession]）在
+  /// 清空学号之后才触发，拿不到归属，无法逐账号保存。相比之下重新登录多花
+  /// 几秒，但每一步都是原本就在跑的那条登录链，出错面小。
+  ///
+  /// 有三种情况直接返回 false，由界面给出对应提示：
+  /// - 目标账号不在本机（被移除或学号写错）；
+  /// - 目标账号没有保存密码（扫码登录的账号）——没有密码就无法重新登录；
+  /// - 已经在用这个账号且仍处于登录态。
+  ///
+  /// 切到已登录的同一账号时返回 true 且不做任何事，避免误点导致一次多余
+  /// 的重新登录把会话踢掉。
+  Future<bool> switchAccount(String studentId) async {
+    final target = AccountRepository.studentIdOf(studentId);
+    if (_running || target.isEmpty) return false;
+    final account = _account.savedAccounts
+        .where((item) => item.studentId == target)
+        .firstOrNull;
+    if (account == null) {
+      _error = '这个账号不在本机保存的列表里';
+      notifyListeners();
+      return false;
+    }
+    if (!account.hasPassword) {
+      _error = '该账号没有保存密码，请重新登录';
+      notifyListeners();
+      return false;
+    }
+    if (_account.isLoggedIn && _account.lastLoginStudentId == target) {
+      return true;
+    }
+    _error = null;
+    // 先退出：清掉当前会话与当前凭据，避免新登录复用上一个账号的 Cookie。
+    await logout();
+    return loginAndSync(
+      username: account.studentId,
+      password: account.password,
+      refreshScores: true,
+    );
   }
 }
