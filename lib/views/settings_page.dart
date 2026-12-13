@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_page_route.dart';
 import '../app/app_scope.dart';
 import '../app/feature_entries.dart';
 import '../app/motion_spec.dart';
@@ -226,7 +227,8 @@ class SettingsPage extends StatelessWidget {
                                       detail: '设置 → 学期开始日期',
                                     );
                                     Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
+                                      appPageRoute<void>(
+                                        context: context,
                                         builder: (_) =>
                                             const CampusCalendarPage(),
                                         settings: const RouteSettings(
@@ -435,7 +437,8 @@ class SettingsPage extends StatelessWidget {
                             title: '网络连接方式',
                             description: '直连、自动或仅 WebVPN，带通道自检',
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              appPageRoute<void>(
+                                context: context,
                                 builder: (_) =>
                                     const NetworkChannelSettingsPage(),
                                 settings: const RouteSettings(
@@ -479,7 +482,8 @@ class SettingsPage extends StatelessWidget {
                             title: '课表同步',
                             description: '自动更新策略、启动时同步、上次同步时间',
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              appPageRoute<void>(
+                                context: context,
                                 builder: (_) =>
                                     const ScheduleSyncSettingsPage(),
                                 settings: const RouteSettings(
@@ -494,7 +498,8 @@ class SettingsPage extends StatelessWidget {
                             title: '时间轴与网格',
                             description: '小节起止时间、网格横线与竖线',
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              appPageRoute<void>(
+                                context: context,
                                 builder: (_) =>
                                     const TimelineGridSettingsPage(),
                                 settings: const RouteSettings(
@@ -509,7 +514,8 @@ class SettingsPage extends StatelessWidget {
                             title: '课程卡片',
                             description: '重叠课程偏移、备注星标、节次显示',
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              appPageRoute<void>(
+                                context: context,
                                 builder: (_) => const CourseCardSettingsPage(),
                                 settings: const RouteSettings(
                                   name: '/settings/course-card',
@@ -523,7 +529,8 @@ class SettingsPage extends StatelessWidget {
                             title: '当前时刻指示',
                             description: '进度横线、全列底色、进度底色、列描边',
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              appPageRoute<void>(
+                                context: context,
                                 builder: (_) =>
                                     const TodayIndicatorSettingsPage(),
                                 settings: const RouteSettings(
@@ -541,7 +548,8 @@ class SettingsPage extends StatelessWidget {
                               title: '桌面组件与实时通知',
                               description: '今日课程、下一节、周课表与状态栏实时通知',
                               onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
+                                appPageRoute<void>(
+                                  context: context,
                                   builder: (_) => const WidgetSettingsPage(),
                                   settings: const RouteSettings(
                                     name: '/settings/widgets',
@@ -556,7 +564,8 @@ class SettingsPage extends StatelessWidget {
                             title: '周次变化提醒',
                             description: '下周新开课、结课与调课',
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              appPageRoute<void>(
+                                context: context,
                                 builder: (_) => const WeekChangeSettingsPage(),
                                 settings: const RouteSettings(
                                   name: '/settings/week-change',
@@ -570,7 +579,8 @@ class SettingsPage extends StatelessWidget {
                             title: '地点显示',
                             description: '隐藏「江阴」、补注教学楼',
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              appPageRoute<void>(
+                                context: context,
                                 builder: (_) =>
                                     const LocationDisplaySettingsPage(),
                                 settings: const RouteSettings(
@@ -589,7 +599,8 @@ class SettingsPage extends StatelessWidget {
                                 context,
                               ).diagnostics.addAction('打开导出到日历');
                               Navigator.of(context).push(
-                                MaterialPageRoute<void>(
+                                appPageRoute<void>(
+                                  context: context,
                                   builder: (_) => const CalendarExportPage(),
                                   settings: const RouteSettings(
                                     name: '/calendar-export',
@@ -633,7 +644,8 @@ class SettingsPage extends StatelessWidget {
                             title: '主题',
                             description: '深浅色模式、提示条样式',
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              appPageRoute<void>(
+                                context: context,
                                 builder: (_) => const ThemeSettingsPage(),
                                 settings: const RouteSettings(
                                   name: '/settings/theme',
@@ -647,7 +659,8 @@ class SettingsPage extends StatelessWidget {
                             title: '底部导航栏',
                             description: '悬浮或贴底、内容是否从下方穿过',
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              appPageRoute<void>(
+                                context: context,
                                 builder: (_) => const NavBarSettingsPage(),
                                 settings: const RouteSettings(
                                   name: '/settings/nav-bar',
@@ -661,7 +674,8 @@ class SettingsPage extends StatelessWidget {
                             title: '应用中心',
                             description: '入口布局与常用置顶',
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              appPageRoute<void>(
+                                context: context,
                                 builder: (_) => const AppCenterSettingsPage(),
                                 settings: const RouteSettings(
                                   name: '/settings/app-center',
@@ -679,7 +693,8 @@ class SettingsPage extends StatelessWidget {
                                 context,
                               ).diagnostics.addAction('打开缓存清理');
                               Navigator.of(context).push(
-                                MaterialPageRoute<void>(
+                                appPageRoute<void>(
+                                  context: context,
                                   builder: (_) => const StorageCleanupPage(),
                                   settings: const RouteSettings(
                                     name: '/storage-cleanup',
@@ -694,7 +709,8 @@ class SettingsPage extends StatelessWidget {
                             title: '备份与恢复',
                             description: '导出自定义课程、备注、背景图与设置',
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              appPageRoute<void>(
+                                context: context,
                                 builder: (_) => const BackupPage(),
                                 settings: const RouteSettings(
                                   name: '/settings/backup',
@@ -724,7 +740,7 @@ class SettingsPage extends StatelessWidget {
     if (entry == null || !context.mounted) return;
     await Navigator.of(
       context,
-    ).push(MaterialPageRoute<void>(builder: entry.builder));
+    ).push(appPageRoute<void>(context: context, builder: entry.builder));
   }
 
   Future<void> _pickStartDate(
@@ -817,7 +833,8 @@ class SettingsPage extends StatelessWidget {
             title: '数据收集与隐私政策',
             description: '数据收集开关、收集内容说明与隐私政策全文',
             onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
+              appPageRoute<void>(
+                context: context,
                 builder: (_) => const DataPrivacySettingsPage(),
                 settings: const RouteSettings(name: '/settings/data-privacy'),
               ),
@@ -867,7 +884,8 @@ class SettingsPage extends StatelessWidget {
             onTap: () {
               AppScope.of(context).diagnostics.addAction('打开考试与成绩提醒');
               Navigator.of(context).push(
-                MaterialPageRoute<void>(
+                appPageRoute<void>(
+                  context: context,
                   builder: (_) => const ExamScoreSettingsPage(),
                   settings: const RouteSettings(name: '/settings/exam-score'),
                 ),
@@ -1096,7 +1114,8 @@ Widget _buildCourseColorSchemeCard(BuildContext context) {
       color: Colors.transparent,
       child: InkWell(
         onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
+          appPageRoute<void>(
+            context: context,
             builder: (_) => const CourseColorSetsPage(),
             settings: const RouteSettings(name: '/settings/theme/colors'),
           ),
