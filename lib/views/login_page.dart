@@ -2547,7 +2547,7 @@ class _ForceSingleSessionOption extends StatelessWidget {
           tooltip: '了解这项设置',
           visualDensity: VisualDensity.compact,
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           icon: Icon(
             Icons.help_outline_rounded,
             size: 16,

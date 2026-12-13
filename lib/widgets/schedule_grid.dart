@@ -3272,8 +3272,8 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                       icon: const Icon(Icons.colorize_rounded, size: 18),
                     ),
                     suffixIconConstraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
+                      minWidth: 44,
+                      minHeight: 44,
                     ),
                   ),
                   inputFormatters: [
@@ -3677,7 +3677,7 @@ class _CourseAgendaSection extends StatelessWidget {
               tooltip: entry.done ? '标记为未完成' : '标记为已完成',
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               iconSize: 19,
               onPressed: () => agenda.toggleDone(entry.id),
               icon: Icon(

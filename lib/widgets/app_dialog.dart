@@ -262,7 +262,7 @@ class AppDialog extends StatelessWidget {
             // 让关闭按钮与标题首行视觉对齐，而不是把标题顶下去。
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           ),
       ],
     );

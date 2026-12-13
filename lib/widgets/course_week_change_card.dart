@@ -107,7 +107,7 @@ class CourseWeekChangeCard extends StatelessWidget {
               IconButton(
                 tooltip: '知道了',
                 visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                 padding: EdgeInsets.zero,
                 icon: const Icon(Icons.close_rounded, size: 16),
                 onPressed: () => unawaited(reminder.dismissCard()),
