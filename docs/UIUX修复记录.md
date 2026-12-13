@@ -75,11 +75,14 @@
   `DraggableScrollableSheet` + snap：默认半屏，可拉到 92% 全屏。
 - 备份页 3 个 `AlertDialog` 迁移到 `showAppDialog`：空口令恢复、恢复口令
   输入、恢复完成提示。
+- 应用中心 → 功能页改用 shared-axis X 转场（水平推进 + 淡入，返回略快），
+  并遵循系统「减弱动效」；设置页列表支持拖动收起键盘。
+- 新增 200% 字体缩放的共享组件冒烟测试（卡片/空态/弹窗）。
 
 ## 验证
 
 - `flutter analyze`：No issues found。
-- `flutter test`：1668 passed，3 failed。3 个失败均为环境限制，不是本次改动引入：
+- `flutter test`：1671 passed，3 failed。3 个失败均为环境限制，不是本次改动引入：
   - `test/tools/web_server_security_test.dart`：Windows 创建符号链接需要
     Developer Mode/管理员权限（`errno 1314`）。
   - `test/services/session_failure_diagnostics_test.dart` 的超时用例：本机
@@ -87,7 +90,7 @@
 - 新增/更新回归测试：`test/app/app_colors_semantic_test.dart`、
   `test/app/course_card_ink_test.dart`、`test/app/hero_surface_test.dart`、
   `test/widgets/app_section_card_test.dart`、`test/widgets/apps_page_layout_test.dart`、
-  `test/widgets/app_page_body_test.dart`。
+  `test/widgets/app_page_body_test.dart`、`test/widgets/text_scale_test.dart`。
 
 ## 未完成 / 有意保留
 
@@ -103,8 +106,9 @@
 - **M-01 共享元素**：课程卡 → 课程详情已接 Hero；应用中心入口 → 功能页、
   成绩 → 报告仍未做。
 - **M-02 页面转场 / M-03 snap sheet**：`showAppSheet` 已统一路由层参数，
-  两个长列表选择器已支持 `[0.5, 0.92]` detents；页面转场仍是统一的
-  fade + 3% 上移，尚未拆成 shared axis 三种。
+  两个长列表选择器已支持 `[0.5, 0.92]` detents；应用中心入口已用 shared-axis
+  X，其他页面仍是统一的 fade + 3% 上移。
 - **I-09 设置页搜索**：未做。
 - **I-10 自适应宽屏**：已做正文最大宽度居中；还没有平板双栏 / 桌面导航。
-- **A-03 字体缩放 / A-05 键盘导航**：未做系统性测试与适配。
+- **A-03 字体缩放 / A-05 键盘导航**：已补共享组件的 200% 字体冒烟测试，
+  设置页支持拖动收起键盘；还没有全页面 fontScale 回归与完整键盘焦点顺序。

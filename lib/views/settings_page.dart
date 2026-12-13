@@ -57,6 +57,7 @@ class SettingsPage extends StatelessWidget {
           body: AppPageBody(
             maxWidth: 760,
             child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.fromLTRB(
                 16,
                 12,
