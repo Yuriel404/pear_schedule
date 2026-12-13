@@ -28,6 +28,7 @@ import '../widgets/data_collection_consent.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/app_page_body.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/app_color_picker.dart';
 import '../data/theme_preset_colors.dart';
@@ -1046,9 +1047,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
       detail: privacyPolicyUrl,
       isError: true,
     );
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('无法打开隐私政策，请检查网络后重试')));
+    AppToast.show(context, '无法打开隐私政策，请检查网络后重试', error: true);
   }
 }
 
@@ -2196,16 +2195,11 @@ Future<void> _applySnackBarStyle(BuildContext context, bool floating) async {
   final settings = AppScope.of(context).settings;
   final messenger = ScaffoldMessenger.of(context);
   await settings.setFloatingSnackBar(floating);
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(
-          floating ? '提示：现在是 Toast，悬浮在内容上方' : '提示：现在是 SnackBar，贴底并撑满宽度',
-        ),
-        duration: const Duration(milliseconds: 2200),
-      ),
-    );
+  AppToast.showOn(
+    messenger,
+    floating ? '提示：现在是 Toast，悬浮在内容上方' : '提示：现在是 SnackBar，贴底并撑满宽度',
+    duration: const Duration(milliseconds: 2200),
+  );
 }
 
 /// 「时间轴与网格」二级设置页。

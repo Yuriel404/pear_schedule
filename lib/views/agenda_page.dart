@@ -14,6 +14,7 @@ import '../widgets/agenda_course_sheet.dart';
 import '../widgets/day_agenda_view.dart';
 import '../widgets/agenda_editor_sheet.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/app_toast.dart';
 
 /// 日程页：单日时间轴 + 未安排待办。
 ///
@@ -266,17 +267,14 @@ class _AgendaPageState extends State<AgendaPage> {
   void _showMovedSnack(AgendaViewModel viewModel, DateTime date) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('已保存至 ${date.month} 月 ${date.day} 日'),
-          action: SnackBarAction(
-            label: '查看',
-            onPressed: () => viewModel.selectDate(date),
-          ),
-        ),
-      );
+    AppToast.showOn(
+      messenger,
+      '已保存至 ${date.month} 月 ${date.day} 日',
+      action: SnackBarAction(
+        label: '查看',
+        onPressed: () => viewModel.selectDate(date),
+      ),
+    );
   }
 
   Widget _buildMonthRow(AgendaViewModel viewModel) {
@@ -597,9 +595,7 @@ class _AgendaPageState extends State<AgendaPage> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 }
 

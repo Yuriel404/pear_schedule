@@ -16,6 +16,7 @@ import '../services/payment_link_service.dart';
 import '../services/yff_energy_service.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_section_card.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 江阴校区宿舍电费。
@@ -34,8 +35,9 @@ class JiangyinDormEnergyPage extends StatefulWidget {
 }
 
 class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
-  late final SettingsRepository _settings = AppScope.of(context)
-      .settingsRepository;
+  late final SettingsRepository _settings = AppScope.of(
+    context,
+  ).settingsRepository;
   final YffEnergyService _service = YffEnergyService();
 
   // 学生宿舍：楼栋号 + 宿舍号。
@@ -460,7 +462,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
   }
 
   void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   void _handlePaste(String raw) {
@@ -595,7 +597,10 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
                 const SizedBox(height: 12),
                 Text(
                   _bindError!,
-                  style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.error),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
                 ),
               ],
               const SizedBox(height: 18),
@@ -652,7 +657,10 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 14),
           child: Text(
             '栋',
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondary(context)),
+            style: TextStyle(
+              fontSize: 13,
+              color: AppColors.textSecondary(context),
+            ),
           ),
         ),
         Expanded(
@@ -677,7 +685,10 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
           padding: const EdgeInsets.fromLTRB(8, 0, 0, 14),
           child: Text(
             '室',
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondary(context)),
+            style: TextStyle(
+              fontSize: 13,
+              color: AppColors.textSecondary(context),
+            ),
           ),
         ),
         IconButton(
@@ -869,7 +880,12 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
       onRefresh: _loadAll,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + bottomSafePadding(context)),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          16 + bottomSafePadding(context),
+        ),
         children: [
           if (_error != null) ...[
             _InlineNotice(message: _error!),
@@ -1095,7 +1111,9 @@ class _BalanceCard extends StatelessWidget {
                   fontSize: 34,
                   fontWeight: FontWeight.w700,
                   height: 1.1,
-                  color: warning ? colors.error : AppColors.textPrimary(context),
+                  color: warning
+                      ? colors.error
+                      : AppColors.textPrimary(context),
                 ),
               ),
               const SizedBox(width: 4),
@@ -1112,7 +1130,10 @@ class _BalanceCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _Metric(label: '昨日用电', value: '${formatKwh(room.yesterdayKwh)} 度'),
+              _Metric(
+                label: '昨日用电',
+                value: '${formatKwh(room.yesterdayKwh)} 度',
+              ),
               _MeterMetric(
                 statusName: room.statusName,
                 switchState: room.switchState,
@@ -1179,7 +1200,9 @@ class _MeterMetric extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
-                  color: warning ? colors.error : AppColors.textPrimary(context),
+                  color: warning
+                      ? colors.error
+                      : AppColors.textPrimary(context),
                 ),
               ),
               if (switchState.isNotEmpty)
@@ -1424,10 +1447,7 @@ class _ActionRow extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: TextButton(
-                onPressed: onClear,
-                child: const Text('清除宿舍'),
-              ),
+              child: TextButton(onPressed: onClear, child: const Text('清除宿舍')),
             ),
           ],
         ),
@@ -1519,9 +1539,7 @@ class _RechargeSheetState extends State<_RechargeSheet> {
     if (url == null) return;
     final opened = await openAlipayPayment(url);
     if (opened || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('未检测到支付宝，请改用微信支付')),
-    );
+    AppToast.show(context, '未检测到支付宝，请改用微信支付', error: true);
   }
 
   /// 展开二维码并把面板滚到底部，避免二维码落在可视区外。
@@ -1552,9 +1570,7 @@ class _RechargeSheetState extends State<_RechargeSheet> {
       if (data == null) {
         if (!mounted) return;
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('保存二维码失败，请重试')),
-        );
+        AppToast.show(context, '保存二维码失败，请重试', error: true);
         return;
       }
       final result = await saveImageToGallery(
@@ -1569,15 +1585,11 @@ class _RechargeSheetState extends State<_RechargeSheet> {
       );
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(result.message)));
+      AppToast.show(context, result.message);
     } catch (_) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('保存二维码失败，请重试')),
-      );
+      AppToast.show(context, '保存二维码失败，请重试', error: true);
     }
   }
 
@@ -1801,7 +1813,11 @@ class _InlineNotice extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline_rounded, size: 18, color: colors.onErrorContainer),
+          Icon(
+            Icons.error_outline_rounded,
+            size: 18,
+            color: colors.onErrorContainer,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
