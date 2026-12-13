@@ -116,10 +116,39 @@ Color _solveLightness(
 Color onDarkCourseSurface(Color surface) =>
     surface.computeLuminance() > 0.35 ? const Color(0xFF241F35) : Colors.white;
 
-/// 深色卡片底色的中间调，用于卡片内的次一级说明文字。
-Color secondaryOnDarkCourseSurface(Color surface) {
-  final base = onDarkCourseSurface(surface);
-  return base == Colors.white
-      ? Colors.white.withValues(alpha: 0.78)
-      : const Color(0xFF4A4160);
+/// 对比度（WCAG 相对亮度公式），仅用于在两种墨色里挑更清楚的那个。
+double _contrastRatio(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  final lighter = la > lb ? la : lb;
+  final darker = la > lb ? lb : la;
+  return (lighter + 0.05) / (darker + 0.05);
 }
+
+/// 课程卡片正文墨色：按卡片实际亮度在深/浅两种墨色里选对比更高的那个。
+///
+/// 不能按「深色主题就白字、浅色主题就深字」硬分：浅色主题的课程卡是各种
+/// 柔和色（从浅黄到中紫都有），用户还能给单门课自选任意 Hex，同一个
+/// `textPrimary` 在蓝卡上够、在紫卡上就不够。这里对每张卡的实际底色算一次，
+/// 哪种墨色对比度高用哪种（分界约在亮度 0.24，两端都能做到 ≥4.5:1）。
+Color courseCardInk(Color surface) {
+  const darkInk = Color(0xFF241F35);
+  return _contrastRatio(darkInk, surface) >=
+          _contrastRatio(Colors.white, surface)
+      ? darkInk
+      : Colors.white;
+}
+
+/// 课程卡片次要文字（教室 / 节次）墨色，比正文弱一档但仍要能读。
+///
+/// 深底用 84% 白（在深色卡 ≈6.6:1），浅底用压深的灰紫（最深的柔和色卡上也有
+/// 4.6:1 以上）。此前直接复用 `AppColors.textSecondary`（#665C7E），在蓝/紫
+/// 课程卡上只有 2.4~3.9:1。
+Color courseCardMutedInk(Color surface) {
+  final ink = courseCardInk(surface);
+  return ink == Colors.white
+      ? Colors.white.withValues(alpha: 0.84)
+      : const Color(0xFF3F3557);
+}
+
+

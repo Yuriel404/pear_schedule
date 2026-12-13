@@ -336,7 +336,8 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                                   viewModel.refreshFreeClassrooms();
                                 },
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.accentDeep(context),
+                            backgroundColor: AppColors.accentButtonSurface(context),
+                            foregroundColor: Colors.white,
                             disabledBackgroundColor: AppColors.divider(context),
                             minimumSize: const Size.fromHeight(42),
                             padding: const EdgeInsets.symmetric(vertical: 10),

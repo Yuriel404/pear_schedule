@@ -335,7 +335,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 fontSize: 11.5,
                 height: 1.4,
                 fontWeight: FontWeight.w600,
-                color: const Color(0xFFB26A00),
+                color: AppColors.warning(context),
               ),
             ),
           ),
@@ -360,7 +360,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             icon: const Icon(Icons.ios_share_rounded, size: 18),
             label: const Text('导出并分享全部日志'),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
           ),
@@ -426,11 +427,11 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
     final record = entry.http;
     final textSecondary = AppColors.textSecondary(context);
     final accent = entry.isError
-        ? const Color(0xFFB42318)
+        ? AppColors.danger(context)
         : entry.isAction
         ? const Color(0xFF3A6EA5)
         : entry.isResult
-        ? const Color(0xFF2E9E6B)
+        ? AppColors.success(context)
         : AppColors.accentDeep(context);
 
     return Container(

@@ -540,7 +540,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                 heroTag: 'schedule-day-agenda-fab',
                 tooltip: '新建日程或待办',
                 onPressed: _createAgendaEntry,
-                backgroundColor: AppColors.accentDeep(context),
+                backgroundColor: AppColors.accentButtonSurface(context),
                 foregroundColor: Colors.white,
                 child: const Icon(Icons.add_rounded),
               ),

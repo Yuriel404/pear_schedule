@@ -623,13 +623,13 @@ class _TypeBadge extends StatelessWidget {
   final LostFoundType type;
 
   /// 失物用橙、招领用绿：橙代表「着急找回」，绿代表「可以认领」。
-  static const Color _lostColor = Color(0xFFE0742F);
-  static const Color _foundColor = Color(0xFF2E9E6B);
+  static Color _lostColor(BuildContext context) => AppColors.warning(context);
+  static Color _foundColor(BuildContext context) => AppColors.success(context);
 
   @override
   Widget build(BuildContext context) {
     final isLost = type == LostFoundType.lost;
-    final color = isLost ? _lostColor : _foundColor;
+    final color = isLost ? _lostColor(context) : _foundColor(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       decoration: BoxDecoration(

@@ -10,6 +10,7 @@ import '../services/baidu_netdisk_service.dart';
 import '../services/baidu_oauth_link_service.dart';
 import '../services/backup_service.dart';
 import '../widgets/cloud_backup_restore_sheet.dart';
+import '../widgets/app_toast.dart';
 
 class BaiduCloudBackupCard extends StatefulWidget {
   const BaiduCloudBackupCard({
@@ -362,11 +363,7 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
     _toast('已断开百度网盘');
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _toast(String message) => AppToast.show(context, message);
 
   void _setProgress(String label, double? fraction) {
     if (!mounted) return;
@@ -534,10 +531,10 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
               const SizedBox(height: 8),
               Text(
                 _error!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.5,
                   height: 1.5,
-                  color: Color(0xFFB42318),
+                  color: AppColors.danger(context),
                 ),
               ),
             ],

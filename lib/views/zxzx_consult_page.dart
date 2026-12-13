@@ -14,6 +14,7 @@ import '../widgets/app_field.dart';
 import '../widgets/feature_disclaimer_gate.dart';
 import '../widgets/list_skeleton.dart';
 import 'zxzx_consult_ask_page.dart';
+import '../widgets/app_toast.dart';
 
 /// 师生服务平台（ehall 微应用 zxzxapp，在线咨询）。
 ///
@@ -216,11 +217,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     }
   }
 
-  void _snack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _snack(String message) => AppToast.show(context, message);
 
   @override
   Widget build(BuildContext context) {
@@ -883,12 +880,12 @@ class _StateBadge extends StatelessWidget {
 
   final ZxzxConsultItem item;
 
-  static const Color _doneColor = Color(0xFF2E9E6B);
-  static const Color _pendingColor = Color(0xFFE0742F);
+  static Color _doneColor(BuildContext context) => AppColors.success(context);
+  static Color _pendingColor(BuildContext context) => AppColors.warning(context);
 
   @override
   Widget build(BuildContext context) {
-    final color = item.replied ? _doneColor : _pendingColor;
+    final color = item.replied ? _doneColor(context) : _pendingColor(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       decoration: BoxDecoration(

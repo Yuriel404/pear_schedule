@@ -9,6 +9,7 @@ import '../services/backup_service.dart';
 import '../services/github_oauth_link_service.dart';
 import '../services/github_release_backup_service.dart';
 import '../widgets/cloud_backup_restore_sheet.dart';
+import '../widgets/app_toast.dart';
 
 class GitHubReleaseBackupCard extends StatefulWidget {
   const GitHubReleaseBackupCard({
@@ -455,11 +456,7 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
     _toast('已清除 GitHub 授权，云端备份未删除');
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _toast(String message) => AppToast.show(context, message);
 
   String _describe(Object error) =>
       error.toString().replaceFirst('Exception: ', '');
@@ -570,10 +567,10 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
             const SizedBox(height: 8),
             Text(
               _error!,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 height: 1.5,
-                color: Color(0xFFB42318),
+                color: AppColors.danger(context),
               ),
             ),
           ],

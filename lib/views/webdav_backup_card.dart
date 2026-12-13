@@ -7,6 +7,7 @@ import '../app/app_colors.dart';
 import '../services/backup_service.dart';
 import '../services/webdav_backup_service.dart';
 import '../widgets/cloud_backup_restore_sheet.dart';
+import '../widgets/app_toast.dart';
 
 /// WebDAV 云端备份卡片。
 ///
@@ -313,11 +314,7 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
   TextStyle? _buttonTextStyle(BuildContext context, double fontSize) =>
       Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: fontSize);
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _toast(String message) => AppToast.show(context, message);
 
   @override
   Widget build(BuildContext context) {
@@ -430,7 +427,8 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
             FilledButton(
               onPressed: _busy ? null : () => unawaited(_connect()),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accentDeep(context),
+                backgroundColor: AppColors.accentButtonSurface(context),
+                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 18,
                   vertical: 12,
@@ -467,10 +465,10 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
       children: [
         Row(
           children: [
-            const Icon(
+            Icon(
               Icons.check_circle_rounded,
               size: 15,
-              color: Color(0xFF3E9C67),
+              color: AppColors.success(context),
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -500,7 +498,8 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
             FilledButton.icon(
               onPressed: _busy ? null : () => unawaited(_upload()),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accentDeep(context),
+                backgroundColor: AppColors.accentButtonSurface(context),
+                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 11,

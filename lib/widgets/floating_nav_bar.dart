@@ -300,7 +300,7 @@ class _NavItemState extends State<_NavItem> {
     final selected = widget.selected;
     final dark = AppColors.isDark(context);
     final color = selected
-        ? AppColors.accentDeep(context)
+        ? AppColors.navSelected(context)
         : AppColors.textSecondary(context);
     return Expanded(
       child: PressScale(

@@ -22,6 +22,7 @@ import 'widget_settings_page.dart';
 import 'week_change_settings_page.dart';
 import '../repositories/settings_repository.dart';
 import '../widgets/clock_skew_notice.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/data_collection_consent.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -220,10 +221,23 @@ class SettingsPage extends StatelessWidget {
                             SizedBox(
                               width: double.infinity,
                               child: OutlinedButton(
-                                onPressed: AppScope.of(
-                                  context,
-                                ).settings.clearSemesterStartDate,
+                                onPressed: () async {
+                                  // 清除开学日期会改变整份课表的周次换算，
+                                  // 误触后只能凭记忆重新填；先确认再执行。
+                                  final confirmed = await showAppConfirmDialog(
+                                    context,
+                                    title: '清除开学日期',
+                                    message:
+                                        '清除后无法按开学日期推算当前周次，课表、周次变化提醒都会受影响。\n可以稍后通过「同步开学日期」或手动填写恢复。',
+                                    confirmLabel: '清除',
+                                  );
+                                  if (!confirmed || !context.mounted) return;
+                                  await AppScope.of(
+                                    context,
+                                  ).settings.clearSemesterStartDate();
+                                },
                                 style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.danger(context),
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 14,
                                   ),

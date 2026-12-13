@@ -154,7 +154,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                         ? null
                         : () => _clear(Set<StorageCleanupTarget>.of(_selected)),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.accentDeep(context),
+                      backgroundColor: AppColors.accentButtonSurface(context),
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),

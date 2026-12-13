@@ -9,6 +9,7 @@ import '../app/app_scope.dart';
 import '../repositories/settings_repository.dart';
 import '../services/widget_pin_service.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/app_toast.dart';
 
 /// 桌面小组件与 Android 课程实时通知设置。
 class WidgetSettingsPage extends StatelessWidget {
@@ -207,11 +208,8 @@ class WidgetSettingsPage extends StatelessWidget {
     );
   }
 
-  void _toast(BuildContext context, String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _toast(BuildContext context, String message) =>
+      AppToast.show(context, message);
 
   Future<void> _setNotificationEnabled(
     BuildContext context,

@@ -26,6 +26,8 @@ import '../services/web_proxy_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
+import '../widgets/app_confirm_dialog.dart';
+import '../widgets/app_field.dart';
 import '../widgets/cached_network_image.dart';
 import '../widgets/collapsible_release_notes.dart';
 import '../widgets/floating_nav_bar.dart';
@@ -305,7 +307,8 @@ class _LoginPageState extends State<LoginPage> {
                 FilledButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.accentDeep(context),
+                    backgroundColor: AppColors.accentButtonSurface(context),
+                    foregroundColor: Colors.white,
                   ),
                   child: const Text('知道了'),
                 ),
@@ -1090,7 +1093,8 @@ class _LoginCardState extends State<LoginCard> {
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accentDeep(context),
+                backgroundColor: AppColors.accentButtonSurface(context),
+                foregroundColor: Colors.white,
               ),
               child: const Text('知道了'),
             ),
@@ -1433,9 +1437,8 @@ class _LoginCardState extends State<LoginCard> {
                                         ? null
                                         : _submit,
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: AppColors.accentDeep(
-                                        context,
-                                      ),
+                                      backgroundColor: AppColors.accentButtonSurface(context),
+                                      foregroundColor: Colors.white,
                                       padding: const EdgeInsets.symmetric(
                                         vertical: 16,
                                       ),
@@ -1730,7 +1733,8 @@ class _LoggedInPanel extends StatelessWidget {
           child: FilledButton(
             onPressed: isLoading ? null : onRefresh,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
             child: isLoading
@@ -1759,8 +1763,18 @@ class _LoggedInPanel extends StatelessWidget {
               child: OutlinedButton(
                 onPressed: isLoading
                     ? null
-                    : () {
+                    : () async {
                         AppScope.of(context).diagnostics.addAction('退出登录');
+                        // 退出会清掉已保存的学号、密码与会话，误触不可撤销：
+                        // 先确认再执行（此前是点一下直接退出）。
+                        final confirmed = await showAppConfirmDialog(
+                          context,
+                          title: '退出登录',
+                          message:
+                              '将清除已保存的学号、密码与登录会话，下次使用需要重新登录。\n本地课程、备注与设置会保留。',
+                          confirmLabel: '退出登录',
+                        );
+                        if (!confirmed || !context.mounted) return;
                         onLogout();
                       },
                 style: OutlinedButton.styleFrom(
@@ -2442,18 +2456,19 @@ class _InputFieldState extends State<_InputField> {
 
   @override
   Widget build(BuildContext context) {
+    // 未聚焦时也要看得见输入框：此前这里用 `cardSoft`（#F7F4FF）填充、四边无
+    // 描边，而登录页底色是 #F8F4FF，两者只差一个色阶，输入框在屏幕上等于
+    // 不存在，用户只看到一行浮着的 label（与 app_field.dart 顶部记录的是同一
+    // 个问题）。改用全项目统一的 `appFieldDecoration`：cardSoft 填充 + divider
+    // 常驻描边 + 聚焦主色描边。
     return TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
       obscureText: widget.obscure && _obscured,
-      decoration: InputDecoration(
+      style: AppFieldMetrics.textStyle(context),
+      decoration: appFieldDecoration(
+        context,
         labelText: widget.label,
-        filled: true,
-        fillColor: AppColors.cardSoft(context),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: BorderSide.none,
-        ),
         suffixIcon: widget.obscure
             ? IconButton(
                 tooltip: _obscured ? '显示密码' : '隐藏密码',
@@ -2470,7 +2485,7 @@ class _InputFieldState extends State<_InputField> {
                   _obscured
                       ? Icons.visibility_outlined
                       : Icons.visibility_off_outlined,
-                  size: 20,
+                  size: AppFieldMetrics.iconSize,
                 ),
               )
             : null,
@@ -3561,7 +3576,8 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
                 child: FilledButton(
                   onPressed: _busy ? null : () => unawaited(_requestLink()),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.accentDeep(context),
+                    backgroundColor: AppColors.accentButtonSurface(context),
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   child: Text(

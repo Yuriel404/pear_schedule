@@ -579,7 +579,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     child: FilledButton(
                       onPressed: () => Navigator.of(context).pop(true),
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.accentDeep(context),
+                        backgroundColor: AppColors.accentButtonSurface(context),
+                        foregroundColor: Colors.white,
                         minimumSize: const Size.fromHeight(42),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
@@ -673,7 +674,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                           child: FilledButton(
                             onPressed: () => Navigator.of(context).pop('apply'),
                             style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.accentDeep(context),
+                              backgroundColor: AppColors.accentButtonSurface(context),
+                              foregroundColor: Colors.white,
                             ),
                             child: const Text('确定'),
                           ),

@@ -9,6 +9,7 @@ import '../app/app_scope.dart';
 import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_toast.dart';
 
 /// 发布失物 / 招领。
 ///
@@ -249,11 +250,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
     }
   }
 
-  void _snack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _snack(String message) => AppToast.show(context, message);
 
   /// 与项目其它页面一致，圆角、描边与提示字号见 `widgets/app_field.dart`。
   InputDecoration _field(
@@ -265,7 +262,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
     final secondary = AppColors.textSecondary(context);
     final errorBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(AppRadius.field),
-      borderSide: const BorderSide(color: Color(0xFFB42318)),
+      borderSide: BorderSide(color: AppColors.danger(context)),
     );
     return appFieldDecoration(
       context,
@@ -286,7 +283,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
       helperStyle: TextStyle(fontSize: 11, height: 1.4, color: secondary),
       errorBorder: errorBorder,
       focusedErrorBorder: errorBorder.copyWith(
-        borderSide: const BorderSide(color: Color(0xFFB42318), width: 1.2),
+        borderSide: BorderSide(color: AppColors.danger(context), width: 1.2),
       ),
     );
   }
@@ -654,7 +651,8 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
           child: FilledButton(
             onPressed: _submitting ? null : _submit,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),

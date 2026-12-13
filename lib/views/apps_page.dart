@@ -59,6 +59,26 @@ class _AppsPageState extends State<AppsPage> {
   /// 是否处于「编辑」态：显示星标与布局切换，点入口不再跳转而是切换常用。
   bool _editing = false;
 
+  /// 未登录拦截的统一提示：先关掉上一条再弹，并给一个「去登录」跳转。
+  ///
+  /// 此前是裸 SnackBar，不带跳转、也不关上一条；连点几个入口就会排队，
+  /// 用户也不知道该去哪登录。这里切到「个人」tab（登录页所在 tab）。
+  void _showLoginRequired(BuildContext context) {
+    final root = AppScope.of(context).root;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('请先在登录页连接教务系统'),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: '去登录',
+            onPressed: () => root.selectTab(2),
+          ),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -252,7 +272,9 @@ class _AppsPageState extends State<AppsPage> {
         ? 2
         : math.max(2, ((constraints.maxWidth + 16) / (maxExtent + 16)).floor());
     // 卡片观感上按固定比例长；但文字需要更多高度时必须让位给文字。
-    final preferredAspectRatio = constraints.maxWidth >= 760 ? 1.34 : 1.04;
+    // 手机档从 1.04 收到 1.12：实测一屏只能看到 8 个入口，而内容只占卡片高度的
+    // 四成，收一点比例能让首屏多露出半排卡片。
+    final preferredAspectRatio = constraints.maxWidth >= 760 ? 1.4 : 1.12;
     const crossAxisSpacing = 16.0;
     final tileWidth =
         (constraints.maxWidth - crossAxisSpacing * (estimatedCount - 1)) /
@@ -355,6 +377,37 @@ class _AppsPageState extends State<AppsPage> {
     );
   }
 
+  /// 卡片副标题：固定占满预留的两行高度。
+  ///
+  /// 卡片是「图标在上、文字贴底」的结构，标题位置由副标题行数决定：不同卡
+  /// 副标题一行 / 两行混排时，同一排卡片的标题会上下错开（实测约 18dp）。
+  /// 这里按实测行高把副标题区钉成两行高，同排标题于是落在同一条基线上；
+  /// 高度与 [_cardContentMinHeight] 里的预留一致，卡片不会因此变高。
+  Widget _buildCardSubtitle(
+    BuildContext context,
+    String label,
+    Color color,
+  ) {
+    final style = TextStyle(fontSize: 13, color: color);
+    final lineHeight = measureLineHeight(
+      style: DefaultTextStyle.of(context).style.merge(style),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+    );
+    return SizedBox(
+      height: lineHeight * _maxCardSubtitleLines,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: Text(
+          _subtitle(label),
+          maxLines: _maxCardSubtitleLines,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      ),
+    );
+  }
+
   Widget _buildCardTile(BuildContext context, FeatureEntry entry) {
     final card = entry.data;
     final titleColor = AppColors.textPrimary(context);
@@ -403,12 +456,7 @@ class _AppsPageState extends State<AppsPage> {
                 ),
               ),
               const SizedBox(height: _cardTextGap),
-              Text(
-                _subtitle(card.label),
-                maxLines: _maxCardSubtitleLines,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, color: subtitleColor),
-              ),
+              _buildCardSubtitle(context, card.label, subtitleColor),
             ],
           ),
         ),
@@ -771,9 +819,7 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '成绩学分') {
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
         blocked('未登录且无缓存，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       opened();
@@ -844,9 +890,7 @@ class _AppsPageState extends State<AppsPage> {
       // 与成绩学分同一套拦截：需要教务成绩，未登录时只允许看缓存。
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
         blocked('未登录且无缓存，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       opened();
@@ -984,9 +1028,7 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '实验系统') {
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       opened();
@@ -1011,9 +1053,7 @@ class _AppsPageState extends State<AppsPage> {
       }
       if (!viewModel.isLoggedIn && !viewModel.hasExamsCache) {
         blocked('未登录且无缓存，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       opened();
@@ -1046,9 +1086,7 @@ class _AppsPageState extends State<AppsPage> {
       // 并给出提示——这里只是省掉一次必然失败的请求。
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       if (viewModel.isGraduateAccount) {
@@ -1074,9 +1112,7 @@ class _AppsPageState extends State<AppsPage> {
       // 与「教师课表」同一套拦截：两个接口都要已登录的本科教务会话。
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       if (viewModel.isGraduateAccount) {
@@ -1101,9 +1137,7 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '教室课表') {
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       if (!viewModel.hasSemesterStartDate) {
@@ -1169,9 +1203,7 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '空闲教室') {
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       if (!viewModel.hasSemesterStartDate) {
@@ -1201,13 +1233,13 @@ class _AppsPageState extends State<AppsPage> {
 }
 
 /// 卡片内边距，与卡片 `Container` 的 padding 共用同一个值。
-const double _cardPadding = 18;
+const double _cardPadding = 16;
 
 /// 卡片图标块的边长。
-const double _cardIconExtent = 52;
+const double _cardIconExtent = 46;
 
 /// 图标与文字块之间至少留出的空隙。
-const double _cardIconTextGap = 8;
+const double _cardIconTextGap = 6;
 
 /// 卡片标题与副标题之间的间距。
 const double _cardTextGap = 6;

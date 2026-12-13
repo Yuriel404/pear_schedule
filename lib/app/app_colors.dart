@@ -6,7 +6,10 @@ import 'course_color_shading.dart';
 
 class AppColors {
   static const primary = Color(0xFF9A8AE6);
-  static const primaryDeep = Color(0xFF7F6DCE);
+  // #7F6DCE 在白底上的白字对比度只有 4.22:1（低于 WCAG AA 4.5:1），
+  // 链接 / 强调文字的 3.89:1 同样不达标；整体压深一档到 #6F5CBF 后
+  // 白字 5.29:1、白底上的文字 4.86:1，色相不变。
+  static const primaryDeep = Color(0xFF6F5CBF);
   static const primaryTint = Color(0xFFE9E3FF);
 
   static bool isDark(BuildContext context) =>
@@ -111,6 +114,48 @@ class AppColors {
 
   static Color shadow(BuildContext context) =>
       isDark(context) ? const Color(0x22000000) : const Color(0x120F172A);
+
+  /// 品牌主按钮（FilledButton）的底色。
+  ///
+  /// 浅色用与 [accentDeep] 相同的品牌深紫；深色模式必须再压深一档，
+  /// 因为深色主题下 `accentDeep` 仍是中紫，白字只有 4.22:1（实测按钮
+  /// 在深色下像禁用）。这一档在白字下是 5.7:1。
+  static Color accentButtonSurface(BuildContext context) =>
+      isDark(context) ? const Color(0xFF6B56B9) : primaryDeep;
+
+  /// 底部导航选中项的文字 / 图标颜色。
+  ///
+  /// 深色模式不能继续用 [accentDeep]：#7F6DCE 落在深紫灰的导航胶囊
+  /// （#302C45）上只有约 2.5:1，而选中项底下还有一层淡色胶囊，实测更差。
+  /// 深色改用比品牌紫浅一档的紫，保证选中态可读；浅色维持原值。
+  static const navSelectedLight = primaryDeep;
+  static const navSelectedDark = Color(0xFFC9BCFF);
+  static Color navSelected(BuildContext context) =>
+      isDark(context) ? navSelectedDark : navSelectedLight;
+
+  /// 语义色：错误 / 危险（删除、失败、授权失效等）。
+  ///
+  /// 浅色与深色分成两个常量而不是直接取 `colorScheme.error`：默认紫主题下
+  /// M3 派生出的 error 会跟着自定义 seed 一起变，而「红=出错」是跨主题的语义，
+  /// 不该随品牌色漂移。这两个值都按 WCAG AA 正文 4.5:1 校过：
+  /// 浅色 #B42318 on 白 ≈ 5.9:1、on cardSoft ≈ 5.6:1；深色 #FFB4AB on #322E48
+  /// ≈ 7.7:1。改动前深色模式直接用 #B42318，在深底上只有约 2.2:1。
+  static const dangerLight = Color(0xFFB42318);
+  static const dangerDark = Color(0xFFFFB4AB);
+  static Color danger(BuildContext context) =>
+      isDark(context) ? dangerDark : dangerLight;
+
+  /// 语义色：成功（通过、可用、已完成）。
+  static const successLight = Color(0xFF2E7D32);
+  static const successDark = Color(0xFF8FD9A8);
+  static Color success(BuildContext context) =>
+      isDark(context) ? successDark : successLight;
+
+  /// 语义色：警告 / 待处理（超时、部分失败、待办中）。
+  static const warningLight = Color(0xFFA15C00);
+  static const warningDark = Color(0xFFFFC46B);
+  static Color warning(BuildContext context) =>
+      isDark(context) ? warningDark : warningLight;
 
   static Color placeholderTint(BuildContext context) {
     if (_hasCustomSeed(context)) return _secondarySurface(context);

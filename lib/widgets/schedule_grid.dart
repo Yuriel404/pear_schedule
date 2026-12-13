@@ -12,6 +12,7 @@ import '../viewmodels/schedule_view_model.dart';
 // 主 chunk（课表网格本身在首屏）。调用前先 loadLibrary，见 _editCourse。
 import '../views/custom_courses_page.dart' deferred as custom_courses_page;
 import '../app/app_colors.dart';
+import '../app/course_color_shading.dart';
 import '../app/motion_spec.dart';
 import '../data/course_abbreviations.dart';
 import '../data/course_color_sets.dart';
@@ -2028,6 +2029,27 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                               halfWidthBrackets:
                                                   halfWidthBrackets,
                                             );
+                                        // 卡片实际底色（配色集 / 单课覆盖 / 深浅色换算之后的
+                                        // 那一版）：正文与副行墨色按它的亮度逐卡选取，用户自选
+                                        // 任意课程色时也不会出现白字压浅底。
+                                        final cardSurface = AppColors.courseCardColor(
+                                          context,
+                                          course.color,
+                                          colorSet: AppScope.of(context)
+                                              .settings
+                                              .activeCourseColorSet,
+                                          customColorValue:
+                                              resolveCourseColorOverrideValue(
+                                                AppScope.of(context)
+                                                    .settings
+                                                    .courseColorOverrides,
+                                                courseColorIdentity(course),
+                                                week: widget.currentWeek,
+                                                dayIndex: course.dayIndex,
+                                                startSection:
+                                                    course.startSection,
+                                              ),
+                                        );
                                         return Material(
                                           color: Colors.transparent,
                                           child: InkWell(
@@ -2038,28 +2060,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                 _showCourseDetails(course),
                                             child: Ink(
                                               decoration: BoxDecoration(
-                                                color: AppColors.courseCardColor(
-                                                  context,
-                                                  course.color,
-                                                  colorSet: AppScope.of(context)
-                                                      .settings
-                                                      .activeCourseColorSet,
-                                                  customColorValue:
-                                                      resolveCourseColorOverrideValue(
-                                                        AppScope.of(context)
-                                                            .settings
-                                                            .courseColorOverrides,
-                                                        courseColorIdentity(
-                                                          course,
-                                                        ),
-                                                        week:
-                                                            widget.currentWeek,
-                                                        dayIndex:
-                                                            course.dayIndex,
-                                                        startSection:
-                                                            course.startSection,
-                                                      ),
-                                                ),
+                                                color: cardSurface,
                                                 borderRadius:
                                                     BorderRadius.circular(
                                                       courseRadius,
@@ -2095,7 +2096,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                       TextStyle(
                                                         fontSize: metaFontSize,
                                                         color:
-                                                            secondaryTextColor,
+                                                            courseCardMutedInk(
+                                                              cardSurface,
+                                                            ),
                                                         fontWeight:
                                                             FontWeight.w500,
                                                         height: 1.25,
@@ -2126,7 +2129,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                           : titleFontSize) +
                                                       1.0;
                                                   final titleStyle = TextStyle(
-                                                    color: primaryTextColor,
+                                                    color: courseCardInk(
+                                                      cardSurface,
+                                                    ),
                                                     fontWeight: FontWeight.w700,
                                                     fontSize: titleSize,
                                                     // 行距比原来宽一半：课程名折成
@@ -2143,7 +2148,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                                   );
                                                   final metaStyle = TextStyle(
                                                     fontSize: metaFontSize,
-                                                    color: secondaryTextColor,
+                                                    color: courseCardMutedInk(
+                                                      cardSurface,
+                                                    ),
                                                     fontWeight: FontWeight.w500,
                                                     height: 1.25,
                                                   );
@@ -2970,18 +2977,18 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.check_circle_rounded,
                           size: 15,
-                          color: Color(0xFF3E9C67),
+                          color: AppColors.success(context),
                         ),
                         const SizedBox(width: 5),
                         Text(
                           _flash!,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF3E9C67),
+                            color: AppColors.success(context),
                           ),
                         ),
                       ],
@@ -3332,9 +3339,7 @@ class _CourseColorSwatch extends StatelessWidget {
       color,
       customColorValue: color.toARGB32(),
     );
-    final foreground = surface.computeLuminance() > 0.45
-        ? const Color(0xFF30264C)
-        : Colors.white;
+    final foreground = courseCardInk(surface);
     final hex = formatHexColor(color);
     return Semantics(
       button: true,

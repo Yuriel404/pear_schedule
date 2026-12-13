@@ -162,7 +162,8 @@ class _CourseSearchPane extends StatelessWidget {
                     ? null
                     : () => _search(context),
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.accentDeep(context),
+                  backgroundColor: AppColors.accentButtonSurface(context),
+                  foregroundColor: Colors.white,
                   disabledBackgroundColor: AppColors.divider(context),
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -593,7 +594,8 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                             Navigator.of(context).pop();
                           },
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.accentDeep(context),
+                            backgroundColor: AppColors.accentButtonSurface(context),
+                            foregroundColor: Colors.white,
                             minimumSize: const Size(0, 44),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),

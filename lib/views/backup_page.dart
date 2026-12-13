@@ -16,6 +16,7 @@ import '../widgets/cloud_backup_restore_sheet.dart';
 import 'baidu_cloud_backup_card.dart';
 import 'github_release_backup_card.dart';
 import 'webdav_backup_card.dart';
+import '../widgets/app_toast.dart';
 
 /// 备份与恢复：把本机数据打包加密成单文件，交给用户自己保存。
 ///
@@ -97,11 +98,7 @@ class _BackupPageState extends State<BackupPage> {
     super.dispose();
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _toast(String message) => AppToast.show(context, message);
 
   /// 读取云端开关原值（不含开发模式覆盖），供面板展示「云端：开启 / 关闭」。
   Future<void> _loadCloudFlags({bool force = false}) async {
@@ -555,7 +552,8 @@ class _BackupPageState extends State<BackupPage> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
             ),
             child: const Text('知道了'),
           ),
@@ -654,7 +652,8 @@ class _BackupPageState extends State<BackupPage> {
                 child: FilledButton.icon(
                   onPressed: _busy ? null : () => unawaited(_export()),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.accentDeep(context),
+                    backgroundColor: AppColors.accentButtonSurface(context),
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 13),
                   ),
                   icon: const Icon(Icons.ios_share_rounded, size: 18),
@@ -906,7 +905,7 @@ class _BackupPasswordDialogState extends State<_BackupPasswordDialog> {
             const SizedBox(height: 8),
             Text(
               _error!,
-              style: const TextStyle(fontSize: 11.5, color: Color(0xFFB42318)),
+              style: TextStyle(fontSize: 11.5, color: AppColors.danger(context)),
             ),
           ],
         ],

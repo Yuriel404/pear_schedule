@@ -470,7 +470,8 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
                 ? null
                 : () => unawaited(_shareLong()),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),

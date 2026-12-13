@@ -150,7 +150,8 @@ class _WebVpnPageState extends State<WebVpnPage> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
             ),
             child: const Text('添加'),
           ),
@@ -188,7 +189,8 @@ class _WebVpnPageState extends State<WebVpnPage> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
             ),
             child: const Text('移除'),
           ),
@@ -362,7 +364,8 @@ class _WebVpnPageState extends State<WebVpnPage> {
             child: FilledButton(
               onPressed: _convert,
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accentDeep(context),
+                backgroundColor: AppColors.accentButtonSurface(context),
+                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
               child: const Text('生成 WebVPN 链接'),
@@ -372,7 +375,7 @@ class _WebVpnPageState extends State<WebVpnPage> {
             const SizedBox(height: 8),
             Text(
               _error!,
-              style: const TextStyle(fontSize: 12, color: Color(0xFFB42318)),
+              style: TextStyle(fontSize: 12, color: AppColors.danger(context)),
             ),
           ],
           if (_resultUrl != null) ...[
@@ -409,7 +412,8 @@ class _WebVpnPageState extends State<WebVpnPage> {
                         child: FilledButton(
                           onPressed: () => unawaited(_openUrl(_resultUrl!)),
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.accentDeep(context),
+                            backgroundColor: AppColors.accentButtonSurface(context),
+                            foregroundColor: Colors.white,
                           ),
                           child: const Text('打开'),
                         ),

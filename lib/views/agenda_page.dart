@@ -124,7 +124,7 @@ class _AgendaPageState extends State<AgendaPage> {
           floatingActionButton: FloatingActionButton(
             tooltip: '新建',
             onPressed: _showAddMenu,
-            backgroundColor: AppColors.accentDeep(context),
+            backgroundColor: AppColors.accentButtonSurface(context),
             foregroundColor: Colors.white,
             child: const Icon(Icons.add_rounded),
           ),

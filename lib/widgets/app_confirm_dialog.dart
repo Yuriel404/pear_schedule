@@ -78,7 +78,7 @@ class AppConfirmDialog extends StatelessWidget {
         ),
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.accentDeep(context),
+            backgroundColor: AppColors.accentButtonSurface(context),
             foregroundColor: Colors.white,
           ),
           onPressed: () => Navigator.of(context).pop(true),

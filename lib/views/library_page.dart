@@ -195,7 +195,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final confirmed = await showAppDialog<bool>(
       context: context,
       icon: Icons.sync_problem_rounded,
-      iconColor: const Color(0xFFB26A00),
+      iconColor: AppColors.warning(context),
       title: '高级检索失败',
       content: Text(
         '高级检索接口检索失败，返回内容：\n$message\n\n'
@@ -325,7 +325,8 @@ class _LibraryPageState extends State<LibraryPage> {
         FilledButton(
           onPressed: _loading ? null : () => unawaited(_search()),
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.accentDeep(context),
+            backgroundColor: AppColors.accentButtonSurface(context),
+            foregroundColor: Colors.white,
             minimumSize: const Size(64, 44),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
@@ -678,7 +679,7 @@ class _HotBookSheet extends StatelessWidget {
                                   : Icons.remove_circle_outline_rounded,
                               size: 15,
                               color: holding.isAvailable
-                                  ? const Color(0xFF2E7D32)
+                                  ? AppColors.success(context)
                                   : AppColors.textSecondary(context),
                             ),
                             const SizedBox(width: 6),
@@ -787,7 +788,7 @@ class _BookRow extends StatelessWidget {
                               : Icons.remove_circle_outline_rounded,
                           size: 14,
                           color: holding.isAvailable
-                              ? const Color(0xFF2E7D32)
+                              ? AppColors.success(context)
                               : AppColors.textSecondary(context),
                         ),
                         const SizedBox(width: 6),

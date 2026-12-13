@@ -663,12 +663,3 @@ class _EditableSwatch extends StatelessWidget {
   }
 }
 
-/// 供设置页在「没有可用配色集」时兜底调用。
-Future<void> openCourseColorSetsPage(BuildContext context) {
-  return Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(
-      builder: (_) => const CourseColorSetsPage(),
-      settings: const RouteSettings(name: '/settings/theme/colors'),
-    ),
-  );
-}

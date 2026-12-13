@@ -17,6 +17,7 @@ import '../services/room_service.dart';
 import '../services/share_service_base.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/common_free_grid.dart';
+import '../widgets/app_toast.dart';
 
 /// 课表协作：几个人一起找共同空闲。
 ///
@@ -163,11 +164,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     });
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _toast(String message) => AppToast.show(context, message);
 
   // ---------------------------------------------------------------- 房间
 
@@ -279,7 +276,8 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
             ),
             child: const Text('加入'),
           ),
@@ -521,7 +519,8 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
               _toast('课表码已复制');
             },
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
             ),
             child: const Text('复制'),
           ),
@@ -557,7 +556,8 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
             ),
             child: const Text('导入'),
           ),

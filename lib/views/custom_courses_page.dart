@@ -35,7 +35,7 @@ class CustomCoursesPage extends StatelessWidget {
             padding: EdgeInsets.only(bottom: bottomSafePadding(context)),
             child: FloatingActionButton.extended(
               onPressed: () => openCustomCourseEditor(context),
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
               foregroundColor: Colors.white,
               icon: const Icon(Icons.add_rounded),
               label: const Text('添加课程'),
@@ -591,7 +591,8 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
           child: FilledButton(
             onPressed: _submit,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
             child: const Text('保存课程'),

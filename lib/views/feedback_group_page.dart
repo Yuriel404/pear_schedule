@@ -94,7 +94,8 @@ class FeedbackGroupPage extends StatelessWidget {
                   child: FilledButton.icon(
                     onPressed: () => _open(context),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.accentDeep(context),
+                      backgroundColor: AppColors.accentButtonSurface(context),
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     icon: const Icon(Icons.open_in_new_rounded, size: 18),

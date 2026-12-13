@@ -1,0 +1,21 @@
+import 'package:flutter/material.dart';
+
+/// 全站统一的提示条入口。
+///
+/// 各页面此前各写一份 `hideCurrentSnackBar + showSnackBar`：先把上一条关掉再弹
+/// 新的，避免连点按钮后提示排队四秒才轮到——这是提示条唯一正确的调用姿势，
+/// 但同一段代码在 10+ 个页面里各抄了一遍。收敛到这里之后，提示条形态仍由全局
+/// `SnackBarThemeData` 决定（设置里的「Toast / SnackBar」开关），本类只负责
+/// 「先关再弹」。
+///
+/// 用 `maybeOf` 而不是 `of`：组件测试里经常没有 ScaffoldMessenger，此时直接
+/// 丢弃提示比抛异常更合理（提示条本来就不是必须的反馈通道）。
+abstract final class AppToast {
+  static void show(BuildContext context, String message) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+}
