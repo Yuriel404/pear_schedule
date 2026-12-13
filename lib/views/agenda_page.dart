@@ -13,6 +13,7 @@ import '../viewmodels/agenda_view_model.dart';
 import '../widgets/agenda_course_sheet.dart';
 import '../widgets/day_agenda_view.dart';
 import '../widgets/agenda_editor_sheet.dart';
+import '../widgets/app_dialog.dart';
 
 /// 日程页：单日时间轴 + 未安排待办。
 ///
@@ -519,22 +520,23 @@ class _AgendaPageState extends State<AgendaPage> {
       _snack('没有已完成的内容');
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清空已完成？'),
-        content: Text('将永久删除 $count 条已完成待办，删除后不能恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
+      icon: Icons.delete_sweep_outlined,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '清空已完成？',
+      content: Text('将永久删除 $count 条已完成待办，删除后不能恢复。'),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '清空',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     final removed = await viewModel.clearCompleted();

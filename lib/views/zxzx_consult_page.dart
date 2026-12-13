@@ -9,6 +9,7 @@ import '../app/app_scope.dart';
 import '../app/feature_entries.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
 import '../widgets/feature_disclaimer_gate.dart';
@@ -60,10 +61,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     // 是"没登录""被免责声明挡住"还是"在复用缓存"。
     final diagnostics = AppScope.of(context).diagnostics;
     if (!viewModel.isLoggedIn) {
-      diagnostics.add(
-        step: '师生服务平台页面',
-        detail: '未登录，不发起加载（页面显示登录提示）',
-      );
+      diagnostics.add(step: '师生服务平台页面', detail: '未登录，不发起加载（页面显示登录提示）');
       return;
     }
     // 免责声明是使用本功能的前提；未同意时不发起任何业务请求，也不复用
@@ -160,51 +158,43 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
 
   /// 删除走两层确认：先说清后果，再要求一次不可撤销的最终确认。
   Future<void> _confirmRemove(ZxzxConsultItem item) async {
-    final proceed = await showDialog<bool>(
+    final proceed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除这条咨询'),
-        content: Text(
-          '「${item.displayTitle}」\n\n'
-          '删除后无法恢复，部门的答复也会一并消失。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('继续'),
-          ),
-        ],
+      title: '删除这条咨询',
+      content: Text(
+        '「${item.displayTitle}」\n\n'
+        '删除后无法恢复，部门的答复也会一并消失。',
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '继续',
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (proceed != true || !mounted) return;
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        final scheme = Theme.of(dialogContext).colorScheme;
-        return AlertDialog(
-          title: const Text('再次确认删除'),
-          content: const Text('此操作不可撤销，删除后这条咨询与部门答复将永久消失。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('再想想'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: scheme.error,
-                foregroundColor: scheme.onError,
-              ),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('确认删除'),
-            ),
-          ],
-        );
-      },
+      icon: Icons.delete_forever_outlined,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '再次确认删除',
+      content: const Text('此操作不可撤销，删除后这条咨询与部门答复将永久消失。'),
+      actions: [
+        AppDialogAction(
+          label: '再想想',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '确认删除',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     try {
@@ -881,7 +871,8 @@ class _StateBadge extends StatelessWidget {
   final ZxzxConsultItem item;
 
   static Color _doneColor(BuildContext context) => AppColors.success(context);
-  static Color _pendingColor(BuildContext context) => AppColors.warning(context);
+  static Color _pendingColor(BuildContext context) =>
+      AppColors.warning(context);
 
   @override
   Widget build(BuildContext context) {

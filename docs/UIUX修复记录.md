@@ -99,6 +99,8 @@
   读屏进入课表先听到整体规模。
 - WebDAV「删除云端备份」「停止使用这个网盘」迁移到 `showAppDialog`
   destructive 变体。
+- 日程「清空已完成」、师生服务平台「删除咨询」两步确认迁移到
+  `showAppDialog`，删除动作走 destructive。
 - 新增 200% 字体缩放的共享组件冒烟测试（卡片/空态/弹窗）。
 
 ## 验证
@@ -124,9 +126,9 @@
   但还没有完整的 page / surfaceContainerLow / surfaceContainerHigh 三层令牌；
   Hero 与内容卡的 tonal 关系仍可继续拉大。
 - **V-07 弹窗/弹层收敛**：迁移了考试删除、备份页 3 个、课表协作 2 个、
-  WebVPN 2 个、失物招领 2 个、GitHub 备份 2 个、WebDAV 2 个弹窗，新增
-  `showAppSheet` 并接入备份页 2 个弹层；项目里仍有约 42 处 `AlertDialog`、
-  27 处 bottom sheet，未做全量迁移。
+  WebVPN 2 个、失物招领 2 个、GitHub 备份 2 个、WebDAV 2 个、日程 1 个、
+  师生服务 2 个弹窗，新增 `showAppSheet` 并接入备份页 2 个弹层；项目里仍有
+  约 39 处 `AlertDialog`、27 处 bottom sheet，未做全量迁移。
 - **I-06 加载态**：考试/成绩/图书馆/自习室首屏已用骨架；其余页面仍有
   零散整页转圈，未做全量替换。
 - **V-09 页面标题层级**：二级页 AppBar 已统一 22/w700；主 tab 标题仍用
