@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../app/a11y_announce.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/app_typography.dart';
@@ -767,6 +768,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     }
     viewModel.changeWeek(delta);
     HapticFeedback.selectionClick();
+    announceForA11y(context, '第 ${viewModel.selectedWeek} 周');
     AppScope.of(
       context,
     ).diagnostics.addAction('切换周次', detail: '第 ${viewModel.selectedWeek} 周');
@@ -803,6 +805,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     dependencies.diagnostics.addAction('下拉刷新课表');
     void show(String message) {
       AppToast.show(context, message, duration: const Duration(seconds: 2));
+      announceForA11y(context, message);
     }
 
     // 已经有一轮同步在跑（冷启动自动同步、上一次下拉）时 resync 会直接返回，
