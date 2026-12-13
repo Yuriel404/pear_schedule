@@ -2655,56 +2655,60 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                             top: nowIndicatorTop,
                             width: dayColumnWidth,
                             height: 0,
-                            child: IgnorePointer(
-                              child: Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  Positioned(
-                                    top: -1,
-                                    left: 3,
-                                    right: 0,
-                                    child: Container(
-                                      height: 2,
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            highlightEdgeColor.withValues(
-                                              alpha: 0.95,
-                                            ),
-                                            highlightEdgeColor.withValues(
-                                              alpha: 0.35,
+                            child: Semantics(
+                              label:
+                                  '当前时间 ${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}',
+                              child: IgnorePointer(
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Positioned(
+                                      top: -1,
+                                      left: 3,
+                                      right: 0,
+                                      child: Container(
+                                        height: 2,
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            colors: [
+                                              highlightEdgeColor.withValues(
+                                                alpha: 0.95,
+                                              ),
+                                              highlightEdgeColor.withValues(
+                                                alpha: 0.35,
+                                              ),
+                                            ],
+                                          ),
+                                          borderRadius: const BorderRadius.all(
+                                            Radius.circular(999),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: -3.5,
+                                      left: 0,
+                                      child: Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: BoxDecoration(
+                                          color: highlightEdgeColor,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 1.2,
+                                          ),
+                                          boxShadow: const [
+                                            BoxShadow(
+                                              color: Color(0x40000000),
+                                              blurRadius: 3,
                                             ),
                                           ],
                                         ),
-                                        borderRadius: const BorderRadius.all(
-                                          Radius.circular(999),
-                                        ),
                                       ),
                                     ),
-                                  ),
-                                  Positioned(
-                                    top: -3.5,
-                                    left: 0,
-                                    child: Container(
-                                      width: 7,
-                                      height: 7,
-                                      decoration: BoxDecoration(
-                                        color: highlightEdgeColor,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: Colors.white,
-                                          width: 1.2,
-                                        ),
-                                        boxShadow: const [
-                                          BoxShadow(
-                                            color: Color(0x40000000),
-                                            blurRadius: 3,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
