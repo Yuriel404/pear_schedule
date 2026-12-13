@@ -5,6 +5,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/cached_image_store.dart';
 import '../services/image_save_service.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
 
@@ -58,12 +59,10 @@ Future<void> _saveCampusImageToGallery(
   // 诊断是旁路信息：即使宿主没有提供 AppScope，也不该影响保存本身。
   final diagnostics = AppScope.maybeOf(context)?.diagnostics;
   diagnostics?.addAction('保存图片到相册', detail: title);
-  messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text('正在保存「$title」…'),
-      duration: const Duration(seconds: 2),
-    ),
+  AppToast.showOn(
+    messenger,
+    '正在保存「$title」…',
+    duration: const Duration(seconds: 2),
   );
 
   try {
@@ -78,21 +77,13 @@ Future<void> _saveCampusImageToGallery(
       return;
     }
     diagnostics?.addAction('保存图片到相册  完成', detail: '$title：${result.message}');
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(result.message),
-        duration: const Duration(seconds: 5),
-        // 带按钮时 persist 默认是 true（= 永不自动消失），这里显式关掉：
-        // 保存结果只是回执，不该一直占着屏幕底部。
-        persist: false,
-        action: result.canOpen
-            ? SnackBarAction(
-                label: '打开',
-                onPressed: () => openSavedImage(result),
-              )
-            : null,
-      ),
+    AppToast.showOn(
+      messenger,
+      result.message,
+      duration: const Duration(seconds: 5),
+      action: result.canOpen
+          ? SnackBarAction(label: '打开', onPressed: () => openSavedImage(result))
+          : null,
     );
   } catch (error) {
     if (!context.mounted) {
@@ -104,7 +95,7 @@ Future<void> _saveCampusImageToGallery(
       isError: true,
     );
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(content: Text('保存失败：$error')));
+    AppToast.showOn(messenger, '保存失败：$error', error: true);
   }
 }
 
@@ -162,8 +153,10 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
       isError: failedUrls.isNotEmpty,
     );
     if (failedUrls.isNotEmpty) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('有 ${failedUrls.length} 张图片未刷新成功，请检查网络后重试')),
+      AppToast.showOn(
+        messenger,
+        '有 ${failedUrls.length} 张图片未刷新成功，请检查网络后重试',
+        error: true,
       );
     }
   }

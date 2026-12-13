@@ -17,6 +17,7 @@ abstract final class AppToast {
     SnackBarAction? action,
     Duration duration = const Duration(seconds: 3),
     bool error = false,
+    bool persist = false,
   }) {
     showOn(
       ScaffoldMessenger.maybeOf(context),
@@ -24,6 +25,7 @@ abstract final class AppToast {
       action: action,
       duration: duration,
       error: error,
+      persist: persist,
       scheme: Theme.of(context).colorScheme,
     );
   }
@@ -36,6 +38,7 @@ abstract final class AppToast {
     SnackBarAction? action,
     Duration duration = const Duration(seconds: 3),
     bool error = false,
+    bool persist = false,
     ColorScheme? scheme,
   }) {
     if (messenger == null) return;
@@ -50,6 +53,7 @@ abstract final class AppToast {
           ),
           action: action,
           duration: duration,
+          persist: persist,
           backgroundColor: error ? colors.error : null,
         ),
       );
