@@ -1,0 +1,90 @@
+# UI/UX 修复记录
+
+本文件记录 `uiux-audit-fixes` 分支相对 `66e6467c` 的实际改动，供后续接手者对照
+`docs/UIUX审查报告.md` 的条目继续推进。
+
+## 分支与提交
+
+- 基线：`66e6467c`（含番茄钟）
+- 分支：`uiux-audit-fixes`
+- 提交：
+  - `d3eaf4d` 移植 `fix/ui-audit-2026-12` 已提交的第一批界面审计修复
+  - `1b050df` 按审查报告补齐对比度、排版令牌与交互入口
+  - `7809d53` 课程卡语义、切周触感与动效细节
+  - `06c65f9` 审查报告文档
+
+> 没有整分支合并 `fix/ui-audit-2026-12`：它基于番茄钟之前的提交，且夹带了
+> `web_proxy_*`、`text_fit`、`course_color_override`、`agenda_repository` 等
+> 与本次 UI 审查无关的删除。这里只取 UI 相关文件，再在当前 HEAD 上重新接入
+> 番茄钟入口。
+
+## 已修复
+
+### 对比度 / 颜色
+
+- Hero 底色默认紫从 `#9988E6` 压到 `#7561CB`，白字 4.85:1；自定义主题色的
+  Hero 亮度锁到白字 ≥ 4.5:1（原先 2.99:1）。
+- 品牌深紫 `primaryDeep` 压到 `#6F5CBF`；新增 `accentButtonSurface`，
+  按钮不再直接用浅紫底配白字。
+- 底部导航选中色改为 `navSelected` / `navSelectedDark`，深色模式选中项
+  不再只有 1.22:1。
+- 新增 `danger` / `success` / `warning` 语义色；登录错误、考试删除等不再
+  使用 2.21:1 的 `#B42318`。
+- 课程卡按实际卡片底色逐卡取墨色（`courseCardInk` / `courseCardMutedInk`），
+  任意主题色下正文 ≥ 4.5:1。
+- 设置页/网络通道页/番茄钟里残留的浅紫文字与按钮改为 `accentDeep` /
+  `accentButtonSurface`。
+
+### 布局 / 排版
+
+- 新增 `lib/app/app_typography.dart`：`AppType` 8 档语义字号（display /
+  pageTitle / section / body / bodyDense / secondary / caption / micro /
+  number），并接入 `AppSectionCard`、`AppEmptyState`、`AppDialog`、底部导航、
+  应用中心、个人页、课表 Hero。不再继续扩散 950 处硬编码字号。
+- `AppSectionCard` 标题字重从 w700 收到 w600。
+- 底部弹层圆角统一到 `AppRadius.large`（28）：课程详情、日程课程、日程编辑、
+  教室课表；应用中心/考试卡片圆角收敛到 `AppRadius.card`（16）。
+- 应用中心新增功能搜索框，24 个入口可按名称过滤。
+
+### 交互 / 反馈
+
+- 根页三个 tab 改为按需 `IndexedStack` + `TickerMode`：切 tab 保留滚动位置、
+  编辑态和输入内容；补两级返回。
+- 非本周时 Hero 上出现可见的「本周」胶囊（双击底部「课表」保留为快捷方式），
+  不再只靠隐藏手势。
+- Hero 图层/显隐图标命中区 40dp，更多按钮 44dp，周次下拉增高，课表/日程
+  段控件增高并补 selected 语义。
+- 切换周次、点「本周」增加 selectionClick 触感。
+- 登录失败不再用 SnackBar 重复常驻错误；错误色走语义色；页面支持拖动收起键盘；
+  账号区从固定 360 高改为最小 360，长表单可自然撑开。
+- 考试删除改用 `showAppDialog` 的 destructive 变体。
+- 考试/成绩首屏加载从整页转圈改为 `ListSkeleton`。
+- `AppDialog` 支持系统减弱动效（`MotionSpec.durationOf`）。
+- 课程查询视图按钮动画接入 `MotionSpec`；番茄钟进度环加 220ms 补间，不再每秒硬跳。
+- 课程卡补 `Semantics`：课程名、星期、节次、地点可被读屏逐张朗读。
+
+## 验证
+
+- `flutter analyze`：No issues found。
+- `flutter test`：1666 passed，3 failed。3 个失败均为环境限制，不是本次改动引入：
+  - `test/tools/web_server_security_test.dart`：Windows 创建符号链接需要
+    Developer Mode/管理员权限（`errno 1314`）。
+  - `test/services/session_failure_diagnostics_test.dart` 的超时用例：本机
+    套接字/计时环境不稳定，单独跑也会失败。
+- 新增/更新回归测试：`test/app/app_colors_semantic_test.dart`、
+  `test/app/course_card_ink_test.dart`、`test/app/hero_surface_test.dart`、
+  `test/widgets/app_section_card_test.dart`、`test/widgets/apps_page_layout_test.dart`。
+
+## 未完成 / 有意保留
+
+- **V-04 周课表密度**：按要求不把默认视图切到单日，也不删 7 天周课表。
+  窄屏 7 列下的字号下限仍是当前实现的取舍；后续若要继续优化，应做成
+  用户可选的「紧凑/舒适」密度，而不是改默认。
+- **V-06 表面层级**：仅统一了卡片/弹层圆角，`AppSectionCard` 仍是
+  “卡片 + 阴影”旧层级，尚未改成 FlClash 那种 tonal surface。
+- **V-07 弹窗/弹层收敛**：只迁移了考试删除一个高价值破坏性弹窗；项目里仍有
+  52 处 `AlertDialog`、29 处 bottom sheet，未做全量迁移。
+- **M-01 共享元素 / M-02 页面转场 / M-03 snap sheet**：未做；涉及面大，建议
+  单独分支处理。
+- **I-09 设置页搜索 / I-10 自适应宽屏**：未做；宽屏分支另有工作，避免冲突。
+- **A-03 字体缩放 / A-05 键盘导航**：未做系统性测试与适配。
