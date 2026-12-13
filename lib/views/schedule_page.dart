@@ -32,6 +32,7 @@ import '../widgets/agenda_course_sheet.dart';
 import '../widgets/agenda_editor_sheet.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/app_sheet.dart';
 import '../widgets/course_week_change_card.dart';
 import '../widgets/day_agenda_view.dart';
 import '../widgets/floating_nav_bar.dart';
@@ -124,14 +125,18 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     if (_peers.isEmpty) return;
     final settings = AppScope.of(context).settings;
     final selected = {...settings.visiblePeerIds};
-    final confirmed = await showModalBottomSheet<Set<String>>(
+    final confirmed = await showAppSheet<Set<String>>(
       context: context,
-      showDragHandle: true,
       builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setLocal) => SafeArea(
-          top: false,
-          child: ListView(
-            shrinkWrap: true,
+        builder: (sheetContext, setLocal) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.5,
+          minChildSize: 0.3,
+          maxChildSize: 0.92,
+          snap: true,
+          snapSizes: const [0.5, 0.92],
+          builder: (sheetContext, scrollController) => ListView(
+            controller: scrollController,
             padding: const EdgeInsets.only(bottom: 12),
             children: [
               Padding(

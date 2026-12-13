@@ -11,6 +11,7 @@
   - `d3eaf4d` 移植 `fix/ui-audit-2026-12` 已提交的第一批界面审计修复
   - `1b050df` 按审查报告补齐对比度、排版令牌与交互入口
   - `7809d53` 课程卡语义、切周触感与动效细节
+  - `f7556f0` 大屏正文约束、卡片描边、课程卡共享元素与备份弹窗迁移
   - `06c65f9` 审查报告文档
 
 > 没有整分支合并 `fix/ui-audit-2026-12`：它基于番茄钟之前的提交，且夹带了
@@ -45,6 +46,10 @@
 - 底部弹层圆角统一到 `AppRadius.large`（28）：课程详情、日程课程、日程编辑、
   教室课表；应用中心/考试卡片圆角收敛到 `AppRadius.card`（16）。
 - 应用中心新增功能搜索框，24 个入口可按名称过滤。
+- 新增 `AppPageBody`：应用中心/设置/成绩/考试页在平板与桌面居中，正文最大
+  宽度 760–920，不再把手机布局拉成整屏宽。
+- `AppSectionCard` 从「白卡 + 7% 重阴影」改为 0.5px 描边 + blur 10 轻阴影，
+  深浅色下卡片边界更明确；阴影常量收在 `AppElevation`。
 
 ### 交互 / 反馈
 
@@ -62,29 +67,44 @@
 - `AppDialog` 支持系统减弱动效（`MotionSpec.durationOf`）。
 - 课程查询视图按钮动画接入 `MotionSpec`；番茄钟进度环加 220ms 补间，不再每秒硬跳。
 - 课程卡补 `Semantics`：课程名、星期、节次、地点可被读屏逐张朗读。
+- 课程卡 → 课程详情加 `Hero` 共享元素，卡片从课表位置生长到详情弹层；
+  同一门课多段周次用「星期 + 起止节 + 标题」做 tag，避免误接。
+- 新增 `showAppSheet` 统一底部弹层参数（圆角 28、safe area、drag handle、
+  遮罩/裁剪）；备份页开发模式与恢复面板已接入。
+- 课程配色「复制哪一套」与课表「叠加显示同学」两个长列表选择器改用
+  `DraggableScrollableSheet` + snap：默认半屏，可拉到 92% 全屏。
+- 备份页 3 个 `AlertDialog` 迁移到 `showAppDialog`：空口令恢复、恢复口令
+  输入、恢复完成提示。
 
 ## 验证
 
 - `flutter analyze`：No issues found。
-- `flutter test`：1666 passed，3 failed。3 个失败均为环境限制，不是本次改动引入：
+- `flutter test`：1668 passed，3 failed。3 个失败均为环境限制，不是本次改动引入：
   - `test/tools/web_server_security_test.dart`：Windows 创建符号链接需要
     Developer Mode/管理员权限（`errno 1314`）。
   - `test/services/session_failure_diagnostics_test.dart` 的超时用例：本机
     套接字/计时环境不稳定，单独跑也会失败。
 - 新增/更新回归测试：`test/app/app_colors_semantic_test.dart`、
   `test/app/course_card_ink_test.dart`、`test/app/hero_surface_test.dart`、
-  `test/widgets/app_section_card_test.dart`、`test/widgets/apps_page_layout_test.dart`。
+  `test/widgets/app_section_card_test.dart`、`test/widgets/apps_page_layout_test.dart`、
+  `test/widgets/app_page_body_test.dart`。
 
 ## 未完成 / 有意保留
 
 - **V-04 周课表密度**：按要求不把默认视图切到单日，也不删 7 天周课表。
   窄屏 7 列下的字号下限仍是当前实现的取舍；后续若要继续优化，应做成
   用户可选的「紧凑/舒适」密度，而不是改默认。
-- **V-06 表面层级**：仅统一了卡片/弹层圆角，`AppSectionCard` 仍是
-  “卡片 + 阴影”旧层级，尚未改成 FlClash 那种 tonal surface。
-- **V-07 弹窗/弹层收敛**：只迁移了考试删除一个高价值破坏性弹窗；项目里仍有
-  52 处 `AlertDialog`、29 处 bottom sheet，未做全量迁移。
-- **M-01 共享元素 / M-02 页面转场 / M-03 snap sheet**：未做；涉及面大，建议
-  单独分支处理。
-- **I-09 设置页搜索 / I-10 自适应宽屏**：未做；宽屏分支另有工作，避免冲突。
+- **V-06 表面层级**：已把内容卡从「白卡 + 重阴影」改为描边 + 轻阴影，
+  但还没有完整的 page / surfaceContainerLow / surfaceContainerHigh 三层令牌；
+  Hero 与内容卡的 tonal 关系仍可继续拉大。
+- **V-07 弹窗/弹层收敛**：迁移了考试删除与备份页 3 个弹窗，新增
+  `showAppSheet` 并接入备份页 2 个弹层；项目里仍有约 48 处 `AlertDialog`、
+  27 处 bottom sheet，未做全量迁移。
+- **M-01 共享元素**：课程卡 → 课程详情已接 Hero；应用中心入口 → 功能页、
+  成绩 → 报告仍未做。
+- **M-02 页面转场 / M-03 snap sheet**：`showAppSheet` 已统一路由层参数，
+  两个长列表选择器已支持 `[0.5, 0.92]` detents；页面转场仍是统一的
+  fade + 3% 上移，尚未拆成 shared axis 三种。
+- **I-09 设置页搜索**：未做。
+- **I-10 自适应宽屏**：已做正文最大宽度居中；还没有平板双栏 / 桌面导航。
 - **A-03 字体缩放 / A-05 键盘导航**：未做系统性测试与适配。
