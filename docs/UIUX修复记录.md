@@ -147,7 +147,7 @@
 ## 验证
 
 - `flutter analyze`：No issues found。
-- `flutter test`：1671 passed，3 failed。3 个失败均为环境限制，不是本次改动引入：
+- `flutter test`：1673 passed，3 failed。3 个失败均为环境限制，不是本次改动引入：
   - `test/tools/web_server_security_test.dart`：Windows 创建符号链接需要
     Developer Mode/管理员权限（`errno 1314`）。
   - `test/services/session_failure_diagnostics_test.dart` 的超时用例：本机
@@ -197,3 +197,16 @@
   还没有全页面 fontScale 回归与完整键盘焦点顺序。
 - **A-04 / I-03 点击目标**：本轮把残留的 32/40 小图标按钮提到 44；
   课程卡、应用中心入口、底部导航等主要目标此前已达标。
+
+## 结论
+
+本轮已把审查报告里的 P0/P1 主路径逐项落地：对比度与语义色、排版令牌、
+卡片/弹层表面层级、底部弹层与提示统一、宽屏侧栏、页面转场、设置搜索、
+课程卡/应用中心/开关语义、200% 字号冒烟、点击目标、首屏骨架与读屏播报。
+全项目裸 `showSnackBar` 与 `showModalBottomSheet` 已分别收敛到
+`AppToast` / `showAppSheet`。
+
+有意保留或后续可继续的项已列在「未完成 / 有意保留」：V-04 不切默认 7 天
+周课表；V-07 剩余约 32 处自定义 `AlertDialog`（多为富内容/输入型，
+已统一圆角与标题层级）；I-06 少量图片占位/局部转圈；M-01 应用中心与
+成绩→报告共享元素；I-10 双栏布局；A-03 全页面 fontScale 回归。
