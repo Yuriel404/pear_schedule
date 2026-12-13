@@ -90,6 +90,9 @@
 - 失物招领「标记为已解决/已撤销」「重新发布」、GitHub 备份「创建私有仓库」
   「清除授权」迁移到 `showAppDialog`；删除/清除走 destructive。
 - 图书馆检索、自习室预约列表首屏从整页转圈改为 `ListSkeleton`。
+- 设置页 AppBar 增加搜索入口：半屏/全屏 snap 面板，按名称/同义词过滤
+  9 个二级设置页（备份、配色、组件、网络、清理、成绩、校历、周次、校园工具），
+  选中后直接 push 对应页面。
 - 新增 200% 字体缩放的共享组件冒烟测试（卡片/空态/弹窗）。
 
 ## 验证
@@ -103,7 +106,8 @@
 - 新增/更新回归测试：`test/app/app_colors_semantic_test.dart`、
   `test/app/course_card_ink_test.dart`、`test/app/hero_surface_test.dart`、
   `test/widgets/app_section_card_test.dart`、`test/widgets/apps_page_layout_test.dart`、
-  `test/widgets/app_page_body_test.dart`、`test/widgets/text_scale_test.dart`。
+  `test/widgets/app_page_body_test.dart`、`test/widgets/text_scale_test.dart`、
+  `test/widgets/settings_search_test.dart`。
 
 ## 未完成 / 有意保留
 
@@ -126,7 +130,8 @@
 - **M-02 页面转场 / M-03 snap sheet**：`showAppSheet` 已统一路由层参数，
   两个长列表选择器已支持 `[0.5, 0.92]` detents；应用中心入口已用 shared-axis
   X，其他页面仍是统一的 fade + 3% 上移。
-- **I-09 设置页搜索**：未做。
+- **I-09 设置页搜索**：已做页面级搜索（9 个二级设置页，支持同义词）；
+  行内开关（主题、字体、导航样式等）还没有逐项索引。
 - **I-10 自适应宽屏**：已做正文最大宽度居中；还没有平板双栏 / 桌面导航。
 - **V-10 数字排版**：成绩/GPA/番茄钟等高频数字已用 tabular figures；
   仍有零散页面用普通数字样式，未做全量替换。

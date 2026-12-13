@@ -17,6 +17,7 @@ import 'campus_tools_page.dart';
 import 'course_color_sets_page.dart';
 import 'exam_score_settings_page.dart';
 import 'network_channel_settings_page.dart';
+import 'settings_search_sheet.dart';
 import 'storage_cleanup_page.dart';
 import 'widget_settings_page.dart';
 import 'week_change_settings_page.dart';
@@ -30,6 +31,76 @@ import '../widgets/app_page_body.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/app_color_picker.dart';
 import '../data/theme_preset_colors.dart';
+
+/// 设置搜索的页面级目的地。
+///
+/// 设置页本身是长列表，行内开关无法一一建索引；先把「二级设置页」做成可搜索
+/// 的入口，用户不必记住它在第几屏。关键词覆盖同义词（主题/配色、备份/恢复等）。
+final List<SettingsSearchEntry> _settingsSearchEntries = [
+  SettingsSearchEntry(
+    label: '备份与恢复',
+    description: '导出自定义课程、备注、背景图与设置',
+    icon: Icons.backup_rounded,
+    keywords: const ['备份', '恢复', '导出', '导入', '存档'],
+    builder: (_) => const BackupPage(),
+  ),
+  SettingsSearchEntry(
+    label: '课程配色',
+    description: '选择、复制或自定义课程颜色方案',
+    icon: Icons.palette_outlined,
+    keywords: const ['颜色', '配色', '主题色', '课程色'],
+    builder: (_) => const CourseColorSetsPage(),
+  ),
+  SettingsSearchEntry(
+    label: '组件设置',
+    description: '桌面小组件的显示内容与样式',
+    icon: Icons.widgets_outlined,
+    keywords: const ['小组件', '桌面', '组件', '主题'],
+    builder: (_) => const WidgetSettingsPage(),
+  ),
+  SettingsSearchEntry(
+    label: '网络通道',
+    description: '选择访问教务系统的网络通道并自检',
+    icon: Icons.wifi_rounded,
+    keywords: const ['网络', '通道', '代理', '自检'],
+    builder: (_) => const NetworkChannelSettingsPage(),
+  ),
+  SettingsSearchEntry(
+    label: '清理存储',
+    description: '清理缓存、临时文件与旧日志',
+    icon: Icons.cleaning_services_outlined,
+    keywords: const ['清理', '缓存', '存储', '空间', '日志'],
+    builder: (_) => const StorageCleanupPage(),
+  ),
+  SettingsSearchEntry(
+    label: '考试与成绩设置',
+    description: '成绩显示、模拟成绩与考试提醒',
+    icon: Icons.fact_check_outlined,
+    keywords: const ['成绩', '考试', '模拟', '提醒'],
+    builder: (_) => const ExamScoreSettingsPage(),
+  ),
+  SettingsSearchEntry(
+    label: '导出校历',
+    description: '把课表导出为日历文件',
+    icon: Icons.calendar_month_rounded,
+    keywords: const ['校历', '日历', '导出', 'ics'],
+    builder: (_) => const CalendarExportPage(),
+  ),
+  SettingsSearchEntry(
+    label: '周次与调课',
+    description: '开学日期、单双周与调课设置',
+    icon: Icons.date_range_rounded,
+    keywords: const ['周次', '开学', '调课', '单双周', '学期'],
+    builder: (_) => const WeekChangeSettingsPage(),
+  ),
+  SettingsSearchEntry(
+    label: '校园工具',
+    description: '校园日历、校园地图等工具入口',
+    icon: Icons.explore_outlined,
+    keywords: const ['校园', '地图', '日历', '工具'],
+    builder: (_) => const CampusToolsPage(),
+  ),
+];
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -53,6 +124,13 @@ class SettingsPage extends StatelessWidget {
           appBar: AppBar(
             title: const Text('设置'),
             backgroundColor: Colors.transparent,
+            actions: [
+              IconButton(
+                tooltip: '搜索设置',
+                icon: const Icon(Icons.search_rounded),
+                onPressed: () => _openSearch(context),
+              ),
+            ],
           ),
           body: AppPageBody(
             maxWidth: 760,
@@ -604,6 +682,14 @@ class SettingsPage extends StatelessWidget {
         );
       },
     );
+  }
+
+  Future<void> _openSearch(BuildContext context) async {
+    final entry = await showSettingsSearch(context, _settingsSearchEntries);
+    if (entry == null || !context.mounted) return;
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: entry.builder));
   }
 
   Future<void> _pickStartDate(
