@@ -11,6 +11,7 @@ import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/app_field.dart';
 import '../widgets/list_skeleton.dart';
 import 'lost_found_publish_page.dart';
@@ -70,20 +71,16 @@ class _LostFoundPageState extends State<LostFoundPage> {
       detail = await viewModel.fetchDetail(item.wid, viewModel.typeOf(item));
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
-        );
+      AppToast.show(
+        context,
+        error.toString().replaceFirst('Exception: ', ''),
+        error: true,
+      );
       return;
     }
     if (!mounted) return;
     if (detail == null) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('这条记录已经不在了')));
+      AppToast.show(context, '这条记录已经不在了');
       return;
     }
     final updated = await Navigator.of(context).push<bool>(
@@ -127,18 +124,14 @@ class _LostFoundPageState extends State<LostFoundPage> {
     try {
       await viewModel.closeItem(item);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('已标记为$actionLabel')));
+      AppToast.show(context, '已标记为$actionLabel');
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
-        );
+      AppToast.show(
+        context,
+        error.toString().replaceFirst('Exception: ', ''),
+        error: true,
+      );
     }
   }
 
@@ -148,9 +141,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
     final uri = Uri.parse(lostFoundPortalUrl);
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened && context.mounted) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('没有找到可用的浏览器')));
+      AppToast.show(context, '没有找到可用的浏览器');
     }
   }
 
@@ -787,9 +778,7 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
   Future<void> _copy(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('已复制')));
+    AppToast.show(context, '已复制');
   }
 
   /// 把已关闭的记录重新挂回前台。
@@ -825,20 +814,16 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
       await _viewModel.reactivate(detail, widget.type);
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('已重新发布')));
+      AppToast.show(context, '已重新发布');
       await _load();
     } catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
-        );
+      AppToast.show(
+        context,
+        error.toString().replaceFirst('Exception: ', ''),
+        error: true,
+      );
     }
   }
 
