@@ -784,6 +784,33 @@ class _RootPageState extends State<RootPage> {
   }
 
   /// 悬浮导航条（外壳、宽度上限、键盘让位都在 widget 里）。
+  /// 宽屏侧边导航。与底部胶囊共用同一组入口和切换逻辑，只是空间关系不同。
+  Widget _buildNavRail(BuildContext context) {
+    return NavigationRail(
+      selectedIndex: viewModel.currentIndex,
+      onDestinationSelected: _handleNavTap,
+      labelType: NavigationRailLabelType.all,
+      backgroundColor: AppColors.surfaceLow(context),
+      destinations: const [
+        NavigationRailDestination(
+          icon: Icon(Icons.apps_outlined),
+          selectedIcon: Icon(Icons.apps_rounded),
+          label: Text('应用'),
+        ),
+        NavigationRailDestination(
+          icon: Icon(Icons.calendar_view_week_outlined),
+          selectedIcon: Icon(Icons.calendar_view_week_rounded),
+          label: Text('课表'),
+        ),
+        NavigationRailDestination(
+          icon: Icon(Icons.person_outline_rounded),
+          selectedIcon: Icon(Icons.person_rounded),
+          label: Text('个人'),
+        ),
+      ],
+    );
+  }
+
   Widget _buildFloatingNav(BuildContext context) {
     // 贴底样式与悬浮样式共用同一套按钮，只是外壳不同（见 FloatingNavBarSlot）。
     final docked =
@@ -837,6 +864,9 @@ class _RootPageState extends State<RootPage> {
         // 底栏是否压在内容上方：悬浮 + 允许内容穿过时才为真。关掉后底栏正常
         // 占据底部空间，各页的 floatingNavBarInset() 也按同一判据返回 0。
         final navOverlaysContent = navBarOverlaysContent(context);
+        // 宽屏（平板横屏/桌面/Web）把底部胶囊换成侧边 NavigationRail：
+        // 手机壳拉宽后底部导航会离拇指很远，侧栏更接近桌面应用的空间关系。
+        final wide = MediaQuery.sizeOf(context).width >= 900;
         // 访问过的 tab 才真正构建，避免冷启动一次建三个页面；建好后用
         // IndexedStack 常驻，切走再回来不会丢状态（滚动位置、输入内容等）。
         _visitedTabs.add(viewModel.currentIndex);
@@ -851,45 +881,53 @@ class _RootPageState extends State<RootPage> {
           child: Scaffold(
             // 页面铺满整屏，导航条浮在上面：这才有「内容从条子身后穿过」的观感。
             // 各 tab 页自己用 floatingNavBarInset() 留出底部空间（见浮条 widget）。
-            extendBody: navOverlaysContent,
+            extendBody: navOverlaysContent && !wide,
             body: SafeArea(
               bottom: false,
-              child: Listener(
-                // 连点「个人」的过程中，只要在页面里点了任何东西（卡片、按钮、
-                // 空白处）就从头数：这个入口要求"连续且不夹杂其他操作"。
-                behavior: HitTestBehavior.translucent,
-                onPointerDown: _handleBodyPointerDown,
-                child: Column(
-                  children: [
-                    // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
-                    SizedBox(
-                      height: 2,
-                      child: viewModel.isAutoSyncing
-                          ? const LinearProgressIndicator(minHeight: 2)
-                          : null,
-                    ),
-                    Expanded(
-                      // IndexedStack 让三个 tab 常驻：切页不再销毁页面状态。
-                      // TickerMode 把非当前页的动画/ticker 停掉，避免后台空转。
-                      child: IndexedStack(
-                        index: viewModel.currentIndex,
+              child: Row(
+                children: [
+                  if (wide) _buildNavRail(context),
+                  if (wide) const VerticalDivider(width: 1),
+                  Expanded(
+                    child: Listener(
+                      // 连点「个人」的过程中，只要在页面里点了任何东西（卡片、按钮、
+                      // 空白处）就从头数：这个入口要求"连续且不夹杂其他操作"。
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: _handleBodyPointerDown,
+                      child: Column(
                         children: [
-                          for (var index = 0; index < 3; index++)
-                            TickerMode(
-                              key: ValueKey<int>(index),
-                              enabled: index == viewModel.currentIndex,
-                              child: _visitedTabs.contains(index)
-                                  ? _pageFor(index)
-                                  : const SizedBox.shrink(),
+                          // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
+                          SizedBox(
+                            height: 2,
+                            child: viewModel.isAutoSyncing
+                                ? const LinearProgressIndicator(minHeight: 2)
+                                : null,
+                          ),
+                          Expanded(
+                            // IndexedStack 让三个 tab 常驻：切页不再销毁页面状态。
+                            // TickerMode 把非当前页的动画/ticker 停掉，避免后台空转。
+                            child: IndexedStack(
+                              index: viewModel.currentIndex,
+                              children: [
+                                for (var index = 0; index < 3; index++)
+                                  TickerMode(
+                                    key: ValueKey<int>(index),
+                                    enabled: index == viewModel.currentIndex,
+                                    child: _visitedTabs.contains(index)
+                                        ? _pageFor(index)
+                                        : const SizedBox.shrink(),
+                                  ),
+                              ],
                             ),
+                          ),
                         ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-            bottomNavigationBar: _buildFloatingNav(context),
+            bottomNavigationBar: wide ? null : _buildFloatingNav(context),
           ),
         );
       },
