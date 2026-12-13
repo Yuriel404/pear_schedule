@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
@@ -772,6 +773,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       return;
     }
     viewModel.changeWeek(delta);
+    HapticFeedback.selectionClick();
     AppScope.of(
       context,
     ).diagnostics.addAction('切换周次', detail: '第 ${viewModel.selectedWeek} 周');
@@ -1068,6 +1070,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                   _BackToCurrentWeekChip(
                                     compact: compact,
                                     onTap: () {
+                                      HapticFeedback.selectionClick();
                                       viewModel.jumpToCurrentWeek();
                                       AppScope.of(
                                         context,
@@ -1588,30 +1591,35 @@ class _ScheduleViewSegment extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = selected ? Colors.white : AppColors.textSecondary(context);
-    return Material(
-      color: selected
-          ? AppColors.accentDeep(context)
-          : AppColors.cardSoft(context),
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: selected
+            ? AppColors.accentDeep(context)
+            : AppColors.cardSoft(context),
         borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 16, color: ink),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: ink,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 16, color: ink),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: ink,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/motion_spec.dart';
 import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
@@ -253,7 +254,7 @@ class _ViewSwitchButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final highlighted = viewModel.viewSwitchHintVisible;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
+      duration: MotionSpec.durationOf(context, MotionSpec.short),
       decoration: BoxDecoration(
         color: highlighted
             ? AppColors.accentDeep(context).withValues(alpha: 0.18)

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../app/app_typography.dart';
 import '../app/feature_entries.dart';
@@ -465,14 +466,14 @@ class _AppsPageState extends State<AppsPage> {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         onTap: () => _handleEntryTap(entry),
         onLongPress: () => _handleEntryLongPress(entry),
         child: Container(
           padding: const EdgeInsets.all(_cardPadding),
           decoration: BoxDecoration(
             color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(26),
+            borderRadius: BorderRadius.circular(AppRadius.card),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

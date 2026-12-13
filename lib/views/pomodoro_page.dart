@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
+import '../app/motion_spec.dart';
 import '../models/pomodoro.dart';
 import '../viewmodels/pomodoro_view_model.dart';
 import '../widgets/app_section_card.dart';
@@ -122,12 +123,19 @@ class _TimerCard extends StatelessWidget {
               alignment: Alignment.center,
               children: [
                 Positioned.fill(
-                  child: CircularProgressIndicator(
-                    value: viewModel.progress,
-                    strokeWidth: 9,
-                    strokeCap: StrokeCap.round,
-                    backgroundColor: AppColors.accentTint(context),
-                    valueColor: AlwaysStoppedAnimation(accentDeep),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: viewModel.progress),
+                    duration: MotionSpec.durationOf(context, MotionSpec.short),
+                    curve: Curves.linear,
+                    builder: (context, value, child) {
+                      return CircularProgressIndicator(
+                        value: value,
+                        strokeWidth: 9,
+                        strokeCap: StrokeCap.round,
+                        backgroundColor: AppColors.accentTint(context),
+                        valueColor: AlwaysStoppedAnimation(accentDeep),
+                      );
+                    },
                   ),
                 ),
                 Column(
