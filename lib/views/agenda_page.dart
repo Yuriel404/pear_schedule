@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_sheet.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/motion_spec.dart';
@@ -429,7 +431,7 @@ class _AgendaPageState extends State<AgendaPage> {
 
   Future<void> _showAddMenu() async {
     final viewModel = AppScope.of(context).agenda;
-    final choice = await showModalBottomSheet<AgendaEntryKind>(
+    final choice = await showAppSheet<AgendaEntryKind>(
       context: context,
       backgroundColor: Colors.transparent,
       // 用 Material 而不是带底色的 Container：ListTile 的点击水波画在最近的

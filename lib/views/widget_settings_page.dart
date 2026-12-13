@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../widgets/app_sheet.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../app/app_colors.dart';
@@ -190,7 +192,7 @@ class WidgetSettingsPage extends StatelessWidget {
       _toast(context, manualAddHint(status.manufacturer));
       return;
     }
-    final kind = await showModalBottomSheet<WidgetProviderKind>(
+    final kind = await showAppSheet<WidgetProviderKind>(
       context: context,
       showDragHandle: true,
       builder: (_) => _WidgetPickerSheet(installed: status.installed),

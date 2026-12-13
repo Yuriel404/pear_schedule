@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../widgets/app_sheet.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
@@ -292,7 +294,7 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
       final items = [
         for (final version in catalog.versions) _baiduVersionItem(version),
       ];
-      final version = await showModalBottomSheet<BaiduBackupVersion>(
+      final version = await showAppSheet<BaiduBackupVersion>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
@@ -304,7 +306,7 @@ class _BaiduCloudBackupCardState extends State<BaiduCloudBackupCard> {
       );
       if (version == null || !mounted) return;
       final background = version.background;
-      final options = await showModalBottomSheet<CloudBackupRestoreOptions>(
+      final options = await showAppSheet<CloudBackupRestoreOptions>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+
+import '../widgets/app_sheet.dart';
 import 'package:flutter/rendering.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -187,7 +189,7 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
   /// 等一帧画完就截图，随后恢复。用户全程看到的是遮罩，不会看到页面塌下去。
   Future<void> _shareLong() async {
     if (_busy) return;
-    final choice = await showModalBottomSheet<_ExportChoice>(
+    final choice = await showAppSheet<_ExportChoice>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -243,7 +245,7 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
       _snack('教务只返回了一个学期，暂无可切换项');
       return;
     }
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showAppSheet<String>(
       context: context,
       showDragHandle: true,
       backgroundColor: AppColors.card(context),

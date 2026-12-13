@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../widgets/app_sheet.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -255,7 +257,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
   /// 一大块屏幕，而用户多数时候只想直接看列表。
   Future<void> _showFilterSheet() async {
     final secondary = AppColors.textSecondary(context);
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => ListenableBuilder(

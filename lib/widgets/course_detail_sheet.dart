@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_sheet.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
@@ -45,7 +47,7 @@ Future<void> showCourseDetailSheet(
   BuildContext context,
   CourseDetailSheetData data,
 ) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

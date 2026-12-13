@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../widgets/app_sheet.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
@@ -209,7 +211,7 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
             ? '没有找到可访问的私有仓库，可以创建新仓库或安装 GitHub App。'
             : null;
       });
-      final choice = await showModalBottomSheet<_RepositoryChoice>(
+      final choice = await showAppSheet<_RepositoryChoice>(
         context: context,
         showDragHandle: true,
         builder: (_) => _RepositoryPicker(
@@ -371,7 +373,7 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
         _toast('GitHub Release 里还没有梨课程备份');
         return;
       }
-      final version = await showModalBottomSheet<GitHubBackupVersion>(
+      final version = await showAppSheet<GitHubBackupVersion>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
@@ -391,7 +393,7 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
         ),
       );
       if (version == null || !mounted) return;
-      final options = await showModalBottomSheet<CloudBackupRestoreOptions>(
+      final options = await showAppSheet<CloudBackupRestoreOptions>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,

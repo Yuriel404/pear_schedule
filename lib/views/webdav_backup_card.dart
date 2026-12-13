@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_sheet.dart';
+
 import '../app/app_colors.dart';
 import '../services/backup_service.dart';
 import '../services/webdav_backup_service.dart';
@@ -182,7 +184,7 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
     final config = _config;
     if (config == null || _busy) return;
     final createdAt = entry.modified ?? DateTime.now();
-    final options = await showModalBottomSheet<CloudBackupRestoreOptions>(
+    final options = await showAppSheet<CloudBackupRestoreOptions>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

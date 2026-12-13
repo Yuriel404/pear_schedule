@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_sheet.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
@@ -270,7 +272,7 @@ class _AdvancedSearchButton extends StatelessWidget {
               side: BorderSide(color: AppColors.divider(context)),
             ),
           ),
-          onPressed: () => showModalBottomSheet<void>(
+          onPressed: () => showAppSheet<void>(
             context: context,
             isScrollControlled: true,
             backgroundColor: Colors.transparent,
@@ -594,7 +596,9 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                             Navigator.of(context).pop();
                           },
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.accentButtonSurface(context),
+                            backgroundColor: AppColors.accentButtonSurface(
+                              context,
+                            ),
                             foregroundColor: Colors.white,
                             minimumSize: const Size(0, 44),
                             shape: RoundedRectangleBorder(

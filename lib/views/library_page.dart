@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_sheet.dart';
+
 import '../widgets/app_toast.dart';
 
 import '../app/app_colors.dart';
@@ -105,12 +107,8 @@ class _LibraryPageState extends State<LibraryPage> {
   /// 号），而检索走的是词条索引：标点在索引里和标题并不是同一个词，整串丢进去
   /// 就是查不到。榜单条目本身带着 `marc_no`，直接按记录号取馆藏才是正解。
   Future<void> _openHotBook(LibraryHotBook book) {
-    return showModalBottomSheet<void>(
+    return showAppSheet<void>(
       context: context,
-      backgroundColor: AppColors.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
       builder: (_) => _HotBookSheet(
         title: book.title,
         future: _service.holdings(book.marcRecNo),

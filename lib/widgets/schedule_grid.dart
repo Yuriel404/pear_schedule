@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import 'app_sheet.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_scope.dart';
@@ -236,7 +238,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     // 面板内容在键盘弹出时需要自己往上顶：调色区里的颜色代码输入框在列表底部，
     // 只靠 ListView 滚动的话，键盘一起来它就被盖住了。
     final scrollController = ScrollController();
-    showModalBottomSheet<void>(
+    showAppSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

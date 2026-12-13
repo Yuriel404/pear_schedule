@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
-import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../data/course_color_palette.dart';
 import '../data/schedule_data.dart';
@@ -17,6 +16,7 @@ import '../widgets/app_empty_hint.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/app_sheet.dart';
 import '../widgets/app_soft_panel.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
@@ -489,14 +489,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     if (startDate == null) return;
     var week = viewModel.effectiveWeek;
     var weekday = viewModel.effectiveWeekday;
-    final confirmed = await showModalBottomSheet<bool>(
+    final confirmed = await showAppSheet<bool>(
       context: context,
-      backgroundColor: AppColors.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadius.large),
-        ),
-      ),
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
@@ -612,15 +606,9 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
   /// 节次范围放在主界面上，同一个条件不设第二个入口。
   Future<void> _openFilters(BuildContext context) async {
     final controller = TextEditingController(text: viewModel.roomFilter);
-    final action = await showModalBottomSheet<String>(
+    final action = await showAppSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadius.large),
-        ),
-      ),
       builder: (context) {
         return Builder(
           builder: (context) {

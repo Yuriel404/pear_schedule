@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+
+import '../widgets/app_sheet.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -221,7 +223,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
     var year = _energyYear;
     var draftByMonth = _byMonth;
     var draftMonth = _energyMonth;
-    final picked = await showModalBottomSheet<bool>(
+    final picked = await showAppSheet<bool>(
       context: context,
       showDragHandle: true,
       builder: (context) => StatefulBuilder(
@@ -411,7 +413,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
   Future<void> _showRecharge() async {
     final room = _room;
     if (room == null) return;
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

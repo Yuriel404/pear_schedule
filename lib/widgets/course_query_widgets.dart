@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'app_sheet.dart';
+
 import '../app/app_colors.dart';
 import '../app/motion_spec.dart';
 import '../app/app_scope.dart';
@@ -1048,7 +1050,7 @@ void showCourseQueryDetails(
     sectionCount: block.sectionCount,
     weeks: block.activeWeeks,
   );
-  showModalBottomSheet<void>(
+  showAppSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
     builder: (sheetContext) {

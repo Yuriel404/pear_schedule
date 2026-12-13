@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_sheet.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
@@ -17,7 +19,7 @@ Future<void> showAgendaCourseSheet(
   required String timeText,
   required void Function(AgendaEntryKind kind) onAdd,
 }) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
     builder: (context) {
