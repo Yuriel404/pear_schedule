@@ -462,52 +462,57 @@ class _AppsPageState extends State<AppsPage> {
     final card = entry.data;
     final titleColor = AppColors.textPrimary(context);
     final subtitleColor = AppColors.textSecondary(context);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        onTap: () => _handleEntryTap(entry),
-        onLongPress: () => _handleEntryLongPress(entry),
-        child: Container(
-          padding: const EdgeInsets.all(_cardPadding),
-          decoration: BoxDecoration(
-            color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(AppRadius.card),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: _cardIconExtent,
-                    height: _cardIconExtent,
-                    decoration: BoxDecoration(
-                      color: AppColors.appIconBackground(context),
-                      borderRadius: BorderRadius.circular(18),
+    return Semantics(
+      button: true,
+      label: '${card.label}，${_subtitle(card.label)}',
+      hint: _editing ? '点击切换常用' : null,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          onTap: () => _handleEntryTap(entry),
+          onLongPress: () => _handleEntryLongPress(entry),
+          child: Container(
+            padding: const EdgeInsets.all(_cardPadding),
+            decoration: BoxDecoration(
+              color: AppColors.card(context),
+              borderRadius: BorderRadius.circular(AppRadius.card),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: _cardIconExtent,
+                      height: _cardIconExtent,
+                      decoration: BoxDecoration(
+                        color: AppColors.appIconBackground(context),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Icon(
+                        card.icon,
+                        color: AppColors.appIconForeground(context),
+                      ),
                     ),
-                    child: Icon(
-                      card.icon,
-                      color: AppColors.appIconForeground(context),
-                    ),
-                  ),
-                  const Spacer(),
-                  if (_editing) _buildStar(context, entry),
-                ],
-              ),
-              const Spacer(),
-              Text(
-                card.label,
-                maxLines: _maxCardLabelLines,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: titleColor,
+                    const Spacer(),
+                    if (_editing) _buildStar(context, entry),
+                  ],
                 ),
-              ),
-              const SizedBox(height: _cardTextGap),
-              _buildCardSubtitle(context, card.label, subtitleColor),
-            ],
+                const Spacer(),
+                Text(
+                  card.label,
+                  maxLines: _maxCardLabelLines,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: titleColor,
+                  ),
+                ),
+                const SizedBox(height: _cardTextGap),
+                _buildCardSubtitle(context, card.label, subtitleColor),
+              ],
+            ),
           ),
         ),
       ),
@@ -515,52 +520,57 @@ class _AppsPageState extends State<AppsPage> {
   }
 
   Widget _buildGridTile(BuildContext context, FeatureEntry entry) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: () => _handleEntryTap(entry),
-        onLongPress: () => _handleEntryLongPress(entry),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            vertical: _gridTilePadding,
-            horizontal: 2,
-          ),
-          child: Column(
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    width: _gridIconExtent,
-                    height: _gridIconExtent,
-                    decoration: BoxDecoration(
-                      color: AppColors.appIconBackground(context),
-                      borderRadius: BorderRadius.circular(16),
+    return Semantics(
+      button: true,
+      label: '${entry.data.label}，${_subtitle(entry.data.label)}',
+      hint: _editing ? '点击切换常用' : null,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => _handleEntryTap(entry),
+          onLongPress: () => _handleEntryLongPress(entry),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              vertical: _gridTilePadding,
+              horizontal: 2,
+            ),
+            child: Column(
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: _gridIconExtent,
+                      height: _gridIconExtent,
+                      decoration: BoxDecoration(
+                        color: AppColors.appIconBackground(context),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Icon(
+                        entry.data.icon,
+                        size: 24,
+                        color: AppColors.appIconForeground(context),
+                      ),
                     ),
-                    child: Icon(
-                      entry.data.icon,
-                      size: 24,
-                      color: AppColors.appIconForeground(context),
-                    ),
-                  ),
-                  if (_editing)
-                    Positioned(
-                      right: -6,
-                      top: -5,
-                      child: _buildStar(context, entry, size: 18),
-                    ),
-                ],
-              ),
-              const SizedBox(height: _gridIconLabelGap),
-              Text(
-                entry.data.label,
-                textAlign: TextAlign.center,
-                maxLines: _gridLabelMaxLines,
-                overflow: TextOverflow.ellipsis,
-                style: _gridLabelStyle(context),
-              ),
-            ],
+                    if (_editing)
+                      Positioned(
+                        right: -6,
+                        top: -5,
+                        child: _buildStar(context, entry, size: 18),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: _gridIconLabelGap),
+                Text(
+                  entry.data.label,
+                  textAlign: TextAlign.center,
+                  maxLines: _gridLabelMaxLines,
+                  overflow: TextOverflow.ellipsis,
+                  style: _gridLabelStyle(context),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -569,62 +579,67 @@ class _AppsPageState extends State<AppsPage> {
 
   Widget _buildListTile(BuildContext context, FeatureEntry entry) {
     final subtitleColor = AppColors.textSecondary(context);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => _handleEntryTap(entry),
-        onLongPress: () => _handleEntryLongPress(entry),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Container(
-                width: _listIconExtent,
-                height: _listIconExtent,
-                decoration: BoxDecoration(
-                  color: AppColors.appIconBackground(context),
-                  borderRadius: BorderRadius.circular(12),
+    return Semantics(
+      button: true,
+      label: '${entry.data.label}，${_subtitle(entry.data.label)}',
+      hint: _editing ? '点击切换常用' : null,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _handleEntryTap(entry),
+          onLongPress: () => _handleEntryLongPress(entry),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: _listIconExtent,
+                  height: _listIconExtent,
+                  decoration: BoxDecoration(
+                    color: AppColors.appIconBackground(context),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    entry.data.icon,
+                    size: 20,
+                    color: AppColors.appIconForeground(context),
+                  ),
                 ),
-                child: Icon(
-                  entry.data.icon,
-                  size: 20,
-                  color: AppColors.appIconForeground(context),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      entry.data.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary(context),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.data.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary(context),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _subtitle(entry.data.label),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: subtitleColor),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        _subtitle(entry.data.label),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: subtitleColor),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              if (_editing)
-                _buildStar(context, entry)
-              else
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: subtitleColor.withValues(alpha: 0.6),
-                ),
-            ],
+                if (_editing)
+                  _buildStar(context, entry)
+                else
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: subtitleColor.withValues(alpha: 0.6),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

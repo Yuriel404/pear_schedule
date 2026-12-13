@@ -1011,10 +1011,14 @@ class DataPrivacySettingsPage extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeThumbColor: AppColors.accentDeep(context),
+          Semantics(
+            label: title,
+            toggled: value,
+            child: Switch(
+              value: value,
+              onChanged: onChanged,
+              activeThumbColor: AppColors.accentDeep(context),
+            ),
           ),
         ],
       ),
@@ -1178,10 +1182,15 @@ Widget _buildSwitchCard(
           ),
         ),
         const SizedBox(width: 12),
-        Switch(
-          value: value,
-          onChanged: enabled ? onChanged : null,
-          activeThumbColor: AppColors.accentDeep(context),
+        Semantics(
+          label: title,
+          toggled: value,
+          enabled: enabled,
+          child: Switch(
+            value: value,
+            onChanged: enabled ? onChanged : null,
+            activeThumbColor: AppColors.accentDeep(context),
+          ),
         ),
       ],
     ),
