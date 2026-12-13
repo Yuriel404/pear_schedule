@@ -148,13 +148,13 @@ class SettingsPage extends StatelessWidget {
                                   Icon(
                                     Icons.calendar_month_rounded,
                                     size: 14,
-                                    color: AppColors.accent(context),
+                                    color: AppColors.accentDeep(context),
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
                                     '查看校历',
                                     style: TextStyle(
-                                      color: AppColors.accent(context),
+                                      color: AppColors.accentDeep(context),
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -184,7 +184,10 @@ class SettingsPage extends StatelessWidget {
                                 initialDate: startDate,
                               ),
                               style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.accent(context),
+                                backgroundColor: AppColors.accentButtonSurface(
+                                  context,
+                                ),
+                                foregroundColor: Colors.white,
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 14,
                                 ),
@@ -205,7 +208,9 @@ class SettingsPage extends StatelessWidget {
                                   manual: true,
                                 ),
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppColors.accent(context),
+                                  foregroundColor: AppColors.accentDeep(
+                                    context,
+                                  ),
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 14,
                                   ),
@@ -915,7 +920,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeThumbColor: AppColors.accent(context),
+            activeThumbColor: AppColors.accentDeep(context),
           ),
         ],
       ),
@@ -1082,7 +1087,7 @@ Widget _buildSwitchCard(
         Switch(
           value: value,
           onChanged: enabled ? onChanged : null,
-          activeThumbColor: AppColors.accent(context),
+          activeThumbColor: AppColors.accentDeep(context),
         ),
       ],
     ),

@@ -101,7 +101,6 @@ class _TimerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppColors.accent(context);
     final accentDeep = AppColors.accentDeep(context);
 
     return AppSectionCard(
@@ -128,7 +127,7 @@ class _TimerCard extends StatelessWidget {
                     strokeWidth: 9,
                     strokeCap: StrokeCap.round,
                     backgroundColor: AppColors.accentTint(context),
-                    valueColor: AlwaysStoppedAnimation(accent),
+                    valueColor: AlwaysStoppedAnimation(accentDeep),
                   ),
                 ),
                 Column(
@@ -171,7 +170,7 @@ class _TimerCard extends StatelessWidget {
                 flex: 2,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: accent,
+                    backgroundColor: AppColors.accentButtonSurface(context),
                     foregroundColor: Colors.white,
                   ),
                   onPressed: viewModel.status == PomodoroStatus.running

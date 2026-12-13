@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
+import '../app/app_typography.dart';
 
 /// 空态与错误态的外壳形态。
 enum AppEmptyStateVariant {
@@ -39,10 +40,7 @@ class AppEmptyState extends StatelessWidget {
     this.variant = AppEmptyStateVariant.card,
     this.elevated = true,
     this.scrollable = false,
-  }) : assert(
-         title != null || message != null,
-         '空态至少要给标题或说明，否则只剩一个图标',
-       );
+  }) : assert(title != null || message != null, '空态至少要给标题或说明，否则只剩一个图标');
 
   final IconData? icon;
 
@@ -113,11 +111,10 @@ class AppEmptyState extends StatelessWidget {
           Text(
             title,
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: AppType.section.copyWith(
               fontSize: 18,
-              height: 1.3,
-              fontWeight: FontWeight.w700,
               color: AppColors.textPrimary(context),
+              fontWeight: FontWeight.w700,
             ),
           ),
         if (title != null && message != null)
@@ -126,8 +123,7 @@ class AppEmptyState extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
+            style: AppType.bodyDense.copyWith(
               height: 1.5,
               color: AppColors.textSecondary(context),
             ),

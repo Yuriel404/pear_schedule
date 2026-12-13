@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../models/agenda_entry.dart';
 import '../models/course_block_data.dart';
@@ -24,7 +25,9 @@ Future<void> showAgendaCourseSheet(
       return Container(
         decoration: BoxDecoration(
           color: AppColors.card(context),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppRadius.large),
+          ),
         ),
         child: SafeArea(
           top: false,

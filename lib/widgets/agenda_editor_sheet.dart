@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../models/agenda_entry.dart';
 import '../models/course_block_data.dart';
 
@@ -112,7 +113,9 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
         child: Container(
           decoration: BoxDecoration(
             color: AppColors.card(context),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(AppRadius.large),
+            ),
           ),
           child: SafeArea(
             top: false,

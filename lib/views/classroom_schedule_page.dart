@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../data/course_color_palette.dart';
 import '../data/schedule_data.dart';
@@ -342,7 +343,9 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             // 「现在」模式下不在教学时段时，这是看到当天列表的唯一入口。
             if (viewModel.isNowMode && viewModel.hasLoaded) ...[
               const SizedBox(height: 8),
-              AppSoftPanel(child: _WholeDayEntry(onTap: viewModel.showWholeDay)),
+              AppSoftPanel(
+                child: _WholeDayEntry(onTap: viewModel.showWholeDay),
+              ),
             ],
             const SizedBox(height: 8),
             _buildFootnote(context),
@@ -489,7 +492,9 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
       context: context,
       backgroundColor: AppColors.card(context),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.large),
+        ),
       ),
       builder: (context) {
         return StatefulBuilder(
@@ -611,7 +616,9 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
       isScrollControlled: true,
       backgroundColor: AppColors.card(context),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.large),
+        ),
       ),
       builder: (context) {
         return Builder(
@@ -674,7 +681,9 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                           child: FilledButton(
                             onPressed: () => Navigator.of(context).pop('apply'),
                             style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.accentButtonSurface(context),
+                              backgroundColor: AppColors.accentButtonSurface(
+                                context,
+                              ),
                               foregroundColor: Colors.white,
                             ),
                             child: const Text('确定'),

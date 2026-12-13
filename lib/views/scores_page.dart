@@ -14,6 +14,7 @@ import '../models/score_entry.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
 import '../widgets/data_disclaimer_gate.dart';
+import '../widgets/list_skeleton.dart';
 import '../widgets/screenshot_privacy_hint.dart';
 import '../widgets/score_edit_dialog.dart';
 import 'score_report_page.dart';
@@ -277,7 +278,7 @@ class _ScoresPageState extends State<ScoresPage> {
     }
 
     if (viewModel.isLoading && viewModel.displayScores.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const ListSkeleton(itemCount: 5);
     }
 
     if (viewModel.displayScores.isEmpty) {

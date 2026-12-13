@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/app_typography.dart';
 import '../app/feature_entries.dart';
 import '../models/app_center_layout.dart';
 import '../repositories/settings_repository.dart';
@@ -18,6 +19,7 @@ import '../app/deferred_navigation.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../widgets/build_info_dialog.dart';
 import '../widgets/dorm_energy_consent.dart';
+import '../widgets/app_field.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
 // 下面这些页面只有点进去才用得到，改成 deferred 导入：Web 端 dart2js 会把它们
@@ -59,6 +61,16 @@ class _AppsPageState extends State<AppsPage> {
   /// 是否处于「编辑」态：显示星标与布局切换，点入口不再跳转而是切换常用。
   bool _editing = false;
 
+  /// 功能搜索关键词。24 个入口平铺时，搜索比“记住第几行”快得多。
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   /// 未登录拦截的统一提示：先关掉上一条再弹，并给一个「去登录」跳转。
   ///
   /// 此前是裸 SnackBar，不带跳转、也不关上一条；连点几个入口就会排队，
@@ -93,12 +105,19 @@ class _AppsPageState extends State<AppsPage> {
             ))
               entry,
         ];
+        final query = _query.trim();
+        final filteredEntries = query.isEmpty
+            ? visibleEntries
+            : [
+                for (final entry in visibleEntries)
+                  if (entry.data.label.contains(query)) entry,
+              ];
         // 「常用」按存档顺序排在前面，其余保持清单里的固有顺序。
         // 存档里认不出的 id（功能被删掉、研究生账号看不到的入口）直接跳过。
         final favorites = <FeatureEntry>[];
         final favoriteIds = <String>{};
         for (final id in viewModel.appCenterFavorites) {
-          for (final entry in visibleEntries) {
+          for (final entry in filteredEntries) {
             if (entry.id == id) {
               favorites.add(entry);
               favoriteIds.add(id);
@@ -107,7 +126,7 @@ class _AppsPageState extends State<AppsPage> {
           }
         }
         final others = [
-          for (final entry in visibleEntries)
+          for (final entry in filteredEntries)
             if (!favoriteIds.contains(entry.id)) entry,
         ];
 
@@ -118,12 +137,27 @@ class _AppsPageState extends State<AppsPage> {
             children: [
               _buildHeader(context),
               if (_editing) _buildEditToolbar(context),
+              if (!_editing) _buildSearchField(context),
               const SizedBox(height: 10),
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     return CustomScrollView(
                       slivers: [
+                        if (filteredEntries.isEmpty)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 48),
+                              child: Center(
+                                child: Text(
+                                  '没有匹配「${_query.trim()}」的功能',
+                                  style: AppType.secondary.copyWith(
+                                    color: AppColors.textSecondary(context),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         if (favorites.isNotEmpty) ...[
                           _buildSectionHeader(context, '常用'),
                           _buildLayoutSliver(context, constraints, favorites),
@@ -159,8 +193,7 @@ class _AppsPageState extends State<AppsPage> {
         Expanded(
           child: Text(
             '应用中心',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.w700,
+            style: AppType.display.copyWith(
               color: AppColors.textPrimary(context),
             ),
           ),
@@ -179,6 +212,27 @@ class _AppsPageState extends State<AppsPage> {
           ),
         ),
       ],
+    );
+  }
+
+  /// 功能搜索：24 个入口平铺时，按名称过滤比让用户记行号更可靠。
+  ///
+  /// 编辑态不显示：编辑时每张卡右上角多出星标，搜索框会和星标抢注意力，
+  /// 也容易误触；退出编辑再搜。
+  Widget _buildSearchField(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: AppTextField(
+        controller: _searchController,
+        hintText: '搜索功能',
+        prefixIcon: Icons.search_rounded,
+        textInputAction: TextInputAction.search,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 10,
+        ),
+        onChanged: (value) => setState(() => _query = value),
+      ),
     );
   }
 
@@ -383,11 +437,7 @@ class _AppsPageState extends State<AppsPage> {
   /// 副标题一行 / 两行混排时，同一排卡片的标题会上下错开（实测约 18dp）。
   /// 这里按实测行高把副标题区钉成两行高，同排标题于是落在同一条基线上；
   /// 高度与 [_cardContentMinHeight] 里的预留一致，卡片不会因此变高。
-  Widget _buildCardSubtitle(
-    BuildContext context,
-    String label,
-    Color color,
-  ) {
+  Widget _buildCardSubtitle(BuildContext context, String label, Color color) {
     final style = TextStyle(fontSize: 13, color: color);
     final lineHeight = measureLineHeight(
       style: DefaultTextStyle.of(context).style.merge(style),
@@ -1172,9 +1222,9 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '分享码') {
       opened();
       unawaited(
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const ShareCodePage()),
-        ),
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const ShareCodePage())),
       );
       return;
     }

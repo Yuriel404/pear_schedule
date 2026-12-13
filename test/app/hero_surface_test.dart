@@ -20,18 +20,19 @@ void main() {
       expect(results.length, accents.length);
     });
 
-    test('浅色 Hero 落在中深带，配白字', () {
+    test('浅色 Hero 压到白字 ≥ 4.5:1 的亮度带', () {
       for (final accent in accents) {
         final hero = heroSurfaceFromAccent(accent, dark: false);
+        // 白字对比度 ≥ 4.5:1 等价于底色相对亮度 ≤ 0.1833。
         expect(
           hero.computeLuminance(),
-          greaterThanOrEqualTo(0.24),
-          reason: '主题色 ${accent.toARGB32().toRadixString(16)} 的 Hero 太亮',
+          lessThanOrEqualTo(0.1833),
+          reason: '主题色 ${accent.toARGB32().toRadixString(16)} 的 Hero 太亮，白字不达标',
         );
         expect(
           hero.computeLuminance(),
-          lessThanOrEqualTo(0.36),
-          reason: '主题色 ${accent.toARGB32().toRadixString(16)} 的 Hero 太暗',
+          greaterThanOrEqualTo(0.10),
+          reason: '主题色 ${accent.toARGB32().toRadixString(16)} 的 Hero 太暗，品牌色被压没',
         );
         expect(onDarkCourseSurface(hero), Colors.white);
       }

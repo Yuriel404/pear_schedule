@@ -489,12 +489,12 @@ class ScheduleViewModel extends ViewModel {
     });
   }
 
-  /// 跳转到开学日期推算出的“当前周”（单周视图）。双击底部「课表」时调用。
-  void jumpToCurrentWeek() {
+  /// 开学日期推算出的“当前周”；没有开学日期时为 null。
+  ///
+  /// 界面用它判断“正在看的是不是本周”，并在非本周时提供「回到本周」入口。
+  int? get currentWeek {
     final startDate = semesterStartDate;
-    if (startDate == null) {
-      return;
-    }
+    if (startDate == null) return null;
     final today = _now();
     final normalizedToday = DateTime(today.year, today.month, today.day);
     final normalizedStart = DateTime(
@@ -503,10 +503,16 @@ class ScheduleViewModel extends ViewModel {
       startDate.day,
     );
     final dayOffset = normalizedToday.difference(normalizedStart).inDays;
-    final autoWeek = (dayOffset ~/ 7 + 1).clamp(minWeek, maxWeek).toInt();
+    return (dayOffset ~/ 7 + 1).clamp(minWeek, maxWeek).toInt();
+  }
+
+  /// 跳转到开学日期推算出的“当前周”（单周视图）。双击底部「课表」时调用。
+  void jumpToCurrentWeek() {
+    final week = currentWeek;
+    if (week == null) return;
     updateState(() {
       _showWholeSemester = false;
-      selectedWeek = autoWeek;
+      selectedWeek = week;
       weekTransitionDirection = 1;
     });
   }

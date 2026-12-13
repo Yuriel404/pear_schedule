@@ -213,15 +213,15 @@ class AppColors {
 
   /// 顶部信息区（Hero）的底色。
   ///
-  /// 默认紫取 1.1.8 的亮紫 `#9988E6`（原本是 `#9988E6 → #B5A8F3` 渐变，现在
-  /// 统一用纯色，取渐变起点）。**不要用 M3 的 primary**：那是 tone 40 的深紫，
-  /// 整块 Hero 会明显发暗。自定义主题色时才走色相派生。
+  /// 默认紫取品牌紫的深一档 `#7561CB`：原先的 `#9988E6` 上白字只有 2.99:1，
+  /// 姓名/状态这类 12–14px 小字在阳光下基本看不清。压到 `#7561CB` 后白字
+  /// 4.85:1，色相不变，观感仍是品牌紫。自定义主题色时走同一条亮度派生。
   static Color heroSurface(BuildContext context) {
     final seed = _themeSeedOrNull(context);
     if (seed == null) {
       return isDark(context)
           ? const Color(0xFF6F61A8)
-          : const Color(0xFF9988E6);
+          : const Color(0xFF7561CB);
     }
     return heroSurfaceFromAccent(Color(seed), dark: isDark(context));
   }

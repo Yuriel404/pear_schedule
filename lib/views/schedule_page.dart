@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/app_typography.dart';
 import '../app/route_observer.dart';
 import '../app/deferred_navigation.dart';
 import '../models/agenda_entry.dart';
@@ -875,6 +876,12 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         return LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxWidth < 420;
+            final currentWeek = viewModel.currentWeek;
+            final showBackToCurrentWeek =
+                currentWeek != null &&
+                !viewModel.showWholeSemester &&
+                !_dayMode &&
+                currentWeek != viewModel.selectedWeek;
             final pagePadding = compact ? 4.0 : 6.0;
             final sectionGap = compact ? 10.0 : 12.0;
             final heroPadding = compact ? 12.0 : 16.0;
@@ -937,12 +944,12 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                         : hasCachedOnlineSchedule
                                         ? '$semesterLabel（缓存）'
                                         : '本地自定义课表',
-                                    style: TextStyle(
+                                    style: AppType.section.copyWith(
                                       // 与「第 X 周」同为主标题，统一走 Hero 智能前景色：
                                       // 按底色亮度自动选白/深色，跟随主题色且始终可读。
                                       color: AppColors.heroOnSurface(context),
                                       fontSize: compact ? 14 : 16,
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                   if (viewModel.studentName != null) ...[
@@ -962,25 +969,26 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                                 : '调整叠加显示',
                                             child: InkResponse(
                                               onTap: _pickOverlayPeers,
-                                              radius: compact ? 14 : 16,
+                                              radius: 20,
                                               containedInkWell: false,
                                               highlightShape: BoxShape.circle,
-                                              child: Padding(
-                                                padding: const EdgeInsets.all(
-                                                  1,
-                                                ),
-                                                child: Icon(
-                                                  AppScope.of(context)
-                                                          .settings
-                                                          .visiblePeerIds
-                                                          .isEmpty
-                                                      ? Icons.layers_outlined
-                                                      : Icons.layers_rounded,
-                                                  color:
-                                                      AppColors.heroOnSurface(
-                                                        context,
-                                                      ),
-                                                  size: compact ? 15 : 16,
+                                              child: SizedBox(
+                                                width: 40,
+                                                height: 40,
+                                                child: Center(
+                                                  child: Icon(
+                                                    AppScope.of(context)
+                                                            .settings
+                                                            .visiblePeerIds
+                                                            .isEmpty
+                                                        ? Icons.layers_outlined
+                                                        : Icons.layers_rounded,
+                                                    color:
+                                                        AppColors.heroOnSurface(
+                                                          context,
+                                                        ),
+                                                    size: compact ? 15 : 16,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -1005,20 +1013,25 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                                     : '显示学号姓名',
                                               );
                                             },
-                                            radius: compact ? 14 : 16,
+                                            radius: 20,
                                             containedInkWell: false,
                                             highlightShape: BoxShape.circle,
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(1),
-                                              child: Icon(
-                                                viewModel.hideStudentName
-                                                    ? Icons
-                                                          .visibility_off_outlined
-                                                    : Icons.visibility_outlined,
-                                                color: AppColors.heroOnSurface(
-                                                  context,
+                                            child: SizedBox(
+                                              width: 40,
+                                              height: 40,
+                                              child: Center(
+                                                child: Icon(
+                                                  viewModel.hideStudentName
+                                                      ? Icons
+                                                            .visibility_off_outlined
+                                                      : Icons
+                                                            .visibility_outlined,
+                                                  color:
+                                                      AppColors.heroOnSurface(
+                                                        context,
+                                                      ),
+                                                  size: compact ? 15 : 16,
                                                 ),
-                                                size: compact ? 15 : 16,
                                               ),
                                             ),
                                           ),
@@ -1033,7 +1046,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                                 : viewModel.studentName!,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
+                                            style: AppType.secondary.copyWith(
                                               color: AppColors.heroOnSurface(
                                                 context,
                                               ),
@@ -1051,6 +1064,21 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
+                                if (showBackToCurrentWeek) ...[
+                                  _BackToCurrentWeekChip(
+                                    compact: compact,
+                                    onTap: () {
+                                      viewModel.jumpToCurrentWeek();
+                                      AppScope.of(
+                                        context,
+                                      ).diagnostics.addAction(
+                                        '回到本周',
+                                        detail: '第 ${viewModel.currentWeek} 周',
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
                                 Opacity(
                                   opacity:
                                       (viewModel.showWholeSemester || _dayMode)
@@ -1091,7 +1119,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                     // 段、也重得多。这里压到 32 的方块，与左侧
                                     // 「第 X 周」同高、同一图标尺寸。
                                     style: IconButton.styleFrom(
-                                      fixedSize: const Size(32, 32),
+                                      fixedSize: const Size(44, 44),
                                       padding: EdgeInsets.zero,
                                       tapTargetSize:
                                           MaterialTapTargetSize.shrinkWrap,
@@ -1398,6 +1426,59 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       return '';
     }
     return List.filled(value.length, '*').join();
+  }
+}
+
+/// 非本周时出现在 Hero 上的「回到本周」胶囊。
+///
+/// 双击底部「课表」是快捷方式，但不能是唯一入口：用户翻到第 20 周后，
+/// 界面上必须有一个看得见、点得到的回到本周按钮。视觉高度保持 28，
+/// 外层用 40 的命中区保证手指点得中。
+class _BackToCurrentWeekChip extends StatelessWidget {
+  const _BackToCurrentWeekChip({required this.compact, required this.onTap});
+
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = AppColors.heroOnSurface(context);
+    return Semantics(
+      button: true,
+      label: '回到当前周',
+      child: Tooltip(
+        message: '回到当前周',
+        child: Material(
+          color: Colors.black.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(999),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(999),
+            child: SizedBox(
+              height: 28,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.today_rounded, size: 14, color: fg),
+                    const SizedBox(width: 4),
+                    Text(
+                      '本周',
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: compact ? 11 : 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

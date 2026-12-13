@@ -64,11 +64,12 @@ Color appIconInkFromAccent(Color accent) {
 /// 把任意主题色投影成课表顶部 Hero 的表面色。
 ///
 /// 保留色相、压到中低饱和（避免亮黄/荧光绿刺眼），再把相对亮度锁到
-/// 原品牌紫所在的亮度带：浅色约 0.28、深色约 0.15。
+/// 「白字 ≥ 4.5:1」的区间：浅色约 0.16、深色约 0.15。原先浅色锁 0.28，
+/// 白字只有约 3.0:1，12–14px 的姓名/状态文字不达标。
 Color heroSurfaceFromAccent(Color accent, {required bool dark}) {
   final hsl = HSLColor.fromColor(accent);
   final saturation = (hsl.saturation * 0.55 + 0.20).clamp(0.20, 0.55);
-  return _solveLightness(hsl.hue, saturation, target: dark ? 0.15 : 0.28);
+  return _solveLightness(hsl.hue, saturation, target: dark ? 0.13 : 0.16);
 }
 
 /// 扫码登录卡头部的品牌渐变：从主题色派生同色相的一深一浅两色。
@@ -150,5 +151,3 @@ Color courseCardMutedInk(Color surface) {
       ? Colors.white.withValues(alpha: 0.84)
       : const Color(0xFF3F3557);
 }
-
-

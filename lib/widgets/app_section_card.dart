@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
+import '../app/app_typography.dart';
 
 /// 标题与正文的疏密档位。
 enum AppSectionDensity {
@@ -92,11 +93,11 @@ class AppSectionCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       title,
-                      style: TextStyle(
+                      style: AppType.section.copyWith(
                         height: 1.25,
                         color: AppColors.textPrimary(context),
                         fontSize: _compact ? 15 : 18,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   )
@@ -109,10 +110,9 @@ class AppSectionCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.xs + AppSpacing.xxs),
             Text(
               description,
-              style: TextStyle(
+              style: AppType.secondary.copyWith(
                 color: AppColors.textSecondary(context),
                 fontSize: _compact ? 12.5 : 13,
-                height: 1.5,
               ),
             ),
           ],

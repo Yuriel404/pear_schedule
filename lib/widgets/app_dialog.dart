@@ -70,6 +70,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../app/app_typography.dart';
 import '../app/motion_spec.dart';
 
 /// MD3 动作按钮的语义级别，决定用哪种 MD 按钮与颜色。
@@ -224,7 +225,6 @@ class AppDialog extends StatelessWidget {
   Widget _buildHeader(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final text = theme.textTheme;
 
     final iconWidget = icon == null
         ? null
@@ -236,7 +236,11 @@ class AppDialog extends StatelessWidget {
 
     final titleWidget = Text(
       title,
-      style: text.headlineSmall?.copyWith(color: colors.onSurface),
+      style: AppType.section.copyWith(
+        fontSize: 18,
+        color: colors.onSurface,
+        fontWeight: FontWeight.w700,
+      ),
     );
 
     // 有关闭按钮时标题需要让出位置，否则关闭按钮会压在标题文字上。
@@ -356,13 +360,15 @@ Future<T?> showAppDialog<T>({
   String? semanticLabel,
 }) {
   final colors = Theme.of(context).colorScheme;
+  final duration = MotionSpec.durationOf(context, MotionSpec.medium);
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
     barrierLabel: barrierLabel,
     barrierColor: colors.scrim.withValues(alpha: 0.32),
-    transitionDuration: MotionSpec.medium,
+    transitionDuration: duration,
     transitionBuilder: (context, animation, secondaryAnimation, child) {
+      if (duration == Duration.zero) return child;
       final curved = CurvedAnimation(
         parent: animation,
         curve: MotionSpec.emphasizedDecelerate,

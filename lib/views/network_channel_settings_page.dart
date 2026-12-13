@@ -82,7 +82,7 @@ class NetworkChannelSettingsPage extends StatelessWidget {
                     child: OutlinedButton(
                       onPressed: probe.isRunning ? null : probe.run,
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.accent(context),
+                        foregroundColor: AppColors.accentDeep(context),
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
                       child: Text(probe.isRunning ? '正在检测…' : '测试当前通道'),

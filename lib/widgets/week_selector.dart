@@ -32,10 +32,7 @@ class WeekSelector extends StatelessWidget {
     return Container(
       // 与右侧「更多」按钮同一套尺码：行高 32、图标 18/20，两者并排时
       // 视觉重量一致，也不会因为一方是 48 的方形点击区而显得离得很远。
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 6 : 8,
-        vertical: 4,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 8),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(compact ? 14 : 18),
       ),
