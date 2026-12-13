@@ -18,20 +18,39 @@ abstract final class AppToast {
     Duration duration = const Duration(seconds: 3),
     bool error = false,
   }) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    showOn(
+      ScaffoldMessenger.maybeOf(context),
+      message,
+      action: action,
+      duration: duration,
+      error: error,
+      scheme: Theme.of(context).colorScheme,
+    );
+  }
+
+  /// 已经捕获了 [ScaffoldMessengerState] 的场景（例如先关弹窗再 await 的流程），
+  /// 避免跨异步间隙继续使用 `BuildContext`。
+  static void showOn(
+    ScaffoldMessengerState? messenger,
+    String message, {
+    SnackBarAction? action,
+    Duration duration = const Duration(seconds: 3),
+    bool error = false,
+    ColorScheme? scheme,
+  }) {
     if (messenger == null) return;
-    final scheme = Theme.of(context).colorScheme;
+    final colors = scheme ?? Theme.of(messenger.context).colorScheme;
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(
             message,
-            style: error ? TextStyle(color: scheme.onError) : null,
+            style: error ? TextStyle(color: colors.onError) : null,
           ),
           action: action,
           duration: duration,
-          backgroundColor: error ? scheme.error : null,
+          backgroundColor: error ? colors.error : null,
         ),
       );
   }

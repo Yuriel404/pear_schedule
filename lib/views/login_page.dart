@@ -29,6 +29,7 @@ import '../viewmodels/notice_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/cached_network_image.dart';
 import '../widgets/collapsible_release_notes.dart';
 import '../widgets/floating_nav_bar.dart';
@@ -696,9 +697,7 @@ class _AboutFeedbackLink extends StatelessWidget {
       detail: url,
       isError: true,
     );
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('链接打开失败：$url')));
+    AppToast.show(context, '链接打开失败：$url', error: true);
   }
 
   @override
@@ -1121,9 +1120,7 @@ class _LoginCardState extends State<LoginCard> {
       detail: url,
       isError: true,
     );
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
+    AppToast.show(context, '链接打开失败，请检查是否可用浏览器', error: true);
   }
 
   void _scheduleRestoreInputsFromStore() {
@@ -1197,17 +1194,12 @@ class _LoginCardState extends State<LoginCard> {
 
     // 失败时页面下方已有常驻错误说明，不再用 SnackBar 重复一遍；成功才提示。
     if (ok) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              viewModel.isDemoSession
-                  ? '已进入本地演示模式'
-                  : (_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩'),
-            ),
-          ),
-        );
+      AppToast.show(
+        context,
+        viewModel.isDemoSession
+            ? '已进入本地演示模式'
+            : (_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩'),
+      );
     }
   }
 
@@ -1223,21 +1215,13 @@ class _LoginCardState extends State<LoginCard> {
     if (!mounted) return;
     _captchaController.clear();
     if (ok) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(_isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩'),
-          ),
-        );
+      AppToast.show(context, _isGraduateInput ? '登录成功，已同步课表' : '登录成功，已同步课表与成绩');
       return;
     }
     // 失败时卡片会收起、lastError 给出具体原因；没有文案就不重复打扰。
     final message = viewModel.lastError;
     if (message == null || message.isEmpty) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message, error: true);
   }
 
   /// 切换学期：开学日期清零，然后以「用户主动」级别与云端对一遍。
@@ -1716,9 +1700,7 @@ class _LoggedInPanel extends StatelessWidget {
                 onPressed: () async {
                   await Clipboard.setData(ClipboardData(text: errorText!));
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(const SnackBar(content: Text('错误信息已复制')));
+                  AppToast.show(context, '错误信息已复制');
                 },
                 icon: const Icon(Icons.copy_rounded, size: 16),
                 label: const Text('复制'),
@@ -2078,9 +2060,7 @@ Future<void> _openExternalLink(
   final ok = await dependencies.links.open(url);
   if (ok) return;
   dependencies.diagnostics.addAction('$action  失败', detail: url, isError: true);
-  messenger
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(const SnackBar(content: Text('链接打开失败，请检查是否可用浏览器')));
+  AppToast.showOn(messenger, '链接打开失败，请检查是否可用浏览器', error: true);
 }
 
 /// 校园网条目点击弹窗：认证、充值、账单三个指引。
@@ -3327,9 +3307,7 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
           if (ok) {
             // 登录成功后 isLoggedIn 变真，整张卡片会切到账号面板，
             // 这里只补一句结果提示。
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(const SnackBar(content: Text('登录成功，已同步课表与成绩')));
+            AppToast.show(context, '登录成功，已同步课表与成绩');
           } else {
             setState(() => _status = widget.viewModel.lastError ?? '登录失败，请重试');
           }
