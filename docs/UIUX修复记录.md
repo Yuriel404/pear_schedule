@@ -76,7 +76,8 @@
 - 课程配色「复制哪一套」与课表「叠加显示同学」两个长列表选择器改用
   `DraggableScrollableSheet` + snap：默认半屏，可拉到 92% 全屏。
 - 备份页 3 个 `AlertDialog` 迁移到 `showAppDialog`：空口令恢复、恢复口令
-  输入、恢复完成提示。
+  输入、恢复完成提示；课表协作的「解散/退出房间」「移除成员」也改为
+  `showAppDialog` 的 destructive 变体。
 - 应用中心 → 功能页改用 shared-axis X 转场（水平推进 + 淡入，返回略快），
   并遵循系统「减弱动效」；设置页列表支持拖动收起键盘。
 - 新增 200% 字体缩放的共享组件冒烟测试（卡片/空态/弹窗）。
@@ -102,9 +103,9 @@
 - **V-06 表面层级**：已把内容卡从「白卡 + 重阴影」改为描边 + 轻阴影，
   但还没有完整的 page / surfaceContainerLow / surfaceContainerHigh 三层令牌；
   Hero 与内容卡的 tonal 关系仍可继续拉大。
-- **V-07 弹窗/弹层收敛**：迁移了考试删除与备份页 3 个弹窗，新增
-  `showAppSheet` 并接入备份页 2 个弹层；项目里仍有约 48 处 `AlertDialog`、
-  27 处 bottom sheet，未做全量迁移。
+- **V-07 弹窗/弹层收敛**：迁移了考试删除、备份页 3 个弹窗、课表协作 2 个
+  破坏性弹窗，新增 `showAppSheet` 并接入备份页 2 个弹层；项目里仍有约 50 处
+  `AlertDialog`、27 处 bottom sheet，未做全量迁移。
 - **M-01 共享元素**：课程卡 → 课程详情已接 Hero；应用中心入口 → 功能页、
   成绩 → 报告仍未做。
 - **M-02 页面转场 / M-03 snap sheet**：`showAppSheet` 已统一路由层参数，

@@ -16,8 +16,8 @@ import '../services/peer_schedule_service.dart';
 import '../services/room_service.dart';
 import '../services/share_service_base.dart';
 import '../widgets/app_dialog.dart';
-import '../widgets/common_free_grid.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/common_free_grid.dart';
 
 /// 课表协作：几个人一起找共同空闲。
 ///
@@ -359,7 +359,10 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       _roomMessage = '';
     });
     try {
-      final room = await _rooms.updateSnapshot(session: session, snapshot: mine);
+      final room = await _rooms.updateSnapshot(
+        session: session,
+        snapshot: mine,
+      );
       if (!mounted) return;
       setState(() {
         _room = room;
@@ -379,27 +382,25 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     final session = _session;
     if (session == null) return;
     final isOwner = _room?.ownerId == session.memberId;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(isOwner ? '解散房间' : '退出房间'),
-        content: Text(
-          isOwner
-              ? '房间会被解散，其他成员的课表快照一并删除。'
-              : '退出后你会从成员列表消失，对方的共同空闲会重新计算。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
-            child: Text(isOwner ? '解散' : '退出'),
-          ),
-        ],
+      icon: Icons.logout_rounded,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: isOwner ? '解散房间' : '退出房间',
+      content: Text(
+        isOwner ? '房间会被解散，其他成员的课表快照一并删除。' : '退出后你会从成员列表消失，对方的共同空闲会重新计算。',
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: isOwner ? '解散' : '退出',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true) return;
     setState(() => _roomBusy = true);
@@ -430,23 +431,23 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   Future<void> _kickMember(RoomMember member) async {
     final session = _session;
     if (session == null) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('移除 ${member.nickname}？'),
-        content: const Text('对方的课表快照会从房间里删除，之后可以用房间号重新加入。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
-            child: const Text('移除'),
-          ),
-        ],
-      ),
+      icon: Icons.person_remove_outlined,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '移除 ${member.nickname}？',
+      content: const Text('对方的课表快照会从房间里删除，之后可以用房间号重新加入。'),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '移除',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true) return;
     try {
@@ -1030,10 +1031,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           ),
         ),
         if (others.isNotEmpty) ...[
-          Text(
-            '勾选要一起比较的人',
-            style: TextStyle(fontSize: 11.5, color: secondary),
-          ),
+          Text('勾选要一起比较的人', style: TextStyle(fontSize: 11.5, color: secondary)),
           for (final member in others)
             _MemberRow(
               member: member,
@@ -1321,9 +1319,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           ),
           const SizedBox(height: 8),
           Text(
-            best == null
-                ? '没有符合条件的共同空闲'
-                : _slotLabel(best, includeTime: false),
+            best == null ? '没有符合条件的共同空闲' : _slotLabel(best, includeTime: false),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
