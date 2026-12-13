@@ -8,6 +8,7 @@ import '../app/app_scope.dart';
 import '../data/exam_score_disclaimer.dart';
 import '../widgets/app_page_body.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../services/screenshot_watch.dart';
 import '../viewmodels/scores_view_model.dart';
@@ -81,11 +82,7 @@ class _ScoresPageState extends State<ScoresPage> {
   void _toggleSimulationVisibility() {
     final next = !viewModel.simulationVisible;
     setState(() => viewModel.simulationVisible = next);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(next ? '已显示模拟成绩' : '已切回教务原始成绩（模拟数据已保留）')),
-      );
+    AppToast.show(context, next ? '已显示模拟成绩' : '已切回教务原始成绩（模拟数据已保留）');
   }
 
   /// 保存模拟成绩到独立存档；重启 App 后仍然有效。
@@ -93,9 +90,7 @@ class _ScoresPageState extends State<ScoresPage> {
     final messenger = ScaffoldMessenger.of(context);
     await viewModel.saveSimulations();
     if (!mounted) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('模拟成绩已保存，重启后仍有效')));
+    AppToast.showOn(messenger, '模拟成绩已保存，重启后仍有效');
   }
 
   /// 清除全部模拟成绩（含已保存的），回到教务原始数据。
@@ -109,9 +104,7 @@ class _ScoresPageState extends State<ScoresPage> {
     if (!confirmed || !mounted) return;
     await viewModel.clearAllSimulations();
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('已清除全部模拟成绩')));
+    AppToast.show(context, '已清除全部模拟成绩');
   }
 
   /// 点击某一行的笔：编辑 / 撤销该门课的模拟成绩。
@@ -158,9 +151,7 @@ class _ScoresPageState extends State<ScoresPage> {
     try {
       final result = await viewModel.refreshCourseTeachers();
       if (!mounted) return;
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(result.message)));
+      AppToast.showOn(messenger, result.message);
     } finally {
       if (mounted) setState(() => _syncingTeachers = false);
     }

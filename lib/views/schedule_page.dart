@@ -33,6 +33,7 @@ import '../widgets/agenda_editor_sheet.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_sheet.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/course_week_change_card.dart';
 import '../widgets/day_agenda_view.dart';
 import '../widgets/floating_nav_bar.dart';
@@ -455,14 +456,11 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     );
     // 两种视图的差别不一定一眼能看出来（整学期视图要滚动才察觉），
     // 提示文案与诊断日志保持同口径。
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(viewModel.showWholeSemester ? '已切换为整学期课表' : '已切换为单周课表'),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    AppToast.show(
+      context,
+      viewModel.showWholeSemester ? '已切换为整学期课表' : '已切换为单周课表',
+      duration: const Duration(seconds: 2),
+    );
   }
 
   /// 周课表与单日视图的切换。
@@ -734,24 +732,19 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   /// 不直接改选中日期：用户在看今天，顺手记一条下周的事，页面不该自己跳走。
   void _showMovedSnack(AgendaViewModel agenda, DateTime date) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('已保存至 ${date.month} 月 ${date.day} 日'),
-          action: SnackBarAction(
-            label: '查看',
-            onPressed: () => agenda.selectDate(date),
-          ),
-        ),
-      );
+    AppToast.show(
+      context,
+      '已保存至 ${date.month} 月 ${date.day} 日',
+      action: SnackBarAction(
+        label: '查看',
+        onPressed: () => agenda.selectDate(date),
+      ),
+    );
   }
 
   void _showAgendaSnack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   void _changeWeek(int delta) {
@@ -763,18 +756,13 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         .toInt();
     if (nextWeek == viewModel.selectedWeek) {
       final messenger = ScaffoldMessenger.maybeOf(context);
-      messenger
-        ?..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              viewModel.selectedWeek == ScheduleViewModel.minWeek
-                  ? '已经是第 1 周'
-                  : '已经是第 25 周',
-            ),
-            duration: const Duration(milliseconds: 900),
-          ),
-        );
+      AppToast.showOn(
+        messenger,
+        viewModel.selectedWeek == ScheduleViewModel.minWeek
+            ? '已经是第 1 周'
+            : '已经是第 25 周',
+        duration: const Duration(milliseconds: 900),
+      );
       return;
     }
     viewModel.changeWeek(delta);
@@ -814,14 +802,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     final dependencies = AppScope.of(context);
     dependencies.diagnostics.addAction('下拉刷新课表');
     void show(String message) {
-      ScaffoldMessenger.maybeOf(context)
-        ?..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(message),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      AppToast.show(context, message, duration: const Duration(seconds: 2));
     }
 
     // 已经有一轮同步在跑（冷启动自动同步、上一次下拉）时 resync 会直接返回，
