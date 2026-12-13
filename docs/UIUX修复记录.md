@@ -87,6 +87,9 @@
 - `AppToast` 支持 `action` / `duration` / `error` 三个参数；应用中心 9 处、
   根页 3 处裸 `SnackBar` 全部收敛到 `AppToast`，不再各写
   `hideCurrentSnackBar + showSnackBar`。
+- 失物招领「标记为已解决/已撤销」「重新发布」、GitHub 备份「创建私有仓库」
+  「清除授权」迁移到 `showAppDialog`；删除/清除走 destructive。
+- 图书馆检索、自习室预约列表首屏从整页转圈改为 `ListSkeleton`。
 - 新增 200% 字体缩放的共享组件冒烟测试（卡片/空态/弹窗）。
 
 ## 验证
@@ -110,9 +113,12 @@
 - **V-06 表面层级**：已把内容卡从「白卡 + 重阴影」改为描边 + 轻阴影，
   但还没有完整的 page / surfaceContainerLow / surfaceContainerHigh 三层令牌；
   Hero 与内容卡的 tonal 关系仍可继续拉大。
-- **V-07 弹窗/弹层收敛**：迁移了考试删除、备份页 3 个弹窗、课表协作 2 个、
-  WebVPN 2 个弹窗，新增 `showAppSheet` 并接入备份页 2 个弹层；项目里仍有约
-  48 处 `AlertDialog`、27 处 bottom sheet，未做全量迁移。
+- **V-07 弹窗/弹层收敛**：迁移了考试删除、备份页 3 个、课表协作 2 个、
+  WebVPN 2 个、失物招领 2 个、GitHub 备份 2 个弹窗，新增 `showAppSheet`
+  并接入备份页 2 个弹层；项目里仍有约 44 处 `AlertDialog`、27 处 bottom
+  sheet，未做全量迁移。
+- **I-06 加载态**：考试/成绩/图书馆/自习室首屏已用骨架；其余页面仍有
+  零散整页转圈，未做全量替换。
 - **V-09 页面标题层级**：二级页 AppBar 已统一 22/w700；主 tab 标题仍用
   `AppType.display`（28），层级已拉开。
 - **M-01 共享元素**：课程卡 → 课程详情已接 Hero；应用中心入口 → 功能页、

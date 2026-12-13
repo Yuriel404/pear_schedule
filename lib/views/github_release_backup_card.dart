@@ -9,6 +9,7 @@ import '../services/backup_service.dart';
 import '../services/github_oauth_link_service.dart';
 import '../services/github_release_backup_service.dart';
 import '../widgets/cloud_backup_restore_sheet.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/app_toast.dart';
 
 class GitHubReleaseBackupCard extends StatefulWidget {
@@ -254,26 +255,26 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
   Future<void> _createRepository() async {
     final user = _user;
     if (user == null || _busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('创建私有备份仓库'),
-        content: Text(
-          '将在 ${user.login} 下创建私有仓库 '
-          '${GitHubReleaseBackupService.defaultRepositoryName}，'
-          '并初始化默认分支用于保存 Release。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('创建'),
-          ),
-        ],
+      icon: Icons.add_link_rounded,
+      title: '创建私有备份仓库',
+      content: Text(
+        '将在 ${user.login} 下创建私有仓库 '
+        '${GitHubReleaseBackupService.defaultRepositoryName}，'
+        '并初始化默认分支用于保存 Release。',
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '创建',
+          variant: AppDialogActionVariant.primary,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     setState(() {
@@ -423,25 +424,26 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
   }
 
   Future<void> _disconnect() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清除 GitHub 授权'),
-        content: const Text(
-          '会清除本机保存的 GitHub 登录、刷新令牌和已选仓库。'
-          'GitHub 上已有的备份不会被删除，下次使用时需要重新授权并选择仓库。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清除'),
-          ),
-        ],
+      icon: Icons.link_off_rounded,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '清除 GitHub 授权',
+      content: const Text(
+        '会清除本机保存的 GitHub 登录、刷新令牌和已选仓库。'
+        'GitHub 上已有的备份不会被删除，下次使用时需要重新授权并选择仓库。',
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '清除',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     await _service.disconnect();

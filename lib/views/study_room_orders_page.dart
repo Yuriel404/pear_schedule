@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../models/study_room.dart';
+import '../widgets/list_skeleton.dart';
 import '../services/study_room_service.dart';
 import '../widgets/bottom_safe_area.dart';
 
@@ -82,9 +83,7 @@ class _StudyRoomOrdersPageState extends State<StudyRoomOrdersPage> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(
-            content: Text(result.ok ? '已撤销' : '撤销失败：${result.message}'),
-          ),
+          SnackBar(content: Text(result.ok ? '已撤销' : '撤销失败：${result.message}')),
         );
       await _refresh();
     } on StudyRoomException catch (error) {
@@ -106,9 +105,7 @@ class _StudyRoomOrdersPageState extends State<StudyRoomOrdersPage> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(
-            content: Text(result.ok ? '签退成功' : result.message),
-          ),
+          SnackBar(content: Text(result.ok ? '签退成功' : result.message)),
         );
       await _refresh();
     } on StudyRoomException catch (error) {
@@ -149,7 +146,7 @@ class _StudyRoomOrdersPageState extends State<StudyRoomOrdersPage> {
 
   Widget _buildBody(BuildContext context) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const ListSkeleton(itemCount: 4);
     }
     final secondary = AppColors.textSecondary(context);
     if (_error != null) {
@@ -177,10 +174,7 @@ class _StudyRoomOrdersPageState extends State<StudyRoomOrdersPage> {
           children: [
             Icon(Icons.event_available_outlined, size: 40, color: secondary),
             const SizedBox(height: 12),
-            Text(
-              '还没有预约记录',
-              style: TextStyle(fontSize: 13.5, color: secondary),
-            ),
+            Text('还没有预约记录', style: TextStyle(fontSize: 13.5, color: secondary)),
           ],
         ),
       );
@@ -189,7 +183,12 @@ class _StudyRoomOrdersPageState extends State<StudyRoomOrdersPage> {
     return RefreshIndicator(
       onRefresh: _refresh,
       child: ListView.separated(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + bottomSafePadding(context)),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          16 + bottomSafePadding(context),
+        ),
         itemCount: _orders.length,
         separatorBuilder: (_, _) => const SizedBox(height: 10),
         itemBuilder: (context, index) => _orderCard(context, _orders[index]),
