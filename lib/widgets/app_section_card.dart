@@ -75,7 +75,7 @@ class AppSectionCard extends StatelessWidget {
       width: double.infinity,
       padding: padding ?? const EdgeInsets.all(AppSpacing.cardPadding),
       decoration: BoxDecoration(
-        color: AppColors.card(context),
+        color: AppColors.surfaceLow(context),
         borderRadius: BorderRadius.circular(AppRadius.card),
         // 0.5px 描边让卡片在浅色/深色下都有明确边界；阴影只保留很轻的一层。
         border: Border.all(

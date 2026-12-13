@@ -61,6 +61,14 @@ class AppColors {
     customSeed: _hasCustomSeed(context),
   );
 
+  /// 三层表面语义：页面底 → 内容卡（low）→ 弹层/悬浮（high）。
+  ///
+  /// 内容卡保持与 [card] 同色，靠 0.5px 描边区分；弹层用略高一级的
+  /// [dropdownSurface]，避免「所有卡片都浮着、没有层级」。
+  static Color surfaceLow(BuildContext context) => card(context);
+
+  static Color surfaceHigh(BuildContext context) => dropdownSurface(context);
+
   /// [cardSoft] 的取值本体，供没有 [BuildContext] 的地方（主题构建期）调用。
   ///
   /// 输入框的填充色与它同一取值，主题要在 `MaterialApp` 里一次性给出，那里拿不到

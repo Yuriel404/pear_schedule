@@ -30,7 +30,7 @@ Future<T?> showAppSheet<T>({
     useSafeArea: useSafeArea,
     showDragHandle: showDragHandle,
     enableDrag: enableDrag,
-    backgroundColor: backgroundColor ?? AppColors.card(context),
+    backgroundColor: backgroundColor ?? AppColors.surfaceHigh(context),
     shape: shape,
     clipBehavior: Clip.antiAlias,
     builder: builder,
