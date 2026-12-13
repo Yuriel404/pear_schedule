@@ -241,48 +241,43 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     final nicknameController = TextEditingController(
       text: mine.displayOwner == '同学' ? '我' : mine.displayOwner,
     );
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('加入房间'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: codeController,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              decoration: const InputDecoration(
-                labelText: '6 位房间号',
-                hintText: '123456',
-                border: OutlineInputBorder(),
-              ),
+      icon: Icons.group_add_outlined,
+      title: '加入房间',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: codeController,
+            keyboardType: TextInputType.number,
+            maxLength: 6,
+            decoration: const InputDecoration(
+              labelText: '6 位房间号',
+              hintText: '123456',
+              border: OutlineInputBorder(),
             ),
-            TextField(
-              controller: nicknameController,
-              maxLength: 20,
-              decoration: const InputDecoration(
-                labelText: '昵称',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentButtonSurface(context),
-              foregroundColor: Colors.white,
+          TextField(
+            controller: nicknameController,
+            maxLength: 20,
+            decoration: const InputDecoration(
+              labelText: '昵称',
+              border: OutlineInputBorder(),
             ),
-            child: const Text('加入'),
           ),
         ],
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '加入',
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     final enteredCode = codeController.text.trim();
     final enteredName = nicknameController.text.trim();
@@ -472,98 +467,86 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       owner: schedule.studentName ?? '我',
     );
     final code = snapshot.encode();
-    await showDialog<void>(
+    await showAppDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('我的课表码'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '把下面整段发给同学，他在「导入课表码」里粘贴即可。'
-              '码里只有课程名与时间，不含成绩和联系方式。',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: AppColors.textSecondary(dialogContext),
-              ),
+      icon: Icons.qr_code_2_rounded,
+      title: '我的课表码',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '把下面整段发给同学，他在「导入课表码」里粘贴即可。'
+            '码里只有课程名与时间，不含成绩和联系方式。',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.5,
+              color: AppColors.textSecondary(context),
             ),
-            const SizedBox(height: 10),
-            Container(
-              constraints: const BoxConstraints(maxHeight: 180),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.cardSoft(dialogContext),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  code,
-                  style: const TextStyle(fontSize: 10.5, height: 1.4),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-            },
-            child: const Text('关闭'),
           ),
-          FilledButton(
-            onPressed: () {
-              unawaited(Clipboard.setData(ClipboardData(text: code)));
-              Navigator.of(dialogContext).pop();
-              _toast('课表码已复制');
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentButtonSurface(context),
-              foregroundColor: Colors.white,
+          const SizedBox(height: 10),
+          Container(
+            constraints: const BoxConstraints(maxHeight: 180),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppColors.cardSoft(context),
+              borderRadius: BorderRadius.circular(10),
             ),
-            child: const Text('复制'),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                code,
+                style: const TextStyle(fontSize: 10.5, height: 1.4),
+              ),
+            ),
           ),
         ],
       ),
+      actions: [
+        AppDialogAction(
+          label: '关闭',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        AppDialogAction(
+          label: '复制',
+          onPressed: () {
+            unawaited(Clipboard.setData(ClipboardData(text: code)));
+            Navigator.of(context).pop();
+            _toast('课表码已复制');
+          },
+        ),
+      ],
     );
   }
 
   Future<void> _importCode() async {
     final controller = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('导入课表码'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: controller,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                hintText: '粘贴以 NJSC1: 开头的整段文本',
-                border: OutlineInputBorder(),
-              ),
+      icon: Icons.download_rounded,
+      title: '导入课表码',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: controller,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              hintText: '粘贴以 NJSC1: 开头的整段文本',
+              border: OutlineInputBorder(),
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentButtonSurface(context),
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('导入'),
           ),
         ],
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '导入',
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     final raw = controller.text;
     controller.dispose();
