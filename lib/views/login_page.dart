@@ -122,6 +122,10 @@ class _LoginPageState extends State<LoginPage> {
           builder: (dialogContext, child) {
             return AlertDialog(
               backgroundColor: AppColors.card(dialogContext),
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(28),
+              ),
               titlePadding: const EdgeInsets.fromLTRB(24, 22, 12, 0),
               contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
               actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),

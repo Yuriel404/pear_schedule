@@ -19,6 +19,10 @@ Future<void> showBuildInfoDialog(BuildContext context, BuildInfo info) {
         listenable: settings,
         builder: (context, child) => AlertDialog(
           backgroundColor: AppColors.card(dialogContext),
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
           title: Text(
             '构建信息',
             style: TextStyle(

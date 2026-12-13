@@ -94,9 +94,7 @@ Future<void> showScoreAlertDialog(
                     '${_removedScoresOf(change)}',
               if (change.semester.isNotEmpty) '学期 ${change.semester}',
             ],
-            highlight: change.added.isEmpty
-                ? null
-                : change.added.last.score,
+            highlight: change.added.isEmpty ? null : change.added.last.score,
           ),
         if (hidden > 0) _MoreHint(text: '其余 $hidden 门变动可在「成绩」页查看'),
       ],
@@ -130,6 +128,8 @@ class _AlertDialog extends StatelessWidget {
     final textSecondary = AppColors.textSecondary(context);
     return AlertDialog(
       backgroundColor: AppColors.card(context),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       title: Row(
         children: [
           Icon(icon, size: 20, color: AppColors.accentDeep(context)),
@@ -137,7 +137,7 @@ class _AlertDialog extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
           ),
         ],

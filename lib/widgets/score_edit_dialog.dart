@@ -85,9 +85,7 @@ class _ScoreEditDialog extends StatefulWidget {
 }
 
 class _ScoreEditDialogState extends State<_ScoreEditDialog> {
-  late ScoreEditMode _mode = resolveScoreEditMode(
-    score: widget.initialScore,
-  );
+  late ScoreEditMode _mode = resolveScoreEditMode(score: widget.initialScore);
   late final TextEditingController _controller = TextEditingController(
     text: _mode == ScoreEditMode.percent ? widget.initialScore.trim() : '',
   );
@@ -107,9 +105,8 @@ class _ScoreEditDialogState extends State<_ScoreEditDialog> {
   bool get _canSubmit =>
       _mode == ScoreEditMode.percent ? _percentValid : _grade != null;
 
-  String get _value => _mode == ScoreEditMode.percent
-      ? _controller.text.trim()
-      : (_grade ?? '');
+  String get _value =>
+      _mode == ScoreEditMode.percent ? _controller.text.trim() : (_grade ?? '');
 
   void _submit() {
     if (!_canSubmit) return;
@@ -125,11 +122,12 @@ class _ScoreEditDialogState extends State<_ScoreEditDialog> {
 
     return AlertDialog(
       backgroundColor: AppColors.card(context),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       title: Text(
         '模拟成绩',
         style: TextStyle(
-          fontSize: 17,
+          fontSize: 18,
           fontWeight: FontWeight.w700,
           color: textPrimary,
         ),

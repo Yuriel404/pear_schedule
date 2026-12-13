@@ -18,6 +18,7 @@ import 'semester_report_page.dart';
 import 'webvpn_page.dart';
 import '../app/deferred_navigation.dart';
 import '../viewmodels/apps_view_model.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/build_info_dialog.dart';
 import '../widgets/dorm_energy_consent.dart';
 import '../widgets/app_field.dart';
@@ -901,18 +902,17 @@ class _AppsPageState extends State<AppsPage> {
       if (kIsWeb) {
         blocked('Web 端不支持，已提示');
         unawaited(
-          showDialog<void>(
+          showAppDialog<void>(
             context: context,
-            builder: (dialogContext) => AlertDialog(
-              title: const Text('宿舍电费'),
-              content: const Text('宿舍电费需要在手机端使用，网页版暂不提供查询与充值。'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('知道了'),
-                ),
-              ],
-            ),
+            icon: Icons.bolt_outlined,
+            title: '宿舍电费',
+            content: const Text('宿舍电费需要在手机端使用，网页版暂不提供查询与充值。'),
+            actions: [
+              AppDialogAction(
+                label: '知道了',
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
           ),
         );
         return;
