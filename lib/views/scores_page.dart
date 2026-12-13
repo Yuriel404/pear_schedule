@@ -223,7 +223,10 @@ class _ScoresPageState extends State<ScoresPage> {
               ),
               IconButton(
                 tooltip: '生成成绩单图片',
-                icon: const Icon(Icons.ios_share_rounded),
+                icon: const Hero(
+                  tag: 'score-report-share',
+                  child: Icon(Icons.ios_share_rounded),
+                ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const ScoreReportPage()),
                 ),

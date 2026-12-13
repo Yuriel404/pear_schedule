@@ -70,7 +70,10 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
           ),
           IconButton(
             tooltip: '分享成绩单图片',
-            icon: const Icon(Icons.ios_share_rounded),
+            icon: const Hero(
+              tag: 'score-report-share',
+              child: Icon(Icons.ios_share_rounded),
+            ),
             onPressed: _sharing ? null : _share,
           ),
         ],
