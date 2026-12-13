@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../data/exam_score_disclaimer.dart';
+import '../widgets/app_page_body.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../services/screenshot_watch.dart';
@@ -237,22 +238,25 @@ class _ScoresPageState extends State<ScoresPage> {
               ),
             ],
           ),
-          body: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              16 + bottomSafePadding(context),
-            ),
-            child: _buildBody(
-              context: context,
-              semesters: semesters,
-              groupedScores: groupedScores,
-              globalStats: viewModel.buildStats(
-                viewModel.displayScores,
-                cetScore: viewModel.isGraduateAccount
-                    ? null
-                    : viewModel.cetScore,
+          body: AppPageBody(
+            maxWidth: 820,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                16 + bottomSafePadding(context),
+              ),
+              child: _buildBody(
+                context: context,
+                semesters: semesters,
+                groupedScores: groupedScores,
+                globalStats: viewModel.buildStats(
+                  viewModel.displayScores,
+                  cetScore: viewModel.isGraduateAccount
+                      ? null
+                      : viewModel.cetScore,
+                ),
               ),
             ),
           ),

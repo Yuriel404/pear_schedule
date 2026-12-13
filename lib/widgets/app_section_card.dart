@@ -77,6 +77,11 @@ class AppSectionCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.card(context),
         borderRadius: BorderRadius.circular(AppRadius.card),
+        // 0.5px 描边让卡片在浅色/深色下都有明确边界；阴影只保留很轻的一层。
+        border: Border.all(
+          color: AppColors.divider(context).withValues(alpha: 0.6),
+          width: 0.5,
+        ),
         boxShadow: elevated ? AppElevation.card(context) : null,
       ),
       child: Column(

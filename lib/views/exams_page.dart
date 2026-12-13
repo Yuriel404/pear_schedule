@@ -7,6 +7,7 @@ import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../data/exam_score_disclaimer.dart';
 import '../viewmodels/exams_view_model.dart';
+import '../widgets/app_page_body.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/course_code_link.dart';
@@ -58,14 +59,17 @@ class _ExamsPageState extends State<ExamsPage> {
             title: Text(hasCachedExams ? '考试安排（缓存）' : '考试安排'),
             backgroundColor: Colors.transparent,
           ),
-          body: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              16 + bottomSafePadding(context),
+          body: AppPageBody(
+            maxWidth: 820,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                16 + bottomSafePadding(context),
+              ),
+              child: _buildBody(context, exams: exams),
             ),
-            child: _buildBody(context, exams: exams),
           ),
           // 自建考试不依赖教务登录：没连教务也能记补考、竞赛。
           floatingActionButton: FloatingActionButton.extended(

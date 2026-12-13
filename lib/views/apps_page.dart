@@ -21,6 +21,7 @@ import '../viewmodels/apps_view_model.dart';
 import '../widgets/build_info_dialog.dart';
 import '../widgets/dorm_energy_consent.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_page_body.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
 // 下面这些页面只有点进去才用得到，改成 deferred 导入：Web 端 dart2js 会把它们
@@ -131,57 +132,60 @@ class _AppsPageState extends State<AppsPage> {
             if (!favoriteIds.contains(entry.id)) entry,
         ];
 
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeader(context),
-              if (_editing) _buildEditToolbar(context),
-              if (!_editing) _buildSearchField(context),
-              const SizedBox(height: 10),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    return CustomScrollView(
-                      slivers: [
-                        if (filteredEntries.isEmpty)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 48),
-                              child: Center(
-                                child: Text(
-                                  '没有匹配「${_query.trim()}」的功能',
-                                  style: AppType.secondary.copyWith(
-                                    color: AppColors.textSecondary(context),
+        return AppPageBody(
+          maxWidth: 920,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeader(context),
+                if (_editing) _buildEditToolbar(context),
+                if (!_editing) _buildSearchField(context),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      return CustomScrollView(
+                        slivers: [
+                          if (filteredEntries.isEmpty)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 48),
+                                child: Center(
+                                  child: Text(
+                                    '没有匹配「${_query.trim()}」的功能',
+                                    style: AppType.secondary.copyWith(
+                                      color: AppColors.textSecondary(context),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        if (favorites.isNotEmpty) ...[
-                          _buildSectionHeader(context, '常用'),
-                          _buildLayoutSliver(context, constraints, favorites),
+                          if (favorites.isNotEmpty) ...[
+                            _buildSectionHeader(context, '常用'),
+                            _buildLayoutSliver(context, constraints, favorites),
+                            if (others.isNotEmpty)
+                              _buildSectionHeader(context, '全部'),
+                          ],
                           if (others.isNotEmpty)
-                            _buildSectionHeader(context, '全部'),
-                        ],
-                        if (others.isNotEmpty)
-                          _buildLayoutSliver(context, constraints, others),
-                        // 悬浮导航条不占布局空间，列表要自己把底部顶上来，
-                        // 否则滚到底时最后一行会被压在胶囊下面。
-                        // 用 SliverToBoxAdapter 而不是 SliverPadding：后者没有
-                        // 子 sliver 时不会撑出任何高度，底部留白会静默失效。
-                        SliverToBoxAdapter(
-                          child: SizedBox(
-                            height: floatingNavBarInset(context) + 16,
+                            _buildLayoutSliver(context, constraints, others),
+                          // 悬浮导航条不占布局空间，列表要自己把底部顶上来，
+                          // 否则滚到底时最后一行会被压在胶囊下面。
+                          // 用 SliverToBoxAdapter 而不是 SliverPadding：后者没有
+                          // 子 sliver 时不会撑出任何高度，底部留白会静默失效。
+                          SliverToBoxAdapter(
+                            child: SizedBox(
+                              height: floatingNavBarInset(context) + 16,
+                            ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
+                        ],
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },

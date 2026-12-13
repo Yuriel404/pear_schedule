@@ -16,6 +16,8 @@ import '../widgets/cloud_backup_restore_sheet.dart';
 import 'baidu_cloud_backup_card.dart';
 import 'github_release_backup_card.dart';
 import 'webdav_backup_card.dart';
+import '../widgets/app_dialog.dart';
+import '../widgets/app_sheet.dart';
 import '../widgets/app_toast.dart';
 
 /// 备份与恢复：把本机数据打包加密成单文件，交给用户自己保存。
@@ -127,7 +129,7 @@ class _BackupPageState extends State<BackupPage> {
   Future<void> _openDevModePanel() async {
     final devMode = _devMode;
     if (devMode == null) return;
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
       showDragHandle: true,
       useSafeArea: true,
@@ -414,7 +416,7 @@ class _BackupPageState extends State<BackupPage> {
     }
     // 与云端备份共用同一套恢复面板：策略单选 + 背景图勾选项。
     // 本地文件没有云端元数据，按已知信息（文件名、体积）填充即可。
-    final options = await showModalBottomSheet<CloudBackupRestoreOptions>(
+    final options = await showAppSheet<CloudBackupRestoreOptions>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -429,26 +431,24 @@ class _BackupPageState extends State<BackupPage> {
     );
     if (options == null || !mounted) return;
     if (_restorePassword.text.isEmpty) {
-      final proceed = await showDialog<bool>(
+      final proceed = await showAppDialog<bool>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('使用空口令恢复？'),
-          content: const Text(
-            '如果这份备份没有设置口令，可以直接继续；'
-            '如果创建时设置过口令，请返回填写。',
-            style: TextStyle(fontSize: 13, height: 1.6),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('返回填写'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('继续恢复'),
-            ),
-          ],
+        title: '使用空口令恢复？',
+        content: const Text(
+          '如果这份备份没有设置口令，可以直接继续；'
+          '如果创建时设置过口令，请返回填写。',
         ),
+        actions: [
+          AppDialogAction(
+            label: '返回填写',
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+          AppDialogAction(
+            label: '继续恢复',
+            variant: AppDialogActionVariant.primary,
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+        ],
       );
       if (proceed != true || !mounted) return;
     }
@@ -462,45 +462,39 @@ class _BackupPageState extends State<BackupPage> {
 
   Future<String?> _promptRestorePassword(String name) async {
     final controller = TextEditingController(text: _restorePassword.text);
-    final password = await showDialog<String>(
+    final password = await showAppDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('恢复备份'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              name,
-              maxLines: 3,
-              softWrap: true,
-              style: const TextStyle(fontSize: 12, height: 1.4),
+      title: '恢复备份',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(name, maxLines: 3, softWrap: true),
+          const SizedBox(height: 12),
+          TextField(
+            controller: controller,
+            obscureText: true,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: '备份口令（未设置可留空）',
+              helperText: '留空将按无口令方式恢复',
+              border: OutlineInputBorder(),
+              isDense: true,
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              obscureText: true,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '备份口令（未设置可留空）',
-                helperText: '留空将按无口令方式恢复',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-            child: const Text('开始恢复'),
           ),
         ],
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        AppDialogAction(
+          label: '开始恢复',
+          variant: AppDialogActionVariant.primary,
+          onPressed: () => Navigator.of(context).pop(controller.text),
+        ),
+      ],
     );
     controller.dispose();
     return password;
@@ -535,30 +529,24 @@ class _BackupPageState extends State<BackupPage> {
     BackupRestorePolicy policy,
     bool restoreBackground,
   ) {
-    return showDialog<void>(
+    return showAppDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('恢复完成'),
-        content: Text(
-          '${policy == BackupRestorePolicy.overwrite ? '覆盖恢复' : '仅补齐缺失项'}：'
-          '写入 ${report.entryCount} 项'
-          '${report.skippedCount > 0 ? '，跳过 ${report.skippedCount} 项现有数据' : ''}。\n\n'
-          '${restoreBackground ? '背景图按备份内容恢复。' : '已保留本机当前背景图。'}\n\n'
-          '请彻底关闭并重新打开梨课程，'
-          '自定义课程与备注才会全部生效。',
-          style: const TextStyle(fontSize: 13, height: 1.6),
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentButtonSurface(context),
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('知道了'),
-          ),
-        ],
+      title: '恢复完成',
+      content: Text(
+        '${policy == BackupRestorePolicy.overwrite ? '覆盖恢复' : '仅补齐缺失项'}：'
+        '写入 ${report.entryCount} 项'
+        '${report.skippedCount > 0 ? '，跳过 ${report.skippedCount} 项现有数据' : ''}。\n\n'
+        '${restoreBackground ? '背景图按备份内容恢复。' : '已保留本机当前背景图。'}\n\n'
+        '请彻底关闭并重新打开梨课程，'
+        '自定义课程与备注才会全部生效。',
       ),
+      actions: [
+        AppDialogAction(
+          label: '知道了',
+          variant: AppDialogActionVariant.primary,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
     );
   }
 
@@ -905,7 +893,10 @@ class _BackupPasswordDialogState extends State<_BackupPasswordDialog> {
             const SizedBox(height: 8),
             Text(
               _error!,
-              style: TextStyle(fontSize: 11.5, color: AppColors.danger(context)),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: AppColors.danger(context),
+              ),
             ),
           ],
         ],
