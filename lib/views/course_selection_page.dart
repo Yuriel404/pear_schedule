@@ -6,6 +6,7 @@ import '../app/app_scope.dart';
 import '../models/course_selection_summary.dart';
 import '../viewmodels/course_selection_view_model.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/list_skeleton.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
@@ -82,7 +83,7 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
     }
 
     if (viewModel.isLoading && viewModel.scores.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const ListSkeleton(itemCount: 4);
     }
 
     if (viewModel.scores.isEmpty) {
@@ -329,7 +330,9 @@ class _NatureCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: isElective ? AppColors.accentDeep(context) : textSecondary,
+                  color: isElective
+                      ? AppColors.accentDeep(context)
+                      : textSecondary,
                 ),
               ),
             ],

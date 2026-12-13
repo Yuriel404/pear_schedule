@@ -5,6 +5,7 @@ import '../app/app_scope.dart';
 import '../background/background_sync_copy.dart';
 import '../background/background_sync_run_log.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/list_skeleton.dart';
 
 /// 后台同步的运行记录。
 ///
@@ -44,7 +45,7 @@ class _BackgroundSyncLogPageState extends State<BackgroundSyncLogPage> {
         backgroundColor: Colors.transparent,
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ListSkeleton(itemCount: 5)
           : _records.isEmpty
           ? _buildEmpty(context)
           : ListView.separated(

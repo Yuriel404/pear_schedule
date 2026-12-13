@@ -1031,7 +1031,7 @@ class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
         backgroundColor: Colors.transparent,
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ListSkeleton(itemCount: 4)
           : _error != null
           ? _Placeholder(
               icon: Icons.error_outline_rounded,

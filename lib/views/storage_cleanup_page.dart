@@ -8,6 +8,7 @@ import '../services/storage_cleanup.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/list_skeleton.dart';
 
 /// 「存储与清理」：把各处能自动恢复的缓存与临时文件集中到一页。
 ///
@@ -117,7 +118,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
         backgroundColor: Colors.transparent,
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ListSkeleton(itemCount: 4)
           : ListView(
               padding: EdgeInsets.fromLTRB(
                 16,
