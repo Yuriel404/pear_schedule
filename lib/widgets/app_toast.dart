@@ -11,11 +11,28 @@ import 'package:flutter/material.dart';
 /// 用 `maybeOf` 而不是 `of`：组件测试里经常没有 ScaffoldMessenger，此时直接
 /// 丢弃提示比抛异常更合理（提示条本来就不是必须的反馈通道）。
 abstract final class AppToast {
-  static void show(BuildContext context, String message) {
+  static void show(
+    BuildContext context,
+    String message, {
+    SnackBarAction? action,
+    Duration duration = const Duration(seconds: 3),
+    bool error = false,
+  }) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
+    final scheme = Theme.of(context).colorScheme;
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            message,
+            style: error ? TextStyle(color: scheme.onError) : null,
+          ),
+          action: action,
+          duration: duration,
+          backgroundColor: error ? scheme.error : null,
+        ),
+      );
   }
 }

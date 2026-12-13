@@ -84,6 +84,9 @@
   （elevation 0、scrolledUnderElevation 0），不再有的页面粗、有的页面细。
 - WebVPN「添加常用服务」「移除常用服务」迁移到 `showAppDialog`，移除走
   destructive 变体。
+- `AppToast` 支持 `action` / `duration` / `error` 三个参数；应用中心 9 处、
+  根页 3 处裸 `SnackBar` 全部收敛到 `AppToast`，不再各写
+  `hideCurrentSnackBar + showSnackBar`。
 - 新增 200% 字体缩放的共享组件冒烟测试（卡片/空态/弹窗）。
 
 ## 验证
@@ -121,5 +124,7 @@
 - **I-10 自适应宽屏**：已做正文最大宽度居中；还没有平板双栏 / 桌面导航。
 - **V-10 数字排版**：成绩/GPA/番茄钟等高频数字已用 tabular figures；
   仍有零散页面用普通数字样式，未做全量替换。
+- **I-05 反馈体系**：`AppToast` 已支持动作/时长/错误色，应用中心与根页的
+  裸 SnackBar 已迁移；其他页面仍有零散 `showSnackBar`，未做全量替换。
 - **A-03 字体缩放 / A-05 键盘导航**：已补共享组件的 200% 字体冒烟测试，
   设置页支持拖动收起键盘；还没有全页面 fontScale 回归与完整键盘焦点顺序。

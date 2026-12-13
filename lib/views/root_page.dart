@@ -241,14 +241,11 @@ class _RootPageState extends State<RootPage> {
       // 第 3 次给个路标：还差 4 次，免得用户点到一半不知道还要点几下。
       // 提示只停留 2 秒，不挡住底部导航栏。
       if (_personalTapCount == 3) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(
-              content: Text('再点击 4 次即可开启日志'),
-              duration: Duration(seconds: 2),
-            ),
-          );
+        AppToast.show(
+          context,
+          '再点击 4 次即可开启日志',
+          duration: const Duration(seconds: 2),
+        );
       }
       return;
     }
@@ -265,11 +262,7 @@ class _RootPageState extends State<RootPage> {
     final diagnostics = AppScope.of(context).diagnostics;
     await diagnostics.setEnabled(true);
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(content: Text('日志功能已开启！可从个人右上角进入')),
-      );
+    AppToast.show(context, '日志功能已开启！可从个人右上角进入');
   }
 
   @override
@@ -778,9 +771,7 @@ class _RootPageState extends State<RootPage> {
       return;
     }
     _lastBackAt = now;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('再按一次返回键退出应用')));
+    AppToast.show(context, '再按一次返回键退出应用');
   }
 
   /// 连点计数期间在页面里点了任何东西（卡片、按钮、空白）就从头数。

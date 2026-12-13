@@ -22,6 +22,7 @@ import '../widgets/build_info_dialog.dart';
 import '../widgets/dorm_energy_consent.dart';
 import '../widgets/app_field.dart';
 import '../widgets/app_page_body.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
 // 下面这些页面只有点进去才用得到，改成 deferred 导入：Web 端 dart2js 会把它们
@@ -79,18 +80,12 @@ class _AppsPageState extends State<AppsPage> {
   /// 用户也不知道该去哪登录。这里切到「个人」tab（登录页所在 tab）。
   void _showLoginRequired(BuildContext context) {
     final root = AppScope.of(context).root;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: const Text('请先在登录页连接教务系统'),
-          duration: const Duration(seconds: 4),
-          action: SnackBarAction(
-            label: '去登录',
-            onPressed: () => root.selectTab(2),
-          ),
-        ),
-      );
+    AppToast.show(
+      context,
+      '请先在登录页连接教务系统',
+      duration: const Duration(seconds: 4),
+      action: SnackBarAction(label: '去登录', onPressed: () => root.selectTab(2)),
+    );
   }
 
   @override
@@ -668,13 +663,11 @@ class _AppsPageState extends State<AppsPage> {
   }
 
   Future<void> _toggleFavorite(FeatureEntry entry) async {
-    final messenger = ScaffoldMessenger.of(context);
     final ok = await viewModel.toggleAppCenterFavorite(entry.id);
-    if (ok) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('常用已满 ${SettingsRepository.maxAppCenterFavorites} 个'),
-      ),
+    if (ok || !mounted) return;
+    AppToast.show(
+      context,
+      '常用已满 ${SettingsRepository.maxAppCenterFavorites} 个',
     );
   }
 
@@ -858,14 +851,12 @@ class _AppsPageState extends State<AppsPage> {
     if (kIsWeb) {
       final webUrl = featureWebUrl(label);
       if (webUrl != null) {
-        final messenger = ScaffoldMessenger.of(context);
         diagnostics.addAction('打开 $label', detail: 'Web 端改为打开官方页面');
         unawaited(() async {
           final ok = await ExternalLinkService().open(Uri.parse(webUrl));
           if (ok) return;
-          messenger.showSnackBar(
-            const SnackBar(content: Text('没有打开官方页面，请允许浏览器打开新标签页')),
-          );
+          if (!context.mounted) return;
+          AppToast.show(context, '没有打开官方页面，请允许浏览器打开新标签页');
         }());
         return;
       }
@@ -1101,9 +1092,7 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '考试安排') {
       if (viewModel.isGraduateAccount) {
         blocked('研究生账号暂未接入');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入考试安排')));
+        AppToast.show(context, '研究生系统暂未接入考试安排');
         return;
       }
       if (!viewModel.isLoggedIn && !viewModel.hasExamsCache) {
@@ -1146,9 +1135,7 @@ class _AppsPageState extends State<AppsPage> {
       }
       if (viewModel.isGraduateAccount) {
         blocked('研究生账号暂未接入');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入教师课表')));
+        AppToast.show(context, '研究生系统暂未接入教师课表');
         return;
       }
       opened();
@@ -1172,9 +1159,7 @@ class _AppsPageState extends State<AppsPage> {
       }
       if (viewModel.isGraduateAccount) {
         blocked('研究生账号暂未接入');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入上课地点查询')));
+        AppToast.show(context, '研究生系统暂未接入上课地点查询');
         return;
       }
       opened();
@@ -1197,9 +1182,7 @@ class _AppsPageState extends State<AppsPage> {
       }
       if (!viewModel.hasSemesterStartDate) {
         blocked('未设置开学日期，已提示先设置');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先设置开学日期')));
+        AppToast.show(context, '请先设置开学日期');
         return;
       }
       opened();
@@ -1263,9 +1246,7 @@ class _AppsPageState extends State<AppsPage> {
       }
       if (!viewModel.hasSemesterStartDate) {
         blocked('未设置开学日期，已提示先设置');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先设置开学日期')));
+        AppToast.show(context, '请先设置开学日期');
         return;
       }
       opened();
@@ -1281,9 +1262,7 @@ class _AppsPageState extends State<AppsPage> {
     }
 
     blocked('入口未接入');
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('$label 入口已预留')));
+    AppToast.show(context, '$label 入口已预留');
   }
 }
 
