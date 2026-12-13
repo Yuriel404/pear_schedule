@@ -591,9 +591,12 @@ class _RootPageState extends State<RootPage> {
     _agreementDialogVisible = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final decision = await showPolicyDialog(context);
-      _agreementDialogVisible = false;
-      if (!mounted) return;
+      if (!mounted) {
+        _agreementDialogVisible = false;
+        return;
+      }
       if (decision == PolicyDecision.declined) {
+        _agreementDialogVisible = false;
         setState(() {
           _agreementDeclined = true;
         });
@@ -601,9 +604,19 @@ class _RootPageState extends State<RootPage> {
         return;
       }
       // 同意协议，并按用户对数据收集的独立选择落盘（两者不绑定）。
-      await viewModel.acceptPolicy(
-        dataCollection: decision == PolicyDecision.agreedWithData,
-      );
+      //
+      // 注意：在 acceptPolicy 完成前**不能**把 _agreementDialogVisible 置回
+      // false。这段时间里任何一次 viewModel.notifyListeners（启动同步、设置
+      // 恢复等）都会重新走 _maybeShowPolicyDialog；而 acceptPolicy 落盘前
+      // needsPolicyConsent 仍是 true，于是会再叠一个未勾选的新弹窗——用户看到
+      // 的就是「点了同意又回到原点，怎么点都出不去」。
+      try {
+        await viewModel.acceptPolicy(
+          dataCollection: decision == PolicyDecision.agreedWithData,
+        );
+      } finally {
+        _agreementDialogVisible = false;
+      }
       // 同意之后才去拉更新与公告：应用还用不了的时候不该弹窗打扰。
       _maybeStartRemotePrompts();
     });

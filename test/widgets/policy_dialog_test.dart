@@ -84,4 +84,40 @@ void main() {
 
     expect(decision, PolicyDecision.declined);
   });
+
+  testWidgets('小屏 + 200% 字号下仍能勾选并同意', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    PolicyDecision? decision;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                decision = await showPolicyDialog(context);
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('我已阅读并接受《使用协议与隐私政策》'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同意并继续'));
+    await tester.pumpAndSettle();
+
+    expect(decision, PolicyDecision.agreedWithoutData);
+  });
 }
