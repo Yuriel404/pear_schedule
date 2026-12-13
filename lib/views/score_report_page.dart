@@ -117,9 +117,7 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
   }
 
   Future<void> _share() async {
-    final identityNote = _showIdentity
-        ? '图片中会包含姓名与学号。'
-        : '图片中已隐藏姓名与学号。';
+    final identityNote = _showIdentity ? '图片中会包含姓名与学号。' : '图片中已隐藏姓名与学号。';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -228,8 +226,7 @@ class _ReportContent extends StatelessWidget {
   /// 成绩单强调色跟随当前主题色。
   ///
   /// 分享图片会被转发，强调色若写死紫会和用户的主题色不一致。
-  static Color accent(BuildContext context) =>
-      AppColors.accentDeep(context);
+  static Color accent(BuildContext context) => AppColors.accentDeep(context);
 
   static Color accentSoft(BuildContext context) =>
       AppColors.accentTint(context);
@@ -310,6 +307,7 @@ class _ReportContent extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                       color: accent(context),
                       height: 1.0,
+                      fontFeatures: const [ui.FontFeature.tabularFigures()],
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -330,11 +328,11 @@ class _ReportContent extends StatelessWidget {
         const SizedBox(height: 22),
         Row(
           children: [
-            _Stat(label: '加权均分', value: stats.averageScore?.toStringAsFixed(2) ?? '--'),
             _Stat(
-              label: '总学分',
-              value: _trimNumber(stats.totalCredits),
+              label: '加权均分',
+              value: stats.averageScore?.toStringAsFixed(2) ?? '--',
             ),
+            _Stat(label: '总学分', value: _trimNumber(stats.totalCredits)),
             _Stat(label: '总学时', value: _trimNumber(_totalHoursOf(entries))),
             _Stat(
               label: showAllRecords ? '记录数' : '课程数',
@@ -374,7 +372,9 @@ class _ReportContent extends StatelessWidget {
   static double _totalHoursOf(Iterable<ScoreEntry> entries) {
     final byCourse = <String, double>{};
     for (final entry in entries) {
-      final hours = double.tryParse(entry.totalHours.trim().replaceAll(',', '.'));
+      final hours = double.tryParse(
+        entry.totalHours.trim().replaceAll(',', '.'),
+      );
       if (hours == null || hours <= 0) continue;
       final current = byCourse[entry.groupKey] ?? 0;
       if (hours > current) {
@@ -404,7 +404,8 @@ class _SemesterBlock extends StatelessWidget {
       if (stats.gpa != null) 'GPA ${stats.gpa!.toStringAsFixed(2)}',
       if (stats.averageScore != null)
         '均分 ${stats.averageScore!.toStringAsFixed(2)}',
-      if (stats.totalCredits > 0) '学分 ${_ReportContent._trimNumber(stats.totalCredits)}',
+      if (stats.totalCredits > 0)
+        '学分 ${_ReportContent._trimNumber(stats.totalCredits)}',
       '${entries.length} ${showAllRecords ? '条' : '门'}',
     ];
     return Column(

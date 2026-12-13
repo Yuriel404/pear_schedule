@@ -9,7 +9,7 @@ import 'package:njust_schedule/widgets/app_section_card.dart';
 /// 之前只有应用中心一条「窄屏 + 大字号」用例，卡片/弹窗/空态没有覆盖；
 /// 这里用最小的壳把最容易溢出的三块补上。
 void main() {
-  Widget _scaled(Widget child) => MaterialApp(
+  Widget scaled(Widget child) => MaterialApp(
     home: MediaQuery(
       data: const MediaQueryData(textScaler: TextScaler.linear(2)),
       child: Scaffold(body: SingleChildScrollView(child: child)),
@@ -18,7 +18,7 @@ void main() {
 
   testWidgets('AppSectionCard 在 200% 字号下不溢出', (tester) async {
     await tester.pumpWidget(
-      _scaled(
+      scaled(
         const AppSectionCard(
           title: '课程与成绩',
           description: '同步教务课表、成绩与考试安排，支持手动刷新。',
@@ -32,7 +32,7 @@ void main() {
 
   testWidgets('AppEmptyState 在 200% 字号下不溢出', (tester) async {
     await tester.pumpWidget(
-      _scaled(
+      scaled(
         const AppEmptyState(
           icon: Icons.inbox_outlined,
           title: '暂无数据',
