@@ -7,6 +7,7 @@ import '../app/app_scope.dart';
 import '../services/diagnostic_export_service.dart';
 import '../services/diagnostic_log.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 把响应正文的说明性信息渲染成详情页可读文本。
@@ -68,22 +69,18 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   }
 
   void _showMessage(String message, {String? copyFallback}) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          // 带按钮时 persist 默认是 true（= 永不自动消失），这里显式关掉。
-          persist: false,
-          action: copyFallback == null
-              ? null
-              : SnackBarAction(
-                  label: '改为复制',
-                  onPressed: () =>
-                      Clipboard.setData(ClipboardData(text: copyFallback)),
-                ),
-        ),
-      );
+    AppToast.show(
+      context,
+      message,
+      persist: false,
+      action: copyFallback == null
+          ? null
+          : SnackBarAction(
+              label: '改为复制',
+              onPressed: () =>
+                  Clipboard.setData(ClipboardData(text: copyFallback)),
+            ),
+    );
   }
 
   /// 导出为 txt 文件：Web 端直接下载，其他平台调用系统分享。
@@ -223,9 +220,9 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       margin: const EdgeInsets.only(bottom: 4),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.accentTint(context).withValues(
-          alpha: AppColors.isDark(context) ? 0.16 : 0.6,
-        ),
+        color: AppColors.accentTint(
+          context,
+        ).withValues(alpha: AppColors.isDark(context) ? 0.16 : 0.6),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.divider(context)),
       ),
@@ -623,9 +620,7 @@ class _DiagnosticTextPage extends StatelessWidget {
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: text));
               if (!context.mounted) return;
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(const SnackBar(content: Text('已复制全文')));
+              AppToast.show(context, '已复制全文');
             },
             icon: const Icon(Icons.copy_all_rounded),
           ),

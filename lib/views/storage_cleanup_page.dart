@@ -7,6 +7,7 @@ import '../app/app_scope.dart';
 import '../services/storage_cleanup.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_section_card.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/list_skeleton.dart';
 
@@ -102,12 +103,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
   void _notify(String text) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        // behavior 留空跟随主题（设置 → 主题 → 提示条样式）。
-        SnackBar(content: Text(text), duration: const Duration(seconds: 3)),
-      );
+    AppToast.showOn(messenger, text);
   }
 
   @override

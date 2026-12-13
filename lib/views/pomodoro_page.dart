@@ -8,6 +8,7 @@ import '../app/motion_spec.dart';
 import '../models/pomodoro.dart';
 import '../viewmodels/pomodoro_view_model.dart';
 import '../widgets/app_section_card.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 番茄钟：专注与短休息交替的倒计时。
@@ -65,9 +66,7 @@ class _PomodoroPageState extends State<PomodoroPage>
         ? '专注结束，休息 ${_viewModel.breakMinutes} 分钟'
         : '休息结束，开始下一个专注';
     HapticFeedback.mediumImpact();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message), persist: false));
+    AppToast.show(context, message, persist: false);
   }
 
   @override

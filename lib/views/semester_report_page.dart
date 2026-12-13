@@ -12,6 +12,7 @@ import '../models/course_block_data.dart';
 import '../services/course_category_catalog.dart';
 import '../services/semester_report.dart';
 import '../widgets/app_section_card.dart';
+import '../widgets/app_toast.dart';
 
 /// 学期报告：分数 + 评级 + 六维指标 + 徽章，可导出整页长图分享。
 ///
@@ -299,9 +300,7 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   @override
@@ -1806,7 +1805,9 @@ class _ExportSheet extends StatefulWidget {
 }
 
 class _ExportSheetState extends State<_ExportSheet> {
-  late final Set<_ReportSection> _selected = {..._ReportSection.defaultSelection};
+  late final Set<_ReportSection> _selected = {
+    ..._ReportSection.defaultSelection,
+  };
   late bool _showIdentity = widget.showIdentity;
 
   @override
@@ -1851,10 +1852,7 @@ class _ExportSheetState extends State<_ExportSheet> {
               value: _showIdentity,
               onChanged: (value) => setState(() => _showIdentity = value),
               contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-              title: const Text(
-                '显示姓名与学号',
-                style: TextStyle(fontSize: 13.5),
-              ),
+              title: const Text('显示姓名与学号', style: TextStyle(fontSize: 13.5)),
             ),
             const Divider(height: 1),
             Flexible(
@@ -1896,10 +1894,7 @@ class _ExportSheetState extends State<_ExportSheet> {
                       child: Text(
                         '至少选一项',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: textSecondary,
-                        ),
+                        style: TextStyle(fontSize: 11.5, color: textSecondary),
                       ),
                     ),
                   FilledButton(

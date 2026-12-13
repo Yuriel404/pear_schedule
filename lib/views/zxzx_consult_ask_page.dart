@@ -9,6 +9,7 @@ import '../app/app_scope.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/wrapping_dropdown_form_field.dart';
 
 /// 提问（发布咨询）。
@@ -203,9 +204,7 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
   }
 
   void _snack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   /// 与项目其它页面一致，圆角、描边与提示字号见 `widgets/app_field.dart`。
@@ -388,7 +387,9 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppColors.accentTint(context).withValues(alpha: 0.72),
+                      color: AppColors.accentTint(
+                        context,
+                      ).withValues(alpha: 0.72),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(

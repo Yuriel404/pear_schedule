@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app/app_colors.dart';
 import '../services/webvpn_service.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/app_field.dart';
 
 /// 用户自定义的常用服务。
@@ -99,9 +100,7 @@ class _WebVpnPageState extends State<WebVpnPage> {
   }
 
   void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   Future<void> _openTarget(String target) async {

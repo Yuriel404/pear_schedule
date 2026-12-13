@@ -16,6 +16,7 @@ import '../widgets/animated_ellipsis.dart';
 import '../widgets/app_empty_hint.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/app_soft_panel.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
@@ -776,9 +777,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     final firstDate = viewModel.firstSelectableDate;
     final lastDate = viewModel.lastSelectableDate;
     if (firstDate == null || lastDate == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请先在设置中同步学期开始日期')));
+      AppToast.show(context, '请先在设置中同步学期开始日期', error: true);
       return;
     }
     final current = viewModel.effectiveDate;
