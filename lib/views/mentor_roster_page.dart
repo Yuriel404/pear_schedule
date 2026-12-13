@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_toast.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/mentor_roster.dart';
@@ -114,7 +116,7 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
     final messenger = ScaffoldMessenger.of(context);
     final ok = await _dependencies.links.open(widget.url);
     if (ok) return;
-    messenger.showSnackBar(const SnackBar(content: Text('链接打开失败')));
+    AppToast.showOn(messenger, '链接打开失败', error: true);
   }
 
   void _openMentor(MentorRef mentor) {
@@ -243,9 +245,7 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
 
   Widget _buildHeader(MentorRoster roster) {
     final foreground = AppColors.heroOnSurface(context);
-    final doctoral = roster.disciplines
-        .expand((d) => d.doctoral)
-        .length;
+    final doctoral = roster.disciplines.expand((d) => d.doctoral).length;
     final master = roster.disciplines.expand((d) => d.master).length;
 
     return Column(
@@ -261,7 +261,9 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                roster.department.isEmpty ? widget.collegeName : roster.department,
+                roster.department.isEmpty
+                    ? widget.collegeName
+                    : roster.department,
                 style: TextStyle(
                   color: foreground,
                   fontSize: 16,
@@ -370,9 +372,7 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              hasCache
-                  ? '${_error ?? '更新失败'}，下面显示的是上次缓存'
-                  : _error ?? '更新失败',
+              hasCache ? '${_error ?? '更新失败'}，下面显示的是上次缓存' : _error ?? '更新失败',
               style: TextStyle(fontSize: 12, height: 1.4, color: secondary),
             ),
           ),

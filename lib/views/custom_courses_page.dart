@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/app_toast.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
@@ -1212,9 +1214,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message, error: true);
   }
 }
 

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_toast.dart';
+
 import '../app/app_colors.dart';
 import '../models/library_book.dart';
 import '../services/library_opac_service.dart';
@@ -278,9 +280,7 @@ class _LibraryPageState extends State<LibraryPage> {
         _holdings = const [];
         _holdingsLoading = false;
       });
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('馆藏获取失败：$error')));
+      AppToast.show(context, '馆藏获取失败：$error', error: true);
     }
   }
 

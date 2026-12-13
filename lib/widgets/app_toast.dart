@@ -43,19 +43,31 @@ abstract final class AppToast {
   }) {
     if (messenger == null) return;
     final colors = scheme ?? Theme.of(messenger.context).colorScheme;
+    showBarOn(
+      messenger,
+      SnackBar(
+        content: Text(
+          message,
+          style: error ? TextStyle(color: colors.onError) : null,
+        ),
+        action: action,
+        duration: duration,
+        persist: persist,
+        backgroundColor: error ? colors.error : null,
+      ),
+    );
+  }
+
+  /// 需要自定义 `SnackBar`（自定义 builder / 富内容）时仍走统一入口，
+  /// 保证「先关再弹」的行为一致。
+  static void showBar(BuildContext context, SnackBar bar) {
+    showBarOn(ScaffoldMessenger.maybeOf(context), bar);
+  }
+
+  static void showBarOn(ScaffoldMessengerState? messenger, SnackBar bar) {
+    if (messenger == null) return;
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            message,
-            style: error ? TextStyle(color: colors.onError) : null,
-          ),
-          action: action,
-          duration: duration,
-          persist: persist,
-          backgroundColor: error ? colors.error : null,
-        ),
-      );
+      ..showSnackBar(bar);
   }
 }

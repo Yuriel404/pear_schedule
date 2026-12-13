@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/app_toast.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/dorm_energy.dart';
@@ -26,7 +28,12 @@ class DormEnergyPage extends StatelessWidget {
         backgroundColor: Colors.transparent,
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + bottomSafePadding(context)),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          16 + bottomSafePadding(context),
+        ),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
@@ -290,8 +297,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
   }
 
   void _toast(String message) {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   @override
@@ -625,10 +631,7 @@ class _EmptyBlock extends StatelessWidget {
       actions: <Widget>[
         SizedBox(
           width: double.infinity,
-          child: FilledButton(
-            onPressed: onPick,
-            child: const Text('选择宿舍'),
-          ),
+          child: FilledButton(onPressed: onPick, child: const Text('选择宿舍')),
         ),
       ],
     );
@@ -729,10 +732,7 @@ class _DormRoomPickerPageState extends State<_DormRoomPickerPage> {
       final selected = <String, String>{
         for (final entry in _picked.entries) entry.key.code: entry.value.value,
       };
-      final nodes = await widget.service.loadNodes(
-        _level,
-        selected: selected,
-      );
+      final nodes = await widget.service.loadNodes(_level, selected: selected);
       if (!mounted) return;
       setState(() {
         _nodes = nodes;
@@ -769,9 +769,7 @@ class _DormRoomPickerPageState extends State<_DormRoomPickerPage> {
       return;
     }
     // 退回上一级：去掉已选里层级最深的那一项。
-    final deepest = _picked.keys.reduce(
-      (a, b) => a.index0 >= b.index0 ? a : b,
-    );
+    final deepest = _picked.keys.reduce((a, b) => a.index0 >= b.index0 ? a : b);
     setState(() => _picked.remove(deepest));
     _loadLevel();
   }

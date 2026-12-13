@@ -1,6 +1,8 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+
+import '../widgets/app_toast.dart';
 import 'package:flutter/rendering.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -180,15 +182,11 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              '生成成绩单失败：${error.toString().replaceFirst('Exception: ', '')}',
-            ),
-          ),
-        );
+      AppToast.show(
+        context,
+        '生成成绩单失败：${error.toString().replaceFirst('Exception: ', '')}',
+        error: true,
+      );
     } finally {
       if (mounted) setState(() => _sharing = false);
     }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import 'app_toast.dart';
 import '../app/app_scope.dart';
 import '../services/server_clock.dart';
 
@@ -34,25 +35,24 @@ void showClockSkewNotice(
   if (messenger == null) return;
   // 不显式指定 behavior：弹出形态跟随主题里的 snackBarTheme（设置 → 主题 →
   // 提示条样式），这里写死会让该设置失效。
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(text),
-        // 文案比一般提示长，给足阅读时间。
-        duration: const Duration(seconds: 6),
-        // 带按钮时 persist 默认是 true（= 永不自动消失），这里显式关掉：
-        // 「知道了」只是提前划掉，不该因为用户没点就永久占着屏幕。
-        // 偏差还在的事实由设置页那张常驻警告卡负责展示。
-        persist: false,
-        action: SnackBarAction(
-          label: '知道了',
-          onPressed: () {
-            deps?.diagnostics.addAction('确认设备时间异常提示', detail: '用户在提示条上点「知道了」');
-          },
-        ),
+  AppToast.showBarOn(
+    messenger,
+    SnackBar(
+      content: Text(text),
+      // 文案比一般提示长，给足阅读时间。
+      duration: const Duration(seconds: 6),
+      // 带按钮时 persist 默认是 true（= 永不自动消失），这里显式关掉：
+      // 「知道了」只是提前划掉，不该因为用户没点就永久占着屏幕。
+      // 偏差还在的事实由设置页那张常驻警告卡负责展示。
+      persist: false,
+      action: SnackBarAction(
+        label: '知道了',
+        onPressed: () {
+          deps?.diagnostics.addAction('确认设备时间异常提示', detail: '用户在提示条上点「知道了」');
+        },
       ),
-    );
+    ),
+  );
 }
 
 /// 设置页的常驻警告卡：设备时间异常时显示，把时间改对后自动消失。
