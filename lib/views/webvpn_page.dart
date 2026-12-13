@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
 import '../services/webvpn_service.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/app_field.dart';
 
 /// 用户自定义的常用服务。
@@ -69,10 +70,9 @@ class _WebVpnPageState extends State<WebVpnPage> {
 
   Future<void> _persistCustom() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      _customKey,
-      [for (final entry in _custom) '${entry.title}|${entry.target}'],
-    );
+    await prefs.setStringList(_customKey, [
+      for (final entry in _custom) '${entry.title}|${entry.target}',
+    ]);
   }
 
   void _convert() {
@@ -117,46 +117,41 @@ class _WebVpnPageState extends State<WebVpnPage> {
   Future<void> _addCustom() async {
     final titleController = TextEditingController();
     final targetController = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('添加常用服务'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: titleController,
-              decoration: const InputDecoration(
-                labelText: '名称',
-                hintText: '例如 学院教务系统',
-              ),
+      title: '添加常用服务',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: titleController,
+            decoration: const InputDecoration(
+              labelText: '名称',
+              hintText: '例如 学院教务系统',
             ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: targetController,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                labelText: '网址',
-                hintText: '例如 jw.njust.edu.cn',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentButtonSurface(context),
-              foregroundColor: Colors.white,
+          const SizedBox(height: 8),
+          TextField(
+            controller: targetController,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              labelText: '网址',
+              hintText: '例如 jw.njust.edu.cn',
             ),
-            child: const Text('添加'),
           ),
         ],
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '添加',
+          variant: AppDialogActionVariant.primary,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     final title = titleController.text.trim();
     final target = targetController.text.trim();
@@ -171,31 +166,30 @@ class _WebVpnPageState extends State<WebVpnPage> {
       _toast('网址格式不正确，请检查后重试');
       return;
     }
-    setState(() => _custom = [..._custom, _CustomEntry(title: title, target: target)]);
+    setState(
+      () => _custom = [..._custom, _CustomEntry(title: title, target: target)],
+    );
     await _persistCustom();
   }
 
   Future<void> _removeCustom(_CustomEntry entry) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('移除常用服务'),
-        content: Text('确定要移除「${entry.title}」吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentButtonSurface(context),
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('移除'),
-          ),
-        ],
-      ),
+      icon: Icons.link_off_rounded,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '移除常用服务',
+      content: Text('确定要移除「${entry.title}」吗？'),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '移除',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true) return;
     setState(
@@ -254,7 +248,11 @@ class _WebVpnPageState extends State<WebVpnPage> {
     );
   }
 
-  Widget _buildIntro(BuildContext context, Color textPrimary, Color textSecondary) {
+  Widget _buildIntro(
+    BuildContext context,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
@@ -412,7 +410,9 @@ class _WebVpnPageState extends State<WebVpnPage> {
                         child: FilledButton(
                           onPressed: () => unawaited(_openUrl(_resultUrl!)),
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.accentButtonSurface(context),
+                            backgroundColor: AppColors.accentButtonSurface(
+                              context,
+                            ),
                             foregroundColor: Colors.white,
                           ),
                           child: const Text('打开'),

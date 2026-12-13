@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'app_colors.dart';
 import 'app_dimens.dart';
+import 'app_typography.dart';
 import 'motion_spec.dart';
 import '../services/opened_backup_service.dart';
 import '../views/backup_page.dart';
@@ -200,10 +201,17 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 lightColors,
                 customSeed: seed != null,
               ),
-              appBarTheme: const AppBarTheme(
+              appBarTheme: AppBarTheme(
                 backgroundColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
-                systemOverlayStyle: SystemUiOverlayStyle(
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                // 二级页标题统一 22/w700：此前有的页面用 M3 默认 titleLarge
+                // （22/w400），有的自己加粗，层级不一致。
+                titleTextStyle: AppType.pageTitle.copyWith(
+                  color: lightColors.onSurface,
+                ),
+                systemOverlayStyle: const SystemUiOverlayStyle(
                   statusBarColor: Colors.transparent,
                   statusBarIconBrightness: Brightness.dark,
                   statusBarBrightness: Brightness.light,
@@ -238,10 +246,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 darkColors,
                 customSeed: seed != null,
               ),
-              appBarTheme: const AppBarTheme(
+              appBarTheme: AppBarTheme(
                 backgroundColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
-                systemOverlayStyle: SystemUiOverlayStyle(
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                titleTextStyle: AppType.pageTitle.copyWith(
+                  color: darkColors.onSurface,
+                ),
+                systemOverlayStyle: const SystemUiOverlayStyle(
                   statusBarColor: Colors.transparent,
                   statusBarIconBrightness: Brightness.light,
                   statusBarBrightness: Brightness.dark,
@@ -341,19 +354,20 @@ class _SystemUiOverlay extends StatelessWidget {
     //   （实测深色下是 #CECBD8 + 深色图标，与页面 #2A263D 明显割裂）。
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final overlayStyle = (isDark
-            ? SystemUiOverlayStyle.light
-            : SystemUiOverlayStyle.dark)
-        .copyWith(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-          statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-          systemNavigationBarColor: theme.scaffoldBackgroundColor,
-          systemNavigationBarDividerColor: Colors.transparent,
-          systemNavigationBarIconBrightness: isDark
-              ? Brightness.light
-              : Brightness.dark,
-        );
+    final overlayStyle =
+        (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+            .copyWith(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+              statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+              systemNavigationBarColor: theme.scaffoldBackgroundColor,
+              systemNavigationBarDividerColor: Colors.transparent,
+              systemNavigationBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+            );
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
       child: child,
