@@ -52,6 +52,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected?.label, '备份与恢复');
   });
+
+  testWidgets('设置搜索在 200% 字号下不溢出', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: FilledButton(
+                  onPressed: () => showSettingsSearch(context, entries),
+                  child: const Text('打开搜索'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('搜索设置'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Widget _emptyBuilder(BuildContext context) => const SizedBox.shrink();
