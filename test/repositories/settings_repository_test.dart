@@ -6,6 +6,7 @@ import 'package:njust_schedule/data/course_color_sets.dart';
 import 'package:njust_schedule/models/app_center_layout.dart';
 import 'package:njust_schedule/models/background_image_transform.dart';
 import 'package:njust_schedule/models/course_color_override.dart';
+import 'package:njust_schedule/models/dorm_energy_memo.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
 import 'package:njust_schedule/services/image_picker_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
@@ -750,8 +751,7 @@ void main() {
     });
 
     test('存档损坏或未知取值时回落到直连', () async {
-      final storage = _MemoryStorage()
-        ..values['network_channel'] = 'sangfor';
+      final storage = _MemoryStorage()..values['network_channel'] = 'sangfor';
       final settings = LocalSettingsRepository(storage, ImagePickerService());
       await settings.restore();
       expect(settings.networkChannel, NetworkChannel.direct);
@@ -770,5 +770,26 @@ void main() {
 
       expect(notified, 1);
     });
+  });
+
+  test('记住宿舍摘要可持久化，清除后恢复为未记住', () async {
+    final storage = _MemoryStorage();
+    final first = LocalSettingsRepository(storage, ImagePickerService());
+    await first.restore();
+    const memo = DormEnergyMemo(
+      campus: DormEnergyCampus.jiangyin,
+      roomLabel: '10舍103',
+      balance: 80.91,
+    );
+    await first.setDormEnergyMemo(memo);
+
+    final restored = LocalSettingsRepository(storage, ImagePickerService());
+    await restored.restore();
+    expect(restored.dormEnergyMemo?.summary, '10舍103 余额 80.91 元');
+
+    await restored.setDormEnergyMemo(null);
+    final cleared = LocalSettingsRepository(storage, ImagePickerService());
+    await cleared.restore();
+    expect(cleared.dormEnergyMemo, isNull);
   });
 }

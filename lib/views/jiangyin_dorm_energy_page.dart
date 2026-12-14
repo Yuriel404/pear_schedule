@@ -11,6 +11,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/motion_spec.dart';
+import '../models/dorm_energy_memo.dart';
 import '../models/jiangyin_dorm_energy.dart';
 import '../repositories/settings_repository.dart';
 import '../services/image_save_service.dart';
@@ -20,6 +21,7 @@ import '../widgets/app_empty_state.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/dorm_energy_remember_dialog.dart';
 
 /// 江阴校区宿舍电费。
 ///
@@ -68,6 +70,10 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
   bool _binding = false;
   String? _error;
   String? _bindError;
+
+  /// 刚查完、还没决定是否记住的宿舍；用户离开本页时再询问。
+  DormEnergyMemo? _pendingRemember;
+  bool _handlingLeave = false;
 
   JiangyinRoom? _room;
 
@@ -331,7 +337,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
     try {
       final token = await _service.login(roomNo);
       final room = await _service.fetchRoom(token, roomNo);
-      await _settings.setJiangyinDormRoom(roomNo);
       if (!mounted) return;
       setState(() {
         _roomNo = roomNo;
@@ -341,6 +346,15 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
       FocusScope.of(context).unfocus();
       // 房间信息已经拿到，直接交给详情，避免绑定后再查一遍。
       await _loadAll(prefetched: room);
+      if (!mounted || _room == null) return;
+      // 是否记住留到离开页面时再问；现在只把候选房间挂在内存里。
+      setState(() {
+        _pendingRemember = DormEnergyMemo(
+          campus: DormEnergyCampus.jiangyin,
+          roomLabel: DormEnergyCampus.jiangyinRoomLabel(room.roomNo),
+          balance: room.balance,
+        );
+      });
     } on YffRoomNotFoundException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -387,8 +401,12 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
 
   Future<void> _dropRoom(String message) async {
     await _settings.setJiangyinDormRoom(null);
+    if (_settings.dormEnergyMemo?.campus == DormEnergyCampus.jiangyin) {
+      await _settings.setDormEnergyMemo(null);
+    }
     if (!mounted) return;
     setState(() {
+      _pendingRemember = null;
       _roomNo = null;
       _token = null;
       _room = null;
@@ -444,7 +462,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清除宿舍'),
-        content: const Text('清除后不再显示这间宿舍的电费，重新绑定需要再输一次宿舍号。'),
+        content: const Text('清除后不再显示这间宿舍的电费，下次查询需要重新输入宿舍号。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -479,6 +497,46 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
     });
   }
 
+  /// 离开页面时询问是否记住；选「记住」才落盘宿舍号与摘要。
+  Future<void> _handleLeave() async {
+    if (_handlingLeave) return;
+    final memo = _pendingRemember;
+    final roomNo = _roomNo;
+    if (memo == null || roomNo == null) {
+      _popAfterLeave();
+      return;
+    }
+    _handlingLeave = true;
+    try {
+      final remember = await askRememberDormEnergy(context, memo: memo);
+      if (!mounted) return;
+      if (remember) {
+        try {
+          await _settings.setJiangyinDormRoom(roomNo);
+          await _settings.setDormEnergyMemo(memo);
+        } catch (error) {
+          if (!mounted) return;
+          _toast('记住失败：$error');
+          return;
+        }
+        if (!mounted) return;
+        _toast('已记住该宿舍');
+      }
+      if (!mounted) return;
+      setState(() => _pendingRemember = null);
+      _popAfterLeave();
+    } finally {
+      _handlingLeave = false;
+    }
+  }
+
+  void _popAfterLeave() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop();
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // 构建
   // ---------------------------------------------------------------------------
@@ -486,6 +544,17 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
   @override
   Widget build(BuildContext context) {
     final bound = _roomNo != null;
+    return PopScope(
+      canPop: _pendingRemember == null,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _handleLeave();
+      },
+      child: _buildScaffold(context, bound),
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context, bool bound) {
     return Scaffold(
       appBar: AppBar(
         title: Text(bound ? '宿舍电费' : '江阴校区电费'),
@@ -527,7 +596,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
           child: Text(
-            '输入楼栋号和宿舍号，下次进入不用再填',
+            '输入楼栋号和宿舍号查询电费',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.6,

@@ -8,6 +8,7 @@ import '../models/background_image_transform.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../models/schedule_break_band.dart';
 import '../models/nav_bar_style.dart';
+import '../models/dorm_energy_memo.dart';
 import '../models/app_center_layout.dart';
 import '../services/preferences_service.dart';
 import '../services/credential_obfuscation.dart';
@@ -537,6 +538,10 @@ abstract class SettingsRepository extends Repository {
   /// 落盘令牌等于把查询权限写进备份与分享链路。
   String? get jiangyinDormRoom;
   Future<void> setJiangyinDormRoom(String? value);
+
+  /// 用户选择「记住该宿舍」后的摘要；null 表示未记住。
+  DormEnergyMemo? get dormEnergyMemo;
+  Future<void> setDormEnergyMemo(DormEnergyMemo? value);
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -861,6 +866,9 @@ class LocalSettingsRepository extends SettingsRepository {
 
   /// 江阴校区宿舍电费绑定的宿舍号。空串按未绑定处理。
   String? _jiangyinDormRoom;
+
+  /// 宿舍电费「记住该宿舍」的摘要；同时决定应用中心是否直接进校区页。
+  DormEnergyMemo? _dormEnergyMemo;
   @override
   bool get hasScheduleBackground =>
       _scheduleBackgroundBytes != null || _scheduleBackgroundVideoPath != null;
@@ -885,6 +893,9 @@ class LocalSettingsRepository extends SettingsRepository {
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
     final dormRoom = prefs.getString(_jiangyinDormRoomKey)?.trim() ?? '';
     _jiangyinDormRoom = dormRoom.isEmpty ? null : dormRoom;
+    _dormEnergyMemo = DormEnergyMemo.fromJsonString(
+      prefs.getString(_dormEnergyMemoKey),
+    );
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
     _showSemesterDateMissingNotice =
         prefs.getBool(_showSemesterDateMissingNoticeKey) ?? true;
@@ -2449,6 +2460,7 @@ class LocalSettingsRepository extends SettingsRepository {
   // -------------------------------------------------------------------------
 
   static const _jiangyinDormRoomKey = 'jiangyin_dorm_room';
+  static const _dormEnergyMemoKey = 'dorm_energy_memo';
 
   @override
   String? get jiangyinDormRoom => _jiangyinDormRoom;
@@ -2463,6 +2475,24 @@ class LocalSettingsRepository extends SettingsRepository {
         : await prefs.setString(_jiangyinDormRoomKey, normalized);
     if (!saved) throw StateError('宿舍号保存失败');
     _jiangyinDormRoom = normalized.isEmpty ? null : normalized;
+    notifyListeners();
+  }
+
+  @override
+  DormEnergyMemo? get dormEnergyMemo => _dormEnergyMemo;
+
+  @override
+  Future<void> setDormEnergyMemo(DormEnergyMemo? value) async {
+    final encoded = value == null ? '' : jsonEncode(value.toJson());
+    final current = _dormEnergyMemo;
+    final currentEncoded = current == null ? '' : jsonEncode(current.toJson());
+    if (currentEncoded == encoded) return;
+    final prefs = await _storage.open();
+    final saved = encoded.isEmpty
+        ? await prefs.remove(_dormEnergyMemoKey)
+        : await prefs.setString(_dormEnergyMemoKey, encoded);
+    if (!saved) throw StateError('宿舍电费摘要保存失败');
+    _dormEnergyMemo = value;
     notifyListeners();
   }
 }

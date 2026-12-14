@@ -6,10 +6,12 @@ import '../widgets/app_toast.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/dorm_energy.dart';
+import '../models/dorm_energy_memo.dart';
 import '../services/ecard_energy_service.dart';
 import '../services/external_link_service.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/dorm_energy_remember_dialog.dart';
 import 'jiangyin_dorm_energy_page.dart';
 
 /// 宿舍电费：先选校区，再进各自的实现。
@@ -17,58 +19,68 @@ import 'jiangyin_dorm_energy_page.dart';
 /// 南京走一卡通平台的电控数据（`docs/一卡通电费查询设计.md`）；
 /// 江阴走宿舍电费系统 yff（`docs/宿舍电费yff接口探测.md`）。
 class DormEnergyPage extends StatelessWidget {
-  const DormEnergyPage({super.key});
+  const DormEnergyPage({super.key, this.initialCampus});
+
+  /// 已记住宿舍时由应用中心直接传进来，跳过校区选择。
+  final DormEnergyCampus? initialCampus;
 
   @override
   Widget build(BuildContext context) {
     AppScope.maybeOf(context)?.diagnostics.addAction('打开 宿舍电费');
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('宿舍电费'),
-        backgroundColor: Colors.transparent,
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          8,
-          16,
-          16 + bottomSafePadding(context),
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
-            child: Text(
-              '选择校区。两个校区的电费由不同的系统管理。',
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.6,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
+    if (initialCampus == DormEnergyCampus.nanjing) {
+      return const NanjingDormEnergyPage();
+    }
+    if (initialCampus == DormEnergyCampus.jiangyin) {
+      return const JiangyinDormEnergyPage();
+    }
+    final settings = AppScope.of(context).settingsRepository;
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) {
+        final memo = settings.dormEnergyMemo;
+        String subtitleFor(DormEnergyCampus campus) {
+          if (memo?.campus == campus) return memo!.summary;
+          return '查询和充值宿舍电费';
+        }
+
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('宿舍电费'),
+            backgroundColor: Colors.transparent,
           ),
-          _CampusCard(
-            icon: Icons.location_city_rounded,
-            title: '南京校区',
-            subtitle: '查看已绑定宿舍的剩余电量',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const NanjingDormEnergyPage(),
-              ),
+          body: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              8,
+              16,
+              16 + bottomSafePadding(context),
             ),
-          ),
-          const SizedBox(height: 12),
-          _CampusCard(
-            icon: Icons.sailing_rounded,
-            title: '江阴校区',
-            subtitle: '按宿舍号查询余额、用电与缴费记录',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const JiangyinDormEnergyPage(),
+            children: [
+              _CampusCard(
+                icon: Icons.location_city_rounded,
+                title: '南京校区',
+                subtitle: subtitleFor(DormEnergyCampus.nanjing),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const NanjingDormEnergyPage(),
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(height: 12),
+              _CampusCard(
+                icon: Icons.sailing_rounded,
+                title: '江阴校区',
+                subtitle: subtitleFor(DormEnergyCampus.jiangyin),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const JiangyinDormEnergyPage(),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -161,6 +173,13 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
   bool _loading = true;
   bool _busy = false;
 
+  /// 当前房间是否已在一卡通平台绑定；未绑定但刚查过时仍留在本页。
+  bool _remembered = false;
+
+  /// 刚查完、还没决定是否记住的房间；用户离开本页时再询问。
+  DormEnergyMemo? _pendingRemember;
+  bool _handlingLeave = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -181,12 +200,16 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       _error = null;
     });
     try {
-      final room = await service.loadBoundRoom();
+      final boundRoom = await service.loadBoundRoom();
       if (!mounted) return;
+      // 用户明确选择「暂不记住」时，服务端没有绑定；刷新仍应保留刚查的房间，
+      // 不能因为 loadBoundRoom 返回 null 就清空页面。
+      final room = boundRoom ?? _room;
       if (room == null) {
         setState(() {
           _room = null;
           _reading = null;
+          _remembered = false;
           _loading = false;
         });
         return;
@@ -196,6 +219,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       setState(() {
         _room = room;
         _reading = reading;
+        _remembered = boundRoom != null;
         _loading = false;
       });
     } on DormEnergyException catch (error) {
@@ -224,9 +248,27 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
     if (picked == null || !mounted) return;
     setState(() => _busy = true);
     try {
-      await service.bindRoom(picked);
+      // 先只查询、不绑定：用户选择「记住」后才在一卡通平台绑定。
+      final reading = await service.loadReading(picked);
       if (!mounted) return;
-      await _load();
+      final memo = DormEnergyMemo(
+        campus: DormEnergyCampus.nanjing,
+        roomLabel: DormEnergyCampus.nanjingRoomLabel(
+          buildingLabel: _labelForRoom(picked.building),
+          roomLabel: picked.roomLabel,
+        ),
+        balance: reading.balanceKwh,
+      );
+      setState(() {
+        _room = picked;
+        _reading = reading;
+        _remembered = false;
+        _error = null;
+        _loading = false;
+        _busy = false;
+      });
+      setState(() => _pendingRemember = memo);
+      // 是否记住留到离开页面时再问，避免刚看到余额就被弹窗打断。
     } on DormEnergyException catch (error) {
       if (!mounted) return;
       _toast(error.message);
@@ -235,9 +277,67 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
     }
   }
 
+  /// 服务端值形如 `270&27舍 孝陵卫校区`，取 `&` 后的展示名。
+  String _labelForRoom(String raw) {
+    final index = raw.indexOf('&');
+    return index < 0 ? raw : raw.substring(index + 1);
+  }
+
+  /// 离开页面时询问是否记住；选「记住」才在一卡通平台绑定。
+  Future<void> _handleLeave() async {
+    if (_handlingLeave) return;
+    final memo = _pendingRemember;
+    final room = _room;
+    if (memo == null || room == null) {
+      _popAfterLeave();
+      return;
+    }
+    _handlingLeave = true;
+    try {
+      final remember = await askRememberDormEnergy(context, memo: memo);
+      if (!mounted) return;
+      if (remember) {
+        final service = _service;
+        if (service == null) return;
+        setState(() => _busy = true);
+        try {
+          await service.bindRoom(room);
+          if (!mounted) return;
+          await AppScope.of(context).settingsRepository.setDormEnergyMemo(memo);
+          if (!mounted) return;
+          setState(() => _remembered = true);
+          _toast('已记住该宿舍');
+        } on DormEnergyException catch (error) {
+          if (!mounted) return;
+          _toast(error.message);
+          return;
+        } catch (error) {
+          if (!mounted) return;
+          _toast('记住失败：$error');
+          return;
+        } finally {
+          if (mounted) setState(() => _busy = false);
+        }
+      }
+      if (!mounted) return;
+      setState(() => _pendingRemember = null);
+      _popAfterLeave();
+    } finally {
+      _handlingLeave = false;
+    }
+  }
+
+  void _popAfterLeave() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop();
+    });
+  }
+
   Future<void> _unbind() async {
     final service = _service;
     if (service == null) return;
+    final settings = AppScope.of(context).settingsRepository;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -259,10 +359,15 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
     setState(() => _busy = true);
     try {
       await service.unbindRoom();
+      if (settings.dormEnergyMemo?.campus == DormEnergyCampus.nanjing) {
+        await settings.setDormEnergyMemo(null);
+      }
       if (!mounted) return;
       setState(() {
         _room = null;
         _reading = null;
+        _remembered = false;
+        _pendingRemember = null;
       });
       _toast('已解除绑定');
     } on DormEnergyException catch (error) {
@@ -302,47 +407,54 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('宿舍电费'),
-        backgroundColor: Colors.transparent,
-        actions: [
-          if (_room != null)
-            IconButton(
-              tooltip: '刷新',
-              onPressed: _busy ? null : _load,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            16,
-            8,
-            16,
-            16 + bottomSafePadding(context),
-          ),
-          children: [
-            if (kIsWeb) ...[
-              const _NoticeCard(
-                icon: Icons.public_off_rounded,
-                title: '网页版不支持查询',
-                message: '一卡通接口不允许跨站请求，请在应用内查看，或到浏览器打开学校缴费页。',
+    return PopScope(
+      canPop: _pendingRemember == null,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _handleLeave();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('宿舍电费'),
+          backgroundColor: Colors.transparent,
+          actions: [
+            if (_room != null)
+              IconButton(
+                tooltip: '刷新',
+                onPressed: _busy ? null : _load,
+                icon: const Icon(Icons.refresh_rounded),
               ),
-              const SizedBox(height: 14),
-            ],
-            if (_loading)
-              const _LoadingBlock()
-            else if (_error != null)
-              _ErrorBlock(message: _error!, onRetry: _load)
-            else if (_room == null)
-              _EmptyBlock(onPick: _busy ? null : _pickRoom)
-            else
-              ..._buildReading(context),
           ],
+        ),
+        body: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              8,
+              16,
+              16 + bottomSafePadding(context),
+            ),
+            children: [
+              if (kIsWeb) ...[
+                const _NoticeCard(
+                  icon: Icons.public_off_rounded,
+                  title: '网页版不支持查询',
+                  message: '一卡通接口不允许跨站请求，请在应用内查看，或到浏览器打开学校缴费页。',
+                ),
+                const SizedBox(height: 14),
+              ],
+              if (_loading)
+                const _LoadingBlock()
+              else if (_error != null)
+                _ErrorBlock(message: _error!, onRetry: _load)
+              else if (_room == null)
+                _EmptyBlock(onPick: _busy ? null : _pickRoom)
+              else
+                ..._buildReading(context),
+            ],
+          ),
         ),
       ),
     );
@@ -356,6 +468,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       const SizedBox(height: 12),
       _ActionRow(
         busy: _busy,
+        showUnbind: _remembered,
         onChangeRoom: _pickRoom,
         onUnbind: _unbind,
         onPay: _openPayment,
@@ -491,12 +604,14 @@ String _formatKwh(double value) {
 class _ActionRow extends StatelessWidget {
   const _ActionRow({
     required this.busy,
+    required this.showUnbind,
     required this.onChangeRoom,
     required this.onUnbind,
     required this.onPay,
   });
 
   final bool busy;
+  final bool showUnbind;
   final VoidCallback onChangeRoom;
   final VoidCallback onUnbind;
   final VoidCallback onPay;
@@ -525,12 +640,13 @@ class _ActionRow extends StatelessWidget {
                 child: const Text('更换宿舍'),
               ),
             ),
-            Expanded(
-              child: TextButton(
-                onPressed: busy ? null : onUnbind,
-                child: const Text('解除绑定'),
+            if (showUnbind)
+              Expanded(
+                child: TextButton(
+                  onPressed: busy ? null : onUnbind,
+                  child: const Text('解除绑定'),
+                ),
               ),
-            ),
           ],
         ),
       ],

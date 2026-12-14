@@ -8,6 +8,7 @@ import 'view_model.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../models/app_center_layout.dart';
+import '../models/dorm_energy_memo.dart';
 
 class AppsViewModel extends ViewModel {
   final ExamsRepository _exams;
@@ -32,6 +33,13 @@ class AppsViewModel extends ViewModel {
   /// 应用中心只拿它拼副标题，不发请求：这里显示的是「上次绑定过什么」，
   /// 余额仍以进入页面后的接口结果为准。
   String? get jiangyinDormRoom => _settings.jiangyinDormRoom;
+
+  /// 记住的宿舍电费摘要；null 表示未记住，应用中心显示通用描述。
+  DormEnergyMemo? get dormEnergyMemo => _settings.dormEnergyMemo;
+
+  String get dormEnergyCardDescription =>
+      _settings.dormEnergyMemo?.summary ?? '查询和充值宿舍电费';
+
   bool get hasScoresCache => _scores.hasScoresCache;
   bool get hasSemesterStartDate => _settings.hasSemesterStartDate;
   bool get isGraduateAccount => _account.isGraduateAccount;

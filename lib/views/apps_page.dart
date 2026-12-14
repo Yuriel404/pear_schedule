@@ -737,8 +737,7 @@ class _AppsPageState extends State<AppsPage> {
       case 'i图书馆':
         return '馆藏查询与研讨室预约';
       case '宿舍电费':
-        final dormRoom = viewModel.jiangyinDormRoom;
-        return dormRoom == null ? '查看宿舍余额与用电' : '江阴校区 $dormRoom';
+        return viewModel.dormEnergyCardDescription;
       case '失物招领':
         return '看看最近丢了什么、捡到什么';
       case '师生服务平台':
@@ -922,6 +921,7 @@ class _AppsPageState extends State<AppsPage> {
       }
       // 首次进入先展示授权与免责声明：该功能会使用统一身份认证凭据访问一卡通，
       // 并把充值导向外部收款页面。不同意就不进入，其余功能不受影响。
+      final rememberedCampus = viewModel.dormEnergyMemo?.campus;
       unawaited(() async {
         final accepted = await ensureDormEnergyDisclaimer(context);
         if (!accepted || !context.mounted) return;
@@ -930,7 +930,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: dorm_energy_page.loadLibrary,
           path: '/dorm-energy',
-          builder: () => dorm_energy_page.DormEnergyPage(),
+          builder: () =>
+              dorm_energy_page.DormEnergyPage(initialCampus: rememberedCampus),
         );
       }());
       return;

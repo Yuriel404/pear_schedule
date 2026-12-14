@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
 import 'package:njust_schedule/models/app_center_layout.dart';
+import 'package:njust_schedule/models/dorm_energy_memo.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/apps_page.dart';
 
@@ -197,6 +198,26 @@ void main() {
     await tester.longPress(find.text('设置'));
     await tester.pumpAndSettle();
     expect(find.text('完成'), findsNothing);
+    await _flushWidgetSync(tester);
+  });
+
+  testWidgets('宿舍电费卡片描述跟随记住的宿舍', (tester) async {
+    final dependencies = await pumpApps(tester);
+    expect(find.text('查询和充值宿舍电费'), findsOneWidget);
+
+    await dependencies.settingsRepository.setDormEnergyMemo(
+      const DormEnergyMemo(
+        campus: DormEnergyCampus.nanjing,
+        roomLabel: '27舍1307-C',
+        balance: 447.12,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('27舍1307-C 余额 447.12 度'), findsOneWidget);
+
+    await dependencies.settingsRepository.setDormEnergyMemo(null);
+    await tester.pumpAndSettle();
+    expect(find.text('查询和充值宿舍电费'), findsOneWidget);
     await _flushWidgetSync(tester);
   });
 }
