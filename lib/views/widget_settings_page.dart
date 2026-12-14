@@ -564,7 +564,6 @@ class _CountdownPanelState extends State<_CountdownPanel> {
               labelText: '自定义格式',
               hintText: WidgetCountdownStyle.defaultCustomFormat,
               helperText: '请保留 %s 作为倒计时占位符（显示为 05:30 格式）。',
-              isDense: true,
             ),
             onSubmitted: (_) => unawaited(_applyFormat()),
           ),

@@ -30,8 +30,7 @@ class PreferencesAgendaRepository extends AgendaRepository {
   /// 单次覆写的分区键前缀。
   static const String overrideKeyPrefix = 'agenda_overrides_v2_';
 
-  static String storageKeyOf(String accountId) =>
-      '$storageKeyPrefix$accountId';
+  static String storageKeyOf(String accountId) => '$storageKeyPrefix$accountId';
 
   static String overrideKeyOf(String accountId) =>
       '$overrideKeyPrefix$accountId';
@@ -61,9 +60,7 @@ class PreferencesAgendaRepository extends AgendaRepository {
   }
 
   @override
-  Future<List<AgendaRecurrenceOverride>> readOverrides(
-    String accountId,
-  ) async {
+  Future<List<AgendaRecurrenceOverride>> readOverrides(String accountId) async {
     final prefs = await _storage.open();
     final raw = prefs.getString(overrideKeyOf(accountId))?.trim() ?? '';
     if (raw.isEmpty) return const [];

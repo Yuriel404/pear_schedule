@@ -197,12 +197,6 @@ class _ScoreEditDialogState extends State<_ScoreEditDialog> {
                   errorText: _controller.text.trim().isEmpty || _percentValid
                       ? null
                       : '分数应在 0–100 之间',
-                  filled: true,
-                  fillColor: AppColors.cardSoft(context),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 12,
@@ -218,12 +212,6 @@ class _ScoreEditDialogState extends State<_ScoreEditDialog> {
                 isExpanded: true,
                 decoration: InputDecoration(
                   hintText: '选择等级',
-                  filled: true,
-                  fillColor: AppColors.cardSoft(context),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 12,

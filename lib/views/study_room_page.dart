@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_field.dart';
 import '../widgets/app_toast.dart';
 
 import '../app/app_colors.dart';
@@ -183,15 +184,12 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
               ),
             ),
             const SizedBox(height: 14),
-            TextField(
+            AppTextField(
               controller: controller,
               obscureText: true,
               autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '研讨室密码（可为空）',
-                hintText: '留空即用初始密码登录',
-                isDense: true,
-              ),
+              labelText: '研讨室密码（可为空）',
+              hintText: '留空即用初始密码登录',
               onSubmitted: (value) => Navigator.of(dialogContext).pop(value),
             ),
           ],

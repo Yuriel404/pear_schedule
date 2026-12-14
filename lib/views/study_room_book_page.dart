@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/study_room.dart';
 import '../services/study_room_service.dart';
+import '../widgets/app_field.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 
@@ -345,13 +346,9 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
             child: Row(
               children: [
                 Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _startCode,
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      labelText: '开始',
-                      isDense: true,
-                    ),
+                  child: AppDropdownField<String>(
+                    value: _startCode,
+                    label: '开始',
                     items: [
                       for (final code in _startOptions)
                         DropdownMenuItem(value: code, child: Text(code)),
@@ -366,13 +363,9 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _endCode,
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      labelText: '结束',
-                      isDense: true,
-                    ),
+                  child: AppDropdownField<String>(
+                    value: _endCode,
+                    label: '结束',
                     items: [
                       for (final code in _endOptionsFor(_startCode))
                         DropdownMenuItem(value: code, child: Text(code)),
@@ -389,13 +382,10 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
           _Section(
             title: '用途',
             subtitle: '管理员会审核，请如实填写',
-            child: TextField(
+            child: AppTextField(
               controller: _purposeController,
               maxLength: 40,
-              decoration: const InputDecoration(
-                hintText: '例如：小组讨论课程作业',
-                isDense: true,
-              ),
+              hintText: '例如：小组讨论课程作业',
             ),
           ),
           const SizedBox(height: 12),
@@ -408,13 +398,10 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
                 Row(
                   children: [
                     Expanded(
-                      child: TextField(
+                      child: AppTextField(
                         controller: _memberController,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          hintText: '输入组员学号',
-                          isDense: true,
-                        ),
+                        hintText: '输入组员学号',
                         onChanged: _onMemberChanged,
                         onSubmitted: (_) => unawaited(_addMember()),
                       ),

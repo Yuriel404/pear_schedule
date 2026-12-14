@@ -181,7 +181,12 @@ class _ExperimentPageState extends State<ExperimentPage> {
     return RefreshIndicator(
       onRefresh: () => _load(semester: _semester, force: true),
       child: ListView(
-        padding: EdgeInsets.fromLTRB(14, 4, 14, 16 + bottomSafePadding(context)),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          4,
+          14,
+          16 + bottomSafePadding(context),
+        ),
         children: [
           _buildHeader(context, snapshot, unfinished, finished),
           const SizedBox(height: 10),
@@ -265,11 +270,8 @@ class _ExperimentPageState extends State<ExperimentPage> {
     );
   }
 
-  Widget _divider(BuildContext context) => Container(
-    width: 1,
-    height: 28,
-    color: AppColors.divider(context),
-  );
+  Widget _divider(BuildContext context) =>
+      Container(width: 1, height: 28, color: AppColors.divider(context));
 
   Widget _buildProgress(BuildContext context) {
     final text = _progressTotal > 0
@@ -396,7 +398,8 @@ class _ExperimentPageState extends State<ExperimentPage> {
                 ),
               _ExperimentRow(
                 task: course.tasks[i],
-                showDate: i == 0 ||
+                showDate:
+                    i == 0 ||
                     !_sameDay(course.tasks[i - 1].date, course.tasks[i].date),
               ),
             ],
@@ -640,10 +643,7 @@ class _Placeholder extends StatelessWidget {
       variant: AppEmptyStateVariant.plain,
       actions: <Widget>[
         if (onRetry != null)
-          FilledButton.tonal(
-            onPressed: onRetry,
-            child: const Text('重新加载'),
-          ),
+          FilledButton.tonal(onPressed: onRetry, child: const Text('重新加载')),
       ],
     );
     // 作为整页正文时自己带滚动视图（顶部留出与页头一致的距离）；

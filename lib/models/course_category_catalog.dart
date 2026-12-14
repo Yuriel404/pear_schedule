@@ -78,14 +78,16 @@ class CourseCategoryCatalog {
       }
 
       entries.add(
-        CourseCategoryEntry(courseCode: code, courseName: name, category: category),
+        CourseCategoryEntry(
+          courseCode: code,
+          courseName: name,
+          category: category,
+        ),
       );
       codeCategories.putIfAbsent(code, () => <String>{}).add(category);
       final normalized = normalizeCourseName(name);
       if (normalized.isNotEmpty) {
-        nameCategories
-            .putIfAbsent(normalized, () => <String>{})
-            .add(category);
+        nameCategories.putIfAbsent(normalized, () => <String>{}).add(category);
       }
     }
 

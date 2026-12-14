@@ -10,6 +10,7 @@ import '../data/schedule_data.dart';
 import '../models/section_clock.dart';
 import '../models/share_payload.dart';
 import '../services/share_code_service.dart';
+import '../widgets/app_field.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -327,15 +328,11 @@ class _ShareCodePageState extends State<ShareCodePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
+                AppTextField(
                   controller: _wakeupController,
                   enabled: available && !_wakeupBusy,
-                  decoration: const InputDecoration(
-                    labelText: '分享口令',
-                    hintText: '32 位十六进制字符',
-                    border: OutlineInputBorder(),
-                  ),
-                  maxLines: 1,
+                  labelText: '分享口令',
+                  hintText: '32 位十六进制字符',
                 ),
                 const SizedBox(height: 12),
                 _actionButton(
@@ -354,15 +351,11 @@ class _ShareCodePageState extends State<ShareCodePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
+                AppTextField(
                   controller: _siteController,
                   enabled: available && !_siteBusy,
-                  decoration: const InputDecoration(
-                    labelText: '分享码',
-                    hintText: '32 位十六进制字符',
-                    border: OutlineInputBorder(),
-                  ),
-                  maxLines: 1,
+                  labelText: '分享码',
+                  hintText: '32 位十六进制字符',
                 ),
                 const SizedBox(height: 12),
                 _actionButton(
@@ -420,14 +413,10 @@ class _ShareCodePageState extends State<ShareCodePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
+                AppTextField(
                   controller: _ownerController,
                   enabled: available && !_creating,
-                  decoration: const InputDecoration(
-                    labelText: '昵称（可不填）',
-                    border: OutlineInputBorder(),
-                  ),
-                  maxLines: 1,
+                  labelText: '昵称（可不填）',
                 ),
                 const SizedBox(height: 12),
                 _actionButton(

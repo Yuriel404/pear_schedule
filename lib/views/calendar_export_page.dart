@@ -151,9 +151,9 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                           selected: remindMinutes == minutes,
                           onSelected: (_) =>
                               setState(() => remindMinutes = minutes),
-                          selectedColor: AppColors.accentDeep(context).withValues(
-                            alpha: 0.18,
-                          ),
+                          selectedColor: AppColors.accentDeep(
+                            context,
+                          ).withValues(alpha: 0.18),
                         ),
                     ],
                   ),
@@ -178,9 +178,9 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                           () => descriptionStyle =
                               CalendarDescriptionStyle.newline,
                         ),
-                        selectedColor: AppColors.accentDeep(context).withValues(
-                          alpha: 0.18,
-                        ),
+                        selectedColor: AppColors.accentDeep(
+                          context,
+                        ).withValues(alpha: 0.18),
                       ),
                       ChoiceChip(
                         label: const Text('单行分隔'),
@@ -190,9 +190,9 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                           () => descriptionStyle =
                               CalendarDescriptionStyle.inline,
                         ),
-                        selectedColor: AppColors.accentDeep(context).withValues(
-                          alpha: 0.18,
-                        ),
+                        selectedColor: AppColors.accentDeep(
+                          context,
+                        ).withValues(alpha: 0.18),
                       ),
                     ],
                   ),

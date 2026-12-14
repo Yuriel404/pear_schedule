@@ -335,18 +335,13 @@ class SyjxService {
   void _throwIfExpired(String body, String label) {
     if (!_isExpiredBody(body)) return;
     _loggedIn = false;
-    _diagnostics?.add(
-      step: '实验系统',
-      detail: '$label 被踢回登录提示',
-      isError: true,
-    );
+    _diagnostics?.add(step: '实验系统', detail: '$label 被踢回登录提示', isError: true);
     throw SessionExpiredException('实验系统会话已失效，请重新登录');
   }
 
   /// 服务端失效时返回 200 和一句 alert，不是 HTTP 错误。
   static bool _isExpiredBody(String body) =>
-      body.length < 400 &&
-      (body.contains('长时间没有操作') || body.contains('重新登陆'));
+      body.length < 400 && (body.contains('长时间没有操作') || body.contains('重新登陆'));
 
   static String _decode(List<int> bytes) {
     try {
@@ -380,8 +375,10 @@ class SyjxService {
 
   List<ExperimentSemester> _readSemesters(dom.Document document) {
     return _readOptions(document, 'ddlxq')
-        .map((option) =>
-            ExperimentSemester(value: option.value, label: option.label))
+        .map(
+          (option) =>
+              ExperimentSemester(value: option.value, label: option.label),
+        )
         .toList(growable: false);
   }
 
@@ -390,10 +387,12 @@ class SyjxService {
     if (select == null) return const [];
     return select
         .querySelectorAll('option')
-        .map((option) => _Option(
-              value: option.attributes['value'] ?? '',
-              label: _clean(option.text),
-            ))
+        .map(
+          (option) => _Option(
+            value: option.attributes['value'] ?? '',
+            label: _clean(option.text),
+          ),
+        )
         .where((option) => option.value.isNotEmpty)
         .toList(growable: false);
   }

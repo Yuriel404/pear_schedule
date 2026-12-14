@@ -17,7 +17,8 @@ class CourseAdjustmentResolver {
     Map<String, List<CourseAdjustment>> adjustments,
   ) {
     return CourseAdjustmentResolver(
-      (course) => adjustments[courseKeyOf(course)] ?? const <CourseAdjustment>[],
+      (course) =>
+          adjustments[courseKeyOf(course)] ?? const <CourseAdjustment>[],
     );
   }
 

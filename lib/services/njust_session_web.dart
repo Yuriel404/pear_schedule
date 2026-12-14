@@ -220,21 +220,23 @@ class NjustSession {
   }) {
     final limit = timeout ?? requestTimeout;
     return RequestSerialQueue.instance.run(
-      () => _sendQueued(
-        method,
-        uri,
-        headers: headers,
-        bodyBytes: bodyBytes,
-        followRedirects: followRedirects,
-        label: label,
-        redactResponse: redactResponse,
-        redactRequestBody: redactRequestBody,
-        timeout: limit,
-        bypassChannel: bypassChannel,
-      ).timeout(
-        limit,
-        onTimeout: () => throw TimeoutException('等待响应超时：${uri.host}', limit),
-      ),
+      () =>
+          _sendQueued(
+            method,
+            uri,
+            headers: headers,
+            bodyBytes: bodyBytes,
+            followRedirects: followRedirects,
+            label: label,
+            redactResponse: redactResponse,
+            redactRequestBody: redactRequestBody,
+            timeout: limit,
+            bypassChannel: bypassChannel,
+          ).timeout(
+            limit,
+            onTimeout: () =>
+                throw TimeoutException('等待响应超时：${uri.host}', limit),
+          ),
     );
   }
 
@@ -395,8 +397,7 @@ class NjustSession {
     }
 
     // 门票失效：网关把请求送到自己的登录路径。
-    if (!webVpnTicketRetried &&
-        WebVpnChannel.isTicketLoginLocation(nextWire)) {
+    if (!webVpnTicketRetried && WebVpnChannel.isTicketLoginLocation(nextWire)) {
       _diagnostics?.add(
         step: 'WebVPN 门票失效',
         detail: '网关要求重新登录，换票后重放 $method ${uri.toString()}',
@@ -441,9 +442,13 @@ class NjustSession {
         bypassChannel: bypassChannel,
       );
       final casLocation = casResponse.headers['location'] ?? '';
-      final casIsRedirect = [301, 302, 303, 307, 308].contains(
-        casResponse.statusCode,
-      );
+      final casIsRedirect = [
+        301,
+        302,
+        303,
+        307,
+        308,
+      ].contains(casResponse.statusCode);
       if (!casIsRedirect || casLocation.isEmpty) return casResponse;
       final target = casUri.resolve(casLocation);
       if (!WebVpnChannel.isSchoolHost(target.host)) {
@@ -578,10 +583,8 @@ class NjustSession {
     );
     final response = await pending.timeout(
       effectiveTimeout,
-      onTimeout: () => throw TimeoutException(
-        '等待响应超时：${logUri.host}',
-        effectiveTimeout,
-      ),
+      onTimeout: () =>
+          throw TimeoutException('等待响应超时：${logUri.host}', effectiveTimeout),
     );
 
     if (response.statusCode != 200) {

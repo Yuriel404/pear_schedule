@@ -29,11 +29,7 @@ class ReminderPermissionBanner extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.alarm_off_rounded,
-                    size: 18,
-                    color: accent,
-                  ),
+                  Icon(Icons.alarm_off_rounded, size: 18, color: accent),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(
@@ -66,8 +62,7 @@ class ReminderPermissionBanner extends StatelessWidget {
                                   horizontal: 4,
                                 ),
                                 minimumSize: const Size(0, 32),
-                                tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
                               child: const Text('去设置'),
                             ),
@@ -80,8 +75,7 @@ class ReminderPermissionBanner extends StatelessWidget {
                                   horizontal: 4,
                                 ),
                                 minimumSize: const Size(0, 32),
-                                tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 foregroundColor: AppColors.textSecondary(
                                   context,
                                 ),

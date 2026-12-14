@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../app/app_colors.dart';
-import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
@@ -252,42 +251,6 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
 
   void _snack(String message) => AppToast.show(context, message);
 
-  /// 与项目其它页面一致，圆角、描边与提示字号见 `widgets/app_field.dart`。
-  InputDecoration _field(
-    String label, {
-    String? hint,
-    String? helper,
-    Widget? suffix,
-  }) {
-    final secondary = AppColors.textSecondary(context);
-    final errorBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(AppRadius.field),
-      borderSide: BorderSide(color: AppColors.danger(context)),
-    );
-    return appFieldDecoration(
-      context,
-      labelText: label,
-      hintText: hint,
-      helperText: helper,
-      suffixIcon: suffix,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-    ).copyWith(
-      helperMaxLines: 2,
-      counterText: '',
-      labelStyle: TextStyle(fontSize: 12.5, color: secondary),
-      floatingLabelStyle: TextStyle(
-        fontSize: 12.5,
-        fontWeight: FontWeight.w600,
-        color: AppColors.accentDeep(context),
-      ),
-      helperStyle: TextStyle(fontSize: 11, height: 1.4, color: secondary),
-      errorBorder: errorBorder,
-      focusedErrorBorder: errorBorder.copyWith(
-        borderSide: BorderSide(color: AppColors.danger(context), width: 1.2),
-      ),
-    );
-  }
-
   /// 分区卡片：白底圆角，组内字段顺序排列。
   Widget _section({String? title, required List<Widget> children}) {
     final textPrimary = AppColors.textPrimary(context);
@@ -342,9 +305,9 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                 style: SegmentedButton.styleFrom(
                   backgroundColor: AppColors.cardSoft(context),
                   foregroundColor: textPrimary,
-                  selectedBackgroundColor: AppColors.accentDeep(context).withValues(
-                    alpha: 0.12,
-                  ),
+                  selectedBackgroundColor: AppColors.accentDeep(
+                    context,
+                  ).withValues(alpha: 0.12),
                   selectedForegroundColor: AppColors.accentDeep(context),
                   side: BorderSide.none,
                   shape: RoundedRectangleBorder(
@@ -375,24 +338,18 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
               ),
               Text(
                 '失物：您自己丢了东西，希望找回\n招领：您捡到了别人的东西，等待失主认领',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.6,
-                  color: secondary,
-                ),
+                style: TextStyle(fontSize: 11.5, height: 1.6, color: secondary),
               ),
             ],
           ),
           _section(
             title: '基本信息',
             children: [
-              TextField(
+              AppTextField(
                 controller: _campus,
+                labelText: '校区',
+                hintText: '钟山 / 江阴，也可直接填其他校区',
                 onChanged: (_) => setState(_recomposeTitle),
-                decoration: _field(
-                  '校区',
-                  hint: '钟山 / 江阴，也可直接填其他校区',
-                ),
               ),
               Wrap(
                 spacing: 8,
@@ -403,9 +360,9 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                       selected: _campus.text.trim() == preset,
                       showCheckmark: false,
                       visualDensity: VisualDensity.compact,
-                      selectedColor: AppColors.accentDeep(context).withValues(
-                        alpha: 0.12,
-                      ),
+                      selectedColor: AppColors.accentDeep(
+                        context,
+                      ).withValues(alpha: 0.12),
                       backgroundColor: AppColors.cardSoft(context),
                       labelStyle: TextStyle(
                         fontSize: 12,
@@ -422,33 +379,27 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                     ),
                 ],
               ),
-              TextField(
+              AppTextField(
                 controller: _place,
+                labelText: '地点（可选）',
+                hintText: '例如 二食堂、图书馆三楼',
                 onChanged: (_) => setState(_recomposeTitle),
                 textInputAction: TextInputAction.next,
-                decoration: _field(
-                  '地点（可选）',
-                  hint: '例如 二食堂、图书馆三楼',
-                ),
               ),
-              TextField(
+              AppTextField(
                 controller: _title,
+                labelText: '物品 / 事项',
+                hintText: '例如 学生证、黑色耳机、校园卡',
                 onChanged: (_) => setState(_recomposeTitle),
                 textInputAction: TextInputAction.next,
                 maxLength: 30,
-                decoration: _field(
-                  '物品 / 事项',
-                  hint: '例如 学生证、黑色耳机、校园卡',
-                ),
               ),
-              TextField(
+              AppTextField(
                 controller: _finalTitle,
+                labelText: '标题',
+                helperText: _titleEdited ? '已自定义，不再随上方变化' : '自动生成，可以直接修改',
                 onChanged: (_) => setState(() => _titleEdited = true),
                 maxLength: 40,
-                decoration: _field(
-                  '标题',
-                  helper: _titleEdited ? '已自定义，不再随上方变化' : '自动生成，可以直接修改',
-                ),
               ),
               if (_titleEdited)
                 Align(
@@ -464,10 +415,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     icon: const Icon(Icons.refresh_rounded, size: 15),
-                    label: const Text(
-                      '恢复自动生成',
-                      style: TextStyle(fontSize: 12),
-                    ),
+                    label: const Text('恢复自动生成', style: TextStyle(fontSize: 12)),
                   ),
                 ),
             ],
@@ -475,21 +423,16 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
           _section(
             title: '详情',
             children: [
-              TextField(
+              AppTextField(
                 controller: _description,
+                labelText: '详细描述',
+                hintText: '写清颜色、特征、丢失或捡到的经过',
                 maxLines: 5,
                 maxLength: 300,
-                decoration: _field(
-                  '详细描述',
-                  hint: '写清颜色、特征、丢失或捡到的经过',
-                ),
               ),
-              DropdownButtonFormField<String>(
-                initialValue: _category,
-                decoration: _field('物品类型'),
-                style: TextStyle(fontSize: 14, color: textPrimary),
-                dropdownColor: AppColors.card(context),
-                borderRadius: BorderRadius.circular(12),
+              AppDropdownField<String>(
+                value: _category,
+                label: '物品类型',
                 items: [
                   for (final category in LostFoundCategory.all)
                     if (category.code != 'all')
@@ -540,20 +483,17 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                 children: [
                   Expanded(
                     flex: 3,
-                    child: TextField(
+                    child: AppTextField(
                       controller: _contactName,
-                      decoration: _field('联系人'),
+                      labelText: '联系人',
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 2,
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _contactType,
-                      decoration: _field('类型'),
-                      style: TextStyle(fontSize: 14, color: textPrimary),
-                      dropdownColor: AppColors.card(context),
-                      borderRadius: BorderRadius.circular(12),
+                    child: AppDropdownField<String>(
+                      value: _contactType,
+                      label: '类型',
                       items: [
                         for (final item in _contactTypes)
                           DropdownMenuItem(
@@ -568,18 +508,13 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                   ),
                 ],
               ),
-              TextField(
+              AppTextField(
                 controller: _contactPhone,
                 keyboardType: TextInputType.text,
-                decoration: _field(
-                  '联系方式',
-                  hint: '手机号 / 微信号 / QQ / 邮箱',
-                ),
+                labelText: '联系方式',
+                hintText: '手机号 / 微信号 / QQ / 邮箱',
               ),
-              TextField(
-                controller: _pickup,
-                decoration: _field('领取地点'),
-              ),
+              AppTextField(controller: _pickup, labelText: '领取地点'),
             ],
           ),
           _section(

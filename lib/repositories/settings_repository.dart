@@ -1035,8 +1035,7 @@ class LocalSettingsRepository extends SettingsRepository {
     );
     // 考前提醒：默认开、提前 1 天。天数存成字符串，与课前提早分钟数一致，
     // 原生侧（Kotlin）用同一种方式直接读存档。
-    _examReminderEnabled =
-        prefs.getBool(examReminderEnabledKey) ?? true;
+    _examReminderEnabled = prefs.getBool(examReminderEnabledKey) ?? true;
     _examReminderDaysBefore = examReminderDaysFallback(
       prefs.getString(examReminderDaysBeforeKey),
     );

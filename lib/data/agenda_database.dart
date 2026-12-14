@@ -277,6 +277,8 @@ class AgendaDatabase extends _$AgendaDatabase {
   }
 
   Future<void> wipeAccount(String accountId) async {
-    await (delete(agendaEntries)..where((t) => t.accountId.equals(accountId))).go();
+    await (delete(
+      agendaEntries,
+    )..where((t) => t.accountId.equals(accountId))).go();
   }
 }

@@ -75,11 +75,15 @@ class MentorDiscipline {
 
   final List<MentorRef> supervisors;
 
-  List<MentorRef> get doctoral =>
-      [for (final s in supervisors) if (s.isDoctoral) s];
+  List<MentorRef> get doctoral => [
+    for (final s in supervisors)
+      if (s.isDoctoral) s,
+  ];
 
-  List<MentorRef> get master =>
-      [for (final s in supervisors) if (!s.isDoctoral) s];
+  List<MentorRef> get master => [
+    for (final s in supervisors)
+      if (!s.isDoctoral) s,
+  ];
 
   Map<String, Object?> toJson() => {
     'department': department,

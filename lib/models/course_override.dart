@@ -76,7 +76,8 @@ class CourseOverride {
   CourseBlockData applyTo(CourseBlockData block) {
     final weeksChanged = !listEquals(activeWeeks, block.activeWeeks);
     final sectionsChanged =
-        startSection != block.startSection || sectionCount != block.sectionCount;
+        startSection != block.startSection ||
+        sectionCount != block.sectionCount;
     return block.copyWith(
       title: title,
       location: location,
@@ -209,8 +210,10 @@ class CourseOverrideEntry {
     final items = <String>[];
     void addText(String label, String before, String after) {
       if (before.trim() == after.trim()) return;
-      items.add('$label：${before.trim().isEmpty ? '无' : before.trim()} → '
-          '${after.trim().isEmpty ? '无' : after.trim()}');
+      items.add(
+        '$label：${before.trim().isEmpty ? '无' : before.trim()} → '
+        '${after.trim().isEmpty ? '无' : after.trim()}',
+      );
     }
 
     addText('课程名', source.title, override.title);

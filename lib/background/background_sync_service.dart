@@ -703,4 +703,3 @@ _ExamDiff _diffExams(List<ExamEntry> pending, List<ExamEntry> previous) {
   }
   return (added: added, updated: updated);
 }
-

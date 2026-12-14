@@ -145,8 +145,8 @@ class _ColorPickerBodyState extends State<_ColorPickerBody> {
   @override
   Widget build(BuildContext context) {
     final color = _color;
-    final onColor = ThemeData.estimateBrightnessForColor(color) ==
-            Brightness.dark
+    final onColor =
+        ThemeData.estimateBrightnessForColor(color) == Brightness.dark
         ? Colors.white
         : Colors.black87;
 
@@ -164,9 +164,7 @@ class _ColorPickerBodyState extends State<_ColorPickerBody> {
               decoration: BoxDecoration(
                 color: color,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: Colors.black.withValues(alpha: 0.08),
-                ),
+                border: Border.all(color: Colors.black.withValues(alpha: 0.08)),
               ),
               child: Icon(Icons.palette_outlined, size: 20, color: onColor),
             ),
@@ -185,7 +183,6 @@ class _ColorPickerBodyState extends State<_ColorPickerBody> {
                 decoration: InputDecoration(
                   labelText: 'HEX',
                   hintText: 'RRGGBB',
-                  isDense: true,
                   errorText: _hexInvalid ? '格式应为 RRGGBB' : null,
                   helperText: '可直接输入或粘贴，支持 #ABC 与 8 位 ARGB',
                   helperMaxLines: 2,

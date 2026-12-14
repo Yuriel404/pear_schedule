@@ -75,7 +75,12 @@ class CommonFreeGrid extends StatelessWidget {
                       child: Container(
                         height: 15,
                         decoration: BoxDecoration(
-                          color: _colorFor(counts[day][section], participants, accent, soft),
+                          color: _colorFor(
+                            counts[day][section],
+                            participants,
+                            accent,
+                            soft,
+                          ),
                           borderRadius: BorderRadius.circular(3),
                         ),
                       ),

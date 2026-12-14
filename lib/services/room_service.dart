@@ -89,10 +89,10 @@ class RoomService {
 
   /// 房主移除成员。
   Future<void> kick(RoomSession session, String memberId) async {
-    await _api.delete(
-      '/api/v1/rooms/${session.code}/members/$memberId',
-      {'token': session.token, 'actor': session.memberId},
-    );
+    await _api.delete('/api/v1/rooms/${session.code}/members/$memberId', {
+      'token': session.token,
+      'actor': session.memberId,
+    });
   }
 
   /// 解散房间（仅房主）。

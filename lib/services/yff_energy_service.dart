@@ -85,11 +85,9 @@ class YffEnergyService {
 
   /// 账户与房间列表。
   Future<JiangyinRoom> fetchRoom(String token, String roomNo) async {
-    final response = await _get(
-      '/api/Main/GetHomeData',
-      {'ip': baseUrl},
-      _authHeaders(token),
-    );
+    final response = await _get('/api/Main/GetHomeData', {
+      'ip': baseUrl,
+    }, _authHeaders(token));
     _ensureOk(response);
     final room = JiangyinRoom.fromHomeJson(_decode(response), roomNo);
     if (room == null) {
@@ -118,16 +116,12 @@ class YffEnergyService {
     int type,
     String date,
   ) async {
-    final response = await _post(
-      '/api/Main/GetEnergyData',
-      {
-        'ip': baseUrl,
-        'type': type,
-        'energyDate': date,
-        'ownerDtsId': ownerDtsId,
-      },
-      headers: _authHeaders(token),
-    );
+    final response = await _post('/api/Main/GetEnergyData', {
+      'ip': baseUrl,
+      'type': type,
+      'energyDate': date,
+      'ownerDtsId': ownerDtsId,
+    }, headers: _authHeaders(token));
     _ensureOk(response);
     return JiangyinEnergySeries.fromJson(_decode(response));
   }
@@ -139,27 +133,21 @@ class YffEnergyService {
     required String to,
     int pageSize = 50,
   }) async {
-    final response = await _post(
-      '/api/Main/GetSaleRecord',
-      {
-        'ip': baseUrl,
-        'pageIndex': 1,
-        'pageSize': pageSize,
-        'keyWords': '',
-        'startTime': from,
-        'endTime': to,
-        'orderType': 0,
-        'filter': 0,
-      },
-      headers: _authHeaders(token),
-    );
+    final response = await _post('/api/Main/GetSaleRecord', {
+      'ip': baseUrl,
+      'pageIndex': 1,
+      'pageSize': pageSize,
+      'keyWords': '',
+      'startTime': from,
+      'endTime': to,
+      'orderType': 0,
+      'filter': 0,
+    }, headers: _authHeaders(token));
     _ensureOk(response);
     final json = _decode(response);
     final rows = json['rows'];
     if (rows is! List) return const [];
-    return [
-      for (final row in rows) ?JiangyinSaleRecord.fromJson(row),
-    ];
+    return [for (final row in rows) ?JiangyinSaleRecord.fromJson(row)];
   }
 
   void close() => _client.close();
@@ -180,16 +168,12 @@ class YffEnergyService {
     required String roomNo,
     required double amount,
   }) async {
-    final response = await _post(
-      '/api/Main/SubmitOrder',
-      {
-        'ip': baseUrl,
-        'ownerDtsId': ownerDtsId,
-        'roomNo': roomNo,
-        'orderAmount': amount,
-      },
-      headers: _authHeaders(token),
-    );
+    final response = await _post('/api/Main/SubmitOrder', {
+      'ip': baseUrl,
+      'ownerDtsId': ownerDtsId,
+      'roomNo': roomNo,
+      'orderAmount': amount,
+    }, headers: _authHeaders(token));
     _ensureOk(response);
     return _extractPayUrl(response.body);
   }

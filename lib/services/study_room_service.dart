@@ -101,13 +101,10 @@ class StudyRoomService {
       if (saved != null) _session.importSessionCookies(saved.cookies);
     }
     final ok = await WebVpnSession.ensureTicket(
-      (uri) =>
-          _session.get(uri, followRedirects: false, label: 'WebVPN 换票'),
+      (uri) => _session.get(uri, followRedirects: false, label: 'WebVPN 换票'),
     );
     if (!ok) {
-      throw const StudyRoomException(
-        '无法建立 WebVPN 会话：本地没有可用的统一身份认证凭据，请先登录教务系统',
-      );
+      throw const StudyRoomException('无法建立 WebVPN 会话：本地没有可用的统一身份认证凭据，请先登录教务系统');
     }
     _webVpnReady = true;
     _diagnostics?.add(step: 'WebVPN 换票', detail: '成功');
@@ -361,7 +358,9 @@ class StudyRoomService {
       if (decoded is Map<String, dynamic>) return decoded;
       throw const FormatException('不是对象');
     } on FormatException {
-      throw StudyRoomException('接口返回异常：${raw.length > 80 ? '${raw.substring(0, 80)}…' : raw}');
+      throw StudyRoomException(
+        '接口返回异常：${raw.length > 80 ? '${raw.substring(0, 80)}…' : raw}',
+      );
     }
   }
 
@@ -373,7 +372,9 @@ class StudyRoomService {
       caseSensitive: false,
       dotAll: true,
     );
-    final idPattern = RegExp(r'name="griDate\$ctl\d+\$hidItem"[^>]*value="(\d+)"');
+    final idPattern = RegExp(
+      r'name="griDate\$ctl\d+\$hidItem"[^>]*value="(\d+)"',
+    );
     for (final row in rowPattern.allMatches(html)) {
       final segment = row.group(1) ?? '';
       final idMatch = idPattern.firstMatch(segment);
@@ -407,9 +408,7 @@ class StudyRoomService {
   Map<String, String> _hiddenFields(String html) {
     final fields = <String, String>{};
     for (final name in const ['__VIEWSTATE', '__EVENTVALIDATION']) {
-      final match = RegExp(
-        'name="$name"[^>]*value="([^"]*)"',
-      ).firstMatch(html);
+      final match = RegExp('name="$name"[^>]*value="([^"]*)"').firstMatch(html);
       if (match != null) fields[name] = match.group(1) ?? '';
     }
     return fields;

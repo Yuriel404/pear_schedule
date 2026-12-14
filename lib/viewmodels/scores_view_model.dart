@@ -31,14 +31,14 @@ class ScoresViewModel extends ViewModel {
     this._schedule,
     this._simulations,
   ) : super([
-      _session,
-      _account,
-      _scores,
-      _courseTeachers,
-      _settings,
-      _schedule,
-      _simulations,
-    ]) {
+        _session,
+        _account,
+        _scores,
+        _courseTeachers,
+        _settings,
+        _schedule,
+        _simulations,
+      ]) {
     _syncSelectedEntries(notify: false);
   }
   final AccountRepository _account;
@@ -89,7 +89,8 @@ class ScoresViewModel extends ViewModel {
   /// 合并行显示的是**当前勾选的那条**（默认最高分），所以手动改选低分后列表
   /// 和统计给的是同一个数。用户在成绩页切到「显示全部」时原样返回每条记录，
   /// 每条都能单独勾选。原始 [scores] 始终全量保留。
-  List<ScoreEntry> get displayScores => _displayCache ??= _buildRows(withSimulation: true);
+  List<ScoreEntry> get displayScores =>
+      _displayCache ??= _buildRows(withSimulation: true);
 
   /// 与 [displayScores] 同一套行，但不套用模拟成绩（分享用的成绩单图片拿它，
   /// 免得把「模拟」的分数印进图片里）。
@@ -103,10 +104,9 @@ class ScoresViewModel extends ViewModel {
   /// 带记录身份的原始行（含本学期未出分的占位课程）。
   ///
   /// 勾选状态与展示行都从这里派生：先编号、再决定哪条计入，顺序不能反。
-  List<ScoreEntry> get _indexedRows =>
-      _indexedCache ??= assignScoreRecordIds(
-        _mergeCurrentSemesterCourses(_scores.scores),
-      );
+  List<ScoreEntry> get _indexedRows => _indexedCache ??= assignScoreRecordIds(
+    _mergeCurrentSemesterCourses(_scores.scores),
+  );
 
   List<ScoreEntry> _buildRows({required bool withSimulation}) {
     final indexed = _indexedRows;
@@ -372,8 +372,7 @@ class ScoresViewModel extends ViewModel {
       findLaterPassedAttempt(_scores.scores, entry);
 
   /// 这条及格记录是跨学期重修得来的（更早学期里挂过）。
-  bool isRetakeEntry(ScoreEntry entry) =>
-      isRetakePass(_scores.scores, entry);
+  bool isRetakeEntry(ScoreEntry entry) => isRetakePass(_scores.scores, entry);
 
   @override
   void onDataChanged() {
@@ -419,7 +418,6 @@ bool _shouldSelectScoreByDefault(ScoreEntry entry) {
       entry.courseName.contains('专用英语') ||
       entry.courseName.contains('通用英语'));
 }
-
 
 class SemesterStats {
   const SemesterStats({

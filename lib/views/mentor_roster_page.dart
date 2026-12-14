@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_field.dart';
 import '../widgets/app_toast.dart';
 
 import '../app/app_colors.dart';
@@ -298,36 +299,22 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
   }
 
   Widget _buildSearchField() {
-    final secondary = AppColors.textSecondary(context);
-    return TextField(
+    return AppTextField(
       controller: _search,
-      onChanged: (value) => setState(() => _query = value.trim()),
-      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+      hintText: '搜索导师或学科',
+      prefixIcon: Icons.search_rounded,
       textInputAction: TextInputAction.search,
-      style: const TextStyle(fontSize: 14),
-      decoration: InputDecoration(
-        isDense: true,
-        filled: true,
-        fillColor: AppColors.card(context),
-        hintText: '搜索导师或学科',
-        hintStyle: TextStyle(fontSize: 14, color: secondary),
-        prefixIcon: Icon(Icons.search_rounded, size: 20, color: secondary),
-        suffixIcon: _query.isEmpty
-            ? null
-            : IconButton(
-                tooltip: '清空',
-                icon: Icon(Icons.close_rounded, size: 18, color: secondary),
-                onPressed: () {
-                  _search.clear();
-                  setState(() => _query = '');
-                },
-              ),
-        contentPadding: const EdgeInsets.symmetric(vertical: 14),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
-      ),
+      onChanged: (value) => setState(() => _query = value.trim()),
+      suffixIcon: _query.isEmpty
+          ? null
+          : IconButton(
+              tooltip: '清空',
+              icon: const Icon(Icons.close_rounded, size: 18),
+              onPressed: () {
+                _search.clear();
+                setState(() => _query = '');
+              },
+            ),
     );
   }
 

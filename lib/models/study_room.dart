@@ -186,7 +186,9 @@ class RoomDayState {
     String? lastCode;
     void flush() {
       if (startCode != null && lastCode != null) {
-        spans.add(RoomBusySpan(holderId: '', start: startCode!, end: lastCode!));
+        spans.add(
+          RoomBusySpan(holderId: '', start: startCode!, end: lastCode!),
+        );
       }
       startCode = null;
       lastCode = null;
@@ -270,11 +272,7 @@ class StudyRoomOrder {
 
 /// 写操作的统一返回。`OrderRoom` / `checkout` 走 JSON，`DelUserOrder` 走字符串。
 class StudyRoomResult {
-  const StudyRoomResult({
-    required this.ok,
-    this.code = 0,
-    this.message = '',
-  });
+  const StudyRoomResult({required this.ok, this.code = 0, this.message = ''});
 
   final bool ok;
 

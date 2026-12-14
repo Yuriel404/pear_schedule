@@ -20,10 +20,10 @@ enum AccountType {
   /// 判定是纯本地规则：登录前就要用它决定门户与验证码查询，也用于本地数据
   /// 按学号分档，因此必须是“学号唯一决定”的确定性结果，不能靠试探登录。
   static AccountType fromStudentId(String studentId) {
-    final withoutPrefix = studentId
-        .trim()
-        .toUpperCase()
-        .replaceFirst(_leadingLetters, '');
+    final withoutPrefix = studentId.trim().toUpperCase().replaceFirst(
+      _leadingLetters,
+      '',
+    );
     return withoutPrefix.startsWith('9') ? undergraduate : graduate;
   }
 }

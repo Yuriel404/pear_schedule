@@ -604,7 +604,9 @@ class AppDependencies {
   }
 
   /// 精确闹钟被拒时是否显示引导条。用户点过「知道了」之后不再显示。
-  final ValueNotifier<bool> exactAlarmNoticeVisible = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> exactAlarmNoticeVisible = ValueNotifier<bool>(
+    false,
+  );
 
   static const String _exactAlarmNoticeDismissedKey =
       'agenda_exact_alarm_notice_dismissed';
@@ -620,11 +622,7 @@ class AppDependencies {
       );
       await _refreshExactAlarmNotice();
     } catch (error) {
-      diagnostics.add(
-        step: '日程提醒排程失败',
-        detail: '$error',
-        isError: true,
-      );
+      diagnostics.add(step: '日程提醒排程失败', detail: '$error', isError: true);
     }
   }
 

@@ -9,10 +9,8 @@ import 'dart:async';
 /// 只负责缓存，不负责失败兜底：拉取失败时 [load] 照常抛出，由各仓储按自己的
 /// 语义回落到内置值（远端内容契约见 ARCHITECTURE.md 第 1 节）。
 class RemoteContentCache<T> {
-  RemoteContentCache({
-    required this.ttl,
-    required Future<T> Function() fetch,
-  }) : _fetch = fetch;
+  RemoteContentCache({required this.ttl, required Future<T> Function() fetch})
+    : _fetch = fetch;
 
   /// 缓存窗口：距上次成功拉取不到该时长就直接复用结果。
   final Duration ttl;

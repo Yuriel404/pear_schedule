@@ -70,8 +70,7 @@ abstract final class RuntimeSupport {
   /// `background_video_store` 在 Web 是桩（返回 null），视频存不住，所以 Web
   /// 不算。Windows 与 Linux 缺 `video_player`，调用会抛
   /// MissingPluginException。
-  static bool get supportsVideoBackground =>
-      _isAndroid || _isIos || _isMacOS;
+  static bool get supportsVideoBackground => _isAndroid || _isIos || _isMacOS;
 
   /// 应用内下载并安装新版本 APK。
   ///

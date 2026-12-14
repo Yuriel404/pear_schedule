@@ -114,9 +114,7 @@ class WebVpnService {
           block[index] = raw[offset + index] ^ keystream[index];
         }
         output.setRange(offset - 16, offset - 16 + length, block);
-        feedback = Uint8List.fromList(
-          raw.sublist(offset, offset + length),
-        );
+        feedback = Uint8List.fromList(raw.sublist(offset, offset + length));
         offset += length;
       }
       return utf8.decode(output, allowMalformed: true);

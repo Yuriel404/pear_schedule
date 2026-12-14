@@ -34,7 +34,11 @@
 enum CommonLinkGuide { none, cetTicket }
 
 class CommonLinkItem {
-  const CommonLinkItem(this.title, this.url, {this.guide = CommonLinkGuide.none});
+  const CommonLinkItem(
+    this.title,
+    this.url, {
+    this.guide = CommonLinkGuide.none,
+  });
 
   final String title;
   final String url;
@@ -121,68 +125,64 @@ class CommonLinksCatalog {
   ///
   /// CDN 故障、字段改名、返回半截 HTML 等情况下用它渲染，
   /// 效果等同于没有云端功能——用户仍能看到全部链接。
-  static const builtIn = CommonLinksCatalog(groups: [
-    CommonLinkGroup(
-      title: '校园服务',
-      icon: 'account_balance',
-      links: [
-        CommonLinkItem('南京理工大学/官网', 'https://www.njust.edu.cn/'),
-        CommonLinkItem(
-          '南京理工大学/统一身份认证平台',
-          'https://ehall2.njust.edu.cn/',
-        ),
-        CommonLinkItem('南京理工大学/研究生院', 'https://gs.njust.edu.cn/'),
-        CommonLinkItem('南京理工大学/教务处', 'https://jwc.njust.edu.cn/'),
-        CommonLinkItem('南京理工大学/图书馆', 'https://lib.njust.edu.cn/'),
-        CommonLinkItem('南京理工大学/WebVPN', 'https://webvpn.njust.edu.cn/'),
-        CommonLinkItem('校园网认证服务', 'https://m.njust.edu.cn'),
-        CommonLinkItem('南京理工大学/学校邮箱', 'https://mail.njust.edu.cn/'),
-        CommonLinkItem(
-          '南京理工大学/缴费平台',
-          'https://cwcmh.njust.edu.cn/payment/pay/payment.jsp',
-        ),
-        CommonLinkItem('南京理工大学/智慧团委', 'https://zhtw.njust.edu.cn/'),
-        CommonLinkItem(
-          '南京理工大学/XSpace',
-          'https://xspace.njust.edu.cn/main.htm',
-        ),
-      ],
-    ),
-    CommonLinkGroup(
-      title: '考试与证书',
-      icon: 'fact_check',
-      links: [
-        CommonLinkItem('四六级报名', 'http://cet-bm.neea.edu.cn/'),
-        CommonLinkItem(
-          '四六级准考证打印',
-          'https://cet-bm.neea.edu.cn/',
-          guide: CommonLinkGuide.cetTicket,
-        ),
-        CommonLinkItem('四六级成绩', 'http://cet.neea.edu.cn/cet/'),
-        CommonLinkItem(
-          '计算机等级考试报名&准考证',
-          'https://ncre.neea.edu.cn/',
-        ),
-        CommonLinkItem(
-          '计算机等级考试成绩',
-          'https://cjcx.neea.edu.cn/html1/folder/22014/5476-1.htm',
-        ),
-        CommonLinkItem('普通话成绩', 'http://www.cltt.org/studentscore'),
-        CommonLinkItem('CCF计算机专业资格认证', 'https://cspro.org/'),
-      ],
-    ),
-    CommonLinkGroup(
-      title: '学习与资源',
-      icon: 'menu_book',
-      links: [
-        CommonLinkItem('超星学习通', 'http://i.mooc.chaoxing.com/space/index'),
-        CommonLinkItem('中国大学MOOC', 'https://www.icourse163.org/'),
-        CommonLinkItem('NJUST开放知识库', 'https://njust.wiki/'),
-        CommonLinkItem('南京理工大学生存手册', 'https://manual.njust.wiki'),
-        CommonLinkItem('梨课程官网', 'https://m.njust.store'),
-      ],
-    ),
-  ]);
+  static const builtIn = CommonLinksCatalog(
+    groups: [
+      CommonLinkGroup(
+        title: '校园服务',
+        icon: 'account_balance',
+        links: [
+          CommonLinkItem('南京理工大学/官网', 'https://www.njust.edu.cn/'),
+          CommonLinkItem('南京理工大学/统一身份认证平台', 'https://ehall2.njust.edu.cn/'),
+          CommonLinkItem('南京理工大学/研究生院', 'https://gs.njust.edu.cn/'),
+          CommonLinkItem('南京理工大学/教务处', 'https://jwc.njust.edu.cn/'),
+          CommonLinkItem('南京理工大学/图书馆', 'https://lib.njust.edu.cn/'),
+          CommonLinkItem('南京理工大学/WebVPN', 'https://webvpn.njust.edu.cn/'),
+          CommonLinkItem('校园网认证服务', 'https://m.njust.edu.cn'),
+          CommonLinkItem('南京理工大学/学校邮箱', 'https://mail.njust.edu.cn/'),
+          CommonLinkItem(
+            '南京理工大学/缴费平台',
+            'https://cwcmh.njust.edu.cn/payment/pay/payment.jsp',
+          ),
+          CommonLinkItem('南京理工大学/智慧团委', 'https://zhtw.njust.edu.cn/'),
+          CommonLinkItem(
+            '南京理工大学/XSpace',
+            'https://xspace.njust.edu.cn/main.htm',
+          ),
+        ],
+      ),
+      CommonLinkGroup(
+        title: '考试与证书',
+        icon: 'fact_check',
+        links: [
+          CommonLinkItem('四六级报名', 'http://cet-bm.neea.edu.cn/'),
+          CommonLinkItem(
+            '四六级准考证打印',
+            'https://cet-bm.neea.edu.cn/',
+            guide: CommonLinkGuide.cetTicket,
+          ),
+          CommonLinkItem('四六级成绩', 'http://cet.neea.edu.cn/cet/'),
+          CommonLinkItem('计算机等级考试报名&准考证', 'https://ncre.neea.edu.cn/'),
+          CommonLinkItem(
+            '计算机等级考试成绩',
+            'https://cjcx.neea.edu.cn/html1/folder/22014/5476-1.htm',
+          ),
+          CommonLinkItem('普通话成绩', 'http://www.cltt.org/studentscore'),
+          CommonLinkItem('CCF计算机专业资格认证', 'https://cspro.org/'),
+        ],
+      ),
+      CommonLinkGroup(
+        title: '学习与资源',
+        icon: 'menu_book',
+        links: [
+          CommonLinkItem('超星学习通', 'http://i.mooc.chaoxing.com/space/index'),
+          CommonLinkItem('中国大学MOOC', 'https://www.icourse163.org/'),
+          CommonLinkItem('NJUST开放知识库', 'https://njust.wiki/'),
+          CommonLinkItem('南京理工大学生存手册', 'https://manual.njust.wiki'),
+          CommonLinkItem('梨课程官网', 'https://m.njust.store'),
+        ],
+      ),
+    ],
+  );
 
   Map<String, Object?> toJson() => {
     'version': 1,

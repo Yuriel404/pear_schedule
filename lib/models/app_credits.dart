@@ -41,10 +41,7 @@ class CreditMember {
     final name = raw['name'];
     if (name is! String) return const CreditMember('');
     final avatar = raw['avatar'];
-    return CreditMember(
-      name.trim(),
-      avatarUrl: _normalizeAvatarUrl(avatar),
-    );
+    return CreditMember(name.trim(), avatarUrl: _normalizeAvatarUrl(avatar));
   }
 
   Map<String, Object?> toJson() => {

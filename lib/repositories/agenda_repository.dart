@@ -34,11 +34,9 @@ abstract final class AgendaAccounts {
 /// （排序、软删除、计数、跨分区合并）都写在 [AgendaRepository] 里，两个实现
 /// 只负责「怎么读写当前分区的全部行」，因此行为天然一致。
 abstract class AgendaRepository extends Repository {
-  AgendaRepository({
-    required String accountId,
-    DateTime Function()? now,
-  }) : _accountId = accountId,
-       _now = now ?? DateTime.now;
+  AgendaRepository({required String accountId, DateTime Function()? now})
+    : _accountId = accountId,
+      _now = now ?? DateTime.now;
 
   final DateTime Function() _now;
   String _accountId;
@@ -189,7 +187,8 @@ abstract class AgendaRepository extends Repository {
     final next = entry.copyWith(
       updatedAt: stamp,
       version: (existing?.version ?? 0) + 1,
-      clearDeletedAt: !entry.isDeleted && existing != null && existing.isDeleted,
+      clearDeletedAt:
+          !entry.isDeleted && existing != null && existing.isDeleted,
     );
     final list = [..._rows];
     final index = list.indexWhere((row) => row.id == entry.id);
@@ -339,9 +338,7 @@ abstract class AgendaRepository extends Repository {
     await _commitOverrides(next);
   }
 
-  Future<void> _commitOverrides(
-    List<AgendaRecurrenceOverride> next,
-  ) async {
+  Future<void> _commitOverrides(List<AgendaRecurrenceOverride> next) async {
     final previous = _overrides;
     _overrides = next;
     notifyListeners();
@@ -532,8 +529,9 @@ class MemoryAgendaRepository extends AgendaRepository {
   AgendaViewMode _storedViewMode = AgendaViewMode.timeline;
 
   @override
-  Future<List<AgendaRecurrenceOverride>> readOverrides(String accountId) async =>
-      [...?_overrideSeed[accountId]];
+  Future<List<AgendaRecurrenceOverride>> readOverrides(
+    String accountId,
+  ) async => [...?_overrideSeed[accountId]];
 
   @override
   Future<void> writeOverrides(
@@ -544,8 +542,9 @@ class MemoryAgendaRepository extends AgendaRepository {
   }
 
   @override
-  Future<List<AgendaEntry>> readRows(String accountId) async =>
-      [...?_seed[accountId]];
+  Future<List<AgendaEntry>> readRows(String accountId) async => [
+    ...?_seed[accountId],
+  ];
 
   @override
   Future<void> writeRows(String accountId, List<AgendaEntry> rows) async {
@@ -568,6 +567,6 @@ class MemoryAgendaRepository extends AgendaRepository {
 
 /// 供备份 / 调试查看的 JSON 文本。
 String encodeAgendaForExport(List<AgendaEntry> entries) =>
-    const JsonEncoder.withIndent('  ').convert([
-      for (final entry in entries) entry.toJson(),
-    ]);
+    const JsonEncoder.withIndent(
+      '  ',
+    ).convert([for (final entry in entries) entry.toJson()]);

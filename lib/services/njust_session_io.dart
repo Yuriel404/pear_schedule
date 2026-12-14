@@ -196,23 +196,24 @@ class NjustSession {
   }) {
     // 校内请求统一排队，任何时刻只有一个在途（见 RequestSerialQueue）。
     final limit = timeout ?? requestTimeout;
-    Future<http.Response> attempt() => _sendBytesSerial(
-      method,
-      uri,
-      headers: headers,
-      bodyBytes: bodyBytes,
-      redirectCount: redirectCount,
-      followRedirects: followRedirects,
-      label: label,
-      redirectPolicy: redirectPolicy,
-      redactResponse: redactResponse,
-      redactRequestBody: redactRequestBody,
-      timeout: limit,
-      bypassChannel: bypassChannel,
-    ).timeout(
-      limit,
-      onTimeout: () => throw TimeoutException('等待响应超时：${uri.host}', limit),
-    );
+    Future<http.Response> attempt() =>
+        _sendBytesSerial(
+          method,
+          uri,
+          headers: headers,
+          bodyBytes: bodyBytes,
+          redirectCount: redirectCount,
+          followRedirects: followRedirects,
+          label: label,
+          redirectPolicy: redirectPolicy,
+          redactResponse: redactResponse,
+          redactRequestBody: redactRequestBody,
+          timeout: limit,
+          bypassChannel: bypassChannel,
+        ).timeout(
+          limit,
+          onTimeout: () => throw TimeoutException('等待响应超时：${uri.host}', limit),
+        );
 
     return RequestSerialQueue.instance.run(() async {
       try {
@@ -300,7 +301,9 @@ class NjustSession {
     final wireUri = WebVpnChannel.wireUriFor(uri, bypass: bypassChannel);
     final onChannel = wireUri.host == WebVpnService.host;
     final wireHeaders = WebVpnChannel.channelHeaders(headers, wireUri);
-    final wireLabel = wireUri == uri ? label : (label.isEmpty ? 'WebVPN' : '$label/WebVPN');
+    final wireLabel = wireUri == uri
+        ? label
+        : (label.isEmpty ? 'WebVPN' : '$label/WebVPN');
 
     // 请求体先转成日志文本：失败时也要能把这次请求写进诊断记录。
     final requestBodyLog = redactRequestBody
@@ -487,9 +490,13 @@ class NjustSession {
         bypassChannel: bypassChannel,
       );
       final casLocation = casResponse.headers[HttpHeaders.locationHeader];
-      final casIsRedirect = [301, 302, 303, 307, 308].contains(
-        casResponse.statusCode,
-      );
+      final casIsRedirect = [
+        301,
+        302,
+        303,
+        307,
+        308,
+      ].contains(casResponse.statusCode);
       if (!casIsRedirect || casLocation == null || casLocation.isEmpty) {
         // 停在 CAS 登录页：本地 CASTGC 已失效，交给上层判定并触发静默重登。
         return casResponse;
@@ -526,7 +533,8 @@ class NjustSession {
     final nextHeaders = Map<String, String>.from(headers);
     if (nextWire.origin != wireUri.origin) {
       nextHeaders.removeWhere(
-        (key, _) => ['authorization', 'cookie', 'host'].contains(key.toLowerCase()),
+        (key, _) =>
+            ['authorization', 'cookie', 'host'].contains(key.toLowerCase()),
       );
     }
     final toGet =

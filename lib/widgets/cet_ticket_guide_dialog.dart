@@ -42,7 +42,11 @@ class _CetTicketGuideDialog extends StatelessWidget {
       actionsPadding: const EdgeInsets.fromLTRB(16, 12, 24, 16),
       title: Row(
         children: [
-          Icon(Icons.print_rounded, size: 22, color: AppColors.accentDeep(context)),
+          Icon(
+            Icons.print_rounded,
+            size: 22,
+            color: AppColors.accentDeep(context),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -159,7 +163,10 @@ class _GuideStep extends StatelessWidget {
                 ),
                 if (!isLast)
                   Expanded(
-                    child: Container(width: 2, color: AppColors.divider(context)),
+                    child: Container(
+                      width: 2,
+                      color: AppColors.divider(context),
+                    ),
                   ),
               ],
             ),

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../widgets/app_sheet.dart';
 
 import '../app/app_colors.dart';
+import '../widgets/app_field.dart';
 import '../services/backup_service.dart';
 import '../services/webdav_backup_service.dart';
 import '../widgets/cloud_backup_restore_sheet.dart';
@@ -386,39 +387,27 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TextField(
+        AppTextField(
           controller: _url,
           keyboardType: TextInputType.url,
           autocorrect: false,
-          decoration: const InputDecoration(
-            labelText: '服务器目录',
-            hintText: 'https://dav.jianguoyun.com/dav/梨课程备份/',
-            helperText: '填到存放备份的文件夹为止，末尾斜杠可省略',
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
+          labelText: '服务器目录',
+          hintText: 'https://dav.jianguoyun.com/dav/梨课程备份/',
+          helperText: '填到存放备份的文件夹为止，末尾斜杠可省略',
         ),
         const SizedBox(height: 10),
-        TextField(
+        AppTextField(
           controller: _username,
           autocorrect: false,
-          decoration: const InputDecoration(
-            labelText: '用户名',
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
+          labelText: '用户名',
         ),
         const SizedBox(height: 10),
-        TextField(
+        AppTextField(
           controller: _password,
           obscureText: true,
           autocorrect: false,
-          decoration: const InputDecoration(
-            labelText: '密码',
-            helperText: '建议用网盘提供的「应用密码」，而不是登录密码',
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
+          labelText: '密码',
+          helperText: '建议用网盘提供的「应用密码」，而不是登录密码',
         ),
         const SizedBox(height: 12),
         Row(

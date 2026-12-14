@@ -69,10 +69,7 @@ class FreeClassroomsViewModel extends ViewModel {
     final startDate = semesterStartDate;
     final date = selectedDate;
     if (startDate == null || date == null) return true;
-    return isFreeClassroomDateInRange(
-      semesterStartDate: startDate,
-      day: date,
-    );
+    return isFreeClassroomDateInRange(semesterStartDate: startDate, day: date);
   }
 
   /// 所选日期是不是今天（用于在日期后标注「今天」）。
@@ -453,9 +450,11 @@ class FreeClassroomsViewModel extends ViewModel {
   void selectRelativeDate(int dayOffset) {
     final today = _now();
     selectDate(
-      DateTime(today.year, today.month, today.day).add(
-        Duration(days: dayOffset),
-      ),
+      DateTime(
+        today.year,
+        today.month,
+        today.day,
+      ).add(Duration(days: dayOffset)),
     );
   }
 
@@ -472,9 +471,11 @@ class FreeClassroomsViewModel extends ViewModel {
   bool isRelativeDateSelected(int dayOffset) {
     final today = _now();
     return isDateSelected(
-      DateTime(today.year, today.month, today.day).add(
-        Duration(days: dayOffset),
-      ),
+      DateTime(
+        today.year,
+        today.month,
+        today.day,
+      ).add(Duration(days: dayOffset)),
     );
   }
 

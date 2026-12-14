@@ -509,10 +509,7 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     return Container(
       foregroundDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: AppColors.accentDeep(context),
-          width: 2,
-        ),
+        border: Border.all(color: AppColors.accentDeep(context), width: 2),
       ),
       child: child,
     );

@@ -712,9 +712,7 @@ class LocalScheduleRepository extends ScheduleRepository {
       final timeCompare = right.override.updatedAt.compareTo(
         left.override.updatedAt,
       );
-      return timeCompare != 0
-          ? timeCompare
-          : left.title.compareTo(right.title);
+      return timeCompare != 0 ? timeCompare : left.title.compareTo(right.title);
     });
     return List.unmodifiable(entries);
   }

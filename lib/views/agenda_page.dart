@@ -615,15 +615,13 @@ class _AgendaPageState extends State<AgendaPage> {
             child: const Text('取消'),
           ),
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(
-              _RecurringDeleteScope.single,
-            ),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(_RecurringDeleteScope.single),
             child: const Text('仅这一次'),
           ),
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(
-              _RecurringDeleteScope.series,
-            ),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(_RecurringDeleteScope.series),
             child: const Text('整个系列'),
           ),
         ],

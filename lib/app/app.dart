@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -174,6 +175,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             // 全局页面转场配置在 ThemeData 里（MaterialApp 不接受该参数）。
             theme: ThemeData(
               colorScheme: lightColors,
+              textTheme: _fieldTextTheme(lightColors),
               pageTransitionsTheme: MotionSpec.pageTransitionsTheme,
               scaffoldBackgroundColor: seed == null
                   // 默认紫沿用 1.1.8 的页面底色；M3 从同一颗种子生成的
@@ -221,6 +223,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             ),
             darkTheme: ThemeData(
               colorScheme: darkColors,
+              textTheme: _fieldTextTheme(darkColors),
               pageTransitionsTheme: MotionSpec.pageTransitionsTheme,
               scaffoldBackgroundColor: seed == null
                   ? const Color(0xFF2A263D)
@@ -284,6 +287,19 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 }
 
+/// 输入框与下拉框共用的正文字号。
+///
+/// `TextField` / `DropdownButton` 默认取 `bodyLarge`（M3 是 16），而项目统一口径
+/// 是 14；在主题里改这一处，页面就不用再给每个输入框手写 `style`。
+TextTheme _fieldTextTheme(ColorScheme scheme) {
+  final base = Typography.material2021(
+    platform: defaultTargetPlatform,
+  ).black.apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
+  return base.copyWith(
+    bodyLarge: TextStyle(fontSize: 14, color: scheme.onSurface),
+  );
+}
+
 /// 输入框的全局默认外观。
 ///
 /// 取值与 `widgets/app_field.dart` 同一套口径：圆角 [AppRadius.field]、填充
@@ -310,6 +326,16 @@ InputDecorationTheme _inputDecorationTheme(
   return InputDecorationTheme(
     filled: true,
     fillColor: AppColors.cardSoftFor(scheme, customSeed: customSeed),
+    isDense: true,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    hintStyle: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant),
+    labelStyle: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant),
+    floatingLabelStyle: TextStyle(
+      fontSize: 13.5,
+      color: AppColors.accentDeepFor(scheme, customSeed: customSeed),
+    ),
+    prefixIconColor: scheme.onSurfaceVariant,
+    suffixIconColor: scheme.onSurfaceVariant,
     border: restBorder,
     enabledBorder: restBorder,
     focusedBorder: OutlineInputBorder(

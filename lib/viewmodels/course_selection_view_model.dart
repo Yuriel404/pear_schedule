@@ -36,7 +36,10 @@ class CourseSelectionViewModel extends ViewModel {
   bool get hasScoresCache => _scores.hasScoresCache;
   bool get isRefreshing => _scores.isRefreshing;
   bool get isLoading =>
-      _account.isLoading || _session.running || _scores.isRefreshing || _catalogLoading;
+      _account.isLoading ||
+      _session.running ||
+      _scores.isRefreshing ||
+      _catalogLoading;
   String? get lastError => _scores.lastError;
 
   List<ScoreEntry> get scores => _scores.scores;

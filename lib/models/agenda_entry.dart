@@ -395,13 +395,15 @@ class AgendaEntry {
   }
 
   /// 解码存档；任何异常都退化成空列表，不向界面抛错。
-  static List<AgendaEntry> decodeAll(String? raw) => decodeWithReport(raw).entries;
+  static List<AgendaEntry> decodeAll(String? raw) =>
+      decodeWithReport(raw).entries;
 
   /// 解码存档并给出损坏统计。迁移器要靠它区分「空存档」与「坏存档」，
   /// 后者不能当成空数据直接丢弃。
   static AgendaDecodeReport decodeWithReport(String? raw) {
     final text = raw?.trim() ?? '';
-    if (text.isEmpty) return const AgendaDecodeReport(entries: [], corrupt: false);
+    if (text.isEmpty)
+      return const AgendaDecodeReport(entries: [], corrupt: false);
     try {
       final payload = jsonDecode(text);
       if (payload is! List) {

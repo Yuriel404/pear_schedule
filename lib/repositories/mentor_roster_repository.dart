@@ -55,8 +55,7 @@ class MentorRosterRepository {
   ///
   /// 抓取时间晚于当前时间（设备时钟被回拨）按「新鲜」处理：否则用户会被永久
   /// 卡在旧数据上，每进一次页面都重取。
-  bool isFresh(DateTime fetchedAt) =>
-      _now().difference(fetchedAt) < cacheTtl;
+  bool isFresh(DateTime fetchedAt) => _now().difference(fetchedAt) < cacheTtl;
 
   /// 读学院名单存档。没有存档、存档损坏都返回 null。
   MentorRoster? cachedRoster(String url) {

@@ -238,9 +238,7 @@ bool _looksLikeWeekLine(String line) {
 /// 去掉教师名后空的职称括号（`赵梓含()` → `赵梓含`），其余原样保留。
 String _cleanTeacher(String raw) {
   final trimmed = raw.trim();
-  return trimmed
-      .replaceAll(RegExp(r'[（(]\s*[)）]$'), '')
-      .trim();
+  return trimmed.replaceAll(RegExp(r'[（(]\s*[)）]$'), '').trim();
 }
 
 /// 从「3-4周(50学时)」这类单元格提取学时数。

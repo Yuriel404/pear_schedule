@@ -238,3 +238,15 @@
 周课表；V-07 剩余约 32 处自定义 `AlertDialog`（多为富内容/输入型，
 已统一圆角与标题层级）；I-06 少量图片占位/局部转圈；M-01 应用中心与
 成绩→报告共享元素；I-10 双栏布局；A-03 全页面 fontScale 回归。
+
+## 输入框与选择框收敛
+
+- 新增 `AppDropdownField`，页面不再自己包 `InputDecorator + DropdownButton`
+  写圆角、填充、描边与字号；`AppTextField` 补齐多行、密码、只读、长度限制等
+  常用参数。
+- 全局 `InputDecorationTheme` 补齐 `hintStyle` / `labelStyle` /
+  `floatingLabelStyle` / `contentPadding`，`bodyLarge` 统一为 14，裸
+  `TextField` / `DropdownButton` 也落到同一口径。
+- 清理各页面手写的 `OutlineInputBorder`、`fillColor`、`hintStyle` 等外观参数；
+  新增 `test/widgets/field_style_consistency_test.dart` 防止回潮。
+- 移除 WebVPN 页底部的算法与长按说明：这些是实现细节，不应占用界面。

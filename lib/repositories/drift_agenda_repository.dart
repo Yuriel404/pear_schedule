@@ -42,17 +42,16 @@ class DriftAgendaRepository extends AgendaRepository {
     if (rows.isEmpty) return const [];
     final reminders = await _readReminders(rows.map((row) => row.id).toList());
     return [
-      for (final row in rows)
-        _toEntry(row, reminders[row.id] ?? const []),
+      for (final row in rows) _toEntry(row, reminders[row.id] ?? const []),
     ];
   }
 
   /// 读出这批条目挂的提醒，按「提前分钟数」升序整理。
   Future<Map<String, List<int>>> _readReminders(List<String> entryIds) async {
     if (entryIds.isEmpty) return const {};
-    final rows = await (database.select(database.agendaReminders)
-          ..where((table) => table.entryId.isIn(entryIds)))
-        .get();
+    final rows = await (database.select(
+      database.agendaReminders,
+    )..where((table) => table.entryId.isIn(entryIds))).get();
     final grouped = <String, List<int>>{};
     for (final row in rows) {
       final offset = row.offsetMinutes;
@@ -69,18 +68,18 @@ class DriftAgendaRepository extends AgendaRepository {
   @override
   Future<void> writeRows(String accountId, List<AgendaEntry> rows) async {
     await database.transaction(() async {
-      final existing = await (database.select(database.agendaEntries)
-            ..where((table) => table.accountId.equals(accountId)))
-          .get();
+      final existing = await (database.select(
+        database.agendaEntries,
+      )..where((table) => table.accountId.equals(accountId))).get();
       final nextIds = {for (final row in rows) row.id};
       final stale = [
         for (final row in existing)
           if (!nextIds.contains(row.id)) row.id,
       ];
       if (stale.isNotEmpty) {
-        await (database.delete(database.agendaEntries)
-              ..where((table) => table.id.isIn(stale)))
-            .go();
+        await (database.delete(
+          database.agendaEntries,
+        )..where((table) => table.id.isIn(stale))).go();
       }
       await database.batch((batch) {
         batch.insertAllOnConflictUpdate(database.agendaEntries, [
@@ -103,17 +102,16 @@ class DriftAgendaRepository extends AgendaRepository {
         for (final minutesBefore in entry.reminderOffsets)
           _reminderRowId(entry.id, minutesBefore),
     };
-    final existing = await (database.select(database.agendaReminders)
-          ..where((table) => table.entryId.isIn(ids)))
-        .get();
+    final existing = await (database.select(
+      database.agendaReminders,
+    )..where((table) => table.entryId.isIn(ids))).get();
     final current = {for (final row in existing) row.id};
     final unchanged =
-        current.length == desiredIds.length &&
-        current.containsAll(desiredIds);
+        current.length == desiredIds.length && current.containsAll(desiredIds);
     if (unchanged) return;
-    await (database.delete(database.agendaReminders)
-          ..where((table) => table.entryId.isIn(ids)))
-        .go();
+    await (database.delete(
+      database.agendaReminders,
+    )..where((table) => table.entryId.isIn(ids))).go();
     if (desiredIds.isEmpty) return;
     await database.batch((batch) {
       batch.insertAll(database.agendaReminders, [
@@ -135,24 +133,22 @@ class DriftAgendaRepository extends AgendaRepository {
 
   @override
   Future<void> deleteRows(String accountId) async {
-    await (database.delete(database.agendaEntries)
-          ..where((table) => table.accountId.equals(accountId)))
-        .go();
+    await (database.delete(
+      database.agendaEntries,
+    )..where((table) => table.accountId.equals(accountId))).go();
   }
 
   @override
-  Future<List<AgendaRecurrenceOverride>> readOverrides(
-    String accountId,
-  ) async {
+  Future<List<AgendaRecurrenceOverride>> readOverrides(String accountId) async {
     // 覆写表按 entry_id 关联，没有 account 列：通过条目表限定分区。
-    final owned = await (database.select(database.agendaEntries)
-          ..where((table) => table.accountId.equals(accountId)))
-        .get();
+    final owned = await (database.select(
+      database.agendaEntries,
+    )..where((table) => table.accountId.equals(accountId))).get();
     final ids = [for (final row in owned) row.id];
     if (ids.isEmpty) return const [];
-    final rows = await (database.select(database.agendaRecurrenceOverrides)
-          ..where((table) => table.entryId.isIn(ids)))
-        .get();
+    final rows = await (database.select(
+      database.agendaRecurrenceOverrides,
+    )..where((table) => table.entryId.isIn(ids))).get();
     return [for (final row in rows) _toOverride(row)];
   }
 
@@ -161,15 +157,15 @@ class DriftAgendaRepository extends AgendaRepository {
     String accountId,
     List<AgendaRecurrenceOverride> overrides,
   ) async {
-    final owned = await (database.select(database.agendaEntries)
-          ..where((table) => table.accountId.equals(accountId)))
-        .get();
+    final owned = await (database.select(
+      database.agendaEntries,
+    )..where((table) => table.accountId.equals(accountId))).get();
     final ids = [for (final row in owned) row.id];
     await database.transaction(() async {
       if (ids.isNotEmpty) {
-        await (database.delete(database.agendaRecurrenceOverrides)
-              ..where((table) => table.entryId.isIn(ids)))
-            .go();
+        await (database.delete(
+          database.agendaRecurrenceOverrides,
+        )..where((table) => table.entryId.isIn(ids))).go();
       }
       if (overrides.isEmpty) return;
       await database.batch((batch) {
@@ -237,8 +233,7 @@ class DriftAgendaRepository extends AgendaRepository {
     if (rows.isEmpty) return const [];
     final reminders = await _readReminders(rows.map((row) => row.id).toList());
     return [
-      for (final row in rows)
-        _toEntry(row, reminders[row.id] ?? const []),
+      for (final row in rows) _toEntry(row, reminders[row.id] ?? const []),
     ];
   }
 
@@ -283,10 +278,7 @@ class DriftAgendaRepository extends AgendaRepository {
     );
   }
 
-  AgendaEntriesCompanion _toCompanion(
-    String accountId,
-    AgendaEntry entry,
-  ) {
+  AgendaEntriesCompanion _toCompanion(String accountId, AgendaEntry entry) {
     return AgendaEntriesCompanion(
       id: Value(entry.id),
       accountId: Value(accountId),

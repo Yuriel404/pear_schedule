@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
+import '../widgets/app_field.dart';
 import '../app/app_scope.dart';
 import '../models/remote_feature_flags.dart';
 import '../services/backup_service.dart';
@@ -471,16 +472,12 @@ class _BackupPageState extends State<BackupPage> {
         children: [
           Text(name, maxLines: 3, softWrap: true),
           const SizedBox(height: 12),
-          TextField(
+          AppTextField(
             controller: controller,
             obscureText: true,
             autofocus: true,
-            decoration: const InputDecoration(
-              labelText: '备份口令（未设置可留空）',
-              helperText: '留空将按无口令方式恢复',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
+            labelText: '备份口令（未设置可留空）',
+            helperText: '留空将按无口令方式恢复',
           ),
         ],
       ),
@@ -683,14 +680,10 @@ class _BackupPageState extends State<BackupPage> {
                 ),
               ),
               const SizedBox(height: 10),
-              TextField(
+              AppTextField(
                 controller: _restorePassword,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '备份口令（未设置可留空）',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
+                labelText: '备份口令（未设置可留空）',
               ),
               const SizedBox(height: 12),
               SizedBox(
@@ -852,33 +845,25 @@ class _BackupPasswordDialogState extends State<_BackupPasswordDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
+          AppTextField(
             controller: _password,
             obscureText: true,
             autofocus: true,
+            labelText: '口令（可留空）',
+            helperText: '设置后忘记口令将无法恢复',
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
-            decoration: const InputDecoration(
-              labelText: '口令（可留空）',
-              helperText: '设置后忘记口令将无法恢复',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
           ),
           const SizedBox(height: 10),
-          TextField(
+          AppTextField(
             controller: _confirm,
             obscureText: true,
+            labelText: '再次输入口令',
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
             onSubmitted: (_) => _submit(),
-            decoration: const InputDecoration(
-              labelText: '再次输入口令',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
           ),
           const SizedBox(height: 10),
           Text(

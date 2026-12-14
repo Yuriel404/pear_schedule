@@ -233,11 +233,7 @@ class ZxzxConsultViewModel extends ViewModel {
     } catch (error) {
       // 保留空字典：浏览页隐藏咨询区过滤，提问页提示用户稍后再试。
       // 但失败必须留痕：之前这里完全静默，字典拉不到时页面看起来只是"少了个筛选"。
-      _diag(
-        '咨询区字典加载失败',
-        '保留空字典继续；${_message(error)}',
-        isError: true,
-      );
+      _diag('咨询区字典加载失败', '保留空字典继续；${_message(error)}', isError: true);
     }
   }
 

@@ -209,21 +209,12 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
 
   /// 与项目其它页面一致，圆角、描边与提示字号见 `widgets/app_field.dart`。
   InputDecoration _field(String label, {String? hint}) {
-    final secondary = AppColors.textSecondary(context);
     return appFieldDecoration(
       context,
       labelText: label,
       hintText: hint,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-    ).copyWith(
-      counterText: '',
-      labelStyle: TextStyle(fontSize: 12.5, color: secondary),
-      floatingLabelStyle: TextStyle(
-        fontSize: 12.5,
-        fontWeight: FontWeight.w600,
-        color: AppColors.accentDeep(context),
-      ),
-    );
+    ).copyWith(counterText: '');
   }
 
   /// 分区卡片：白底圆角，组内字段顺序排列。

@@ -251,9 +251,7 @@ String formatYuan(double value) {
 String formatKwh(double value) {
   if (value == 0) return '0';
   final text = value < 10 ? value.toStringAsFixed(2) : value.toStringAsFixed(1);
-  return text
-      .replaceAll(RegExp(r'0+$'), '')
-      .replaceAll(RegExp(r'\.$'), '');
+  return text.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
 }
 
 double _toDouble(Object? value) {

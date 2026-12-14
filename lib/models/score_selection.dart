@@ -89,7 +89,10 @@ class ScoreSelection {
     return changed;
   }
 
-  static bool _sameSelection(Map<String, String> left, Map<String, String> right) {
+  static bool _sameSelection(
+    Map<String, String> left,
+    Map<String, String> right,
+  ) {
     if (left.length != right.length) {
       return false;
     }

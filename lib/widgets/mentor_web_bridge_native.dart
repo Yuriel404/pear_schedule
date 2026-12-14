@@ -75,10 +75,7 @@ class MentorWebBridge {
   /// [readyMarkers] 是「内容真的到了」的判定依据：HTML 里出现任意一个片段就
   /// 认为加载完成。它们只是页面结构里的稳定字符串，不是业务数据。全部等不到时
   /// 会把最后拿到的 HTML 交出去（挑战页很短，由解析层给出可读的错误）。
-  Future<String> fetchHtml(
-    String url, {
-    required List<String> readyMarkers,
-  }) {
+  Future<String> fetchHtml(String url, {required List<String> readyMarkers}) {
     if (!isSupported) {
       return Future<String>.error(
         const MentorFetchException('当前平台不支持应用内加载，请用浏览器打开'),

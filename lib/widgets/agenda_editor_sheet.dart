@@ -100,7 +100,10 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
     _courseKey = initial.courseKey;
     _courseTitle = initial.courseTitle;
     _reminders = {...initial.reminderOffsets};
-    _repeat = AgendaRepeat.presetOf(initial.rrule, initial.date ?? _date ?? DateTime.now());
+    _repeat = AgendaRepeat.presetOf(
+      initial.rrule,
+      initial.date ?? _date ?? DateTime.now(),
+    );
     _customRule = TextEditingController(
       text: _repeat == AgendaRepeatPreset.custom ? (initial.rrule ?? '') : '',
     );
@@ -660,14 +663,7 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
     return InputDecoration(
       hintText: hint,
       counterText: '',
-      filled: true,
-      fillColor: AppColors.cardSoft(context),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide.none,
-      ),
-      hintStyle: TextStyle(color: AppColors.textSecondary(context)),
     );
   }
 

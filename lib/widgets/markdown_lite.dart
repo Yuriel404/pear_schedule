@@ -96,7 +96,9 @@ class MarkdownLite extends StatelessWidget {
               style: TextStyle(color: textColor, fontSize: baseSize),
             ),
             const SizedBox(width: 6),
-            Expanded(child: _rich(context, block.text, textColor, codeBackground)),
+            Expanded(
+              child: _rich(context, block.text, textColor, codeBackground),
+            ),
           ],
         ),
       );
@@ -113,7 +115,12 @@ class MarkdownLite extends StatelessWidget {
     return const SizedBox.shrink();
   }
 
-  Widget _rich(BuildContext context, String text, Color textColor, Color codeBackground) {
+  Widget _rich(
+    BuildContext context,
+    String text,
+    Color textColor,
+    Color codeBackground,
+  ) {
     return RichText(
       text: TextSpan(
         style: TextStyle(color: textColor, fontSize: baseSize, height: 1.5),
@@ -156,7 +163,11 @@ class MarkdownLite extends StatelessWidget {
                                 ? FontWeight.w700
                                 : FontWeight.w400,
                           ),
-                          children: _inline(context, table.rows[r][c], codeBackground),
+                          children: _inline(
+                            context,
+                            table.rows[r][c],
+                            codeBackground,
+                          ),
                         ),
                       ),
                     ),
@@ -171,7 +182,11 @@ class MarkdownLite extends StatelessWidget {
   }
 
   /// 行内语法：`**粗体**` / `` `代码` `` / `[文字](链接)`；其余原样。
-  List<TextSpan> _inline(BuildContext context, String text, Color codeBackground) {
+  List<TextSpan> _inline(
+    BuildContext context,
+    String text,
+    Color codeBackground,
+  ) {
     final spans = <TextSpan>[];
     final pattern = RegExp(r'(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))');
     var index = 0;

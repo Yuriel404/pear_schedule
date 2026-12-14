@@ -135,10 +135,7 @@ class AppNotificationService {
   ///
   /// 文案（标题与正文）由 `course_week_change_copy.dart` 统一产出，这里只负责
   /// 投递——避免通知与卡片各长一套措辞。
-  Future<bool> notifyWeekChange({
-    required String title,
-    required String body,
-  }) {
+  Future<bool> notifyWeekChange({required String title, required String body}) {
     if (title.trim().isEmpty || body.trim().isEmpty) {
       return Future.value(false);
     }
@@ -160,11 +157,7 @@ class AppNotificationService {
     try {
       await _plugin.cancel(id: weekChangeNotificationId);
     } catch (error) {
-      _diagnostics?.addAction(
-        '撤下周次变化通知  失败',
-        detail: '$error',
-        isError: true,
-      );
+      _diagnostics?.addAction('撤下周次变化通知  失败', detail: '$error', isError: true);
     }
   }
 
@@ -225,9 +218,7 @@ class AppNotificationService {
     if (changes.isEmpty) {
       return false;
     }
-    final added = <ScoreEntry>[
-      for (final change in changes) ...change.added,
-    ];
+    final added = <ScoreEntry>[for (final change in changes) ...change.added];
     final removedCount = changes.fold<int>(
       0,
       (sum, change) => sum + change.removed.length,
@@ -300,12 +291,9 @@ class AppNotificationService {
       try {
         final offset = DateTime.now().timeZoneOffset;
         tz.setLocalLocation(
-          tz.Location(
-            'LocalOffset',
-            [0],
-            [0],
-            [tz.TimeZone(offset, isDst: false, abbreviation: 'LOCAL')],
-          ),
+          tz.Location('LocalOffset', [0], [0], [
+            tz.TimeZone(offset, isDst: false, abbreviation: 'LOCAL'),
+          ]),
         );
         _timezoneReady = true;
       } catch (_) {

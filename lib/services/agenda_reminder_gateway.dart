@@ -150,12 +150,8 @@ class InMemoryAgendaReminderGateway implements AgendaReminderGateway {
   @override
   Future<void> cancelAll() async {
     cancelledAll = true;
-    scheduled.removeWhere(
-      (id, _) => id >= agendaReminderNotificationIdBase,
-    );
-    exactModes.removeWhere(
-      (id, _) => id >= agendaReminderNotificationIdBase,
-    );
+    scheduled.removeWhere((id, _) => id >= agendaReminderNotificationIdBase);
+    exactModes.removeWhere((id, _) => id >= agendaReminderNotificationIdBase);
   }
 }
 

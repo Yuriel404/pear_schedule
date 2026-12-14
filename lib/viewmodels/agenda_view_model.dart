@@ -174,16 +174,15 @@ class AgendaViewModel extends ViewModel {
     };
     // 重复系列要展开成实例才能分组。区间取前后一年半：
     // 往前覆盖逾期，往后覆盖「更晚」，再远的内容用搜索找。
-    final sorted =
-        [
-          ...entriesBetween(
-            today.subtract(const Duration(days: 540)),
-            today.add(const Duration(days: 540)),
-          ),
-          // 没有日期的条目不属于任何区间，但它们必须出现在「未安排」里。
-          for (final entry in _repository.entries)
-            if (entry.date == null) entry,
-        ]..sort(AgendaEntry.compareEntries);
+    final sorted = [
+      ...entriesBetween(
+        today.subtract(const Duration(days: 540)),
+        today.add(const Duration(days: 540)),
+      ),
+      // 没有日期的条目不属于任何区间，但它们必须出现在「未安排」里。
+      for (final entry in _repository.entries)
+        if (entry.date == null) entry,
+    ]..sort(AgendaEntry.compareEntries);
     for (final entry in sorted) {
       if (entry.isTodo && entry.done) {
         buckets[AgendaGroup.completed]!.add(entry);

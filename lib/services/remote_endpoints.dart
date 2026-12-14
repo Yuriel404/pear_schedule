@@ -59,8 +59,7 @@ class RemoteEndpoints {
   /// （详见 AppCreditsCatalog.builtIn）。
   static const String creditsUrl = String.fromEnvironment(
     'CREDITS_URL',
-    defaultValue:
-        'https://course-cdn.njust.store/NJUSTSchedule/credits.json',
+    defaultValue: 'https://course-cdn.njust.store/NJUSTSchedule/credits.json',
   );
 
   /// 功能开关（灰度 / 审核中功能的远程启停）。

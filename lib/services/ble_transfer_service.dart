@@ -149,8 +149,10 @@ class BleTransferService {
   String _randomCode() {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final random = Random();
-    return List.generate(4, (_) => alphabet[random.nextInt(alphabet.length)])
-        .join();
+    return List.generate(
+      4,
+      (_) => alphabet[random.nextInt(alphabet.length)],
+    ).join();
   }
 
   // === 发送端（Central）===

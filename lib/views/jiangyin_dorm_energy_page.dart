@@ -566,7 +566,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
                   decoration: const InputDecoration(
                     labelText: '完整宿舍号',
                     hintText: '如 10103、教师公寓01103、诚意楼A102',
-                    border: OutlineInputBorder(),
                   ),
                   onChanged: (_) => setState(() => _bindError = null),
                 )
@@ -647,7 +646,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
               labelText: '楼栋号',
               hintText: '如 6',
               counterText: '',
-              border: OutlineInputBorder(),
             ),
             onChanged: (value) {
               setState(() => _bindError = null);
@@ -678,7 +676,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
               labelText: '宿舍号',
               hintText: '如 3',
               counterText: '',
-              border: OutlineInputBorder(),
             ),
             onChanged: (_) => setState(() => _bindError = null),
           ),
@@ -730,8 +727,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
           decoration: const InputDecoration(
             labelText: '楼栋名称',
             hintText: '教师公寓',
-            border: OutlineInputBorder(),
-            isDense: true,
           ),
           onChanged: (_) => setState(() => _bindError = null),
         ),
@@ -749,8 +744,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
                   labelText: '楼栋号',
                   hintText: '如 1',
                   counterText: '',
-                  border: OutlineInputBorder(),
-                  isDense: true,
                 ),
                 onChanged: (_) => setState(() => _bindError = null),
               ),
@@ -776,8 +769,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
                   labelText: '宿舍号',
                   hintText: '如 103',
                   counterText: '',
-                  border: OutlineInputBorder(),
-                  isDense: true,
                 ),
                 onChanged: (_) => setState(() => _bindError = null),
               ),
@@ -807,8 +798,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
           decoration: const InputDecoration(
             labelText: '楼栋名称',
             hintText: '如 诚意楼',
-            border: OutlineInputBorder(),
-            isDense: true,
           ),
           onChanged: (_) => setState(() => _bindError = null),
         ),
@@ -824,8 +813,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
             labelText: '宿舍号',
             hintText: '如 A102',
             counterText: '',
-            border: OutlineInputBorder(),
-            isDense: true,
           ),
           onChanged: (_) => setState(() => _bindError = null),
         ),
@@ -1654,11 +1641,7 @@ class _RechargeSheetState extends State<_RechargeSheet> {
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              decoration: const InputDecoration(
-                labelText: '其他金额（元）',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
+              decoration: const InputDecoration(labelText: '其他金额（元）'),
               onChanged: (value) => setState(() {
                 _amount = double.tryParse(value.trim()) ?? 0;
                 _resetLink();

@@ -3358,10 +3358,8 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                     letterSpacing: 1.4,
                   ),
                   decoration: InputDecoration(
-                    isDense: true,
                     labelText: '颜色代码',
                     hintText: 'A8DADC',
-                    border: const OutlineInputBorder(),
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 12,
@@ -3370,10 +3368,6 @@ class _CourseColorPanelState extends State<_CourseColorPanel> {
                       tooltip: '取色器',
                       onPressed: () => _openPicker(preview),
                       icon: const Icon(Icons.colorize_rounded, size: 18),
-                    ),
-                    suffixIconConstraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
                     ),
                   ),
                   inputFormatters: [

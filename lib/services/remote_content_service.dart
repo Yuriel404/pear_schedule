@@ -44,9 +44,7 @@ class RemoteContentService {
   static final Uri commonLinksUri = Uri.parse(RemoteEndpoints.commonLinksUrl);
 
   /// 功能开关：控制审核中 / 灰度功能是否对用户可见。
-  static final Uri featureFlagsUri = Uri.parse(
-    RemoteEndpoints.featureFlagsUrl,
-  );
+  static final Uri featureFlagsUri = Uri.parse(RemoteEndpoints.featureFlagsUrl);
 
   /// 感谢名单：分组与成员（头像可选）。
   static final Uri creditsUri = Uri.parse(RemoteEndpoints.creditsUrl);

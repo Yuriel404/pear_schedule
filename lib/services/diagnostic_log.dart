@@ -697,8 +697,7 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
       DiagnosticEntry(
         at: DateTime.now(),
         step: label,
-        isError:
-            error.isNotEmpty || statusCode == null || statusCode >= 400,
+        isError: error.isNotEmpty || statusCode == null || statusCode >= 400,
         http: record,
       ),
     );

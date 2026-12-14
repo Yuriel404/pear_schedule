@@ -71,16 +71,60 @@ class LibraryOpacService {
   /// 「只看江阴」= 把江阴的九个阅览室代码一次性塞进 `filters`。
   /// 实测 `数据结构`：南京两室 614 条，江阴 0 条（江阴确实没有这本书）。
   static const List<String> nanjingLocations = [
-    'xg301', 'xg302', 'xg303', 'xg304', 'xg401', 'xg404', 'xg501', 'xg503',
-    'xg504', 'xg602', 'xg702', 'xky01', 'xwlw ', 'xggjs', 'xgww1', 'xg601',
-    'xg201', 'xg604', 'xg703', 'mi104', 'mi106', 'mi110', 'mi111', 'mi112',
-    'mi113', 'mi114', 'xg118', 'xky02', 'xg5-2', 'xg5-1', 'xg7-1', 'xg2-1',
-    'xg-5 ', 'zhis ', 'qcsj ', 'xxzt ', '00002', 'mi105', 'mi107', 'wy209',
-    'xglxs', 'xzzwk', '716-1',
+    'xg301',
+    'xg302',
+    'xg303',
+    'xg304',
+    'xg401',
+    'xg404',
+    'xg501',
+    'xg503',
+    'xg504',
+    'xg602',
+    'xg702',
+    'xky01',
+    'xwlw ',
+    'xggjs',
+    'xgww1',
+    'xg601',
+    'xg201',
+    'xg604',
+    'xg703',
+    'mi104',
+    'mi106',
+    'mi110',
+    'mi111',
+    'mi112',
+    'mi113',
+    'mi114',
+    'xg118',
+    'xky02',
+    'xg5-2',
+    'xg5-1',
+    'xg7-1',
+    'xg2-1',
+    'xg-5 ',
+    'zhis ',
+    'qcsj ',
+    'xxzt ',
+    '00002',
+    'mi105',
+    'mi107',
+    'wy209',
+    'xglxs',
+    'xzzwk',
+    '716-1',
   ];
 
   static const List<String> jiangyinLocations = [
-    'zyzj ', 'bs-1 ', 'bs-2 ', 'jyxs ', 'zykj ', 'bs-3 ', 'bs-4 ', 'bs-5 ',
+    'zyzj ',
+    'bs-1 ',
+    'bs-2 ',
+    'jyxs ',
+    'zykj ',
+    'bs-3 ',
+    'bs-4 ',
+    'bs-5 ',
     'bs-6 ',
   ];
 
@@ -287,7 +331,8 @@ class LibraryOpacService {
         for (final item in list)
           if (item is Map<String, dynamic>) LibraryBook.fromJson(item),
     ];
-    final total = int.tryParse(decoded['total']?.toString() ?? '') ?? books.length;
+    final total =
+        int.tryParse(decoded['total']?.toString() ?? '') ?? books.length;
     return LibrarySearchResult(total: total, books: books);
   }
 
@@ -363,9 +408,7 @@ class LibraryOpacService {
     // 服务端渲染中途断流时页面没有 </html>，条目区通常还没输出，解析出来是空，
     // 这时必须报错而不是显示「没有找到」。
     if (books.isEmpty && !html.contains('</html>')) {
-      throw const LibrarySearchFailure(
-        '基础检索返回的页面不完整（图书馆服务端渲染中断），请稍后重试',
-      );
+      throw const LibrarySearchFailure('基础检索返回的页面不完整（图书馆服务端渲染中断），请稍后重试');
     }
     return LibrarySearchResult(total: total, books: books, degraded: true);
   }
@@ -404,7 +447,10 @@ class LibraryOpacService {
   /// 出版年有时带月份（实测「武汉大学出版社 2026.08」），所以年份那一项要允许
   /// `2026.08` / `2026-8` / `2026年8月` 这些写法。
   static (String, String) _splitPublisherYear(String line) {
-    final parts = line.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final parts = line
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
     final yearPattern = RegExp(r'^\d{4}(?:[.\-/年]\d{1,2}月?)?$');
     if (parts.isNotEmpty && yearPattern.hasMatch(parts.last)) {
       return (parts.take(parts.length - 1).join(' '), parts.last);
@@ -423,7 +469,8 @@ class LibraryOpacService {
   @visibleForTesting
   static List<LibraryHolding> parseHoldingsHtml(String html) {
     final document = html_parser.parse(html);
-    final table = document.querySelector('#item') ?? document.querySelector('table');
+    final table =
+        document.querySelector('#item') ?? document.querySelector('table');
     if (table == null) return const [];
     final holdings = <LibraryHolding>[];
     for (final row in table.querySelectorAll('tr')) {
@@ -531,8 +578,6 @@ class LibraryOpacService {
     return books;
   }
 
-  static String _clean(String raw) => raw
-      .replaceAll('\u00a0', ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
+  static String _clean(String raw) =>
+      raw.replaceAll('\u00a0', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 }

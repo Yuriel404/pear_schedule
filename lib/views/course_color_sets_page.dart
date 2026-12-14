@@ -515,11 +515,7 @@ class _CourseColorSetEditorPageState extends State<CourseColorSetEditorPage> {
             controller: _name,
             maxLength: 16,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              labelText: '名称',
-              counterText: '',
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: '名称', counterText: ''),
           ),
           const SizedBox(height: 16),
           Row(

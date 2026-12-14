@@ -38,7 +38,9 @@ List<PopupMenuEntry<ScheduleMoreAction>> scheduleMoreMenuItems(
     PopupMenuItem<ScheduleMoreAction>(
       value: ScheduleMoreAction.dayMode,
       child: _MenuItemRow(
-        icon: dayMode ? Icons.calendar_view_week_rounded : Icons.view_day_rounded,
+        icon: dayMode
+            ? Icons.calendar_view_week_rounded
+            : Icons.view_day_rounded,
         label: dayMode ? '周课表' : '单日视图',
       ),
     ),
@@ -100,9 +102,9 @@ class ScheduleMoreMenuButton extends StatelessWidget {
     // 其余平台横排三点），手机上的观感与改动前一致。颜色走 iconTheme，
     // 与抬头卡原来那层 Theme 是同一套写法。
     return Theme(
-      data: Theme.of(context).copyWith(
-        iconTheme: Theme.of(context).iconTheme.copyWith(color: ink),
-      ),
+      data: Theme.of(
+        context,
+      ).copyWith(iconTheme: Theme.of(context).iconTheme.copyWith(color: ink)),
       child: PopupMenuButton<ScheduleMoreAction>(
         tooltip: '更多操作',
         padding: EdgeInsets.zero,

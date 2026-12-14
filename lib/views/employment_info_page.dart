@@ -145,7 +145,6 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
         decoration: InputDecoration(
           hintText: '搜索${_column.label}',
           prefixIcon: const Icon(Icons.search_rounded),
-          isDense: true,
           contentPadding: const EdgeInsets.symmetric(vertical: 10),
           suffixIcon: IconButton(
             icon: const Icon(Icons.search_rounded),

@@ -75,7 +75,8 @@ class CourseWeekChangeReminder extends ChangeNotifier {
     if (diff == null || !_enabled) return false;
     // 课表还没恢复出来时不要急着下结论：冷启动的空集合是加载中，不是事实。
     if (!_schedule.hasScheduleCache) return false;
-    if (_dismissedFingerprint != null && _dismissedFingerprint == _fingerprintOf(diff)) {
+    if (_dismissedFingerprint != null &&
+        _dismissedFingerprint == _fingerprintOf(diff)) {
       return false;
     }
     if (diff.hasChanges) return true;
@@ -134,8 +135,7 @@ class CourseWeekChangeReminder extends ChangeNotifier {
     final now = _now();
     final currentWeek = weekOfDate(start, now);
     final targetWeek = currentWeek + 1;
-    final baselineWeek =
-        targetWeek - _settings.weekChangeBaseline.offset;
+    final baselineWeek = targetWeek - _settings.weekChangeBaseline.offset;
 
     final diff = _diffService.compute(
       courses: _schedule.scheduleCourses,
@@ -169,10 +169,7 @@ class CourseWeekChangeReminder extends ChangeNotifier {
     final prefs = await _storage.open();
     await prefs.setString(
       dismissedKey,
-      jsonEncode({
-        'week': diff.targetWeek,
-        'fingerprint': fingerprint,
-      }),
+      jsonEncode({'week': diff.targetWeek, 'fingerprint': fingerprint}),
     );
   }
 
@@ -243,9 +240,11 @@ class CourseWeekChangeReminder extends ChangeNotifier {
     required DateTime start,
     required DateTime now,
   }) {
-    final monday = DateTime(start.year, start.month, start.day).add(
-      Duration(days: (targetWeek - 1) * 7),
-    );
+    final monday = DateTime(
+      start.year,
+      start.month,
+      start.day,
+    ).add(Duration(days: (targetWeek - 1) * 7));
     final minutes = monday.difference(now).inMinutes;
     return minutes >= 0 && minutes <= 24 * 60;
   }

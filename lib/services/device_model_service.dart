@@ -18,6 +18,8 @@ class DeviceModelService {
     } catch (_) {
       // Web / 桌面 / 未注册通道：降级处理。
     }
-    return defaultTargetPlatform == TargetPlatform.iOS ? 'iPhone 或 iPad' : 'Android 设备';
+    return defaultTargetPlatform == TargetPlatform.iOS
+        ? 'iPhone 或 iPad'
+        : 'Android 设备';
   }
 }

@@ -301,7 +301,10 @@ LineAllocation allocateLines({
   required double minSubjectWidth,
 }) {
   if (fullWidth <= 0) return (subject: 0, group: 0);
-  final roomForGroup = math.max(0.0, fullWidth - math.max(0.0, minSubjectWidth));
+  final roomForGroup = math.max(
+    0.0,
+    fullWidth - math.max(0.0, minSubjectWidth),
+  );
   final group = math.min(math.max(0.0, groupWidth), roomForGroup);
   return (subject: math.max(0.0, fullWidth - group), group: group);
 }

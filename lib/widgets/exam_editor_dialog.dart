@@ -526,44 +526,24 @@ class _PickerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final empty = value.isEmpty;
-    final errorColor = Theme.of(context).colorScheme.error;
-    // 常规描边用 divider：cardSoft 填充在白卡上只差 2% 亮度，没有这条边线
-    // 整个框等于不存在。校验不过时换成错误色。
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(AppRadius.field),
-      borderSide: BorderSide(
-        color: invalid ? errorColor : AppColors.divider(context),
-        width: invalid ? 1.2 : 1,
-      ),
-    );
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppRadius.field),
       child: InputDecorator(
-        decoration: InputDecoration(
+        decoration: appFieldDecoration(
+          context,
           labelText: label,
-          filled: true,
-          fillColor: AppColors.cardSoft(context),
-          labelStyle: invalid
-              ? TextStyle(color: errorColor, fontSize: 12)
-              : null,
-          border: border,
-          enabledBorder: border,
           suffixIcon: Icon(
             icon,
             size: 18,
             color: AppColors.textSecondary(context),
           ),
-          suffixIconConstraints: const BoxConstraints(
-            minWidth: 40,
-            minHeight: 40,
-          ),
+          errorText: invalid ? '' : null,
         ),
         child: Text(
           empty ? hint : value,
           // 与 TextField 的输入文字同号，两行并排时基线才对得上。
-          style: TextStyle(
-            fontSize: 16,
+          style: AppFieldMetrics.textStyle(context).copyWith(
             color: empty
                 ? AppColors.textSecondary(context)
                 : AppColors.textPrimary(context),

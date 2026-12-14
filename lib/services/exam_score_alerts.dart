@@ -91,7 +91,9 @@ class ExamScoreAlertService {
   }
 
   /// 本次同步里「该提醒、且**还没发过通知**」的考试。
-  Future<List<ExamEntry>> pendingExamNotifications(List<ExamEntry> exams) async {
+  Future<List<ExamEntry>> pendingExamNotifications(
+    List<ExamEntry> exams,
+  ) async {
     final pending = await pendingExams(exams);
     return _filterNotified(pending, _examKey, _examNotifiedKey);
   }
@@ -204,8 +206,7 @@ class ExamScoreAlertService {
       }
       return _buildSnapshot([
         for (final item in decoded)
-          if (item is Map)
-            ScoreEntry.fromJson(Map<String, dynamic>.from(item)),
+          if (item is Map) ScoreEntry.fromJson(Map<String, dynamic>.from(item)),
       ]);
     } catch (_) {
       // 存档写坏了就当没有基准：下一次拉取会重新建立，宁可漏一次。
@@ -229,10 +230,7 @@ class ExamScoreAlertService {
     _ScoreSnapshot previous,
     _ScoreSnapshot current,
   ) {
-    final groupKeys = <String>{
-      ...previous.groups.keys,
-      ...current.groups.keys,
-    };
+    final groupKeys = <String>{...previous.groups.keys, ...current.groups.keys};
     final changes = <ScoreChange>[];
     for (final groupKey in groupKeys) {
       final oldAtoms =

@@ -14,8 +14,9 @@ enum CourseWeekBaseline {
   /// 跳过本周，与上上周比（目标周 - 2）。
   previous;
 
-  static CourseWeekBaseline fromStorage(String? raw) =>
-      raw == 'previous' ? CourseWeekBaseline.previous : CourseWeekBaseline.current;
+  static CourseWeekBaseline fromStorage(String? raw) => raw == 'previous'
+      ? CourseWeekBaseline.previous
+      : CourseWeekBaseline.current;
 
   String get storageValue => name;
 
@@ -133,13 +134,19 @@ class CourseWeekChange {
   /// 目标周相对基准周多出来的形态，用于「多一次」文案与明细。
   List<CourseWeekOccurrence> get gained {
     final base = baseline.map((item) => item.key).toSet();
-    return [for (final item in target) if (!base.contains(item.key)) item];
+    return [
+      for (final item in target)
+        if (!base.contains(item.key)) item,
+    ];
   }
 
   /// 基准周有、目标周没有的形态。
   List<CourseWeekOccurrence> get lost {
     final now = target.map((item) => item.key).toSet();
-    return [for (final item in baseline) if (!now.contains(item.key)) item];
+    return [
+      for (final item in baseline)
+        if (!now.contains(item.key)) item,
+    ];
   }
 }
 
@@ -165,7 +172,8 @@ class CourseWeekDiff {
   final List<CourseWeekChange> adjusted;
 
   bool get isReliable => reliability == CourseWeekReliability.ok;
-  bool get hasChanges => added.isNotEmpty || removed.isNotEmpty || adjusted.isNotEmpty;
+  bool get hasChanges =>
+      added.isNotEmpty || removed.isNotEmpty || adjusted.isNotEmpty;
   bool get isEmpty => !hasChanges;
 
   int get addedCount => added.length;

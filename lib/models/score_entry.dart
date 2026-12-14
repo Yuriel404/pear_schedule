@@ -349,18 +349,14 @@ List<ScoreEntry> collapseScoreEntriesByCourse(Iterable<ScoreEntry> entries) {
   for (final entry in entries) {
     byCourse.putIfAbsent(entry.courseKey, () => <ScoreEntry>[]).add(entry);
   }
-  return [
-    for (final group in byCourse.values) _courseRepresentative(group),
-  ];
+  return [for (final group in byCourse.values) _courseRepresentative(group)];
 }
 
 ScoreEntry _courseRepresentative(List<ScoreEntry> group) {
   // 先按学期合并正考 / 补考 / 重修，再在学期之间挑最高分：同学期考三次与
   // 跨学期重修因此共用同一套比较规则。
   final best = highestScoreEntry(collapseScoreEntries(group));
-  return group.length == 1
-      ? best
-      : best.withRecordCount(group.length);
+  return group.length == 1 ? best : best.withRecordCount(group.length);
 }
 
 /// 成绩文本是否代表通过（>= 60 或明确的合格等级）。
@@ -418,10 +414,7 @@ int compareSemesterNames(String left, String right) {
 ///
 /// 同一门课挂过两次、只通过一次时取**最早**的那次通过（后补的记录通常只有
 /// 一条，早的那条更接近"哪学期修完的"）。
-ScoreEntry? findLaterPassedAttempt(
-  Iterable<ScoreEntry> all,
-  ScoreEntry entry,
-) {
+ScoreEntry? findLaterPassedAttempt(Iterable<ScoreEntry> all, ScoreEntry entry) {
   if (isPassedScore(entry.score)) {
     return null;
   }

@@ -102,7 +102,9 @@ class AgendaReminderScheduler {
     final exact = await _gateway.exactAlarmsAllowed();
     exactAlarmsBlocked.value = !exact;
 
-    final desired = {for (final reminder in plan.reminders) reminder.notificationId};
+    final desired = {
+      for (final reminder in plan.reminders) reminder.notificationId,
+    };
     final pending = await _gateway.pendingIds();
     // 只撤本模块区间内的：固定 id 的考试 / 成绩通知不归这里管。
     for (final id in pending) {

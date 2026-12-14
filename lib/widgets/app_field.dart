@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
@@ -31,16 +32,12 @@ abstract final class AppFieldMetrics {
   static const double iconSize = 20;
 
   /// 输入内容的文字样式。直接给 `TextField.style` 用。
-  static TextStyle textStyle(BuildContext context) => TextStyle(
-    fontSize: textSize,
-    color: AppColors.textPrimary(context),
-  );
+  static TextStyle textStyle(BuildContext context) =>
+      TextStyle(fontSize: textSize, color: AppColors.textPrimary(context));
 
   /// 提示文字的样式。
-  static TextStyle hintStyle(BuildContext context) => TextStyle(
-    fontSize: hintSize,
-    color: AppColors.textSecondary(context),
-  );
+  static TextStyle hintStyle(BuildContext context) =>
+      TextStyle(fontSize: hintSize, color: AppColors.textSecondary(context));
 }
 
 /// 输入框的 [InputDecoration]。
@@ -56,6 +53,8 @@ InputDecoration appFieldDecoration(
   Widget? suffixIcon,
   EdgeInsetsGeometry? contentPadding,
   String? helperText,
+  String? errorText,
+  bool enabled = true,
 }) {
   final radius = BorderRadius.circular(AppRadius.field);
   final restBorder = OutlineInputBorder(
@@ -67,6 +66,7 @@ InputDecoration appFieldDecoration(
     hintStyle: AppFieldMetrics.hintStyle(context),
     labelText: labelText,
     helperText: helperText,
+    errorText: errorText,
     isDense: true,
     filled: true,
     fillColor: AppColors.cardSoft(context),
@@ -77,11 +77,77 @@ InputDecoration appFieldDecoration(
     contentPadding: contentPadding,
     border: restBorder,
     enabledBorder: restBorder,
+    disabledBorder: restBorder,
     focusedBorder: OutlineInputBorder(
       borderRadius: radius,
       borderSide: BorderSide(color: AppColors.accentDeep(context), width: 1.2),
     ),
+    errorBorder: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(color: Theme.of(context).colorScheme.error),
+    ),
+    focusedErrorBorder: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(
+        color: Theme.of(context).colorScheme.error,
+        width: 1.2,
+      ),
+    ),
   );
+}
+
+/// 与 [AppTextField] 同口径的下拉选择框。
+///
+/// 页面不再自己写 `InputDecorator + DropdownButton`，也不单独指定圆角、填充、
+/// 描边或字号：这些都来自 [appFieldDecoration]。
+class AppDropdownField<T> extends StatelessWidget {
+  const AppDropdownField({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.label,
+    this.hint,
+    this.enabled = true,
+  });
+
+  final T? value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?>? onChanged;
+  final String? label;
+  final String? hint;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return InputDecorator(
+      decoration: appFieldDecoration(
+        context,
+        labelText: label,
+        contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        enabled: enabled,
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          value: value,
+          isExpanded: true,
+          itemHeight: 48,
+          hint: hint == null
+              ? null
+              : Text(
+                  hint!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppFieldMetrics.hintStyle(context),
+                ),
+          dropdownColor: AppColors.dropdownSurface(context),
+          style: AppFieldMetrics.textStyle(context),
+          items: items,
+          onChanged: enabled ? onChanged : null,
+        ),
+      ),
+    );
+  }
 }
 
 /// 按统一外观渲染的单行输入框。
@@ -106,6 +172,18 @@ class AppTextField extends StatelessWidget {
     this.focusNode,
     this.enabled = true,
     this.autofocus = false,
+    this.obscureText = false,
+    this.maxLines = 1,
+    this.minLines,
+    this.maxLength,
+    this.readOnly = false,
+    this.onTap,
+    this.onEditingComplete,
+    this.textCapitalization = TextCapitalization.none,
+    this.inputFormatters,
+    this.autofillHints,
+    this.enableSuggestions = true,
+    this.autocorrect = true,
   });
 
   final TextEditingController controller;
@@ -122,6 +200,18 @@ class AppTextField extends StatelessWidget {
   final FocusNode? focusNode;
   final bool enabled;
   final bool autofocus;
+  final bool obscureText;
+  final int maxLines;
+  final int? minLines;
+  final int? maxLength;
+  final bool readOnly;
+  final VoidCallback? onTap;
+  final VoidCallback? onEditingComplete;
+  final TextCapitalization textCapitalization;
+  final List<TextInputFormatter>? inputFormatters;
+  final Iterable<String>? autofillHints;
+  final bool enableSuggestions;
+  final bool autocorrect;
 
   @override
   Widget build(BuildContext context) {
@@ -130,6 +220,18 @@ class AppTextField extends StatelessWidget {
       focusNode: focusNode,
       enabled: enabled,
       autofocus: autofocus,
+      obscureText: obscureText,
+      maxLines: maxLines,
+      minLines: minLines,
+      maxLength: maxLength,
+      readOnly: readOnly,
+      onTap: onTap,
+      onEditingComplete: onEditingComplete,
+      textCapitalization: textCapitalization,
+      inputFormatters: inputFormatters,
+      autofillHints: autofillHints,
+      enableSuggestions: enableSuggestions,
+      autocorrect: autocorrect,
       keyboardType: keyboardType,
       textInputAction: textInputAction,
       onChanged: onChanged,
@@ -146,6 +248,7 @@ class AppTextField extends StatelessWidget {
         suffixIcon: suffixIcon,
         contentPadding: contentPadding,
         helperText: helperText,
+        enabled: enabled,
       ),
     );
   }

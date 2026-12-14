@@ -122,21 +122,17 @@ class _WebVpnPageState extends State<WebVpnPage> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(
+          AppTextField(
             controller: titleController,
-            decoration: const InputDecoration(
-              labelText: '名称',
-              hintText: '例如 学院教务系统',
-            ),
+            labelText: '名称',
+            hintText: '例如 学院教务系统',
           ),
           const SizedBox(height: 8),
-          TextField(
+          AppTextField(
             controller: targetController,
             keyboardType: TextInputType.url,
-            decoration: const InputDecoration(
-              labelText: '网址',
-              hintText: '例如 jw.njust.edu.cn',
-            ),
+            labelText: '网址',
+            hintText: '例如 jw.njust.edu.cn',
           ),
         ],
       ),
@@ -236,12 +232,6 @@ class _WebVpnPageState extends State<WebVpnPage> {
             ),
           ),
           ..._buildServiceGroups(context, textPrimary),
-          const SizedBox(height: 12),
-          Text(
-            '链接由本机按 AES-128-CFB 生成，与 webvpn.njust.edu.cn 的规则一致；'
-            '打开后若提示登录，请用统一身份认证账号登录。长按「我的服务」中的条目可移除。',
-            style: TextStyle(fontSize: 11, height: 1.5, color: textSecondary),
-          ),
         ],
       ),
     );

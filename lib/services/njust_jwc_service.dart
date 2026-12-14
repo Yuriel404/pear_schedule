@@ -979,9 +979,7 @@ class NjustJwcService {
         step: '课表页没有课表表格',
         detail: notice ?? '页面正文没有可用的提示文本',
       );
-      throw Exception(
-        notice == null ? '课表页已获取，但页面中没有课表表格。' : '教务系统提示：$notice',
-      );
+      throw Exception(notice == null ? '课表页已获取，但页面中没有课表表格。' : '教务系统提示：$notice');
     }
     if (dataList == null) {
       _recordEvent(
@@ -1002,9 +1000,7 @@ class NjustJwcService {
     if (requestedSemester.isNotEmpty &&
         markedSemester != null &&
         markedSemester != requestedSemester) {
-      throw Exception(
-        '教务系统未切换到所选学期（当前仍为 $markedSemester），请稍后重试',
-      );
+      throw Exception('教务系统未切换到所选学期（当前仍为 $markedSemester），请稍后重试');
     }
     final selectedSemester =
         markedSemester ??
@@ -3998,8 +3994,7 @@ class NjustJwcService {
     _resetEhallSession();
     _diagnostics?.add(
       step: 'ehall 会话',
-      detail:
-          '$action 被踢回统一身份认证，已丢弃本地 ehall 凭据，等待重新认证',
+      detail: '$action 被踢回统一身份认证，已丢弃本地 ehall 凭据，等待重新认证',
       isError: true,
     );
     throw SessionExpiredException(
@@ -4079,7 +4074,7 @@ class NjustJwcService {
       _recordParsed(
         '失物招领列表',
         '${type.code} 第 $pageNumber 页：${items.length} 条，共 $total 条'
-        '（itemType=$itemType，关键词=${searchText.isEmpty ? '无' : searchText}）',
+            '（itemType=$itemType，关键词=${searchText.isEmpty ? '无' : searchText}）',
       );
       return (items: items, total: total);
     }, label: '失物招领');
@@ -4301,6 +4296,7 @@ class NjustJwcService {
       }
     }, label: '重新发布失物招领');
   }
+
   /// 删除（关闭）一条自己发布的记录。
   ///
   /// `type` 必须与记录类型一致：失物用 `sw`，招领用 `zl`（已实测可删除）。
@@ -4915,7 +4911,7 @@ class NjustJwcService {
       _recordParsed(
         '咨询列表',
         '第 $pageNumber 页：${items.length} 条，共 $total 条'
-        '（区=$zone，关键词=${search.isEmpty ? '无' : search}）',
+            '（区=$zone，关键词=${search.isEmpty ? '无' : search}）',
       );
       return (items: items, total: total);
     }, label: '咨询列表');
@@ -4963,10 +4959,7 @@ class NjustJwcService {
       final payload = _decodeZxzxJson(response, '我的咨询');
       final items = ZxzxConsultItem.listFromResponse(payload);
       final total = zxzxExtractTotal(payload, items.length);
-      _recordParsed(
-        '我的咨询',
-        '第 $pageNumber 页：${items.length} 条，共 $total 条',
-      );
+      _recordParsed('我的咨询', '第 $pageNumber 页：${items.length} 条，共 $total 条');
       return (items: items, total: total);
     }, label: '我的咨询');
   }
@@ -6629,9 +6622,7 @@ class NjustJwcService {
     final table = document.querySelector('#ctl00_contentParent_dgData');
     if (table == null) {
       final notice = extractPageNotice(document);
-      throw Exception(
-        notice == null ? '课表页已获取，但页面中没有课表表格。' : '教务系统提示：$notice',
-      );
+      throw Exception(notice == null ? '课表页已获取，但页面中没有课表表格。' : '教务系统提示：$notice');
     }
 
     final rows = table.querySelectorAll('tr');

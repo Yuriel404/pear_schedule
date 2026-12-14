@@ -46,7 +46,8 @@ class WeekChangeSettingsPage extends StatelessWidget {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     value: enabled,
-                    onChanged: (value) => unawaited(_setEnabled(context, value)),
+                    onChanged: (value) =>
+                        unawaited(_setEnabled(context, value)),
                     title: const Text('启用周次变化提醒'),
                     subtitle: const Text(
                       '每周对比下一周与基准周，提醒新开课、结课与调课。'
@@ -101,9 +102,7 @@ class WeekChangeSettingsPage extends StatelessWidget {
                         settings.setWeekChangeSystemNotification(value),
                       ),
                       title: const Text('系统通知'),
-                      subtitle: const Text(
-                        '只在目标周开始前 24 小时内发一条。关闭后只在 App 内提示。',
-                      ),
+                      subtitle: const Text('只在目标周开始前 24 小时内发一条。关闭后只在 App 内提示。'),
                     ),
                   ],
                 ],

@@ -20,7 +20,8 @@ class RoomSession {
   final int expiresAt;
 
   bool get isExpired =>
-      expiresAt > 0 && DateTime.now().millisecondsSinceEpoch ~/ 1000 >= expiresAt;
+      expiresAt > 0 &&
+      DateTime.now().millisecondsSinceEpoch ~/ 1000 >= expiresAt;
 
   Map<String, Object?> toJson() => {
     'code': code,
@@ -93,7 +94,8 @@ class RoomInfo {
   final List<RoomMember> members;
 
   bool get isExpired =>
-      expiresAt > 0 && DateTime.now().millisecondsSinceEpoch ~/ 1000 >= expiresAt;
+      expiresAt > 0 &&
+      DateTime.now().millisecondsSinceEpoch ~/ 1000 >= expiresAt;
 
   DateTime? get expiresAtTime => expiresAt == 0
       ? null

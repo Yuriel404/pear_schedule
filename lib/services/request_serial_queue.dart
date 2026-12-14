@@ -35,17 +35,14 @@ class RequestSerialQueue {
     final previous = _tail;
     _tail = previous.then((_) {
       _waiting--;
-      return runZoned(
-        () async {
-          // 任务自己的异常必须在这里吃掉：队列不能因为一个请求失败就断掉。
-          try {
-            result.complete(await task());
-          } catch (error, stack) {
-            result.completeError(error, stack);
-          }
-        },
-        zoneValues: {_zoneKey: true},
-      );
+      return runZoned(() async {
+        // 任务自己的异常必须在这里吃掉：队列不能因为一个请求失败就断掉。
+        try {
+          result.complete(await task());
+        } catch (error, stack) {
+          result.completeError(error, stack);
+        }
+      }, zoneValues: {_zoneKey: true});
     });
     return result.future;
   }

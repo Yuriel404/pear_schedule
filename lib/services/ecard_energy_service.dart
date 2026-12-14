@@ -271,9 +271,6 @@ class EcardEnergyService {
     if (payload['code'] != 200) {
       throw const DormEnergyException('绑定失败，请稍后重试');
     }
-    _diagnostics?.add(
-      step: scene == null ? '解绑宿舍' : '绑定宿舍',
-      detail: '成功',
-    );
+    _diagnostics?.add(step: scene == null ? '解绑宿舍' : '绑定宿舍', detail: '成功');
   }
 }

@@ -135,17 +135,23 @@ String _adjustSentenceBody(CourseWeekChange change) {
     case CourseWeekAdjustReason.time:
       final pair = _firstChangedPair(change);
       final slot = pair == null ? '' : occurrenceSlotLabel(pair.$1);
-      return slot.isEmpty ? '${change.title} 上课时间有调整' : '${change.title} 改到 $slot';
+      return slot.isEmpty
+          ? '${change.title} 上课时间有调整'
+          : '${change.title} 改到 $slot';
     case CourseWeekAdjustReason.place:
       final pair = _firstPlacePair(change);
       final place = pair == null ? '' : pair.$1.location;
-      return place.isEmpty ? '${change.title} 教室有调整' : '${change.title} 换到 $place';
+      return place.isEmpty
+          ? '${change.title} 教室有调整'
+          : '${change.title} 换到 $place';
     case CourseWeekAdjustReason.timeAndPlace:
       final slotPair = _firstChangedPair(change);
       final slot = slotPair == null ? '' : occurrenceSlotLabel(slotPair.$1);
       final place = _firstPlacePair(change)?.$1.location ?? '';
       final body = [slot, place].where((item) => item.isNotEmpty).join(' · ');
-      return body.isEmpty ? '${change.title} 上课时间有调整' : '${change.title} 改到 $body';
+      return body.isEmpty
+          ? '${change.title} 上课时间有调整'
+          : '${change.title} 改到 $body';
     case CourseWeekAdjustReason.count:
       final gained = change.gained;
       final lost = change.lost;
@@ -167,7 +173,9 @@ String _adjustSentenceBody(CourseWeekChange change) {
 ) {
   final target = change.target;
   final baseline = change.baseline;
-  final length = target.length < baseline.length ? target.length : baseline.length;
+  final length = target.length < baseline.length
+      ? target.length
+      : baseline.length;
   for (var index = 0; index < length; index++) {
     final left = target[index];
     final right = baseline[index];
@@ -186,7 +194,9 @@ String _adjustSentenceBody(CourseWeekChange change) {
 ) {
   final target = change.target;
   final baseline = change.baseline;
-  final length = target.length < baseline.length ? target.length : baseline.length;
+  final length = target.length < baseline.length
+      ? target.length
+      : baseline.length;
   for (var index = 0; index < length; index++) {
     if (target[index].location != baseline[index].location) {
       return (target[index], baseline[index]);
@@ -197,7 +207,8 @@ String _adjustSentenceBody(CourseWeekChange change) {
 
 /// `周一 1-2 节`（1 基，与课表一致）。地点为空时也能安全使用。
 String occurrenceSlotLabel(CourseWeekOccurrence occurrence) {
-  final day = occurrence.dayIndex >= 0 && occurrence.dayIndex < scheduleDays.length
+  final day =
+      occurrence.dayIndex >= 0 && occurrence.dayIndex < scheduleDays.length
       ? scheduleDays[occurrence.dayIndex]
       : '';
   final start = occurrence.startSection + 1;
@@ -254,7 +265,10 @@ List<WeekChangeSection> weekChangeCardSections(CourseWeekDiff diff) {
       total: changes.length,
       items: [
         for (final change in changes.take(weekChangeCardMaxItems))
-          WeekChangeLine(title: weekChangeSentence(change), detail: detail(change)),
+          WeekChangeLine(
+            title: weekChangeSentence(change),
+            detail: detail(change),
+          ),
       ],
     );
   }
@@ -311,7 +325,8 @@ String _adjustedDetail(CourseWeekChange change) {
       final parts = <String>[
         if (slotPair != null)
           '${occurrenceSlotLabel(slotPair.$2)} → ${occurrenceSlotLabel(slotPair.$1)}',
-        if (placePair != null) '${placePair.$2.location} → ${placePair.$1.location}',
+        if (placePair != null)
+          '${placePair.$2.location} → ${placePair.$1.location}',
       ];
       return parts.join('；');
     case CourseWeekAdjustReason.count:

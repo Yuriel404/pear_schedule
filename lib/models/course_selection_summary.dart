@@ -138,19 +138,22 @@ class CourseSelectionSummary {
   int get generalElectivePassedCount => generalElectiveGroup?.passedCount ?? 0;
 
   /// 通识选修内部已匹配到具体类别的门数。
-  int get classifiedElectiveCount => generalElectiveGroup?.categories
+  int get classifiedElectiveCount =>
+      generalElectiveGroup?.categories
           .where((category) => !category.isUnclassified)
           .fold<int>(0, (sum, category) => sum + category.courseCount) ??
       0;
 
   /// 通识选修内部未匹配到类别的门数。
-  int get unclassifiedElectiveCount => generalElectiveGroup?.categories
+  int get unclassifiedElectiveCount =>
+      generalElectiveGroup?.categories
           .where((category) => category.isUnclassified)
           .fold<int>(0, (sum, category) => sum + category.courseCount) ??
       0;
 
   /// 命中的二级类别数量（不含「未分类」）。
-  int get electiveCategoryCount => generalElectiveGroup?.categories
+  int get electiveCategoryCount =>
+      generalElectiveGroup?.categories
           .where((category) => !category.isUnclassified)
           .length ??
       0;

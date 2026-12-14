@@ -21,7 +21,8 @@ CourseDetailPresentation courseDetailPresentationFor(WindowWidth width) {
   return switch (width) {
     WindowWidth.compact ||
     WindowWidth.medium => CourseDetailPresentation.bottomSheet,
-    WindowWidth.expanded || WindowWidth.large => CourseDetailPresentation.sidePanel,
+    WindowWidth.expanded ||
+    WindowWidth.large => CourseDetailPresentation.sidePanel,
   };
 }
 

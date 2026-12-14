@@ -97,10 +97,7 @@ AgendaReminderPlan buildAgendaReminderPlan({
           entryId: entry.id,
           minutesBefore: minutesBefore,
           triggerAt: trigger,
-          notificationId: agendaReminderNotificationId(
-            entry.id,
-            minutesBefore,
-          ),
+          notificationId: agendaReminderNotificationId(entry.id, minutesBefore),
           title: entry.title,
           body: _bodyOf(entry, anchor, minutesBefore),
           payload: agendaReminderPayload(entry.id),

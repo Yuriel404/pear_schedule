@@ -139,8 +139,9 @@ class ExperimentTask {
   /// 课程下拉框的标签形如 `[未完成][01020501]单片机原理及应用:2学分8学时`，
   /// 开头的方括号是课程状态，末尾是学分与课程总学时。
   static final RegExp _statusRegExp = RegExp(r'^\s*\[([^\]]+)\]');
-  static final RegExp _creditRegExp =
-      RegExp(r':\s*([\d.]+)\s*学分\s*([\d.]+)\s*学时');
+  static final RegExp _creditRegExp = RegExp(
+    r':\s*([\d.]+)\s*学分\s*([\d.]+)\s*学时',
+  );
 
   static const _weekdayMap = {
     '一': 1,
@@ -227,7 +228,8 @@ class ExperimentTask {
   /// 解析不出日期时退回时间单元格的第一段原文。
   String get scheduleDateLine {
     if (date == null) return whenParts.isEmpty ? '' : whenParts.first;
-    final dateText = '${date!.year.toString().padLeft(4, '0')}-'
+    final dateText =
+        '${date!.year.toString().padLeft(4, '0')}-'
         '${date!.month.toString().padLeft(2, '0')}-'
         '${date!.day.toString().padLeft(2, '0')}';
     if (startTime.isEmpty) return dateText;

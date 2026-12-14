@@ -22,10 +22,7 @@ class MentorWebBridge {
 
   static bool get isSupported => false;
 
-  Future<String> fetchHtml(
-    String url, {
-    required List<String> readyMarkers,
-  }) {
+  Future<String> fetchHtml(String url, {required List<String> readyMarkers}) {
     return Future<String>.error(
       const MentorFetchException('网页端不支持应用内加载，请用浏览器打开'),
     );

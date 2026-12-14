@@ -94,7 +94,9 @@ class WidgetPinService {
 /// 说错一个词用户就找不到，所以按厂商给。
 String manualAddHint(String manufacturer) {
   final name = manufacturer.toLowerCase();
-  if (name.contains('xiaomi') || name.contains('redmi') || name.contains('poco')) {
+  if (name.contains('xiaomi') ||
+      name.contains('redmi') ||
+      name.contains('poco')) {
     return '长按桌面空白处，选择「添加小部件」';
   }
   if (name.contains('oppo') ||

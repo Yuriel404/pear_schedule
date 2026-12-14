@@ -149,7 +149,9 @@ class LocalScoreSimulationRepository extends ScoreSimulationRepository {
     _pending.clear();
     _saved
       ..clear()
-      ..addAll(_decode(_storage.getString(ScoreSimulationRepository.storageKey)));
+      ..addAll(
+        _decode(_storage.getString(ScoreSimulationRepository.storageKey)),
+      );
     notifyListeners();
   }
 

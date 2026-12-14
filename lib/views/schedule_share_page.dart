@@ -255,16 +255,12 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
             decoration: const InputDecoration(
               labelText: '6 位房间号',
               hintText: '123456',
-              border: OutlineInputBorder(),
             ),
           ),
           TextField(
             controller: nicknameController,
             maxLength: 20,
-            decoration: const InputDecoration(
-              labelText: '昵称',
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: '昵称'),
           ),
         ],
       ),
@@ -530,10 +526,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           TextField(
             controller: controller,
             maxLines: 4,
-            decoration: const InputDecoration(
-              hintText: '粘贴以 NJSC1: 开头的整段文本',
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(hintText: '粘贴以 NJSC1: 开头的整段文本'),
           ),
         ],
       ),

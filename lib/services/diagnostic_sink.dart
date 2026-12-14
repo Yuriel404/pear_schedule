@@ -3,7 +3,11 @@
 /// 只依赖 Dart 核心库：`tool/web_server.dart` 用纯 Dart（`dart run`）运行，
 /// 不能经由 `DiagnosticLog` 间接引入 Flutter / dart:ui。
 abstract interface class DiagnosticSink {
-  void add({required String step, required String detail, bool isError = false});
+  void add({
+    required String step,
+    required String detail,
+    bool isError = false,
+  });
 
   void addHttp({
     required String method,

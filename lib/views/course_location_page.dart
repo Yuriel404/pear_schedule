@@ -11,6 +11,7 @@ import '../models/course_location_filter.dart';
 import '../models/course_location_search_guard.dart';
 import '../viewmodels/course_location_view_model.dart';
 import '../widgets/app_empty_state.dart';
+import '../app/app_dimens.dart';
 import '../widgets/app_field.dart';
 import '../widgets/app_soft_panel.dart';
 import '../widgets/course_query_widgets.dart';
@@ -55,7 +56,6 @@ class _CourseLocationPageState extends State<CourseLocationPage> {
             labelText: '课程编号',
             hintText: '例如 10063001',
             helperText: '从 kcdg.njust.store 查询课程大纲',
-            border: OutlineInputBorder(),
           ),
           onSubmitted: (value) {
             final code = value.trim();
@@ -842,12 +842,14 @@ class _FilterDropdown extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: AppColors.cardSoft(context),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.divider(context)),
+        InputDecorator(
+          decoration: appFieldDecoration(
+            context,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 4,
+            ),
+            enabled: enabled,
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String?>(
@@ -855,24 +857,12 @@ class _FilterDropdown extends StatelessWidget {
               isExpanded: true,
               isDense: true,
               dropdownColor: AppColors.dropdownSurface(context),
-              borderRadius: BorderRadius.circular(14),
-              hint: Text(
-                '不限',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
+              borderRadius: BorderRadius.circular(AppRadius.field),
+              hint: Text('不限', style: AppFieldMetrics.hintStyle(context)),
               items: [
                 DropdownMenuItem<String?>(
                   value: null,
-                  child: Text(
-                    '不限',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
+                  child: Text('不限', style: AppFieldMetrics.hintStyle(context)),
                 ),
                 for (final item in items)
                   DropdownMenuItem<String?>(
@@ -881,10 +871,7 @@ class _FilterDropdown extends StatelessWidget {
                       item.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: AppColors.textPrimary(context),
-                      ),
+                      style: AppFieldMetrics.textStyle(context),
                     ),
                   ),
               ],
@@ -915,12 +902,10 @@ class _ChoiceDropdown<T extends Object> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.divider(context)),
+    return InputDecorator(
+      decoration: appFieldDecoration(
+        context,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T?>(
@@ -928,17 +913,14 @@ class _ChoiceDropdown<T extends Object> extends StatelessWidget {
           isExpanded: true,
           isDense: true,
           dropdownColor: AppColors.dropdownSurface(context),
-          borderRadius: BorderRadius.circular(14),
-          hint: Text(emptyLabel),
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          hint: Text(emptyLabel, style: AppFieldMetrics.textStyle(context)),
           items: [
             DropdownMenuItem<T?>(
               value: null,
               child: Text(
                 emptyLabel,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textSecondary(context),
-                ),
+                style: AppFieldMetrics.hintStyle(context),
               ),
             ),
             for (final option in options)
@@ -946,10 +928,7 @@ class _ChoiceDropdown<T extends Object> extends StatelessWidget {
                 value: option,
                 child: Text(
                   labelOf(option),
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textPrimary(context),
-                  ),
+                  style: AppFieldMetrics.textStyle(context),
                 ),
               ),
           ],

@@ -336,7 +336,9 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
                                   viewModel.refreshFreeClassrooms();
                                 },
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.accentButtonSurface(context),
+                            backgroundColor: AppColors.accentButtonSurface(
+                              context,
+                            ),
                             foregroundColor: Colors.white,
                             disabledBackgroundColor: AppColors.divider(context),
                             minimumSize: const Size.fromHeight(42),
@@ -568,7 +570,9 @@ class _ResultsPanel extends StatelessWidget {
         // 否则没有结果时会塌成一条细线。
         AppSoftPanel(
           minHeight: 160,
-          child: entries.isEmpty ? _buildEmptyState(context) : _buildGrid(context),
+          child: entries.isEmpty
+              ? _buildEmptyState(context)
+              : _buildGrid(context),
         ),
       ],
     );
@@ -593,12 +597,8 @@ class _ResultsPanel extends StatelessWidget {
       );
     }
     return AppEmptyState(
-      icon: hasQueried
-          ? Icons.search_off_rounded
-          : Icons.meeting_room_outlined,
-      title: hasQueried
-          ? '所选日期与时间段没有空闲教室'
-          : '选择日期与时间段后点击「查询」',
+      icon: hasQueried ? Icons.search_off_rounded : Icons.meeting_room_outlined,
+      title: hasQueried ? '所选日期与时间段没有空闲教室' : '选择日期与时间段后点击「查询」',
       variant: AppEmptyStateVariant.plain,
     );
   }

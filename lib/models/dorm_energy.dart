@@ -80,9 +80,10 @@ class DormRoom {
   }
 
   /// 楼栋与楼层，如「27舍 孝陵卫校区 第13层」。
-  String get location => [_label(building), _label(floor)]
-      .where((part) => part.isNotEmpty)
-      .join(' ');
+  String get location => [
+    _label(building),
+    _label(floor),
+  ].where((part) => part.isNotEmpty).join(' ');
 
   String get roomLabel => _label(room);
 
@@ -168,16 +169,17 @@ class DormReading {
   /// 从 `getThirdData` 的 IEC 响应解析。
   ///
   /// 结构：`map.showData.信息` = 「当前房间剩余电量为447.12度,抄表时间2026-11-24 14:10:44」。
-  static DormReading fromIecResponse(Map<String, dynamic> payload, DormRoom room) {
+  static DormReading fromIecResponse(
+    Map<String, dynamic> payload,
+    DormRoom room,
+  ) {
     final map = payload['map'];
     final showData = map is Map ? map['showData'] : null;
     var text = '';
     if (showData is Map) {
       text = (showData['信息'] ?? showData['info'] ?? '').toString();
     }
-    final balanceMatch = RegExp(
-      r'剩余电量为\s*(-?[\d.]+)\s*度',
-    ).firstMatch(text);
+    final balanceMatch = RegExp(r'剩余电量为\s*(-?[\d.]+)\s*度').firstMatch(text);
     final timeMatch = RegExp(r'抄表时间\s*([\d\-: ]+)').firstMatch(text);
     return DormReading(
       balanceKwh: balanceMatch == null

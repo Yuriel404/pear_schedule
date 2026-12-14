@@ -456,13 +456,13 @@ String _ms(int? value) => value == null ? '' : '  $value ms';
 
 Color _statusColor(BuildContext context, NetworkDiagnosticStatus status) =>
     switch (status) {
-  NetworkDiagnosticStatus.reachable => AppColors.success(context),
-  NetworkDiagnosticStatus.timeout => AppColors.warning(context),
-  NetworkDiagnosticStatus.dnsFailure ||
-  NetworkDiagnosticStatus.connectFailure ||
-  NetworkDiagnosticStatus.tlsFailure ||
-  NetworkDiagnosticStatus.unknownFailure => AppColors.danger(context),
-};
+      NetworkDiagnosticStatus.reachable => AppColors.success(context),
+      NetworkDiagnosticStatus.timeout => AppColors.warning(context),
+      NetworkDiagnosticStatus.dnsFailure ||
+      NetworkDiagnosticStatus.connectFailure ||
+      NetworkDiagnosticStatus.tlsFailure ||
+      NetworkDiagnosticStatus.unknownFailure => AppColors.danger(context),
+    };
 
 IconData _statusIcon(NetworkDiagnosticStatus status) => switch (status) {
   NetworkDiagnosticStatus.reachable => Icons.check_circle_rounded,

@@ -51,7 +51,8 @@ class LocalExamsRepository extends ExamsRepository {
 
   /// 教务来的 + 用户自建的。自建的排在后面由界面统一排序，这里只负责合并。
   @override
-  List<ExamEntry> get exams => List.unmodifiable([..._remoteExams, ..._visibleCustom()]);
+  List<ExamEntry> get exams =>
+      List.unmodifiable([..._remoteExams, ..._visibleCustom()]);
 
   LocalExamsRepository(
     this._service,
@@ -79,7 +80,8 @@ class LocalExamsRepository extends ExamsRepository {
   bool _isRefreshing = false;
   String? _lastError;
   @override
-  bool get hasExamsCache => _remoteExams.isNotEmpty || _visibleCustom().isNotEmpty;
+  bool get hasExamsCache =>
+      _remoteExams.isNotEmpty || _visibleCustom().isNotEmpty;
   @override
   Future<void> restore() async {
     if (_demoSession?.active ?? false) {
@@ -164,7 +166,9 @@ class LocalExamsRepository extends ExamsRepository {
       semester: exam.semester.trim(),
     );
 
-    final index = _customExams.indexWhere((e) => e.id == normalized.id && e.id.isNotEmpty);
+    final index = _customExams.indexWhere(
+      (e) => e.id == normalized.id && e.id.isNotEmpty,
+    );
     late final ExamEntry saved;
     if (index >= 0) {
       saved = normalized;
