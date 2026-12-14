@@ -65,20 +65,47 @@ class _TeacherSchedulePageState extends State<TeacherSchedulePage> {
 }
 
 /// 搜索教师（本地名单）→ 选中后一次 GET 拉该教师本学期全部课程。
-class _TeacherSearchPane extends StatelessWidget {
+class _TeacherSearchPane extends StatefulWidget {
   const _TeacherSearchPane({required this.viewModel});
 
   final TeacherScheduleViewModel viewModel;
 
   @override
+  State<_TeacherSearchPane> createState() => _TeacherSearchPaneState();
+}
+
+class _TeacherSearchPaneState extends State<_TeacherSearchPane> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.viewModel.teacherQuery,
+  );
+
+  @override
+  void didUpdateWidget(covariant _TeacherSearchPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final query = widget.viewModel.teacherQuery;
+    if (_controller.text == query) return;
+    _controller.value = TextEditingValue(
+      text: query,
+      selection: TextSelection.collapsed(offset: query.length),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final viewModel = widget.viewModel;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
-            controller: queryTextController(viewModel.teacherQuery),
+            controller: _controller,
             style: AppFieldMetrics.textStyle(context),
             decoration: querySearchDecoration(
               context,
@@ -87,6 +114,7 @@ class _TeacherSearchPane extends StatelessWidget {
               onClear: viewModel.clearTeacherQuery,
             ),
             onChanged: viewModel.updateTeacherQuery,
+            onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
           ),
           const SizedBox(height: 10),
           _DirectorySyncRow(viewModel: viewModel),

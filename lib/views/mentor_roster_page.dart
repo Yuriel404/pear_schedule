@@ -302,6 +302,7 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
     return TextField(
       controller: _search,
       onChanged: (value) => setState(() => _query = value.trim()),
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       textInputAction: TextInputAction.search,
       style: const TextStyle(fontSize: 14),
       decoration: InputDecoration(

@@ -90,12 +90,6 @@ InputDecoration querySearchDecoration(
   );
 }
 
-/// 把当前关键词塞进输入框时保留光标位置，避免每次重建跳到行首。
-TextEditingController queryTextController(String text) {
-  return TextEditingController(text: text)
-    ..selection = TextSelection.collapsed(offset: text.length);
-}
-
 /// 结果区：列表 / 课表两种视图，外加本地周次筛选。
 ///
 /// 刻意**不套外层卡片**：内容本身就是一条条圆角卡片（列表条目 / 课表网格），

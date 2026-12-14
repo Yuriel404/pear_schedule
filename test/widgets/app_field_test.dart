@@ -29,6 +29,29 @@ void main() {
     return captured;
   }
 
+  testWidgets('点击输入框外部会释放焦点，搜索框不会一直停在输入态', (tester) async {
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+    await pumpField(
+      tester,
+      child: AppTextField(
+        controller: TextEditingController(),
+        focusNode: focusNode,
+        hintText: '搜索功能',
+        prefixIcon: Icons.search_rounded,
+      ),
+    );
+
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(focusNode.hasFocus, isTrue);
+
+    // 点在输入框之外的页面空白处。
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pump();
+    expect(focusNode.hasFocus, isFalse);
+  });
+
   testWidgets('装饰：圆角 14、填充 cardSoft、常驻 divider 描边、聚焦 accentDeep 1.2', (
     tester,
   ) async {

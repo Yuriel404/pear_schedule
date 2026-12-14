@@ -134,6 +134,9 @@ class AppTextField extends StatelessWidget {
       textInputAction: textInputAction,
       onChanged: onChanged,
       onSubmitted: onSubmitted,
+      // 移动端默认点击空白只收键盘、不释放焦点；搜索框会因此一直停在
+      // 输入态，切回页面时键盘又弹起来。统一在点击外部时真正 unfocus。
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       style: AppFieldMetrics.textStyle(context),
       decoration: appFieldDecoration(
         context,

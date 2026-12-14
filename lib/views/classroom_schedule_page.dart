@@ -646,6 +646,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     const SizedBox(height: 14),
                     TextField(
                       controller: controller,
+                      onTapOutside: (_) =>
+                          FocusManager.instance.primaryFocus?.unfocus(),
                       style: AppFieldMetrics.textStyle(context),
                       decoration: appFieldDecoration(
                         context,
