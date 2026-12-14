@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../models/dorm_energy_memo.dart';
 import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
 import '../repositories/account_repository.dart';
@@ -17,8 +18,10 @@ import '../services/exam_score_alerts.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/notification_service.dart';
 import '../services/preferences_service.dart';
+import 'background_request_manager.dart';
 import 'background_sync_run_log.dart';
 import 'background_sync_state.dart';
+import 'dorm_energy_background_refresher.dart';
 
 /// 一次后台同步的结果。
 class BackgroundSyncOutcome {
@@ -32,6 +35,8 @@ class BackgroundSyncOutcome {
     this.fetchedScores = 0,
     this.newExams = 0,
     this.newScores = 0,
+    this.dormStatus,
+    this.dormMessage = '',
   });
 
   final BackgroundSyncFailure failure;
@@ -50,6 +55,10 @@ class BackgroundSyncOutcome {
 
   final int newExams;
   final int newScores;
+
+  /// 本次宿舍电费刷新结果；null 表示没有记住宿舍、未尝试。
+  final DormEnergyBackgroundStatus? dormStatus;
+  final String dormMessage;
 
   bool get succeeded => failure == BackgroundSyncFailure.none;
 
@@ -89,6 +98,8 @@ class BackgroundSyncService {
     Future<bool> Function()? devBuildProbe,
     Duration timeout = const Duration(minutes: 3),
     Duration requestSpacing = const Duration(seconds: 1),
+    BackgroundRequestManager? requests,
+    DormEnergyBackgroundRefresher? dormEnergy,
   }) : _storage = storage,
        _api = api,
        _account = account,
@@ -100,7 +111,9 @@ class BackgroundSyncService {
        _now = now ?? DateTime.now,
        _devBuildProbe = devBuildProbe ?? _isDevBuildDefault,
        _timeout = timeout,
-       _requestSpacing = requestSpacing;
+       _requests =
+           requests ?? BackgroundRequestManager(spacing: requestSpacing),
+       _dormEnergy = dormEnergy;
 
   final PreferencesService _storage;
   final NjustJwcService _api;
@@ -121,8 +134,11 @@ class BackgroundSyncService {
   /// 教务偶发挂起时不能一直占着任务槽，超时就安全结束，交给系统下次调度。
   final Duration _timeout;
 
-  /// 两次查询（考试 → 成绩）之间的间隔，与启动批量刷新同一套错峰习惯。
-  final Duration _requestSpacing;
+  /// 后台请求统一从这里排队：考试 → 成绩 → 电费，一次只跑一个。
+  final BackgroundRequestManager _requests;
+
+  /// 记住宿舍后的后台电费刷新；null 表示当前装配没有接电费。
+  final DormEnergyBackgroundRefresher? _dormEnergy;
 
   static const _tag = '[BackgroundSync]';
 
@@ -199,6 +215,10 @@ class BackgroundSyncService {
         time,
         if (fetched.isEmpty) '未查询' else '抓到 ${fetched.join(' / ')}',
         total == 0 ? '无新增' : '新增 $total',
+        if (outcome.dormStatus == DormEnergyBackgroundStatus.updated)
+          '电费已更新'
+        else if (outcome.dormStatus == DormEnergyBackgroundStatus.failed)
+          '电费刷新失败',
         elapsed,
       ].join('  ');
     }
@@ -285,7 +305,8 @@ class BackgroundSyncService {
           LocalSettingsRepository.backgroundScoreCheckEnabledKey,
         ) ??
         false;
-    if (!examEnabled && !scoreEnabled) {
+    final dormCampus = (await _dormEnergy?.readMemo())?.campus;
+    if (!examEnabled && !scoreEnabled && dormCampus == null) {
       return BackgroundSyncOutcome(
         failure: BackgroundSyncFailure.disabled,
         ranAt: started,
@@ -296,9 +317,12 @@ class BackgroundSyncService {
     }
 
     // 3) 恢复本地账号信息（只读存档，不联网）。
+    final needsChecks = examEnabled || scoreEnabled;
+    final needsAccount = needsChecks || dormCampus == DormEnergyCampus.nanjing;
     await _account.restore();
-    if (!_account.canResumeSession) {
+    if (needsAccount && !_account.canResumeSession) {
       // 用户已退出登录：静默结束，等他重新登录后再由界面重新注册任务。
+      // 江阴电费只认宿舍号，不依赖账号会话，可以继续。
       return BackgroundSyncOutcome(
         failure: BackgroundSyncFailure.signedOut,
         ranAt: started,
@@ -307,8 +331,9 @@ class BackgroundSyncService {
     }
 
     // 4) 当前学期：读本地缓存即可，不必为了它再打一次教务处。
+    //    只有考试 / 成绩需要学期；纯江阴电费刷新不依赖学期。
     final semester = await _readSemester();
-    if (semester.isEmpty) {
+    if (needsChecks && semester.isEmpty) {
       return BackgroundSyncOutcome(
         failure: BackgroundSyncFailure.missingSemester,
         ranAt: started,
@@ -318,50 +343,68 @@ class BackgroundSyncService {
 
     // 5) 恢复登录态：优先复用本地会话，失效时用保存的账号密码静默重登。
     //    需要验证码 / 密码失效时 login 返回 false —— 静默结束，不弹窗、不重试。
-    _api.silentReloginCredentialsProvider = () {
-      if (!_account.hasSavedCredentials) return null;
-      return SilentReloginCredentials(
-        username: _account.savedUsername!,
-        password: _account.savedPassword!,
-        isGraduateAccount: _account.isGraduateAccount,
-      );
-    };
-    final loggedIn = await _loginQuietly();
-    if (!loggedIn) {
-      return BackgroundSyncOutcome(
-        failure: BackgroundSyncFailure.sessionUnavailable,
-        ranAt: started,
-        message: '无法静默恢复登录',
-      );
+    //    江阴电费只需要宿舍号，不需要教务登录；南京电费复用同一份 CAS。
+    final needsLogin = needsChecks || dormCampus == DormEnergyCampus.nanjing;
+    if (needsLogin) {
+      _api.silentReloginCredentialsProvider = () {
+        if (!_account.hasSavedCredentials) return null;
+        return SilentReloginCredentials(
+          username: _account.savedUsername!,
+          password: _account.savedPassword!,
+          isGraduateAccount: _account.isGraduateAccount,
+        );
+      };
+      final loggedIn = await _loginQuietly();
+      if (!loggedIn) {
+        return BackgroundSyncOutcome(
+          failure: BackgroundSyncFailure.sessionUnavailable,
+          ranAt: started,
+          message: '无法静默恢复登录',
+        );
+      }
     }
 
     // 6) 查考试。jitter=true：后台请求用户看不见，沿用既有的 3~5s 错峰。
+    //    所有后台请求都进 _requests（统一队列 + 间隔），避免和成绩 / 电费
+    //    同时挤在一卡通和教务的会话上。
     if (examEnabled) {
-      final examOutcome = await _syncExams(
-        semester: semester,
-        started: started,
+      final examOutcome = await _requests.run(
+        () => _syncExams(semester: semester, started: started),
       );
       if (examOutcome != null) return examOutcome;
-      if (scoreEnabled && _requestSpacing > Duration.zero) {
-        await Future<void>.delayed(_requestSpacing);
-      }
     }
 
     // 7) 查成绩。
     if (scoreEnabled) {
-      final scoreOutcome = await _syncScores(started: started);
+      final scoreOutcome = await _requests.run(
+        () => _syncScores(started: started),
+      );
       if (scoreOutcome != null) return scoreOutcome;
     }
 
+    // 8) 刷新已记住的宿舍电费。由 refresher 自己按每天两个时段节流，
+    //    因此每 15 分钟的后台唤醒不会真的发两次以上的请求。
+    DormEnergyBackgroundOutcome? dormOutcome;
+    if (_dormEnergy != null) {
+      dormOutcome = await _requests.run(() => _dormEnergy.refreshIfDue());
+    }
+    final dormFailedOnly =
+        !needsChecks &&
+        (dormOutcome?.status == DormEnergyBackgroundStatus.failed);
     return BackgroundSyncOutcome(
-      failure: BackgroundSyncFailure.none,
+      failure: dormFailedOnly
+          ? BackgroundSyncFailure.server
+          : BackgroundSyncFailure.none,
       ranAt: started,
+      message: dormFailedOnly ? '电费刷新失败：${dormOutcome!.message}' : '',
       examChecked: examEnabled,
       scoreChecked: scoreEnabled,
       fetchedExams: examEnabled ? _fetchedExams : 0,
       fetchedScores: scoreEnabled ? _fetchedScores : 0,
       newExams: _newExams,
       newScores: _newScores,
+      dormStatus: dormOutcome?.status,
+      dormMessage: dormOutcome?.message ?? '',
     );
   }
 
@@ -589,9 +632,14 @@ class BackgroundSyncService {
       BackgroundSyncFailure.signedOut => 'signed out',
       _ => outcome.failure.name,
     };
+    final dormDetail = switch (outcome.dormStatus) {
+      DormEnergyBackgroundStatus.updated => '  电费已更新',
+      DormEnergyBackgroundStatus.failed => '  电费失败',
+      _ => '',
+    };
     _diagnostics?.addAction(
       '后台同步',
-      detail: '$_tag $detail',
+      detail: '$_tag $detail$dormDetail',
       isError:
           !outcome.succeeded &&
           outcome.failure != BackgroundSyncFailure.disabled,

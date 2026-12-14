@@ -8,6 +8,7 @@ import '../services/preferences_service.dart';
 import '../services/session_persistence.dart';
 import 'background_sync_service.dart';
 import 'background_sync_state.dart';
+import 'dorm_energy_background_refresher.dart';
 
 /// 在后台 isolate 里装配一次同步所需的全部依赖。
 ///
@@ -29,6 +30,7 @@ Future<BackgroundSyncService> createBackgroundSyncService() async {
     sessionPersistence: PreferencesSessionPersistence(storage),
   );
   final account = LocalAccountRepository(api, storage);
+  final sessionPersistence = PreferencesSessionPersistence(storage);
   return BackgroundSyncService(
     storage: storage,
     api: api,
@@ -40,6 +42,11 @@ Future<BackgroundSyncService> createBackgroundSyncService() async {
     ),
     state: BackgroundSyncStateStore(storage),
     diagnostics: diagnostics,
+    dormEnergy: DormEnergyBackgroundRefresher(
+      storage: storage,
+      sessionPersistence: sessionPersistence,
+      diagnostics: diagnostics,
+    ),
   );
 }
 

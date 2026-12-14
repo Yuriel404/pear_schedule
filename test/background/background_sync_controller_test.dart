@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:njust_schedule/background/background_sync_controller.dart';
 import 'package:njust_schedule/background/background_sync_state.dart';
+import 'package:njust_schedule/models/dorm_energy_memo.dart';
 import 'package:njust_schedule/models/exam_entry.dart';
 import 'package:njust_schedule/repositories/account_repository.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
@@ -140,6 +141,38 @@ void main() {
     await controller.sync();
     // 注册次数由 ExistingWorkPolicy.keep 兜底（重复注册也不产生新任务），
     // 这里只验证开关打开时不会去取消。
+    expect(cancelled, 0);
+  });
+
+  test('只记住宿舍、后台检查都关 → 仍注册电费刷新任务', () async {
+    await settings.setBackgroundExamCheckEnabled(false);
+    await settings.setBackgroundScoreCheckEnabled(false);
+    await settings.setDormEnergyMemo(
+      const DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: '10舍103',
+        balance: 80.91,
+      ),
+    );
+    await controller.sync();
+    expect(registered, 1);
+    expect(cancelled, 0);
+  });
+
+  test('江阴电费不依赖教务登录，退出账号后仍可注册', () async {
+    await settings.setBackgroundExamCheckEnabled(false);
+    await settings.setBackgroundScoreCheckEnabled(false);
+    await settings.setDormEnergyMemo(
+      const DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: '10舍103',
+        balance: 80.91,
+      ),
+    );
+    account.credentials = false;
+    account.logged = false;
+    await controller.sync();
+    expect(registered, 1);
     expect(cancelled, 0);
   });
 }

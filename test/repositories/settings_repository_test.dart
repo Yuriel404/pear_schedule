@@ -792,4 +792,22 @@ void main() {
     await cleared.restore();
     expect(cleared.dormEnergyMemo, isNull);
   });
+  test('后台改写摘要后前台可以重读内存', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+    await settings.setDormEnergyMemo(
+      const DormEnergyMemo(
+        campus: DormEnergyCampus.nanjing,
+        roomLabel: '27舍1307-C',
+        balance: 447.12,
+      ),
+    );
+    await storage.setString(
+      SettingsRepository.dormEnergyMemoStorageKey,
+      '{"campus":"nanjing","room":"27舍1307-C","balance":500}',
+    );
+    await settings.reloadDormEnergyMemo();
+    expect(settings.dormEnergyMemo?.balance, 500);
+  });
 }

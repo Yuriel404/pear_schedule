@@ -715,6 +715,9 @@ class AppDependencies {
   ///
   /// 只读本地、不联网；首次调用没有可比对的时间戳，直接记基线不做事。
   Future<void> restoreRemoteCachesIfUpdatedByBackground() async {
+    // 电费摘要是后台直接写 prefs 的，前台内存里的 settings 不会自动收到；
+    // 回前台时先读一次，应用中心卡片才不会停在旧余额。
+    await settingsRepository.reloadDormEnergyMemo();
     final snapshot = await _backgroundSyncState.read();
     final examSynced = snapshot.lastExamSyncAt;
     final scoreSynced = snapshot.lastScoreSyncAt;

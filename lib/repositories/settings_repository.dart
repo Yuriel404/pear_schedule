@@ -80,6 +80,12 @@ enum WidgetCountdownStyle {
 }
 
 abstract class SettingsRepository extends Repository {
+  /// 宿舍电费摘要的存储键；后台 isolate 不经过仓库实例，直接按这个键读存档。
+  static const String dormEnergyMemoStorageKey = 'dorm_energy_memo';
+
+  /// 江阴宿舍号的存储键；同上。
+  static const String jiangyinDormRoomStorageKey = 'jiangyin_dorm_room';
+
   /// 当前《使用协议与隐私政策》版本。
   ///
   /// 政策有**实质**变化时把这个数字 +1：所有用户（包括已同意旧版的老用户）
@@ -542,6 +548,9 @@ abstract class SettingsRepository extends Repository {
   /// 用户选择「记住该宿舍」后的摘要；null 表示未记住。
   DormEnergyMemo? get dormEnergyMemo;
   Future<void> setDormEnergyMemo(DormEnergyMemo? value);
+
+  /// 后台 isolate 可能改写了电费摘要；前台回到前台时读回内存。
+  Future<void> reloadDormEnergyMemo();
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -2459,8 +2468,9 @@ class LocalSettingsRepository extends SettingsRepository {
   // 宿舍电费（江阴校区）
   // -------------------------------------------------------------------------
 
-  static const _jiangyinDormRoomKey = 'jiangyin_dorm_room';
-  static const _dormEnergyMemoKey = 'dorm_energy_memo';
+  static const _jiangyinDormRoomKey =
+      SettingsRepository.jiangyinDormRoomStorageKey;
+  static const _dormEnergyMemoKey = SettingsRepository.dormEnergyMemoStorageKey;
 
   @override
   String? get jiangyinDormRoom => _jiangyinDormRoom;
@@ -2493,6 +2503,20 @@ class LocalSettingsRepository extends SettingsRepository {
         : await prefs.setString(_dormEnergyMemoKey, encoded);
     if (!saved) throw StateError('宿舍电费摘要保存失败');
     _dormEnergyMemo = value;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> reloadDormEnergyMemo() async {
+    final prefs = await _storage.open();
+    final next = DormEnergyMemo.fromJsonString(
+      prefs.getString(_dormEnergyMemoKey),
+    );
+    final current = _dormEnergyMemo;
+    final nextEncoded = next == null ? '' : jsonEncode(next.toJson());
+    final currentEncoded = current == null ? '' : jsonEncode(current.toJson());
+    if (nextEncoded == currentEncoded) return;
+    _dormEnergyMemo = next;
     notifyListeners();
   }
 }

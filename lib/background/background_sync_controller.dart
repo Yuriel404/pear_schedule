@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../models/dorm_energy_memo.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/exam_score_alerts.dart';
@@ -66,16 +67,21 @@ class BackgroundSyncController {
     // 真正需要后台任务时把它取消。
     // 扫码登录没有密码，但学号 + 落盘会话可以静默续期，同样算「可用」。
     final usable = _account.canResumeSession;
-    // 「后台检查考试 / 成绩」是两个各自 opt-in 的开关：两项都关掉时没有可查
-    // 的东西，连请求都不必发——直接把任务撤掉，等用户重新打开其中一项。
-    final hasTarget =
-        _settings.backgroundExamCheckEnabled ||
-        _settings.backgroundScoreCheckEnabled;
-    if (!usable || !hasTarget) {
+    // 「后台检查考试 / 成绩」是两个各自 opt-in 的开关；宿舍电费则在用户
+    // 选择「记住该宿舍」后加入后台任务。三者都关掉时没有可查的东西，连请求
+    // 都不必发——直接把任务撤掉，等用户重新打开其中一项。
+    final examEnabled = _settings.backgroundExamCheckEnabled;
+    final scoreEnabled = _settings.backgroundScoreCheckEnabled;
+    final dormCampus = _settings.dormEnergyMemo?.campus;
+    final hasTarget = examEnabled || scoreEnabled || dormCampus != null;
+    // 江阴电费只认宿舍号，不需要教务登录；南京电费复用 CAS，必须能恢复账号。
+    final needsAccount =
+        examEnabled || scoreEnabled || dormCampus == DormEnergyCampus.nanjing;
+    if (!hasTarget || (needsAccount && !usable)) {
       await _cancel();
       // 退出登录后与账号相关的状态一并清掉：下次登录的是别人时，
       // 不该留着上一个账号的"已提醒过"。
-      if (!usable) await _clearAccountState();
+      if (needsAccount && !usable) await _clearAccountState();
       return;
     }
     await _resetIfAccountChanged();

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -323,6 +324,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
           await AppScope.of(context).settingsRepository.setDormEnergyMemo(memo);
           if (!mounted) return;
           setState(() => _remembered = true);
+          unawaited(AppScope.of(context).syncBackgroundSchedule());
           _toast('已记住该宿舍');
         } on DormEnergyException catch (error) {
           if (!mounted) return;
@@ -378,6 +380,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       await service.unbindRoom();
       if (settings.dormEnergyMemo?.campus == DormEnergyCampus.nanjing) {
         await settings.setDormEnergyMemo(null);
+        if (mounted) unawaited(AppScope.of(context).syncBackgroundSchedule());
       }
       if (!mounted) return;
       setState(() {

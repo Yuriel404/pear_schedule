@@ -5,16 +5,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/background/background_sync_run_log.dart';
 import 'package:njust_schedule/background/background_sync_service.dart';
 import 'package:njust_schedule/background/background_sync_state.dart';
+import 'package:njust_schedule/background/dorm_energy_background_refresher.dart';
 import 'package:njust_schedule/repositories/account_repository.dart';
 import 'package:njust_schedule/repositories/exams_repository.dart';
 import 'package:njust_schedule/repositories/schedule_repository.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
+import 'package:njust_schedule/models/dorm_energy_memo.dart';
 import 'package:njust_schedule/models/exam_entry.dart';
 import 'package:njust_schedule/models/score_entry.dart';
 import 'package:njust_schedule/services/exam_score_alerts.dart';
 import 'package:njust_schedule/services/njust_jwc_service.dart';
 import 'package:njust_schedule/services/notification_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
+import 'package:njust_schedule/services/session_persistence.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -61,7 +64,10 @@ void main() {
     courseNature: '通识',
   );
 
-  BackgroundSyncService build({bool devBuild = false}) {
+  BackgroundSyncService build({
+    bool devBuild = false,
+    DormEnergyBackgroundRefresher? dormEnergy,
+  }) {
     return BackgroundSyncService(
       devBuildProbe: () async => devBuild,
       storage: storage,
@@ -72,6 +78,7 @@ void main() {
       state: state,
       runLog: runLog,
       requestSpacing: Duration.zero,
+      dormEnergy: dormEnergy,
     );
   }
 
@@ -93,15 +100,19 @@ void main() {
       LocalSettingsRepository.backgroundScoreCheckEnabledKey,
       true,
     );
-    await storage.setBool(LocalSettingsRepository.userAgreementAcceptedKey, true);
-    await storage.setString(LocalScheduleRepository.semesterStorageKey, semester);
+    await storage.setBool(
+      LocalSettingsRepository.userAgreementAcceptedKey,
+      true,
+    );
+    await storage.setString(
+      LocalScheduleRepository.semesterStorageKey,
+      semester,
+    );
   });
 
   test('用户从未打开过后台检查 → 一个请求都不发', () async {
     // 「检查考试安排 / 检查成绩」默认都是关的：没在界面上明确打开就不算同意。
-    await storage.remove(
-      LocalSettingsRepository.backgroundExamCheckEnabledKey,
-    );
+    await storage.remove(LocalSettingsRepository.backgroundExamCheckEnabledKey);
     await storage.remove(
       LocalSettingsRepository.backgroundScoreCheckEnabledKey,
     );
@@ -363,6 +374,28 @@ void main() {
     expect(snapshot.lastRunAt, outcome.ranAt);
     expect(snapshot.studentId, '923000000');
   });
+
+  test('只记住宿舍、考试与成绩都关 → 只刷新电费，不登录教务', () async {
+    await storage.remove(LocalSettingsRepository.backgroundExamCheckEnabledKey);
+    await storage.remove(
+      LocalSettingsRepository.backgroundScoreCheckEnabledKey,
+    );
+    final dorm = _FakeDormRefresher(
+      DormEnergyCampus.jiangyin,
+      const DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: '10舍103',
+        balance: 80.91,
+      ),
+    );
+    final outcome = await build(dormEnergy: dorm).run();
+    expect(outcome.succeeded, isTrue);
+    expect(outcome.dormStatus, DormEnergyBackgroundStatus.updated);
+    expect(api.loginCalls, 0);
+    expect(api.examCalls, 0);
+    expect(api.scoreCalls, 0);
+    expect(dorm.refreshCalls, 1);
+  });
 }
 
 Future<void> _writeExams(_FakeStorage storage, List<ExamEntry> exams) async {
@@ -477,7 +510,8 @@ class _FakeApi extends NjustJwcService {
 
 class _FakeAccount extends LocalAccountRepository {
   // ignore: use_super_parameters
-  _FakeAccount(NjustJwcService api, PreferencesService storage) : super(api, storage);
+  _FakeAccount(NjustJwcService api, PreferencesService storage)
+    : super(api, storage);
 
   bool credentials = true;
   bool logged = true;
@@ -523,7 +557,10 @@ class _FakeNotifications extends AppNotificationService {
   bool deliver = true;
 
   @override
-  Future<bool> notifyExams(List<ExamEntry> exams, {bool updated = false}) async {
+  Future<bool> notifyExams(
+    List<ExamEntry> exams, {
+    bool updated = false,
+  }) async {
     if (exams.isEmpty) return false;
     examCalls.add(exams);
     examUpdatedFlags.add(updated);
@@ -545,4 +582,40 @@ class _FakeNotifications extends AppNotificationService {
     scoreCalls.add(changes);
     return deliver;
   }
+}
+
+class _FakeDormRefresher extends DormEnergyBackgroundRefresher {
+  _FakeDormRefresher(this.campus, this.memo)
+    : super(
+        storage: _FakeStorage(),
+        sessionPersistence: _FakeSessionPersistence(),
+      );
+
+  final DormEnergyCampus campus;
+  final DormEnergyMemo memo;
+  int refreshCalls = 0;
+
+  @override
+  Future<DormEnergyMemo?> readMemo() async => memo;
+
+  @override
+  Future<DormEnergyBackgroundOutcome> refreshIfDue() async {
+    refreshCalls++;
+    return DormEnergyBackgroundOutcome(
+      status: DormEnergyBackgroundStatus.updated,
+      memo: memo,
+    );
+  }
+}
+
+class _FakeSessionPersistence implements SessionPersistence {
+  @override
+  Future<PersistedSession?> read() async => null;
+  @override
+  Future<void> write({
+    required String username,
+    required List<Map<String, dynamic>> cookies,
+  }) async {}
+  @override
+  Future<void> clear() async {}
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -414,6 +415,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
     await _settings.setJiangyinDormRoom(null);
     if (_settings.dormEnergyMemo?.campus == DormEnergyCampus.jiangyin) {
       await _settings.setDormEnergyMemo(null);
+      if (mounted) unawaited(AppScope.of(context).syncBackgroundSchedule());
     }
     if (!mounted) return;
     setState(() {
@@ -531,6 +533,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
           return;
         }
         if (!mounted) return;
+        unawaited(AppScope.of(context).syncBackgroundSchedule());
         _toast('已记住该宿舍');
       }
       if (!mounted) return;
