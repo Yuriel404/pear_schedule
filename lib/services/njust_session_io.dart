@@ -7,7 +7,7 @@ import 'package:http/http.dart' as http;
 import 'diagnostic_sink.dart';
 import 'form_encoding.dart';
 import 'network_retry.dart';
-import 'request_serial_queue.dart';
+import 'network_request_manager.dart';
 import 'session_cookie_jar.dart';
 import 'session_exception.dart';
 import 'webvpn_channel.dart';
@@ -194,7 +194,10 @@ class NjustSession {
     // 悄悄接管。业务代码不要传。
     bool bypassChannel = false,
   }) {
-    // 校内请求统一排队，任何时刻只有一个在途（见 RequestSerialQueue）。
+    // CASTGC 之前属于登录 / 换票阶段，必须全局串行；拿到 CASTGC 之后，
+    // 各业务系统换 ST、拉业务页彼此独立，可以并发（CookieJar 的读写都在
+    // 单 isolate 内同步完成，按域/路径分开存放）。
+    final lane = _cookies.hasCastgc ? 'schoolBusiness' : 'schoolAuth';
     final limit = timeout ?? requestTimeout;
     Future<http.Response> attempt() =>
         _sendBytesSerial(
@@ -215,24 +218,28 @@ class NjustSession {
           onTimeout: () => throw TimeoutException('等待响应超时：${uri.host}', limit),
         );
 
-    return RequestSerialQueue.instance.run(() async {
-      try {
-        return await attempt();
-      } catch (error) {
-        if (!_shouldFallbackToChannel(error, method, uri, bypassChannel)) {
-          rethrow;
+    return RequestManager.instance.run<http.Response>(
+      lane: lane,
+      label: '$method ${uri.host}',
+      task: () async {
+        try {
+          return await attempt();
+        } catch (error) {
+          if (!_shouldFallbackToChannel(error, method, uri, bypassChannel)) {
+            rethrow;
+          }
+          // 自动模式：直连不通才切通道，并且只在这个进程里记住一次，
+          // 后续同主机的请求直接走通道，不必每个请求都先失败一次。
+          WebVpnChannel.markAutoFallback(uri);
+          _diagnostics?.add(
+            step: '自动切换 WebVPN',
+            detail: '$method ${uri.toString()}：直连失败（$error），改走 WebVPN 重试',
+            isError: true,
+          );
+          return attempt();
         }
-        // 自动模式：直连不通才切通道，并且只在这个进程里记住一次，
-        // 后续同主机的请求直接走通道，不必每个请求都先失败一次。
-        WebVpnChannel.markAutoFallback(uri);
-        _diagnostics?.add(
-          step: '自动切换 WebVPN',
-          detail: '$method ${uri.toString()}：直连失败（$error），改走 WebVPN 重试',
-          isError: true,
-        );
-        return attempt();
-      }
-    });
+      },
+    );
   }
 
   /// 自动模式是否值得改用通道重试。

@@ -8,7 +8,6 @@ import 'diagnostic_sink.dart';
 import 'form_encoding.dart';
 import 'network_request_manager.dart';
 import 'network_retry.dart';
-import 'request_serial_queue.dart';
 import 'session_exception.dart';
 import 'web_proxy_config.dart';
 import 'web_network_options.dart';
@@ -218,10 +217,18 @@ class NjustSession {
     bool redactRequestBody = false,
     Duration? timeout,
     bool bypassChannel = false,
-  }) {
+  }) async {
     final limit = timeout ?? requestTimeout;
-    return RequestSerialQueue.instance.run(
-      () =>
+    // 先建立 / 续期代理会话：/session 的响应会带回 hasActiveLogin。把它放在
+    // 选车道之前，刷新页面后已有登录态的第一批业务请求也能直接并发。
+    await _ensureProxySession();
+    // Web 端代理服务端持有 CASTGC；`hasActiveLogin` 由 /session 或上一次
+    // 响应带回。登录 / 换票阶段串行，登录后业务信封可并发。
+    final lane = _hasActiveLogin ? 'webBusiness' : 'webAuth';
+    return RequestManager.instance.run<http.Response>(
+      lane: lane,
+      label: '$method ${uri.host}',
+      task: () =>
           _sendQueued(
             method,
             uri,

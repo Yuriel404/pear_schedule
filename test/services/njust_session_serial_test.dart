@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:njust_schedule/services/njust_session.dart';
 
-/// 守的是「校内会话请求任何时刻只有一个在途」：并发是前面几处竞态的共同土壤。
+/// 登录阶段守「任何时刻只有一个在途」；CASTGC 就绪后业务阶段允许并发。
 ///
 /// 探针替掉真实 HttpClient，在 `openUrl` 上做手脚：如果两条请求真的并发建连，
 /// `maxActive` 会变成 2。
@@ -23,6 +23,30 @@ void main() {
 
     expect(probe.maxActive, 1, reason: '同时只应有一个请求在途');
     expect(probe.opened, ['/first', '/second'], reason: '先提交先执行');
+  });
+
+  test('CASTGC 就绪后业务请求可以并发', () async {
+    final probe = _ConcurrencyProbe();
+    final session = NjustSession(client: probe);
+    session.importSessionCookies([
+      {
+        'name': 'CASTGC',
+        'value': 'TGT-1',
+        'domain': 'njust.edu.cn',
+        'path': '/',
+        'hostOnly': false,
+        'secure': true,
+        'httpOnly': true,
+        'expires': null,
+      },
+    ]);
+
+    await Future.wait([
+      session.get(Uri.parse('https://a.njust.edu.cn/first')),
+      session.get(Uri.parse('https://a.njust.edu.cn/second')),
+    ]);
+
+    expect(probe.maxActive, 2, reason: 'CASTGC 之后换 ST / 业务页可以并行');
   });
 
   test('超时后以 TimeoutException 结束，并让出队列', () async {

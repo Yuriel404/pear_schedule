@@ -56,9 +56,18 @@ class SessionCookieJar {
     return matching.map((c) => c.cookie).toList();
   }
 
-  bool get hasSession => _cookies.values.any(
+  bool get hasSession => hasCookie('JSESSIONID');
+
+  /// 是否已有 CASTGC（统一身份认证票据）。
+  ///
+  /// 有了它以后，各业务系统换 ST、访问业务页可以并发；没有它时所有请求都
+  /// 属于登录 / 换票阶段，必须串行。
+  bool get hasCastgc => hasCookie('CASTGC');
+
+  /// 指定名称的未过期 Cookie 是否存在且非空。
+  bool hasCookie(String name) => _cookies.values.any(
     (c) =>
-        c.cookie.name == 'JSESSIONID' &&
+        c.cookie.name == name &&
         c.cookie.value.isNotEmpty &&
         (c.expires == null || c.expires!.isAfter(DateTime.now())),
   );

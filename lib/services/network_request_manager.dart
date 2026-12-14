@@ -156,7 +156,21 @@ class RequestManager {
   static final RequestManager instance = RequestManager();
 
   static const Map<String, RequestLaneConfig> standardLanes = {
-    // 有状态会话：CASTGC / 教务 Cookie / WebVPN 门票都在这条线上。
+    // 未拿到 CASTGC 的登录 / 换票阶段：必须全局串行。
+    'schoolAuth': RequestLaneConfig(
+      maxConcurrent: 1,
+      maxQueue: 128,
+      queueTimeout: Duration(seconds: 30),
+      requestTimeout: Duration(seconds: 45),
+    ),
+    // CASTGC 就绪后的业务阶段：换 ST、访问各业务系统可以并发。
+    'schoolBusiness': RequestLaneConfig(
+      maxConcurrent: 4,
+      maxQueue: 128,
+      queueTimeout: Duration(seconds: 30),
+      requestTimeout: Duration(seconds: 45),
+    ),
+    // 兼容旧入口（后台任务等）；有状态时仍可作独立串行车道。
     'schoolSession': RequestLaneConfig(
       maxConcurrent: 1,
       maxQueue: 128,
@@ -190,6 +204,20 @@ class RequestManager {
       maxQueue: 16,
       queueTimeout: Duration(minutes: 2),
       requestTimeout: Duration(minutes: 10),
+    ),
+    // Web 端登录 / 换票阶段：代理侧 CASTGC 尚未确认可用。
+    'webAuth': RequestLaneConfig(
+      maxConcurrent: 1,
+      maxQueue: 64,
+      queueTimeout: Duration(seconds: 20),
+      requestTimeout: Duration(seconds: 40),
+    ),
+    // Web 端业务阶段：代理侧 CookieJar 有互斥锁，换 ST / 业务信封可并发。
+    'webBusiness': RequestLaneConfig(
+      maxConcurrent: 4,
+      maxQueue: 64,
+      queueTimeout: Duration(seconds: 20),
+      requestTimeout: Duration(seconds: 40),
     ),
     // Web 端代理配置 / 会话初始化：必须先于业务信封完成。
     'webControl': RequestLaneConfig(
