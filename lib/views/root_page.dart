@@ -595,6 +595,12 @@ class _RootPageState extends State<RootPage> {
         _agreementDialogVisible = false;
         return;
       }
+      if (decision == PolicyDecision.deferred) {
+        // 关闭/返回只是「这次还没决定」，不是拒绝：停在未同意页，用户可再点
+        // 「阅读协议」重新进入，避免一次误触返回就把应用退出。
+        _agreementDialogVisible = false;
+        return;
+      }
       if (decision == PolicyDecision.declined) {
         _agreementDialogVisible = false;
         setState(() {

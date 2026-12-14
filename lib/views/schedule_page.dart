@@ -910,7 +910,13 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
+                  // 顶部 Hero 比课表网格再内收一点：课表网格需要尽量宽来放
+                  // 七列，但顶部信息卡没必要贴着屏幕边。
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: compact ? 4 : 8,
+                    ),
+                    child: Container(
                     padding: EdgeInsets.all(heroPadding),
                     decoration: BoxDecoration(
                       // 1.1.8 是亮紫渐变，1.2.0 压成单色暗紫。现在统一走纯色，
@@ -1282,6 +1288,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                         ],
                       ],
                     ),
+                  ),
                   ),
                   if (!viewModel.hasSemesterStartDate)
                     Padding(
