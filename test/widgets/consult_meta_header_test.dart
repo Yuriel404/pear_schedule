@@ -75,6 +75,8 @@ void main() {
     final rowRect = tester.getRect(find.byType(ConsultMetaHeader));
     final timeRect = tester.getRect(find.byType(FittedBox));
     expect(timeRect.right, lessThanOrEqualTo(rowRect.right + 0.5));
+    // 时间贴住右边界，状态徽标与时间之间不再空出一段弹性槽位。
+    expect(timeRect.right, closeTo(rowRect.right, 0.5));
     expect(timeRect.width, greaterThan(0));
   });
 }

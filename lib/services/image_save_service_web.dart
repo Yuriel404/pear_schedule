@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'image_save_result.dart';
+import 'web_file_download.dart';
 
 /// Web 端无法写入相册。
 ///
@@ -14,9 +15,17 @@ Future<ImageSaveResult> saveImageToGallery({
   required String sourceUrl,
   String mimeType = 'image/jpeg',
 }) async {
+  final downloaded = await downloadFile(
+    bytes,
+    fileName: fileName,
+    mimeType: mimeType,
+  );
+  if (downloaded) {
+    return ImageSaveResult(message: '已开始下载：$fileName');
+  }
   return ImageSaveResult(
-    message: '网页端无法直接保存到相册，请在「打开」后用长按或右键保存图片',
-    openUrl: sourceUrl,
+    message: '浏览器未能下载，请在「打开」后用长按或右键保存图片',
+    openUrl: sourceUrl.isEmpty ? null : sourceUrl,
   );
 }
 

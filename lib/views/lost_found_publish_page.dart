@@ -8,6 +8,8 @@ import '../app/app_scope.dart';
 import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_form.dart';
+import '../widgets/image_preview_dialog.dart';
 import '../widgets/app_toast.dart';
 
 /// 发布失物 / 招领。
@@ -60,6 +62,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
   Uint8List? _imageBytes;
   String _imageName = 'image.jpg';
   bool _submitting = false;
+  bool _pickingImage = false;
 
   static const _contactTypes = <(String, String)>[
     ('LXFS_SJ', '手机'),
@@ -181,18 +184,26 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
   }
 
   Future<void> _pickImage() async {
-    final file = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-      imageQuality: 85,
-    );
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    if (!mounted) return;
-    setState(() {
-      _imageBytes = bytes;
-      _imageName = file.name.isEmpty ? 'image.jpg' : file.name;
-    });
+    if (_pickingImage) return;
+    setState(() => _pickingImage = true);
+    try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        imageQuality: 85,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _imageBytes = bytes;
+        _imageName = file.name.isEmpty ? 'image.jpg' : file.name;
+      });
+    } catch (_) {
+      if (mounted) _snack('图片读取失败，请换一张重试');
+    } finally {
+      if (mounted) setState(() => _pickingImage = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -251,42 +262,6 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
 
   void _snack(String message) => AppToast.show(context, message);
 
-  /// 分区卡片：白底圆角，组内字段顺序排列。
-  Widget _section({String? title, required List<Widget> children}) {
-    final textPrimary = AppColors.textPrimary(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-        decoration: BoxDecoration(
-          color: AppColors.card(context),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (title != null) ...[
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: textPrimary,
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-            for (var index = 0; index < children.length; index += 1) ...[
-              if (index > 0) const SizedBox(height: 10),
-              children[index],
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final secondary = AppColors.textSecondary(context);
@@ -299,7 +274,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
-          _section(
+          AppFormSection(
             children: [
               SegmentedButton<LostFoundType>(
                 style: SegmentedButton.styleFrom(
@@ -342,7 +317,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
               ),
             ],
           ),
-          _section(
+          AppFormSection(
             title: '基本信息',
             children: [
               AppTextField(
@@ -420,7 +395,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                 ),
             ],
           ),
-          _section(
+          AppFormSection(
             title: '详情',
             children: [
               AppTextField(
@@ -447,7 +422,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
               ),
             ],
           ),
-          _section(
+          AppFormSection(
             title: '联系方式',
             children: [
               Container(
@@ -517,7 +492,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
               AppTextField(controller: _pickup, labelText: '领取地点'),
             ],
           ),
-          _section(
+          AppFormSection(
             title: widget.editing == null ? '配图 可选' : '配图',
             children: [
               if (widget.editing != null)
@@ -525,86 +500,27 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                   '编辑只修改文字，原图会保留。',
                   style: TextStyle(fontSize: 12, color: secondary),
                 )
-              else if (_imageBytes != null) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.memory(
-                    _imageBytes!,
-                    height: 150,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                  ),
-                ),
-                Row(
-                  children: [
-                    TextButton.icon(
-                      onPressed: _pickImage,
-                      icon: const Icon(Icons.swap_horiz_rounded, size: 17),
-                      label: const Text('换一张'),
-                    ),
-                    TextButton.icon(
-                      onPressed: () => setState(() => _imageBytes = null),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 17),
-                      label: const Text('移除'),
-                    ),
-                  ],
-                ),
-              ] else
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: _pickImage,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.accentDeep(context),
-                      backgroundColor: AppColors.cardSoft(context),
-                      side: BorderSide.none,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    icon: const Icon(
-                      Icons.add_photo_alternate_outlined,
-                      size: 18,
-                    ),
-                    label: const Text('选择图片'),
+              else
+                AppPhotoPicker(
+                  images: _imageBytes == null ? const [] : [_imageBytes!],
+                  maxImages: 1,
+                  picking: _pickingImage,
+                  onPick: _pickImage,
+                  onRemove: (_) => setState(() => _imageBytes = null),
+                  onTapImage: (_) => showImagePreview(
+                    context,
+                    bytes: _imageBytes,
+                    title: '配图',
                   ),
                 ),
             ],
           ),
-          Text(
-            '发布后可在学校失物招领页面看到；App 只做提交，不提供编辑与删除。',
-            style: TextStyle(fontSize: 11.5, color: secondary, height: 1.5),
-          ),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: _submitting ? null : _submit,
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentButtonSurface(context),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-            child: _submitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : Text(widget.editing == null ? '发布' : '保存'),
-          ),
-        ),
+      bottomNavigationBar: AppFormSubmitBar(
+        label: widget.editing == null ? '发布' : '保存',
+        submitting: _submitting,
+        onPressed: _submit,
       ),
     );
   }

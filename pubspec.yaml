@@ -57,6 +57,9 @@ dependencies:
   path_provider: ^2.1.5
   open_filex: ^4.7.0
   share_plus: ^12.0.2
+  # 全屏图片查看：双指缩放、拖动与双击缩放交给成熟组件，各页不再手写
+  # InteractiveViewer；下载仍复用应用已有的相册保存通道。
+  photo_view: ^0.15.0
   # Web 端「另存为」：Blob + <a download>，绕过桌面浏览器会弹的 Web Share 面板。
   web: ^1.1.1
   # 安装包下载后的 SHA-256 校验（此前作为间接依赖已存在于 lock）。

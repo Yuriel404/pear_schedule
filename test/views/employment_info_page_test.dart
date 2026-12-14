@@ -81,24 +81,37 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('就业信息'), findsOneWidget);
-    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
     expect(find.text('后端开发工程师'), findsOneWidget);
     expect(find.text('南京某科技公司'), findsOneWidget);
     expect(find.text('共 1 条'), findsOneWidget);
-    expect(find.byIcon(Icons.work_outline_rounded), findsOneWidget);
+    // 没有配图时不再放栏目图标占位。
+    expect(find.byIcon(Icons.work_outline_rounded), findsNothing);
+
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '后端');
+    await tester.tap(find.widgetWithText(FilledButton, '搜索'));
+    await tester.pumpAndSettle();
+    // 提交后搜索框自动收起，给列表让出高度。
+    expect(find.byType(TextField), findsNothing);
 
     await tester.tap(find.widgetWithText(ChoiceChip, '招聘会'));
     await tester.pumpAndSettle();
     expect(repository.lastColumn, EmploymentColumn.fairs);
     expect(find.text('秋季校园招聘会'), findsOneWidget);
     expect(find.text('体育馆'), findsOneWidget);
-    expect(find.byIcon(Icons.groups_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.groups_rounded), findsNothing);
 
     await tester.tap(find.text('秋季校园招聘会'));
     await tester.pumpAndSettle();
     expect(find.text('岗位职责'), findsOneWidget);
     expect(find.text('负责服务端开发与维护。'), findsOneWidget);
     expect(find.text('附件'), findsNothing);
+    // 查看原文移到标题栏的图标，不再占右下角整枚 FAB。
+    expect(find.byTooltip('查看原文'), findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsNothing);
   });
 
   testWidgets('窄屏 320 + 200% 字号下就业信息列表不溢出', (tester) async {

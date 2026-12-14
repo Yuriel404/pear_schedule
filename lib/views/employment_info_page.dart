@@ -44,6 +44,8 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
       );
 
   final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
+  bool _searchOpen = false;
   EmploymentColumn _column = EmploymentColumn.jobs;
   String _keyword = '';
   List<EmploymentItem> _items = const [];
@@ -60,6 +62,7 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -99,6 +102,7 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
   void _submitSearch(String value) {
     FocusScope.of(context).unfocus();
     final keyword = value.trim();
+    if (mounted) setState(() => _searchOpen = false);
     if (keyword == _keyword) return;
     _keyword = keyword;
     _load(reset: true);
@@ -107,20 +111,42 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('就业信息')),
+      appBar: AppBar(
+        title: const Text('就业信息'),
+        actions: [
+          IconButton(
+            tooltip: _searchOpen ? '收起搜索' : '搜索',
+            icon: Icon(
+              _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
+            ),
+            onPressed: _toggleSearch,
+          ),
+        ],
+      ),
       body: AppPageBody(
         maxWidth: 840,
         child: SizedBox.expand(
           child: Column(
             children: [
+              if (_searchOpen) _buildSearchField(context),
               _buildColumnBar(context),
-              _buildSearchField(context),
               Expanded(child: _buildBody(context)),
             ],
           ),
         ),
       ),
     );
+  }
+
+  void _toggleSearch() {
+    setState(() => _searchOpen = !_searchOpen);
+    if (_searchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
+      });
+    } else {
+      _searchFocus.unfocus();
+    }
   }
 
   Widget _buildColumnBar(BuildContext context) {
@@ -170,6 +196,7 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
           Expanded(
             child: AppTextField(
               controller: _searchController,
+              focusNode: _searchFocus,
               hintText: '搜索${_column.label}',
               prefixIcon: Icons.search_rounded,
               textInputAction: TextInputAction.search,
@@ -422,15 +449,19 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
   Widget build(BuildContext context) {
     final detail = _detail;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.column.label)),
+      appBar: AppBar(
+        title: Text(widget.column.label),
+        actions: [
+          IconButton(
+            tooltip: '查看原文',
+            onPressed: detail == null
+                ? null
+                : () => _openSource(context, detail),
+            icon: const Icon(Icons.open_in_new_rounded),
+          ),
+        ],
+      ),
       body: AppPageBody(maxWidth: 840, child: _buildContent(context, detail)),
-      floatingActionButton: detail == null
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: () => _openSource(context, detail),
-              icon: const Icon(Icons.open_in_new_rounded),
-              label: const Text('查看原文'),
-            ),
     );
   }
 
@@ -520,7 +551,11 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(AppRadius.medium),
                     child: GestureDetector(
-                      onTap: () => showImagePreview(context, url: url),
+                      onTap: () => showImagePreview(
+                        context,
+                        url: url,
+                        title: detail.title,
+                      ),
                       child: CachedNetworkImage(
                         url: url,
                         fit: BoxFit.contain,
@@ -690,8 +725,10 @@ class _EmploymentCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _EmploymentLead(item: item),
-                const SizedBox(width: 12),
+                if (item.imageUrl != null) ...[
+                  _EmploymentLead(item: item),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -756,28 +793,17 @@ class _EmploymentLead extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = Container(
-      color: AppColors.accentTint(context),
-      alignment: Alignment.center,
-      child: Icon(
-        _employmentColumnIcon(item.column),
-        size: 26,
-        color: AppColors.accentDeep(context),
-      ),
-    );
-    final url = item.imageUrl;
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.field),
       child: SizedBox(
         width: 64,
         height: 64,
-        child: url == null
-            ? fallback
-            : CachedNetworkImage(
-                url: url,
-                fit: BoxFit.cover,
-                errorBuilder: (context, _) => fallback,
-              ),
+        child: CachedNetworkImage(
+          url: item.imageUrl!,
+          fit: BoxFit.cover,
+          // 图片坏了也不补图标：没有可用图片时就该保持空白，不拿占位图充当内容。
+          errorBuilder: (context, _) => const SizedBox.expand(),
+        ),
       ),
     );
   }
@@ -808,16 +834,4 @@ class _EmploymentMeta extends StatelessWidget {
       ],
     );
   }
-}
-
-IconData _employmentColumnIcon(EmploymentColumn column) {
-  return switch (column) {
-    EmploymentColumn.jobs => Icons.work_outline_rounded,
-    EmploymentColumn.fairs => Icons.groups_rounded,
-    EmploymentColumn.lectures => Icons.campaign_rounded,
-    EmploymentColumn.notices ||
-    EmploymentColumn.news ||
-    EmploymentColumn.publicNotices ||
-    EmploymentColumn.grassroots => Icons.article_outlined,
-  };
 }

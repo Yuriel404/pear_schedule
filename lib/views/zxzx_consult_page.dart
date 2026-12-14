@@ -15,6 +15,7 @@ import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
 import '../widgets/feature_disclaimer_gate.dart';
+import '../widgets/image_preview_dialog.dart';
 import '../widgets/list_skeleton.dart';
 import 'zxzx_consult_ask_page.dart';
 import '../widgets/app_toast.dart';
@@ -329,12 +330,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                             ),
                         ],
                       )
-                    : Text(
-                        '向学校各部门提问，问题与答复全校可见',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11.5, color: secondary),
-                      ),
+                    : const SizedBox.shrink(),
               ),
               const SizedBox(width: 8),
               Text(
@@ -796,43 +792,46 @@ class ConsultMetaHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // 左边（部门 + 状态）吃剩余宽度：长学院名在这里折行，
-        // 该被压缩的是它，不是右边的日期。
-        Expanded(
-          child: item.zoneName.isEmpty
-              ? const SizedBox.shrink()
-              : Align(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 时间最多占 45%，超长时用 FittedBox 等比缩小；正常长度只占自身宽度，
+        // 与状态徽标紧挨着贴右。部门名用 Expanded 吃掉剩余空间，名字长了先折行。
+        final timeMaxWidth = constraints.maxWidth * 0.45;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (item.zoneName.isEmpty)
+              const Spacer()
+            else
+              Expanded(
+                child: Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: _ZoneBadge(name: item.zoneName),
                 ),
-        ),
-        const SizedBox(width: 6),
-        _StateBadge(item: item),
-        const SizedBox(width: 8),
-        // 时间是定长信息，以前给 Flexible(flex: 2) + ellipsis，遇到长学院名
-        // 就被挤成「2026/11/1…」，末端时间直接看不见。
-        // 现在给足份额，空间实在不够时用 FittedBox 等比缩小——
-        // 宁可字小一点，也不要把时间裁掉一半。
-        Flexible(
-          flex: 1,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerEnd,
-            child: Text(
-              item.displayTime,
-              maxLines: 1,
-              softWrap: false,
-              style: TextStyle(
-                fontSize: compact ? 10.5 : 11.5,
-                color: AppColors.textSecondary(context),
+              ),
+            const SizedBox(width: 6),
+            _StateBadge(item: item),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: timeMaxWidth),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerEnd,
+                child: Text(
+                  item.displayTime,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
+                  style: TextStyle(
+                    fontSize: compact ? 10.5 : 11.5,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }
@@ -1294,77 +1293,11 @@ class _QuestionCard extends StatelessWidget {
   }
 
   void _showImageUrl(BuildContext context, String url) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog.fullscreen(
-        backgroundColor: Colors.black,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: () => Navigator.of(dialogContext).pop(),
-                child: InteractiveViewer(
-                  minScale: 1,
-                  maxScale: 4,
-                  child: Center(
-                    child: Image.network(
-                      url,
-                      fit: BoxFit.contain,
-                      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: IconButton(
-                tooltip: '关闭',
-                icon: const Icon(Icons.close_rounded, color: Colors.white),
-                onPressed: () => Navigator.of(dialogContext).pop(),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    showImagePreview(context, url: url, title: '咨询配图');
   }
 
   void _showImage(BuildContext context, Uint8List bytes) {
-    // 全屏查看：原来是个无约束的 Dialog，图小于屏幕就缩在中间一小块。
-    // 改成铺满全屏、黑底、可双指缩放。
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog.fullscreen(
-        backgroundColor: Colors.black,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: () => Navigator.of(dialogContext).pop(),
-                child: InteractiveViewer(
-                  minScale: 1,
-                  maxScale: 4,
-                  child: Center(
-                    child: Image.memory(bytes, fit: BoxFit.contain),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: IconButton(
-                tooltip: '关闭',
-                icon: const Icon(Icons.close_rounded, color: Colors.white),
-                onPressed: () => Navigator.of(dialogContext).pop(),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    showImagePreview(context, bytes: bytes, title: '咨询配图');
   }
 }
 

@@ -9,6 +9,8 @@ import '../app/app_scope.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_form.dart';
+import '../widgets/image_preview_dialog.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/wrapping_dropdown_form_field.dart';
 
@@ -171,7 +173,7 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
     final title = _title.text.trim();
     final content = _content.text.trim();
     if (_zoneId == null || _typeId == null) {
-      _snack('请选择咨询区和咨询类型');
+      _snack('请选择部门和类型');
       return;
     }
     if (title.isEmpty || content.isEmpty) {
@@ -217,42 +219,6 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
     ).copyWith(counterText: '');
   }
 
-  /// 分区卡片：白底圆角，组内字段顺序排列。
-  Widget _section({String? title, required List<Widget> children}) {
-    final textPrimary = AppColors.textPrimary(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.card(context),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (title != null) ...[
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: textPrimary,
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-            for (var index = 0; index < children.length; index += 1) ...[
-              if (index > 0) const SizedBox(height: 10),
-              children[index],
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _dropdown({
     required String label,
     required String? value,
@@ -268,13 +234,6 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
       decoration: _field(label),
       dropdownColor: AppColors.dropdownSurface(context),
       onChanged: onChanged,
-    );
-  }
-
-  Widget _counter(int current, int max) {
-    return Text(
-      '$current/$max',
-      style: TextStyle(fontSize: 10.5, color: AppColors.textSecondary(context)),
     );
   }
 
@@ -301,13 +260,11 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
             if (zones.isEmpty || types.isEmpty)
-              _section(
-                title: '咨询区与类型',
+              AppFormSection(
+                title: '部门与类型',
                 children: [
                   Text(
-                    _loadingDictionaries
-                        ? '正在加载咨询区和类型…'
-                        : '咨询区或类型没有加载出来，提交前需要先拿到它们。',
+                    _loadingDictionaries ? '正在加载部门和类型…' : '部门和类型暂时不可用，请重试。',
                     style: TextStyle(fontSize: 12, color: secondary),
                   ),
                   if (!_loadingDictionaries)
@@ -322,277 +279,89 @@ class _ZxzxConsultAskPageState extends State<ZxzxConsultAskPage> {
                 ],
               )
             else
-              _section(
-                title: '咨询区与类型',
+              AppFormSection(
+                title: '部门与类型',
                 children: [
                   _dropdown(
-                    label: '咨询区（部门）',
+                    label: '部门',
                     value: _zoneId,
                     entries: zones,
                     onChanged: (value) => setState(() => _zoneId = value),
                   ),
                   _dropdown(
-                    label: '咨询类型',
+                    label: '类型',
                     value: _typeId,
                     entries: types,
                     onChanged: (value) => setState(() => _typeId = value),
                   ),
                 ],
               ),
-            _section(
+            AppFormSection(
               title: '问题',
               children: [
-                TextField(
+                AppTextField(
                   controller: _title,
+                  labelText: '标题',
+                  hintText: '一句话概括，20 字以内',
                   textInputAction: TextInputAction.next,
                   maxLength: 20,
-                  buildCounter:
-                      (
-                        context, {
-                        required currentLength,
-                        required isFocused,
-                        maxLength,
-                      }) => _counter(currentLength, 20),
-                  decoration: _field('标题', hint: '一句话概括，20 字以内'),
                 ),
-                TextField(
+                AppTextField(
                   controller: _content,
+                  labelText: '问题内容',
+                  hintText: '内容可能会被公开，切勿上传或发布隐私内容',
                   maxLines: 5,
                   maxLength: 200,
-                  buildCounter:
-                      (
-                        context, {
-                        required currentLength,
-                        required isFocused,
-                        maxLength,
-                      }) => _counter(currentLength, 200),
-                  decoration: _field('问题内容', hint: '写清时间、地点、事项经过'),
                 ),
               ],
             ),
             if (_isComplaint)
-              _section(
+              AppFormSection(
                 title: '投诉补充信息',
                 children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.accentTint(
-                        context,
-                      ).withValues(alpha: 0.72),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.assignment_outlined,
-                          size: 18,
-                          color: AppColors.accentDeep(context),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '投诉类型需要额外填写你的诉求。学校会把问题内容和'
-                            '处理诉求一起交给受理部门。',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.5,
-                              color: AppColors.textSecondary(context),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextField(
+                  AppTextField(
                     controller: _complaintRequest,
+                    labelText: '投诉诉求（必填）',
+                    hintText: '请说明希望学校如何处理，例如整改、解释或联系核实',
                     maxLines: 4,
                     maxLength: 200,
-                    buildCounter:
-                        (
-                          context, {
-                          required currentLength,
-                          required isFocused,
-                          maxLength,
-                        }) => _counter(currentLength, 200),
-                    decoration: _field(
-                      '投诉诉求',
-                      hint: '请说明希望学校如何处理，例如整改、解释或联系核实',
-                    ),
                   ),
                 ],
               ),
-            _section(
+            AppFormSection(
               title: '联系方式 可选',
               children: [
-                TextField(
+                AppTextField(
                   controller: _phone,
                   keyboardType: TextInputType.phone,
-                  decoration: _field('手机号', hint: '便于部门与你确认细节'),
-                ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 14,
-                      color: secondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        '咨询内容默认全校公开；手机号只提供给受理部门，不对外展示。',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          height: 1.5,
-                          color: secondary,
-                        ),
-                      ),
-                    ),
-                  ],
+                  labelText: '联系方式（不会公开展示）',
+                  hintText: '手机号，便于部门与你确认细节',
                 ),
               ],
             ),
-            _section(
+            AppFormSection(
               title: '配图 可选（最多 $_maxImages 张）',
               children: [
-                if (_images.isEmpty)
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _pickImage,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.accentDeep(context),
-                        backgroundColor: AppColors.cardSoft(context),
-                        side: BorderSide.none,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      icon: const Icon(
-                        Icons.add_photo_alternate_outlined,
-                        size: 18,
-                      ),
-                      label: const Text('选择图片'),
-                    ),
-                  )
-                else
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (var index = 0; index < _images.length; index += 1)
-                        Stack(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Image.memory(
-                                _images[index].$1,
-                                width: 84,
-                                height: 84,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                            Positioned(
-                              top: 0,
-                              right: 0,
-                              child: Semantics(
-                                button: true,
-                                label: '移除第 ${index + 1} 张配图',
-                                child: IconButton(
-                                  onPressed: () =>
-                                      setState(() => _images.removeAt(index)),
-                                  tooltip: '移除配图',
-                                  constraints: const BoxConstraints.tightFor(
-                                    width: 32,
-                                    height: 32,
-                                  ),
-                                  padding: const EdgeInsets.all(4),
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: Colors.black54,
-                                    foregroundColor: Colors.white,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.close_rounded,
-                                    size: 16,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      if (_images.length < _maxImages)
-                        Semantics(
-                          button: true,
-                          label: '添加配图',
-                          child: InkWell(
-                            onTap: _pickingImage ? null : _pickImage,
-                            borderRadius: BorderRadius.circular(12),
-                            child: Container(
-                              width: 84,
-                              height: 84,
-                              decoration: BoxDecoration(
-                                color: AppColors.cardSoft(context),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: _pickingImage
-                                  ? const Center(
-                                      child: SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      ),
-                                    )
-                                  : Icon(
-                                      Icons.add_rounded,
-                                      color: AppColors.textSecondary(context),
-                                    ),
-                            ),
-                          ),
-                        ),
-                    ],
+                AppPhotoPicker(
+                  images: [for (final image in _images) image.$1],
+                  maxImages: _maxImages,
+                  picking: _pickingImage,
+                  onPick: _pickImage,
+                  onRemove: (index) => setState(() => _images.removeAt(index)),
+                  onTapImage: (index) => showImagePreview(
+                    context,
+                    bytes: _images[index].$1,
+                    title: '配图 ${index + 1}',
                   ),
+                ),
               ],
-            ),
-            Text(
-              '提交后可在「我的咨询」里查看或删除。'
-              '选择“投诉”时会额外提交处理诉求，字段会随类型自动切换。',
-              style: TextStyle(fontSize: 11.5, color: secondary, height: 1.5),
             ),
           ],
         ),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _submitting ? null : _submit,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accentButtonSurface(context),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              child: _submitting
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Text('提交'),
-            ),
-          ),
+        bottomNavigationBar: AppFormSubmitBar(
+          label: '提交',
+          submitting: _submitting,
+          onPressed: _submit,
         ),
       ),
     );

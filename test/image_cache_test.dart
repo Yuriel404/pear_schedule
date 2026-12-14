@@ -11,6 +11,7 @@ import 'package:njust_schedule/services/image_cache_key.dart';
 import 'package:njust_schedule/services/image_save_service.dart';
 import 'package:njust_schedule/views/campus_tools_page.dart';
 import 'package:njust_schedule/widgets/cached_network_image.dart';
+import 'package:photo_view/photo_view.dart';
 
 const _imageUrl =
     'https://course-cdn.njust.store/NJUSTSchedule/imgs/CampusMap2.jpg';
@@ -494,7 +495,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      await tester.longPress(find.byType(InteractiveViewer));
+      await tester.longPress(find.byType(PhotoView));
       await tester.pump();
 
       expect(find.textContaining('正在保存'), findsOneWidget);

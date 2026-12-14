@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:photo_view/photo_view.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -394,21 +395,22 @@ class _CampusImagePreviewPageState extends State<_CampusImagePreviewPage> {
           // 按住不动由长按胜出，一有位移则交给 InteractiveViewer。
           behavior: HitTestBehavior.opaque,
           onLongPress: _save,
-          child: InteractiveViewer(
-            minScale: 1,
-            maxScale: _campusImageMaxScale,
-            // 放大后可以单指拖动查看局部。
-            child: Center(
-              child: CachedNetworkImage(
-                url: widget.imageUrl,
-                fit: BoxFit.contain,
-                alignment: Alignment.center,
-                decodedScale: _campusImageDecodedScale,
-                placeholder: const Center(child: CircularProgressIndicator()),
-                errorBuilder: (context, error) {
-                  return const _ImageMessage(message: '图片加载失败');
-                },
-              ),
+          child: PhotoView.customChild(
+            backgroundDecoration: BoxDecoration(
+              color: AppColors.cardSoft(context),
+            ),
+            minScale: PhotoViewComputedScale.contained,
+            initialScale: PhotoViewComputedScale.contained,
+            maxScale: PhotoViewComputedScale.contained * _campusImageMaxScale,
+            child: CachedNetworkImage(
+              url: widget.imageUrl,
+              fit: BoxFit.contain,
+              alignment: Alignment.center,
+              decodedScale: _campusImageDecodedScale,
+              placeholder: const Center(child: CircularProgressIndicator()),
+              errorBuilder: (context, error) {
+                return const _ImageMessage(message: '图片加载失败');
+              },
             ),
           ),
         ),
