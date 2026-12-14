@@ -29,6 +29,42 @@ void main() {
     return captured;
   }
 
+  testWidgets('输入框与下拉框同排时高度一致', (tester) async {
+    await pumpField(
+      tester,
+      child: SizedBox(
+        width: 320,
+        child: AppFieldRow(
+          children: [
+            Expanded(
+              child: AppTextField(
+                controller: TextEditingController(),
+                labelText: '联系人',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: AppDropdownField<String>(
+                value: 'LXFS_SJ',
+                label: '类型',
+                items: const [
+                  DropdownMenuItem(value: 'LXFS_SJ', child: Text('手机')),
+                ],
+                onChanged: (_) {},
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final textHeight = tester.getSize(find.byType(TextField)).height;
+    final dropdownHeight = tester
+        .getSize(find.byType(AppDropdownField<String>))
+        .height;
+    expect(dropdownHeight, closeTo(textHeight, 1));
+  });
+
   testWidgets('点击输入框外部会释放焦点，搜索框不会一直停在输入态', (tester) async {
     final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
@@ -180,10 +216,7 @@ void main() {
   testWidgets('输入内容字号与 AppFieldMetrics.textStyle 一致', (tester) async {
     final context = await pumpField(
       tester,
-      child: AppTextField(
-        controller: TextEditingController(),
-        hintText: '搜索',
-      ),
+      child: AppTextField(controller: TextEditingController(), hintText: '搜索'),
     );
 
     final field = tester.widget<TextField>(find.byType(TextField));

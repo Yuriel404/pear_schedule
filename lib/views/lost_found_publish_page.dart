@@ -454,7 +454,7 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
                   ],
                 ),
               ),
-              Row(
+              AppFieldRow(
                 children: [
                   Expanded(
                     flex: 3,

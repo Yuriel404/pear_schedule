@@ -96,6 +96,28 @@ InputDecoration appFieldDecoration(
   );
 }
 
+/// 同排输入框与下拉框。
+///
+/// 下拉箭头有 24 的最小按钮高度，而单行输入框的文字行高约 21；即使内边距
+/// 相同，直接放进 [Row] 也会差 2~3px。这里用 [IntrinsicHeight] 让同一排的
+/// 输入框、下拉框拉伸到相同高度，联系方式这类「姓名 + 类型」并排布局一律
+/// 用它，不再各自猜高度。
+class AppFieldRow extends StatelessWidget {
+  const AppFieldRow({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+}
+
 /// 与 [AppTextField] 同口径的下拉选择框。
 ///
 /// 页面不再自己写 `InputDecorator + DropdownButton`，也不单独指定圆角、填充、
@@ -124,14 +146,23 @@ class AppDropdownField<T> extends StatelessWidget {
       decoration: appFieldDecoration(
         context,
         labelText: label,
-        contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        // 与 AppTextField 用同一套内边距：之前下拉框给 8/6 的上下内边距，
+        // 再叠一个 48 的 itemHeight，放在联系方式这种「输入框 + 下拉框」同排
+        // 的位置就会比输入框高一截。
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 12,
+        ),
         enabled: enabled,
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           value: value,
           isExpanded: true,
-          itemHeight: 48,
+          isDense: true,
+          itemHeight: null,
+          // 与输入框的前缀图标同尺寸；默认 24 的箭头会把下拉框撑高 3px。
+          iconSize: AppFieldMetrics.iconSize,
           hint: hint == null
               ? null
               : Text(
