@@ -21,6 +21,12 @@ enum ScheduleMoreAction {
 
   /// 新建日程。
   createAgenda,
+
+  /// 显示 / 隐藏姓名。
+  toggleStudentName,
+
+  /// 叠加同学课表 / 调整叠加显示。
+  overlayPeers,
 }
 
 /// 「更多」菜单的项。
@@ -31,6 +37,10 @@ List<PopupMenuEntry<ScheduleMoreAction>> scheduleMoreMenuItems(
   BuildContext context, {
   required bool dayMode,
   required bool wholeSemester,
+  bool canToggleStudentName = false,
+  bool hideStudentName = false,
+  bool canOverlayPeers = false,
+  bool peersVisible = false,
 }) {
   return [
     // 单日视图与周课表是同一个页面的两种看法，放在最前，与下面的整学期切换
@@ -61,6 +71,24 @@ List<PopupMenuEntry<ScheduleMoreAction>> scheduleMoreMenuItems(
         label: wholeSemester ? '单周课表' : '整学期课表',
       ),
     ),
+    if (canToggleStudentName)
+      PopupMenuItem<ScheduleMoreAction>(
+        value: ScheduleMoreAction.toggleStudentName,
+        child: _MenuItemRow(
+          icon: hideStudentName
+              ? Icons.visibility_outlined
+              : Icons.visibility_off_outlined,
+          label: hideStudentName ? '显示姓名' : '隐藏姓名',
+        ),
+      ),
+    if (canOverlayPeers)
+      PopupMenuItem<ScheduleMoreAction>(
+        value: ScheduleMoreAction.overlayPeers,
+        child: _MenuItemRow(
+          icon: peersVisible ? Icons.layers_rounded : Icons.layers_outlined,
+          label: peersVisible ? '调整叠加显示' : '叠加同学课表',
+        ),
+      ),
     const PopupMenuItem<ScheduleMoreAction>(
       value: ScheduleMoreAction.share,
       child: _MenuItemRow(icon: Icons.ios_share_rounded, label: '分享课表图片'),
@@ -85,12 +113,20 @@ class ScheduleMoreMenuButton extends StatelessWidget {
     required this.onSelected,
     this.compact = false,
     this.foreground,
+    this.canToggleStudentName = false,
+    this.hideStudentName = false,
+    this.canOverlayPeers = false,
+    this.peersVisible = false,
   });
 
   final bool dayMode;
   final bool wholeSemester;
   final ValueChanged<ScheduleMoreAction> onSelected;
   final bool compact;
+  final bool canToggleStudentName;
+  final bool hideStudentName;
+  final bool canOverlayPeers;
+  final bool peersVisible;
 
   /// 图标颜色。抬头卡上要走 Hero 智能前景色，工具条上走正文色。
   final Color? foreground;
@@ -122,6 +158,10 @@ class ScheduleMoreMenuButton extends StatelessWidget {
           context,
           dayMode: dayMode,
           wholeSemester: wholeSemester,
+          canToggleStudentName: canToggleStudentName,
+          hideStudentName: hideStudentName,
+          canOverlayPeers: canOverlayPeers,
+          peersVisible: peersVisible,
         ),
       ),
     );
