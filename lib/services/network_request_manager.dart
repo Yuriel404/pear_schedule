@@ -103,6 +103,7 @@ class _PendingRequest<T> {
     required this.requestTimeout,
     required this.queueTimeout,
     required this.label,
+    required this.circuitKey,
   });
 
   final RequestPriority priority;
@@ -112,6 +113,7 @@ class _PendingRequest<T> {
   final Duration requestTimeout;
   final Duration queueTimeout;
   final String label;
+  final String circuitKey;
 }
 
 class _LaneState {
@@ -120,8 +122,12 @@ class _LaneState {
   final RequestLaneConfig config;
   final List<_PendingRequest<dynamic>> queue = [];
   int active = 0;
+  final Map<String, _CircuitState> circuits = {};
+}
+
+class _CircuitState {
   int consecutiveFailures = 0;
-  DateTime? circuitOpenUntil;
+  DateTime? openUntil;
 }
 
 /// 统一网络请求管理器。
@@ -185,6 +191,20 @@ class RequestManager {
       queueTimeout: Duration(minutes: 2),
       requestTimeout: Duration(minutes: 10),
     ),
+    // Web 端代理配置 / 会话初始化：必须先于业务信封完成。
+    'webControl': RequestLaneConfig(
+      maxConcurrent: 1,
+      maxQueue: 16,
+      queueTimeout: Duration(seconds: 15),
+      requestTimeout: Duration(seconds: 20),
+    ),
+    // 安装包分段下载：一个逻辑下载内部允许 3~4 段并行。
+    'appUpdate': RequestLaneConfig(
+      maxConcurrent: 4,
+      maxQueue: 8,
+      queueTimeout: Duration(minutes: 1),
+      requestTimeout: Duration(minutes: 15),
+    ),
     // 网络诊断按设计独立跑。
     'diagnostic': RequestLaneConfig(
       maxConcurrent: 1,
@@ -221,8 +241,10 @@ class RequestManager {
     Duration? requestTimeout,
     Duration? queueTimeout,
     String label = '',
+    String? circuitKey,
   }) {
     final state = _lane(lane);
+    final key = circuitKey ?? lane;
     // 同一个逻辑请求内部续发（重定向 / 换票）直接执行，避免等自己。
     if (Zone.current[_reentryKey] == lane) return task();
 
@@ -237,6 +259,7 @@ class RequestManager {
         requestTimeout: requestTimeout ?? state.config.requestTimeout,
         queueTimeout: queueTimeout ?? state.config.queueTimeout,
         label: label,
+        circuitKey: key,
       );
     }
     return _awaitGatesThenEnqueue<T>(
@@ -248,6 +271,7 @@ class RequestManager {
       requestTimeout: requestTimeout ?? state.config.requestTimeout,
       queueTimeout: queueTimeout ?? state.config.queueTimeout,
       label: label,
+      circuitKey: key,
     );
   }
 
@@ -260,6 +284,7 @@ class RequestManager {
     required Duration requestTimeout,
     required Duration queueTimeout,
     required String label,
+    required String circuitKey,
   }) async {
     try {
       await Future.wait(
@@ -281,6 +306,7 @@ class RequestManager {
       requestTimeout: requestTimeout,
       queueTimeout: queueTimeout,
       label: label,
+      circuitKey: circuitKey,
     );
   }
 
@@ -292,17 +318,19 @@ class RequestManager {
     required Duration requestTimeout,
     required Duration queueTimeout,
     required String label,
+    required String circuitKey,
   }) {
     final now = _now();
-    final openUntil = state.circuitOpenUntil;
+    final circuit = state.circuits[circuitKey];
+    final openUntil = circuit?.openUntil;
     if (openUntil != null) {
       if (now.isBefore(openUntil)) {
         return Future<T>.error(
           RequestCircuitOpenException(lane, openUntil.difference(now)),
         );
       }
-      state.circuitOpenUntil = null;
-      state.consecutiveFailures = 0;
+      circuit!.openUntil = null;
+      circuit.consecutiveFailures = 0;
     }
     if (state.queue.length >= state.config.maxQueue) {
       return Future<T>.error(
@@ -318,6 +346,7 @@ class RequestManager {
       requestTimeout: requestTimeout,
       queueTimeout: queueTimeout,
       label: label,
+      circuitKey: circuitKey,
     );
     state.queue.add(pending);
     _drain(state, lane);
@@ -342,7 +371,7 @@ class RequestManager {
         continue;
       }
 
-      final openUntil = state.circuitOpenUntil;
+      final openUntil = state.circuits[pending.circuitKey]?.openUntil;
       if (openUntil != null && _now().isBefore(openUntil)) {
         pending.completer.completeError(
           RequestCircuitOpenException(lane, openUntil.difference(_now())),
@@ -379,12 +408,16 @@ class RequestManager {
     await runZoned<Future<void>>(() async {
       try {
         final value = await pending.task().timeout(pending.requestTimeout);
-        state.consecutiveFailures = 0;
+        state.circuits[pending.circuitKey]?.consecutiveFailures = 0;
         pending.completer.complete(value);
       } catch (error, stack) {
-        state.consecutiveFailures++;
-        if (state.consecutiveFailures >= state.config.failureThreshold) {
-          _openCircuit(state, lane);
+        final circuit = state.circuits.putIfAbsent(
+          pending.circuitKey,
+          _CircuitState.new,
+        );
+        circuit.consecutiveFailures++;
+        if (circuit.consecutiveFailures >= state.config.failureThreshold) {
+          _openCircuit(state, lane, pending.circuitKey, circuit);
         }
         pending.completer.completeError(error, stack);
       }
@@ -393,17 +426,25 @@ class RequestManager {
     _drain(state, lane);
   }
 
-  void _openCircuit(_LaneState state, String lane) {
+  void _openCircuit(
+    _LaneState state,
+    String lane,
+    String circuitKey,
+    _CircuitState circuit,
+  ) {
     final openFor = state.config.circuitOpenFor;
-    state.circuitOpenUntil = _now().add(openFor);
+    circuit.openUntil = _now().add(openFor);
     _diagnostics?.add(
       step: '请求车道熔断',
       detail:
-          'lane=$lane 连续失败 ${state.consecutiveFailures} 次，暂停 ${openFor.inSeconds}s',
+          'lane=$lane key=$circuitKey 连续失败 ${circuit.consecutiveFailures} 次，'
+          '暂停 ${openFor.inSeconds}s',
       isError: true,
     );
-    while (state.queue.isNotEmpty) {
-      final pending = state.queue.removeAt(0);
+    for (var index = state.queue.length - 1; index >= 0; index--) {
+      final pending = state.queue[index];
+      if (pending.circuitKey != circuitKey) continue;
+      state.queue.removeAt(index);
       pending.completer.completeError(
         RequestCircuitOpenException(lane, openFor),
       );

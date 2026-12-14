@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'managed_http_client.dart';
+
 import '../models/course_category_catalog.dart';
 import 'app_user_agent.dart';
 import 'demo_data.dart';
@@ -37,7 +39,7 @@ class CourseCategoryService {
     if (_demoSession?.active ?? false) {
       return DemoData.courseCategories;
     }
-    final client = _client ?? http.Client();
+    final client = _client ?? managedHttpClient(lane: 'content', label: '课程分类');
     final ownsClient = _client == null;
     try {
       final response = await client

@@ -1,5 +1,7 @@
 import 'package:http/http.dart' as http;
 
+import 'managed_http_client.dart';
+
 import 'app_user_agent.dart';
 import 'network_diagnostic_types.dart';
 
@@ -47,7 +49,7 @@ class NetworkDiagnosticService {
     NetworkDiagnosticTarget target,
   ) async {
     final stopwatch = Stopwatch()..start();
-    final client = http.Client();
+    final client = managedHttpClient(lane: 'diagnostic', label: '网络诊断');
     var method = 'HEAD';
     try {
       final uri = target.uri;

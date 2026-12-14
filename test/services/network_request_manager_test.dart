@@ -207,6 +207,43 @@ void main() {
     expect(started, isTrue);
   });
 
+  test('同一车道按 host 隔离熔断：一个站点挂了不拖累另一个', () async {
+    final manager = build(
+      lanes: const {
+        'a': RequestLaneConfig(
+          maxConcurrent: 1,
+          failureThreshold: 2,
+          circuitOpenFor: Duration(seconds: 30),
+        ),
+      },
+    );
+    addTearDown(manager.dispose);
+
+    for (var i = 0; i < 2; i++) {
+      await expectLater(
+        manager.run<void>(
+          lane: 'a',
+          circuitKey: 'bad.example',
+          task: () async => throw StateError('bad'),
+        ),
+        throwsStateError,
+      );
+    }
+    await expectLater(
+      manager.run<void>(
+        lane: 'a',
+        circuitKey: 'bad.example',
+        task: () async {},
+      ),
+      throwsA(isA<RequestCircuitOpenException>()),
+    );
+    await manager.run<void>(
+      lane: 'a',
+      circuitKey: 'good.example',
+      task: () async {},
+    );
+  });
+
   test('同一车道内续发不会等自己', () async {
     final manager = build(
       lanes: const {'a': RequestLaneConfig(maxConcurrent: 1)},

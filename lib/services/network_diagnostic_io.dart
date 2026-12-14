@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'network_request_manager.dart';
+
 import 'app_user_agent.dart';
 import 'network_diagnostic_types.dart';
 
@@ -112,7 +114,11 @@ class NetworkDiagnosticService {
       );
     }
 
-    final http = await _probeHttp(target.uri);
+    final http = await RequestManager.instance.run(
+      lane: 'diagnostic',
+      label: 'HTTP 探测 ${target.uri.host}',
+      task: () => _probeHttp(target.uri),
+    );
     stopwatch.stop();
     return NetworkDiagnosticResult(
       target: target,

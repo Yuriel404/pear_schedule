@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'diagnostic_sink.dart';
 import 'form_encoding.dart';
+import 'network_request_manager.dart';
 import 'network_retry.dart';
 import 'request_serial_queue.dart';
 import 'session_exception.dart';
@@ -731,13 +732,17 @@ class NjustSession {
       final reset = _resetOnNextInit;
       // 代理会话初始化不经过业务队列（它本身就是队列的前置条件），必须单独
       // 限时：否则一次挂死的 /session 会让所有请求永远等在这个 future 上。
-      final response = await _client
-          .post(
-            proxyConfig.sessionUri,
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({'reset': reset}),
-          )
-          .timeout(requestTimeout);
+      final response = await RequestManager.instance.run(
+        lane: 'webControl',
+        label: 'Web 代理会话初始化',
+        task: () => _client
+            .post(
+              proxyConfig.sessionUri,
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({'reset': reset}),
+            )
+            .timeout(requestTimeout),
+      );
       if (response.statusCode != 200) {
         final message = _extractProxyErrorMessage(response.body);
         throw Exception(message);

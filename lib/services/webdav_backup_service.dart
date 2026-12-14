@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+
+import 'managed_http_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'credential_obfuscation.dart';
@@ -75,7 +77,8 @@ class WebDavBackupEntry {
 /// 请求拖一个依赖进来，收益不如自己写清楚一点。
 class WebDavBackupService {
   WebDavBackupService({http.Client? client})
-    : _client = client ?? http.Client();
+    : _client =
+          client ?? managedHttpClient(lane: 'transfer', label: 'WebDAV 备份');
 
   final http.Client _client;
 

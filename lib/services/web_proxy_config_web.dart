@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/browser_client.dart';
 
+import 'managed_http_client.dart';
+
 class WebProxyConfig {
   const WebProxyConfig({
     required this.useCustomProxy,
@@ -39,7 +41,11 @@ Future<WebProxyConfig> getWebProxyConfig() async {
     return cached;
   }
 
-  final client = BrowserClient()..withCredentials = true;
+  final client = ManagedHttpClient(
+    BrowserClient()..withCredentials = true,
+    lane: 'webControl',
+    label: 'Web 代理配置',
+  );
   try {
     final cacheBust = DateTime.now().millisecondsSinceEpoch;
     for (final path in _runtimeConfigCandidatePaths) {

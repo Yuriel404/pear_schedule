@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+
+import 'managed_http_client.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app_user_agent.dart';
@@ -53,7 +55,8 @@ Future<Uint8List> loadCachedImageBytes(
   final meta = await _readMeta(metaFile);
 
   final ownsClient = client == null;
-  final httpClient = client ?? http.Client();
+  final httpClient =
+      client ?? managedHttpClient(lane: 'content', label: '图片缓存');
   try {
     if (!forceRefresh && cached != null) {
       if (_validatedWithin(meta, revalidateAfter)) {

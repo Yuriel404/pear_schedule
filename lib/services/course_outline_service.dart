@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:http/http.dart' as http;
 
+import 'managed_http_client.dart';
+
 import '../models/course_outline.dart';
 import 'app_user_agent.dart';
 import 'demo_data.dart';
@@ -106,7 +108,7 @@ class CourseOutlineService {
   }
 
   Future<http.Response> _get(Uri uri, {required Duration timeout}) async {
-    final client = _client ?? http.Client();
+    final client = _client ?? managedHttpClient(lane: 'content', label: '课程大纲');
     final ownsClient = _client == null;
     try {
       return await client

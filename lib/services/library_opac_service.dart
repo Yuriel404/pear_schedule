@@ -5,6 +5,8 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
+import 'managed_http_client.dart';
+
 import '../models/library_book.dart';
 
 /// 高级检索接口**明确报错**时抛出。
@@ -31,7 +33,9 @@ class LibrarySearchFailure implements Exception {
 /// 2. 馆藏接口的 `marc_no` 要**原样**拼进 query，编码成 `%2B` 反而查不到；
 /// 3. 馆藏返回的是 HTML 表格片段，不是 JSON。
 class LibraryOpacService {
-  LibraryOpacService({http.Client? client}) : _client = client ?? http.Client();
+  LibraryOpacService({http.Client? client})
+    : _client =
+          client ?? managedHttpClient(lane: 'schoolService', label: '图书馆检索');
 
   final http.Client _client;
 

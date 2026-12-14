@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'managed_http_client.dart';
+
 import 'credential_obfuscation.dart';
 import 'preferences_service.dart';
 
@@ -181,7 +183,7 @@ typedef BaiduUploadProgressCallback =
 /// access_token / refresh_token。网盘文件 API 按官方文档直接调用。
 class BaiduNetdiskService {
   BaiduNetdiskService({http.Client? client, PreferencesService? storage})
-    : _client = client ?? http.Client(),
+    : _client = client ?? managedHttpClient(lane: 'transfer', label: '百度网盘'),
       _storage = storage ?? SharedPreferencesService();
 
   static const String defaultGatewayUrl = String.fromEnvironment(

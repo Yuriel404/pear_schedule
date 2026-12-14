@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+
+import 'managed_http_client.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -366,7 +368,7 @@ class AppUpdateService {
   /// 用 `Range: bytes=0-0` 探测总长度：返回 206 且能从 `Content-Range` 解析出
   /// 总长才算支持分段；其余（200 / 缺头 / 异常）返回 null。
   Future<int?> _probeTotalLength(String url) async {
-    final client = http.Client();
+    final client = managedHttpClient(lane: 'appUpdate', label: '安装包下载');
     try {
       final request = http.Request('GET', Uri.parse(url));
       request.headers['User-Agent'] = AppUserAgent.client;
@@ -473,7 +475,7 @@ class AppUpdateService {
     required int end,
     required void Function(int count) onBytes,
   }) async {
-    final client = http.Client();
+    final client = managedHttpClient(lane: 'appUpdate', label: '安装包下载');
     try {
       final request = http.Request('GET', Uri.parse(url));
       request.headers['User-Agent'] = AppUserAgent.client;
@@ -508,7 +510,7 @@ class AppUpdateService {
     File file,
     void Function(int received, int? total)? onProgress,
   ) async {
-    final client = http.Client();
+    final client = managedHttpClient(lane: 'appUpdate', label: '安装包下载');
     try {
       final request = http.Request('GET', Uri.parse(url));
       request.headers['User-Agent'] = AppUserAgent.client;

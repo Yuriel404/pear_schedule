@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'managed_http_client.dart';
+
 import '../models/app_credits.dart';
 import '../models/common_links.dart';
 import '../models/remote_feature_flags.dart';
@@ -122,7 +124,7 @@ class RemoteContentService {
 
   /// 唯一的网络出口：所有失败都在这里被吃掉，绝不上抛。
   Future<Object?> _getJson(Uri uri, String label) async {
-    final client = _client ?? http.Client();
+    final client = _client ?? managedHttpClient(lane: 'content', label: '远程内容');
     final ownsClient = _client == null;
     try {
       final response = await client

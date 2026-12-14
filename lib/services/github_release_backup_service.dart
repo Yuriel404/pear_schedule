@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
+import 'managed_http_client.dart';
+
 import 'credential_obfuscation.dart';
 import 'preferences_service.dart';
 
@@ -108,7 +110,8 @@ class GitHubReleaseBackupService {
     http.Client? client,
     PreferencesService? storage,
     String? gatewayUrl,
-  }) : _client = client ?? http.Client(),
+  }) : _client =
+           client ?? managedHttpClient(lane: 'transfer', label: 'GitHub 备份'),
        _storage = storage ?? SharedPreferencesService(),
        _gatewayUrl = _normalizeGatewayUrl(gatewayUrl ?? defaultGatewayUrl);
 
