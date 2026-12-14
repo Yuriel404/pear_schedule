@@ -36,6 +36,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('服务条款与隐私政策'), findsOneWidget);
+    expect(
+      find.textContaining('固化'),
+      findsNothing,
+      reason: '界面不解释正文来源，标题与正文本身应自明',
+    );
     expect(find.byType(Dialog), findsNothing, reason: '应使用进入式路由页而不是弹窗');
 
     // 还没读到底：按钮禁用，点它不会关闭页面。

@@ -833,7 +833,7 @@ class SettingsPage extends StatelessWidget {
           _buildNavCard(
             context,
             title: '数据收集与隐私政策',
-            description: '数据收集开关、收集内容说明与隐私政策全文',
+            description: '数据收集开关与隐私政策全文',
             onTap: () => Navigator.of(context).push(
               appPageRoute<void>(
                 context: context,
@@ -1026,7 +1026,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
                     _buildNavCard(
                       context,
                       title: '服务条款',
-                      description: '完整条款，随安装包固化发布',
+                      description: '定义、账号与凭据、使用规范、责任限制',
                       onTap: () => _openLegalDocument(
                         context,
                         title: '梨课程服务条款',
@@ -1038,7 +1038,7 @@ class DataPrivacySettingsPage extends StatelessWidget {
                     _buildNavCard(
                       context,
                       title: '隐私政策',
-                      description: 'Android 客户端完整政策，随安装包固化发布',
+                      description: '信息处理、第三方统计、存储与你的权利',
                       onTap: () => _openLegalDocument(
                         context,
                         title: '梨课程隐私政策（Android 客户端）',
