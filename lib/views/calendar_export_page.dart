@@ -275,7 +275,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
     final shareOrigin = shareOriginOf(context);
     final confirmed = await showAppConfirmDialog(
       context,
-      title: '导出到日历',
+      title: '生成日历文件',
       message:
           '将生成包含 $eventCount 个日程的 .ics 文件，并优先用系统日历打开。\n\n'
           '文件内容包含课程名、教师、上课地点等课表信息，请谨慎分享。',

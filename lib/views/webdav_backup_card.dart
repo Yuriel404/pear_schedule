@@ -3,10 +3,14 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_sheet.dart';
+
 import '../app/app_colors.dart';
 import '../services/backup_service.dart';
 import '../services/webdav_backup_service.dart';
 import '../widgets/cloud_backup_restore_sheet.dart';
+import '../widgets/app_dialog.dart';
+import '../widgets/app_toast.dart';
 
 /// WebDAV 云端备份卡片。
 ///
@@ -180,7 +184,7 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
     final config = _config;
     if (config == null || _busy) return;
     final createdAt = entry.modified ?? DateTime.now();
-    final options = await showModalBottomSheet<CloudBackupRestoreOptions>(
+    final options = await showAppSheet<CloudBackupRestoreOptions>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -222,25 +226,23 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
   Future<void> _delete(WebDavBackupEntry entry) async {
     final config = _config;
     if (config == null || _busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除云端备份'),
-        content: Text(
-          '确定删除「${entry.name}」吗？删除后只能重新上传，无法在本机找回。',
-          style: const TextStyle(fontSize: 13, height: 1.6),
+      icon: Icons.delete_outline_rounded,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '删除云端备份',
+      content: Text('确定删除「${entry.name}」吗？删除后只能重新上传，无法在本机找回。'),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+        AppDialogAction(
+          label: '删除',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
@@ -265,25 +267,23 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
   }
 
   Future<void> _disconnect() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('停止使用这个网盘'),
-        content: const Text(
-          '只会清除本机保存的地址和账号密码，网盘里已有的备份不会删除。',
-          style: TextStyle(fontSize: 13, height: 1.6),
+      icon: Icons.link_off_rounded,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '停止使用这个网盘',
+      content: const Text('只会清除本机保存的地址和账号密码，网盘里已有的备份不会删除。'),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('停止使用'),
-          ),
-        ],
-      ),
+        AppDialogAction(
+          label: '停止使用',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     await _service.clearConfig();
@@ -313,11 +313,7 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
   TextStyle? _buttonTextStyle(BuildContext context, double fontSize) =>
       Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: fontSize);
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _toast(String message) => AppToast.show(context, message);
 
   @override
   Widget build(BuildContext context) {
@@ -430,7 +426,8 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
             FilledButton(
               onPressed: _busy ? null : () => unawaited(_connect()),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accentDeep(context),
+                backgroundColor: AppColors.accentButtonSurface(context),
+                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 18,
                   vertical: 12,
@@ -467,10 +464,10 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
       children: [
         Row(
           children: [
-            const Icon(
+            Icon(
               Icons.check_circle_rounded,
               size: 15,
-              color: Color(0xFF3E9C67),
+              color: AppColors.success(context),
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -500,7 +497,8 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
             FilledButton.icon(
               onPressed: _busy ? null : () => unawaited(_upload()),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accentDeep(context),
+                backgroundColor: AppColors.accentButtonSurface(context),
+                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 11,

@@ -16,6 +16,7 @@ import '../services/peer_schedule_service.dart';
 import '../services/room_service.dart';
 import '../services/share_service_base.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/common_free_grid.dart';
 
 /// 课表协作：几个人一起找共同空闲。
@@ -163,11 +164,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     });
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _toast(String message) => AppToast.show(context, message);
 
   // ---------------------------------------------------------------- 房间
 
@@ -244,47 +241,43 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     final nicknameController = TextEditingController(
       text: mine.displayOwner == '同学' ? '我' : mine.displayOwner,
     );
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('加入房间'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: codeController,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              decoration: const InputDecoration(
-                labelText: '6 位房间号',
-                hintText: '123456',
-                border: OutlineInputBorder(),
-              ),
+      icon: Icons.group_add_outlined,
+      title: '加入房间',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: codeController,
+            keyboardType: TextInputType.number,
+            maxLength: 6,
+            decoration: const InputDecoration(
+              labelText: '6 位房间号',
+              hintText: '123456',
+              border: OutlineInputBorder(),
             ),
-            TextField(
-              controller: nicknameController,
-              maxLength: 20,
-              decoration: const InputDecoration(
-                labelText: '昵称',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+          TextField(
+            controller: nicknameController,
+            maxLength: 20,
+            decoration: const InputDecoration(
+              labelText: '昵称',
+              border: OutlineInputBorder(),
             ),
-            child: const Text('加入'),
           ),
         ],
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '加入',
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     final enteredCode = codeController.text.trim();
     final enteredName = nicknameController.text.trim();
@@ -361,7 +354,10 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       _roomMessage = '';
     });
     try {
-      final room = await _rooms.updateSnapshot(session: session, snapshot: mine);
+      final room = await _rooms.updateSnapshot(
+        session: session,
+        snapshot: mine,
+      );
       if (!mounted) return;
       setState(() {
         _room = room;
@@ -381,27 +377,25 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     final session = _session;
     if (session == null) return;
     final isOwner = _room?.ownerId == session.memberId;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(isOwner ? '解散房间' : '退出房间'),
-        content: Text(
-          isOwner
-              ? '房间会被解散，其他成员的课表快照一并删除。'
-              : '退出后你会从成员列表消失，对方的共同空闲会重新计算。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
-            child: Text(isOwner ? '解散' : '退出'),
-          ),
-        ],
+      icon: Icons.logout_rounded,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: isOwner ? '解散房间' : '退出房间',
+      content: Text(
+        isOwner ? '房间会被解散，其他成员的课表快照一并删除。' : '退出后你会从成员列表消失，对方的共同空闲会重新计算。',
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: isOwner ? '解散' : '退出',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true) return;
     setState(() => _roomBusy = true);
@@ -432,23 +426,23 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   Future<void> _kickMember(RoomMember member) async {
     final session = _session;
     if (session == null) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('移除 ${member.nickname}？'),
-        content: const Text('对方的课表快照会从房间里删除，之后可以用房间号重新加入。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
-            child: const Text('移除'),
-          ),
-        ],
-      ),
+      icon: Icons.person_remove_outlined,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '移除 ${member.nickname}？',
+      content: const Text('对方的课表快照会从房间里删除，之后可以用房间号重新加入。'),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '移除',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true) return;
     try {
@@ -473,96 +467,86 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       owner: schedule.studentName ?? '我',
     );
     final code = snapshot.encode();
-    await showDialog<void>(
+    await showAppDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('我的课表码'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '把下面整段发给同学，他在「导入课表码」里粘贴即可。'
-              '码里只有课程名与时间，不含成绩和联系方式。',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: AppColors.textSecondary(dialogContext),
-              ),
+      icon: Icons.qr_code_2_rounded,
+      title: '我的课表码',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '把下面整段发给同学，他在「导入课表码」里粘贴即可。'
+            '码里只有课程名与时间，不含成绩和联系方式。',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.5,
+              color: AppColors.textSecondary(context),
             ),
-            const SizedBox(height: 10),
-            Container(
-              constraints: const BoxConstraints(maxHeight: 180),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.cardSoft(dialogContext),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  code,
-                  style: const TextStyle(fontSize: 10.5, height: 1.4),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-            },
-            child: const Text('关闭'),
           ),
-          FilledButton(
-            onPressed: () {
-              unawaited(Clipboard.setData(ClipboardData(text: code)));
-              Navigator.of(dialogContext).pop();
-              _toast('课表码已复制');
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+          const SizedBox(height: 10),
+          Container(
+            constraints: const BoxConstraints(maxHeight: 180),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppColors.cardSoft(context),
+              borderRadius: BorderRadius.circular(10),
             ),
-            child: const Text('复制'),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                code,
+                style: const TextStyle(fontSize: 10.5, height: 1.4),
+              ),
+            ),
           ),
         ],
       ),
+      actions: [
+        AppDialogAction(
+          label: '关闭',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        AppDialogAction(
+          label: '复制',
+          onPressed: () {
+            unawaited(Clipboard.setData(ClipboardData(text: code)));
+            Navigator.of(context).pop();
+            _toast('课表码已复制');
+          },
+        ),
+      ],
     );
   }
 
   Future<void> _importCode() async {
     final controller = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('导入课表码'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: controller,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                hintText: '粘贴以 NJSC1: 开头的整段文本',
-                border: OutlineInputBorder(),
-              ),
+      icon: Icons.download_rounded,
+      title: '导入课表码',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: controller,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              hintText: '粘贴以 NJSC1: 开头的整段文本',
+              border: OutlineInputBorder(),
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
-            ),
-            child: const Text('导入'),
           ),
         ],
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '导入',
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     final raw = controller.text;
     controller.dispose();
@@ -1030,10 +1014,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           ),
         ),
         if (others.isNotEmpty) ...[
-          Text(
-            '勾选要一起比较的人',
-            style: TextStyle(fontSize: 11.5, color: secondary),
-          ),
+          Text('勾选要一起比较的人', style: TextStyle(fontSize: 11.5, color: secondary)),
           for (final member in others)
             _MemberRow(
               member: member,
@@ -1321,9 +1302,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           ),
           const SizedBox(height: 8),
           Text(
-            best == null
-                ? '没有符合条件的共同空闲'
-                : _slotLabel(best, includeTime: false),
+            best == null ? '没有符合条件的共同空闲' : _slotLabel(best, includeTime: false),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(

@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_page_route.dart';
 import '../app/app_scope.dart';
 import '../app/feature_entries.dart';
 import '../app/motion_spec.dart';
@@ -17,17 +19,93 @@ import 'campus_tools_page.dart';
 import 'course_color_sets_page.dart';
 import 'exam_score_settings_page.dart';
 import 'network_channel_settings_page.dart';
+import 'settings_search_sheet.dart';
 import 'storage_cleanup_page.dart';
 import 'widget_settings_page.dart';
 import 'week_change_settings_page.dart';
 import '../repositories/settings_repository.dart';
 import '../widgets/clock_skew_notice.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/data_collection_consent.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/app_page_body.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/app_color_picker.dart';
+import '../data/legal_documents.dart';
 import '../data/theme_preset_colors.dart';
+import 'consent_document_page.dart';
+
+/// 设置搜索的页面级目的地。
+///
+/// 设置页本身是长列表，行内开关无法一一建索引；先把「二级设置页」做成可搜索
+/// 的入口，用户不必记住它在第几屏。关键词覆盖同义词（主题/配色、备份/恢复等）。
+final List<SettingsSearchEntry> _settingsSearchEntries = [
+  SettingsSearchEntry(
+    label: '备份与恢复',
+    description: '导出自定义课程、备注、背景图与设置',
+    icon: Icons.backup_rounded,
+    keywords: const ['备份', '恢复', '导出', '导入', '存档'],
+    builder: (_) => const BackupPage(),
+  ),
+  SettingsSearchEntry(
+    label: '课程配色',
+    description: '选择、复制或自定义课程颜色方案',
+    icon: Icons.palette_outlined,
+    keywords: const ['颜色', '配色', '主题色', '课程色'],
+    builder: (_) => const CourseColorSetsPage(),
+  ),
+  SettingsSearchEntry(
+    label: '组件设置',
+    description: '桌面小组件的显示内容与样式',
+    icon: Icons.widgets_outlined,
+    keywords: const ['小组件', '桌面', '组件', '主题'],
+    builder: (_) => const WidgetSettingsPage(),
+  ),
+  SettingsSearchEntry(
+    label: '网络通道',
+    description: '选择访问教务系统的网络通道并自检',
+    icon: Icons.wifi_rounded,
+    keywords: const ['网络', '通道', '代理', '自检'],
+    builder: (_) => const NetworkChannelSettingsPage(),
+  ),
+  SettingsSearchEntry(
+    label: '清理存储',
+    description: '清理缓存、临时文件与旧日志',
+    icon: Icons.cleaning_services_outlined,
+    keywords: const ['清理', '缓存', '存储', '空间', '日志'],
+    builder: (_) => const StorageCleanupPage(),
+  ),
+  SettingsSearchEntry(
+    label: '考试与成绩设置',
+    description: '成绩显示、模拟成绩与考试提醒',
+    icon: Icons.fact_check_outlined,
+    keywords: const ['成绩', '考试', '模拟', '提醒'],
+    builder: (_) => const ExamScoreSettingsPage(),
+  ),
+  SettingsSearchEntry(
+    label: '导出校历',
+    description: '把课表导出为日历文件',
+    icon: Icons.calendar_month_rounded,
+    keywords: const ['校历', '日历', '导出', 'ics'],
+    builder: (_) => const CalendarExportPage(),
+  ),
+  SettingsSearchEntry(
+    label: '周次与调课',
+    description: '开学日期、单双周与调课设置',
+    icon: Icons.date_range_rounded,
+    keywords: const ['周次', '开学', '调课', '单双周', '学期'],
+    builder: (_) => const WeekChangeSettingsPage(),
+  ),
+  SettingsSearchEntry(
+    label: '校园工具',
+    description: '校园日历、校园地图等工具入口',
+    icon: Icons.explore_outlined,
+    keywords: const ['校园', '地图', '日历', '工具'],
+    builder: (_) => const CampusToolsPage(),
+  ),
+];
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -47,536 +125,624 @@ class SettingsPage extends StatelessWidget {
         // 未登录时没有学期名，云端同步自然也就无从查起。
         final semester = AppScope.of(context).schedule.semesterName ?? '';
         final cloudSyncEnabled = AppScope.of(context).semesterSync.enabled;
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('设置'),
-            backgroundColor: Colors.transparent,
-          ),
-          body: ListView(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              16 + bottomSafePadding(context),
-            ),
-            children: [
-              // 设备时间异常：常驻状态提示，不提供关闭入口（偏差还在就一直在，
-              // 系统时间改对后自动消失）。提示条那层每天最多一次，这里则是
-              // 用户随时可以回查的"当前差多少"。
-              if (AppScope.of(context).serverClock.isAbnormal) ...[
-                ClockSkewWarningCard(
-                  offset: AppScope.of(context).serverClock.offset,
-                ),
-                const SizedBox(height: 16),
-              ],
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.shadow(context),
-                      blurRadius: 18,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+                _openSearch(context),
+            const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () =>
+                _openSearch(context),
+          },
+          child: Focus(
+            autofocus: true,
+            child: Scaffold(
+              appBar: AppBar(
+                title: const Text('设置'),
+                backgroundColor: Colors.transparent,
+                actions: [
+                  IconButton(
+                    tooltip: '搜索设置',
+                    icon: const Icon(Icons.search_rounded),
+                    onPressed: () => _openSearch(context),
+                  ),
+                ],
+              ),
+              body: AppPageBody(
+                maxWidth: 760,
+                child: ListView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    12,
+                    16,
+                    16 + bottomSafePadding(context),
+                  ),
                   children: [
-                    Text(
-                      '通用设置',
-                      style: TextStyle(
-                        color: AppColors.textPrimary(context),
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
+                    // 设备时间异常：常驻状态提示，不提供关闭入口（偏差还在就一直在，
+                    // 系统时间改对后自动消失）。提示条那层每天最多一次，这里则是
+                    // 用户随时可以回查的"当前差多少"。
+                    if (AppScope.of(context).serverClock.isAbnormal) ...[
+                      ClockSkewWarningCard(
+                        offset: AppScope.of(context).serverClock.offset,
                       ),
-                    ),
-                    const SizedBox(height: 20),
-                    _buildSettingCard(
-                      context,
-                      title: '学期开始日期',
-                      description: '用于定位当前周次与表头日期',
+                      const SizedBox(height: 16),
+                    ],
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: AppColors.card(context),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.shadow(context),
+                            blurRadius: 18,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            startDate == null
-                                ? '用于同步周次，尚未设置'
-                                : _formatDate(startDate),
+                            '通用设置',
                             style: TextStyle(
                               color: AppColors.textPrimary(context),
-                              fontSize: 22,
+                              fontSize: 18,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '建议填写该学期第 1 周星期一的日期。',
-                            style: TextStyle(
-                              color: AppColors.textSecondary(context),
-                              fontSize: 13,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          // 校历每年不同：不再在设置里复述规则，给一条直达
-                          // 校历图片的入口，让学生对着官方校历核对。
-                          InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () {
-                              AppScope.of(context).diagnostics.addAction(
-                                '查看校历',
-                                detail: '设置 → 学期开始日期',
-                              );
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const CampusCalendarPage(),
-                                  settings: const RouteSettings(
-                                    name: '/calendar',
+                          const SizedBox(height: 20),
+                          _buildSettingCard(
+                            context,
+                            title: '学期开始日期',
+                            description: '用于定位当前周次与表头日期',
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  startDate == null
+                                      ? '用于同步周次，尚未设置'
+                                      : _formatDate(startDate),
+                                  style: TextStyle(
+                                    color: AppColors.textPrimary(context),
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                              );
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 2),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.calendar_month_rounded,
-                                    size: 14,
-                                    color: AppColors.accent(context),
+                                const SizedBox(height: 8),
+                                Text(
+                                  '建议填写该学期第 1 周星期一的日期。',
+                                  style: TextStyle(
+                                    color: AppColors.textSecondary(context),
+                                    fontSize: 13,
                                   ),
-                                  const SizedBox(width: 4),
+                                ),
+                                const SizedBox(height: 6),
+                                // 校历每年不同：不再在设置里复述规则，给一条直达
+                                // 校历图片的入口，让学生对着官方校历核对。
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () {
+                                    AppScope.of(context).diagnostics.addAction(
+                                      '查看校历',
+                                      detail: '设置 → 学期开始日期',
+                                    );
+                                    Navigator.of(context).push(
+                                      appPageRoute<void>(
+                                        context: context,
+                                        builder: (_) =>
+                                            const CampusCalendarPage(),
+                                        settings: const RouteSettings(
+                                          name: '/calendar',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 2,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.calendar_month_rounded,
+                                          size: 14,
+                                          color: AppColors.accentDeep(context),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          '查看校历',
+                                          style: TextStyle(
+                                            color: AppColors.accentDeep(
+                                              context,
+                                            ),
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (semester.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
                                   Text(
-                                    '查看校历',
+                                    cloudSyncEnabled
+                                        ? '$semester  来源：${AppScope.of(context).semesterSync.sourceLabel(semester)}'
+                                        : '$semester  云端同步已关闭',
                                     style: TextStyle(
-                                      color: AppColors.accent(context),
+                                      color: AppColors.textSecondary(context),
                                       fontSize: 12,
-                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ],
-                              ),
+                                const SizedBox(height: 16),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: FilledButton(
+                                    onPressed: () => _pickStartDate(
+                                      context,
+                                      initialDate: startDate,
+                                    ),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor:
+                                          AppColors.accentButtonSurface(
+                                            context,
+                                          ),
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      startDate == null ? '选择开始日期' : '修改开始日期',
+                                    ),
+                                  ),
+                                ),
+                                if (cloudSyncEnabled) ...[
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: OutlinedButton(
+                                      onPressed: () => syncSemesterStartDate(
+                                        context,
+                                        semester: semester,
+                                        manual: true,
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppColors.accentDeep(
+                                          context,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 14,
+                                        ),
+                                      ),
+                                      // 这个动作比对的是两个来源（教务处教学周历与云端校历），
+                                      // 因此不说"从云端获取"；与开关「云端开学日期同步」同口径。
+                                      child: const Text('同步开学日期'),
+                                    ),
+                                  ),
+                                ],
+                                if (startDate != null) ...[
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: OutlinedButton(
+                                      onPressed: () async {
+                                        // 清除开学日期会改变整份课表的周次换算，
+                                        // 误触后只能凭记忆重新填；先确认再执行。
+                                        final confirmed =
+                                            await showAppConfirmDialog(
+                                              context,
+                                              title: '清除开学日期',
+                                              message:
+                                                  '清除后无法按开学日期推算当前周次，课表、周次变化提醒都会受影响。\n可以稍后通过「同步开学日期」或手动填写恢复。',
+                                              confirmLabel: '清除',
+                                            );
+                                        if (!confirmed || !context.mounted) {
+                                          return;
+                                        }
+                                        await AppScope.of(
+                                          context,
+                                        ).settings.clearSemesterStartDate();
+                                      },
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppColors.danger(
+                                          context,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 14,
+                                        ),
+                                      ),
+                                      child: const Text('清除设置'),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
-                          if (semester.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              cloudSyncEnabled
-                                  ? '$semester  来源：${AppScope.of(context).semesterSync.sourceLabel(semester)}'
-                                  : '$semester  云端同步已关闭',
-                              style: TextStyle(
-                                color: AppColors.textSecondary(context),
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
                           const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton(
-                              onPressed: () => _pickStartDate(
-                                context,
-                                initialDate: startDate,
-                              ),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.accent(context),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 14,
-                                ),
-                              ),
-                              child: Text(
-                                startDate == null ? '选择开始日期' : '修改开始日期',
-                              ),
-                            ),
+                          _buildSwitchCard(
+                            context,
+                            title: '开学日期同步',
+                            description: '自动比对校历与云端，询问后更新',
+                            value: cloudSyncEnabled,
+                            onChanged: AppScope.of(
+                              context,
+                            ).semesterSync.setEnabled,
                           ),
-                          if (cloudSyncEnabled) ...[
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton(
-                                onPressed: () => syncSemesterStartDate(
-                                  context,
-                                  semester: semester,
-                                  manual: true,
-                                ),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppColors.accent(context),
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 14,
-                                  ),
-                                ),
-                                // 这个动作比对的是两个来源（教务处教学周历与云端校历），
-                                // 因此不说"从云端获取"；与开关「云端开学日期同步」同口径。
-                                child: const Text('同步开学日期'),
-                              ),
-                            ),
-                          ],
-                          if (startDate != null) ...[
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton(
-                                onPressed: AppScope.of(
-                                  context,
-                                ).settings.clearSemesterStartDate,
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 14,
-                                  ),
-                                ),
-                                child: const Text('清除设置'),
-                              ),
-                            ),
-                          ],
+                          const SizedBox(height: 16),
+                          // 重新开启入口：关闭方式除了这里，还有提示条上的
+                          // 「不再提醒」——两者写的是同一个偏好，所以放同一组里。
+                          _buildSwitchCard(
+                            context,
+                            title: '同步完成提示',
+                            description:
+                                '登录后提示「已读取课表和开学日期」，'
+                                '提示条上的「不再提醒」与这里共用同一个开关',
+                            value: AppScope.of(
+                              context,
+                            ).settings.showSyncReadyNotice,
+                            onChanged: AppScope.of(
+                              context,
+                            ).settings.setShowSyncReadyNotice,
+                          ),
+                          const SizedBox(height: 16),
+                          _buildSwitchCard(
+                            context,
+                            title: '开学日期缺失提示',
+                            description:
+                                '某学期教务处与云端都查不到开学日期时，'
+                                '登录后提示去手动设置；'
+                                '提示条上的「不再提示」与这里共用同一个开关',
+                            value: AppScope.of(
+                              context,
+                            ).settings.showSemesterDateMissingNotice,
+                            onChanged: AppScope.of(
+                              context,
+                            ).settings.setShowSemesterDateMissingNotice,
+                          ),
                         ],
                       ),
                     ),
                     const SizedBox(height: 16),
-                    _buildSwitchCard(
-                      context,
-                      title: '开学日期同步',
-                      description: '自动比对校历与云端，询问后更新',
-                      value: cloudSyncEnabled,
-                      onChanged: AppScope.of(context).semesterSync.setEnabled,
-                    ),
-                    const SizedBox(height: 16),
-                    // 重新开启入口：关闭方式除了这里，还有提示条上的
-                    // 「不再提醒」——两者写的是同一个偏好，所以放同一组里。
-                    _buildSwitchCard(
-                      context,
-                      title: '同步完成提示',
-                      description:
-                          '登录后提示「已读取课表和开学日期」，'
-                          '提示条上的「不再提醒」与这里共用同一个开关',
-                      value: AppScope.of(context).settings.showSyncReadyNotice,
-                      onChanged: AppScope.of(
-                        context,
-                      ).settings.setShowSyncReadyNotice,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildSwitchCard(
-                      context,
-                      title: '开学日期缺失提示',
-                      description:
-                          '某学期教务处与云端都查不到开学日期时，'
-                          '登录后提示去手动设置；'
-                          '提示条上的「不再提示」与这里共用同一个开关',
-                      value: AppScope.of(
-                        context,
-                      ).settings.showSemesterDateMissingNotice,
-                      onChanged: AppScope.of(
-                        context,
-                      ).settings.setShowSemesterDateMissingNotice,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.shadow(context),
-                      blurRadius: 18,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '网络',
-                      style: TextStyle(
-                        color: AppColors.textPrimary(context),
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    _buildNavCard(
-                      context,
-                      title: '网络连接方式',
-                      description: '直连、自动或仅 WebVPN，带通道自检',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const NetworkChannelSettingsPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/network-channel',
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: AppColors.card(context),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.shadow(context),
+                            blurRadius: 18,
+                            offset: const Offset(0, 10),
                           ),
-                        ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.shadow(context),
-                      blurRadius: 18,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '课表显示',
-                      style: TextStyle(
-                        color: AppColors.textPrimary(context),
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    _buildNavCard(
-                      context,
-                      title: '课表同步',
-                      description: '自动更新策略、启动时同步、上次同步时间',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const ScheduleSyncSettingsPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/schedule-sync',
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildNavCard(
-                      context,
-                      title: '时间轴与网格',
-                      description: '小节起止时间、网格横线与竖线',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const TimelineGridSettingsPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/timeline-grid',
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildNavCard(
-                      context,
-                      title: '课程卡片',
-                      description: '重叠课程偏移、备注星标、节次显示',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const CourseCardSettingsPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/course-card',
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildNavCard(
-                      context,
-                      title: '当前时刻指示',
-                      description: '进度横线、全列底色、进度底色、列描边',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const TodayIndicatorSettingsPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/today-indicator',
-                          ),
-                        ),
-                      ),
-                    ),
-                    // 桌面小组件与系统通知都是 Android 能力，浏览器里没有；
-                    // 入口留着只会让人点进一页全禁用的开关。
-                    if (!kIsWeb) ...[
-                      const SizedBox(height: 16),
-                      _buildNavCard(
-                        context,
-                        title: '桌面组件与实时通知',
-                        description: '今日课程、下一节、周课表与状态栏实时通知',
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const WidgetSettingsPage(),
-                            settings: const RouteSettings(
-                              name: '/settings/widgets',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '网络',
+                            style: TextStyle(
+                              color: AppColors.textPrimary(context),
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    _buildNavCard(
-                      context,
-                      title: '周次变化提醒',
-                      description: '下周新开课、结课与调课',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const WeekChangeSettingsPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/week-change',
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildNavCard(
-                      context,
-                      title: '地点显示',
-                      description: '隐藏「江阴」、补注教学楼',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const LocationDisplaySettingsPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/location-display',
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildNavCard(
-                      context,
-                      title: '导出到日历',
-                      description: '生成 .ics 日历文件，交给系统日历导入',
-                      onTap: () {
-                        AppScope.of(context).diagnostics.addAction('打开导出到日历');
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const CalendarExportPage(),
-                            settings: const RouteSettings(
-                              name: '/calendar-export',
+                          const SizedBox(height: 20),
+                          _buildNavCard(
+                            context,
+                            title: '网络连接方式',
+                            description: '直连、自动或仅 WebVPN，带通道自检',
+                            onTap: () => Navigator.of(context).push(
+                              appPageRoute<void>(
+                                context: context,
+                                builder: (_) =>
+                                    const NetworkChannelSettingsPage(),
+                                settings: const RouteSettings(
+                                  name: '/settings/network-channel',
+                                ),
+                              ),
                             ),
                           ),
-                        );
-                      },
+                        ],
+                      ),
                     ),
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: AppColors.card(context),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.shadow(context),
+                            blurRadius: 18,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '课表显示',
+                            style: TextStyle(
+                              color: AppColors.textPrimary(context),
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          _buildNavCard(
+                            context,
+                            title: '课表同步',
+                            description: '自动更新策略、启动时同步、上次同步时间',
+                            onTap: () => Navigator.of(context).push(
+                              appPageRoute<void>(
+                                context: context,
+                                builder: (_) =>
+                                    const ScheduleSyncSettingsPage(),
+                                settings: const RouteSettings(
+                                  name: '/settings/schedule-sync',
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          _buildNavCard(
+                            context,
+                            title: '时间轴与网格',
+                            description: '小节起止时间、网格横线与竖线',
+                            onTap: () => Navigator.of(context).push(
+                              appPageRoute<void>(
+                                context: context,
+                                builder: (_) =>
+                                    const TimelineGridSettingsPage(),
+                                settings: const RouteSettings(
+                                  name: '/settings/timeline-grid',
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          _buildNavCard(
+                            context,
+                            title: '课程卡片',
+                            description: '重叠课程偏移、备注星标、节次显示',
+                            onTap: () => Navigator.of(context).push(
+                              appPageRoute<void>(
+                                context: context,
+                                builder: (_) => const CourseCardSettingsPage(),
+                                settings: const RouteSettings(
+                                  name: '/settings/course-card',
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          _buildNavCard(
+                            context,
+                            title: '当前时刻指示',
+                            description: '进度横线、全列底色、进度底色、列描边',
+                            onTap: () => Navigator.of(context).push(
+                              appPageRoute<void>(
+                                context: context,
+                                builder: (_) =>
+                                    const TodayIndicatorSettingsPage(),
+                                settings: const RouteSettings(
+                                  name: '/settings/today-indicator',
+                                ),
+                              ),
+                            ),
+                          ),
+                          // 桌面小组件与系统通知都是 Android 能力，浏览器里没有；
+                          // 入口留着只会让人点进一页全禁用的开关。
+                          if (!kIsWeb) ...[
+                            const SizedBox(height: 16),
+                            _buildNavCard(
+                              context,
+                              title: '桌面组件与实时通知',
+                              description: '今日课程、下一节、周课表与状态栏实时通知',
+                              onTap: () => Navigator.of(context).push(
+                                appPageRoute<void>(
+                                  context: context,
+                                  builder: (_) => const WidgetSettingsPage(),
+                                  settings: const RouteSettings(
+                                    name: '/settings/widgets',
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          _buildNavCard(
+                            context,
+                            title: '周次变化提醒',
+                            description: '下周新开课、结课与调课',
+                            onTap: () => Navigator.of(context).push(
+                              appPageRoute<void>(
+                                context: context,
+                                builder: (_) => const WeekChangeSettingsPage(),
+                                settings: const RouteSettings(
+                                  name: '/settings/week-change',
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          _buildNavCard(
+                            context,
+                            title: '地点显示',
+                            description: '隐藏「江阴」、补注教学楼',
+                            onTap: () => Navigator.of(context).push(
+                              appPageRoute<void>(
+                                context: context,
+                                builder: (_) =>
+                                    const LocationDisplaySettingsPage(),
+                                settings: const RouteSettings(
+                                  name: '/settings/location-display',
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          _buildNavCard(
+                            context,
+                            title: '导出到日历',
+                            description: '生成 .ics 日历文件，交给系统日历导入',
+                            onTap: () {
+                              AppScope.of(
+                                context,
+                              ).diagnostics.addAction('打开导出到日历');
+                              Navigator.of(context).push(
+                                appPageRoute<void>(
+                                  context: context,
+                                  builder: (_) => const CalendarExportPage(),
+                                  settings: const RouteSettings(
+                                    name: '/calendar-export',
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: AppColors.card(context),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.shadow(context),
+                            blurRadius: 18,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '外观与存储',
+                            style: TextStyle(
+                              color: AppColors.textPrimary(context),
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          _buildNavCard(
+                            context,
+                            title: '主题',
+                            description: '深浅色模式、提示条样式',
+                            onTap: () => Navigator.of(context).push(
+                              appPageRoute<void>(
+                                context: context,
+                                builder: (_) => const ThemeSettingsPage(),
+                                settings: const RouteSettings(
+                                  name: '/settings/theme',
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          _buildNavCard(
+                            context,
+                            title: '底部导航栏',
+                            description: '悬浮或贴底、内容是否从下方穿过',
+                            onTap: () => Navigator.of(context).push(
+                              appPageRoute<void>(
+                                context: context,
+                                builder: (_) => const NavBarSettingsPage(),
+                                settings: const RouteSettings(
+                                  name: '/settings/nav-bar',
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          _buildNavCard(
+                            context,
+                            title: '应用中心',
+                            description: '入口布局与常用置顶',
+                            onTap: () => Navigator.of(context).push(
+                              appPageRoute<void>(
+                                context: context,
+                                builder: (_) => const AppCenterSettingsPage(),
+                                settings: const RouteSettings(
+                                  name: '/settings/app-center',
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          _buildNavCard(
+                            context,
+                            title: '缓存清理',
+                            description: '缓存占用查看、单项或一键清理',
+                            onTap: () {
+                              AppScope.of(
+                                context,
+                              ).diagnostics.addAction('打开缓存清理');
+                              Navigator.of(context).push(
+                                appPageRoute<void>(
+                                  context: context,
+                                  builder: (_) => const StorageCleanupPage(),
+                                  settings: const RouteSettings(
+                                    name: '/storage-cleanup',
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 16),
+                          _buildNavCard(
+                            context,
+                            title: '备份与恢复',
+                            description: '导出自定义课程、备注、背景图与设置',
+                            onTap: () => Navigator.of(context).push(
+                              appPageRoute<void>(
+                                context: context,
+                                builder: (_) => const BackupPage(),
+                                settings: const RouteSettings(
+                                  name: '/settings/backup',
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildAlertCard(context),
+                    const SizedBox(height: 16),
+                    _buildPrivacyCard(context),
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.shadow(context),
-                      blurRadius: 18,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '外观与存储',
-                      style: TextStyle(
-                        color: AppColors.textPrimary(context),
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    _buildNavCard(
-                      context,
-                      title: '主题',
-                      description: '深浅色模式、提示条样式',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const ThemeSettingsPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/theme',
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildNavCard(
-                      context,
-                      title: '底部导航栏',
-                      description: '悬浮或贴底、内容是否从下方穿过',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const NavBarSettingsPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/nav-bar',
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildNavCard(
-                      context,
-                      title: '应用中心',
-                      description: '入口布局与常用置顶',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const AppCenterSettingsPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/app-center',
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildNavCard(
-                      context,
-                      title: '缓存清理',
-                      description: '缓存占用查看、单项或一键清理',
-                      onTap: () {
-                        AppScope.of(context).diagnostics.addAction('打开缓存清理');
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const StorageCleanupPage(),
-                            settings: const RouteSettings(
-                              name: '/storage-cleanup',
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    _buildNavCard(
-                      context,
-                      title: '备份与恢复',
-                      description: '导出自定义课程、备注、背景图与设置',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const BackupPage(),
-                          settings: const RouteSettings(
-                            name: '/settings/backup',
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              _buildAlertCard(context),
-              const SizedBox(height: 16),
-              _buildPrivacyCard(context),
-            ],
+            ),
           ),
         );
       },
     );
+  }
+
+  Future<void> _openSearch(BuildContext context) async {
+    final entry = await showSettingsSearch(context, _settingsSearchEntries);
+    if (entry == null || !context.mounted) return;
+    await Navigator.of(
+      context,
+    ).push(appPageRoute<void>(context: context, builder: entry.builder));
   }
 
   Future<void> _pickStartDate(
@@ -667,9 +833,10 @@ class SettingsPage extends StatelessWidget {
           _buildNavCard(
             context,
             title: '数据收集与隐私政策',
-            description: '数据收集开关、收集内容说明与隐私政策全文',
+            description: '数据收集开关与隐私政策全文',
             onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
+              appPageRoute<void>(
+                context: context,
                 builder: (_) => const DataPrivacySettingsPage(),
                 settings: const RouteSettings(name: '/settings/data-privacy'),
               ),
@@ -719,7 +886,8 @@ class SettingsPage extends StatelessWidget {
             onTap: () {
               AppScope.of(context).diagnostics.addAction('打开考试与成绩提醒');
               Navigator.of(context).push(
-                MaterialPageRoute<void>(
+                appPageRoute<void>(
+                  context: context,
                   builder: (_) => const ExamScoreSettingsPage(),
                   settings: const RouteSettings(name: '/settings/exam-score'),
                 ),
@@ -857,9 +1025,26 @@ class DataPrivacySettingsPage extends StatelessWidget {
                     const SizedBox(height: 16),
                     _buildNavCard(
                       context,
+                      title: '服务条款',
+                      description: '定义、账号与凭据、使用规范、责任限制',
+                      onTap: () => _openLegalDocument(
+                        context,
+                        title: '梨课程服务条款',
+                        appBarTitle: '服务条款',
+                        content: legalTermsText,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _buildNavCard(
+                      context,
                       title: '隐私政策',
-                      description: '收集内容与完整政策（在浏览器中打开）',
-                      onTap: () => _openPrivacyPolicy(context),
+                      description: '信息处理、第三方统计、存储与你的权利',
+                      onTap: () => _openLegalDocument(
+                        context,
+                        title: '梨课程隐私政策（Android 客户端）',
+                        appBarTitle: '隐私政策',
+                        content: legalPrivacyText,
+                      ),
                     ),
                   ],
                 ),
@@ -898,10 +1083,14 @@ class DataPrivacySettingsPage extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeThumbColor: AppColors.accent(context),
+          Semantics(
+            label: title,
+            toggled: value,
+            child: Switch(
+              value: value,
+              onChanged: onChanged,
+              activeThumbColor: AppColors.accentDeep(context),
+            ),
           ),
         ],
       ),
@@ -918,20 +1107,31 @@ class DataPrivacySettingsPage extends StatelessWidget {
 
   /// 切换「后台检查」：落盘之后立刻对齐 WorkManager 的注册状态
   /// （开 → 注册周期任务，关 → 取消）。考试与成绩数据本身不动。
-  /// 用系统浏览器打开隐私政策；打不开时给出提示（与项目里其它外链同一套做法）。
-  Future<void> _openPrivacyPolicy(BuildContext context) async {
-    final dependencies = AppScope.of(context);
-    dependencies.diagnostics.addAction('查看隐私政策', detail: privacyPolicyUrl);
-    final ok = await dependencies.links.open(privacyPolicyUrl);
-    if (!context.mounted || ok) return;
-    dependencies.diagnostics.addAction(
-      '查看隐私政策  失败',
-      detail: privacyPolicyUrl,
-      isError: true,
-    );
-    ScaffoldMessenger.of(
+  /// 在应用内查看随包固化的条款；只读模式不产生新的同意记录。
+  Future<void> _openLegalDocument(
+    BuildContext context, {
+    required String title,
+    required String appBarTitle,
+    required String content,
+  }) async {
+    AppScope.of(context).diagnostics.addAction('查看$title');
+    await showConsentDocumentPage(
       context,
-    ).showSnackBar(const SnackBar(content: Text('无法打开隐私政策，请检查网络后重试')));
+      title: title,
+      appBarTitle: appBarTitle,
+      content: _withoutLeadingDocumentHeading(content),
+      acceptLabel: '关闭',
+      readOnly: true,
+      showHeader: false,
+    );
+  }
+
+  /// 正文首行的 `## 文档标题` 与导航栏标题重复时去掉它，只保留标题栏。
+  String _withoutLeadingDocumentHeading(String content) {
+    final trimmed = content.trimLeft();
+    if (!trimmed.startsWith('## ')) return content;
+    final end = trimmed.indexOf('\n\n');
+    return end == -1 ? content : trimmed.substring(end + 2);
   }
 }
 
@@ -946,7 +1146,8 @@ Widget _buildCourseColorSchemeCard(BuildContext context) {
       color: Colors.transparent,
       child: InkWell(
         onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
+          appPageRoute<void>(
+            context: context,
             builder: (_) => const CourseColorSetsPage(),
             settings: const RouteSettings(name: '/settings/theme/colors'),
           ),
@@ -1065,10 +1266,15 @@ Widget _buildSwitchCard(
           ),
         ),
         const SizedBox(width: 12),
-        Switch(
-          value: value,
-          onChanged: enabled ? onChanged : null,
-          activeThumbColor: AppColors.accent(context),
+        Semantics(
+          label: title,
+          toggled: value,
+          enabled: enabled,
+          child: Switch(
+            value: value,
+            onChanged: enabled ? onChanged : null,
+            activeThumbColor: AppColors.accentDeep(context),
+          ),
         ),
       ],
     ),
@@ -2074,16 +2280,11 @@ Future<void> _applySnackBarStyle(BuildContext context, bool floating) async {
   final settings = AppScope.of(context).settings;
   final messenger = ScaffoldMessenger.of(context);
   await settings.setFloatingSnackBar(floating);
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(
-          floating ? '提示：现在是 Toast，悬浮在内容上方' : '提示：现在是 SnackBar，贴底并撑满宽度',
-        ),
-        duration: const Duration(milliseconds: 2200),
-      ),
-    );
+  AppToast.showOn(
+    messenger,
+    floating ? '提示：现在是 Toast，悬浮在内容上方' : '提示：现在是 SnackBar，贴底并撑满宽度',
+    duration: const Duration(milliseconds: 2200),
+  );
 }
 
 /// 「时间轴与网格」二级设置页。

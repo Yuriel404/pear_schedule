@@ -7,7 +7,9 @@ import '../app/app_scope.dart';
 import '../services/storage_cleanup.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_section_card.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/list_skeleton.dart';
 
 /// 「存储与清理」：把各处能自动恢复的缓存与临时文件集中到一页。
 ///
@@ -101,12 +103,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
   void _notify(String text) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        // behavior 留空跟随主题（设置 → 主题 → 提示条样式）。
-        SnackBar(content: Text(text), duration: const Duration(seconds: 3)),
-      );
+    AppToast.showOn(messenger, text);
   }
 
   @override
@@ -117,7 +114,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
         backgroundColor: Colors.transparent,
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ListSkeleton(itemCount: 4)
           : ListView(
               padding: EdgeInsets.fromLTRB(
                 16,
@@ -154,7 +151,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                         ? null
                         : () => _clear(Set<StorageCleanupTarget>.of(_selected)),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.accentDeep(context),
+                      backgroundColor: AppColors.accentButtonSurface(context),
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/app_toast.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -26,9 +28,7 @@ class FeedbackGroupPage extends StatelessWidget {
       detail: feedbackUrl,
       isError: true,
     );
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('链接打开失败，请稍后重试')));
+    AppToast.show(context, '链接打开失败，请稍后重试', error: true);
   }
 
   @override
@@ -69,7 +69,7 @@ class FeedbackGroupPage extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '反馈群',
+                      '加入反馈群',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -94,11 +94,12 @@ class FeedbackGroupPage extends StatelessWidget {
                   child: FilledButton.icon(
                     onPressed: () => _open(context),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.accentDeep(context),
+                      backgroundColor: AppColors.accentButtonSurface(context),
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                    label: const Text('反馈群'),
+                    label: const Text('打开反馈页'),
                   ),
                 ),
                 const SizedBox(height: 10),

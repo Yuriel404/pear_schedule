@@ -6,6 +6,7 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/study_room.dart';
 import '../services/study_room_service.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 选时段、填用途、加组员，提交预约。
@@ -67,8 +68,10 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
     return (int.tryParse(parts[0]) ?? 0) * 60 + (int.tryParse(parts[1]) ?? 0);
   }
 
-  List<String> get _startOptions =>
-      [for (final slot in _slots) if (!slot.busy) slot.code];
+  List<String> get _startOptions => [
+    for (final slot in _slots)
+      if (!slot.busy) slot.code,
+  ];
 
   List<String> _endOptionsFor(String? start) {
     if (start == null) return const [];
@@ -217,10 +220,7 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
             child: CircularProgressIndicator(strokeWidth: 1.8),
           ),
           const SizedBox(width: 6),
-          Text(
-            '查询中…',
-            style: TextStyle(fontSize: 11.5, color: secondary),
-          ),
+          Text('查询中…', style: TextStyle(fontSize: 11.5, color: secondary)),
         ],
       );
     }
@@ -232,10 +232,7 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
           Icon(Icons.error_outline, size: 14, color: color),
           const SizedBox(width: 4),
           Expanded(
-            child: Text(
-              error,
-              style: TextStyle(fontSize: 11.5, color: color),
-            ),
+            child: Text(error, style: TextStyle(fontSize: 11.5, color: color)),
           ),
         ],
       );
@@ -277,7 +274,10 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
       return;
     }
     if (_members.length < room.minMembers) {
-      setState(() => _hint = '该房间至少 ${room.minCount} 人，还需要 ${room.minMembers - _members.length} 位组员');
+      setState(
+        () => _hint =
+            '该房间至少 ${room.minCount} 人，还需要 ${room.minMembers - _members.length} 位组员',
+      );
       return;
     }
 
@@ -296,9 +296,7 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
       );
       if (!mounted) return;
       if (result.ok) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(content: Text('预约成功')));
+        AppToast.show(context, '预约成功');
         Navigator.of(context).pop(true);
         return;
       }
@@ -329,7 +327,12 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
         backgroundColor: Colors.transparent,
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + bottomSafePadding(context)),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          16 + bottomSafePadding(context),
+        ),
         children: [
           Text(
             '开放 ${widget.availability.openAt}–${widget.availability.closeAt}'
@@ -398,8 +401,7 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
           const SizedBox(height: 12),
           _Section(
             title: '组员',
-            subtitle:
-                '至少 ${room.minCount} 人（含你自己），最多 ${room.maxCount} 人',
+            subtitle: '至少 ${room.minCount} 人（含你自己），最多 ${room.maxCount} 人',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -419,7 +421,9 @@ class _StudyRoomBookPageState extends State<StudyRoomBookPage> {
                     ),
                     const SizedBox(width: 8),
                     FilledButton.tonal(
-                      onPressed: _searching ? null : () => unawaited(_addMember()),
+                      onPressed: _searching
+                          ? null
+                          : () => unawaited(_addMember()),
                       child: _searching
                           ? const SizedBox(
                               width: 16,

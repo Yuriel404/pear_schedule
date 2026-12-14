@@ -4,6 +4,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/app_sheet.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/background_image_transform.dart';
@@ -22,7 +24,7 @@ class BackgroundSettingsPage extends StatelessWidget {
         !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
-    final choice = await showModalBottomSheet<_BackgroundMediaChoice>(
+    final choice = await showAppSheet<_BackgroundMediaChoice>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -269,7 +271,8 @@ class _BackgroundContent extends StatelessWidget {
                 child: FilledButton(
                   onPressed: onPick,
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.accentDeep(context),
+                    backgroundColor: AppColors.accentButtonSurface(context),
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   child: Text(hasImage ? '更换背景' : '选择背景'),

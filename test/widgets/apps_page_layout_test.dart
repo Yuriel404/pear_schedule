@@ -177,7 +177,16 @@ void main() {
 
     // 「设置」卡片的隐藏入口优先级更高，不能被编辑态吃掉。
     // 它在网格最后一行，先滚到可见位置再长按。
-    await tester.scrollUntilVisible(find.text('设置'), 300);
+    // 搜索框内部也有 Scrollable，这里必须指定页面的 CustomScrollView，
+    // 否则 scrollUntilVisible 会命中多个 Scrollable。
+    await tester.scrollUntilVisible(
+      find.text('设置'),
+      300,
+      scrollable: find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.longPress(find.text('设置'));
     await tester.pumpAndSettle();

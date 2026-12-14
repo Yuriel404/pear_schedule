@@ -82,7 +82,7 @@ class NetworkChannelSettingsPage extends StatelessWidget {
                     child: OutlinedButton(
                       onPressed: probe.isRunning ? null : probe.run,
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.accent(context),
+                        foregroundColor: AppColors.accentDeep(context),
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
                       child: Text(probe.isRunning ? '正在检测…' : '测试当前通道'),
@@ -160,8 +160,8 @@ class _ProbeStepTile extends StatelessWidget {
     // 状态色沿用项目里既有的深色取值：高饱和的 Material 原色在浅底上发飘，
     // 深色模式下也压不住。
     final color = switch (step.outcome) {
-      ChannelProbeOutcome.ok => const Color(0xFF2E7D32),
-      ChannelProbeOutcome.warning => const Color(0xFFB26A00),
+      ChannelProbeOutcome.ok => AppColors.success(context),
+      ChannelProbeOutcome.warning => AppColors.warning(context),
       ChannelProbeOutcome.failed => Theme.of(context).colorScheme.error,
       ChannelProbeOutcome.skipped => AppColors.textSecondary(context),
     };

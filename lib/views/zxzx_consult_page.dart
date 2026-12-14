@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../widgets/app_sheet.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
@@ -9,11 +11,13 @@ import '../app/app_scope.dart';
 import '../app/feature_entries.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
 import '../widgets/feature_disclaimer_gate.dart';
 import '../widgets/list_skeleton.dart';
 import 'zxzx_consult_ask_page.dart';
+import '../widgets/app_toast.dart';
 
 /// 师生服务平台（ehall 微应用 zxzxapp，在线咨询）。
 ///
@@ -59,10 +63,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     // 是"没登录""被免责声明挡住"还是"在复用缓存"。
     final diagnostics = AppScope.of(context).diagnostics;
     if (!viewModel.isLoggedIn) {
-      diagnostics.add(
-        step: '师生服务平台页面',
-        detail: '未登录，不发起加载（页面显示登录提示）',
-      );
+      diagnostics.add(step: '师生服务平台页面', detail: '未登录，不发起加载（页面显示登录提示）');
       return;
     }
     // 免责声明是使用本功能的前提；未同意时不发起任何业务请求，也不复用
@@ -159,51 +160,43 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
 
   /// 删除走两层确认：先说清后果，再要求一次不可撤销的最终确认。
   Future<void> _confirmRemove(ZxzxConsultItem item) async {
-    final proceed = await showDialog<bool>(
+    final proceed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除这条咨询'),
-        content: Text(
-          '「${item.displayTitle}」\n\n'
-          '删除后无法恢复，部门的答复也会一并消失。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('继续'),
-          ),
-        ],
+      title: '删除这条咨询',
+      content: Text(
+        '「${item.displayTitle}」\n\n'
+        '删除后无法恢复，部门的答复也会一并消失。',
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '继续',
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (proceed != true || !mounted) return;
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        final scheme = Theme.of(dialogContext).colorScheme;
-        return AlertDialog(
-          title: const Text('再次确认删除'),
-          content: const Text('此操作不可撤销，删除后这条咨询与部门答复将永久消失。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('再想想'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: scheme.error,
-                foregroundColor: scheme.onError,
-              ),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('确认删除'),
-            ),
-          ],
-        );
-      },
+      icon: Icons.delete_forever_outlined,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '再次确认删除',
+      content: const Text('此操作不可撤销，删除后这条咨询与部门答复将永久消失。'),
+      actions: [
+        AppDialogAction(
+          label: '再想想',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '确认删除',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     try {
@@ -216,11 +209,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     }
   }
 
-  void _snack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _snack(String message) => AppToast.show(context, message);
 
   @override
   Widget build(BuildContext context) {
@@ -380,7 +369,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
         selection: TextSelection.collapsed(offset: keyword.length),
       );
     }
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -883,12 +872,13 @@ class _StateBadge extends StatelessWidget {
 
   final ZxzxConsultItem item;
 
-  static const Color _doneColor = Color(0xFF2E9E6B);
-  static const Color _pendingColor = Color(0xFFE0742F);
+  static Color _doneColor(BuildContext context) => AppColors.success(context);
+  static Color _pendingColor(BuildContext context) =>
+      AppColors.warning(context);
 
   @override
   Widget build(BuildContext context) {
-    final color = item.replied ? _doneColor : _pendingColor;
+    final color = item.replied ? _doneColor(context) : _pendingColor(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       decoration: BoxDecoration(
@@ -1043,7 +1033,7 @@ class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
         backgroundColor: Colors.transparent,
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ListSkeleton(itemCount: 4)
           : _error != null
           ? _Placeholder(
               icon: Icons.error_outline_rounded,

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_sheet.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/motion_spec.dart';
@@ -13,6 +15,8 @@ import '../viewmodels/agenda_view_model.dart';
 import '../widgets/agenda_course_sheet.dart';
 import '../widgets/day_agenda_view.dart';
 import '../widgets/agenda_editor_sheet.dart';
+import '../widgets/app_dialog.dart';
+import '../widgets/app_toast.dart';
 
 /// 日程页：单日时间轴 + 未安排待办。
 ///
@@ -124,7 +128,7 @@ class _AgendaPageState extends State<AgendaPage> {
           floatingActionButton: FloatingActionButton(
             tooltip: '新建',
             onPressed: _showAddMenu,
-            backgroundColor: AppColors.accentDeep(context),
+            backgroundColor: AppColors.accentButtonSurface(context),
             foregroundColor: Colors.white,
             child: const Icon(Icons.add_rounded),
           ),
@@ -265,17 +269,14 @@ class _AgendaPageState extends State<AgendaPage> {
   void _showMovedSnack(AgendaViewModel viewModel, DateTime date) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('已保存至 ${date.month} 月 ${date.day} 日'),
-          action: SnackBarAction(
-            label: '查看',
-            onPressed: () => viewModel.selectDate(date),
-          ),
-        ),
-      );
+    AppToast.showOn(
+      messenger,
+      '已保存至 ${date.month} 月 ${date.day} 日',
+      action: SnackBarAction(
+        label: '查看',
+        onPressed: () => viewModel.selectDate(date),
+      ),
+    );
   }
 
   Widget _buildMonthRow(AgendaViewModel viewModel) {
@@ -430,7 +431,7 @@ class _AgendaPageState extends State<AgendaPage> {
 
   Future<void> _showAddMenu() async {
     final viewModel = AppScope.of(context).agenda;
-    final choice = await showModalBottomSheet<AgendaEntryKind>(
+    final choice = await showAppSheet<AgendaEntryKind>(
       context: context,
       backgroundColor: Colors.transparent,
       // 用 Material 而不是带底色的 Container：ListTile 的点击水波画在最近的
@@ -519,22 +520,23 @@ class _AgendaPageState extends State<AgendaPage> {
       _snack('没有已完成的内容');
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清空已完成？'),
-        content: Text('将永久删除 $count 条已完成待办，删除后不能恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
+      icon: Icons.delete_sweep_outlined,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '清空已完成？',
+      content: Text('将永久删除 $count 条已完成待办，删除后不能恢复。'),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '清空',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     final removed = await viewModel.clearCompleted();
@@ -595,9 +597,7 @@ class _AgendaPageState extends State<AgendaPage> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 }
 

@@ -51,9 +51,12 @@ abstract final class AppSpacing {
 }
 
 /// 卡片阴影。定位与模糊半径沿用页面既有卡片，只是收成一处。
+///
+/// 内容卡默认还带 0.5px 描边（见 `AppSectionCard`），所以阴影只负责一点点
+/// 悬浮感，不再用 blur 18 + offset 10 把每张卡都托得很高。
 abstract final class AppElevation {
-  static const double blur = 18;
-  static const Offset offset = Offset(0, 10);
+  static const double blur = 10;
+  static const Offset offset = Offset(0, 4);
 
   /// 内容卡片的阴影列表。
   static List<BoxShadow> card(BuildContext context) => <BoxShadow>[

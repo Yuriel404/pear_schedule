@@ -2,10 +2,13 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
+import '../widgets/app_toast.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../background/background_sync_copy.dart';
 import '../background/background_sync_run_log.dart';
+import '../background/background_sync_state.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
 import 'background_sync_log_page.dart';
@@ -241,16 +244,14 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
       await dependencies.restoreRemoteCachesIfUpdatedByBackground();
       await _loadLatest();
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            backgroundSyncOutcomeText(
-              outcome.failure,
-              outcome.newExams,
-              outcome.newScores,
-            ),
-          ),
+      AppToast.show(
+        context,
+        backgroundSyncOutcomeText(
+          outcome.failure,
+          outcome.newExams,
+          outcome.newScores,
         ),
+        error: outcome.failure != BackgroundSyncFailure.none,
       );
     } finally {
       if (mounted) setState(() => _checking = false);

@@ -6,12 +6,12 @@ import 'package:flutter/services.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
-import '../app/motion_spec.dart';
 import '../models/exam_entry.dart';
 import '../models/nav_bar_style.dart';
 import '../models/score_entry.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/clock_skew_notice.dart';
 import '../widgets/data_collection_consent.dart';
 import '../widgets/exam_score_alert_dialog.dart';
@@ -56,11 +56,19 @@ class _RootPageState extends State<RootPage> {
   /// 冷启动自动同步，若只盯冷启动，重新登录后就不会再触发同步。
   bool _lastSeenLoggedIn = false;
 
-  /// 记录上次点击底部「课表」的时间，用于检测双击。
-  DateTime? _lastScheduleTap;
+  /// 已经构建过的 tab 下标集合。
+  ///
+  /// 三个 tab 用 [IndexedStack] 常驻，切走再回来不会重建页面：课表滚动位置、
+  /// 单日视图开关、应用中心编辑态、登录页正在输入的内容与二维码轮询都能保住。
+  /// 但三个页面都在冷启动时立即构建会拉高首帧耗时，所以按需构建——只有访问过
+  /// 的 tab 才真正创建，没访问过的先占位。
+  final Set<int> _visitedTabs = <int>{};
 
-  /// 上一次的 tab 下标：切页动画要靠它判断「往左还是往右滑」。
-  int _lastTabIndex = 0;
+  /// 上一次按系统返回键的时间：两次以内再按一次才退出应用。
+  DateTime? _lastBackAt;
+
+  /// 记录上次点击底部「课表」的时间，用于检测双击回到当前周。
+  DateTime? _lastScheduleTap;
 
   /// 「个人」连点计数与上一次点击时间：隐藏入口用，超过 [_tapWindow] 重新计数。
   int _personalTapCount = 0;
@@ -233,14 +241,11 @@ class _RootPageState extends State<RootPage> {
       // 第 3 次给个路标：还差 4 次，免得用户点到一半不知道还要点几下。
       // 提示只停留 2 秒，不挡住底部导航栏。
       if (_personalTapCount == 3) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(
-              content: Text('再点击 4 次即可开启日志'),
-              duration: Duration(seconds: 2),
-            ),
-          );
+        AppToast.show(
+          context,
+          '再点击 4 次即可开启日志',
+          duration: const Duration(seconds: 2),
+        );
       }
       return;
     }
@@ -257,11 +262,7 @@ class _RootPageState extends State<RootPage> {
     final diagnostics = AppScope.of(context).diagnostics;
     await diagnostics.setEnabled(true);
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(content: Text('日志功能已开启！可从个人右上角进入')),
-      );
+    AppToast.show(context, '日志功能已开启！可从个人右上角进入');
   }
 
   @override
@@ -590,9 +591,18 @@ class _RootPageState extends State<RootPage> {
     _agreementDialogVisible = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final decision = await showPolicyDialog(context);
-      _agreementDialogVisible = false;
-      if (!mounted) return;
+      if (!mounted) {
+        _agreementDialogVisible = false;
+        return;
+      }
+      if (decision == PolicyDecision.deferred) {
+        // 关闭/返回只是「这次还没决定」，不是拒绝：停在未同意页，用户可再点
+        // 「阅读协议」重新进入，避免一次误触返回就把应用退出。
+        _agreementDialogVisible = false;
+        return;
+      }
       if (decision == PolicyDecision.declined) {
+        _agreementDialogVisible = false;
         setState(() {
           _agreementDeclined = true;
         });
@@ -600,9 +610,19 @@ class _RootPageState extends State<RootPage> {
         return;
       }
       // 同意协议，并按用户对数据收集的独立选择落盘（两者不绑定）。
-      await viewModel.acceptPolicy(
-        dataCollection: decision == PolicyDecision.agreedWithData,
-      );
+      //
+      // 注意：在 acceptPolicy 完成前**不能**把 _agreementDialogVisible 置回
+      // false。这段时间里任何一次 viewModel.notifyListeners（启动同步、设置
+      // 恢复等）都会重新走 _maybeShowPolicyDialog；而 acceptPolicy 落盘前
+      // needsPolicyConsent 仍是 true，于是会再叠一个未勾选的新弹窗——用户看到
+      // 的就是「点了同意又回到原点，怎么点都出不去」。
+      try {
+        await viewModel.acceptPolicy(
+          dataCollection: decision == PolicyDecision.agreedWithData,
+        );
+      } finally {
+        _agreementDialogVisible = false;
+      }
       // 同意之后才去拉更新与公告：应用还用不了的时候不该弹窗打扰。
       _maybeStartRemotePrompts();
     });
@@ -700,8 +720,8 @@ class _RootPageState extends State<RootPage> {
     _maybeShowPolicyDialog();
   }
 
-  Widget _currentPage() {
-    switch (viewModel.currentIndex) {
+  Widget _pageFor(int index) {
+    switch (index) {
       case 0:
         return const AppsPage();
       case 1:
@@ -715,21 +735,27 @@ class _RootPageState extends State<RootPage> {
 
   /// 底部导航条的点击。
   ///
-  /// 除切页外还挂着两个隐藏交互：双击「课表」回到当前周、连点「个人」开日志，
-  /// 两者都依赖这里的时间戳计数。
+  /// 除切页外还挂着两个隐藏交互：双击「课表」回到当前周、连点「个人」开日志。
+  ///
+  /// 双击只在「当前已经在课表页」时判定：这样它不会吃掉「从别的 tab 点回课表」
+  /// 的第一次点击，快速连点切页也不会误触发；命中后给一条 Toast 说明周次被改了，
+  /// 不再像旧版那样静默跳周。
   void _handleNavTap(int index) {
-    // 双击底部「课表」标签：快速回到开学日期推算的当前周。
     if (index == 1) {
       final now = DateTime.now();
+      // 只有「点之前就已经在课表页」才参与双击判定：从别的 tab 点回课表的
+      // 第一次点击不记录，否则「点回课表 + 紧接着再点一次」会被误判成双击。
+      final wasOnSchedule = viewModel.currentIndex == 1;
       final isDoubleTap =
+          wasOnSchedule &&
           _lastScheduleTap != null &&
-          viewModel.currentIndex == 1 &&
           now.difference(_lastScheduleTap!).inMilliseconds < 300;
-      _lastScheduleTap = now;
+      _lastScheduleTap = wasOnSchedule ? now : null;
       if (isDoubleTap) {
+        _lastScheduleTap = null;
         AppScope.of(context).schedule.jumpToCurrentWeek();
         AppScope.of(context).diagnostics.addAction('双击「课表」', detail: '回到当前周');
-        _lastScheduleTap = null;
+        AppToast.show(context, '已回到当前周');
         return;
       }
     } else {
@@ -742,9 +768,29 @@ class _RootPageState extends State<RootPage> {
       // 切到别的 tab 也算"夹杂了其他操作"，前面的连点作废。
       _resetPersonalTapCount();
     }
-    // 先记下「从哪来」，转场才知道该往哪边滑。
-    if (index != viewModel.currentIndex) _lastTabIndex = viewModel.currentIndex;
     viewModel.selectTab(index);
+  }
+
+  /// 系统返回键（含手势返回）的兜底。
+  ///
+  /// 根页是导航栈最底层，默认行为是直接退出应用：用户在任何 tab 误触一次返回
+  /// 就等于关 App。这里改成两级：先回到课表页（主页面），已经在课表页时再按一次
+  /// 才真正退出，中间用 SnackBar 明确告知。返回键在二级页面仍由各页面自己的
+  /// 路由处理（本回调只在根页是当前路由时触发）。
+  void _handleRootBack() {
+    if (viewModel.currentIndex != 1) {
+      viewModel.selectTab(1);
+      return;
+    }
+    final now = DateTime.now();
+    final lastBackAt = _lastBackAt;
+    if (lastBackAt != null &&
+        now.difference(lastBackAt) <= const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _lastBackAt = now;
+    AppToast.show(context, '再按一次返回键退出应用');
   }
 
   /// 连点计数期间在页面里点了任何东西（卡片、按钮、空白）就从头数。
@@ -757,6 +803,33 @@ class _RootPageState extends State<RootPage> {
   }
 
   /// 悬浮导航条（外壳、宽度上限、键盘让位都在 widget 里）。
+  /// 宽屏侧边导航。与底部胶囊共用同一组入口和切换逻辑，只是空间关系不同。
+  Widget _buildNavRail(BuildContext context) {
+    return NavigationRail(
+      selectedIndex: viewModel.currentIndex,
+      onDestinationSelected: _handleNavTap,
+      labelType: NavigationRailLabelType.all,
+      backgroundColor: AppColors.surfaceLow(context),
+      destinations: const [
+        NavigationRailDestination(
+          icon: Icon(Icons.apps_outlined),
+          selectedIcon: Icon(Icons.apps_rounded),
+          label: Text('应用'),
+        ),
+        NavigationRailDestination(
+          icon: Icon(Icons.calendar_view_week_outlined),
+          selectedIcon: Icon(Icons.calendar_view_week_rounded),
+          label: Text('课表'),
+        ),
+        NavigationRailDestination(
+          icon: Icon(Icons.person_outline_rounded),
+          selectedIcon: Icon(Icons.person_rounded),
+          label: Text('个人'),
+        ),
+      ],
+    );
+  }
+
   Widget _buildFloatingNav(BuildContext context) {
     // 贴底样式与悬浮样式共用同一套按钮，只是外壳不同（见 FloatingNavBarSlot）。
     final docked =
@@ -810,94 +883,73 @@ class _RootPageState extends State<RootPage> {
         // 底栏是否压在内容上方：悬浮 + 允许内容穿过时才为真。关掉后底栏正常
         // 占据底部空间，各页的 floatingNavBarInset() 也按同一判据返回 0。
         final navOverlaysContent = navBarOverlaysContent(context);
-        return Scaffold(
-          // 页面铺满整屏，导航条浮在上面：这才有「内容从条子身后穿过」的观感。
-          // 各 tab 页自己用 floatingNavBarInset() 留出底部空间（见浮条 widget）。
-          extendBody: navOverlaysContent,
-          body: SafeArea(
-            bottom: false,
-            child: Listener(
-              // 连点「个人」的过程中，只要在页面里点了任何东西（卡片、按钮、
-              // 空白处）就从头数：这个入口要求"连续且不夹杂其他操作"。
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _handleBodyPointerDown,
-              child: Column(
+        // 宽屏（平板横屏/桌面/Web）把底部胶囊换成侧边 NavigationRail：
+        // 手机壳拉宽后底部导航会离拇指很远，侧栏更接近桌面应用的空间关系。
+        final wide = MediaQuery.sizeOf(context).width >= 900;
+        // 访问过的 tab 才真正构建，避免冷启动一次建三个页面；建好后用
+        // IndexedStack 常驻，切走再回来不会丢状态（滚动位置、输入内容等）。
+        _visitedTabs.add(viewModel.currentIndex);
+        return PopScope(
+          // 根页默认按下返回键会直接退出应用，容易误触丢表单；改成
+          // 「先回课表页，再按一次才退出」，细节见 _handleRootBack。
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) {
+            if (didPop) return;
+            _handleRootBack();
+          },
+          child: Scaffold(
+            // 页面铺满整屏，导航条浮在上面：这才有「内容从条子身后穿过」的观感。
+            // 各 tab 页自己用 floatingNavBarInset() 留出底部空间（见浮条 widget）。
+            extendBody: navOverlaysContent && !wide,
+            body: SafeArea(
+              bottom: false,
+              child: Row(
                 children: [
-                  // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
-                  SizedBox(
-                    height: 2,
-                    child: viewModel.isAutoSyncing
-                        ? const LinearProgressIndicator(minHeight: 2)
-                        : null,
-                  ),
+                  if (wide) _buildNavRail(context),
+                  if (wide) const VerticalDivider(width: 1),
                   Expanded(
-                    // 切页像「换一张纸」：新页淡入 + 轻微横移，旧页朝反方向淡出。
-                    // 方向由 [_lastTabIndex] 决定；系统开了「减少动态效果」时时长
-                    // 归零，退化成原来的瞬时切换。
-                    child: AnimatedSwitcher(
-                      duration: MotionSpec.durationOf(context, MotionSpec.state),
-                      reverseDuration: MotionSpec.durationOf(
-                        context,
-                        MotionSpec.short,
-                      ),
-                      switchInCurve: MotionSpec.emphasizedDecelerate,
-                      switchOutCurve: MotionSpec.emphasizedAccelerate,
-                      layoutBuilder: (current, previous) => Stack(
-                        // expand：不这样 Stack 的松散约束会让页面按内容收缩，
-                        // 页面里的 Expanded / 全宽卡片就全乱了。
-                        fit: StackFit.expand,
-                        children: [...previous, ?current],
-                      ),
-                      transitionBuilder: (child, animation) {
-                        final index = child is _TabPage
-                            ? child.index
-                            : viewModel.currentIndex;
-                        final incoming = index == viewModel.currentIndex;
-                        final forward = viewModel.currentIndex >= _lastTabIndex;
-                        // 新页从侧前方滑进来，旧页往反方向退——两页朝同一边
-                        // 移动，看起来才像「换页」而不是「弹出」。
-                        final shift = incoming
-                            ? (forward ? 0.06 : -0.06)
-                            : (forward ? -0.06 : 0.06);
-                        return FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: Tween<Offset>(
-                              begin: Offset(shift, 0),
-                              end: Offset.zero,
-                            ).animate(animation),
-                            child: child,
+                    child: Listener(
+                      // 连点「个人」的过程中，只要在页面里点了任何东西（卡片、按钮、
+                      // 空白处）就从头数：这个入口要求"连续且不夹杂其他操作"。
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: _handleBodyPointerDown,
+                      child: Column(
+                        children: [
+                          // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
+                          SizedBox(
+                            height: 2,
+                            child: viewModel.isAutoSyncing
+                                ? const LinearProgressIndicator(minHeight: 2)
+                                : null,
                           ),
-                        );
-                      },
-                      child: _TabPage(
-                        key: ValueKey<int>(viewModel.currentIndex),
-                        index: viewModel.currentIndex,
-                        child: _currentPage(),
+                          Expanded(
+                            // IndexedStack 让三个 tab 常驻：切页不再销毁页面状态。
+                            // TickerMode 把非当前页的动画/ticker 停掉，避免后台空转。
+                            child: IndexedStack(
+                              index: viewModel.currentIndex,
+                              children: [
+                                for (var index = 0; index < 3; index++)
+                                  TickerMode(
+                                    key: ValueKey<int>(index),
+                                    enabled: index == viewModel.currentIndex,
+                                    child: _visitedTabs.contains(index)
+                                        ? _pageFor(index)
+                                        : const SizedBox.shrink(),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ],
               ),
             ),
+            bottomNavigationBar: wide ? null : _buildFloatingNav(context),
           ),
-          bottomNavigationBar: _buildFloatingNav(context),
         );
       },
     );
   }
-}
-
-/// 带下标的 tab 页包装。
-///
-/// [AnimatedSwitcher] 的 `transitionBuilder` 只拿得到「这个孩子」，拿不到「它排第
-/// 几」；可切页动画必须知道方向。把下标挂在页面上，转场时直接读，比去猜 key 稳。
-class _TabPage extends StatelessWidget {
-  const _TabPage({super.key, required this.index, required this.child});
-
-  final int index;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => child;
 }

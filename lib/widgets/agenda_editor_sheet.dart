@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'app_sheet.dart';
+
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../models/agenda_entry.dart';
 import '../models/course_block_data.dart';
 
@@ -25,7 +28,7 @@ Future<AgendaEditorResult?> showAgendaEditor(
   List<CourseBlockData> courseOptions = const [],
   bool allowDelete = false,
 }) {
-  return showModalBottomSheet<AgendaEditorResult>(
+  return showAppSheet<AgendaEditorResult>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
@@ -112,7 +115,9 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
         child: Container(
           decoration: BoxDecoration(
             color: AppColors.card(context),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(AppRadius.large),
+            ),
           ),
           child: SafeArea(
             top: false,
@@ -422,7 +427,7 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
   }
 
   Future<void> _pickCourse() async {
-    final selected = await showModalBottomSheet<_CourseOption>(
+    final selected = await showAppSheet<_CourseOption>(
       context: context,
       backgroundColor: Colors.transparent,
       // 用 Material 而不是带底色的 Container：ListTile 的点击水波画在最近的

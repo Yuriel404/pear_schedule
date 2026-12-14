@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+
+import '../widgets/app_sheet.dart';
 import 'package:flutter/rendering.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -12,6 +14,7 @@ import '../models/course_block_data.dart';
 import '../services/course_category_catalog.dart';
 import '../services/semester_report.dart';
 import '../widgets/app_section_card.dart';
+import '../widgets/app_toast.dart';
 
 /// 学期报告：分数 + 评级 + 六维指标 + 徽章，可导出整页长图分享。
 ///
@@ -186,7 +189,7 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
   /// 等一帧画完就截图，随后恢复。用户全程看到的是遮罩，不会看到页面塌下去。
   Future<void> _shareLong() async {
     if (_busy) return;
-    final choice = await showModalBottomSheet<_ExportChoice>(
+    final choice = await showAppSheet<_ExportChoice>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -242,7 +245,7 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
       _snack('教务只返回了一个学期，暂无可切换项');
       return;
     }
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showAppSheet<String>(
       context: context,
       showDragHandle: true,
       backgroundColor: AppColors.card(context),
@@ -299,9 +302,7 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   @override
@@ -470,7 +471,8 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
                 ? null
                 : () => unawaited(_shareLong()),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
@@ -1805,7 +1807,9 @@ class _ExportSheet extends StatefulWidget {
 }
 
 class _ExportSheetState extends State<_ExportSheet> {
-  late final Set<_ReportSection> _selected = {..._ReportSection.defaultSelection};
+  late final Set<_ReportSection> _selected = {
+    ..._ReportSection.defaultSelection,
+  };
   late bool _showIdentity = widget.showIdentity;
 
   @override
@@ -1850,10 +1854,7 @@ class _ExportSheetState extends State<_ExportSheet> {
               value: _showIdentity,
               onChanged: (value) => setState(() => _showIdentity = value),
               contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-              title: const Text(
-                '显示姓名与学号',
-                style: TextStyle(fontSize: 13.5),
-              ),
+              title: const Text('显示姓名与学号', style: TextStyle(fontSize: 13.5)),
             ),
             const Divider(height: 1),
             Flexible(
@@ -1895,10 +1896,7 @@ class _ExportSheetState extends State<_ExportSheet> {
                       child: Text(
                         '至少选一项',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: textSecondary,
-                        ),
+                        style: TextStyle(fontSize: 11.5, color: textSecondary),
                       ),
                     ),
                   FilledButton(

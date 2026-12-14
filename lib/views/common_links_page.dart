@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../widgets/app_toast.dart';
 import '../app/app_scope.dart';
 
 import '../app/app_colors.dart';
@@ -63,9 +65,7 @@ class _CommonLinksPageState extends State<CommonLinksPage> {
           16,
           24 + bottomSafePadding(context),
         ),
-        children: [
-          for (final group in _catalog.groups) _buildGroup(group),
-        ],
+        children: [for (final group in _catalog.groups) _buildGroup(group)],
       ),
     );
   }
@@ -387,8 +387,6 @@ class _LinkCard extends StatelessWidget {
       return;
     }
     diagnostics.addAction('打开链接  失败', detail: url, isError: true);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('链接打开失败')));
+    AppToast.show(context, '链接打开失败', error: true);
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/app_typography.dart';
 import '../app/motion_spec.dart';
 import '../models/nav_bar_style.dart';
 import 'bottom_safe_area.dart';
@@ -300,7 +301,7 @@ class _NavItemState extends State<_NavItem> {
     final selected = widget.selected;
     final dark = AppColors.isDark(context);
     final color = selected
-        ? AppColors.accentDeep(context)
+        ? AppColors.navSelected(context)
         : AppColors.textSecondary(context);
     return Expanded(
       child: PressScale(
@@ -330,7 +331,9 @@ class _NavItemState extends State<_NavItem> {
             decoration: BoxDecoration(
               // 选中项包一层淡色胶囊：不靠换底色，靠「一小块被点亮」来指示位置。
               color: selected
-                  ? AppColors.accentTint(context).withValues(alpha: dark ? 0.34 : 0.9)
+                  ? AppColors.accentTint(
+                      context,
+                    ).withValues(alpha: dark ? 0.34 : 0.9)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(18),
             ),
@@ -363,7 +366,7 @@ class _NavItemState extends State<_NavItem> {
                   item.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+                  style: AppType.micro.copyWith(
                     fontSize: 11.5,
                     height: 1.15,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,

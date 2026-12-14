@@ -5,6 +5,7 @@ import '../app/app_scope.dart';
 import '../app/motion_spec.dart';
 import '../data/course_color_sets.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/app_sheet.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/app_color_picker.dart';
 
@@ -165,13 +166,17 @@ class _CourseColorSetsPageState extends State<CourseColorSetsPage> {
     BuildContext context,
     List<CourseColorSet> sets,
   ) async {
-    final picked = await showModalBottomSheet<CourseColorSet>(
+    final picked = await showAppSheet<CourseColorSet>(
       context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: ListView(
-          shrinkWrap: true,
+      builder: (sheetContext) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.5,
+        minChildSize: 0.3,
+        maxChildSize: 0.92,
+        snap: true,
+        snapSizes: const [0.5, 0.92],
+        builder: (context, scrollController) => ListView(
+          controller: scrollController,
           padding: const EdgeInsets.only(bottom: 12),
           children: [
             Padding(
@@ -181,7 +186,7 @@ class _CourseColorSetsPageState extends State<CourseColorSetsPage> {
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary(sheetContext),
+                  color: AppColors.textPrimary(context),
                 ),
               ),
             ),
@@ -189,7 +194,7 @@ class _CourseColorSetsPageState extends State<CourseColorSetsPage> {
               ListTile(
                 title: Text(set.label),
                 subtitle: Text('${set.colors.length} 个颜色'),
-                onTap: () => Navigator.of(sheetContext).pop(set),
+                onTap: () => Navigator.of(context).pop(set),
               ),
           ],
         ),
@@ -290,7 +295,9 @@ class _ColorSetRow extends StatelessWidget {
                         vertical: 1,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.accentDeep(context).withValues(alpha: 0.14),
+                        color: AppColors.accentDeep(
+                          context,
+                        ).withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(5),
                       ),
                       child: Text(
@@ -661,14 +668,4 @@ class _EditableSwatch extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 供设置页在「没有可用配色集」时兜底调用。
-Future<void> openCourseColorSetsPage(BuildContext context) {
-  return Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(
-      builder: (_) => const CourseColorSetsPage(),
-      settings: const RouteSettings(name: '/settings/theme/colors'),
-    ),
-  );
 }

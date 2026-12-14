@@ -31,6 +31,8 @@ class _NoticeDialog extends StatelessWidget {
     final textSecondary = AppColors.textSecondary(context);
     return AlertDialog(
       backgroundColor: AppColors.card(context),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       title: Text(notices.length > 1 ? '公告（${notices.length}）' : '公告'),
       content: SingleChildScrollView(
         child: Column(

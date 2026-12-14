@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'app_sheet.dart';
+
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import 'detail_row.dart';
 
@@ -44,7 +47,7 @@ Future<void> showCourseDetailSheet(
   BuildContext context,
   CourseDetailSheetData data,
 ) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
@@ -56,7 +59,9 @@ Future<void> showCourseDetailSheet(
         child: Container(
           decoration: BoxDecoration(
             color: AppColors.card(context),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(AppRadius.large),
+            ),
           ),
           child: SafeArea(
             top: false,

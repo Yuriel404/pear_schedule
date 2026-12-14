@@ -7,7 +7,10 @@ import '../app/app_colors.dart';
 ///
 /// [accepted] 为 false 表示用户拒绝（或直接返回），调用方应退出功能入口。
 class ConsentDocumentResult {
-  const ConsentDocumentResult({required this.accepted, this.dontRemind = false});
+  const ConsentDocumentResult({
+    required this.accepted,
+    this.dontRemind = false,
+  });
 
   final bool accepted;
   final bool dontRemind;
@@ -32,6 +35,10 @@ Future<ConsentDocumentResult?> showConsentDocumentPage(
   bool allowDontRemind = false,
   String dontRemindTitle = '不再提醒',
   String? dontRemindDescription,
+  String? footerLinkLabel,
+  VoidCallback? onFooterLinkTap,
+  bool readOnly = false,
+  bool showHeader = true,
 }) {
   return Navigator.of(context).push<ConsentDocumentResult>(
     MaterialPageRoute(
@@ -46,6 +53,10 @@ Future<ConsentDocumentResult?> showConsentDocumentPage(
         allowDontRemind: allowDontRemind,
         dontRemindTitle: dontRemindTitle,
         dontRemindDescription: dontRemindDescription,
+        footerLinkLabel: footerLinkLabel,
+        onFooterLinkTap: onFooterLinkTap,
+        readOnly: readOnly,
+        showHeader: showHeader,
       ),
     ),
   );
@@ -63,6 +74,10 @@ class ConsentDocumentPage extends StatefulWidget {
     this.allowDontRemind = false,
     this.dontRemindTitle = '不再提醒',
     this.dontRemindDescription,
+    this.footerLinkLabel,
+    this.onFooterLinkTap,
+    this.readOnly = false,
+    this.showHeader = true,
   });
 
   /// 正文大标题（导航栏只放短标题，避免长标题被省略号截断）。
@@ -77,6 +92,22 @@ class ConsentDocumentPage extends StatefulWidget {
   final bool allowDontRemind;
   final String dontRemindTitle;
   final String? dontRemindDescription;
+
+  /// 底部可选的行内入口（例如「查看《隐私政策》」）；为空时只显示同意/拒绝。
+  ///
+  /// 协议正文里的链接如果做成可点击的富文本，页面就必须把正文改成
+  /// Widget tree；在正文末尾再放一个固定入口，既保持长文本可选中，也不会
+  /// 因为链接埋在滚动区底部而找不到。
+  final String? footerLinkLabel;
+  final VoidCallback? onFooterLinkTap;
+
+  /// 只读查看模式：不出现「同意/拒绝」与阅读进度，底部只有一个关闭按钮。
+  /// 设置页查看已发布条款时用它，避免把「查看文档」误做成一次授权。
+  final bool readOnly;
+
+  /// 是否渲染正文上方的大标题。正文首段已经带文档标题时关掉它，
+  /// 避免「导航栏标题 + 正文大标题」两层同义重复。
+  final bool showHeader;
 
   @override
   State<ConsentDocumentPage> createState() => _ConsentDocumentPageState();
@@ -132,10 +163,13 @@ class _ConsentDocumentPageState extends State<ConsentDocumentPage> {
       appBar: AppBar(title: Text(widget.appBarTitle)),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 10, 22, 14),
-            child: _Header(title: widget.title, subtitle: widget.subtitle),
-          ),
+          if (widget.showHeader)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 10, 22, 14),
+              child: _Header(title: widget.title, subtitle: widget.subtitle),
+            )
+          else
+            const SizedBox(height: 6),
           Expanded(
             child: NotificationListener<ScrollMetricsNotification>(
               onNotification: (_) {
@@ -157,11 +191,7 @@ class _ConsentDocumentPageState extends State<ConsentDocumentPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            for (
-                              var index = 0;
-                              index < blocks.length;
-                              index++
-                            )
+                            for (var index = 0; index < blocks.length; index++)
                               _ConsentBlockView(
                                 block: blocks[index],
                                 isLast: index == blocks.length - 1,
@@ -175,20 +205,47 @@ class _ConsentDocumentPageState extends State<ConsentDocumentPage> {
               ),
             ),
           ),
-          _Footer(
-            readToEnd: _readToEnd,
-            allowDontRemind: widget.allowDontRemind,
-            dontRemind: _dontRemind,
-            dontRemindTitle: widget.dontRemindTitle,
-            dontRemindDescription: widget.dontRemindDescription,
-            acceptLabel: widget.acceptLabel,
-            declineLabel: widget.declineLabel,
-            onDontRemindChanged: (value) {
-              setState(() => _dontRemind = value);
-            },
-            onDecline: () => _finish(false),
-            onAccept: () => _finish(true),
-          ),
+          if (widget.readOnly)
+            Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: AppColors.divider(context)),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => _finish(true),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                      child: Text(widget.acceptLabel),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            _Footer(
+              readToEnd: _readToEnd,
+              allowDontRemind: widget.allowDontRemind,
+              dontRemind: _dontRemind,
+              dontRemindTitle: widget.dontRemindTitle,
+              dontRemindDescription: widget.dontRemindDescription,
+              footerLinkLabel: widget.footerLinkLabel,
+              onFooterLinkTap: widget.onFooterLinkTap,
+              acceptLabel: widget.acceptLabel,
+              declineLabel: widget.declineLabel,
+              onDontRemindChanged: (value) {
+                setState(() => _dontRemind = value);
+              },
+              onDecline: () => _finish(false),
+              onAccept: () => _finish(true),
+            ),
         ],
       ),
     );
@@ -238,6 +295,8 @@ class _Footer extends StatelessWidget {
     required this.dontRemind,
     required this.dontRemindTitle,
     required this.dontRemindDescription,
+    required this.footerLinkLabel,
+    required this.onFooterLinkTap,
     required this.acceptLabel,
     required this.declineLabel,
     required this.onDontRemindChanged,
@@ -250,6 +309,8 @@ class _Footer extends StatelessWidget {
   final bool dontRemind;
   final String dontRemindTitle;
   final String? dontRemindDescription;
+  final String? footerLinkLabel;
+  final VoidCallback? onFooterLinkTap;
   final String acceptLabel;
   final String declineLabel;
   final ValueChanged<bool> onDontRemindChanged;
@@ -287,6 +348,19 @@ class _Footer extends StatelessWidget {
                   );
                 },
               ),
+              if (footerLinkLabel?.trim().isNotEmpty ?? false)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: onFooterLinkTap,
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(footerLinkLabel!.trim()),
+                  ),
+                ),
               if (allowDontRemind) ...[
                 const SizedBox(height: 6),
                 Material(
@@ -388,7 +462,9 @@ List<TextSpan> _consentSpans(String text, TextStyle style) {
   var cursor = 0;
   for (final match in pattern.allMatches(text)) {
     if (match.start > cursor) {
-      spans.add(TextSpan(text: text.substring(cursor, match.start), style: style));
+      spans.add(
+        TextSpan(text: text.substring(cursor, match.start), style: style),
+      );
     }
     spans.add(
       TextSpan(
@@ -410,11 +486,17 @@ List<_ConsentBlock> _parseConsentBlocks(String source) {
   return [
     for (final block in normalized.split(RegExp(r'\n\s*\n')))
       if (block.trim().isNotEmpty)
-        _ConsentBlock(_kindOf(block.trim()), block.trim()),
+        _ConsentBlock(
+          _kindOf(block.trim()),
+          block.trim().startsWith('## ')
+              ? block.trim().substring(3).trim()
+              : block.trim(),
+        ),
   ];
 }
 
 _ConsentBlockKind _kindOf(String block) {
+  if (block.startsWith('## ')) return _ConsentBlockKind.heading;
   if (block.startsWith('版本：') || block.startsWith('生效日期：')) {
     return _ConsentBlockKind.meta;
   }

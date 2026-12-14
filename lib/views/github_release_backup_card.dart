@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../widgets/app_sheet.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
@@ -9,6 +11,8 @@ import '../services/backup_service.dart';
 import '../services/github_oauth_link_service.dart';
 import '../services/github_release_backup_service.dart';
 import '../widgets/cloud_backup_restore_sheet.dart';
+import '../widgets/app_dialog.dart';
+import '../widgets/app_toast.dart';
 
 class GitHubReleaseBackupCard extends StatefulWidget {
   const GitHubReleaseBackupCard({
@@ -207,7 +211,7 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
             ? '没有找到可访问的私有仓库，可以创建新仓库或安装 GitHub App。'
             : null;
       });
-      final choice = await showModalBottomSheet<_RepositoryChoice>(
+      final choice = await showAppSheet<_RepositoryChoice>(
         context: context,
         showDragHandle: true,
         builder: (_) => _RepositoryPicker(
@@ -253,26 +257,26 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
   Future<void> _createRepository() async {
     final user = _user;
     if (user == null || _busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('创建私有备份仓库'),
-        content: Text(
-          '将在 ${user.login} 下创建私有仓库 '
-          '${GitHubReleaseBackupService.defaultRepositoryName}，'
-          '并初始化默认分支用于保存 Release。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('创建'),
-          ),
-        ],
+      icon: Icons.add_link_rounded,
+      title: '创建私有备份仓库',
+      content: Text(
+        '将在 ${user.login} 下创建私有仓库 '
+        '${GitHubReleaseBackupService.defaultRepositoryName}，'
+        '并初始化默认分支用于保存 Release。',
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '创建',
+          variant: AppDialogActionVariant.primary,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     setState(() {
@@ -369,7 +373,7 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
         _toast('GitHub Release 里还没有梨课程备份');
         return;
       }
-      final version = await showModalBottomSheet<GitHubBackupVersion>(
+      final version = await showAppSheet<GitHubBackupVersion>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
@@ -389,7 +393,7 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
         ),
       );
       if (version == null || !mounted) return;
-      final options = await showModalBottomSheet<CloudBackupRestoreOptions>(
+      final options = await showAppSheet<CloudBackupRestoreOptions>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
@@ -422,25 +426,26 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
   }
 
   Future<void> _disconnect() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清除 GitHub 授权'),
-        content: const Text(
-          '会清除本机保存的 GitHub 登录、刷新令牌和已选仓库。'
-          'GitHub 上已有的备份不会被删除，下次使用时需要重新授权并选择仓库。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清除'),
-          ),
-        ],
+      icon: Icons.link_off_rounded,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '清除 GitHub 授权',
+      content: const Text(
+        '会清除本机保存的 GitHub 登录、刷新令牌和已选仓库。'
+        'GitHub 上已有的备份不会被删除，下次使用时需要重新授权并选择仓库。',
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '清除',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     await _service.disconnect();
@@ -455,11 +460,7 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
     _toast('已清除 GitHub 授权，云端备份未删除');
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _toast(String message) => AppToast.show(context, message);
 
   String _describe(Object error) =>
       error.toString().replaceFirst('Exception: ', '');
@@ -570,10 +571,10 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
             const SizedBox(height: 8),
             Text(
               _error!,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 height: 1.5,
-                color: Color(0xFFB42318),
+                color: AppColors.danger(context),
               ),
             ),
           ],

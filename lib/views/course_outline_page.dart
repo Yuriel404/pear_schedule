@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_toast.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/course_outline.dart';
@@ -184,9 +186,7 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
     if (!mounted) return;
     setState(() => _openingBrowser = false);
     if (!opened) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('无法打开浏览器，请稍后重试')));
+      AppToast.show(context, '无法打开浏览器，请稍后重试', error: true);
     }
   }
 

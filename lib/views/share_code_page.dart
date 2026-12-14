@@ -11,6 +11,7 @@ import '../models/section_clock.dart';
 import '../models/share_payload.dart';
 import '../services/share_code_service.dart';
 import '../widgets/app_section_card.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 分享码：导入外部课表、把自己的课表换成短码分享出去。
@@ -108,7 +109,9 @@ class _ShareCodePageState extends State<ShareCodePage> {
           courses: result.payload.courses,
           warnings: result.payload.warnings,
         );
-        _previewSource = result.owner.isEmpty ? '本站分享' : '本站分享，来自 ${result.owner}';
+        _previewSource = result.owner.isEmpty
+            ? '本站分享'
+            : '本站分享，来自 ${result.owner}';
       });
     } on ShareCodeException catch (error) {
       _showError(error.message);
@@ -137,7 +140,8 @@ class _ShareCodePageState extends State<ShareCodePage> {
     var added = 0;
     var skipped = 0;
     for (final course in courses) {
-      final key = '${course.dayIndex}|${course.startSection}|'
+      final key =
+          '${course.dayIndex}|${course.startSection}|'
           '${course.sectionCount}|${course.title.trim()}|'
           '${course.location.trim()}';
       if (existing.contains(key)) {
@@ -156,12 +160,9 @@ class _ShareCodePageState extends State<ShareCodePage> {
     });
     _wakeupController.clear();
     _siteController.clear();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          skipped == 0 ? '已导入 $added 条课程' : '已导入 $added 条课程，跳过 $skipped 条重复课程',
-        ),
-      ),
+    AppToast.show(
+      context,
+      skipped == 0 ? '已导入 $added 条课程' : '已导入 $added 条课程，跳过 $skipped 条重复课程',
     );
   }
 
@@ -197,7 +198,6 @@ class _ShareCodePageState extends State<ShareCodePage> {
       if (mounted) setState(() => _creating = false);
     }
   }
-
 
   /// 组装节次时间表。只取有真实钟点的节次，「网课」这类占位行不进日历。
   List<ShareSectionTime> _sectionTimes() {
@@ -264,9 +264,7 @@ class _ShareCodePageState extends State<ShareCodePage> {
     if (link == null) return;
     await Clipboard.setData(ClipboardData(text: link.url));
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('链接已复制')));
+    AppToast.show(context, '链接已复制');
   }
 
   Future<void> _shareIcsLink() async {
@@ -286,9 +284,7 @@ class _ShareCodePageState extends State<ShareCodePage> {
     if (created == null) return;
     await Clipboard.setData(ClipboardData(text: created.code));
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('分享码已复制')));
+    AppToast.show(context, '分享码已复制');
   }
 
   Future<void> _shareCreated() async {
@@ -312,11 +308,19 @@ class _ShareCodePageState extends State<ShareCodePage> {
         backgroundColor: Colors.transparent,
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + bottomSafePadding(context)),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          24 + bottomSafePadding(context),
+        ),
         children: [
           if (!available) const _NoticeCard(text: '分享服务未配置，导入与导出暂不可用。'),
           if (_error.isNotEmpty)
-            _NoticeCard(text: _error, color: Theme.of(context).colorScheme.error),
+            _NoticeCard(
+              text: _error,
+              color: Theme.of(context).colorScheme.error,
+            ),
           _SectionCard(
             title: '导入 WakeUp 口令',
             subtitle: '把同学分享的口令粘贴到这里，导入后作为自定义课程。',
@@ -445,7 +449,8 @@ class _ShareCodePageState extends State<ShareCodePage> {
           ),
           const SizedBox(height: 14),
           const _NoticeCard(
-            text: '导入的课程写入「自定义课程」，不会覆盖教务课表。'
+            text:
+                '导入的课程写入「自定义课程」，不会覆盖教务课表。'
                 '分享内容只包含课程名、教师、教室、星期、节次与周次，'
                 '不含学号、姓名与成绩。',
           ),
@@ -553,9 +558,18 @@ class _PreviewCard extends StatelessWidget {
         children: [
           _kv(context, '课表名', payload.title.isEmpty ? '未命名' : payload.title),
           _kv(context, '学校', payload.school.isEmpty ? '未提供' : payload.school),
-          _kv(context, '开学日期', payload.semesterStart.isEmpty ? '未提供' : payload.semesterStart),
-          _kv(context, '课程', '${titles.length} 门，${payload.courses.length} 个时段'),
-          if (payload.maxWeek > 0) _kv(context, '周次上限', '第 ${payload.maxWeek} 周'),
+          _kv(
+            context,
+            '开学日期',
+            payload.semesterStart.isEmpty ? '未提供' : payload.semesterStart,
+          ),
+          _kv(
+            context,
+            '课程',
+            '${titles.length} 门，${payload.courses.length} 个时段',
+          ),
+          if (payload.maxWeek > 0)
+            _kv(context, '周次上限', '第 ${payload.maxWeek} 周'),
           if (payload.sectionTimes.isNotEmpty)
             _kv(
               context,

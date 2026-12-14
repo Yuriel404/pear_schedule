@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../data/exam_score_disclaimer.dart';
+import '../widgets/app_page_body.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../services/screenshot_watch.dart';
 import '../viewmodels/scores_view_model.dart';
@@ -14,6 +17,7 @@ import '../models/score_entry.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
 import '../widgets/data_disclaimer_gate.dart';
+import '../widgets/list_skeleton.dart';
 import '../widgets/screenshot_privacy_hint.dart';
 import '../widgets/score_edit_dialog.dart';
 import 'score_report_page.dart';
@@ -78,11 +82,7 @@ class _ScoresPageState extends State<ScoresPage> {
   void _toggleSimulationVisibility() {
     final next = !viewModel.simulationVisible;
     setState(() => viewModel.simulationVisible = next);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(next ? '已显示模拟成绩' : '已切回教务原始成绩（模拟数据已保留）')),
-      );
+    AppToast.show(context, next ? '已显示模拟成绩' : '已切回教务原始成绩（模拟数据已保留）');
   }
 
   /// 保存模拟成绩到独立存档；重启 App 后仍然有效。
@@ -90,9 +90,7 @@ class _ScoresPageState extends State<ScoresPage> {
     final messenger = ScaffoldMessenger.of(context);
     await viewModel.saveSimulations();
     if (!mounted) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('模拟成绩已保存，重启后仍有效')));
+    AppToast.showOn(messenger, '模拟成绩已保存，重启后仍有效');
   }
 
   /// 清除全部模拟成绩（含已保存的），回到教务原始数据。
@@ -106,9 +104,7 @@ class _ScoresPageState extends State<ScoresPage> {
     if (!confirmed || !mounted) return;
     await viewModel.clearAllSimulations();
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('已清除全部模拟成绩')));
+    AppToast.show(context, '已清除全部模拟成绩');
   }
 
   /// 点击某一行的笔：编辑 / 撤销该门课的模拟成绩。
@@ -155,9 +151,7 @@ class _ScoresPageState extends State<ScoresPage> {
     try {
       final result = await viewModel.refreshCourseTeachers();
       if (!mounted) return;
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(result.message)));
+      AppToast.showOn(messenger, result.message);
     } finally {
       if (mounted) setState(() => _syncingTeachers = false);
     }
@@ -229,29 +223,35 @@ class _ScoresPageState extends State<ScoresPage> {
               ),
               IconButton(
                 tooltip: '生成成绩单图片',
-                icon: const Icon(Icons.ios_share_rounded),
+                icon: const Hero(
+                  tag: 'score-report-share',
+                  child: Icon(Icons.ios_share_rounded),
+                ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const ScoreReportPage()),
                 ),
               ),
             ],
           ),
-          body: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              16 + bottomSafePadding(context),
-            ),
-            child: _buildBody(
-              context: context,
-              semesters: semesters,
-              groupedScores: groupedScores,
-              globalStats: viewModel.buildStats(
-                viewModel.displayScores,
-                cetScore: viewModel.isGraduateAccount
-                    ? null
-                    : viewModel.cetScore,
+          body: AppPageBody(
+            maxWidth: 820,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                16 + bottomSafePadding(context),
+              ),
+              child: _buildBody(
+                context: context,
+                semesters: semesters,
+                groupedScores: groupedScores,
+                globalStats: viewModel.buildStats(
+                  viewModel.displayScores,
+                  cetScore: viewModel.isGraduateAccount
+                      ? null
+                      : viewModel.cetScore,
+                ),
               ),
             ),
           ),
@@ -277,7 +277,7 @@ class _ScoresPageState extends State<ScoresPage> {
     }
 
     if (viewModel.isLoading && viewModel.displayScores.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const ListSkeleton(itemCount: 5);
     }
 
     if (viewModel.displayScores.isEmpty) {
@@ -770,6 +770,7 @@ class _StatChip extends StatelessWidget {
         style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.w600,
+          fontFeatures: const [FontFeature.tabularFigures()],
           color: AppColors.textSecondary(context),
         ),
       ),
@@ -801,14 +802,8 @@ class _GlobalStatsPanel extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow(context),
-            blurRadius: 16,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        boxShadow: AppElevation.card(context),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

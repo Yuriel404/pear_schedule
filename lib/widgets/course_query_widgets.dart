@@ -2,7 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'app_sheet.dart';
+
 import '../app/app_colors.dart';
+import '../app/motion_spec.dart';
 import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
@@ -85,12 +88,6 @@ InputDecoration querySearchDecoration(
         : null,
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
   );
-}
-
-/// 把当前关键词塞进输入框时保留光标位置，避免每次重建跳到行首。
-TextEditingController queryTextController(String text) {
-  return TextEditingController(text: text)
-    ..selection = TextSelection.collapsed(offset: text.length);
 }
 
 /// 结果区：列表 / 课表两种视图，外加本地周次筛选。
@@ -253,7 +250,7 @@ class _ViewSwitchButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final highlighted = viewModel.viewSwitchHintVisible;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
+      duration: MotionSpec.durationOf(context, MotionSpec.short),
       decoration: BoxDecoration(
         color: highlighted
             ? AppColors.accentDeep(context).withValues(alpha: 0.18)
@@ -1047,7 +1044,7 @@ void showCourseQueryDetails(
     sectionCount: block.sectionCount,
     weeks: block.activeWeeks,
   );
-  showModalBottomSheet<void>(
+  showAppSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
     builder: (sheetContext) {

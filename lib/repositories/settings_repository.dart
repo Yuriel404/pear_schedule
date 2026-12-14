@@ -84,7 +84,7 @@ abstract class SettingsRepository extends Repository {
   /// 政策有**实质**变化时把这个数字 +1：所有用户（包括已同意旧版的老用户）
   /// 下次启动时会再看到一次政策弹窗，重新做出选择；仅措辞微调不必动它。
   /// 这与「每次启动都弹」是两回事——后者是骚扰，前者是必要的重新告知。
-  static const int currentPolicyVersion = 2;
+  static const int currentPolicyVersion = 3;
 
   DateTime? get semesterStartDate;
   double get scheduleBackgroundOpacity;

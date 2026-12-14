@@ -3,15 +3,19 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../data/exam_score_disclaimer.dart';
 import '../viewmodels/exams_view_model.dart';
+import '../widgets/app_page_body.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/course_code_link.dart';
 import '../models/exam_entry.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/data_disclaimer_gate.dart';
 import '../widgets/exam_editor_dialog.dart';
+import '../widgets/list_skeleton.dart';
 
 class ExamsPage extends StatefulWidget {
   const ExamsPage({super.key});
@@ -55,14 +59,17 @@ class _ExamsPageState extends State<ExamsPage> {
             title: Text(hasCachedExams ? '考试安排（缓存）' : '考试安排'),
             backgroundColor: Colors.transparent,
           ),
-          body: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              16 + bottomSafePadding(context),
+          body: AppPageBody(
+            maxWidth: 820,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                16 + bottomSafePadding(context),
+              ),
+              child: _buildBody(context, exams: exams),
             ),
-            child: _buildBody(context, exams: exams),
           ),
           // 自建考试不依赖教务登录：没连教务也能记补考、竞赛。
           floatingActionButton: FloatingActionButton.extended(
@@ -82,22 +89,23 @@ class _ExamsPageState extends State<ExamsPage> {
   }
 
   Future<void> _confirmDelete(ExamEntry exam) async {
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除这场考试？'),
-        content: Text('「${exam.title}」只会从你的本机删除，不影响教务数据。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      icon: Icons.delete_outline_rounded,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '删除这场考试？',
+      content: Text('「${exam.title}」只会从你的本机删除，不影响教务数据。'),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '删除',
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (ok == true) {
       await viewModel.deleteCustomExam(exam.id);
@@ -114,7 +122,7 @@ class _ExamsPageState extends State<ExamsPage> {
     }
 
     if (viewModel.isLoading && exams.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const ListSkeleton(itemCount: 4);
     }
 
     if (exams.isEmpty) {
@@ -151,7 +159,7 @@ class _ExamsPageState extends State<ExamsPage> {
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(AppRadius.card),
             boxShadow: [
               BoxShadow(
                 color: AppColors.shadow(context),
@@ -233,7 +241,7 @@ class _ExamCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         boxShadow: [
           BoxShadow(
             color: AppColors.shadow(context),

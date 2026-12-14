@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_toast.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/mentor_roster.dart';
@@ -108,7 +110,7 @@ class _MentorProfilePageState extends State<MentorProfilePage> {
     final messenger = ScaffoldMessenger.of(context);
     final ok = await _dependencies.links.open(widget.url);
     if (ok) return;
-    messenger.showSnackBar(const SnackBar(content: Text('链接打开失败')));
+    AppToast.showOn(messenger, '链接打开失败', error: true);
   }
 
   /// 取值：先按标签精确匹配（去掉空格比较，页面里写的是「姓　名」）。
@@ -216,8 +218,8 @@ class _MentorProfilePageState extends State<MentorProfilePage> {
   Widget _buildHero(MentorProfile profile) {
     final foreground = AppColors.heroOnSurface(context);
     final title = _valueOf(profile, '技术职称');
-    final category = _valueOf(profile, '导师类别') ??
-        (widget.isDoctoral ? '博导' : null);
+    final category =
+        _valueOf(profile, '导师类别') ?? (widget.isDoctoral ? '博导' : null);
     final college = _valueOf(profile, '所在学院');
     final areas = profile.researchAreas;
 
@@ -275,11 +277,7 @@ class _MentorProfilePageState extends State<MentorProfilePage> {
             const SizedBox(height: 5),
             Text(
               areas,
-              style: TextStyle(
-                color: foreground,
-                fontSize: 12.5,
-                height: 1.55,
-              ),
+              style: TextStyle(color: foreground, fontSize: 12.5, height: 1.55),
             ),
           ],
         ],
@@ -329,9 +327,7 @@ class _MentorProfilePageState extends State<MentorProfilePage> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              hasCache
-                  ? '${_error ?? '更新失败'}，下面显示的是上次缓存'
-                  : _error ?? '更新失败',
+              hasCache ? '${_error ?? '更新失败'}，下面显示的是上次缓存' : _error ?? '更新失败',
               style: TextStyle(fontSize: 12, height: 1.4, color: secondary),
             ),
           ),
@@ -355,10 +351,7 @@ class _MentorProfilePageState extends State<MentorProfilePage> {
         children: [
           Icon(Icons.badge_outlined, size: 40, color: secondary),
           const SizedBox(height: 12),
-          Text(
-            '还没有取到导师档案',
-            style: TextStyle(fontSize: 13, color: secondary),
-          ),
+          Text('还没有取到导师档案', style: TextStyle(fontSize: 13, color: secondary)),
           const SizedBox(height: 8),
           TextButton(
             onPressed: _loading ? null : () => unawaited(_refresh()),

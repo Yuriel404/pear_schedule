@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_sheet.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../data/schedule_data.dart';
@@ -121,13 +123,40 @@ class _CourseLocationPageState extends State<CourseLocationPage> {
 ///
 /// 关键词之外还能到「高级搜索」里加院系 / 课程属性 / 周次 / 节次限定范围；
 /// 两者至少要有一个。
-class _CourseSearchPane extends StatelessWidget {
+class _CourseSearchPane extends StatefulWidget {
   const _CourseSearchPane({required this.viewModel});
 
   final CourseLocationViewModel viewModel;
 
   @override
+  State<_CourseSearchPane> createState() => _CourseSearchPaneState();
+}
+
+class _CourseSearchPaneState extends State<_CourseSearchPane> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.viewModel.courseNameQuery,
+  );
+
+  @override
+  void didUpdateWidget(covariant _CourseSearchPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final query = widget.viewModel.courseNameQuery;
+    if (_controller.text == query) return;
+    _controller.value = TextEditingValue(
+      text: query,
+      selection: TextSelection.collapsed(offset: query.length),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final viewModel = widget.viewModel;
     final hasResult =
         viewModel.appliedCourseNameQuery.isNotEmpty ||
         !viewModel.appliedCourseFilters.isEmpty;
@@ -140,7 +169,7 @@ class _CourseSearchPane extends StatelessWidget {
             children: [
               Expanded(
                 child: TextField(
-                  controller: queryTextController(viewModel.courseNameQuery),
+                  controller: _controller,
                   style: AppFieldMetrics.textStyle(context),
                   decoration: querySearchDecoration(
                     context,
@@ -150,6 +179,8 @@ class _CourseSearchPane extends StatelessWidget {
                   ),
                   onChanged: viewModel.updateCourseNameQuery,
                   onSubmitted: (_) => _search(context),
+                  onTapOutside: (_) =>
+                      FocusManager.instance.primaryFocus?.unfocus(),
                 ),
               ),
               const SizedBox(width: 8),
@@ -162,7 +193,8 @@ class _CourseSearchPane extends StatelessWidget {
                     ? null
                     : () => _search(context),
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.accentDeep(context),
+                  backgroundColor: AppColors.accentButtonSurface(context),
+                  foregroundColor: Colors.white,
                   disabledBackgroundColor: AppColors.divider(context),
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -230,6 +262,7 @@ class _CourseSearchPane extends StatelessWidget {
   }
 
   void _search(BuildContext context) {
+    final viewModel = widget.viewModel;
     AppScope.of(context).diagnostics.addAction(
       '查询课程上课位置',
       detail: [
@@ -269,7 +302,7 @@ class _AdvancedSearchButton extends StatelessWidget {
               side: BorderSide(color: AppColors.divider(context)),
             ),
           ),
-          onPressed: () => showModalBottomSheet<void>(
+          onPressed: () => showAppSheet<void>(
             context: context,
             isScrollControlled: true,
             backgroundColor: Colors.transparent,
@@ -593,7 +626,10 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                             Navigator.of(context).pop();
                           },
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.accentDeep(context),
+                            backgroundColor: AppColors.accentButtonSurface(
+                              context,
+                            ),
+                            foregroundColor: Colors.white,
                             minimumSize: const Size(0, 44),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),

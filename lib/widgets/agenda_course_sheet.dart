@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'app_sheet.dart';
+
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../models/agenda_entry.dart';
 import '../models/course_block_data.dart';
@@ -16,7 +19,7 @@ Future<void> showAgendaCourseSheet(
   required String timeText,
   required void Function(AgendaEntryKind kind) onAdd,
 }) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
     builder: (context) {
@@ -24,7 +27,9 @@ Future<void> showAgendaCourseSheet(
       return Container(
         decoration: BoxDecoration(
           color: AppColors.card(context),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppRadius.large),
+          ),
         ),
         child: SafeArea(
           top: false,

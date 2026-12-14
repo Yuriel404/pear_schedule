@@ -7,6 +7,7 @@ import '../app/app_scope.dart';
 import '../services/diagnostic_export_service.dart';
 import '../services/diagnostic_log.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 把响应正文的说明性信息渲染成详情页可读文本。
@@ -68,22 +69,18 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   }
 
   void _showMessage(String message, {String? copyFallback}) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          // 带按钮时 persist 默认是 true（= 永不自动消失），这里显式关掉。
-          persist: false,
-          action: copyFallback == null
-              ? null
-              : SnackBarAction(
-                  label: '改为复制',
-                  onPressed: () =>
-                      Clipboard.setData(ClipboardData(text: copyFallback)),
-                ),
-        ),
-      );
+    AppToast.show(
+      context,
+      message,
+      persist: false,
+      action: copyFallback == null
+          ? null
+          : SnackBarAction(
+              label: '改为复制',
+              onPressed: () =>
+                  Clipboard.setData(ClipboardData(text: copyFallback)),
+            ),
+    );
   }
 
   /// 导出为 txt 文件：Web 端直接下载，其他平台调用系统分享。
@@ -223,9 +220,9 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       margin: const EdgeInsets.only(bottom: 4),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.accentTint(context).withValues(
-          alpha: AppColors.isDark(context) ? 0.16 : 0.6,
-        ),
+        color: AppColors.accentTint(
+          context,
+        ).withValues(alpha: AppColors.isDark(context) ? 0.16 : 0.6),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.divider(context)),
       ),
@@ -335,7 +332,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 fontSize: 11.5,
                 height: 1.4,
                 fontWeight: FontWeight.w600,
-                color: const Color(0xFFB26A00),
+                color: AppColors.warning(context),
               ),
             ),
           ),
@@ -360,7 +357,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             icon: const Icon(Icons.ios_share_rounded, size: 18),
             label: const Text('导出并分享全部日志'),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentDeep(context),
+              backgroundColor: AppColors.accentButtonSurface(context),
+              foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
           ),
@@ -426,11 +424,11 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
     final record = entry.http;
     final textSecondary = AppColors.textSecondary(context);
     final accent = entry.isError
-        ? const Color(0xFFB42318)
+        ? AppColors.danger(context)
         : entry.isAction
         ? const Color(0xFF3A6EA5)
         : entry.isResult
-        ? const Color(0xFF2E9E6B)
+        ? AppColors.success(context)
         : AppColors.accentDeep(context);
 
     return Container(
@@ -622,9 +620,7 @@ class _DiagnosticTextPage extends StatelessWidget {
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: text));
               if (!context.mounted) return;
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(const SnackBar(content: Text('已复制全文')));
+              AppToast.show(context, '已复制全文');
             },
             icon: const Icon(Icons.copy_all_rounded),
           ),

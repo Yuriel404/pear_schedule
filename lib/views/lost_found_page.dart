@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../widgets/app_sheet.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -9,7 +11,9 @@ import '../app/app_scope.dart';
 import '../app/feature_entries.dart';
 import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/app_field.dart';
 import '../widgets/list_skeleton.dart';
 import 'lost_found_publish_page.dart';
@@ -43,10 +47,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
       } else {
         // 未登录时页面会显示「登录后可用」，不会发任何请求。
         // 没有这一行的话，日志里"点进去什么都没有"和"请求挂住了"长得一样。
-        diagnostics.add(
-          step: '失物招领页面',
-          detail: '未登录，不发起加载（页面显示登录提示）',
-        );
+        diagnostics.add(step: '失物招领页面', detail: '未登录，不发起加载（页面显示登录提示）');
       }
     });
   }
@@ -72,29 +73,24 @@ class _LostFoundPageState extends State<LostFoundPage> {
       detail = await viewModel.fetchDetail(item.wid, viewModel.typeOf(item));
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
-        );
+      AppToast.show(
+        context,
+        error.toString().replaceFirst('Exception: ', ''),
+        error: true,
+      );
       return;
     }
     if (!mounted) return;
     if (detail == null) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('这条记录已经不在了')));
+      AppToast.show(context, '这条记录已经不在了');
       return;
     }
     final updated = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) =>
-            LostFoundPublishPage(
-              editing: detail,
-              editingType: viewModel.typeOf(item),
-            ),
+        builder: (_) => LostFoundPublishPage(
+          editing: detail,
+          editingType: viewModel.typeOf(item),
+        ),
       ),
     );
     if (updated == true && mounted) {
@@ -107,40 +103,37 @@ class _LostFoundPageState extends State<LostFoundPage> {
     // 招领是「已归还」、失物是「已找到」——学校页面上就是这么写的。
     final isFound = viewModel.typeOf(item) == LostFoundType.found;
     final actionLabel = isFound ? '已归还' : '已找到';
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('标记为$actionLabel'),
-        // 学校的这两个动作实际是删除记录，说清楚避免误操作。
-        content: Text('「${item.displayTitle}」将从列表中移除，无法恢复。确定吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(actionLabel),
-          ),
-        ],
-      ),
+      icon: Icons.delete_outline_rounded,
+      iconColor: Theme.of(context).colorScheme.error,
+      title: '标记为$actionLabel',
+      // 学校的这两个动作实际是删除记录，说清楚避免误操作。
+      content: Text('「${item.displayTitle}」将从列表中移除，无法恢复。确定吗？'),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: actionLabel,
+          variant: AppDialogActionVariant.destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     try {
       await viewModel.closeItem(item);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('已标记为$actionLabel')));
+      AppToast.show(context, '已标记为$actionLabel');
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
-        );
+      AppToast.show(
+        context,
+        error.toString().replaceFirst('Exception: ', ''),
+        error: true,
+      );
     }
   }
 
@@ -150,9 +143,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
     final uri = Uri.parse(lostFoundPortalUrl);
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened && context.mounted) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('没有找到可用的浏览器')));
+      AppToast.show(context, '没有找到可用的浏览器');
     }
   }
 
@@ -266,7 +257,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
   /// 一大块屏幕，而用户多数时候只想直接看列表。
   Future<void> _showFilterSheet() async {
     final secondary = AppColors.textSecondary(context);
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => ListenableBuilder(
@@ -321,8 +312,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
                       FilterChip(
                         label: Text(category.label),
                         selected: viewModel.itemType == category.code,
-                        onSelected: (_) =>
-                            viewModel.setItemType(category.code),
+                        onSelected: (_) => viewModel.setItemType(category.code),
                       ),
                   ],
                 ),
@@ -508,106 +498,112 @@ class _LostFoundCard extends StatelessWidget {
     return Opacity(
       opacity: dimmed ? 0.55 : 1,
       child: Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Material(
+          color: AppColors.card(context),
           borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 类型徽标 + 类别 + 时间：三者都不能无限伸展，
-                      // 否则长名称 + 大字体就会把这一行撑破。
-                      Row(
-                        children: [
-                          _TypeBadge(type: type),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              item.categoryLabel,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 类型徽标 + 类别 + 时间：三者都不能无限伸展，
+                        // 否则长名称 + 大字体就会把这一行撑破。
+                        Row(
+                          children: [
+                            _TypeBadge(type: type),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                item.categoryLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: secondary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              item.displayTime,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11, color: secondary),
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: secondary,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            item.displayTime,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 10.5, color: secondary),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      // 标题不限行数：校区 + 地点 + 物品拼起来较长，
-                      // 截断会把物品名切掉，反而看不出丢的是什么。
-                      Text(
-                        item.displayTitle,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w700,
-                          color: titleColor,
-                          height: 1.35,
-                        ),
-                      ),
-                      if (item.description.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          item.description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: secondary,
-                            height: 1.45,
-                          ),
-                        ),
-                      ],
-                      if (onEdit != null || onClose != null) ...[
-                        const SizedBox(height: 2),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            if (onEdit != null)
-                              _CardAction(
-                                icon: Icons.edit_outlined,
-                                label: '编辑',
-                                onTap: onEdit!,
-                              ),
-                            if (onClose != null)
-                              _CardAction(
-                                icon: Icons.check_circle_outline_rounded,
-                                // 学校页面上：失物写「已找到」、招领写「已归还」。
-                                label: type == LostFoundType.found
-                                    ? '已归还'
-                                    : '已找到',
-                                onTap: onClose!,
-                              ),
                           ],
                         ),
+                        const SizedBox(height: 6),
+                        // 标题不限行数：校区 + 地点 + 物品拼起来较长，
+                        // 截断会把物品名切掉，反而看不出丢的是什么。
+                        Text(
+                          item.displayTitle,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: titleColor,
+                            height: 1.35,
+                          ),
+                        ),
+                        if (item.description.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            item.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: secondary,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                        if (onEdit != null || onClose != null) ...[
+                          const SizedBox(height: 2),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              if (onEdit != null)
+                                _CardAction(
+                                  icon: Icons.edit_outlined,
+                                  label: '编辑',
+                                  onTap: onEdit!,
+                                ),
+                              if (onClose != null)
+                                _CardAction(
+                                  icon: Icons.check_circle_outline_rounded,
+                                  // 学校页面上：失物写「已找到」、招领写「已归还」。
+                                  label: type == LostFoundType.found
+                                      ? '已归还'
+                                      : '已找到',
+                                  onTap: onClose!,
+                                ),
+                            ],
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                // 配图放在右侧：左侧留给文字，阅读时视线从左边起、不被图打断。
-                if (item.imageToken != null) ...[
-                  const SizedBox(width: 12),
-                  _LostFoundThumb(future: imageFuture),
+                  // 配图放在右侧：左侧留给文字，阅读时视线从左边起、不被图打断。
+                  if (item.imageToken != null) ...[
+                    const SizedBox(width: 12),
+                    _LostFoundThumb(future: imageFuture),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -623,13 +619,13 @@ class _TypeBadge extends StatelessWidget {
   final LostFoundType type;
 
   /// 失物用橙、招领用绿：橙代表「着急找回」，绿代表「可以认领」。
-  static const Color _lostColor = Color(0xFFE0742F);
-  static const Color _foundColor = Color(0xFF2E9E6B);
+  static Color _lostColor(BuildContext context) => AppColors.warning(context);
+  static Color _foundColor(BuildContext context) => AppColors.success(context);
 
   @override
   Widget build(BuildContext context) {
     final isLost = type == LostFoundType.lost;
-    final color = isLost ? _lostColor : _foundColor;
+    final color = isLost ? _lostColor(context) : _foundColor(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       decoration: BoxDecoration(
@@ -784,9 +780,7 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
   Future<void> _copy(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('已复制')));
+    AppToast.show(context, '已复制');
   }
 
   /// 把已关闭的记录重新挂回前台。
@@ -796,25 +790,25 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
   Future<void> _reactivate() async {
     final detail = _detail;
     if (detail == null || _busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('重新发布'),
-        content: Text(
-          '「${detail.displayTitle}」会重新出现在全校列表里，'
-          '发布时间刷新为现在。确定吗？',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('重新发布'),
-          ),
-        ],
+      icon: Icons.refresh_rounded,
+      title: '重新发布',
+      content: Text(
+        '「${detail.displayTitle}」会重新出现在全校列表里，'
+        '发布时间刷新为现在。确定吗？',
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '重新发布',
+          variant: AppDialogActionVariant.primary,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
@@ -822,20 +816,16 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
       await _viewModel.reactivate(detail, widget.type);
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('已重新发布')));
+      AppToast.show(context, '已重新发布');
       await _load();
     } catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
-        );
+      AppToast.show(
+        context,
+        error.toString().replaceFirst('Exception: ', ''),
+        error: true,
+      );
     }
   }
 
@@ -921,9 +911,9 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.accentDeep(context).withValues(
-                              alpha: 0.12,
-                            ),
+                            color: AppColors.accentDeep(
+                              context,
+                            ).withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -967,10 +957,7 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
                             ? null
                             : () => _copy(_detail!.displayContactPhone),
                       ),
-                      _InfoRow(
-                        label: '领取地点',
-                        value: _detail!.pickupPlace,
-                      ),
+                      _InfoRow(label: '领取地点', value: _detail!.pickupPlace),
                     ],
                   ),
                 ),
@@ -1043,7 +1030,9 @@ class _InfoRow extends StatelessWidget {
                 value.isEmpty ? '—' : value,
                 style: TextStyle(
                   fontSize: 14,
-                  color: onTap == null ? primary : AppColors.accentDeep(context),
+                  color: onTap == null
+                      ? primary
+                      : AppColors.accentDeep(context),
                   height: 1.4,
                 ),
               ),

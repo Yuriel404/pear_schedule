@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_toast.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/study_room.dart';
@@ -93,14 +95,11 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
       if (mounted) _loginFailed = false;
       await _loadDay(_day);
       if (password.isEmpty && mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(
-              content: Text('登录成功。当前仍是初始空密码，建议尽快在图书馆网站修改'),
-              duration: Duration(seconds: 5),
-            ),
-          );
+        AppToast.show(
+          context,
+          '登录成功。当前仍是初始空密码，建议尽快在图书馆网站修改',
+          duration: const Duration(seconds: 5),
+        );
       }
     } on StudyRoomException catch (error) {
       if (!mounted) return;
@@ -266,9 +265,7 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
 
   Future<void> _openOrders() async {
     final changed = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => StudyRoomOrdersPage(service: _service),
-      ),
+      MaterialPageRoute(builder: (_) => StudyRoomOrdersPage(service: _service)),
     );
     if (changed == true && mounted) {
       unawaited(_loadDay(_day));
@@ -313,7 +310,12 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
     return RefreshIndicator(
       onRefresh: () => _loadDay(_day),
       child: ListView(
-        padding: EdgeInsets.fromLTRB(14, 4, 14, 16 + bottomSafePadding(context)),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          4,
+          14,
+          16 + bottomSafePadding(context),
+        ),
         children: [
           _buildDayStrip(context),
           const SizedBox(height: 10),
@@ -446,7 +448,11 @@ class _RoomCardState extends State<_RoomCard> {
     final free = [for (final span in state.freeSpans) span.label];
     final limit = _expanded ? 9999 : 2;
     final collapsible = busy.length > 2 || free.length > 2;
-    final detailStyle = TextStyle(fontSize: 11.5, height: 1.4, color: secondary);
+    final detailStyle = TextStyle(
+      fontSize: 11.5,
+      height: 1.4,
+      color: secondary,
+    );
 
     return Material(
       color: AppColors.card(context),
@@ -608,10 +614,7 @@ class _LoadingHint extends StatelessWidget {
         '正在申请 WebVPN 票据…',
         '预约系统仅限内网访问，校外需先经 WebVPN 转发',
       ),
-      StudyRoomStage.signIn => (
-        '正在登录研讨室系统…',
-        '研讨室密码与教务独立，不同于统一身份认证',
-      ),
+      StudyRoomStage.signIn => ('正在登录研讨室系统…', '研讨室密码与教务独立，不同于统一身份认证'),
       StudyRoomStage.roomState => ('正在读取房态…', '房态要逐间拉取，首次进入会慢几秒'),
       null => ('正在连接研讨室…', '预约系统仅限内网访问，校外需先经 WebVPN 转发'),
     };
@@ -738,10 +741,7 @@ class _BusyBarPainter extends CustomPainter {
     for (var index = 0; index < slots.length; index++) {
       if (!slots[index].busy) continue;
       final left = index * step;
-      canvas.drawRect(
-        Rect.fromLTWH(left, 0, step + 0.5, size.height),
-        busy,
-      );
+      canvas.drawRect(Rect.fromLTWH(left, 0, step + 0.5, size.height), busy);
     }
     canvas.save();
     canvas.clipRRect(RRect.fromRectAndRadius(Offset.zero & size, radius));

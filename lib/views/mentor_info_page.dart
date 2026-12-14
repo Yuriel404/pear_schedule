@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_toast.dart';
+
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/mentor_directory.dart';
@@ -109,10 +111,8 @@ class _MentorInfoPageState extends State<MentorInfoPage> {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           settings: const RouteSettings(name: '/mentor-info/roster'),
-          builder: (_) => MentorRosterPage(
-            collegeName: college.name,
-            url: college.url,
-          ),
+          builder: (_) =>
+              MentorRosterPage(collegeName: college.name, url: college.url),
         ),
       );
       return;
@@ -125,7 +125,7 @@ class _MentorInfoPageState extends State<MentorInfoPage> {
       detail: college.url,
       isError: true,
     );
-    messenger.showSnackBar(const SnackBar(content: Text('链接打开失败')));
+    AppToast.showOn(messenger, '链接打开失败', error: true);
   }
 
   @override
@@ -265,6 +265,7 @@ class _MentorInfoPageState extends State<MentorInfoPage> {
     return TextField(
       controller: _search,
       onChanged: (value) => setState(() => _query = value.trim()),
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       textInputAction: TextInputAction.search,
       style: const TextStyle(fontSize: 14),
       decoration: InputDecoration(

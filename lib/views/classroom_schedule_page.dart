@@ -15,6 +15,8 @@ import '../widgets/animated_ellipsis.dart';
 import '../widgets/app_empty_hint.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_toast.dart';
+import '../widgets/app_sheet.dart';
 import '../widgets/app_soft_panel.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
@@ -342,7 +344,9 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
             // 「现在」模式下不在教学时段时，这是看到当天列表的唯一入口。
             if (viewModel.isNowMode && viewModel.hasLoaded) ...[
               const SizedBox(height: 8),
-              AppSoftPanel(child: _WholeDayEntry(onTap: viewModel.showWholeDay)),
+              AppSoftPanel(
+                child: _WholeDayEntry(onTap: viewModel.showWholeDay),
+              ),
             ],
             const SizedBox(height: 8),
             _buildFootnote(context),
@@ -485,12 +489,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     if (startDate == null) return;
     var week = viewModel.effectiveWeek;
     var weekday = viewModel.effectiveWeekday;
-    final confirmed = await showModalBottomSheet<bool>(
+    final confirmed = await showAppSheet<bool>(
       context: context,
-      backgroundColor: AppColors.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
@@ -579,7 +579,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     child: FilledButton(
                       onPressed: () => Navigator.of(context).pop(true),
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.accentDeep(context),
+                        backgroundColor: AppColors.accentButtonSurface(context),
+                        foregroundColor: Colors.white,
                         minimumSize: const Size.fromHeight(42),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
@@ -605,13 +606,9 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
   /// 节次范围放在主界面上，同一个条件不设第二个入口。
   Future<void> _openFilters(BuildContext context) async {
     final controller = TextEditingController(text: viewModel.roomFilter);
-    final action = await showModalBottomSheet<String>(
+    final action = await showAppSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (context) {
         return Builder(
           builder: (context) {
@@ -649,6 +646,8 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     const SizedBox(height: 14),
                     TextField(
                       controller: controller,
+                      onTapOutside: (_) =>
+                          FocusManager.instance.primaryFocus?.unfocus(),
                       style: AppFieldMetrics.textStyle(context),
                       decoration: appFieldDecoration(
                         context,
@@ -673,7 +672,10 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                           child: FilledButton(
                             onPressed: () => Navigator.of(context).pop('apply'),
                             style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.accentDeep(context),
+                              backgroundColor: AppColors.accentButtonSurface(
+                                context,
+                              ),
+                              foregroundColor: Colors.white,
                             ),
                             child: const Text('确定'),
                           ),
@@ -765,9 +767,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
     final firstDate = viewModel.firstSelectableDate;
     final lastDate = viewModel.lastSelectableDate;
     if (firstDate == null || lastDate == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请先在设置中同步学期开始日期')));
+      AppToast.show(context, '请先在设置中同步学期开始日期', error: true);
       return;
     }
     final current = viewModel.effectiveDate;

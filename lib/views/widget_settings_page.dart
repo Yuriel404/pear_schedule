@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../widgets/app_sheet.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../app/app_colors.dart';
@@ -9,6 +11,7 @@ import '../app/app_scope.dart';
 import '../repositories/settings_repository.dart';
 import '../services/widget_pin_service.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/app_toast.dart';
 
 /// 桌面小组件与 Android 课程实时通知设置。
 class WidgetSettingsPage extends StatelessWidget {
@@ -57,7 +60,10 @@ class WidgetSettingsPage extends StatelessWidget {
                       onPressed: isAndroid
                           ? () => unawaited(_addWidgetToHome(context))
                           : null,
-                      icon: const Icon(Icons.add_to_home_screen_rounded, size: 18),
+                      icon: const Icon(
+                        Icons.add_to_home_screen_rounded,
+                        size: 18,
+                      ),
                       label: const Text('添加到桌面'),
                     ),
                   ),
@@ -168,9 +174,7 @@ class WidgetSettingsPage extends StatelessWidget {
     await dependencies.todayWidget.sync();
     await dependencies.courseNotification.sync();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('桌面组件已刷新')));
+    AppToast.show(context, '桌面组件已刷新');
   }
 
   /// 「添加到桌面」：系统 pin 请求，确认框由启动器弹。
@@ -188,7 +192,7 @@ class WidgetSettingsPage extends StatelessWidget {
       _toast(context, manualAddHint(status.manufacturer));
       return;
     }
-    final kind = await showModalBottomSheet<WidgetProviderKind>(
+    final kind = await showAppSheet<WidgetProviderKind>(
       context: context,
       showDragHandle: true,
       builder: (_) => _WidgetPickerSheet(installed: status.installed),
@@ -196,22 +200,16 @@ class WidgetSettingsPage extends StatelessWidget {
     if (kind == null || !context.mounted) return;
     final outcome = await service.requestPin(kind);
     if (!context.mounted) return;
-    _toast(
-      context,
-      switch (outcome) {
-        WidgetPinOutcome.requested => '请在桌面弹窗中确认添加',
-        WidgetPinOutcome.unsupported ||
-        WidgetPinOutcome.failed => manualAddHint(status.manufacturer),
-        WidgetPinOutcome.unknownProvider => '这个组件暂不可用',
-      },
-    );
+    _toast(context, switch (outcome) {
+      WidgetPinOutcome.requested => '请在桌面弹窗中确认添加',
+      WidgetPinOutcome.unsupported ||
+      WidgetPinOutcome.failed => manualAddHint(status.manufacturer),
+      WidgetPinOutcome.unknownProvider => '这个组件暂不可用',
+    });
   }
 
-  void _toast(BuildContext context, String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _toast(BuildContext context, String message) =>
+      AppToast.show(context, message);
 
   Future<void> _setNotificationEnabled(
     BuildContext context,
@@ -222,9 +220,7 @@ class WidgetSettingsPage extends StatelessWidget {
       final status = await Permission.notification.request();
       if (!status.isGranted) {
         if (!context.mounted) return;
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(content: Text('需要通知权限才能显示课程实时通知')));
+        AppToast.show(context, '需要通知权限才能显示课程实时通知', error: true);
         return;
       }
     }
@@ -285,13 +281,11 @@ class _DeveloperLiveUpdatePanelState extends State<_DeveloperLiveUpdatePanel> {
     await _loadStatus();
     if (!mounted) return;
     setState(() => _busy = false);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(shown ? '已发布测试 Live Update' : '系统未接受测试 Live Update'),
-        ),
-      );
+    AppToast.show(
+      context,
+      shown ? '已发布测试 Live Update' : '系统未接受测试 Live Update',
+      error: !shown,
+    );
   }
 
   Future<void> _openSettings() async {
@@ -299,9 +293,7 @@ class _DeveloperLiveUpdatePanelState extends State<_DeveloperLiveUpdatePanel> {
       context,
     ).courseNotification.openPromotedSettings();
     if (!opened && mounted) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('无法打开实时动态设置')));
+      AppToast.show(context, '无法打开实时动态设置', error: true);
     }
   }
 
@@ -387,7 +379,10 @@ class _WidgetPickerSheet extends StatelessWidget {
           ),
           for (final kind in WidgetProviderKind.values)
             ListTile(
-              leading: Icon(_iconOf(kind), color: AppColors.accentDeep(context)),
+              leading: Icon(
+                _iconOf(kind),
+                color: AppColors.accentDeep(context),
+              ),
               title: Text(kind.label),
               subtitle: Text(kind.description),
               trailing: installed.contains(kind)
@@ -489,8 +484,9 @@ class _CountdownPanelState extends State<_CountdownPanel> {
     super.didChangeDependencies();
     if (_initialized) return;
     _initialized = true;
-    _formatController.text =
-        AppScope.of(context).settings.widgetCountdownFormat;
+    _formatController.text = AppScope.of(
+      context,
+    ).settings.widgetCountdownFormat;
   }
 
   @override
@@ -517,9 +513,7 @@ class _CountdownPanelState extends State<_CountdownPanel> {
     }
     await dependencies.todayWidget.sync();
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('格式已保存')));
+    AppToast.show(context, '格式已保存');
   }
 
   @override
@@ -578,7 +572,9 @@ class _CountdownPanelState extends State<_CountdownPanel> {
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton.tonal(
-              onPressed: widget.enabled ? () => unawaited(_applyFormat()) : null,
+              onPressed: widget.enabled
+                  ? () => unawaited(_applyFormat())
+                  : null,
               child: const Text('保存格式'),
             ),
           ),

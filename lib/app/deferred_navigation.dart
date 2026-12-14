@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_page_route.dart';
+
 /// 先把延迟加载的页面库拉下来，再压栈。
 ///
 /// Web 端的 `main.dart.js` 是整包下载，只有点进去才会用到的页面（成绩、校园
@@ -32,11 +34,15 @@ Future<void> pushDeferredPage(
 }) async {
   // await 之后不能再碰 context，所以先把要用的取出来。
   final navigator = Navigator.of(context);
+  final reduceMotion = MediaQuery.disableAnimationsOf(context);
   await load();
   if (!navigator.mounted) return;
   await navigator.push(
-    MaterialPageRoute<void>(
+    // 应用中心 → 功能页是典型的「下一步」关系：用 shared-axis X（水平推进）
+    // 比全站统一的 fade + 3% 上移更能表达层级；返回时反向略快一档。
+    appPageRoute<void>(
       builder: (_) => builder(),
+      reduceMotion: reduceMotion,
       // 页面路径：网页端拿它当 PV 的路径上报（见 page_view_observer.dart），
       // 原生端用不到。统一写成 `/功能[/子页]`，便于在统计后台按层级聚合。
       settings: RouteSettings(name: path),

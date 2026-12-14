@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
+import '../app/app_typography.dart';
 import '../app/feature_entries.dart';
 import '../models/app_center_layout.dart';
 import '../repositories/settings_repository.dart';
@@ -16,8 +18,12 @@ import 'semester_report_page.dart';
 import 'webvpn_page.dart';
 import '../app/deferred_navigation.dart';
 import '../viewmodels/apps_view_model.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/build_info_dialog.dart';
 import '../widgets/dorm_energy_consent.dart';
+import '../widgets/app_field.dart';
+import '../widgets/app_page_body.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
 // 下面这些页面只有点进去才用得到，改成 deferred 导入：Web 端 dart2js 会把它们
@@ -59,6 +65,30 @@ class _AppsPageState extends State<AppsPage> {
   /// 是否处于「编辑」态：显示星标与布局切换，点入口不再跳转而是切换常用。
   bool _editing = false;
 
+  /// 功能搜索关键词。24 个入口平铺时，搜索比“记住第几行”快得多。
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  /// 未登录拦截的统一提示：先关掉上一条再弹，并给一个「去登录」跳转。
+  ///
+  /// 此前是裸 SnackBar，不带跳转、也不关上一条；连点几个入口就会排队，
+  /// 用户也不知道该去哪登录。这里切到「个人」tab（登录页所在 tab）。
+  void _showLoginRequired(BuildContext context) {
+    final root = AppScope.of(context).root;
+    AppToast.show(
+      context,
+      '请先在登录页连接教务系统',
+      duration: const Duration(seconds: 4),
+      action: SnackBarAction(label: '去登录', onPressed: () => root.selectTab(2)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -73,12 +103,19 @@ class _AppsPageState extends State<AppsPage> {
             ))
               entry,
         ];
+        final query = _query.trim();
+        final filteredEntries = query.isEmpty
+            ? visibleEntries
+            : [
+                for (final entry in visibleEntries)
+                  if (entry.data.label.contains(query)) entry,
+              ];
         // 「常用」按存档顺序排在前面，其余保持清单里的固有顺序。
         // 存档里认不出的 id（功能被删掉、研究生账号看不到的入口）直接跳过。
         final favorites = <FeatureEntry>[];
         final favoriteIds = <String>{};
         for (final id in viewModel.appCenterFavorites) {
-          for (final entry in visibleEntries) {
+          for (final entry in filteredEntries) {
             if (entry.id == id) {
               favorites.add(entry);
               favoriteIds.add(id);
@@ -87,46 +124,64 @@ class _AppsPageState extends State<AppsPage> {
           }
         }
         final others = [
-          for (final entry in visibleEntries)
+          for (final entry in filteredEntries)
             if (!favoriteIds.contains(entry.id)) entry,
         ];
 
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeader(context),
-              if (_editing) _buildEditToolbar(context),
-              const SizedBox(height: 10),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    return CustomScrollView(
-                      slivers: [
-                        if (favorites.isNotEmpty) ...[
-                          _buildSectionHeader(context, '常用'),
-                          _buildLayoutSliver(context, constraints, favorites),
+        return AppPageBody(
+          maxWidth: 920,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeader(context),
+                if (_editing) _buildEditToolbar(context),
+                if (!_editing) _buildSearchField(context),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      return CustomScrollView(
+                        slivers: [
+                          if (filteredEntries.isEmpty)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 48),
+                                child: Center(
+                                  child: Text(
+                                    '没有匹配「${_query.trim()}」的功能',
+                                    style: AppType.secondary.copyWith(
+                                      color: AppColors.textSecondary(context),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (favorites.isNotEmpty) ...[
+                            _buildSectionHeader(context, '常用'),
+                            _buildLayoutSliver(context, constraints, favorites),
+                            if (others.isNotEmpty)
+                              _buildSectionHeader(context, '全部'),
+                          ],
                           if (others.isNotEmpty)
-                            _buildSectionHeader(context, '全部'),
-                        ],
-                        if (others.isNotEmpty)
-                          _buildLayoutSliver(context, constraints, others),
-                        // 悬浮导航条不占布局空间，列表要自己把底部顶上来，
-                        // 否则滚到底时最后一行会被压在胶囊下面。
-                        // 用 SliverToBoxAdapter 而不是 SliverPadding：后者没有
-                        // 子 sliver 时不会撑出任何高度，底部留白会静默失效。
-                        SliverToBoxAdapter(
-                          child: SizedBox(
-                            height: floatingNavBarInset(context) + 16,
+                            _buildLayoutSliver(context, constraints, others),
+                          // 悬浮导航条不占布局空间，列表要自己把底部顶上来，
+                          // 否则滚到底时最后一行会被压在胶囊下面。
+                          // 用 SliverToBoxAdapter 而不是 SliverPadding：后者没有
+                          // 子 sliver 时不会撑出任何高度，底部留白会静默失效。
+                          SliverToBoxAdapter(
+                            child: SizedBox(
+                              height: floatingNavBarInset(context) + 16,
+                            ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
+                        ],
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -139,8 +194,7 @@ class _AppsPageState extends State<AppsPage> {
         Expanded(
           child: Text(
             '应用中心',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.w700,
+            style: AppType.display.copyWith(
               color: AppColors.textPrimary(context),
             ),
           ),
@@ -159,6 +213,27 @@ class _AppsPageState extends State<AppsPage> {
           ),
         ),
       ],
+    );
+  }
+
+  /// 功能搜索：24 个入口平铺时，按名称过滤比让用户记行号更可靠。
+  ///
+  /// 编辑态不显示：编辑时每张卡右上角多出星标，搜索框会和星标抢注意力，
+  /// 也容易误触；退出编辑再搜。
+  Widget _buildSearchField(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: AppTextField(
+        controller: _searchController,
+        hintText: '搜索功能',
+        prefixIcon: Icons.search_rounded,
+        textInputAction: TextInputAction.search,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 10,
+        ),
+        onChanged: (value) => setState(() => _query = value),
+      ),
     );
   }
 
@@ -252,7 +327,9 @@ class _AppsPageState extends State<AppsPage> {
         ? 2
         : math.max(2, ((constraints.maxWidth + 16) / (maxExtent + 16)).floor());
     // 卡片观感上按固定比例长；但文字需要更多高度时必须让位给文字。
-    final preferredAspectRatio = constraints.maxWidth >= 760 ? 1.34 : 1.04;
+    // 手机档从 1.04 收到 1.12：实测一屏只能看到 8 个入口，而内容只占卡片高度的
+    // 四成，收一点比例能让首屏多露出半排卡片。
+    final preferredAspectRatio = constraints.maxWidth >= 760 ? 1.4 : 1.12;
     const crossAxisSpacing = 16.0;
     final tileWidth =
         (constraints.maxWidth - crossAxisSpacing * (estimatedCount - 1)) /
@@ -355,61 +432,88 @@ class _AppsPageState extends State<AppsPage> {
     );
   }
 
+  /// 卡片副标题：固定占满预留的两行高度。
+  ///
+  /// 卡片是「图标在上、文字贴底」的结构，标题位置由副标题行数决定：不同卡
+  /// 副标题一行 / 两行混排时，同一排卡片的标题会上下错开（实测约 18dp）。
+  /// 这里按实测行高把副标题区钉成两行高，同排标题于是落在同一条基线上；
+  /// 高度与 [_cardContentMinHeight] 里的预留一致，卡片不会因此变高。
+  Widget _buildCardSubtitle(BuildContext context, String label, Color color) {
+    final style = TextStyle(fontSize: 13, color: color);
+    final lineHeight = measureLineHeight(
+      style: DefaultTextStyle.of(context).style.merge(style),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+    );
+    return SizedBox(
+      height: lineHeight * _maxCardSubtitleLines,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: Text(
+          _subtitle(label),
+          maxLines: _maxCardSubtitleLines,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      ),
+    );
+  }
+
   Widget _buildCardTile(BuildContext context, FeatureEntry entry) {
     final card = entry.data;
     final titleColor = AppColors.textPrimary(context);
     final subtitleColor = AppColors.textSecondary(context);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(26),
-        onTap: () => _handleEntryTap(entry),
-        onLongPress: () => _handleEntryLongPress(entry),
-        child: Container(
-          padding: const EdgeInsets.all(_cardPadding),
-          decoration: BoxDecoration(
-            color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(26),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: _cardIconExtent,
-                    height: _cardIconExtent,
-                    decoration: BoxDecoration(
-                      color: AppColors.appIconBackground(context),
-                      borderRadius: BorderRadius.circular(18),
+    return Semantics(
+      button: true,
+      label: '${card.label}，${_subtitle(card.label)}',
+      hint: _editing ? '点击切换常用' : null,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          onTap: () => _handleEntryTap(entry),
+          onLongPress: () => _handleEntryLongPress(entry),
+          child: Container(
+            padding: const EdgeInsets.all(_cardPadding),
+            decoration: BoxDecoration(
+              color: AppColors.card(context),
+              borderRadius: BorderRadius.circular(AppRadius.card),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: _cardIconExtent,
+                      height: _cardIconExtent,
+                      decoration: BoxDecoration(
+                        color: AppColors.appIconBackground(context),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Icon(
+                        card.icon,
+                        color: AppColors.appIconForeground(context),
+                      ),
                     ),
-                    child: Icon(
-                      card.icon,
-                      color: AppColors.appIconForeground(context),
-                    ),
-                  ),
-                  const Spacer(),
-                  if (_editing) _buildStar(context, entry),
-                ],
-              ),
-              const Spacer(),
-              Text(
-                card.label,
-                maxLines: _maxCardLabelLines,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: titleColor,
+                    const Spacer(),
+                    if (_editing) _buildStar(context, entry),
+                  ],
                 ),
-              ),
-              const SizedBox(height: _cardTextGap),
-              Text(
-                _subtitle(card.label),
-                maxLines: _maxCardSubtitleLines,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, color: subtitleColor),
-              ),
-            ],
+                const Spacer(),
+                Text(
+                  card.label,
+                  maxLines: _maxCardLabelLines,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: titleColor,
+                  ),
+                ),
+                const SizedBox(height: _cardTextGap),
+                _buildCardSubtitle(context, card.label, subtitleColor),
+              ],
+            ),
           ),
         ),
       ),
@@ -417,52 +521,57 @@ class _AppsPageState extends State<AppsPage> {
   }
 
   Widget _buildGridTile(BuildContext context, FeatureEntry entry) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: () => _handleEntryTap(entry),
-        onLongPress: () => _handleEntryLongPress(entry),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            vertical: _gridTilePadding,
-            horizontal: 2,
-          ),
-          child: Column(
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    width: _gridIconExtent,
-                    height: _gridIconExtent,
-                    decoration: BoxDecoration(
-                      color: AppColors.appIconBackground(context),
-                      borderRadius: BorderRadius.circular(16),
+    return Semantics(
+      button: true,
+      label: '${entry.data.label}，${_subtitle(entry.data.label)}',
+      hint: _editing ? '点击切换常用' : null,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => _handleEntryTap(entry),
+          onLongPress: () => _handleEntryLongPress(entry),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              vertical: _gridTilePadding,
+              horizontal: 2,
+            ),
+            child: Column(
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: _gridIconExtent,
+                      height: _gridIconExtent,
+                      decoration: BoxDecoration(
+                        color: AppColors.appIconBackground(context),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Icon(
+                        entry.data.icon,
+                        size: 24,
+                        color: AppColors.appIconForeground(context),
+                      ),
                     ),
-                    child: Icon(
-                      entry.data.icon,
-                      size: 24,
-                      color: AppColors.appIconForeground(context),
-                    ),
-                  ),
-                  if (_editing)
-                    Positioned(
-                      right: -6,
-                      top: -5,
-                      child: _buildStar(context, entry, size: 18),
-                    ),
-                ],
-              ),
-              const SizedBox(height: _gridIconLabelGap),
-              Text(
-                entry.data.label,
-                textAlign: TextAlign.center,
-                maxLines: _gridLabelMaxLines,
-                overflow: TextOverflow.ellipsis,
-                style: _gridLabelStyle(context),
-              ),
-            ],
+                    if (_editing)
+                      Positioned(
+                        right: -6,
+                        top: -5,
+                        child: _buildStar(context, entry, size: 18),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: _gridIconLabelGap),
+                Text(
+                  entry.data.label,
+                  textAlign: TextAlign.center,
+                  maxLines: _gridLabelMaxLines,
+                  overflow: TextOverflow.ellipsis,
+                  style: _gridLabelStyle(context),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -471,62 +580,67 @@ class _AppsPageState extends State<AppsPage> {
 
   Widget _buildListTile(BuildContext context, FeatureEntry entry) {
     final subtitleColor = AppColors.textSecondary(context);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => _handleEntryTap(entry),
-        onLongPress: () => _handleEntryLongPress(entry),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Container(
-                width: _listIconExtent,
-                height: _listIconExtent,
-                decoration: BoxDecoration(
-                  color: AppColors.appIconBackground(context),
-                  borderRadius: BorderRadius.circular(12),
+    return Semantics(
+      button: true,
+      label: '${entry.data.label}，${_subtitle(entry.data.label)}',
+      hint: _editing ? '点击切换常用' : null,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _handleEntryTap(entry),
+          onLongPress: () => _handleEntryLongPress(entry),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: _listIconExtent,
+                  height: _listIconExtent,
+                  decoration: BoxDecoration(
+                    color: AppColors.appIconBackground(context),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    entry.data.icon,
+                    size: 20,
+                    color: AppColors.appIconForeground(context),
+                  ),
                 ),
-                child: Icon(
-                  entry.data.icon,
-                  size: 20,
-                  color: AppColors.appIconForeground(context),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      entry.data.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary(context),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.data.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary(context),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _subtitle(entry.data.label),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: subtitleColor),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        _subtitle(entry.data.label),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: subtitleColor),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              if (_editing)
-                _buildStar(context, entry)
-              else
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: subtitleColor.withValues(alpha: 0.6),
-                ),
-            ],
+                if (_editing)
+                  _buildStar(context, entry)
+                else
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: subtitleColor.withValues(alpha: 0.6),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -565,13 +679,11 @@ class _AppsPageState extends State<AppsPage> {
   }
 
   Future<void> _toggleFavorite(FeatureEntry entry) async {
-    final messenger = ScaffoldMessenger.of(context);
     final ok = await viewModel.toggleAppCenterFavorite(entry.id);
-    if (ok) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('常用已满 ${SettingsRepository.maxAppCenterFavorites} 个'),
-      ),
+    if (ok || !mounted) return;
+    AppToast.show(
+      context,
+      '常用已满 ${SettingsRepository.maxAppCenterFavorites} 个',
     );
   }
 
@@ -755,14 +867,12 @@ class _AppsPageState extends State<AppsPage> {
     if (kIsWeb) {
       final webUrl = featureWebUrl(label);
       if (webUrl != null) {
-        final messenger = ScaffoldMessenger.of(context);
         diagnostics.addAction('打开 $label', detail: 'Web 端改为打开官方页面');
         unawaited(() async {
           final ok = await ExternalLinkService().open(Uri.parse(webUrl));
           if (ok) return;
-          messenger.showSnackBar(
-            const SnackBar(content: Text('没有打开官方页面，请允许浏览器打开新标签页')),
-          );
+          if (!context.mounted) return;
+          AppToast.show(context, '没有打开官方页面，请允许浏览器打开新标签页');
         }());
         return;
       }
@@ -771,9 +881,7 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '成绩学分') {
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
         blocked('未登录且无缓存，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       opened();
@@ -794,18 +902,17 @@ class _AppsPageState extends State<AppsPage> {
       if (kIsWeb) {
         blocked('Web 端不支持，已提示');
         unawaited(
-          showDialog<void>(
+          showAppDialog<void>(
             context: context,
-            builder: (dialogContext) => AlertDialog(
-              title: const Text('宿舍电费'),
-              content: const Text('宿舍电费需要在手机端使用，网页版暂不提供查询与充值。'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('知道了'),
-                ),
-              ],
-            ),
+            icon: Icons.bolt_outlined,
+            title: '宿舍电费',
+            content: const Text('宿舍电费需要在手机端使用，网页版暂不提供查询与充值。'),
+            actions: [
+              AppDialogAction(
+                label: '知道了',
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
           ),
         );
         return;
@@ -844,9 +951,7 @@ class _AppsPageState extends State<AppsPage> {
       // 与成绩学分同一套拦截：需要教务成绩，未登录时只允许看缓存。
       if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
         blocked('未登录且无缓存，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       opened();
@@ -984,9 +1089,7 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '实验系统') {
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       opened();
@@ -1004,16 +1107,12 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '考试安排') {
       if (viewModel.isGraduateAccount) {
         blocked('研究生账号暂未接入');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入考试安排')));
+        AppToast.show(context, '研究生系统暂未接入考试安排');
         return;
       }
       if (!viewModel.isLoggedIn && !viewModel.hasExamsCache) {
         blocked('未登录且无缓存，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       opened();
@@ -1046,16 +1145,12 @@ class _AppsPageState extends State<AppsPage> {
       // 并给出提示——这里只是省掉一次必然失败的请求。
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       if (viewModel.isGraduateAccount) {
         blocked('研究生账号暂未接入');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入教师课表')));
+        AppToast.show(context, '研究生系统暂未接入教师课表');
         return;
       }
       opened();
@@ -1074,16 +1169,12 @@ class _AppsPageState extends State<AppsPage> {
       // 与「教师课表」同一套拦截：两个接口都要已登录的本科教务会话。
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       if (viewModel.isGraduateAccount) {
         blocked('研究生账号暂未接入');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('研究生系统暂未接入上课地点查询')));
+        AppToast.show(context, '研究生系统暂未接入上课地点查询');
         return;
       }
       opened();
@@ -1101,16 +1192,12 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '教室课表') {
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       if (!viewModel.hasSemesterStartDate) {
         blocked('未设置开学日期，已提示先设置');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先设置开学日期')));
+        AppToast.show(context, '请先设置开学日期');
         return;
       }
       opened();
@@ -1138,9 +1225,9 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '分享码') {
       opened();
       unawaited(
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const ShareCodePage()),
-        ),
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const ShareCodePage())),
       );
       return;
     }
@@ -1169,16 +1256,12 @@ class _AppsPageState extends State<AppsPage> {
     if (label == '空闲教室') {
       if (!viewModel.isLoggedIn) {
         blocked('未登录，已提示先登录');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先登录教务系统')));
+        _showLoginRequired(context);
         return;
       }
       if (!viewModel.hasSemesterStartDate) {
         blocked('未设置开学日期，已提示先设置');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请先设置开学日期')));
+        AppToast.show(context, '请先设置开学日期');
         return;
       }
       opened();
@@ -1194,20 +1277,18 @@ class _AppsPageState extends State<AppsPage> {
     }
 
     blocked('入口未接入');
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('$label 入口已预留')));
+    AppToast.show(context, '$label 入口已预留');
   }
 }
 
 /// 卡片内边距，与卡片 `Container` 的 padding 共用同一个值。
-const double _cardPadding = 18;
+const double _cardPadding = 16;
 
 /// 卡片图标块的边长。
-const double _cardIconExtent = 52;
+const double _cardIconExtent = 46;
 
 /// 图标与文字块之间至少留出的空隙。
-const double _cardIconTextGap = 8;
+const double _cardIconTextGap = 6;
 
 /// 卡片标题与副标题之间的间距。
 const double _cardTextGap = 6;

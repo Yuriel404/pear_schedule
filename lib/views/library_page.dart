@@ -2,12 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_sheet.dart';
+
+import '../widgets/app_toast.dart';
+
 import '../app/app_colors.dart';
 import '../models/library_book.dart';
 import '../services/library_opac_service.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_field.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/list_skeleton.dart';
 
 /// 馆藏检索：查学校图书馆有什么书、在哪一层哪个阅览室、能不能借。
 ///
@@ -102,12 +107,8 @@ class _LibraryPageState extends State<LibraryPage> {
   /// 号），而检索走的是词条索引：标点在索引里和标题并不是同一个词，整串丢进去
   /// 就是查不到。榜单条目本身带着 `marc_no`，直接按记录号取馆藏才是正解。
   Future<void> _openHotBook(LibraryHotBook book) {
-    return showModalBottomSheet<void>(
+    return showAppSheet<void>(
       context: context,
-      backgroundColor: AppColors.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
       builder: (_) => _HotBookSheet(
         title: book.title,
         future: _service.holdings(book.marcRecNo),
@@ -175,7 +176,8 @@ class _LibraryPageState extends State<LibraryPage> {
       }
       setState(() {
         _loading = false;
-        _error = '高级检索接口检索失败，返回内容：${failure.message}\n'
+        _error =
+            '高级检索接口检索失败，返回内容：${failure.message}\n'
             '这通常是图书馆检索服务（索引）的问题，与网络无关。';
       });
     } catch (error) {
@@ -195,7 +197,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final confirmed = await showAppDialog<bool>(
       context: context,
       icon: Icons.sync_problem_rounded,
-      iconColor: const Color(0xFFB26A00),
+      iconColor: AppColors.warning(context),
       title: '高级检索失败',
       content: Text(
         '高级检索接口检索失败，返回内容：\n$message\n\n'
@@ -243,7 +245,8 @@ class _LibraryPageState extends State<LibraryPage> {
       setState(() {
         _loading = false;
         _degraded = false;
-        _error = '高级检索接口检索失败，返回内容：'
+        _error =
+            '高级检索接口检索失败，返回内容：'
             '${_failureMessage ?? '未知错误'}\n基础检索也失败：$error';
       });
     }
@@ -275,9 +278,7 @@ class _LibraryPageState extends State<LibraryPage> {
         _holdings = const [];
         _holdingsLoading = false;
       });
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('馆藏获取失败：$error')));
+      AppToast.show(context, '馆藏获取失败：$error', error: true);
     }
   }
 
@@ -325,7 +326,8 @@ class _LibraryPageState extends State<LibraryPage> {
         FilledButton(
           onPressed: _loading ? null : () => unawaited(_search()),
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.accentDeep(context),
+            backgroundColor: AppColors.accentButtonSurface(context),
+            foregroundColor: Colors.white,
             minimumSize: const Size(64, 44),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
@@ -338,7 +340,10 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Widget _buildFilters(BuildContext context) {
-    final style = TextStyle(fontSize: 12, color: AppColors.textSecondary(context));
+    final style = TextStyle(
+      fontSize: 12,
+      color: AppColors.textSecondary(context),
+    );
     final dropStyle = TextStyle(
       fontSize: 12.5,
       color: AppColors.textPrimary(context),
@@ -397,9 +402,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (_failureMessage == null) return null;
     if (_degraded) {
       // 降级通道没有「相关度」这个排序，选了它也只会退化成入藏日期。
-      final sortNote = _sortField == 'relevance'
-          ? '结果按入藏日期排列'
-          : '结果按所选字段排序';
+      final sortNote = _sortField == 'relevance' ? '结果按入藏日期排列' : '结果按所选字段排序';
       return '已切换到基础检索（openlink.php）：$sortNote，'
           '没有相关度排序与分类筛选。';
     }
@@ -411,9 +414,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final text = _fallbackNotice;
     if (text == null || text.isEmpty) return const SizedBox.shrink();
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final foreground = dark
-        ? const Color(0xFFFFD8A8)
-        : const Color(0xFF7A4A00);
+    final foreground = dark ? const Color(0xFFFFD8A8) : const Color(0xFF7A4A00);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
@@ -442,14 +443,17 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Widget _buildBody(BuildContext context) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
+      return const ListSkeleton(itemCount: 4);
     }
     if (_error != null) {
       return Center(
         child: Text(
           _error!,
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: AppColors.textSecondary(context)),
+          style: TextStyle(
+            fontSize: 13,
+            color: AppColors.textSecondary(context),
+          ),
         ),
       );
     }
@@ -678,7 +682,7 @@ class _HotBookSheet extends StatelessWidget {
                                   : Icons.remove_circle_outline_rounded,
                               size: 15,
                               color: holding.isAvailable
-                                  ? const Color(0xFF2E7D32)
+                                  ? AppColors.success(context)
                                   : AppColors.textSecondary(context),
                             ),
                             const SizedBox(width: 6),
@@ -758,7 +762,12 @@ class _BookRow extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 3),
-            Text(book.metaText, maxLines: 2, overflow: TextOverflow.ellipsis, style: secondary),
+            Text(
+              book.metaText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: secondary,
+            ),
             const SizedBox(height: 2),
             Text(
               [
@@ -787,7 +796,7 @@ class _BookRow extends StatelessWidget {
                               : Icons.remove_circle_outline_rounded,
                           size: 14,
                           color: holding.isAvailable
-                              ? const Color(0xFF2E7D32)
+                              ? AppColors.success(context)
                               : AppColors.textSecondary(context),
                         ),
                         const SizedBox(width: 6),

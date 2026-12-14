@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app_scope.dart';
+import 'app_toast.dart';
 import '../models/semester_date_catalog.dart';
 import '../models/semester_sync_plan.dart';
 import 'semester_sync_dialog.dart';
@@ -102,15 +103,14 @@ Future<void> syncSemesterStartDate(
     if (messenger == null) return;
     // 不显式指定 behavior：弹出形态跟随主题里的 snackBarTheme
     // （设置 → 主题 → 提示条样式），这里写死会让该设置失效。
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        buildSyncNoticeSnackBar(
-          text: text,
-          duration: Duration(seconds: action == null ? 3 : 5),
-          action: action,
-        ),
-      );
+    AppToast.showBarOn(
+      messenger,
+      buildSyncNoticeSnackBar(
+        text: text,
+        duration: Duration(seconds: action == null ? 3 : 5),
+        action: action,
+      ),
+    );
     // 提示是否真的发出过，日志是唯一凭证（SnackBar 本身不写日志）：
     // 排查「同步了但没提示」时，看这里就知道断在哪一环。
     deps.diagnostics.addAction('开学日期提示', detail: text);
