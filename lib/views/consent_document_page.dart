@@ -37,6 +37,7 @@ Future<ConsentDocumentResult?> showConsentDocumentPage(
   String? dontRemindDescription,
   String? footerLinkLabel,
   VoidCallback? onFooterLinkTap,
+  bool readOnly = false,
 }) {
   return Navigator.of(context).push<ConsentDocumentResult>(
     MaterialPageRoute(
@@ -53,6 +54,7 @@ Future<ConsentDocumentResult?> showConsentDocumentPage(
         dontRemindDescription: dontRemindDescription,
         footerLinkLabel: footerLinkLabel,
         onFooterLinkTap: onFooterLinkTap,
+        readOnly: readOnly,
       ),
     ),
   );
@@ -72,6 +74,7 @@ class ConsentDocumentPage extends StatefulWidget {
     this.dontRemindDescription,
     this.footerLinkLabel,
     this.onFooterLinkTap,
+    this.readOnly = false,
   });
 
   /// 正文大标题（导航栏只放短标题，避免长标题被省略号截断）。
@@ -94,6 +97,10 @@ class ConsentDocumentPage extends StatefulWidget {
   /// 因为链接埋在滚动区底部而找不到。
   final String? footerLinkLabel;
   final VoidCallback? onFooterLinkTap;
+
+  /// 只读查看模式：不出现「同意/拒绝」与阅读进度，底部只有一个关闭按钮。
+  /// 设置页查看已发布条款时用它，避免把「查看文档」误做成一次授权。
+  final bool readOnly;
 
   @override
   State<ConsentDocumentPage> createState() => _ConsentDocumentPageState();
@@ -188,22 +195,47 @@ class _ConsentDocumentPageState extends State<ConsentDocumentPage> {
               ),
             ),
           ),
-          _Footer(
-            readToEnd: _readToEnd,
-            allowDontRemind: widget.allowDontRemind,
-            dontRemind: _dontRemind,
-            dontRemindTitle: widget.dontRemindTitle,
-            dontRemindDescription: widget.dontRemindDescription,
-            footerLinkLabel: widget.footerLinkLabel,
-            onFooterLinkTap: widget.onFooterLinkTap,
-            acceptLabel: widget.acceptLabel,
-            declineLabel: widget.declineLabel,
-            onDontRemindChanged: (value) {
-              setState(() => _dontRemind = value);
-            },
-            onDecline: () => _finish(false),
-            onAccept: () => _finish(true),
-          ),
+          if (widget.readOnly)
+            Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: AppColors.divider(context)),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => _finish(true),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                      child: Text(widget.acceptLabel),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            _Footer(
+              readToEnd: _readToEnd,
+              allowDontRemind: widget.allowDontRemind,
+              dontRemind: _dontRemind,
+              dontRemindTitle: widget.dontRemindTitle,
+              dontRemindDescription: widget.dontRemindDescription,
+              footerLinkLabel: widget.footerLinkLabel,
+              onFooterLinkTap: widget.onFooterLinkTap,
+              acceptLabel: widget.acceptLabel,
+              declineLabel: widget.declineLabel,
+              onDontRemindChanged: (value) {
+                setState(() => _dontRemind = value);
+              },
+              onDecline: () => _finish(false),
+              onAccept: () => _finish(true),
+            ),
         ],
       ),
     );
@@ -444,11 +476,17 @@ List<_ConsentBlock> _parseConsentBlocks(String source) {
   return [
     for (final block in normalized.split(RegExp(r'\n\s*\n')))
       if (block.trim().isNotEmpty)
-        _ConsentBlock(_kindOf(block.trim()), block.trim()),
+        _ConsentBlock(
+          _kindOf(block.trim()),
+          block.trim().startsWith('## ')
+              ? block.trim().substring(3).trim()
+              : block.trim(),
+        ),
   ];
 }
 
 _ConsentBlockKind _kindOf(String block) {
+  if (block.startsWith('## ')) return _ConsentBlockKind.heading;
   if (block.startsWith('版本：') || block.startsWith('生效日期：')) {
     return _ConsentBlockKind.meta;
   }

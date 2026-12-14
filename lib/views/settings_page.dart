@@ -33,7 +33,9 @@ import '../widgets/app_page_body.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/app_color_picker.dart';
+import '../data/legal_documents.dart';
 import '../data/theme_preset_colors.dart';
+import 'consent_document_page.dart';
 
 /// 设置搜索的页面级目的地。
 ///
@@ -1023,9 +1025,26 @@ class DataPrivacySettingsPage extends StatelessWidget {
                     const SizedBox(height: 16),
                     _buildNavCard(
                       context,
+                      title: '服务条款',
+                      description: '完整条款，随安装包固化发布',
+                      onTap: () => _openLegalDocument(
+                        context,
+                        title: '梨课程服务条款',
+                        appBarTitle: '服务条款',
+                        content: legalTermsText,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _buildNavCard(
+                      context,
                       title: '隐私政策',
-                      description: '收集内容与完整政策（在浏览器中打开）',
-                      onTap: () => _openPrivacyPolicy(context),
+                      description: 'Android 客户端完整政策，随安装包固化发布',
+                      onTap: () => _openLegalDocument(
+                        context,
+                        title: '梨课程隐私政策（Android 客户端）',
+                        appBarTitle: '隐私政策',
+                        content: legalPrivacyText,
+                      ),
                     ),
                   ],
                 ),
@@ -1088,18 +1107,22 @@ class DataPrivacySettingsPage extends StatelessWidget {
 
   /// 切换「后台检查」：落盘之后立刻对齐 WorkManager 的注册状态
   /// （开 → 注册周期任务，关 → 取消）。考试与成绩数据本身不动。
-  /// 用系统浏览器打开隐私政策；打不开时给出提示（与项目里其它外链同一套做法）。
-  Future<void> _openPrivacyPolicy(BuildContext context) async {
-    final dependencies = AppScope.of(context);
-    dependencies.diagnostics.addAction('查看隐私政策', detail: privacyPolicyUrl);
-    final ok = await dependencies.links.open(privacyPolicyUrl);
-    if (!context.mounted || ok) return;
-    dependencies.diagnostics.addAction(
-      '查看隐私政策  失败',
-      detail: privacyPolicyUrl,
-      isError: true,
+  /// 在应用内查看随包固化的条款；只读模式不产生新的同意记录。
+  Future<void> _openLegalDocument(
+    BuildContext context, {
+    required String title,
+    required String appBarTitle,
+    required String content,
+  }) async {
+    AppScope.of(context).diagnostics.addAction('查看$title');
+    await showConsentDocumentPage(
+      context,
+      title: title,
+      appBarTitle: appBarTitle,
+      content: content,
+      acceptLabel: '关闭',
+      readOnly: true,
     );
-    AppToast.show(context, '无法打开隐私政策，请检查网络后重试', error: true);
   }
 }
 

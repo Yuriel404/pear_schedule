@@ -6,15 +6,15 @@ import 'package:njust_schedule/widgets/data_collection_consent.dart';
 /// 直到按钮真正可用，避免依赖具体字体高度。
 Future<void> _readToEnd(WidgetTester tester) async {
   final scroll = find.byType(SingleChildScrollView);
-  for (var i = 0; i < 24; i++) {
+  for (var i = 0; i < 120; i++) {
     final button = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, '同意并继续'),
     );
     if (button.onPressed != null) return;
-    await tester.drag(scroll, const Offset(0, -420));
+    await tester.drag(scroll, const Offset(0, -800));
     await tester.pumpAndSettle();
   }
-  fail('滚动 24 次后「同意并继续」仍不可用');
+  fail('滚动 120 次后「同意并继续」仍不可用');
 }
 
 void main() {
@@ -35,7 +35,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    expect(find.text('使用协议与隐私政策'), findsOneWidget);
+    expect(find.text('服务条款与隐私政策'), findsOneWidget);
     expect(find.byType(Dialog), findsNothing, reason: '应使用进入式路由页而不是弹窗');
 
     // 还没读到底：按钮禁用，点它不会关闭页面。
@@ -147,7 +147,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    expect(find.text('使用协议与隐私政策'), findsOneWidget);
+    expect(find.text('服务条款与隐私政策'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await _readToEnd(tester);
