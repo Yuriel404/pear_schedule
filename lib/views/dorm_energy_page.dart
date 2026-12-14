@@ -222,6 +222,23 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
         _remembered = boundRoom != null;
         _loading = false;
       });
+      // 已经记住的宿舍：这次读取到的新余额顺手写回卡片摘要。没有定时
+      // 轮询，用户下次进页面/下拉刷新时看到的才是最新值。
+      if (boundRoom != null) {
+        final settings = AppScope.of(context).settingsRepository;
+        if (settings.dormEnergyMemo?.campus == DormEnergyCampus.nanjing) {
+          await settings.setDormEnergyMemo(
+            DormEnergyMemo(
+              campus: DormEnergyCampus.nanjing,
+              roomLabel: DormEnergyCampus.nanjingRoomLabel(
+                buildingLabel: _labelForRoom(room.building),
+                roomLabel: room.roomLabel,
+              ),
+              balance: reading.balanceKwh,
+            ),
+          );
+        }
+      }
     } on DormEnergyException catch (error) {
       if (!mounted) return;
       setState(() {

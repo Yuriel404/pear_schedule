@@ -177,6 +177,17 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
         _records = records;
         _loading = false;
       });
+      // 已记住的宿舍：用本次接口结果刷新应用中心卡片上的余额。
+      if (_settings.jiangyinDormRoom != null &&
+          _settings.dormEnergyMemo?.campus == DormEnergyCampus.jiangyin) {
+        await _settings.setDormEnergyMemo(
+          DormEnergyMemo(
+            campus: DormEnergyCampus.jiangyin,
+            roomLabel: DormEnergyCampus.jiangyinRoomLabel(room.roomNo),
+            balance: room.balance,
+          ),
+        );
+      }
     } on YffRoomNotFoundException {
       await _dropRoom('这间宿舍已经查不到了，请重新绑定');
     } on YffUnauthorizedException {

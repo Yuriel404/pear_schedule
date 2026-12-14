@@ -78,7 +78,7 @@ List<PopupMenuEntry<ScheduleMoreAction>> scheduleMoreMenuItems(
           icon: hideStudentName
               ? Icons.visibility_outlined
               : Icons.visibility_off_outlined,
-          label: hideStudentName ? '显示姓名' : '隐藏姓名',
+          label: hideStudentName ? '显示学号姓名' : '隐藏学号姓名',
         ),
       ),
     if (canOverlayPeers)

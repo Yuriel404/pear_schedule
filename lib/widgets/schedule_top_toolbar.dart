@@ -16,6 +16,7 @@ class ScheduleTopToolbar extends StatelessWidget {
     super.key,
     required this.title,
     required this.studentLine,
+    this.studentSuffix,
     required this.weekSelector,
     required this.viewSwitch,
     required this.moreButton,
@@ -27,6 +28,9 @@ class ScheduleTopToolbar extends StatelessWidget {
 
   /// 标题右侧的次要信息（学生姓名、缓存提示）。为空时只显示标题。
   final String? studentLine;
+
+  /// 姓名后的可选按钮（小眼睛），只在有姓名时由调用方传入。
+  final Widget? studentSuffix;
 
   final Widget weekSelector;
   final Widget viewSwitch;
@@ -82,6 +86,7 @@ class ScheduleTopToolbar extends StatelessWidget {
                           ),
                         ),
                       ),
+                      ?studentSuffix,
                     ],
                   ],
                 ),

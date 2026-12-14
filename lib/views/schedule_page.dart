@@ -542,15 +542,28 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 1),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: onHero.withValues(alpha: 0.86),
-                      fontSize: compact ? 11 : 11.5,
-                      height: 1.2,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: onHero.withValues(alpha: 0.86),
+                            fontSize: compact ? 11 : 11.5,
+                            height: 1.2,
+                          ),
+                        ),
+                      ),
+                      if (studentName != null)
+                        _StudentNameVisibilityButton(
+                          compact: compact,
+                          color: onHero,
+                          hidden: viewModel.hideStudentName,
+                          onTap: _toggleStudentNameVisibility,
+                        ),
+                    ],
                   ),
                 ],
               ],
@@ -621,6 +634,14 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     return ScheduleTopToolbar(
       title: title,
       studentLine: studentLine,
+      studentSuffix: viewModel.studentName == null
+          ? null
+          : _StudentNameVisibilityButton(
+              compact: false,
+              color: AppColors.textSecondary(context),
+              hidden: viewModel.hideStudentName,
+              onTap: _toggleStudentNameVisibility,
+            ),
       weekSelector: Opacity(
         opacity: weekLocked ? 0.55 : 1,
         child: IgnorePointer(
@@ -649,6 +670,14 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     );
   }
 
+  /// 姓名旁的「小眼睛」与「更多」菜单共用同一个开关。
+  void _toggleStudentNameVisibility() {
+    setState(() => viewModel.hideStudentName = !viewModel.hideStudentName);
+    AppScope.of(
+      context,
+    ).diagnostics.addAction(viewModel.hideStudentName ? '隐藏学号姓名' : '显示学号姓名');
+  }
+
   /// 「更多」菜单的动作分发。
   ///
   /// 抬头卡与宽屏顶部工具条用的是同一个按钮，动作就在这一处接。
@@ -665,10 +694,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       case ScheduleMoreAction.createAgenda:
         unawaited(_createAgendaEntry());
       case ScheduleMoreAction.toggleStudentName:
-        setState(() => viewModel.hideStudentName = !viewModel.hideStudentName);
-        AppScope.of(context).diagnostics.addAction(
-          viewModel.hideStudentName ? '隐藏学号姓名' : '显示学号姓名',
-        );
+        _toggleStudentNameVisibility();
       case ScheduleMoreAction.overlayPeers:
         unawaited(_pickOverlayPeers());
     }
@@ -1379,6 +1405,49 @@ class _SchedulePlaceholder extends StatelessWidget {
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// 姓名旁的小眼睛：只占一行文字的高度，不把顶部信息条重新撑高。
+class _StudentNameVisibilityButton extends StatelessWidget {
+  const _StudentNameVisibilityButton({
+    required this.compact,
+    required this.color,
+    required this.hidden,
+    required this.onTap,
+  });
+
+  final bool compact;
+  final Color color;
+  final bool hidden;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = hidden ? '显示学号姓名' : '隐藏学号姓名';
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: InkResponse(
+          onTap: onTap,
+          radius: compact ? 14 : 16,
+          containedInkWell: false,
+          highlightShape: BoxShape.circle,
+          child: Padding(
+            padding: const EdgeInsets.all(1),
+            child: Icon(
+              hidden
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+              color: color,
+              size: compact ? 14 : 16,
+            ),
+          ),
         ),
       ),
     );

@@ -42,16 +42,22 @@ class _MemoryStorage implements PreferencesService {
   }
 }
 
-Future<void> _pumpSchedule(WidgetTester tester, Size size) async {
+Future<void> _pumpSchedule(
+  WidgetTester tester,
+  Size size, {
+  Map<String, Object?> seed = const {},
+}) async {
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
+  final storage = _MemoryStorage()..values.addAll(seed);
   final dependencies = AppDependencies(
-    storage: _MemoryStorage(),
+    storage: storage,
     agendaDatabase: AgendaDatabase(NativeDatabase.memory()),
   );
   addTearDown(dependencies.dispose);
   await dependencies.settingsRepository.restore();
+  await dependencies.scheduleRepository.restore();
   await dependencies.agenda.ready;
   await tester.pumpWidget(
     AppScope(
@@ -84,5 +90,21 @@ void main() {
     final buttonRect = tester.getRect(button);
     expect(buttonRect.left, closeTo(heroRect.left, 0.6));
     expect(buttonRect.right, closeTo(heroRect.right, 0.6));
+  });
+
+  testWidgets('首页姓名旁保留小眼睛，点击可隐藏学号姓名', (tester) async {
+    await _pumpSchedule(
+      tester,
+      const Size(360, 800),
+      seed: {'student_name': '张三（2021123456）'},
+    );
+
+    final eye = find.byIcon(Icons.visibility_outlined);
+    expect(eye, findsOneWidget);
+    await tester.tap(eye);
+    await tester.pump();
+    expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
+    expect(find.textContaining('2021123456'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
