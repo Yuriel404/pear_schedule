@@ -110,6 +110,10 @@ const featureEntries = <FeatureEntry>[
     data: QuickEntryData('常用链接', Icons.link_rounded),
   ),
   FeatureEntry(
+    id: 'employment-info',
+    data: QuickEntryData('就业信息', Icons.work_outline_rounded),
+  ),
+  FeatureEntry(
     id: 'webvpn',
     data: QuickEntryData('WebVPN', Icons.travel_explore_rounded),
   ),
