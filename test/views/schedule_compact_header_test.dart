@@ -71,4 +71,18 @@ void main() {
     expect(hero, findsOneWidget);
     expect(tester.getSize(hero).height, lessThanOrEqualTo(64));
   });
+
+  testWidgets('未设置开学日期时，提示条与顶部信息条同宽', (tester) async {
+    await _pumpSchedule(tester, const Size(360, 800));
+
+    final hero = find.byKey(const ValueKey('schedule-compact-hero'));
+    final button = find.widgetWithText(OutlinedButton, '设置开学日期');
+    expect(hero, findsOneWidget);
+    expect(button, findsOneWidget);
+
+    final heroRect = tester.getRect(hero);
+    final buttonRect = tester.getRect(button);
+    expect(buttonRect.left, closeTo(heroRect.left, 0.6));
+    expect(buttonRect.right, closeTo(heroRect.right, 0.6));
+  });
 }
