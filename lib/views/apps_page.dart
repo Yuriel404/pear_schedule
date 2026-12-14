@@ -41,6 +41,7 @@ import 'free_classrooms_page.dart' deferred as free_classrooms_page;
 import 'ilibrary_page.dart' deferred as ilibrary_page;
 import 'lost_found_page.dart' deferred as lost_found_page;
 import 'mentor_info_page.dart' deferred as mentor_info_page;
+import 'pomodoro_page.dart' deferred as pomodoro_page;
 import 'scores_page.dart' deferred as scores_page;
 import 'settings_page.dart' deferred as settings_page;
 import 'teacher_schedule_page.dart' deferred as teacher_schedule_page;
@@ -604,6 +605,8 @@ class _AppsPageState extends State<AppsPage> {
       case '日程':
         final pending = AppScope.of(context).agenda.unfinishedTodoCount;
         return pending == 0 ? '日程与待办' : '还有 $pending 项待办';
+      case '番茄钟':
+        return '专注与休息交替计时';
       case '校园工具':
         return '校园日历与校园地图';
       case '常用链接':
@@ -893,6 +896,20 @@ class _AppsPageState extends State<AppsPage> {
           load: agenda_page.loadLibrary,
           path: '/agenda',
           builder: () => agenda_page.AgendaPage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '番茄钟') {
+      // 纯本地计时，不要求登录，也不受 Web 端跨域限制。
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: pomodoro_page.loadLibrary,
+          path: '/pomodoro',
+          builder: () => pomodoro_page.PomodoroPage(),
         ),
       );
       return;

@@ -80,6 +80,10 @@ const featureEntries = <FeatureEntry>[
     data: QuickEntryData('日程', Icons.event_note_rounded),
   ),
   FeatureEntry(
+    id: 'pomodoro',
+    data: QuickEntryData('番茄钟', Icons.timer_outlined),
+  ),
+  FeatureEntry(
     id: 'library',
     data: QuickEntryData('i图书馆', Icons.local_library_outlined),
   ),

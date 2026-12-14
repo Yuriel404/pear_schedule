@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../repositories/notice_repository.dart';
 import '../repositories/common_links_repository.dart';
 import '../repositories/mentor_directory_repository.dart';
@@ -33,6 +35,9 @@ import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
 import 'package:flutter/widgets.dart';
+import '../models/pomodoro.dart';
+import '../repositories/pomodoro_repository.dart';
+import '../viewmodels/pomodoro_view_model.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
 import '../services/image_picker_service.dart';
@@ -428,6 +433,22 @@ class AppDependencies {
     // 不阻塞首屏；读完后会通过 notifyListeners 刷新界面。
     agendaRepository = LocalAgendaRepository(preferences);
     agenda = AgendaViewModel(agendaRepository);
+    // 番茄钟：设置与今日专注数落盘，计时状态只存内存。页面在前台时由页面
+    // 提示阶段结束，页面不在时才发系统通知，避免同一件事出现两处提醒。
+    pomodoro = PomodoroViewModel(
+      LocalPomodoroRepository(preferences),
+      onPhaseCompleted: (finished) {
+        if (pomodoro.pageVisible) return;
+        unawaited(
+          notifications.notifyPomodoro(
+            focusFinished: finished == PomodoroPhase.focus,
+            nextMinutes: finished == PomodoroPhase.focus
+                ? pomodoro.breakMinutes
+                : pomodoro.focusMinutes,
+          ),
+        );
+      },
+    );
   }
 
   /// 手动跑一次后台同步（设置页「立即检查一次」）。
@@ -649,6 +670,9 @@ class AppDependencies {
   /// 日程与待办的界面状态（日程页与课表单日视图共用）。
   late final AgendaViewModel agenda;
 
+  /// 番茄钟的计时状态与设置。
+  late final PomodoroViewModel pomodoro;
+
   /// 上一次同步到网络层的通道，避免无关设置变更也重置通道状态。
   NetworkChannel _syncedChannel = NetworkChannel.direct;
 
@@ -685,6 +709,7 @@ class AppDependencies {
     lostFound.dispose();
     zxzxConsult.dispose();
     agenda.dispose();
+    pomodoro.dispose();
     about.dispose();
     notices.dispose();
     todayWidget.dispose();

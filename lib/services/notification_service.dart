@@ -53,6 +53,9 @@ class AppNotificationService {
   /// 「下周课表变化」单独占一个 id：一周最多一条，关掉开关时能整条撤下。
   static const int weekChangeNotificationId = 3706;
 
+  /// 番茄钟阶段结束的提醒。
+  static const int pomodoroNotificationId = 3707;
+
   /// 点击通知时要去的页面：考试页 / 成绩页。
   ///
   /// 通知只在通知栏里说"有新的考试"，点进去应该直接落在对应页面上，
@@ -94,6 +97,29 @@ class AppNotificationService {
     name: '下周课表变化',
     description: '每周提醒下周新开课、结课与调课',
   );
+
+  static const _pomodoroChannel = (
+    id: 'pomodoro_alerts',
+    name: '番茄钟提醒',
+    description: '专注与休息阶段结束时提醒',
+  );
+
+  /// 发一条番茄钟的阶段结束提醒。
+  ///
+  /// 番茄钟页面在前台时由页面自己提示，不会调用这里；本方法只用于用户离开
+  /// 页面后仍要提醒的场景。
+  Future<bool> notifyPomodoro({
+    required bool focusFinished,
+    required int nextMinutes,
+  }) {
+    return _show(
+      id: pomodoroNotificationId,
+      channel: _pomodoroChannel,
+      title: focusFinished ? '梨课程-专注结束' : '梨课程-休息结束',
+      body: focusFinished ? '休息 $nextMinutes 分钟' : '开始下一个专注',
+      step: '发送番茄钟提醒',
+    );
+  }
 
   /// 发一条「下周课表变化」通知。
   ///
