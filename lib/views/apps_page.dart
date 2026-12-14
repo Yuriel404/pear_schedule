@@ -744,7 +744,7 @@ class _AppsPageState extends State<AppsPage> {
       case '师生服务平台':
         return '向部门提问，查常见问题';
       case '实验系统':
-        return '只读查看实验安排';
+        return '查看实验教学安排';
       case '考试安排':
         if (viewModel.isGraduateAccount) {
           return '研究生暂未接入';

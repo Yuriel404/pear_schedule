@@ -1140,7 +1140,13 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                   ),
                   if (!viewModel.hasSemesterStartDate)
                     Padding(
-                      padding: const EdgeInsets.only(top: 12),
+                      // 与顶部 Hero 同宽：Hero 在窄屏左右再内收 4/8，
+                      // 提示条若贴满整行就会比它宽出一截。
+                      padding: EdgeInsets.only(
+                        top: 12,
+                        left: useWideHeader ? 0 : (compact ? 4 : 8),
+                        right: useWideHeader ? 0 : (compact ? 4 : 8),
+                      ),
                       child: SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
