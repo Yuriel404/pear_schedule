@@ -18,6 +18,7 @@ import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
 import '../widgets/data_disclaimer_gate.dart';
 import '../widgets/list_skeleton.dart';
+import '../widgets/score_calc_rules_dialog.dart';
 import '../widgets/screenshot_privacy_hint.dart';
 import '../widgets/score_edit_dialog.dart';
 import 'score_report_page.dart';
@@ -346,7 +347,6 @@ class _ScoresPageState extends State<ScoresPage> {
             stats: globalStats,
             cetScore: viewModel.cetScore,
             includeCetScore: viewModel.includeCetScore,
-            multiRecordHint: viewModel.hasMultiRecordCourses,
             onCetChanged: (value) {
               if (!mounted) {
                 return;
@@ -410,7 +410,9 @@ class _SemesterSection extends StatefulWidget {
 class _SemesterSectionState extends State<_SemesterSection> {
   late final ScoresViewModel viewModel = AppScope.of(context).scores;
 
-  bool _statsExpanded = false;
+  // 默认展开：学期卡点开之后，用户最先想看的就是本学期的均分与 GPA，
+  // 再点多一次「成绩统计」反而多此一举；需要腾空间时仍可手动收起。
+  bool _statsExpanded = true;
 
   @override
   Widget build(BuildContext context) {
@@ -608,7 +610,9 @@ class _ScoreRow extends StatelessWidget {
     final isGraduateAccount = viewModel.isGraduateAccount;
     final textSecondary = AppColors.textSecondary(context);
     // 「改革开放史  （张娜）」：教师按课程号从对照表里查；查不到就只显示课程名。
-    final teacher = viewModel.teacherOf(entry)?.trim();
+    final teacher = viewModel.teacherOf(entry)?.trim() ?? '';
+    final hasTeacher = teacher.isNotEmpty;
+    final hasCourseCode = entry.courseCode.trim().isNotEmpty;
     // 展示与算绩点都用模拟后的值；模拟层不存在时就是教务原值。
     final displayScore = viewModel.scoreOf(entry);
     // 隐藏模拟时整行按教务原值呈现：不显示「模拟」标记、不高亮分数、笔恢复普通色。
@@ -669,30 +673,39 @@ class _ScoreRow extends StatelessWidget {
                   height: 1.2,
                 ),
               ),
-              // 教师单独占一行、用与绩点相同的小字，不拼进课程名，也不加
-              // 分隔符或括号；名字本身不允许中途换行。
-              if (teacher != null && teacher.isNotEmpty) ...[
+              // 教师与课程编号同一行：编号紧跟在教师名后面，且不带书本图标，
+              // 让这一行只承担「谁教、课号是多少」两件事，不再各占一行。
+              if (hasTeacher || hasCourseCode) ...[
                 const SizedBox(height: 2),
-                Text(
-                  teacher,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textSecondary(context),
-                    height: 1.2,
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (hasTeacher)
+                      Text(
+                        teacher,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: textSecondary,
+                          height: 1.2,
+                        ),
+                      ),
+                    if (hasCourseCode)
+                      CourseCodeLink(
+                        courseCode: entry.courseCode,
+                        courseName: entry.title,
+                        compact: true,
+                        showIcon: false,
+                      ),
+                  ],
                 ),
               ],
-              const SizedBox(height: 2),
-              CourseCodeLink(
-                courseCode: entry.courseCode,
-                courseName: entry.title,
-                compact: true,
-              ),
               if (metaItems.isNotEmpty) ...[
-                // 教师行（或课程名）与这组小字之间只留 1px，靠行高自然分隔。
+                // 教师 / 编号行（或课程名）与这组小字之间只留 1px，靠行高自然分隔。
                 const SizedBox(height: 1),
                 Text(
                   metaItems.join(' | '),
@@ -784,16 +797,12 @@ class _GlobalStatsPanel extends StatelessWidget {
     required this.cetScore,
     required this.includeCetScore,
     required this.onCetChanged,
-    this.multiRecordHint = false,
   });
 
   final SemesterStats stats;
   final CetScoreEntry? cetScore;
   final bool includeCetScore;
   final ValueChanged<bool> onCetChanged;
-
-  /// 有补考 / 重修的课程时才提示勾选规则，平时不多占一行。
-  final bool multiRecordHint;
 
   @override
   Widget build(BuildContext context) {
@@ -808,13 +817,35 @@ class _GlobalStatsPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '已勾选课程统计',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary(context),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '已勾选课程统计',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary(context),
+                  ),
+                ),
+              ),
+              // 规则本身不常驻界面，但用户对勾选 / 综测口径有疑问时一眼能找到。
+              IconButton(
+                tooltip: '统计与综测规则',
+                icon: Icon(
+                  Icons.help_outline_rounded,
+                  size: 18,
+                  color: AppColors.textSecondary(context),
+                ),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(
+                  width: 44,
+                  height: 44,
+                ),
+                padding: EdgeInsets.zero,
+                onPressed: () => showScoreCalcRulesDialog(context),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -839,18 +870,6 @@ class _GlobalStatsPanel extends StatelessWidget {
               ),
             ],
           ),
-          if (multiRecordHint) ...[
-            const SizedBox(height: 8),
-            Text(
-              '补考 / 重修：同一门课只按勾选的一条计入（默认最高分），一次只能勾一个。',
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.35,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-          ],
           if (cetScore != null) ...[
             const SizedBox(height: 12),
             Container(

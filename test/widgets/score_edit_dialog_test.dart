@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:njust_schedule/widgets/app_dialog.dart';
 import 'package:njust_schedule/widgets/score_edit_dialog.dart';
 
 Future<void> _open(
@@ -79,7 +80,7 @@ void main() {
 
     await tester.tap(find.text('撤销模拟'));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(AppDialog), findsNothing);
   });
 
   testWidgets('取消不会返回结果', (tester) async {
