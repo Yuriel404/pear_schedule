@@ -5,6 +5,7 @@ import 'app_sheet.dart';
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
 import '../models/agenda_entry.dart';
+import '../models/agenda_recurrence.dart';
 import '../models/course_block_data.dart';
 
 /// 编辑弹层的结果。
@@ -66,6 +67,9 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
   late bool _allDay;
   late String _courseKey;
   late String _courseTitle;
+  late Set<int> _reminders;
+  late AgendaRepeatPreset _repeat;
+  late final TextEditingController _customRule;
   String? _error;
 
   // 切到待办时把日程的草稿暂存起来，切回日程原样恢复。
@@ -75,6 +79,11 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
   bool _stashAllDay = false;
 
   bool get _isTodo => _kind == AgendaEntryKind.todo;
+
+  /// 有没有确定的时刻。全天日程与没有截止时刻的待办算不出提醒时间，
+  /// 因此不给提醒选项，而不是给一个会被忽略的开关。
+  bool get _hasTimeAnchor =>
+      _date != null && _startMinute != null && (_isTodo || !_allDay);
 
   @override
   void initState() {
@@ -90,6 +99,11 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
     _allDay = initial.allDay;
     _courseKey = initial.courseKey;
     _courseTitle = initial.courseTitle;
+    _reminders = {...initial.reminderOffsets};
+    _repeat = AgendaRepeat.presetOf(initial.rrule, initial.date ?? _date ?? DateTime.now());
+    _customRule = TextEditingController(
+      text: _repeat == AgendaRepeatPreset.custom ? (initial.rrule ?? '') : '',
+    );
     if (initial.kind == AgendaEntryKind.event) {
       _stashEventStart = initial.startMinute;
       _stashEventEnd = initial.endMinute;
@@ -102,6 +116,7 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
     _title.dispose();
     _note.dispose();
     _location.dispose();
+    _customRule.dispose();
     super.dispose();
   }
 
@@ -180,6 +195,10 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
                         ..._buildTodoFields()
                       else
                         ..._buildEventFields(),
+                      if (_date != null) ...[
+                        const SizedBox(height: 8),
+                        _buildRepeatRow(),
+                      ],
                       const SizedBox(height: 8),
                       _buildCourseRow(),
                       if (!_isTodo) ...[
@@ -191,6 +210,10 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
                           ),
                           decoration: _fieldDecoration(context, '地点'),
                         ),
+                      ],
+                      if (_hasTimeAnchor) ...[
+                        const SizedBox(height: 12),
+                        _buildReminderRow(),
                       ],
                       const SizedBox(height: 12),
                       TextField(
@@ -345,6 +368,99 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
             : () => setState(() => _startMinute = null),
       ),
     ];
+  }
+
+  /// 把预设与自定义输入折成 RRULE 文本；不重复时返回 null。
+  String? _resolvedRule() {
+    if (_repeat == AgendaRepeatPreset.none) return null;
+    if (_repeat == AgendaRepeatPreset.custom) {
+      final text = _customRule.text.trim();
+      return text.isEmpty ? null : text;
+    }
+    final date = _date;
+    if (date == null) return null;
+    return AgendaRepeat.ruleOf(_repeat, date);
+  }
+
+  /// 重复规则。只在有日期时出现：没有锚点算不出「每周几」。
+  Widget _buildRepeatRow() {
+    return Row(
+      children: [
+        Expanded(
+          child: DropdownButtonFormField<AgendaRepeatPreset>(
+            initialValue: _repeat,
+            isExpanded: true,
+            decoration: _fieldDecoration(context, '重复'),
+            items: [
+              for (final preset in AgendaRepeatPreset.values)
+                DropdownMenuItem(
+                  value: preset,
+                  child: Text(AgendaRepeat.labelOf(preset)),
+                ),
+            ],
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() => _repeat = value);
+            },
+          ),
+        ),
+        if (_repeat == AgendaRepeatPreset.custom) ...[
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _customRule,
+              style: TextStyle(color: AppColors.textPrimary(context)),
+              decoration: _fieldDecoration(context, '如 FREQ=WEEKLY;INTERVAL=2'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 提醒选择：可多选，点一下加上，再点一下去掉。
+  Widget _buildReminderRow() {
+    final options = <(int, String)>[
+      (0, '准点'),
+      (5, '提前 5 分钟'),
+      (15, '提前 15 分钟'),
+      (30, '提前 30 分钟'),
+      (60, '提前 1 小时'),
+      (1440, '提前 1 天'),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '提醒',
+          style: TextStyle(
+            fontSize: 12.5,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final option in options)
+              FilterChip(
+                label: Text(option.$2),
+                selected: _reminders.contains(option.$1),
+                onSelected: (selected) {
+                  setState(() {
+                    if (selected) {
+                      _reminders.add(option.$1);
+                    } else {
+                      _reminders.remove(option.$1);
+                    }
+                  });
+                },
+              ),
+          ],
+        ),
+      ],
+    );
   }
 
   Widget _buildCourseRow() {
@@ -527,6 +643,15 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
       courseTitle: _courseTitle,
       createdAt: widget.initial.createdAt,
       completedAt: widget.initial.completedAt,
+      // 编辑不改这些字段，但要原样带回去：重建对象时漏掉就等于把它们清空了。
+      deadline: widget.initial.deadline,
+      rrule: _resolvedRule(),
+      exdates: widget.initial.exdates,
+      updatedAt: widget.initial.updatedAt,
+      version: widget.initial.version,
+      reminderOffsets: _hasTimeAnchor
+          ? (_reminders.toList()..sort())
+          : const <int>[],
     );
     Navigator.of(context).pop(AgendaEditorResult.save(entry));
   }

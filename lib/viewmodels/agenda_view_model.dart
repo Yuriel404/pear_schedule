@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import '../models/agenda_entry.dart';
+import '../models/agenda_recurrence.dart';
 import '../models/agenda_view_mode.dart';
+import '../services/agenda_recurrence_engine.dart';
 import '../repositories/agenda_repository.dart';
 import 'view_model.dart';
 
 /// 日程页的一个分组。
-enum AgendaGroup { today, thisWeek, later, unscheduled, completed }
+enum AgendaGroup { overdue, today, thisWeek, later, unscheduled, completed }
 
 class AgendaGroupData {
   const AgendaGroupData(this.group, this.entries);
@@ -14,6 +18,8 @@ class AgendaGroupData {
 
   String get label {
     switch (group) {
+      case AgendaGroup.overdue:
+        return '已逾期';
       case AgendaGroup.today:
         return '今天';
       case AgendaGroup.thisWeek:
@@ -54,6 +60,9 @@ class AgendaViewModel extends ViewModel {
 
   final AgendaRepository _repository;
   final DateTime Function() _now;
+
+  /// 重复规则展开。系列本身只存一条记录，实例在查询时算出来。
+  static const AgendaRecurrenceEngine _recurrence = AgendaRecurrenceEngine();
   late final Future<void> _pendingRestore;
 
   DateTime _selectedDate;
@@ -85,23 +94,34 @@ class AgendaViewModel extends ViewModel {
     notifyListeners();
   }
 
-  /// 选中日期的全部条目（已排序）。
-  List<AgendaEntry> get selectedDayEntries =>
-      _repository.entriesOn(_selectedDate);
+  /// 把重复系列展开到某个区间。区间两端都含。
+  List<AgendaEntry> entriesBetween(DateTime from, DateTime to) =>
+      _recurrence.expand(
+        _repository.entries,
+        from: from,
+        to: to,
+        overrides: _repository.overrideIndex,
+      );
 
-  /// 待落时间轴的条目：有日期且有时刻。
+  /// 选中日期的全部条目（已排序）。重复系列在这一天有实例时按实例出现。
+  List<AgendaEntry> get selectedDayEntries =>
+      entriesBetween(_selectedDate, _selectedDate);
+
+  /// 有日期且有时刻的条目。
   ///
-  /// 已完成的待办**保留**在时间轴上（划线显示），不隐藏。曾经把它过滤掉，
-  /// 结果是「一打钩条目就消失」，看起来像被删了。
+  /// 这里**不过滤**已完成待办：单日视图要按 `showCompleted` 决定它们的去向。
+  /// 实际渲染时，`DayAgendaView` 会把已完成的待办抽到顶部折叠行，
+  /// 时间轴上只画未完成的条目。
   List<AgendaEntry> get selectedDayTimedEntries {
     final list = selectedDayEntries.where((entry) => entry.isTimed).toList();
     list.sort(AgendaEntry.compareEntries);
     return list;
   }
 
-  /// 落在选中日期顶部固定区的条目：全天日程、没有时刻的当天待办。
+  /// 落在选中日期顶部固定区的候选：全天日程、没有时刻的当天待办。
   ///
-  /// 已完成的同样保留，与时间轴保持一致。
+  /// 同样不过滤已完成待办，由 `DayAgendaView` 按 `showCompleted` 分流：
+  /// 已完成的进顶部折叠行，其余才画成普通行。
   List<AgendaEntry> get selectedDayAllDayEntries {
     final list = selectedDayEntries.where((entry) => !entry.isTimed).toList();
     list.sort(AgendaEntry.compareEntries);
@@ -117,7 +137,7 @@ class AgendaViewModel extends ViewModel {
       _selectedDate.subtract(const Duration(days: 1)),
     );
     return [
-      for (final entry in _repository.entriesOn(previous))
+      for (final entry in entriesBetween(previous, previous))
         if (entry.crossesMidnight) entry,
     ];
   }
@@ -152,7 +172,18 @@ class AgendaViewModel extends ViewModel {
     final buckets = <AgendaGroup, List<AgendaEntry>>{
       for (final group in AgendaGroup.values) group: <AgendaEntry>[],
     };
-    final sorted = [...entries]..sort(AgendaEntry.compareEntries);
+    // 重复系列要展开成实例才能分组。区间取前后一年半：
+    // 往前覆盖逾期，往后覆盖「更晚」，再远的内容用搜索找。
+    final sorted =
+        [
+          ...entriesBetween(
+            today.subtract(const Duration(days: 540)),
+            today.add(const Duration(days: 540)),
+          ),
+          // 没有日期的条目不属于任何区间，但它们必须出现在「未安排」里。
+          for (final entry in _repository.entries)
+            if (entry.date == null) entry,
+        ]..sort(AgendaEntry.compareEntries);
     for (final entry in sorted) {
       if (entry.isTodo && entry.done) {
         buckets[AgendaGroup.completed]!.add(entry);
@@ -164,8 +195,14 @@ class AgendaViewModel extends ViewModel {
         continue;
       }
       final day = AgendaEntry.dayOnly(date);
-      if (!day.isAfter(today)) {
-        // 逾期未完成的条目归入「今天」，避免出现一个看不到的分组。
+      if (day.isBefore(today)) {
+        // 只有「未完成的待办」算逾期，单独成组。
+        // 已过去的日程不进逾期也不留在「今天」：日程没有完成状态，
+        // 过期只表示时间已过，从默认清单里自然退出（时间轴回翻仍可查看）。
+        if (entry.isTodo) {
+          buckets[AgendaGroup.overdue]!.add(entry);
+        }
+      } else if (AgendaEntry.isSameDay(day, today)) {
         buckets[AgendaGroup.today]!.add(entry);
       } else if (!day.isAfter(weekEnd)) {
         buckets[AgendaGroup.thisWeek]!.add(entry);
@@ -189,6 +226,57 @@ class AgendaViewModel extends ViewModel {
     return result;
   }
 
+  /// 逾期未完成的待办条数。
+  int get overdueTodoCount => [
+    for (final entry in entries)
+      if (_isOverdue(entry)) entry,
+  ].length;
+
+  /// 某门课是否有逾期未完成的待办，用于课程卡圆点换成警示色。
+  bool hasOverdueTodoForCourse(String courseKey) {
+    if (courseKey.trim().isEmpty) return false;
+    return entries.any(
+      (entry) => entry.courseKey == courseKey && _isOverdue(entry),
+    );
+  }
+
+  bool _isOverdue(AgendaEntry entry) {
+    final date = entry.date;
+    if (date == null || !entry.isTodo || entry.done) return false;
+    return AgendaEntry.dayOnly(date).isBefore(today);
+  }
+
+  /// 上一次批量顺延前的快照，供撤销使用。
+  List<AgendaEntry> _lastOverdueShift = const [];
+
+  /// 把全部逾期未完成待办顺延到今天，返回条数。
+  Future<int> shiftOverdueToToday() async {
+    final overdue = [
+      for (final entry in entries)
+        if (_isOverdue(entry)) entry,
+    ];
+    if (overdue.isEmpty) return 0;
+    final today = this.today;
+    _lastOverdueShift = overdue;
+    for (final entry in overdue) {
+      await _repository.upsert(entry.copyWith(date: today));
+    }
+    notifyListeners();
+    return overdue.length;
+  }
+
+  /// 撤销上一次顺延，返回恢复条数。
+  Future<int> undoOverdueShift() async {
+    final snapshot = _lastOverdueShift;
+    if (snapshot.isEmpty) return 0;
+    _lastOverdueShift = const [];
+    for (final entry in snapshot) {
+      await _repository.upsert(entry);
+    }
+    notifyListeners();
+    return snapshot.length;
+  }
+
   void selectDate(DateTime date) {
     final next = AgendaEntry.dayOnly(date);
     if (AgendaEntry.isSameDay(next, _selectedDate)) return;
@@ -201,6 +289,22 @@ class AgendaViewModel extends ViewModel {
   }
 
   void goToToday() => selectDate(today);
+
+  /// 从通知深链进来时要高亮的那条。几秒后自动清掉，只做一次性提示。
+  String? _highlightEntryId;
+  String? get highlightEntryId => _highlightEntryId;
+  Timer? _highlightTimer;
+
+  /// 定位到某条并高亮。通知点击走这里。
+  void focusEntry(String entryId) {
+    _highlightEntryId = entryId;
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(seconds: 4), () {
+      _highlightEntryId = null;
+      notifyListeners();
+    });
+    notifyListeners();
+  }
 
   /// 新条目的稳定标识。
   String newId() {
@@ -283,12 +387,73 @@ class AgendaViewModel extends ViewModel {
     return AgendaSaveResult(entry: normalized, movedToOtherDay: moved);
   }
 
+  /// 删除。重复实例走「取消这一次」，系列走「删除整条系列」。
   Future<void> remove(String id) async {
+    final instanceDate = recurringInstanceDateKeyOf(id);
+    if (instanceDate.isNotEmpty) {
+      final now = _now();
+      await _repository.upsertOverride(
+        AgendaRecurrenceOverride(
+          entryId: recurringSeriesIdOf(id),
+          instanceDateKey: instanceDate,
+          cancelled: true,
+          updatedAt: now,
+        ),
+      );
+      notifyListeners();
+      return;
+    }
     await _repository.remove(id);
+    await _repository.removeOverridesForEntry(id);
     notifyListeners();
   }
 
+  /// 撤销删除。实例的「删除」是取消这一次，撤销就是把那条覆写照旧恢复。
+  Future<void> restoreDeleted(Iterable<String> ids) async {
+    final seriesIds = <String>[];
+    for (final id in ids) {
+      final instanceDate = recurringInstanceDateKeyOf(id);
+      if (instanceDate.isEmpty) continue;
+      await _repository.removeOverride(recurringSeriesIdOf(id), instanceDate);
+      seriesIds.add(id);
+    }
+    final plain = [
+      for (final id in ids)
+        if (!seriesIds.contains(id)) id,
+    ];
+    if (plain.isNotEmpty) {
+      await _repository.restoreDeleted(plain);
+    }
+    notifyListeners();
+  }
+
+  /// 当前已完成待办的 id。清空前先取一份，撤销时按 id 恢复。
+  List<String> get completedTodoIds => [
+    for (final entry in entries)
+      if (entry.isTodo && entry.done) entry.id,
+  ];
+
+  /// 勾选 / 取消勾选。重复实例的完成状态写成这一天的覆写，系列定义不动。
   Future<void> toggleDone(String id) async {
+    final instanceDate = recurringInstanceDateKeyOf(id);
+    if (instanceDate.isNotEmpty) {
+      final current = selectedDayEntries
+          .where((entry) => entry.id == id)
+          .firstOrNull;
+      final done = !(current?.done ?? false);
+      final now = _now();
+      await _repository.upsertOverride(
+        AgendaRecurrenceOverride(
+          entryId: recurringSeriesIdOf(id),
+          instanceDateKey: instanceDate,
+          done: done,
+          completedAt: done ? now : null,
+          updatedAt: now,
+        ),
+      );
+      notifyListeners();
+      return;
+    }
     await _repository.toggleDone(id);
     notifyListeners();
   }
@@ -297,6 +462,12 @@ class AgendaViewModel extends ViewModel {
     final removed = await _repository.clearCompleted();
     if (removed > 0) notifyListeners();
     return removed;
+  }
+
+  @override
+  void dispose() {
+    _highlightTimer?.cancel();
+    super.dispose();
   }
 
   @override

@@ -3517,7 +3517,10 @@ class _CourseTodoDot extends StatelessWidget {
         final todos = agenda.unfinishedTodoCountForCourse(courseKey);
         final events = agenda.upcomingEventCountForCourse(courseKey);
         if (todos <= 0 && events <= 0) return const SizedBox.shrink();
-        final accent = AppColors.accentDeep(context);
+        // 有逾期未完成待办时，实心点用警示色，优先于普通主题色。
+        final accent = agenda.hasOverdueTodoForCourse(courseKey)
+            ? Theme.of(context).colorScheme.error
+            : AppColors.accentDeep(context);
         return IgnorePointer(
           child: Row(
             mainAxisSize: MainAxisSize.min,

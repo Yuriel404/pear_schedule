@@ -523,6 +523,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       previousNightEntries:
                           agenda.selectedDayPreviousNightEntries,
                       showCompleted: agenda.showCompleted,
+                      highlightEntryId: agenda.highlightEntryId,
                       onEntryTap: (entry) =>
                           _openAgendaEditor(entry, allowDelete: true),
                       onEntryToggle: (entry) => agenda.toggleDone(entry.id),
@@ -1289,7 +1290,6 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       ],
                     ),
                   ),
-                  ),
                   if (!viewModel.hasSemesterStartDate)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
@@ -1530,3 +1530,4 @@ class _SchedulePlaceholder extends StatelessWidget {
     );
   }
 }
+

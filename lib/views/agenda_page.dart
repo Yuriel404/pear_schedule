@@ -8,11 +8,13 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/motion_spec.dart';
 import '../models/agenda_entry.dart';
+import '../models/agenda_recurrence.dart';
 import '../models/agenda_view_mode.dart';
 import '../models/agenda_schedule_link.dart';
 import '../models/course_block_data.dart';
 import '../viewmodels/agenda_view_model.dart';
 import '../widgets/agenda_course_sheet.dart';
+import '../widgets/reminder_permission_banner.dart';
 import '../widgets/day_agenda_view.dart';
 import '../widgets/agenda_editor_sheet.dart';
 import '../widgets/app_dialog.dart';
@@ -43,19 +45,51 @@ class _AgendaPageState extends State<AgendaPage> {
   /// 当前可见的周页。翻页不改选中日期，只改这个。
   int _weekPage = _homePage;
 
+  AgendaViewModel? _agenda;
+  DateTime? _lastSyncedDate;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_weekController != null) return;
-    final date = AppScope.of(context).agenda.selectedDate;
+    final agenda = AppScope.of(context).agenda;
+    final date = agenda.selectedDate;
     _weekAnchor = date.subtract(Duration(days: date.weekday - 1));
     _weekController = PageController(initialPage: _homePage);
+    _agenda = agenda;
+    _lastSyncedDate = date;
+    agenda.addListener(_syncWeekToSelectedDate);
   }
 
   @override
   void dispose() {
+    _agenda?.removeListener(_syncWeekToSelectedDate);
     _weekController?.dispose();
     super.dispose();
+  }
+
+  /// 选中日期一变就把周条滚到对应周。
+  ///
+  /// 只跟日期走，不跟翻页走：手动翻页只改 `_weekPage`，不会触发 ViewModel 通知，
+  /// 所以「翻页不改选中日期」的规则不受影响。覆盖三条路径：从清单切回时间轴、
+  /// 保存提示条点「查看」、日期选择器跳日。
+  void _syncWeekToSelectedDate() {
+    final agenda = _agenda;
+    final controller = _weekController;
+    if (agenda == null || controller == null) return;
+    final date = agenda.selectedDate;
+    final last = _lastSyncedDate;
+    _lastSyncedDate = date;
+    if (last != null && AgendaEntry.isSameDay(last, date)) return;
+    if (!controller.hasClients) return;
+    final page = _pageOfWeek(date);
+    if (page == _weekPage) return;
+    setState(() => _weekPage = page);
+    controller.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   DateTime _weekStartOfPage(int page) =>
@@ -139,6 +173,7 @@ class _AgendaPageState extends State<AgendaPage> {
               children: [
                 _buildMonthRow(viewModel),
                 const SizedBox(height: 6),
+                const ReminderPermissionBanner(),
                 _buildModeSwitch(viewModel),
                 const SizedBox(height: 8),
                 if (viewModel.viewMode == AgendaViewMode.grouped)
@@ -169,6 +204,7 @@ class _AgendaPageState extends State<AgendaPage> {
                         viewModel.draftEvent().copyWith(allDay: true),
                       ),
                       // 二级页铺满整屏，底部导航条被路由盖住，不需要再让位。
+                      highlightEntryId: viewModel.highlightEntryId,
                       bottomObstruction: 0,
                       showCompleted: viewModel.showCompleted,
                     ),
@@ -238,7 +274,9 @@ class _AgendaPageState extends State<AgendaPage> {
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary(context),
+                    color: group.group == AgendaGroup.overdue
+                        ? Theme.of(context).colorScheme.error
+                        : AppColors.textPrimary(context),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -246,15 +284,37 @@ class _AgendaPageState extends State<AgendaPage> {
                   '${group.entries.length}',
                   style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.textSecondary(context),
+                    color: group.group == AgendaGroup.overdue
+                        ? Theme.of(context).colorScheme.error
+                        : AppColors.textSecondary(context),
                   ),
                 ),
+                const Spacer(),
+                if (group.group == AgendaGroup.overdue)
+                  TextButton(
+                    onPressed: () => _shiftOverdue(viewModel),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text(
+                      '全部顺延至今天',
+                      style: TextStyle(fontSize: 12.5),
+                    ),
+                  ),
               ],
             ),
           ),
           for (final entry in group.entries)
             _GroupedRow(
               entry: entry,
+              overdueDays: group.group == AgendaGroup.overdue
+                  ? viewModel.today
+                        .difference(AgendaEntry.dayOnly(entry.date!))
+                        .inDays
+                  : null,
               onTap: () => _openEditor(entry, allowDelete: true),
               onToggle: entry.isTodo
                   ? () => viewModel.toggleDone(entry.id)
@@ -263,6 +323,23 @@ class _AgendaPageState extends State<AgendaPage> {
         ],
       ],
     );
+  }
+
+  /// 一键把逾期条目顺延到今天，带撤销。
+  Future<void> _shiftOverdue(AgendaViewModel viewModel) async {
+    final shifted = await viewModel.shiftOverdueToToday();
+    if (!mounted || shifted == 0) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已顺延 $shifted 条到今天'),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () => viewModel.undoOverdueShift(),
+          ),
+        ),
+      );
   }
 
   /// 保存到别的日期时的提示，带「查看」跳转。
@@ -493,8 +570,21 @@ class _AgendaPageState extends State<AgendaPage> {
     );
     if (result == null || !mounted) return;
     if (result.deleted) {
+      // 重复系列删一条时先问范围：只删这一次，还是整个系列。
+      if (isRecurringInstanceId(initial.id)) {
+        final scope = await _askRecurringDeleteScope();
+        if (!mounted || scope == null) return;
+        final target = scope == _RecurringDeleteScope.series
+            ? recurringSeriesIdOf(initial.id)
+            : initial.id;
+        await viewModel.remove(target);
+        if (!mounted) return;
+        _snackWithUndo('已删除', () => viewModel.restoreDeleted([target]));
+        return;
+      }
       await viewModel.remove(initial.id);
-      _snack('已删除');
+      if (!mounted) return;
+      _snackWithUndo('已删除', () => viewModel.restoreDeleted([initial.id]));
       return;
     }
     final entry = result.entry;
@@ -512,11 +602,38 @@ class _AgendaPageState extends State<AgendaPage> {
     }
   }
 
+  /// 重复条目的删除范围。
+  Future<_RecurringDeleteScope?> _askRecurringDeleteScope() {
+    return showDialog<_RecurringDeleteScope>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除重复条目'),
+        content: const Text('这条内容会重复出现，要删除哪一部分？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(
+              _RecurringDeleteScope.single,
+            ),
+            child: const Text('仅这一次'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(
+              _RecurringDeleteScope.series,
+            ),
+            child: const Text('整个系列'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _clearCompleted(AgendaViewModel viewModel) async {
-    final count = viewModel.entries
-        .where((entry) => entry.isTodo && entry.done)
-        .length;
-    if (count == 0) {
+    final ids = viewModel.completedTodoIds;
+    if (ids.isEmpty) {
       _snack('没有已完成的内容');
       return;
     }
@@ -525,7 +642,7 @@ class _AgendaPageState extends State<AgendaPage> {
       icon: Icons.delete_sweep_outlined,
       iconColor: Theme.of(context).colorScheme.error,
       title: '清空已完成？',
-      content: Text('将永久删除 $count 条已完成待办，删除后不能恢复。'),
+      content: Text('将永久删除 ${ids.length} 条已完成待办，删除后不能恢复。'),
       actions: [
         AppDialogAction(
           label: '取消',
@@ -541,7 +658,11 @@ class _AgendaPageState extends State<AgendaPage> {
     if (confirmed != true || !mounted) return;
     final removed = await viewModel.clearCompleted();
     if (!mounted) return;
-    _snack(removed > 0 ? '已清空 $removed 条' : '没有已完成的内容');
+    if (removed == 0) {
+      _snack('没有已完成的内容');
+      return;
+    }
+    _snackWithUndo('已清空 $removed 条', () => viewModel.restoreDeleted(ids));
   }
 
   void _showCourseSheetFor(CourseBlockData course) {
@@ -593,6 +714,23 @@ class _AgendaPageState extends State<AgendaPage> {
       courses: [...schedule.scheduleCourses, ...schedule.examCourses()],
       effective: (course, week) => schedule.effectiveCourse(course, week: week),
     );
+  }
+
+  /// 带「撤销」的提示条。软删除都能从存档里恢复，界面上给 4 秒后悔期。
+  void _snackWithUndo(String message, Future<void> Function() onUndo) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () => unawaited(onUndo()),
+          ),
+        ),
+      );
   }
 
   void _snack(String message) {
@@ -713,11 +851,19 @@ class _ModeChip extends StatelessWidget {
 
 /// 分组清单里的一行。
 class _GroupedRow extends StatelessWidget {
-  const _GroupedRow({required this.entry, required this.onTap, this.onToggle});
+  const _GroupedRow({
+    required this.entry,
+    required this.onTap,
+    this.onToggle,
+    this.overdueDays,
+  });
 
   final AgendaEntry entry;
   final VoidCallback onTap;
   final VoidCallback? onToggle;
+
+  /// 仅「已逾期」分组传入，用于在副标题前标注逾期天数。
+  final int? overdueDays;
 
   @override
   Widget build(BuildContext context) {
@@ -770,7 +916,7 @@ class _GroupedRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    _subtitle(entry),
+                    _subtitle(),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -793,8 +939,9 @@ class _GroupedRow extends StatelessWidget {
     );
   }
 
-  static String _subtitle(AgendaEntry entry) {
+  String _subtitle() {
     final parts = <String>[
+      if (overdueDays != null) '已逾期 $overdueDays 天',
       if (entry.date == null)
         entry.timeLabel
       else
@@ -804,3 +951,6 @@ class _GroupedRow extends StatelessWidget {
     return parts.join('  ');
   }
 }
+
+/// 重复条目的删除范围。
+enum _RecurringDeleteScope { single, series }

@@ -20,12 +20,14 @@ import '../widgets/notice_dialog.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/update_dialog.dart';
 import '../services/exam_score_alerts.dart';
+import '../services/agenda_reminder_plan.dart';
 import '../services/notification_service.dart';
 import 'apps_page.dart';
 // 诊断日志页也走延迟加载：只在隐藏入口或「关于」里打开，平时不该进首屏包。
 import 'diagnostic_page.dart' deferred as diagnostic_page;
 // 成绩与考试页只由「点通知」进入，改成 deferred：Web 端切出主 chunk，加载与
 // 压栈统一走 pushDeferredPage（见 _openNotificationTarget）。
+import 'agenda_page.dart' deferred as agenda_page;
 import 'exams_page.dart' deferred as exams_page;
 import 'login_page.dart';
 import 'schedule_page.dart';
@@ -39,7 +41,8 @@ class RootPage extends StatefulWidget {
   State<RootPage> createState() => _RootPageState();
 }
 
-class _RootPageState extends State<RootPage> {
+class _RootPageState extends State<RootPage>
+    with WidgetsBindingObserver {
   late final AppViewModel viewModel = AppScope.of(context).root;
   late final NoticeViewModel _notices = AppScope.of(context).notices;
 
@@ -87,6 +90,9 @@ class _RootPageState extends State<RootPage> {
   /// 提醒检查是否正在跑：数据层每变一次都会触发，别并发跑两遍。
   bool _alertsChecking = false;
 
+  /// 「游客日程是否并入本账号」的询问是否正在展示。
+  bool _guestMergeDialogVisible = false;
+
   /// 启动后的远端内容（更新 / 公告 / 云端校历）是否已经拉过。
   ///
   /// 「启动检查完成」与「已同意协议」可能谁先到，所以拉取由首帧、登录态回调
@@ -96,6 +102,7 @@ class _RootPageState extends State<RootPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     viewModel.addListener(_handleLoginStateChanged);
     _notices.addListener(_handleNoticeStateChanged);
     // 考试与成绩是「数据到了才谈得上提醒」：监听它们自己的变化，冷启动的
@@ -106,10 +113,13 @@ class _RootPageState extends State<RootPage> {
     AppScope.of(
       context,
     ).notifications.tapPayload.addListener(_handleNotificationTap);
+    // 登录正式学号后，若游客分区还有日程，问一次要不要并进来。
+    AppScope.of(context).guestMergePrompt.addListener(_handleGuestMergePrompt);
     // 原生考试提醒：不经过 flutter_local_notifications，点击目标由原生转交。
     AppScope.of(context).notifications.listenNativeRoutes(_handleNativeRoute);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowPolicyDialog();
+      _maybeShowGuestMergeDialog();
       // 没同意《使用协议与隐私政策》之前不发任何网络请求：更新、公告、
       // 云端校历都属于「用了才需要」的能力，在用户做出选择前拉取既没必要，
       // 也不合规。同意之后由 [_maybeStartRemotePrompts] 补上这一次。
@@ -163,9 +173,11 @@ class _RootPageState extends State<RootPage> {
     final notifier = AppScope.of(context).notifications.tapPayload;
     final payload = notifier.value;
     if (payload == null) return;
+    // 日程提醒不依赖登录：未登录时日程照样能用，点了就要能进去。
+    final isAgenda = agendaEntryIdFromPayload(payload) != null;
     // 未登录（含自动登录还没完成）时先不跳：考试 / 成绩页此刻没有内容可看，
     // 跳过去只会看到空页面。payload 留着，登录态变化时再试一次。
-    if (!viewModel.isLoggedIn) return;
+    if (!isAgenda && !viewModel.isLoggedIn) return;
     // 先清空：同一次点击不应被处理两次。
     notifier.value = null;
     _openNotificationTarget(payload);
@@ -191,6 +203,25 @@ class _RootPageState extends State<RootPage> {
             load: exams_page.loadLibrary,
             path: '/exams',
             builder: () => exams_page.ExamsPage(),
+          ),
+        );
+      case final String payload when agendaEntryIdFromPayload(payload) != null:
+        // 日程提醒点进来：先把日程页切到那条所在的日期，再压栈。
+        final entryId = agendaEntryIdFromPayload(payload)!;
+        final agenda = AppScope.of(context).agenda;
+        final target = agenda.entries
+            .where((entry) => entry.id == entryId)
+            .firstOrNull;
+        if (target?.date != null) {
+          agenda.selectDate(target!.date!);
+          agenda.focusEntry(entryId);
+        }
+        unawaited(
+          pushDeferredPage(
+            context,
+            load: agenda_page.loadLibrary,
+            path: '/agenda',
+            builder: () => agenda_page.AgendaPage(),
           ),
         );
       case AppNotificationService.weekChangePayload:
@@ -267,6 +298,10 @@ class _RootPageState extends State<RootPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    AppScope.of(
+      context,
+    ).guestMergePrompt.removeListener(_handleGuestMergePrompt);
     AppScope.of(
       context,
     ).notifications.tapPayload.removeListener(_handleNotificationTap);
@@ -580,6 +615,60 @@ class _RootPageState extends State<RootPage> {
   /// 协议与数据收集合在同一个弹窗里（用户启动一次只需做一次决定），但**按钮分开**：
   /// 「同意，不收集」与「同意并允许」是两条独立的路——把同意收集做成同意协议的
   /// 默认附属属于搭售，不合规。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    // 回到前台时对账一次：退到后台期间系统可能清过通知，也可能跨了天。
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(AppScope.of(context).scheduleAgendaReminders());
+    }
+  }
+
+  void _handleGuestMergePrompt() {
+    if (!mounted) return;
+    _maybeShowGuestMergeDialog();
+  }
+
+  /// 游客日程并入本账号的一次性询问。
+  ///
+  /// 只在「登录了正式学号」「游客分区还有内容」「这个学号没问过」三个条件同时
+  /// 成立时弹一次。选「暂不并入」也记成已询问，游客数据原样保留。
+  void _maybeShowGuestMergeDialog() {
+    final accountId = AppScope.of(context).guestMergePrompt.value;
+    if (!mounted || accountId == null || _guestMergeDialogVisible) return;
+    if (_agreementDialogVisible || _alertPromptVisible) return;
+    _guestMergeDialogVisible = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final dependencies = AppScope.of(context);
+      final merged = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('把游客日程并入本账号？'),
+          content: const Text(
+            '登录前记录的日程与待办还在本机。并入后只补入本账号没有的条目，'
+            '不会覆盖已有内容。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('暂不并入'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('并入'),
+            ),
+          ],
+        ),
+      );
+      _guestMergeDialogVisible = false;
+      if (merged == true) {
+        await dependencies.mergeGuestAgenda(accountId);
+      } else {
+        await dependencies.dismissGuestMergePrompt(accountId);
+      }
+    });
+  }
+
   void _maybeShowPolicyDialog() {
     if (!mounted ||
         _agreementDialogVisible ||

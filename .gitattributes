@@ -1,0 +1,3 @@
+# Drift 生成的代码量大且不需要逐行审阅：在 PR 里折叠 diff。
+# 生成命令：dart run build_runner build
+*.g.dart linguist-generated=true

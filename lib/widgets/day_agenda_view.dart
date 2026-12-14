@@ -45,6 +45,7 @@ class DayAgendaView extends StatefulWidget {
     this.bottomObstruction = 0,
     this.showCompleted = false,
     this.previousNightEntries = const [],
+    this.highlightEntryId,
   });
 
   /// 查看的日期（只取年月日）。
@@ -73,6 +74,9 @@ class DayAgendaView extends StatefulWidget {
 
   /// 列表底部需要让出的高度（给悬浮导航条）。
   final double bottomObstruction;
+
+  /// 需要高亮的条目 id（从通知深链进来时用），为空表示不高亮。
+  final String? highlightEntryId;
 
   /// 是否显示已完成的待办。关闭时直接不渲染；打开时集中在顶部「已完成」区，
   /// 不参与时间轴的分列，避免占掉未完成条目的列宽。
@@ -229,7 +233,10 @@ class _DayAgendaViewState extends State<DayAgendaView> {
                             width:
                                 (available - gap * (item.columns - 1)) /
                                 item.columns,
-                            child: _buildBlock(item.block),
+                            child: _withHighlight(
+                              item.block,
+                              _buildBlock(item.block),
+                            ),
                           ),
                       ],
                     );
@@ -493,107 +500,117 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     );
   }
 
+  /// 时间轴上的块。已完成的待办不会进到这里：`build` 已把它们抽到顶部折叠行，
+  /// 所以这里不需要处理完成态的不透明度与删除线。
+  /// 从通知深链进来时，给目标块加一圈描边，几秒后自动消失。
+  Widget _withHighlight(_AgendaBlock block, Widget child) {
+    final target = widget.highlightEntryId;
+    if (target == null || block.entry?.id != target) return child;
+    return Container(
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppColors.accentDeep(context),
+          width: 2,
+        ),
+      ),
+      child: child,
+    );
+  }
+
   Widget _buildBlock(_AgendaBlock block) {
     final entry = block.entry;
     final isTodo = entry?.isTodo ?? false;
     final surface = block.surface(context);
     final ink = block.ink(context);
-    final done = entry?.done ?? false;
-    return Opacity(
-      // 已完成的条目留在原位但明显退后：不隐藏、不删除，只表示"做完了"。
-      opacity: done ? 0.55 : 1,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: entry == null
-              ? (block.course == null
-                    ? null
-                    : () => widget.onCourseTap?.call(block.course!))
-              : () => widget.onEntryTap?.call(entry),
-          child: Container(
-            // 日程与课程是「占住一段时间」，用填色块加左侧色条；
-            // 待办是「要干的一件事」，用描边卡片，靠左边的勾选圈识别。
-            // 两者同屏时形状不同，扫一眼就能分开，不依赖读文字。
-            decoration: BoxDecoration(
-              color: isTodo ? AppColors.card(context) : surface,
-              borderRadius: BorderRadius.circular(12),
-              border: isTodo
-                  ? Border.all(
-                      color: AppColors.accentDeep(
-                        context,
-                      ).withValues(alpha: 0.42),
-                      width: 1,
-                    )
-                  : Border(
-                      left: BorderSide(color: block.swatch(context), width: 3),
-                    ),
-            ),
-            padding: const EdgeInsets.fromLTRB(8, 5, 6, 4),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final height = constraints.maxHeight;
-                final showMeta = height >= 52;
-                final showTime = height >= 30;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (showTime)
-                      Text(
-                        block.timeLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.clip,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          height: 1.1,
-                          fontWeight: FontWeight.w600,
-                          color: ink.withValues(alpha: 0.72),
-                        ),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: entry == null
+            ? (block.course == null
+                  ? null
+                  : () => widget.onCourseTap?.call(block.course!))
+            : () => widget.onEntryTap?.call(entry),
+        child: Container(
+          // 日程与课程是「占住一段时间」，用填色块加左侧色条；
+          // 待办是「要干的一件事」，用描边卡片，靠左边的勾选圈识别。
+          // 两者同屏时形状不同，扫一眼就能分开，不依赖读文字。
+          decoration: BoxDecoration(
+            color: isTodo ? AppColors.card(context) : surface,
+            borderRadius: BorderRadius.circular(12),
+            border: isTodo
+                ? Border.all(
+                    color: AppColors.accentDeep(
+                      context,
+                    ).withValues(alpha: 0.42),
+                    width: 1,
+                  )
+                : Border(
+                    left: BorderSide(color: block.swatch(context), width: 3),
+                  ),
+          ),
+          padding: const EdgeInsets.fromLTRB(8, 5, 6, 4),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final height = constraints.maxHeight;
+              final showMeta = height >= 52;
+              final showTime = height >= 30;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (showTime)
+                    Text(
+                      block.timeLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.clip,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        height: 1.1,
+                        fontWeight: FontWeight.w600,
+                        color: ink.withValues(alpha: 0.72),
                       ),
-                    if (showTime) const SizedBox(height: 1),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (isTodo) ...[
-                          _TodoCheck(entry: entry, onTap: widget.onEntryToggle),
-                          const SizedBox(width: 6),
-                        ],
-                        Expanded(
-                          child: Text(
-                            block.title,
-                            maxLines: showMeta ? 2 : 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.22,
-                              fontWeight: FontWeight.w600,
-                              color: ink,
-                              decoration: entry != null && entry.done
-                                  ? TextDecoration.lineThrough
-                                  : null,
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
-                    if (showMeta && block.subtitle.isNotEmpty) ...[
-                      const SizedBox(height: 1),
-                      Text(
-                        block.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          height: 1.2,
-                          color: ink.withValues(alpha: 0.74),
+                  if (showTime) const SizedBox(height: 1),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (isTodo) ...[
+                        _TodoCheck(entry: entry, onTap: widget.onEntryToggle),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        child: Text(
+                          block.title,
+                          maxLines: showMeta ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.22,
+                            fontWeight: FontWeight.w600,
+                            color: ink,
+                          ),
                         ),
                       ),
                     ],
+                  ),
+                  if (showMeta && block.subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 1),
+                    Text(
+                      block.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        height: 1.2,
+                        color: ink.withValues(alpha: 0.74),
+                      ),
+                    ),
                   ],
-                );
-              },
-            ),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -733,6 +750,9 @@ class _AgendaBlock {
 
   String get timeLabel {
     final entry = this.entry;
+    // 次日切片不直接复用 entry.timeLabel：那条会输出「22:30-次日 01:00」，
+    // 而在次日视图里看到这一块时，用户需要知道它是「00:00-01:00，接昨天」。
+    // 两处文案不同是刻意的，不是遗漏。
     if (carriesFromPreviousDay && entry != null) {
       final startMinute = entry.startMinute;
       final from = startMinute == null

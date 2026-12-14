@@ -27,6 +27,9 @@ enum StorageCleanupTarget {
 
   /// 应用运行过程中产生的临时文件。
   tempFiles,
+
+  /// 演示模式产生的日程与待办。演示数据由内置示例重建，清掉不影响真实数据。
+  demoAgendaData,
 }
 
 /// 由各仓库自己提供的缓存项：统计与清理都由调用方给。
