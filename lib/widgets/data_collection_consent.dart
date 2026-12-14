@@ -43,7 +43,8 @@ Future<PolicyDecision> showPolicyDialog(BuildContext context) async {
   final result = await showConsentDocumentPage(
     context,
     title: '服务条款与隐私政策',
-    appBarTitle: '条款与政策',
+    appBarTitle: '服务条款与隐私政策',
+    showHeader: false,
     content: '$legalTermsText\n\n\n$legalPrivacyText',
     acceptLabel: '同意并继续',
     declineLabel: '不同意并退出',

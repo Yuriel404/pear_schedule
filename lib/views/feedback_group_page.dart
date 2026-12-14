@@ -69,7 +69,7 @@ class FeedbackGroupPage extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '反馈群',
+                      '加入反馈群',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -99,7 +99,7 @@ class FeedbackGroupPage extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                    label: const Text('反馈群'),
+                    label: const Text('打开反馈页'),
                   ),
                 ),
                 const SizedBox(height: 10),

@@ -38,6 +38,7 @@ Future<ConsentDocumentResult?> showConsentDocumentPage(
   String? footerLinkLabel,
   VoidCallback? onFooterLinkTap,
   bool readOnly = false,
+  bool showHeader = true,
 }) {
   return Navigator.of(context).push<ConsentDocumentResult>(
     MaterialPageRoute(
@@ -55,6 +56,7 @@ Future<ConsentDocumentResult?> showConsentDocumentPage(
         footerLinkLabel: footerLinkLabel,
         onFooterLinkTap: onFooterLinkTap,
         readOnly: readOnly,
+        showHeader: showHeader,
       ),
     ),
   );
@@ -75,6 +77,7 @@ class ConsentDocumentPage extends StatefulWidget {
     this.footerLinkLabel,
     this.onFooterLinkTap,
     this.readOnly = false,
+    this.showHeader = true,
   });
 
   /// 正文大标题（导航栏只放短标题，避免长标题被省略号截断）。
@@ -101,6 +104,10 @@ class ConsentDocumentPage extends StatefulWidget {
   /// 只读查看模式：不出现「同意/拒绝」与阅读进度，底部只有一个关闭按钮。
   /// 设置页查看已发布条款时用它，避免把「查看文档」误做成一次授权。
   final bool readOnly;
+
+  /// 是否渲染正文上方的大标题。正文首段已经带文档标题时关掉它，
+  /// 避免「导航栏标题 + 正文大标题」两层同义重复。
+  final bool showHeader;
 
   @override
   State<ConsentDocumentPage> createState() => _ConsentDocumentPageState();
@@ -156,10 +163,13 @@ class _ConsentDocumentPageState extends State<ConsentDocumentPage> {
       appBar: AppBar(title: Text(widget.appBarTitle)),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 10, 22, 14),
-            child: _Header(title: widget.title, subtitle: widget.subtitle),
-          ),
+          if (widget.showHeader)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 10, 22, 14),
+              child: _Header(title: widget.title, subtitle: widget.subtitle),
+            )
+          else
+            const SizedBox(height: 6),
           Expanded(
             child: NotificationListener<ScrollMetricsNotification>(
               onNotification: (_) {

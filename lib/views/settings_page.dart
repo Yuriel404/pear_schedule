@@ -1119,10 +1119,19 @@ class DataPrivacySettingsPage extends StatelessWidget {
       context,
       title: title,
       appBarTitle: appBarTitle,
-      content: content,
+      content: _withoutLeadingDocumentHeading(content),
       acceptLabel: '关闭',
       readOnly: true,
+      showHeader: false,
     );
+  }
+
+  /// 正文首行的 `## 文档标题` 与导航栏标题重复时去掉它，只保留标题栏。
+  String _withoutLeadingDocumentHeading(String content) {
+    final trimmed = content.trimLeft();
+    if (!trimmed.startsWith('## ')) return content;
+    final end = trimmed.indexOf('\n\n');
+    return end == -1 ? content : trimmed.substring(end + 2);
   }
 }
 
