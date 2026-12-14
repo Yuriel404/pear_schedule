@@ -1283,14 +1283,6 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  _ScheduleViewSwitch(
-                    dayMode: _dayMode,
-                    onChanged: (dayMode) {
-                      if (dayMode == _dayMode) return;
-                      _toggleDayMode();
-                    },
-                  ),
                   if (!viewModel.hasSemesterStartDate)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
@@ -1526,90 +1518,6 @@ class _SchedulePlaceholder extends StatelessWidget {
               ),
             );
           },
-        ),
-      ),
-    );
-  }
-}
-
-/// 课表页顶部的「课表 / 日程」切换。
-///
-/// 两个胶囊并排，不做整宽分段条：它只是换一种看法，不需要占满一行，
-/// 也给右侧留出将来加入其它视图的余地。
-class _ScheduleViewSwitch extends StatelessWidget {
-  const _ScheduleViewSwitch({required this.dayMode, required this.onChanged});
-
-  final bool dayMode;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _ScheduleViewSegment(
-          label: '课表',
-          icon: Icons.calendar_view_week_rounded,
-          selected: !dayMode,
-          onTap: () => onChanged(false),
-        ),
-        const SizedBox(width: 6),
-        _ScheduleViewSegment(
-          label: '日程',
-          icon: Icons.view_day_rounded,
-          selected: dayMode,
-          onTap: () => onChanged(true),
-        ),
-      ],
-    );
-  }
-}
-
-class _ScheduleViewSegment extends StatelessWidget {
-  const _ScheduleViewSegment({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = selected ? Colors.white : AppColors.textSecondary(context);
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: Material(
-        color: selected
-            ? AppColors.accentDeep(context)
-            : AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(999),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(999),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 16, color: ink),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: ink,
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );
