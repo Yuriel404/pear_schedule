@@ -71,10 +71,14 @@ class BackupService {
   /// 不进备份的键。
   ///
   /// - `saved_password`：账号密码不该随备份文件流转；
+  /// - `saved_accounts_v1`：多账号凭据列表，同 `saved_password` 的理由。
+  ///   备份文件是要被复制、传给别人、丢到网盘上的东西，凭据哪怕混淆过也
+  ///   不该跟着走；恢复后重新登录一次即可，代价远小于泄露；
   /// - `online_courses`：教务课表能从服务器重新拉；
   /// - `background_sync_*`：后台同步的运行状态，恢复后应由系统自己重建。
   static bool _skip(String key) {
     if (key == 'saved_password') return true;
+    if (key == 'saved_accounts_v1') return true;
     if (key == 'online_courses') return true;
     if (key.startsWith('background_sync_')) return true;
     if (key.startsWith('last_login')) return true;

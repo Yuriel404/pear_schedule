@@ -12,6 +12,7 @@ import '../app/app_scope.dart';
 import '../app/app_typography.dart';
 import '../app/route_observer.dart';
 import '../app/deferred_navigation.dart';
+import '../app/window_size.dart';
 import '../models/agenda_entry.dart';
 import '../models/agenda_schedule_link.dart';
 import '../models/course_block_data.dart';
@@ -39,6 +40,8 @@ import '../widgets/course_week_change_card.dart';
 import '../widgets/day_agenda_view.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/schedule_grid.dart';
+import '../widgets/schedule_more_menu.dart';
+import '../widgets/schedule_top_toolbar.dart';
 import '../widgets/schedule_share_card.dart';
 import '../widgets/screenshot_privacy_hint.dart';
 import '../widgets/semester_start_date_hint.dart';
@@ -479,6 +482,76 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     AppScope.of(context).diagnostics.addAction(_dayMode ? '切换到单日视图' : '切换到周课表');
   }
 
+  /// 宽屏顶部工具条（840 以上替代抬头卡片）。
+  ///
+  /// 信息与抬头卡一致，只是压成一行：主标题沿用同一套取值（未登录时是
+  /// 「本地自定义课表」，有缓存时加「（缓存）」），次要信息取学生姓名，
+  /// 没有姓名时退回缓存提示。
+  Widget _buildWideToolbar(
+    BuildContext context, {
+    required bool showLoginHint,
+    required bool hasCachedOnlineSchedule,
+  }) {
+    final semesterLabel = viewModel.semesterName ?? '未知学期';
+    final title = viewModel.isLoggedIn
+        ? semesterLabel
+        : hasCachedOnlineSchedule
+        ? '$semesterLabel（缓存）'
+        : '本地自定义课表';
+    final studentName = viewModel.studentName;
+    final String? studentLine = studentName != null
+        ? (viewModel.hideStudentName ? _maskValue(studentName) : studentName)
+        : showLoginHint
+        ? '未登录，可在应用中添加自定义课程'
+        : hasCachedOnlineSchedule
+        ? (viewModel.isSyncing ? '正在尝试从远程获取最新课表…' : '账号未登录，显示缓存内容')
+        : null;
+    final weekLocked = viewModel.showWholeSemester || _dayMode;
+    return ScheduleTopToolbar(
+      title: title,
+      studentLine: studentLine,
+      weekSelector: Opacity(
+        opacity: weekLocked ? 0.55 : 1,
+        child: IgnorePointer(
+          ignoring: weekLocked,
+          child: WeekSelector(
+            compact: true,
+            value: viewModel.selectedWeek,
+            minWeek: ScheduleViewModel.minWeek,
+            maxWeek: ScheduleViewModel.maxWeek,
+            onChanged: showLoginHint
+                ? null
+                : (week) => _changeWeek(week - viewModel.selectedWeek),
+          ),
+        ),
+      ),
+      viewSwitch: const SizedBox.shrink(),
+      moreButton: ScheduleMoreMenuButton(
+        dayMode: _dayMode,
+        wholeSemester: viewModel.showWholeSemester,
+        onSelected: _handleMoreAction,
+      ),
+    );
+  }
+
+  /// 「更多」菜单的动作分发。
+  ///
+  /// 抬头卡与宽屏顶部工具条用的是同一个按钮，动作就在这一处接。
+  void _handleMoreAction(ScheduleMoreAction action) {
+    switch (action) {
+      case ScheduleMoreAction.share:
+        unawaited(_openShareOptions());
+      case ScheduleMoreAction.fullscreen:
+        _openFullscreen();
+      case ScheduleMoreAction.wholeSemester:
+        _toggleWholeSemester();
+      case ScheduleMoreAction.dayMode:
+        _toggleDayMode();
+      case ScheduleMoreAction.createAgenda:
+        unawaited(_createAgendaEntry());
+    }
+  }
+
   void _alignAgendaDate(AgendaViewModel agenda) {
     final start = viewModel.semesterStartDate;
     if (start == null) return;
@@ -874,6 +947,12 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                 !viewModel.showWholeSemester &&
                 !_dayMode &&
                 currentWeek != viewModel.selectedWeek;
+            // 抬头卡片换工具条的判据用**窗口宽度**，不是本页可用宽度：本页宽度
+            // 已经扣掉了侧边导航栏，840 的窗口在这里只剩 760，会把这一档判丢。
+            // 断点口径统一在 window_size.dart，各页不要自己换算。
+            final useWideHeader = WindowWidth.of(
+              MediaQuery.sizeOf(context).width,
+            ).replacesHeaderWithToolbar;
             final pagePadding = compact ? 4.0 : 6.0;
             final sectionGap = compact ? 10.0 : 12.0;
             final heroPadding = compact ? 12.0 : 16.0;
@@ -912,383 +991,297 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // 顶部 Hero 比课表网格再内收一点：课表网格需要尽量宽来放
-                  // 七列，但顶部信息卡没必要贴着屏幕边。
+                  // 七列，但顶部信息卡没必要贴着屏幕边。宽屏工具条已自带边距，
+                  // 不再叠加。
                   Padding(
                     padding: EdgeInsets.symmetric(
-                      horizontal: compact ? 4 : 8,
+                      horizontal: useWideHeader ? 0 : (compact ? 4 : 8),
                     ),
-                    child: Container(
-                    padding: EdgeInsets.all(heroPadding),
-                    decoration: BoxDecoration(
-                      // 1.1.8 是亮紫渐变，1.2.0 压成单色暗紫。现在统一走纯色，
-                      // 颜色取老版本渐变的起点，观感与老版本一致。
-                      color: AppColors.heroSurface(context),
-                      borderRadius: BorderRadius.circular(heroRadius),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    viewModel.isLoggedIn
-                                        ? semesterLabel
-                                        : hasCachedOnlineSchedule
-                                        ? '$semesterLabel（缓存）'
-                                        : '本地自定义课表',
-                                    style: AppType.section.copyWith(
-                                      // 与「第 X 周」同为主标题，统一走 Hero 智能前景色：
-                                      // 按底色亮度自动选白/深色，跟随主题色且始终可读。
-                                      color: AppColors.heroOnSurface(context),
-                                      fontSize: compact ? 14 : 16,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  if (viewModel.studentName != null) ...[
-                                    const SizedBox(height: 2),
-                                    Row(
-                                      children: [
-                                        // 只有存过同学课表才出现：没用过协作的人
-                                        // 看到一个点不出东西的图标只会困惑。
-                                        if (_peers.isNotEmpty)
-                                          Tooltip(
-                                            message:
-                                                AppScope.of(context)
-                                                    .settings
-                                                    .visiblePeerIds
-                                                    .isEmpty
-                                                ? '叠加显示同学课表'
-                                                : '调整叠加显示',
-                                            child: InkResponse(
-                                              onTap: _pickOverlayPeers,
-                                              radius: 20,
-                                              containedInkWell: false,
-                                              highlightShape: BoxShape.circle,
-                                              child: SizedBox(
-                                                width: 40,
-                                                height: 40,
-                                                child: Center(
-                                                  child: Icon(
-                                                    AppScope.of(context)
-                                                            .settings
-                                                            .visiblePeerIds
-                                                            .isEmpty
-                                                        ? Icons.layers_outlined
-                                                        : Icons.layers_rounded,
-                                                    color:
-                                                        AppColors.heroOnSurface(
-                                                          context,
-                                                        ),
-                                                    size: compact ? 15 : 16,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        if (_peers.isNotEmpty)
-                                          const SizedBox(width: 2),
-                                        Tooltip(
-                                          message: viewModel.hideStudentName
-                                              ? '显示姓名'
-                                              : '隐藏姓名',
-                                          child: InkResponse(
-                                            onTap: () {
-                                              setState(() {
-                                                viewModel.hideStudentName =
-                                                    !viewModel.hideStudentName;
-                                              });
-                                              AppScope.of(
-                                                context,
-                                              ).diagnostics.addAction(
-                                                viewModel.hideStudentName
-                                                    ? '隐藏学号姓名'
-                                                    : '显示学号姓名',
-                                              );
-                                            },
-                                            radius: 20,
-                                            containedInkWell: false,
-                                            highlightShape: BoxShape.circle,
-                                            child: SizedBox(
-                                              width: 40,
-                                              height: 40,
-                                              child: Center(
-                                                child: Icon(
-                                                  viewModel.hideStudentName
-                                                      ? Icons
-                                                            .visibility_off_outlined
-                                                      : Icons
-                                                            .visibility_outlined,
-                                                  color:
-                                                      AppColors.heroOnSurface(
-                                                        context,
-                                                      ),
-                                                  size: compact ? 15 : 16,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 2),
-                                        Expanded(
-                                          child: Text(
-                                            viewModel.hideStudentName
-                                                ? _maskValue(
-                                                    viewModel.studentName!,
-                                                  )
-                                                : viewModel.studentName!,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: AppType.secondary.copyWith(
+                    child: useWideHeader
+                        ? _buildWideToolbar(
+                            context,
+                            showLoginHint: showLoginHint,
+                            hasCachedOnlineSchedule: hasCachedOnlineSchedule,
+                          )
+                        : Container(
+                            padding: EdgeInsets.all(heroPadding),
+                            decoration: BoxDecoration(
+                              // 1.1.8 是亮紫渐变，1.2.0 压成单色暗紫。现在统一走纯色，
+                              // 颜色取老版本渐变的起点，观感与老版本一致。
+                              color: AppColors.heroSurface(context),
+                              borderRadius: BorderRadius.circular(heroRadius),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            viewModel.isLoggedIn
+                                                ? semesterLabel
+                                                : hasCachedOnlineSchedule
+                                                ? '$semesterLabel（缓存）'
+                                                : '本地自定义课表',
+                                            style: AppType.section.copyWith(
+                                              // 与「第 X 周」同为主标题，统一走 Hero 智能前景色：
+                                              // 按底色亮度自动选白/深色，跟随主题色且始终可读。
                                               color: AppColors.heroOnSurface(
                                                 context,
                                               ),
-                                              fontSize: compact ? 12 : 14,
+                                              fontSize: compact ? 14 : 16,
+                                              fontWeight: FontWeight.w600,
                                             ),
                                           ),
+                                          if (viewModel.studentName !=
+                                              null) ...[
+                                            const SizedBox(height: 2),
+                                            Row(
+                                              children: [
+                                                // 只有存过同学课表才出现：没用过协作的人
+                                                // 看到一个点不出东西的图标只会困惑。
+                                                if (_peers.isNotEmpty)
+                                                  Tooltip(
+                                                    message:
+                                                        AppScope.of(context)
+                                                            .settings
+                                                            .visiblePeerIds
+                                                            .isEmpty
+                                                        ? '叠加显示同学课表'
+                                                        : '调整叠加显示',
+                                                    child: InkResponse(
+                                                      onTap: _pickOverlayPeers,
+                                                      radius: 20,
+                                                      containedInkWell: false,
+                                                      highlightShape:
+                                                          BoxShape.circle,
+                                                      child: SizedBox(
+                                                        width: 40,
+                                                        height: 40,
+                                                        child: Center(
+                                                          child: Icon(
+                                                            AppScope.of(context)
+                                                                    .settings
+                                                                    .visiblePeerIds
+                                                                    .isEmpty
+                                                                ? Icons
+                                                                      .layers_outlined
+                                                                : Icons
+                                                                      .layers_rounded,
+                                                            color:
+                                                                AppColors.heroOnSurface(
+                                                                  context,
+                                                                ),
+                                                            size: compact
+                                                                ? 15
+                                                                : 16,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                if (_peers.isNotEmpty)
+                                                  const SizedBox(width: 2),
+                                                Tooltip(
+                                                  message:
+                                                      viewModel.hideStudentName
+                                                      ? '显示姓名'
+                                                      : '隐藏姓名',
+                                                  child: InkResponse(
+                                                    onTap: () {
+                                                      setState(() {
+                                                        viewModel
+                                                                .hideStudentName =
+                                                            !viewModel
+                                                                .hideStudentName;
+                                                      });
+                                                      AppScope.of(
+                                                        context,
+                                                      ).diagnostics.addAction(
+                                                        viewModel
+                                                                .hideStudentName
+                                                            ? '隐藏学号姓名'
+                                                            : '显示学号姓名',
+                                                      );
+                                                    },
+                                                    radius: 20,
+                                                    containedInkWell: false,
+                                                    highlightShape:
+                                                        BoxShape.circle,
+                                                    child: SizedBox(
+                                                      width: 40,
+                                                      height: 40,
+                                                      child: Center(
+                                                        child: Icon(
+                                                          viewModel
+                                                                  .hideStudentName
+                                                              ? Icons
+                                                                    .visibility_off_outlined
+                                                              : Icons
+                                                                    .visibility_outlined,
+                                                          color:
+                                                              AppColors.heroOnSurface(
+                                                                context,
+                                                              ),
+                                                          size: compact
+                                                              ? 15
+                                                              : 16,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 2),
+                                                Expanded(
+                                                  child: Text(
+                                                    viewModel.hideStudentName
+                                                        ? _maskValue(
+                                                            viewModel
+                                                                .studentName!,
+                                                          )
+                                                        : viewModel
+                                                              .studentName!,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: AppType.secondary
+                                                        .copyWith(
+                                                          color:
+                                                              AppColors.heroOnSurface(
+                                                                context,
+                                                              ),
+                                                          fontSize: compact
+                                                              ? 12
+                                                              : 14,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        if (showBackToCurrentWeek) ...[
+                                          _BackToCurrentWeekChip(
+                                            compact: compact,
+                                            onTap: () {
+                                              HapticFeedback.selectionClick();
+                                              viewModel.jumpToCurrentWeek();
+                                              AppScope.of(
+                                                context,
+                                              ).diagnostics.addAction(
+                                                '回到本周',
+                                                detail:
+                                                    '第 ${viewModel.currentWeek} 周',
+                                              );
+                                            },
+                                          ),
+                                          const SizedBox(width: 4),
+                                        ],
+                                        Opacity(
+                                          opacity:
+                                              (viewModel.showWholeSemester ||
+                                                  _dayMode)
+                                              ? 0.55
+                                              : 1,
+                                          child: IgnorePointer(
+                                            ignoring:
+                                                viewModel.showWholeSemester ||
+                                                _dayMode,
+                                            child: WeekSelector(
+                                              compact: compact,
+                                              value: viewModel.selectedWeek,
+                                              minWeek:
+                                                  ScheduleViewModel.minWeek,
+                                              maxWeek:
+                                                  ScheduleViewModel.maxWeek,
+                                              onChanged: showLoginHint
+                                                  ? null
+                                                  : (week) => _changeWeek(
+                                                      week -
+                                                          viewModel
+                                                              .selectedWeek,
+                                                    ),
+                                            ),
+                                          ),
+                                        ),
+                                        // 分享 / 全屏收进「更多」菜单，避免再占一行把卡片撑高。
+                                        // 菜单项定义在 schedule_more_menu.dart：宽屏顶部工具条
+                                        // 用的是同一份，两处不会走散。
+                                        ScheduleMoreMenuButton(
+                                          compact: compact,
+                                          foreground: AppColors.heroOnSurface(
+                                            context,
+                                          ),
+                                          dayMode: _dayMode,
+                                          wholeSemester:
+                                              viewModel.showWholeSemester,
+                                          onSelected: _handleMoreAction,
                                         ),
                                       ],
                                     ),
                                   ],
-                                ],
-                              ),
-                            ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                if (showBackToCurrentWeek) ...[
-                                  _BackToCurrentWeekChip(
-                                    compact: compact,
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      viewModel.jumpToCurrentWeek();
-                                      AppScope.of(
-                                        context,
-                                      ).diagnostics.addAction(
-                                        '回到本周',
-                                        detail: '第 ${viewModel.currentWeek} 周',
-                                      );
-                                    },
-                                  ),
-                                  const SizedBox(width: 4),
-                                ],
-                                Opacity(
-                                  opacity:
-                                      (viewModel.showWholeSemester || _dayMode)
-                                      ? 0.55
-                                      : 1,
-                                  child: IgnorePointer(
-                                    ignoring:
-                                        viewModel.showWholeSemester || _dayMode,
-                                    child: WeekSelector(
-                                      compact: compact,
-                                      value: viewModel.selectedWeek,
-                                      minWeek: ScheduleViewModel.minWeek,
-                                      maxWeek: ScheduleViewModel.maxWeek,
-                                      onChanged: showLoginHint
-                                          ? null
-                                          : (week) => _changeWeek(
-                                              week - viewModel.selectedWeek,
-                                            ),
-                                    ),
-                                  ),
                                 ),
-                                // 分享 / 全屏收进「更多」菜单，避免再占一行把卡片撑高。
-                                Theme(
-                                  data: Theme.of(context).copyWith(
-                                    iconTheme: Theme.of(context).iconTheme
-                                        .copyWith(
-                                          color: AppColors.heroOnSurface(
-                                            context,
-                                          ),
-                                        ),
-                                  ),
-                                  child: PopupMenuButton<int>(
-                                    tooltip: '更多操作',
-                                    padding: EdgeInsets.zero,
-                                    iconSize: compact ? 18 : 20,
-                                    // 默认的 IconButton 会占 48×48 的方形点击区，
-                                    // 18 的图标缩在正中，看起来和周次下拉隔了一大
-                                    // 段、也重得多。这里压到 32 的方块，与左侧
-                                    // 「第 X 周」同高、同一图标尺寸。
-                                    style: IconButton.styleFrom(
-                                      fixedSize: const Size(44, 44),
-                                      padding: EdgeInsets.zero,
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                    ),
-                                    color: AppColors.card(context),
-                                    // 圆角与周次下拉面板对齐；主题默认的 4 太尖，
-                                    // 和卡片、面板不是一套语言。
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16),
-                                    ),
-                                    onSelected: (value) {
-                                      switch (value) {
-                                        case 0:
-                                          _openShareOptions();
-                                        case 1:
-                                          _openFullscreen();
-                                        case 2:
-                                          _toggleWholeSemester();
-                                        case 3:
-                                          _toggleDayMode();
-                                        case 4:
-                                          _createAgendaEntry();
-                                      }
-                                    },
-                                    itemBuilder: (context) => [
-                                      // 单日视图与周课表是同一个页面的两种看法，
-                                      // 放在最前，与下面的整学期切换同属「看什么」。
-                                      PopupMenuItem<int>(
-                                        value: 3,
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              _dayMode
-                                                  ? Icons
-                                                        .calendar_view_week_rounded
-                                                  : Icons.view_day_rounded,
-                                              size: 18,
-                                              color: AppColors.accentDeep(
-                                                context,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(_dayMode ? '周课表' : '单日视图'),
-                                          ],
-                                        ),
-                                      ),
-                                      // 在课表页的两个视图里都能直接新建日程；
-                                      // 新建待办由编辑器里切换类型完成，不再多占一项。
-                                      PopupMenuItem<int>(
-                                        value: 4,
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              Icons.add_task_rounded,
-                                              size: 18,
-                                              color: AppColors.accentDeep(
-                                                context,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            const Text('新建日程'),
-                                          ],
-                                        ),
-                                      ),
-                                      // 视图切换放在最前：它是"看什么"，比"怎么分享"
-                                      // 更常用，也给周次栏腾出横向空间。
-                                      PopupMenuItem<int>(
-                                        value: 2,
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              viewModel.showWholeSemester
-                                                  ? Icons.view_week_outlined
-                                                  : Icons
-                                                        .calendar_view_month_rounded,
-                                              size: 18,
-                                              color: AppColors.accentDeep(
-                                                context,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              viewModel.showWholeSemester
-                                                  ? '单周课表'
-                                                  : '整学期课表',
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      PopupMenuItem<int>(
-                                        value: 0,
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              Icons.ios_share_rounded,
-                                              size: 18,
-                                              color: AppColors.accentDeep(
-                                                context,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            const Text('分享课表图片'),
-                                          ],
-                                        ),
-                                      ),
-                                      PopupMenuItem<int>(
-                                        value: 1,
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              Icons.fullscreen_rounded,
-                                              size: 18,
-                                              color: AppColors.accentDeep(
-                                                context,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            const Text('全屏查看'),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        if (showLoginHint) ...[
-                          const SizedBox(height: 10),
-                          Text(
-                            '当前未登录，可在应用中添加自定义课程。',
-                            style: TextStyle(
-                              color: AppColors.heroOnSurface(context),
-                            ),
-                          ),
-                        ] else if (hasCachedOnlineSchedule) ...[
-                          const SizedBox(height: 10),
-                          if (viewModel.isSyncing)
-                            Row(
-                              children: [
-                                SizedBox(
-                                  width: 12,
-                                  height: 12,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 1.8,
-                                    color: AppColors.heroOnSurface(context),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    '正在尝试从远程获取最新课表…',
+                                if (showLoginHint) ...[
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    '当前未登录，可在应用中添加自定义课程。',
                                     style: TextStyle(
                                       color: AppColors.heroOnSurface(context),
                                     ),
                                   ),
-                                ),
+                                ] else if (hasCachedOnlineSchedule) ...[
+                                  const SizedBox(height: 10),
+                                  if (viewModel.isSyncing)
+                                    Row(
+                                      children: [
+                                        SizedBox(
+                                          width: 12,
+                                          height: 12,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 1.8,
+                                            color: AppColors.heroOnSurface(
+                                              context,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            '正在尝试从远程获取最新课表…',
+                                            style: TextStyle(
+                                              color: AppColors.heroOnSurface(
+                                                context,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  else
+                                    Text(
+                                      '账号未登录，显示缓存内容',
+                                      style: TextStyle(
+                                        color: AppColors.heroOnSurface(context),
+                                      ),
+                                    ),
+                                ],
                               ],
-                            )
-                          else
-                            Text(
-                              '账号未登录，显示缓存内容',
-                              style: TextStyle(
-                                color: AppColors.heroOnSurface(context),
-                              ),
                             ),
-                        ],
-                      ],
-                    ),
+                          ),
                   ),
                   if (!viewModel.hasSemesterStartDate)
                     Padding(
@@ -1530,4 +1523,3 @@ class _SchedulePlaceholder extends StatelessWidget {
     );
   }
 }
-

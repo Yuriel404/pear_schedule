@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../app/runtime_support.dart';
 import 'image_save_result.dart';
 
 const _channel = MethodChannel('njust_schedule/image_saver');
@@ -62,5 +63,9 @@ Future<void> openSavedImage(ImageSaveResult result) async {
   if (path == null) {
     return;
   }
+  // `open_filex` 没有 Windows 实现：桌面上直接调会抛 MissingPluginException，
+  // 用户在「保存成功」的提示上点一下就崩。没有可用的「打开方式」时安静返回，
+  // 路径已经写在提示文案里了。
+  if (!RuntimeSupport.supportsFileOpen) return;
   await OpenFilex.open(path);
 }

@@ -6,6 +6,7 @@ import '../widgets/app_toast.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/runtime_support.dart';
 import '../background/background_sync_copy.dart';
 import '../background/background_sync_run_log.dart';
 import '../background/background_sync_state.dart';
@@ -137,8 +138,9 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
               ],
               // 后台检查依赖 WorkManager 一类的系统调度；Web 端是空实现，
               // 开关打开也不会跑，连「立即检查」都会因两项开关默认关而直接返回
-              // 「后台检查未开启」，整块没有可用内容。
-              if (!kIsWeb) ...[
+              // 「后台检查未开启」，整块没有可用内容。桌面端同理：workmanager
+              // 只有 Android / iOS 实现，调度器在桌面直接返回。
+              if (RuntimeSupport.supportsBackgroundSync) ...[
                 const SizedBox(height: 16),
                 _SectionCard(
                   title: '后台自动检查',

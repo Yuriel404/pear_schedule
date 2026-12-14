@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/agenda_entry.dart';
-import 'package:njust_schedule/models/agenda_recurrence.dart';
 import 'package:njust_schedule/models/agenda_view_mode.dart';
 import 'package:njust_schedule/repositories/agenda_repository.dart';
 import 'package:njust_schedule/viewmodels/agenda_view_model.dart';

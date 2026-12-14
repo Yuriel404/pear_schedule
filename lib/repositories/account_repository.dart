@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'repository.dart';
 import '../models/account_type.dart';
 import '../models/ehall2_personal_data.dart';
+import '../models/saved_account.dart';
 import 'package:flutter/foundation.dart';
+import '../services/account_vault.dart';
+import '../services/account_vault_store.dart';
 import '../services/credential_obfuscation.dart';
 import '../services/demo_data.dart';
 import '../services/demo_session.dart';
@@ -109,6 +112,24 @@ abstract class AccountRepository extends Repository {
   /// 既不做脱敏也不做哈希，避免破坏身份的可比性。
   static String studentIdOf(String username) => username.trim();
 
+  /// 本机保存过的全部账号，当前账号在前。
+  ///
+  /// 与 [hasSavedCredentials] 的区别：[hasSavedCredentials] 只表示「当前这个
+  /// 账号能不能自动登录」，退出登录就会变 false；这里跨退出登录存活，是
+  /// 「切换账号」的数据源。默认空实现，只实现部分接口的测试假仓库无需跟随。
+  List<SavedAccount> get savedAccounts => const <SavedAccount>[];
+
+  /// 从本机移除一条账号记录（只删本地凭据，不去学校注销）。
+  ///
+  /// 不负责退出登录：调用方要先判断被移除的是不是当前账号，再决定是否
+  /// 顺带 [logout]。默认空实现。
+  Future<void> removeSavedAccount(String studentId) async {}
+
+  /// 登录并同步成功后回填姓名，让账号列表能显示「张三」而不是一串学号。
+  ///
+  /// 拿不到姓名时传空串即可，列表会退回显示学号。默认空实现。
+  Future<void> rememberAccountName(String name) async {}
+
   Future<void> refreshLoginCaptcha(
     String username, {
     required bool isGraduateAccount,
@@ -188,11 +209,17 @@ class LocalAccountRepository extends AccountRepository {
     DemoSession? demoSession,
     DateTime Function()? now,
   }) : _demoSession = demoSession,
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now,
+       _vault = AccountVaultStore(_storage);
   final NjustJwcService _service;
   final PreferencesService _storage;
   final DemoSession? _demoSession;
   final DateTime Function() _now;
+  final AccountVaultStore _vault;
+  AccountVaultState _vaultState = AccountVaultState.empty;
+
+  @override
+  List<SavedAccount> get savedAccounts => _vaultState.sorted;
   int _captchaRequest = 0;
   bool _isLoading = false;
   bool _isLoggedIn = false;
@@ -316,6 +343,55 @@ class LocalAccountRepository extends AccountRepository {
     final identity = resumableUsername;
     _hasPersistedSession =
         identity != null && await _service.hasReusableSavedSession(identity);
+    await _loadVault();
+    notifyListeners();
+  }
+
+  /// 读多账号列表，并在首次升级时把旧版的单账号凭据补进去。
+  ///
+  /// 旧版本只存一份 `saved_username` / `saved_password`；升级后用户打开应用
+  /// 应当在账号列表里直接看到自己，而不是一个空列表再加一遍账号。
+  Future<void> _loadVault() async {
+    final loaded = await _vault.read();
+    final username = _savedUsername?.trim() ?? '';
+    final shouldSeed =
+        loaded.isEmpty &&
+        username.isNotEmpty &&
+        username != DemoSession.username &&
+        (_savedPassword?.isNotEmpty ?? false);
+    if (!shouldSeed) {
+      _vaultState = loaded;
+      return;
+    }
+    _vaultState = loaded.upsert(
+      SavedAccount(
+        studentId: username,
+        passwordToken: obfuscateCredential(_savedPassword ?? ''),
+        isGraduateAccount: _savedIsGraduateAccount,
+        savedAt: _now(),
+        lastUsedAt: _now(),
+      ),
+    );
+    await _vault.write(_vaultState);
+  }
+
+  @override
+  Future<void> removeSavedAccount(String studentId) async {
+    final next = _vaultState.without(AccountRepository.studentIdOf(studentId));
+    if (next.accounts.length == _vaultState.accounts.length) return;
+    _vaultState = next;
+    await _vault.write(_vaultState);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> rememberAccountName(String name) async {
+    final studentId = _lastLoginStudentId?.trim() ?? '';
+    if (studentId.isEmpty || name.trim().isEmpty) return;
+    final next = _vaultState.withName(studentId, name);
+    if (identical(next, _vaultState)) return;
+    _vaultState = next;
+    await _vault.write(_vaultState);
     notifyListeners();
   }
 
@@ -533,7 +609,54 @@ class LocalAccountRepository extends AccountRepository {
         isGraduateAccount: isGraduateAccount,
       );
     }
+    await _recordVaultLogin(
+      studentId: _lastLoginStudentId,
+      password: persistCredentials ? password : '',
+      isGraduateAccount: isGraduateAccount,
+    );
     return true;
+  }
+
+  /// 登录成功后更新多账号列表：有记录就更新并标为当前，没有就补一条。
+  ///
+  /// 扫码登录同样登记（密码留空），这样列表里能看到「是谁」，也能看出它不能
+  /// 一键切回——比让它凭空消失更符合预期。演示账号不登记。
+  Future<void> _recordVaultLogin({
+    required String? studentId,
+    required String password,
+    required bool isGraduateAccount,
+  }) async {
+    final id = studentId?.trim() ?? '';
+    if (id.isEmpty || id == DemoSession.username) return;
+    final existing = _vaultState.find(id);
+    if (existing == null) {
+      _vaultState = _vaultState.upsert(
+        SavedAccount(
+          studentId: id,
+          passwordToken: obfuscateCredential(password),
+          isGraduateAccount: isGraduateAccount,
+          savedAt: _now(),
+          lastUsedAt: _now(),
+        ),
+      );
+      await _vault.write(_vaultState);
+      return;
+    }
+    // 已有记录：刷新密码（用户可能改过）与最近使用时间，并标为当前。
+    if (password.isNotEmpty) {
+      _vaultState = _vaultState.upsert(
+        existing.copyWith(
+          passwordToken: obfuscateCredential(password),
+          lastUsedAt: _now(),
+        ),
+      );
+      await _vault.write(_vaultState);
+      return;
+    }
+    if (_vaultState.activeStudentId != id) {
+      _vaultState = _vaultState.withActive(id);
+      await _vault.write(_vaultState);
+    }
   }
 
   @override
@@ -670,6 +793,14 @@ class LocalAccountRepository extends AccountRepository {
     }
     // 注意：不要移除 _studentIdKey、也不要在内存中清空 _lastLoginStudentId，
     // 否则既会丢失数据分档，又会让下次登录同一学号被当成换号而清空本地缓存。
+    //
+    // 账号列表里的记录**保留**，只清掉「当前」标记：这与网易云音乐、Chrome
+    // 这类产品的口径一致——退出登录不等于把账号从本机删掉，要删得单独点
+    // 「从本机移除」。
+    if (_vaultState.activeStudentId != null) {
+      _vaultState = _vaultState.withActive(null);
+      await _vault.write(_vaultState);
+    }
     notifyListeners();
   }
 

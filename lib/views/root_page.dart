@@ -7,10 +7,10 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
 import '../models/exam_entry.dart';
-import '../models/nav_bar_style.dart';
 import '../models/score_entry.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
+import '../widgets/adaptive_nav_shell.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/clock_skew_notice.dart';
 import '../widgets/data_collection_consent.dart';
@@ -34,6 +34,27 @@ import 'schedule_page.dart';
 import 'week_change_settings_page.dart';
 import 'scores_page.dart' deferred as scores_page;
 
+/// 三个主 tab 的图标与文案。
+///
+/// 底部胶囊与左侧导航栏共用这一份：两处各写一遍的话，改一次文案就得记得改两处。
+const List<FloatingNavBarItem> _rootNavItems = [
+  FloatingNavBarItem(
+    icon: Icons.apps_outlined,
+    activeIcon: Icons.apps_rounded,
+    label: '应用',
+  ),
+  FloatingNavBarItem(
+    icon: Icons.calendar_view_week_outlined,
+    activeIcon: Icons.calendar_view_week_rounded,
+    label: '课表',
+  ),
+  FloatingNavBarItem(
+    icon: Icons.person_outline_rounded,
+    activeIcon: Icons.person_rounded,
+    label: '个人',
+  ),
+];
+
 class RootPage extends StatefulWidget {
   const RootPage({super.key});
 
@@ -41,8 +62,7 @@ class RootPage extends StatefulWidget {
   State<RootPage> createState() => _RootPageState();
 }
 
-class _RootPageState extends State<RootPage>
-    with WidgetsBindingObserver {
+class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
   late final AppViewModel viewModel = AppScope.of(context).root;
   late final NoticeViewModel _notices = AppScope.of(context).notices;
 
@@ -892,58 +912,14 @@ class _RootPageState extends State<RootPage>
   }
 
   /// 悬浮导航条（外壳、宽度上限、键盘让位都在 widget 里）。
-  /// 宽屏侧边导航。与底部胶囊共用同一组入口和切换逻辑，只是空间关系不同。
-  Widget _buildNavRail(BuildContext context) {
-    return NavigationRail(
-      selectedIndex: viewModel.currentIndex,
-      onDestinationSelected: _handleNavTap,
-      labelType: NavigationRailLabelType.all,
-      backgroundColor: AppColors.surfaceLow(context),
-      destinations: const [
-        NavigationRailDestination(
-          icon: Icon(Icons.apps_outlined),
-          selectedIcon: Icon(Icons.apps_rounded),
-          label: Text('应用'),
-        ),
-        NavigationRailDestination(
-          icon: Icon(Icons.calendar_view_week_outlined),
-          selectedIcon: Icon(Icons.calendar_view_week_rounded),
-          label: Text('课表'),
-        ),
-        NavigationRailDestination(
-          icon: Icon(Icons.person_outline_rounded),
-          selectedIcon: Icon(Icons.person_rounded),
-          label: Text('个人'),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildFloatingNav(BuildContext context) {
-    // 贴底样式与悬浮样式共用同一套按钮，只是外壳不同（见 FloatingNavBarSlot）。
-    final docked =
-        AppScope.of(context).settings.navBarStyle == NavBarStyle.docked;
-    return FloatingNavBarSlot(
-      docked: docked,
+  /// 侧边导航与底部胶囊的切换都在 [AdaptiveNavShell] 里：宽度 600 以上换成
+  /// 左侧固定栏，各页不需要自己判断窗口宽度。
+  Widget _buildShell(BuildContext context) {
+    return AdaptiveNavShell(
       currentIndex: viewModel.currentIndex,
       onTap: _handleNavTap,
-      items: const [
-        FloatingNavBarItem(
-          icon: Icons.apps_outlined,
-          activeIcon: Icons.apps_rounded,
-          label: '应用',
-        ),
-        FloatingNavBarItem(
-          icon: Icons.calendar_view_week_outlined,
-          activeIcon: Icons.calendar_view_week_rounded,
-          label: '课表',
-        ),
-        FloatingNavBarItem(
-          icon: Icons.person_outline_rounded,
-          activeIcon: Icons.person_rounded,
-          label: '个人',
-        ),
-      ],
+      items: _rootNavItems,
+      child: _buildPageStack(context),
     );
   }
 
@@ -969,15 +945,7 @@ class _RootPageState extends State<RootPage>
         if (!viewModel.hasAcceptedUserAgreement) {
           return _buildConsentRequiredPage(context);
         }
-        // 底栏是否压在内容上方：悬浮 + 允许内容穿过时才为真。关掉后底栏正常
-        // 占据底部空间，各页的 floatingNavBarInset() 也按同一判据返回 0。
-        final navOverlaysContent = navBarOverlaysContent(context);
-        // 宽屏（平板横屏/桌面/Web）把底部胶囊换成侧边 NavigationRail：
-        // 手机壳拉宽后底部导航会离拇指很远，侧栏更接近桌面应用的空间关系。
-        final wide = MediaQuery.sizeOf(context).width >= 900;
-        // 访问过的 tab 才真正构建，避免冷启动一次建三个页面；建好后用
-        // IndexedStack 常驻，切走再回来不会丢状态（滚动位置、输入内容等）。
-        _visitedTabs.add(viewModel.currentIndex);
+        // 外壳统一处理宽屏侧栏与底部胶囊，页面不再自己判断窗口宽度。
         return PopScope(
           // 根页默认按下返回键会直接退出应用，容易误触丢表单；改成
           // 「先回课表页，再按一次才退出」，细节见 _handleRootBack。
@@ -986,59 +954,45 @@ class _RootPageState extends State<RootPage>
             if (didPop) return;
             _handleRootBack();
           },
-          child: Scaffold(
-            // 页面铺满整屏，导航条浮在上面：这才有「内容从条子身后穿过」的观感。
-            // 各 tab 页自己用 floatingNavBarInset() 留出底部空间（见浮条 widget）。
-            extendBody: navOverlaysContent && !wide,
-            body: SafeArea(
-              bottom: false,
-              child: Row(
-                children: [
-                  if (wide) _buildNavRail(context),
-                  if (wide) const VerticalDivider(width: 1),
-                  Expanded(
-                    child: Listener(
-                      // 连点「个人」的过程中，只要在页面里点了任何东西（卡片、按钮、
-                      // 空白处）就从头数：这个入口要求"连续且不夹杂其他操作"。
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: _handleBodyPointerDown,
-                      child: Column(
-                        children: [
-                          // 首帧之后才开始的自动同步：用细进度条提示，不阻塞界面。
-                          SizedBox(
-                            height: 2,
-                            child: viewModel.isAutoSyncing
-                                ? const LinearProgressIndicator(minHeight: 2)
-                                : null,
-                          ),
-                          Expanded(
-                            // IndexedStack 让三个 tab 常驻：切页不再销毁页面状态。
-                            // TickerMode 把非当前页的动画/ticker 停掉，避免后台空转。
-                            child: IndexedStack(
-                              index: viewModel.currentIndex,
-                              children: [
-                                for (var index = 0; index < 3; index++)
-                                  TickerMode(
-                                    key: ValueKey<int>(index),
-                                    enabled: index == viewModel.currentIndex,
-                                    child: _visitedTabs.contains(index)
-                                        ? _pageFor(index)
-                                        : const SizedBox.shrink(),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            bottomNavigationBar: wide ? null : _buildFloatingNav(context),
-          ),
+          child: _buildShell(context),
         );
       },
+    );
+  }
+
+  /// tab 页本体：访问过的页才构建，构建后由 IndexedStack 常驻，切走再回来
+  /// 不丢状态；TickerMode 停掉非当前页的动画。
+  Widget _buildPageStack(BuildContext context) {
+    _visitedTabs.add(viewModel.currentIndex);
+    return Listener(
+      // 连点「个人」的过程中，只要在页面里点了任何东西就从头数。
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _handleBodyPointerDown,
+      child: Column(
+        children: [
+          SizedBox(
+            height: 2,
+            child: viewModel.isAutoSyncing
+                ? const LinearProgressIndicator(minHeight: 2)
+                : null,
+          ),
+          Expanded(
+            child: IndexedStack(
+              index: viewModel.currentIndex,
+              children: [
+                for (var index = 0; index < 3; index++)
+                  TickerMode(
+                    key: ValueKey<int>(index),
+                    enabled: index == viewModel.currentIndex,
+                    child: _visitedTabs.contains(index)
+                        ? _pageFor(index)
+                        : const SizedBox.shrink(),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

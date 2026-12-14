@@ -89,6 +89,15 @@ dependencies:
   flutter_timezone: ^5.1.1
   # 重复规则解析。P0-5 使用，P0 之前不写库。
   rrule: ^0.2.18
+  # 桌面窗口的尺寸、位置与最小尺寸。**锁 0.6.0**：0.7.x 要求 Flutter 3.50，
+  # 本项目在 3.47.4，升上去会直接解析失败。只支持 Windows / macOS / Linux，
+  # 调用点走条件导入（见 lib/app/window_setup.dart），手机与 Web 不受影响。
+  window_manager: 0.6.0
+  # 读显示器工作区，只用于判断「上次记住的窗口位置还看不看得见」。0.3.x 没有
+  # 原生目录、不注册插件通道，纯 Dart 调 nativeapi（window_manager 0.6 的同一个
+  # 底层），不额外增加要编译的 C++。
+  screen_retriever: ^0.3.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -105,6 +114,38 @@ dev_dependencies:
   shelf_static: ^1.1.3
   drift_dev: ^2.35.3
   build_runner: ^2.17.1
+  # 打包成 MSIX（给应用一个 package identity，通知的 cancel 才有效）。
+  # 只在 tool/release_windows.dart 里用，不进运行时。
+  msix: ^3.16.8
+
+msix_config:
+  display_name: 梨课程
+  publisher_display_name: NJUST OpenLib
+  # MSIX 的身份名只允许字母、数字、点、短横（不允许下划线），长度 3 到 50。
+  # 它决定包族名，发布后不能再改（改了等于换了一个应用）。
+  #
+  # 注意：装成 MSIX 之后，Toast 通知的 AUMID 由包族名派生，与
+  # lib/services/notification_service.dart 里那个固定的 appUserModelId 不再
+  # 完全一致。桌面通知能否弹出需要在装了 MSIX 的机器上实测，见
+  # docs/大屏适配与桌面版构建方案.md 的阶段 6。
+  identity_name: com.njustschedule.PearSchedule
+  # 不写 msix_version：版本号由 tool/release_windows.dart 用 --version= 传进来
+  # （pubspec 的 `version: a.b.c+n` 拼成 a.b.c.n）。写在两处就会出现「改了
+  # pubspec 忘了改这里」，打出的包版本号与安装包对不上。
+  logo_path: assets/icon/app_icon.png
+  # 签发者主体，必须与签名证书的 Subject 完全一致，否则装包时报「清单与签名不匹配」。
+  # **只在用真证书签名时生效**：没配 certificate_path 时 msix 一律用内置测试证书
+  # （assets/test_certificate.pfx），而它会把这里的值覆盖成证书自己的
+  # 「CN=Msix Testing, O=Msix Testing Corporation」。真证书的用法见
+  # tool/release_windows.dart 的 MSIX_CERT_PATH / MSIX_CERT_PASSWORD。
+  publisher: CN=NJUST OpenLib
+  capabilities: internetClient
+  # 自签名：首次安装要手动把证书装进「受信任人」，安装才会通过。
+  install_certificate: false
+  # 桌面版从「开始」菜单启动，需要开始菜单入口。
+  create_desktop_shortcut: false
+  create_start_menu_shortcut: true
+
 
 flutter_launcher_icons:
   android: true

@@ -1,13 +1,14 @@
 import 'dart:math' as math;
 import 'dart:async';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../widgets/app_sheet.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/runtime_support.dart';
 import '../models/background_image_transform.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -20,10 +21,7 @@ class BackgroundSettingsPage extends StatelessWidget {
 
   Future<void> _pickAndEdit(BuildContext context) async {
     final dependencies = AppScope.of(context);
-    final supportsVideo =
-        !kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS);
+    final supportsVideo = RuntimeSupport.supportsVideoBackground;
     final choice = await showAppSheet<_BackgroundMediaChoice>(
       context: context,
       showDragHandle: true,
