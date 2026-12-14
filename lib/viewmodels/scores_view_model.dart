@@ -251,7 +251,10 @@ class ScoresViewModel extends ViewModel {
     notifyListeners();
   }
 
-  /// 是否存在「同一门课不止一条成绩」（补考 / 重修），界面据此提示勾选规则。
+  /// 是否存在「同一门课不止一条成绩」（补考 / 重修）。
+  ///
+  /// 勾选规则已经收进「统计与综测规则」弹窗，成绩页的统计面板不再为了它
+  /// 多占一行；这里保留事实查询，供后续需要提示的页面复用。
   bool get hasMultiRecordCourses {
     final seen = <String>{};
     for (final entry in _indexedRows) {

@@ -359,6 +359,38 @@ Future<T?> showAppDialog<T>({
   String barrierLabel = '关闭弹窗',
   String? semanticLabel,
 }) {
+  return showAppDialogBuilder<T>(
+    context: context,
+    barrierDismissible: barrierDismissible,
+    barrierLabel: barrierLabel,
+    builder: (dialogContext) => AppDialog(
+      title: title,
+      content: content,
+      icon: icon,
+      iconColor: iconColor,
+      actions: actions,
+      centerTitle: centerTitle,
+      semanticLabel: semanticLabel,
+      onClose: showCloseButton ? () => Navigator.of(dialogContext).pop() : null,
+    ),
+  );
+}
+
+/// 与 [showAppDialog] 共用遮罩、动效与无障碍语义，但弹窗本体由 [builder]
+/// 自己构造。
+///
+/// 用于**内容与按钮需要跟着弹窗内部状态变化**的场合：[showAppDialog] 的
+/// `content` / `actions` 在打开时就固定了，而这里的 [builder] 会随调用方自己
+/// 的 `StatefulWidget` 一起重建，例如输入不合法时把主按钮切成禁用态。
+///
+/// [builder] 里的 `dialogContext` 就是弹窗所在的 `BuildContext`，`Navigator.pop`
+/// 应使用它而不是页面自己的 context。
+Future<T?> showAppDialogBuilder<T>({
+  required BuildContext context,
+  required Widget Function(BuildContext dialogContext) builder,
+  bool barrierDismissible = false,
+  String barrierLabel = '关闭弹窗',
+}) {
   final colors = Theme.of(context).colorScheme;
   final duration = MotionSpec.durationOf(context, MotionSpec.medium);
   return showGeneralDialog<T>(
@@ -383,17 +415,6 @@ Future<T?> showAppDialog<T>({
         ),
       );
     },
-    pageBuilder: (context, animation, secondaryAnimation) {
-      return AppDialog(
-        title: title,
-        content: content,
-        icon: icon,
-        iconColor: iconColor,
-        actions: actions,
-        centerTitle: centerTitle,
-        semanticLabel: semanticLabel,
-        onClose: showCloseButton ? () => Navigator.of(context).pop() : null,
-      );
-    },
+    pageBuilder: (context, animation, secondaryAnimation) => builder(context),
   );
 }

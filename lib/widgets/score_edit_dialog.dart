@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../app/app_colors.dart';
 import '../models/score_entry.dart';
+import 'app_dialog.dart';
 
 /// 编辑模拟成绩的结果；[clear] 表示撤销该门课的模拟，回到教务原值。
 enum ScoreEditAction { apply, clear }
@@ -56,7 +57,9 @@ Future<ScoreEditResult?> showScoreEditDialog({
   required bool hasSimulation,
   required bool isPending,
 }) {
-  return showDialog<ScoreEditResult>(
+  // 用公共弹窗外壳（AppDialog）：圆角、标题、遮罩和动效与其他弹窗一致；
+  // 走 builder 版本是因为「应用」按钮要随输入合法性在禁用/可用之间切换。
+  return showAppDialogBuilder<ScoreEditResult>(
     context: context,
     builder: (dialogContext) => _ScoreEditDialog(
       courseTitle: courseTitle,
@@ -117,130 +120,119 @@ class _ScoreEditDialogState extends State<_ScoreEditDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
 
-    return AlertDialog(
-      backgroundColor: AppColors.card(context),
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      title: Text(
-        '模拟成绩',
-        style: TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
-          color: textPrimary,
-        ),
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.courseTitle,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: textSecondary,
+    return AppDialog(
+      icon: Icons.edit_note_rounded,
+      title: '模拟成绩',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.courseTitle,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: textSecondary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            widget.isPending
+                ? '当前为模拟成绩（未保存，重启后失效）'
+                : widget.hasSimulation
+                ? '当前为已保存的模拟成绩'
+                : '输入假设分数，看看对均分 / GPA 的影响',
+            style: TextStyle(fontSize: 11, color: textSecondary),
+          ),
+          const SizedBox(height: 14),
+          // 默认值来自原成绩的类型，但任何人都可能遇到"想按另一种方式估分"
+          // 的情况（比如考查课想试试折算成 85 分），所以给一个显式切换。
+          SegmentedButton<ScoreEditMode>(
+            segments: const [
+              ButtonSegment(value: ScoreEditMode.percent, label: Text('百分制')),
+              ButtonSegment(value: ScoreEditMode.grade, label: Text('等级制')),
+            ],
+            selected: {_mode},
+            showSelectedIcon: false,
+            style: ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12.5)),
+            ),
+            onSelectionChanged: (selection) {
+              setState(() {
+                _mode = selection.first;
+                if (_mode == ScoreEditMode.grade) {
+                  // 切到等级制时把数字文本清掉，避免"看不见但还留着"的旧值。
+                  _controller.clear();
+                }
+              });
+            },
+          ),
+          const SizedBox(height: 14),
+          if (_mode == ScoreEditMode.percent)
+            TextField(
+              controller: _controller,
+              key: const Key('score_edit_percent'),
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              widget.isPending
-                  ? '当前为模拟成绩（未保存，重启后失效）'
-                  : widget.hasSimulation
-                  ? '当前为已保存的模拟成绩'
-                  : '输入假设分数，看看对均分 / GPA 的影响',
-              style: TextStyle(fontSize: 11, color: textSecondary),
-            ),
-            const SizedBox(height: 14),
-            // 默认值来自原成绩的类型，但任何人都可能遇到"想按另一种方式估分"
-            // 的情况（比如考查课想试试折算成 85 分），所以给一个显式切换。
-            SegmentedButton<ScoreEditMode>(
-              segments: const [
-                ButtonSegment(value: ScoreEditMode.percent, label: Text('百分制')),
-                ButtonSegment(value: ScoreEditMode.grade, label: Text('等级制')),
+              textInputAction: TextInputAction.done,
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                LengthLimitingTextInputFormatter(5),
               ],
-              selected: {_mode},
-              showSelectedIcon: false,
-              style: ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12.5)),
+              decoration: InputDecoration(
+                hintText: '0 – 100，如 95 或 88.5',
+                errorText: _controller.text.trim().isEmpty || _percentValid
+                    ? null
+                    : '分数应在 0–100 之间',
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
               ),
-              onSelectionChanged: (selection) {
-                setState(() {
-                  _mode = selection.first;
-                  if (_mode == ScoreEditMode.grade) {
-                    // 切到等级制时把数字文本清掉，避免"看不见但还留着"的旧值。
-                    _controller.clear();
-                  }
-                });
-              },
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _submit(),
+            )
+          else
+            DropdownButtonFormField<String>(
+              initialValue: _grade,
+              key: const Key('score_edit_grade'),
+              isExpanded: true,
+              decoration: InputDecoration(
+                hintText: '选择等级',
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+              ),
+              items: [
+                for (final grade in scoreGradeOptions)
+                  DropdownMenuItem(value: grade, child: Text(grade)),
+              ],
+              onChanged: (value) => setState(() => _grade = value),
             ),
-            const SizedBox(height: 14),
-            if (_mode == ScoreEditMode.percent)
-              TextField(
-                controller: _controller,
-                key: const Key('score_edit_percent'),
-                autofocus: true,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                textInputAction: TextInputAction.done,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                  LengthLimitingTextInputFormatter(5),
-                ],
-                decoration: InputDecoration(
-                  hintText: '0 – 100，如 95 或 88.5',
-                  errorText: _controller.text.trim().isEmpty || _percentValid
-                      ? null
-                      : '分数应在 0–100 之间',
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                ),
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _submit(),
-              )
-            else
-              DropdownButtonFormField<String>(
-                initialValue: _grade,
-                key: const Key('score_edit_grade'),
-                isExpanded: true,
-                decoration: InputDecoration(
-                  hintText: '选择等级',
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                ),
-                items: [
-                  for (final grade in scoreGradeOptions)
-                    DropdownMenuItem(value: grade, child: Text(grade)),
-                ],
-                onChanged: (value) => setState(() => _grade = value),
-              ),
-          ],
-        ),
+        ],
       ),
       actions: [
         if (widget.hasSimulation)
-          TextButton(
+          AppDialogAction(
+            label: '撤销模拟',
             onPressed: () => Navigator.of(
               context,
             ).pop(const ScoreEditResult(ScoreEditAction.clear)),
-            child: const Text('撤销模拟'),
           ),
-        TextButton(
+        AppDialogAction(
+          label: '取消',
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
         ),
-        FilledButton(
+        AppDialogAction(
+          label: '应用',
+          variant: AppDialogActionVariant.primary,
           onPressed: _canSubmit ? _submit : null,
-          child: const Text('应用'),
         ),
       ],
     );

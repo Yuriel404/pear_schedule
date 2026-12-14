@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/app_dialog.dart';
 import '../widgets/app_toast.dart';
 import 'package:flutter/rendering.dart';
 import 'package:share_plus/share_plus.dart';
@@ -123,26 +124,29 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
 
   Future<void> _share() async {
     final identityNote = _showIdentity ? '图片中会包含姓名与学号。' : '图片中已隐藏姓名与学号。';
-    final confirmed = await showDialog<bool>(
+    // 与全应用其它弹窗共用 AppDialog：圆角、标题、按钮层级和遮罩一致。
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('分享成绩单'),
-        content: Text(
-          '将导出一张 PNG 图片并打开系统分享面板。\n\n'
-          '$identityNote\n'
-          '数据来自本机缓存，未经教务系统核验，可能包含被修改过的内容，仅供娱乐。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('导出并分享'),
-          ),
-        ],
+      icon: Icons.ios_share_rounded,
+      title: '分享成绩单',
+      barrierDismissible: true,
+      content: Text(
+        '将导出一张 PNG 图片并打开系统分享面板。\n\n'
+        '$identityNote\n'
+        '数据来自本机缓存，未经教务系统核验，可能包含被修改过的内容，仅供娱乐。',
+        style: const TextStyle(fontSize: 13.5, height: 1.6),
       ),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '导出并分享',
+          variant: AppDialogActionVariant.primary,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
 

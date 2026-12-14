@@ -64,6 +64,25 @@ void main() {
     final button = tester.widget<TextButton>(find.byType(TextButton));
     expect(button.style?.alignment, Alignment.centerLeft);
   });
+
+  testWidgets('可以关掉书本图标，只保留编号链接', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: CourseCodeLink(
+            courseCode: '10063001',
+            courseName: '数据结构',
+            compact: true,
+            showIcon: false,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('10063001'), findsOneWidget);
+    expect(find.byIcon(Icons.menu_book_outlined), findsNothing);
+    expect(find.byType(TextButton), findsOneWidget);
+  });
 }
 
 class _FakeCourseOutlineService extends CourseOutlineService {
