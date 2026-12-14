@@ -11,6 +11,7 @@ import '../app/app_scope.dart';
 import '../app/feature_entries.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
+import '../widgets/app_compose_fab.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
@@ -246,13 +247,8 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
                 const SizedBox(height: 8),
               ],
             ),
-            floatingActionButton:
-                viewModel.isLoggedIn && viewModel.section == ZxzxSection.mine
-                ? FloatingActionButton.small(
-                    tooltip: '去提问',
-                    onPressed: _ask,
-                    child: const Icon(Icons.add_comment_outlined),
-                  )
+            floatingActionButton: viewModel.isLoggedIn
+                ? AppComposeFab(heroTag: 'zxzx-compose', onPressed: _ask)
                 : null,
             bottomNavigationBar: NavigationBar(
               height: 64,
@@ -561,7 +557,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
       controller: _browseScroll,
       // 内容不满一屏时也要能下拉，否则刷新手势触发不了。
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
       itemCount: viewModel.items.length + (viewModel.loadingMore ? 1 : 0),
       itemBuilder: (context, index) {
         if (index >= viewModel.items.length) {
@@ -595,23 +591,13 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 8, 2),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '你发布过的咨询，可删除',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: secondary),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '共 ${viewModel.mineTotal} 条',
-                style: TextStyle(fontSize: 11, color: secondary),
-              ),
-            ],
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Text(
+              '共 ${viewModel.mineTotal} 条',
+              style: TextStyle(fontSize: 11, color: secondary),
+            ),
           ),
         ),
         Expanded(
@@ -652,7 +638,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
     return ListView.builder(
       controller: _mineScroll,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
       itemCount:
           viewModel.mineItems.length + (viewModel.mineLoadingMore ? 1 : 0),
       itemBuilder: (context, index) {

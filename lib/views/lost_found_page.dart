@@ -14,6 +14,7 @@ import '../viewmodels/lost_found_view_model.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/app_compose_fab.dart';
 import '../widgets/app_field.dart';
 import '../widgets/list_skeleton.dart';
 import 'lost_found_publish_page.dart';
@@ -147,6 +148,15 @@ class _LostFoundPageState extends State<LostFoundPage> {
     }
   }
 
+  Future<void> _openPublish() async {
+    final published = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const LostFoundPublishPage()),
+    );
+    if (published == true && mounted) {
+      viewModel.load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -163,26 +173,18 @@ class _LostFoundPageState extends State<LostFoundPage> {
                 onPressed: () => unawaited(_showFilterSheet()),
               ),
               IconButton(
-                tooltip: '发布',
-                icon: const Icon(Icons.add_rounded),
-                onPressed: () async {
-                  final published = await Navigator.of(context).push<bool>(
-                    MaterialPageRoute(
-                      builder: (_) => const LostFoundPublishPage(),
-                    ),
-                  );
-                  if (published == true && mounted) {
-                    viewModel.load();
-                  }
-                },
-              ),
-              IconButton(
                 tooltip: '刷新',
                 icon: const Icon(Icons.refresh_rounded),
                 onPressed: viewModel.loading ? null : () => viewModel.load(),
               ),
             ],
           ),
+          floatingActionButton: viewModel.isLoggedIn
+              ? AppComposeFab(
+                  heroTag: 'lost-found-compose',
+                  onPressed: _openPublish,
+                )
+              : null,
           body: Column(
             children: [
               _buildFilters(context),
@@ -392,7 +394,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
       final closed = viewModel.closedItems;
       return ListView(
         controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
         children: [
           for (final item in active) _buildCard(context, item),
           if (closed.isNotEmpty) ...[

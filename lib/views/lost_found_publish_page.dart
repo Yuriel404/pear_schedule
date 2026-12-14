@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
@@ -105,6 +106,14 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
       text: next,
       selection: TextSelection.collapsed(offset: next.length),
     );
+  }
+
+  void _selectType(LostFoundType type) {
+    if (_type == type) return;
+    setState(() {
+      _type = type;
+      _recomposeTitle();
+    });
   }
 
   void _fillFromDetail(LostFoundDetail detail) {
@@ -265,7 +274,6 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
   @override
   Widget build(BuildContext context) {
     final secondary = AppColors.textSecondary(context);
-    final textPrimary = AppColors.textPrimary(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.editing == null ? '发布' : '编辑'),
@@ -276,44 +284,31 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
         children: [
           AppFormSection(
             children: [
-              SegmentedButton<LostFoundType>(
-                style: SegmentedButton.styleFrom(
-                  backgroundColor: AppColors.cardSoft(context),
-                  foregroundColor: textPrimary,
-                  selectedBackgroundColor: AppColors.accentDeep(
-                    context,
-                  ).withValues(alpha: 0.12),
-                  selectedForegroundColor: AppColors.accentDeep(context),
-                  side: BorderSide.none,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _PublishTypeCard(
+                        icon: Icons.search_off_rounded,
+                        title: '我丢了东西',
+                        subtitle: '发布失物',
+                        selected: _type == LostFoundType.lost,
+                        onTap: () => _selectType(LostFoundType.lost),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _PublishTypeCard(
+                        icon: Icons.volunteer_activism_outlined,
+                        title: '我捡到了东西',
+                        subtitle: '发布招领',
+                        selected: _type == LostFoundType.found,
+                        onTap: () => _selectType(LostFoundType.found),
+                      ),
+                    ),
+                  ],
                 ),
-                segments: const [
-                  ButtonSegment(
-                    value: LostFoundType.lost,
-                    label: Text('失物'),
-                    icon: Icon(Icons.search_off_rounded, size: 17),
-                  ),
-                  ButtonSegment(
-                    value: LostFoundType.found,
-                    label: Text('招领'),
-                    icon: Icon(Icons.volunteer_activism_outlined, size: 17),
-                  ),
-                ],
-                selected: {_type},
-                onSelectionChanged: (value) {
-                  if (value.isEmpty) return;
-                  setState(() {
-                    _type = value.first;
-                    _recomposeTitle();
-                  });
-                },
-              ),
-              Text(
-                '失物：您自己丢了东西，希望找回\n招领：您捡到了别人的东西，等待失主认领',
-                style: TextStyle(fontSize: 11.5, height: 1.6, color: secondary),
               ),
             ],
           ),
@@ -521,6 +516,96 @@ class _LostFoundPublishPageState extends State<LostFoundPublishPage> {
         label: widget.editing == null ? '发布' : '保存',
         submitting: _submitting,
         onPressed: _submit,
+      ),
+    );
+  }
+}
+
+/// 发布类型的两张自明选择卡。
+///
+/// 不再用「失物 / 招领 + 两行解释」：第一人称标题直接描述用户所处的情况，
+/// 副标题只补充发布的是哪一类。整块可点，选中态用主色底 + 描边 + 对勾。
+class _PublishTypeCard extends StatelessWidget {
+  const _PublishTypeCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentDeep(context);
+    final secondary = AppColors.textSecondary(context);
+    final textPrimary = AppColors.textPrimary(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$title，$subtitle',
+      child: Material(
+        color: selected
+            ? accent.withValues(alpha: 0.1)
+            : AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 11, 10, 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadius.field),
+              border: Border.all(
+                color: selected
+                    ? accent.withValues(alpha: 0.55)
+                    : AppColors.divider(context),
+                width: selected ? 1.2 : 0.8,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(icon, size: 20, color: accent),
+                    const Spacer(),
+                    Icon(
+                      selected
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: 17,
+                      color: selected ? accent : secondary,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(fontSize: 11.5, color: secondary),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
