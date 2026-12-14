@@ -729,11 +729,15 @@ class NjustSession {
       // 登录态往往仍然有效，复位会让用户被迫重新登录。只有明确换号 / 主动重登
       // （[requestProxySessionReset]）才复位。
       final reset = _resetOnNextInit;
-      final response = await _client.post(
-        proxyConfig.sessionUri,
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({'reset': reset}),
-      );
+      // 代理会话初始化不经过业务队列（它本身就是队列的前置条件），必须单独
+      // 限时：否则一次挂死的 /session 会让所有请求永远等在这个 future 上。
+      final response = await _client
+          .post(
+            proxyConfig.sessionUri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'reset': reset}),
+          )
+          .timeout(requestTimeout);
       if (response.statusCode != 200) {
         final message = _extractProxyErrorMessage(response.body);
         throw Exception(message);

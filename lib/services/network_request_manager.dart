@@ -1,0 +1,422 @@
+import 'dart:async';
+
+import 'diagnostic_sink.dart';
+
+/// 请求优先级；数字越小越先执行。
+enum RequestPriority { foreground, normal, background }
+
+/// 一条请求车道的并发、排队与熔断参数。
+class RequestLaneConfig {
+  const RequestLaneConfig({
+    required this.maxConcurrent,
+    this.maxQueue = 64,
+    this.queueTimeout = const Duration(seconds: 30),
+    this.requestTimeout = const Duration(seconds: 45),
+    this.failureThreshold = 4,
+    this.circuitOpenFor = const Duration(seconds: 30),
+    this.requires = const {},
+  });
+
+  /// 同一时刻最多几个请求在跑；有状态会话固定 1。
+  final int maxConcurrent;
+
+  /// 排队上限，满了直接失败，避免内存与等待时间无限增长。
+  final int maxQueue;
+
+  /// 排队最长时间；超时的请求还没轮到就直接失败。
+  final Duration queueTimeout;
+
+  /// 单次执行的硬时限；超时后释放车道，不让一个坏请求堵死后面。
+  final Duration requestTimeout;
+
+  /// 连续失败多少次后熔断。
+  final int failureThreshold;
+
+  /// 熔断打开多久；期间同车道请求快速失败。
+  final Duration circuitOpenFor;
+
+  /// 这条车道所有请求共同依赖的凭证闸门（例如教务 Cookie / WebVPN 门票）。
+  ///
+  /// 登录 / 换票本身不能放在带 gate 的车道里，否则会等自己。
+  final Set<RequestGate> requires;
+}
+
+/// 一个异步凭证闸门。
+///
+/// 登录 / 换票这类请求先 `block(ready)`，拿到 cookie 后 `open()`；依赖它的
+/// 业务请求在 `requires` 里带上这个 gate，管理器会在拿到车道前等待它。
+///
+/// 关键点：等待 gate 发生在**占用车道之前**，所以慢登录不会把业务车道
+/// 卡住；拿不到凭证时直接失败，而不是无限排队。
+class RequestGate {
+  RequestGate(this.id);
+
+  final String id;
+  Future<void>? _barrier;
+  Completer<void>? _opened;
+
+  bool get isOpen => _barrier == null;
+
+  /// 阻塞后续请求，直到 [ready] 完成，或者调用方显式 [open]。
+  void block(Future<void> ready) {
+    _barrier = ready;
+    _opened = Completer<void>();
+  }
+
+  /// 凭证已就绪。即使 [ready] 还没完成，也立即放行等待者。
+  void open() {
+    _barrier = null;
+    final opened = _opened;
+    _opened = null;
+    if (opened != null && !opened.isCompleted) opened.complete();
+  }
+
+  Future<void> wait() async {
+    final barrier = _barrier;
+    if (barrier == null) return;
+    final opened = _opened;
+    if (opened == null) {
+      await barrier;
+    } else {
+      await Future.any([barrier, opened.future]);
+    }
+  }
+}
+
+/// 熔断打开时的快速失败异常。
+class RequestCircuitOpenException implements Exception {
+  RequestCircuitOpenException(this.lane, this.retryAfter);
+
+  final String lane;
+  final Duration retryAfter;
+
+  @override
+  String toString() => '请求车道「$lane」暂时熔断，请 ${retryAfter.inSeconds} 秒后重试';
+}
+
+class _PendingRequest<T> {
+  _PendingRequest({
+    required this.priority,
+    required this.enqueuedAt,
+    required this.completer,
+    required this.task,
+    required this.requestTimeout,
+    required this.queueTimeout,
+    required this.label,
+  });
+
+  final RequestPriority priority;
+  final DateTime enqueuedAt;
+  final Completer<T> completer;
+  final Future<T> Function() task;
+  final Duration requestTimeout;
+  final Duration queueTimeout;
+  final String label;
+}
+
+class _LaneState {
+  _LaneState(this.config);
+
+  final RequestLaneConfig config;
+  final List<_PendingRequest<dynamic>> queue = [];
+  int active = 0;
+  int consecutiveFailures = 0;
+  DateTime? circuitOpenUntil;
+}
+
+/// 统一网络请求管理器。
+///
+/// 设计目标不是「一条大队列」，而是：
+/// - 按服务分车道：有状态会话严格串行，互相独立；
+/// - 每条车道独立熔断，一个服务挂掉不拖累其他服务；
+/// - 排队有截止时间、执行有硬超时，单个故障不会无限堵死；
+/// - 请求可以声明凭证 gate，在拿 cookie / 门票前不发出；
+/// - 前台优先，后台请求只在车道空闲时跑。
+///
+/// 它只负责**调度与生命周期**，不解析 HTTP、不保存 Cookie。Cookie 的正确性
+/// 仍由各服务的会话层负责。
+class RequestManager {
+  RequestManager({
+    Map<String, RequestLaneConfig>? lanes,
+    DiagnosticSink? diagnostics,
+    DateTime Function()? now,
+  }) : _diagnostics = diagnostics,
+       _now = now ?? DateTime.now,
+       _lanes = {
+         for (final entry in (lanes ?? standardLanes).entries)
+           entry.key: _LaneState(entry.value),
+       };
+
+  static final RequestManager instance = RequestManager();
+
+  static const Map<String, RequestLaneConfig> standardLanes = {
+    // 有状态会话：CASTGC / 教务 Cookie / WebVPN 门票都在这条线上。
+    'schoolSession': RequestLaneConfig(
+      maxConcurrent: 1,
+      maxQueue: 128,
+      queueTimeout: Duration(seconds: 30),
+      requestTimeout: Duration(seconds: 45),
+    ),
+    // 江阴电费：只需要短时 token，独立于教务 Cookie，可少量并行。
+    'yff': RequestLaneConfig(
+      maxConcurrent: 2,
+      maxQueue: 16,
+      queueTimeout: Duration(seconds: 10),
+      requestTimeout: Duration(seconds: 20),
+    ),
+    // 独立业务系统：各自有独立 Cookie，可与教务互相并行。
+    'schoolService': RequestLaneConfig(
+      maxConcurrent: 2,
+      maxQueue: 64,
+      queueTimeout: Duration(seconds: 20),
+      requestTimeout: Duration(seconds: 30),
+    ),
+    // 图片 / 公告 / 更新等公开内容。
+    'content': RequestLaneConfig(
+      maxConcurrent: 4,
+      maxQueue: 128,
+      queueTimeout: Duration(seconds: 20),
+      requestTimeout: Duration(seconds: 30),
+    ),
+    // WebDAV、网盘、下载；单独限流，避免占满普通请求。
+    'transfer': RequestLaneConfig(
+      maxConcurrent: 1,
+      maxQueue: 16,
+      queueTimeout: Duration(minutes: 2),
+      requestTimeout: Duration(minutes: 10),
+    ),
+    // 网络诊断按设计独立跑。
+    'diagnostic': RequestLaneConfig(
+      maxConcurrent: 1,
+      maxQueue: 4,
+      queueTimeout: Duration(seconds: 10),
+      requestTimeout: Duration(seconds: 20),
+    ),
+  };
+
+  final DiagnosticSink? _diagnostics;
+  final DateTime Function() _now;
+  final Map<String, _LaneState> _lanes;
+
+  static final Object _reentryKey = Object();
+
+  int waitingFor(String lane) => _lane(lane).queue.length;
+
+  int activeFor(String lane) => _lane(lane).active;
+
+  _LaneState _lane(String lane) => _lanes.putIfAbsent(
+    lane,
+    () => _LaneState(const RequestLaneConfig(maxConcurrent: 1)),
+  );
+
+  /// 执行一个受管请求。
+  ///
+  /// [requires] 中的 gate 会在进入队列前等待；登录等「建立凭证」的请求不要
+  /// 传 gate，它负责 `gate.open()`。
+  Future<T> run<T>({
+    required String lane,
+    required Future<T> Function() task,
+    RequestPriority priority = RequestPriority.normal,
+    Set<RequestGate> requires = const {},
+    Duration? requestTimeout,
+    Duration? queueTimeout,
+    String label = '',
+  }) {
+    final state = _lane(lane);
+    // 同一个逻辑请求内部续发（重定向 / 换票）直接执行，避免等自己。
+    if (Zone.current[_reentryKey] == lane) return task();
+
+    final laneGates = state.config.requires;
+    final allGates = laneGates.isEmpty ? requires : {...laneGates, ...requires};
+    if (allGates.isEmpty) {
+      return _enqueue<T>(
+        state,
+        lane: lane,
+        task: task,
+        priority: priority,
+        requestTimeout: requestTimeout ?? state.config.requestTimeout,
+        queueTimeout: queueTimeout ?? state.config.queueTimeout,
+        label: label,
+      );
+    }
+    return _awaitGatesThenEnqueue<T>(
+      state,
+      lane: lane,
+      task: task,
+      priority: priority,
+      requires: allGates,
+      requestTimeout: requestTimeout ?? state.config.requestTimeout,
+      queueTimeout: queueTimeout ?? state.config.queueTimeout,
+      label: label,
+    );
+  }
+
+  Future<T> _awaitGatesThenEnqueue<T>(
+    _LaneState state, {
+    required String lane,
+    required Future<T> Function() task,
+    required RequestPriority priority,
+    required Set<RequestGate> requires,
+    required Duration requestTimeout,
+    required Duration queueTimeout,
+    required String label,
+  }) async {
+    try {
+      await Future.wait(
+        requires.map((gate) => gate.wait()),
+      ).timeout(requestTimeout);
+    } catch (error, stack) {
+      _diagnostics?.add(
+        step: '请求凭证未就绪',
+        detail: 'lane=$lane label=$label $error',
+        isError: true,
+      );
+      Error.throwWithStackTrace(error, stack);
+    }
+    return _enqueue<T>(
+      state,
+      lane: lane,
+      task: task,
+      priority: priority,
+      requestTimeout: requestTimeout,
+      queueTimeout: queueTimeout,
+      label: label,
+    );
+  }
+
+  Future<T> _enqueue<T>(
+    _LaneState state, {
+    required String lane,
+    required Future<T> Function() task,
+    required RequestPriority priority,
+    required Duration requestTimeout,
+    required Duration queueTimeout,
+    required String label,
+  }) {
+    final now = _now();
+    final openUntil = state.circuitOpenUntil;
+    if (openUntil != null) {
+      if (now.isBefore(openUntil)) {
+        return Future<T>.error(
+          RequestCircuitOpenException(lane, openUntil.difference(now)),
+        );
+      }
+      state.circuitOpenUntil = null;
+      state.consecutiveFailures = 0;
+    }
+    if (state.queue.length >= state.config.maxQueue) {
+      return Future<T>.error(
+        StateError('请求车道「$lane」排队已满（${state.config.maxQueue}）'),
+      );
+    }
+
+    final pending = _PendingRequest<T>(
+      priority: priority,
+      enqueuedAt: now,
+      completer: Completer<T>(),
+      task: task,
+      requestTimeout: requestTimeout,
+      queueTimeout: queueTimeout,
+      label: label,
+    );
+    state.queue.add(pending);
+    _drain(state, lane);
+    return pending.completer.future;
+  }
+
+  void _drain(_LaneState state, String lane) {
+    while (state.queue.isNotEmpty &&
+        state.active < state.config.maxConcurrent) {
+      final pending = _takeNext(state);
+      if (pending == null) return;
+
+      final expired =
+          _now().difference(pending.enqueuedAt) > pending.queueTimeout;
+      if (expired) {
+        pending.completer.completeError(
+          TimeoutException(
+            '请求排队超时：lane=$lane label=${pending.label}',
+            pending.queueTimeout,
+          ),
+        );
+        continue;
+      }
+
+      final openUntil = state.circuitOpenUntil;
+      if (openUntil != null && _now().isBefore(openUntil)) {
+        pending.completer.completeError(
+          RequestCircuitOpenException(lane, openUntil.difference(_now())),
+        );
+        continue;
+      }
+
+      state.active++;
+      unawaited(_execute(state, lane, pending));
+    }
+  }
+
+  _PendingRequest<dynamic>? _takeNext(_LaneState state) {
+    if (state.queue.isEmpty) return null;
+    var bestIndex = 0;
+    for (var index = 1; index < state.queue.length; index++) {
+      final candidate = state.queue[index];
+      final best = state.queue[bestIndex];
+      final byPriority = candidate.priority.index.compareTo(
+        best.priority.index,
+      );
+      if (byPriority < 0) {
+        bestIndex = index;
+      }
+    }
+    return state.queue.removeAt(bestIndex);
+  }
+
+  Future<void> _execute(
+    _LaneState state,
+    String lane,
+    _PendingRequest<dynamic> pending,
+  ) async {
+    await runZoned<Future<void>>(() async {
+      try {
+        final value = await pending.task().timeout(pending.requestTimeout);
+        state.consecutiveFailures = 0;
+        pending.completer.complete(value);
+      } catch (error, stack) {
+        state.consecutiveFailures++;
+        if (state.consecutiveFailures >= state.config.failureThreshold) {
+          _openCircuit(state, lane);
+        }
+        pending.completer.completeError(error, stack);
+      }
+    }, zoneValues: {_reentryKey: lane});
+    state.active--;
+    _drain(state, lane);
+  }
+
+  void _openCircuit(_LaneState state, String lane) {
+    final openFor = state.config.circuitOpenFor;
+    state.circuitOpenUntil = _now().add(openFor);
+    _diagnostics?.add(
+      step: '请求车道熔断',
+      detail:
+          'lane=$lane 连续失败 ${state.consecutiveFailures} 次，暂停 ${openFor.inSeconds}s',
+      isError: true,
+    );
+    while (state.queue.isNotEmpty) {
+      final pending = state.queue.removeAt(0);
+      pending.completer.completeError(
+        RequestCircuitOpenException(lane, openFor),
+      );
+    }
+  }
+
+  /// 仅用于测试或进程退出：清空所有等待中的请求。
+  void dispose() {
+    for (final state in _lanes.values) {
+      for (final pending in state.queue) {
+        pending.completer.completeError(StateError('请求管理器已关闭'));
+      }
+      state.queue.clear();
+    }
+  }
+}

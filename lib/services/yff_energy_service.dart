@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/jiangyin_dorm_energy.dart';
 import 'app_user_agent.dart';
+import 'network_request_manager.dart';
 
 /// 江阴电费接口的异常。
 ///
@@ -39,9 +40,12 @@ class YffUnauthorizedException extends YffEnergyException {
 ///
 /// 本类只发 GET 与查询类 POST，不下单、不上传、不改密。
 class YffEnergyService {
-  YffEnergyService({http.Client? client}) : _client = client ?? http.Client();
+  YffEnergyService({http.Client? client, RequestManager? requests})
+    : _client = client ?? http.Client(),
+      _requests = requests ?? RequestManager.instance;
 
   final http.Client _client;
+  final RequestManager _requests;
 
   static const String baseUrl = 'https://yff.njust.edu.cn';
 
@@ -207,7 +211,11 @@ class YffEnergyService {
   ) async {
     final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
     try {
-      return await _client.get(uri, headers: headers).timeout(timeout);
+      return await _requests.run(
+        lane: 'yff',
+        label: '江阴电费 GET $path',
+        task: () => _client.get(uri, headers: headers).timeout(timeout),
+      );
     } on Exception catch (error) {
       throw _networkError(error);
     }
@@ -220,9 +228,13 @@ class YffEnergyService {
   }) async {
     final uri = Uri.parse('$baseUrl$path');
     try {
-      return await _client
-          .post(uri, headers: headers ?? _headers, body: jsonEncode(body))
-          .timeout(timeout);
+      return await _requests.run(
+        lane: 'yff',
+        label: '江阴电费 POST $path',
+        task: () => _client
+            .post(uri, headers: headers ?? _headers, body: jsonEncode(body))
+            .timeout(timeout),
+      );
     } on Exception catch (error) {
       throw _networkError(error);
     }

@@ -1,51 +1,42 @@
 import 'dart:async';
 
-/// 进程级网络串行队列：任何时刻只允许一个任务在跑。
+import 'network_request_manager.dart';
+
+/// 校内会话请求的兼容入口。
 ///
-/// 学校的接口都挂在同一个账号上，并发请求除了容易触发风控，还会制造难复现的
-/// 竞态——典型的是这一条判定会话失效并把会话 `close()`，另一条还在用的请求
-/// 接着撞上 `StateError: Client is closed`。把经 `NjustSession` 的请求统一排进
-/// 这一条队列，并发窗口从根上消失。
+/// 以前它自己是唯一的一条串行队列；现在真正干活的是 [RequestManager]：
+/// - 同一实例固定一个车道，默认仍然严格串行；
+/// - 排队超时、执行超时、按车道熔断由管理器统一处理；
+/// - 同一个逻辑请求内部的续发（重定向 / 换票）仍直接执行，避免等自己。
 ///
-/// **进程级**而不是实例级：研讨室、课程大纲会各自新建 `NjustSession`，实例级
-/// 队列挡不住跨实例并发。
-///
-/// 只放「校内会话请求」。图片缓存、APK 下载、远程内容（校历 / 分类表）、
-/// 网络诊断测速不经这里，它们与学校风控无关，串行只会变慢。
+/// 全局 [instance] 用管理器的 `schoolSession` 车道；临时实例各自开一条独立
+/// 车道，行为与旧版「不同实例互不影响」一致。
 class RequestSerialQueue {
-  RequestSerialQueue();
+  RequestSerialQueue({RequestManager? manager, String? lane})
+    : _manager = manager ?? RequestManager(),
+      _lane = lane ?? 'request-queue-${_nextId++}';
 
   /// App 全局共用的那一条。
-  static final RequestSerialQueue instance = RequestSerialQueue();
+  static final RequestSerialQueue instance = RequestSerialQueue(
+    manager: RequestManager.instance,
+    lane: 'schoolSession',
+  );
 
-  Future<void> _tail = Future<void>.value();
+  static int _nextId = 0;
+
+  final RequestManager _manager;
+  final String _lane;
 
   /// 已提交、还没轮到的任务数（不含正在跑的那个）。仅用于诊断。
-  int get waiting => _waiting;
-  int _waiting = 0;
+  int get waiting => _manager.waitingFor(_lane);
 
   /// 把 [task] 排到队尾，返回它自己的结果。前一个任务失败不影响后面的。
-  ///
-  /// 任务内部不要再 `await run(...)`：跟随跳转这类「同一条逻辑请求的续发」
-  /// 例外，队列用 Zone 标记识别它们并直接执行——否则会等自己完成而死锁。
   Future<T> run<T>(Future<T> Function() task) {
-    if (Zone.current[_zoneKey] == true) return task();
-    _waiting++;
-    final result = Completer<T>();
-    final previous = _tail;
-    _tail = previous.then((_) {
-      _waiting--;
-      return runZoned(() async {
-        // 任务自己的异常必须在这里吃掉：队列不能因为一个请求失败就断掉。
-        try {
-          result.complete(await task());
-        } catch (error, stack) {
-          result.completeError(error, stack);
-        }
-      }, zoneValues: {_zoneKey: true});
-    });
-    return result.future;
+    return _manager.run<T>(
+      lane: _lane,
+      task: task,
+      requestTimeout: const Duration(seconds: 45),
+      queueTimeout: const Duration(seconds: 30),
+    );
   }
-
-  static final Object _zoneKey = Object();
 }
