@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
+import '../app/app_typography.dart';
 import '../models/employment_info.dart';
 import '../repositories/employment_repository.dart';
 import '../services/employment_service.dart';
 import '../services/external_link_service.dart';
 import '../services/njust_session.dart';
+import '../widgets/app_empty_state.dart';
+import '../widgets/app_field.dart';
+import '../widgets/app_page_body.dart';
+import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
+import '../widgets/list_skeleton.dart';
 import '../widgets/image_preview_dialog.dart';
 import '../widgets/linked_body_text.dart';
 
@@ -90,6 +97,7 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
   }
 
   void _submitSearch(String value) {
+    FocusScope.of(context).unfocus();
     final keyword = value.trim();
     if (keyword == _keyword) return;
     _keyword = keyword;
@@ -99,156 +107,15 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('就业信息'),
-        backgroundColor: Colors.transparent,
-      ),
-      body: Column(
-        children: [
-          _buildColumnBar(context),
-          _buildSearchField(context),
-          Expanded(child: _buildBody(context)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildColumnBar(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(
-        children: [
-          for (final column in EmploymentColumn.values)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                label: Text(column.label),
-                selected: column == _column,
-                onSelected: (_) => _switchColumn(column),
-                showCheckmark: false,
-                visualDensity: VisualDensity.compact,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSearchField(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: TextField(
-        controller: _searchController,
-        onSubmitted: _submitSearch,
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          hintText: '搜索${_column.label}',
-          prefixIcon: const Icon(Icons.search_rounded),
-          contentPadding: const EdgeInsets.symmetric(vertical: 10),
-          suffixIcon: IconButton(
-            icon: const Icon(Icons.search_rounded),
-            tooltip: '搜索',
-            onPressed: () => _submitSearch(_searchController.text),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBody(BuildContext context) {
-    if (_loading && _items.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_error != null && _items.isEmpty) {
-      return _buildError(context);
-    }
-    if (_items.isEmpty) {
-      return const Center(child: Text('暂无信息'));
-    }
-    return ListView.builder(
-      padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + bottomSafePadding(context)),
-      itemCount: _items.length + 1,
-      itemBuilder: (context, index) {
-        if (index < _items.length) return _buildItem(context, _items[index]);
-        return _buildFooter(context);
-      },
-    );
-  }
-
-  Widget _buildError(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '加载失败：$_error',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.textSecondary(context)),
-            ),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: () => _load(reset: true),
-              child: const Text('重试'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildItem(BuildContext context, EmploymentItem item) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => _openDetail(context, item),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      appBar: AppBar(title: const Text('就业信息')),
+      body: AppPageBody(
+        maxWidth: 840,
+        child: SizedBox.expand(
+          child: Column(
             children: [
-              if (item.imageUrl != null) _buildThumb(context, item.imageUrl!),
-              if (item.imageUrl != null) const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.title,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary(context),
-                      ),
-                    ),
-                    if (item.subtitle != null && item.subtitle!.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        item.subtitle!,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary(context),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 4,
-                      children: [
-                        if (item.dateLabel != null &&
-                            item.dateLabel!.isNotEmpty)
-                          _buildMeta(context, item.dateLabel!),
-                        if (item.location != null && item.location!.isNotEmpty)
-                          _buildMeta(context, item.location!),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+              _buildColumnBar(context),
+              _buildSearchField(context),
+              Expanded(child: _buildBody(context)),
             ],
           ),
         ),
@@ -256,46 +123,214 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
     );
   }
 
-  Widget _buildThumb(BuildContext context, String url) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: SizedBox(
-        width: 56,
-        height: 56,
-        child: CachedNetworkImage(
-          url: url,
-          fit: BoxFit.cover,
-          errorBuilder: (context, _) => Icon(
-            Icons.image_not_supported_outlined,
-            color: AppColors.textSecondary(context),
-          ),
-        ),
+  Widget _buildColumnBar(BuildContext context) {
+    final selected = AppColors.accentDeep(context);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      child: Row(
+        children: [
+          for (final column in EmploymentColumn.values) ...[
+            ChoiceChip(
+              label: Text(column.label),
+              selected: column == _column,
+              onSelected: (_) => _switchColumn(column),
+              showCheckmark: false,
+              visualDensity: VisualDensity.compact,
+              labelStyle: AppType.caption.copyWith(
+                fontWeight: column == _column
+                    ? FontWeight.w600
+                    : FontWeight.w500,
+                color: column == _column
+                    ? selected
+                    : AppColors.textPrimary(context),
+              ),
+              backgroundColor: AppColors.cardSoft(context),
+              selectedColor: selected.withValues(alpha: 0.12),
+              side: BorderSide(
+                color: column == _column
+                    ? selected.withValues(alpha: 0.35)
+                    : AppColors.divider(context),
+              ),
+              shape: const StadiumBorder(),
+            ),
+            if (column != EmploymentColumn.values.last)
+              const SizedBox(width: 8),
+          ],
+        ],
       ),
     );
   }
 
-  Widget _buildMeta(BuildContext context, String text) {
-    return Text(
-      text,
-      style: TextStyle(fontSize: 12, color: AppColors.textSecondary(context)),
+  Widget _buildSearchField(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: AppTextField(
+              controller: _searchController,
+              hintText: '搜索${_column.label}',
+              prefixIcon: Icons.search_rounded,
+              textInputAction: TextInputAction.search,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: _submitSearch,
+              suffixIcon: _searchController.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: '清空',
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: _clearSearch,
+                    ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            height: 48,
+            child: FilledButton(
+              onPressed: _loading
+                  ? null
+                  : () => _submitSearch(_searchController.text),
+              child: const Text('搜索'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    if (_keyword.isEmpty) {
+      setState(() {});
+      return;
+    }
+    _keyword = '';
+    _load(reset: true);
+  }
+
+  Widget _buildBody(BuildContext context) {
+    if (_loading && _items.isEmpty) {
+      return const ListSkeleton(itemCount: 5);
+    }
+    if (_error != null && _items.isEmpty) {
+      return _buildError(context);
+    }
+    if (_items.isEmpty) {
+      return _buildEmpty(context);
+    }
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+          child: Row(
+            children: [
+              Text(
+                '共 ${_page?.total ?? _items.length} 条',
+                style: AppType.caption.copyWith(
+                  color: AppColors.textSecondary(context),
+                ),
+              ),
+              const Spacer(),
+              if (_keyword.isNotEmpty)
+                Flexible(
+                  child: Text(
+                    '“$_keyword”',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.caption.copyWith(
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              24 + bottomSafePadding(context),
+            ),
+            itemCount: _items.length + 1,
+            itemBuilder: (context, index) {
+              if (index < _items.length) {
+                final item = _items[index];
+                return _EmploymentCard(
+                  key: ValueKey('employment-${item.column.id}-${item.id}'),
+                  item: item,
+                  onTap: () => _openDetail(context, item),
+                );
+              }
+              return _buildFooter(context);
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmpty(BuildContext context) {
+    final hasKeyword = _keyword.isNotEmpty;
+    return AppEmptyState(
+      icon: Icons.work_outline_rounded,
+      title: hasKeyword ? '没有找到相关${_column.label}' : '暂无${_column.label}',
+      message: hasKeyword ? '换个关键词试试' : '稍后再来看看',
+      scrollable: true,
+      actions: [
+        if (hasKeyword)
+          TextButton(onPressed: _clearSearch, child: const Text('清空搜索')),
+        if (!_loading)
+          FilledButton.tonalIcon(
+            onPressed: () => _load(reset: true),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('刷新'),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildError(BuildContext context) {
+    return AppEmptyState(
+      icon: Icons.cloud_off_rounded,
+      title: '加载失败',
+      message: _error ?? '请检查网络后重试',
+      scrollable: true,
+      actions: [
+        FilledButton.icon(
+          onPressed: () => _load(reset: true),
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: const Text('重试'),
+        ),
+      ],
     );
   }
 
   Widget _buildFooter(BuildContext context) {
     if (_loading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 20),
-        child: Center(child: CircularProgressIndicator()),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Center(
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: AppColors.accentDeep(context),
+            ),
+          ),
+        ),
       );
     }
     if (_page?.hasMore != true) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
+        padding: const EdgeInsets.symmetric(vertical: 14),
         child: Center(
           child: Text(
             '已显示全部 ${_page?.total ?? _items.length} 条',
-            style: TextStyle(
-              fontSize: 12,
+            style: AppType.caption.copyWith(
               color: AppColors.textSecondary(context),
             ),
           ),
@@ -304,21 +339,22 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
     }
     if (_error != null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         child: Center(
           child: TextButton(
             onPressed: () => _load(),
-            child: Text('加载失败，点此重试：$_error'),
+            child: const Text('加载失败，点此重试'),
           ),
         ),
       );
     }
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Center(
-        child: OutlinedButton(
+        child: OutlinedButton.icon(
           onPressed: () => _load(),
-          child: const Text('加载更多'),
+          icon: const Icon(Icons.expand_more_rounded, size: 18),
+          label: const Text('加载更多'),
         ),
       ),
     );
@@ -386,11 +422,8 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
   Widget build(BuildContext context) {
     final detail = _detail;
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.column.label),
-        backgroundColor: Colors.transparent,
-      ),
-      body: _buildContent(context, detail),
+      appBar: AppBar(title: Text(widget.column.label)),
+      body: AppPageBody(maxWidth: 840, child: _buildContent(context, detail)),
       floatingActionButton: detail == null
           ? null
           : FloatingActionButton.extended(
@@ -403,113 +436,124 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
 
   Widget _buildContent(BuildContext context, EmploymentDetail? detail) {
     if (_error != null && detail == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '加载失败：$_error',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.textSecondary(context)),
-              ),
-              const SizedBox(height: 12),
-              FilledButton(onPressed: _load, child: const Text('重试')),
-            ],
+      return AppEmptyState(
+        icon: Icons.cloud_off_rounded,
+        title: '加载失败',
+        message: _error,
+        scrollable: true,
+        actions: [
+          FilledButton.icon(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('重试'),
           ),
-        ),
+        ],
       );
     }
-    if (detail == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
+    if (detail == null) return const ListSkeleton(itemCount: 3);
+    final meta = [
+      detail.dateLabel,
+      detail.organization,
+      detail.venue,
+      detail.contact,
+    ].whereType<String>().where((value) => value.trim().isNotEmpty).toList();
     return ListView(
       padding: EdgeInsets.fromLTRB(16, 12, 16, 96 + bottomSafePadding(context)),
       children: [
         Text(
           detail.title,
-          style: TextStyle(
+          style: AppType.section.copyWith(
+            height: 1.35,
+            color: AppColors.textPrimary(context),
             fontSize: 20,
             fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary(context),
           ),
         ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 10,
-          runSpacing: 6,
-          children: [
-            if (detail.dateLabel != null)
-              _buildMeta(context, detail.dateLabel!),
-            if (detail.organization != null)
-              _buildMeta(context, detail.organization!),
-            if (detail.venue != null) _buildMeta(context, detail.venue!),
-            if (detail.contact != null) _buildMeta(context, detail.contact!),
-          ],
-        ),
-        const SizedBox(height: 16),
-        for (var index = 0; index < detail.sections.length; index++) ...[
-          if (detail.sections[index].title case final title?)
-            Padding(
-              padding: EdgeInsets.only(top: index == 0 ? 0 : 18, bottom: 6),
-              child: Text(
-                title,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary(context),
-                ),
-              ),
-            ),
-          if (detail.sections[index].body.isNotEmpty)
-            LinkedBodyText(
-              detail.sections[index].body,
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.7,
-                color: AppColors.textPrimary(context),
-              ),
-              onLinkTap: (uri) => _openLink(context, uri),
-            ),
+        if (meta.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [for (final value in meta) _buildMeta(context, value)],
+          ),
         ],
-        for (final url in detail.imageUrls) ...[
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: GestureDetector(
-              onTap: () => showImagePreview(context, url: url),
-              child: CachedNetworkImage(
-                url: url,
-                fit: BoxFit.contain,
-                errorBuilder: (context, _) => Container(
-                  padding: const EdgeInsets.all(12),
-                  color: AppColors.cardSoft(context),
-                  child: Text(
-                    '图片加载失败，请查看原文',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary(context),
+        if (detail.sections.isNotEmpty || detail.imageUrls.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          AppSectionCard(
+            padding: const EdgeInsets.all(16),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (
+                  var index = 0;
+                  index < detail.sections.length;
+                  index++
+                ) ...[
+                  if (detail.sections[index].title case final title?)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        top: index == 0 ? 0 : 18,
+                        bottom: 6,
+                      ),
+                      child: Text(
+                        title,
+                        style: AppType.section.copyWith(
+                          color: AppColors.textPrimary(context),
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  if (detail.sections[index].body.isNotEmpty)
+                    LinkedBodyText(
+                      detail.sections[index].body,
+                      style: AppType.body.copyWith(
+                        height: 1.7,
+                        color: AppColors.textPrimary(context),
+                      ),
+                      onLinkTap: (uri) => _openLink(context, uri),
+                    ),
+                ],
+                for (final url in detail.imageUrls) ...[
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.medium),
+                    child: GestureDetector(
+                      onTap: () => showImagePreview(context, url: url),
+                      child: CachedNetworkImage(
+                        url: url,
+                        fit: BoxFit.contain,
+                        errorBuilder: (context, _) => Container(
+                          padding: const EdgeInsets.all(12),
+                          color: AppColors.cardSoft(context),
+                          child: Text(
+                            '图片加载失败，请查看原文',
+                            style: AppType.caption.copyWith(
+                              color: AppColors.textSecondary(context),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
+                ],
+              ],
             ),
           ),
         ],
         if (detail.attachments.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          Text(
-            '附件',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary(context),
+          const SizedBox(height: 12),
+          AppSectionCard(
+            title: '附件',
+            density: AppSectionDensity.compact,
+            child: Column(
+              children: [
+                for (final attachment in detail.attachments)
+                  _buildAttachment(context, attachment),
+              ],
             ),
           ),
-          const SizedBox(height: 8),
-          for (final attachment in detail.attachments)
-            _buildAttachment(context, attachment),
         ],
       ],
     );
@@ -521,36 +565,36 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
   ) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => _openLink(context, Uri.parse(attachment.url)),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: AppColors.accentTint(context),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                _attachmentIcon(attachment.url),
-                size: 18,
-                color: AppColors.accentDeep(context),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  attachment.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.4,
-                    color: AppColors.accentDeep(context),
+      child: Material(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _openLink(context, Uri.parse(attachment.url)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(
+                  _attachmentIcon(attachment.url),
+                  size: 18,
+                  color: AppColors.accentDeep(context),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    attachment.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.caption.copyWith(
+                      height: 1.4,
+                      color: AppColors.accentDeep(context),
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -579,14 +623,17 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
 
   Widget _buildMeta(BuildContext context, String text) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.accentTint(context),
-        borderRadius: BorderRadius.circular(8),
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        border: Border.all(color: AppColors.divider(context)),
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 12, color: AppColors.accentDeep(context)),
+        style: AppType.caption.copyWith(
+          color: AppColors.textSecondary(context),
+        ),
       ),
     );
   }
@@ -611,4 +658,166 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
       ).showSnackBar(const SnackBar(content: Text('没有打开浏览器，请允许打开外部链接')));
     }
   }
+}
+
+/// 就业信息列表卡片。
+///
+/// 七个栏目的数据字段不同，但列表观感统一：左侧固定 64 的媒体位（招聘岗位
+/// 没有图片时用栏目图标占位），中间标题/副标题/时间地点，右侧一个进入箭头。
+/// 不再直接用 `Card`，避免默认阴影、圆角和内边距与其它列表页不一致。
+class _EmploymentCard extends StatelessWidget {
+  const _EmploymentCard({super.key, required this.item, required this.onTap});
+
+  final EmploymentItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    final date = item.dateLabel?.trim() ?? '';
+    final location = item.location?.trim() ?? '';
+    final subtitle = item.subtitle?.trim() ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _EmploymentLead(item: item),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppType.bodyDense.copyWith(
+                          fontSize: 14.5,
+                          height: 1.35,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary(context),
+                        ),
+                      ),
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppType.caption.copyWith(color: secondary),
+                        ),
+                      ],
+                      if (date.isNotEmpty || location.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          children: [
+                            if (date.isNotEmpty)
+                              _EmploymentMeta(
+                                icon: Icons.schedule_rounded,
+                                text: date,
+                              ),
+                            if (location.isNotEmpty)
+                              _EmploymentMeta(
+                                icon: Icons.place_outlined,
+                                text: location,
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(Icons.chevron_right_rounded, size: 18, color: secondary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmploymentLead extends StatelessWidget {
+  const _EmploymentLead({required this.item});
+
+  final EmploymentItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      color: AppColors.accentTint(context),
+      alignment: Alignment.center,
+      child: Icon(
+        _employmentColumnIcon(item.column),
+        size: 26,
+        color: AppColors.accentDeep(context),
+      ),
+    );
+    final url = item.imageUrl;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.field),
+      child: SizedBox(
+        width: 64,
+        height: 64,
+        child: url == null
+            ? fallback
+            : CachedNetworkImage(
+                url: url,
+                fit: BoxFit.cover,
+                errorBuilder: (context, _) => fallback,
+              ),
+      ),
+    );
+  }
+}
+
+class _EmploymentMeta extends StatelessWidget {
+  const _EmploymentMeta({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13, color: secondary),
+        const SizedBox(width: 3),
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppType.caption.copyWith(color: secondary),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+IconData _employmentColumnIcon(EmploymentColumn column) {
+  return switch (column) {
+    EmploymentColumn.jobs => Icons.work_outline_rounded,
+    EmploymentColumn.fairs => Icons.groups_rounded,
+    EmploymentColumn.lectures => Icons.campaign_rounded,
+    EmploymentColumn.notices ||
+    EmploymentColumn.news ||
+    EmploymentColumn.publicNotices ||
+    EmploymentColumn.grassroots => Icons.article_outlined,
+  };
 }
