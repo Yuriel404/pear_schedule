@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const testAppOrigin = "https://app.example"
@@ -81,7 +82,7 @@ func TestDefaultDenyRejectsEveryTarget(t *testing.T) {
 }
 
 func TestPolicyRejectsInvalidOrigins(t *testing.T) {
-	for _, raw := range []string{"https://*.njust.edu.cn", "ftp://bkjw.njust.edu.cn", "https://bkjw.njust.edu.cn/path", "https://user@bkjw.njust.edu.cn", "bkjw.njust.edu.cn"} {
+	for _, raw := range []string{"https://*.njust.edu.cn", "ftp://bkjw.njust.edu.cn", "https://bkjw.njust.edu.cn/path", "https://user@bkjw.njust.edu.cn", "*.njust.edu.cn/path"} {
 		if _, err := newProxyPolicy(raw, ""); err == nil {
 			t.Errorf("newProxyPolicy(%q) accepted an invalid target", raw)
 		}
@@ -344,5 +345,104 @@ func TestConcurrentSendAndHasActiveLogin(t *testing.T) {
 	group.Wait()
 	if !session.hasActiveLogin() {
 		t.Fatal("JSESSIONID not detected after concurrent requests")
+	}
+}
+
+// 会话 Cookie 必须带与 TTL 一致的 MaxAge，否则浏览器关掉就丢，
+// 服务端 TTL 再长也接不上同一个会话。
+func TestSessionCookieCarriesTTL(t *testing.T) {
+	policy, err := newProxyPolicy("", testAppOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ttl = 12 * time.Hour
+	server := newProxyServerWithTTL(policy, ttl)
+	// 浏览器那枚 Cookie 跟凭据寿命走，不是内存 TTL；这里显式对齐后断言。
+	server.credentialTTL = ttl
+
+	request := httptest.NewRequest(http.MethodPost, "/__proxy__/session", strings.NewReader("{}"))
+	request.Header.Set("Origin", testAppOrigin)
+	result := httptest.NewRecorder()
+	server.handleSession(result, request)
+
+	cookies := result.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("expected one session cookie, got %d", len(cookies))
+	}
+	cookie := cookies[0]
+	if cookie.Name != proxySessionCookieName {
+		t.Fatalf("unexpected cookie name %q", cookie.Name)
+	}
+	if cookie.MaxAge != int(ttl.Seconds()) {
+		t.Fatalf("MaxAge = %d, want %d", cookie.MaxAge, int(ttl.Seconds()))
+	}
+	if cookie.Expires.IsZero() {
+		t.Fatal("Expires must be set together with MaxAge")
+	}
+	// 测试请求是 http，没有 TLS，因此退化为 Lax，避免浏览器丢弃 None+非 Secure 的 Cookie。
+	if cookie.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("SameSite = %v, want Lax on plain http", cookie.SameSite)
+	}
+}
+
+// 通配后缀与 CIDR 是新增的白名单写法：后缀放行任意子域，IP 段放行裸 IP 目标。
+func TestPolicyWildcardSuffixAndCIDR(t *testing.T) {
+	policy, err := newProxyPolicy("*.njust.edu.cn,202.119.0.0/16", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]bool{
+		"https://bkjw.njust.edu.cn/njlgdx/x":   true,
+		"https://ehall2.njust.edu.cn:443/login": true,
+		"http://ehall.njust.edu.cn/":            true,
+		"http://202.119.81.112:9080/x":          true,
+		"https://202.119.83.29/":                true,
+		"https://njust.edu.cn/":                 true,
+		"https://evil.example.com/":             false,
+		"https://njust.edu.cn.evil.com/":        false,
+		"http://10.0.0.1/":                      false,
+		"http://202.119.81.112:9999/":           false,
+		"http://bkjw.njust.edu.cn:8081/":        false,
+	}
+	for raw, want := range cases {
+		target, err := url.Parse(raw)
+		if err != nil {
+			t.Fatalf("parse %q: %v", raw, err)
+		}
+		if got := policy.checkTarget(target) == nil; got != want {
+			t.Errorf("checkTarget(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+// 后台展示的学号只从 CAS 登录表单里取，别的请求体一律不碰。
+func TestLoginAccountFromBody(t *testing.T) {
+	loginURL, _ := url.Parse("https://ids.njust.edu.cn/authserver/login?service=x")
+	body := []byte("username=922110800724&password=ENCRYPTED&_eventId=submit")
+	if got := loginAccountFromBody("POST", loginURL, body); got != "922110800724" {
+		t.Fatalf("account = %q", got)
+	}
+	if got := loginAccountFromBody("GET", loginURL, body); got != "" {
+		t.Fatalf("GET must not be parsed, got %q", got)
+	}
+	otherURL, _ := url.Parse("https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do")
+	if got := loginAccountFromBody("POST", otherURL, body); got != "" {
+		t.Fatalf("non-ids target must not be parsed, got %q", got)
+	}
+	if got := loginAccountFromBody("POST", loginURL, []byte("not-a-form")); got != "" {
+		t.Fatalf("garbage body should yield empty, got %q", got)
+	}
+}
+
+// 默认不信任 X-Forwarded-For，避免客户端伪造来源。
+func TestClientIPIgnoresForwardedByDefault(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/__proxy__/session", nil)
+	request.RemoteAddr = "203.0.113.9:5555"
+	request.Header.Set("X-Forwarded-For", "1.2.3.4")
+	if got := clientIP(request, false); got != "203.0.113.9" {
+		t.Fatalf("clientIP = %q, want the socket address", got)
+	}
+	if got := clientIP(request, true); got != "1.2.3.4" {
+		t.Fatalf("clientIP with trust = %q, want forwarded address", got)
 	}
 }
