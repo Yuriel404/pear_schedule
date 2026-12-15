@@ -168,7 +168,3 @@ List<String> courseColorOverrideKeysFor(
         key,
   ];
 }
-
-/// 这门课是否在任何作用域下被单独指定过颜色。
-bool hasAnyCourseColorOverride(Map<String, int> overrides, String identity) =>
-    courseColorOverrideKeysFor(overrides, identity).isNotEmpty;

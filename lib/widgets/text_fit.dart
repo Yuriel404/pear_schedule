@@ -95,34 +95,6 @@ double measureTextWidth({
   return width;
 }
 
-/// 边缘值（只差一点就放不下）时的字号的缩放比；不需要缩放返回 null。
-///
-/// 典型场景：窄列下的教室号「Ⅳ-A410」，真实宽度比可用宽度多出不到 1px。
-/// 此时换行会变成难看的两行，打省略号又丢信息——把字号缩 1~3% 就能完整
-/// 放进一行，肉眼几乎看不出差别。
-///
-/// 只在**轻微缩放**时返回比例：缩到小于 [minScale]（默认 0.88）说明文本
-/// 明显过长，缩下去会难读，此时返回 null，交给调用方走正常的折行/省略。
-double? resolveSingleLineScale({
-  required String text,
-  required TextStyle style,
-  required double maxWidth,
-  required TextScaler textScaler,
-  TextDirection textDirection = TextDirection.ltr,
-  double minScale = 0.88,
-}) {
-  if (text.isEmpty || maxWidth <= 0) return null;
-  final width = measureTextWidth(
-    text: text,
-    style: style,
-    textScaler: textScaler,
-    textDirection: textDirection,
-  );
-  if (width <= maxWidth || width <= 0) return null;
-  final scale = maxWidth / width;
-  return scale < minScale ? null : scale;
-}
-
 /// 按可用空间决定文本显示行数。
 ///
 /// - [availableHeight]：文本实际可用的高度（已扣掉教室行、节次行、间距等

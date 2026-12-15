@@ -564,9 +564,3 @@ class MemoryAgendaRepository extends AgendaRepository {
     _storedViewMode = mode;
   }
 }
-
-/// 供备份 / 调试查看的 JSON 文本。
-String encodeAgendaForExport(List<AgendaEntry> entries) =>
-    const JsonEncoder.withIndent(
-      '  ',
-    ).convert([for (final entry in entries) entry.toJson()]);
