@@ -13,6 +13,7 @@ import '../repositories/settings_repository.dart';
 import '../services/diagnostic/diagnostic_level.dart';
 import '../services/diagnostic_log.dart';
 import '../services/exam_score_alerts.dart';
+import '../services/network_request_manager.dart';
 
 class SessionActions extends ChangeNotifier {
   SessionActions(
@@ -44,6 +45,10 @@ class SessionActions extends ChangeNotifier {
   final DiagnosticLog? _diagnostics;
   bool _running = false;
   bool get running => _running;
+
+  /// 每次退出登录 / 换号递增。旧请求即使在取消后返回，也不能把错误或数据
+  /// 写回已经切换到的登录页 / 新账号。
+  int _generation = 0;
   String? _error;
   String? get error => _error;
   bool _disposed = false;
@@ -90,12 +95,14 @@ class SessionActions extends ChangeNotifier {
     // 默认不延时：调用方没说要错峰，就按「用户点出来的」处理，立即发请求。
     bool jitter = false,
   }) async {
+    final generation = _generation;
     // 记录本次同步尝试时间（含失败）。
     _lastSyncAttemptAt = DateTime.now();
     // 缓存是旧解析规则算的：这次同步实质上是「重算」，排障时要能看出来。
     // 必须在 refresh 之前读——同步成功会把标记清掉。
     final resyncingStaleRule = _schedule.scheduleCacheNeedsResync;
     await _schedule.refresh(semesterName: semester, jitter: jitter);
+    if (generation != _generation) return false;
     if (_schedule.lastError == null) {
       if (resyncingStaleRule) {
         _diagnostics?.add(
@@ -107,9 +114,11 @@ class SessionActions extends ChangeNotifier {
       if (!_account.isDemoSession) {
         await _settings.markScheduleSynced(DateTime.now());
       }
+      if (generation != _generation) return false;
       // 顺手把这一学期的「课程号 → 教师」记进对照表：课表本身就带这两个字段，
       // 不额外请求；成绩页显示教师就靠它。
       await _rememberCourseTeachersOfCurrentSchedule();
+      if (generation != _generation) return false;
     }
     if (_schedule.lastError != null) {
       _error = _schedule.lastError;
@@ -140,6 +149,7 @@ class SessionActions extends ChangeNotifier {
           jitter: jitter,
         ),
     ]);
+    if (generation != _generation) return false;
     _error = _exams.lastError ?? (refreshScores ? _scores.lastError : null);
     _recordFailure('同步考试安排', _exams.lastError);
     _account.invalidateSession(_exams.lastError);
@@ -212,6 +222,7 @@ class SessionActions extends ChangeNotifier {
     }
     _error = null;
     _setRunning(true);
+    final generation = _generation;
     try {
       // 只有“真的换了学号”时才清远程缓存。
       //
@@ -240,6 +251,11 @@ class SessionActions extends ChangeNotifier {
               captcha: captcha,
               persistCredentials: persistCredentials,
             );
+      if (generation != _generation) {
+        // 登录期间用户点了退出：把刚建立的会话也清掉，不能把它留下来。
+        await _account.logout();
+        return false;
+      }
       if (!ok) {
         _error = _account.lastError;
         _recordFailure('登录（$_accountKindLabel）', _error);
@@ -258,10 +274,12 @@ class SessionActions extends ChangeNotifier {
         await _scores.clearRemoteState();
         await _exams.clearRemoteState();
       }
+      if (generation != _generation) return false;
       final succeeded = await _refresh(
         refreshScores: refreshScores,
         jitter: jitter,
       );
+      if (generation != _generation) return false;
       if (succeeded) {
         // 姓名存在账号列表里，列表才能显示「张三」而不是一串学号；
         // 同号重登时也会跟着更新（改名、旧版本没存到）。
@@ -273,11 +291,12 @@ class SessionActions extends ChangeNotifier {
       }
       return succeeded;
     } catch (error) {
+      if (generation != _generation) return false;
       _error = error.toString().replaceFirst('Exception: ', '');
       _recordFailure('登录（$_accountKindLabel）', _error);
       return false;
     } finally {
-      _setRunning(false);
+      if (generation == _generation) _setRunning(false);
     }
   }
 
@@ -289,8 +308,13 @@ class SessionActions extends ChangeNotifier {
     if (_running) return false;
     _error = null;
     _setRunning(true);
+    final generation = _generation;
     try {
       final ok = await _account.completeQrLoginLogin();
+      if (generation != _generation) {
+        await _account.logout();
+        return false;
+      }
       if (!ok) {
         _error = _account.lastError;
         _recordFailure('登录（二维码）', _error);
@@ -310,10 +334,12 @@ class SessionActions extends ChangeNotifier {
         await _scores.clearRemoteState();
         await _exams.clearRemoteState();
       }
+      if (generation != _generation) return false;
       final succeeded = await _refresh(
         refreshScores: refreshScores,
         jitter: false,
       );
+      if (generation != _generation) return false;
       if (succeeded) {
         // 扫码登录的账号同样把姓名存进列表，只是不保存密码（没有密码），
         // 列表里能看出是谁、但不能一键切回。
@@ -325,11 +351,12 @@ class SessionActions extends ChangeNotifier {
       }
       return succeeded;
     } catch (error) {
+      if (generation != _generation) return false;
       _error = error.toString().replaceFirst('Exception: ', '');
       _recordFailure('登录（二维码）', _error);
       return false;
     } finally {
-      _setRunning(false);
+      if (generation == _generation) _setRunning(false);
     }
   }
 
@@ -345,6 +372,7 @@ class SessionActions extends ChangeNotifier {
     bool userInitiated = false,
   }) async {
     if (_running) return;
+    final generation = _generation;
     // 能不能续期，看的是「本地有没有可用于静默登录的身份」，不是「有没有密码」：
     // 扫码登录拿不到密码，但学号和会话 Cookie 都落盘了，凭 CASTGC 一样能续上。
     final username = _account.resumableUsername;
@@ -367,8 +395,9 @@ class SessionActions extends ChangeNotifier {
           jitter: jitter,
         );
       } finally {
-        _setRunning(false);
+        if (generation == _generation) _setRunning(false);
       }
+      if (generation != _generation) return;
     } else {
       // 没有保存的密码时传空串：请求层第一步是复用本地会话，命中就不需要密码
       // （见 NjustJwcService.login 的会话复用）；只有复用失败才会落到账密登录，
@@ -384,6 +413,7 @@ class SessionActions extends ChangeNotifier {
         // lastFailureNeedsRelogin 把它改写成「登录状态已失效」）。
         allowEmptyPassword: true,
       );
+      if (generation != _generation) return;
       if (_error != null && _account.lastFailureNeedsRelogin) {
         // 仓库层已明确这次失败是「空密码兜底必然失败」；网络等其它错误保持原样，
         // 不再用字符串包含去猜错误类型（「登录服务器超时」也曾被误改写成这里）。
@@ -391,6 +421,7 @@ class SessionActions extends ChangeNotifier {
         notifyListeners();
       }
     }
+    if (generation != _generation) return;
     // 后台补拉成绩/四六级始终加延时错峰：与首屏无关，晚一点用户无感。
     unawaited(_refreshScoresQuietly());
   }
@@ -546,12 +577,14 @@ class SessionActions extends ChangeNotifier {
   /// 后台静默补拉考试安排：不计入 running，也不改变启动同步的结果。
   Future<void> _refreshExamsQuietly() async {
     if (!_account.canResumeSession) return;
+    final generation = _generation;
     try {
       await _exams.refresh(
         semesterName: _schedule.semesterName ?? '',
         isGraduateAccount: _account.isGraduateAccount,
         jitter: false,
       );
+      if (generation != _generation) return;
       _recordFailure('同步考试安排', _exams.lastError);
       _account.invalidateSession(_exams.lastError);
     } catch (_) {
@@ -568,12 +601,14 @@ class SessionActions extends ChangeNotifier {
     Duration? spacing,
   }) async {
     if (!_account.canResumeSession) return;
+    final generation = _generation;
     try {
       await _scores.refresh(
         isGraduateAccount: _account.isGraduateAccount,
         jitter: jitter,
         spacing: spacing,
       );
+      if (generation != _generation) return;
       _recordFailure('同步成绩', _scores.lastError);
       _account.invalidateSession(_scores.lastError);
     } catch (_) {
@@ -593,13 +628,16 @@ class SessionActions extends ChangeNotifier {
     if (value == _schedule.semesterName && _schedule.hasLiveData) return;
     _error = null;
     _setRunning(true);
+    final generation = _generation;
     try {
       // Clear the previous term's exam cache before changing terms.
       await _exams.clearRemoteState();
+      if (generation != _generation) return;
       await _refresh(semester: value, refreshScores: false, jitter: false);
     } finally {
-      _setRunning(false);
+      if (generation == _generation) _setRunning(false);
     }
+    if (generation != _generation) return;
     if (_error == null) {
       _diagnostics?.add(
         step: '切换学期 → $value',
@@ -609,14 +647,22 @@ class SessionActions extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    if (_running) return;
+    // 用户明确点退出时不再被「同步中」拦住：先取消所有排队/在途请求，让旧
+    // 同步的结果作废，再清凭据与会话；之后即使旧 HTTP 才返回，也不会写回
+    // 登录页或下一个账号。
+    _generation++;
+    final generation = _generation;
+    RequestManager.instance.cancelAll(reason: '已退出登录');
     _error = null;
+    _setRunning(false);
     if (_account.isDemoSession) {
       await _schedule.clearRemoteState();
       await _scores.clearRemoteState();
       await _exams.clearRemoteState();
     }
     await _account.logout();
+    if (generation != _generation) return;
+    _error = null;
     notifyListeners();
   }
 

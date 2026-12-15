@@ -244,6 +244,58 @@ void main() {
     );
   });
 
+  test('cancelAll 清空排队、作废在途结果并释放 gate 等待', () async {
+    final manager = build(
+      lanes: const {'a': RequestLaneConfig(maxConcurrent: 1)},
+    );
+    addTearDown(manager.dispose);
+
+    final slow = Completer<void>();
+    final slowStarted = Completer<void>();
+    final inflight = manager.run<void>(
+      lane: 'a',
+      task: () async {
+        slowStarted.complete();
+        await slow.future;
+      },
+    );
+    await slowStarted.future;
+
+    final queued = manager.run<void>(lane: 'a', task: () async {});
+    final gate = RequestGate('login');
+    gate.block(Completer<void>().future);
+    final gated = manager.run<void>(
+      lane: 'a',
+      requires: {gate},
+      task: () async {},
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    expect(manager.waitingFor('a'), 1);
+
+    final inflightError = expectLater(
+      inflight,
+      throwsA(isA<RequestCancelledException>()),
+    );
+    final queuedError = expectLater(
+      queued,
+      throwsA(isA<RequestCancelledException>()),
+    );
+    final gatedError = expectLater(
+      gated,
+      throwsA(isA<RequestCancelledException>()),
+    );
+    manager.cancelAll(reason: '退出登录');
+    slow.complete();
+
+    await inflightError;
+    await queuedError;
+    await gatedError;
+    expect(manager.waitingFor('a'), 0);
+
+    // 取消不是服务故障：同车道的新请求可以正常跑。
+    expect(await manager.run<int>(lane: 'a', task: () async => 42), 42);
+  });
+
   test('同一车道内续发不会等自己', () async {
     final manager = build(
       lanes: const {'a': RequestLaneConfig(maxConcurrent: 1)},

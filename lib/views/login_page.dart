@@ -1759,22 +1759,22 @@ class _LoggedInPanel extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: OutlinedButton(
-                onPressed: isLoading
-                    ? null
-                    : () async {
-                        AppScope.of(context).diagnostics.addAction('退出登录');
-                        // 退出会清掉已保存的学号、密码与会话，误触不可撤销：
-                        // 先确认再执行（此前是点一下直接退出）。
-                        final confirmed = await showAppConfirmDialog(
-                          context,
-                          title: '退出登录',
-                          message:
-                              '将清除已保存的学号、密码与登录会话，下次使用需要重新登录。\n本地课程、备注与设置会保留。',
-                          confirmLabel: '退出登录',
-                        );
-                        if (!confirmed || !context.mounted) return;
-                        onLogout();
-                      },
+                // 同步中也可以退出：退出时会直接取消请求队列与会话，旧结果
+                // 不会再写回登录页或下一个账号。
+                onPressed: () async {
+                  AppScope.of(context).diagnostics.addAction('退出登录');
+                  // 退出会清掉已保存的学号、密码与会话，误触不可撤销：
+                  // 先确认再执行（此前是点一下直接退出）。
+                  final confirmed = await showAppConfirmDialog(
+                    context,
+                    title: '退出登录',
+                    message:
+                        '正在进行的同步会被立即取消，并清除已保存的学号、密码与登录会话，下次使用需要重新登录。\n本地课程、备注与设置会保留。',
+                    confirmLabel: '退出登录',
+                  );
+                  if (!confirmed || !context.mounted) return;
+                  onLogout();
+                },
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   foregroundColor: AppColors.accentDeep(context),

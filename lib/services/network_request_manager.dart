@@ -94,6 +94,17 @@ class RequestCircuitOpenException implements Exception {
   String toString() => '请求车道「$lane」暂时熔断，请 ${retryAfter.inSeconds} 秒后重试';
 }
 
+/// 退出登录 / 切换账号时取消尚未完成的请求。
+class RequestCancelledException implements Exception {
+  const RequestCancelledException(this.reason, {this.lane});
+
+  final String reason;
+  final String? lane;
+
+  @override
+  String toString() => lane == null ? reason : '请求车道「$lane」已取消：$reason';
+}
+
 class _PendingRequest<T> {
   _PendingRequest({
     required this.priority,
@@ -104,6 +115,7 @@ class _PendingRequest<T> {
     required this.queueTimeout,
     required this.label,
     required this.circuitKey,
+    required this.epoch,
   });
 
   final RequestPriority priority;
@@ -114,6 +126,7 @@ class _PendingRequest<T> {
   final Duration queueTimeout;
   final String label;
   final String circuitKey;
+  final int epoch;
 }
 
 class _LaneState {
@@ -247,6 +260,11 @@ class RequestManager {
   final Map<String, _LaneState> _lanes;
 
   static final Object _reentryKey = Object();
+  static final Object _reentryEpochKey = Object();
+
+  /// 每次退出登录 / 切换账号递增；旧请求完成也不会把结果交给调用方。
+  int _epoch = 0;
+  Completer<void> _cancelSignal = Completer<void>();
 
   int waitingFor(String lane) => _lane(lane).queue.length;
 
@@ -273,8 +291,16 @@ class RequestManager {
   }) {
     final state = _lane(lane);
     final key = circuitKey ?? lane;
-    // 同一个逻辑请求内部续发（重定向 / 换票）直接执行，避免等自己。
-    if (Zone.current[_reentryKey] == lane) return task();
+    final epoch = _epoch;
+    // 同一个逻辑请求内部续发（重定向 / 换票）直接执行，避免等自己；
+    // 但退出登录后旧任务里的续发必须作废，不能再发下一跳。
+    if (Zone.current[_reentryKey] == lane) {
+      final zoneEpoch = Zone.current[_reentryEpochKey];
+      if (zoneEpoch is int && zoneEpoch != _epoch) {
+        return Future<T>.error(RequestCancelledException('已退出登录', lane: lane));
+      }
+      return task();
+    }
 
     final laneGates = state.config.requires;
     final allGates = laneGates.isEmpty ? requires : {...laneGates, ...requires};
@@ -288,6 +314,7 @@ class RequestManager {
         queueTimeout: queueTimeout ?? state.config.queueTimeout,
         label: label,
         circuitKey: key,
+        epoch: epoch,
       );
     }
     return _awaitGatesThenEnqueue<T>(
@@ -300,6 +327,8 @@ class RequestManager {
       queueTimeout: queueTimeout ?? state.config.queueTimeout,
       label: label,
       circuitKey: key,
+      epoch: epoch,
+      cancellation: _cancelSignal.future,
     );
   }
 
@@ -313,12 +342,21 @@ class RequestManager {
     required Duration queueTimeout,
     required String label,
     required String circuitKey,
+    required int epoch,
+    required Future<void> cancellation,
   }) async {
     try {
-      await Future.wait(
-        requires.map((gate) => gate.wait()),
-      ).timeout(requestTimeout);
+      await Future.any<void>([
+        Future.wait(requires.map((gate) => gate.wait())),
+        cancellation,
+      ]).timeout(requestTimeout);
+      if (epoch != _epoch) {
+        throw RequestCancelledException('已取消登录 / 刷新', lane: lane);
+      }
     } catch (error, stack) {
+      if (error is RequestCancelledException) {
+        Error.throwWithStackTrace(error, stack);
+      }
       _diagnostics?.add(
         step: '请求凭证未就绪',
         detail: 'lane=$lane label=$label $error',
@@ -335,6 +373,7 @@ class RequestManager {
       queueTimeout: queueTimeout,
       label: label,
       circuitKey: circuitKey,
+      epoch: epoch,
     );
   }
 
@@ -347,7 +386,13 @@ class RequestManager {
     required Duration queueTimeout,
     required String label,
     required String circuitKey,
+    required int epoch,
   }) {
+    if (epoch != _epoch) {
+      return Future<T>.error(
+        RequestCancelledException('已取消登录 / 刷新', lane: lane),
+      );
+    }
     final now = _now();
     final circuit = state.circuits[circuitKey];
     final openUntil = circuit?.openUntil;
@@ -375,6 +420,7 @@ class RequestManager {
       queueTimeout: queueTimeout,
       label: label,
       circuitKey: circuitKey,
+      epoch: epoch,
     );
     state.queue.add(pending);
     _drain(state, lane);
@@ -386,6 +432,12 @@ class RequestManager {
         state.active < state.config.maxConcurrent) {
       final pending = _takeNext(state);
       if (pending == null) return;
+      if (pending.epoch != _epoch) {
+        pending.completer.completeError(
+          RequestCancelledException('已取消登录 / 刷新', lane: lane),
+        );
+        continue;
+      }
 
       final expired =
           _now().difference(pending.enqueuedAt) > pending.queueTimeout;
@@ -436,9 +488,21 @@ class RequestManager {
     await runZoned<Future<void>>(() async {
       try {
         final value = await pending.task().timeout(pending.requestTimeout);
+        if (pending.epoch != _epoch) {
+          pending.completer.completeError(
+            RequestCancelledException('已取消登录 / 刷新', lane: lane),
+          );
+          return;
+        }
         state.circuits[pending.circuitKey]?.consecutiveFailures = 0;
         pending.completer.complete(value);
       } catch (error, stack) {
+        if (pending.epoch != _epoch || error is RequestCancelledException) {
+          pending.completer.completeError(
+            RequestCancelledException('已取消登录 / 刷新', lane: lane),
+          );
+          return;
+        }
         final circuit = state.circuits.putIfAbsent(
           pending.circuitKey,
           _CircuitState.new,
@@ -449,7 +513,7 @@ class RequestManager {
         }
         pending.completer.completeError(error, stack);
       }
-    }, zoneValues: {_reentryKey: lane});
+    }, zoneValues: {_reentryKey: lane, _reentryEpochKey: pending.epoch});
     state.active--;
     _drain(state, lane);
   }
@@ -477,6 +541,29 @@ class RequestManager {
         RequestCircuitOpenException(lane, openFor),
       );
     }
+  }
+
+  /// 退出登录 / 切换账号：立刻取消所有排队和 gate 等待，并让在途结果作废。
+  ///
+  /// 不能真正中止已经发出的 DNS/HTTP，但调用方会得到
+  /// [RequestCancelledException]，不会把旧账号结果写回界面；各会话层随后会
+  /// `close()` 自己的 Client，底层连接也会被放弃。
+  void cancelAll({String reason = '已取消登录 / 刷新'}) {
+    _epoch++;
+    final signal = _cancelSignal;
+    _cancelSignal = Completer<void>();
+    if (!signal.isCompleted) signal.complete();
+    for (final state in _lanes.values) {
+      for (final pending in state.queue) {
+        pending.completer.completeError(
+          RequestCancelledException(reason, lane: pending.label),
+        );
+      }
+      state.queue.clear();
+      // 取消不是服务故障，不要把下一次登录也熔断掉。
+      state.circuits.clear();
+    }
+    _diagnostics?.add(step: '请求队列已取消', detail: reason);
   }
 
   /// 仅用于测试或进程退出：清空所有等待中的请求。
