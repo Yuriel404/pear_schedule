@@ -2,6 +2,13 @@
 ///
 /// 只依赖 Dart 核心库：`tool/web_server.dart` 用纯 Dart（`dart run`）运行，
 /// 不能经由 `DiagnosticLog` 间接引入 Flutter / dart:ui。
+/// 当前 App 里活跃的诊断日志实例（可空）。
+///
+/// 有些直接使用 `package:http` 的服务（CDN、课程大纲镜像、导师目录等）在构造
+/// 时不持有日志对象；[DiagnosticHttpClient] 在未显式传入 sink 时会回落到这里，
+/// 保证这些“旁路”请求也被完整记录。
+DiagnosticSink? activeDiagnosticSink;
+
 abstract interface class DiagnosticSink {
   void add({
     required String step,

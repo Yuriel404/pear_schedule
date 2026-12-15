@@ -68,6 +68,19 @@ class LostFoundItem {
   String get displayTime => _trimMillis(publishedAt);
   String get categoryLabel => LostFoundCategory.labelOf(categoryCode);
 
+  /// 诊断日志用的完整字段快照。
+  Map<String, dynamic> toJson() => {
+    'wid': wid,
+    'title': title,
+    'description': description,
+    'publishedAt': publishedAt,
+    'categoryCode': categoryCode,
+    'imageToken': imageToken,
+    'index': index,
+    'status': status,
+    'ownerId': ownerId,
+  };
+
   static String? _nullIfEmpty(String? value) {
     final text = (value ?? '').trim();
     return text.isEmpty || text == 'null' ? null : text;

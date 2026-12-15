@@ -29,9 +29,10 @@ Future<void> main() async {
     () => runApp(const MyApp()),
     zoneSpecification: ZoneSpecification(
       print: (self, parent, zone, line) {
-        // 不是 Clarity 的行，或诊断日志尚未打开时，addClarityLine 内部直接丢弃。
+        // 不是应用调试前缀（或 Clarity）的行，或诊断日志尚未打开时，
+        // addConsoleLine 内部直接丢弃；[diag] 自身镜像不会递归记录。
         parent.print(zone, line);
-        DiagnosticLog.current?.addClarityLine(line);
+        DiagnosticLog.current?.addConsoleLine(line);
       },
     ),
   );

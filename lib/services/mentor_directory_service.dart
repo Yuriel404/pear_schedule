@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
+import 'diagnostic_http_client.dart';
 import 'managed_http_client.dart';
 
 import '../models/mentor_directory.dart';
@@ -34,7 +35,13 @@ class MentorDirectoryException implements Exception {
 /// 由隐藏网页视图通过挑战后取 DOM 再解析，见 `services/mentor_roster_service.dart`。
 class MentorDirectoryService {
   MentorDirectoryService({http.Client? client})
-    : _client = client ?? managedHttpClient(lane: 'content', label: '导师目录');
+    : _client =
+          client ??
+          managedHttpClient(
+            lane: 'content',
+            label: '导师目录',
+            inner: DiagnosticHttpClient(label: '导师目录'),
+          );
 
   final http.Client _client;
 

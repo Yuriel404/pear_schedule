@@ -14,6 +14,7 @@ import '../services/diagnostic/diagnostic_level.dart';
 import '../services/diagnostic_log.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/network_request_manager.dart';
+import '../services/account_center_controller.dart';
 
 class SessionActions extends ChangeNotifier {
   SessionActions(
@@ -26,10 +27,12 @@ class SessionActions extends ChangeNotifier {
     ScoreSimulationRepository? scoreSimulations,
     ExamScoreAlertService? alerts,
     DiagnosticLog? diagnostics,
+    AccountCenterController? accountCenter,
   }) : _courseTeachers = courseTeachers,
        _scoreSimulations = scoreSimulations,
        _alerts = alerts,
-       _diagnostics = diagnostics;
+       _diagnostics = diagnostics,
+       _accountCenter = accountCenter;
   final AccountRepository _account;
   final ScheduleRepository _schedule;
   final ScoresRepository _scores;
@@ -43,6 +46,9 @@ class SessionActions extends ChangeNotifier {
   final ScoreSimulationRepository? _scoreSimulations;
   final ExamScoreAlertService? _alerts;
   final DiagnosticLog? _diagnostics;
+
+  /// 账号中心：登录成功后顺手建号。可空，便于测试只关心登录本身。
+  final AccountCenterController? _accountCenter;
   bool _running = false;
   bool get running => _running;
 
@@ -264,6 +270,7 @@ class SessionActions extends ChangeNotifier {
       // 登录成功后把本地存档对齐到该学号：备注与自定义课程各归各的，
       // 不同学号之间不会互相读到对方的数据。同号重登时是空操作。
       await _schedule.useAccount(studentId);
+      _syncAccountCenterAfterLogin();
       if (_account.isDemoSession) {
         // 演示态只替换内存，不能拿 demo 覆盖真实账号的远程缓存。
         await _schedule.clearRemoteState();
@@ -300,6 +307,22 @@ class SessionActions extends ChangeNotifier {
     }
   }
 
+  /// 登录成功后静默建立账号中心档案。
+  ///
+  /// 后台进行、不等待结果：建号是增强能力，失败不能让用户卡在登录页。票据由
+  /// 本机现有 CAS 会话现场换出，只交给 `verify.njust.store`；会话 Cookie
+  /// （`CASTGC`）不出本机，也不交给任何下游系统。
+  void _syncAccountCenterAfterLogin() {
+    final accountCenter = _accountCenter;
+    if (accountCenter == null) return;
+    if (_account.isDemoSession) return;
+    unawaited(
+      accountCenter.signInWithCampusSession(
+        issueTicket: _account.issueServiceTicket,
+      ),
+    );
+  }
+
   /// 二维码登录：账号密码完全不参与，登录后由 CAS 读回学号。
   ///
   /// 登录本身在 [AccountRepository.completeQrLoginLogin] 里完成（含取学号），
@@ -329,6 +352,7 @@ class SessionActions extends ChangeNotifier {
                 _exams.hasExamsCache
           : previousStudentId != studentId;
       await _schedule.useAccount(studentId);
+      _syncAccountCenterAfterLogin();
       if (changed) {
         await _schedule.clearRemoteState();
         await _scores.clearRemoteState();

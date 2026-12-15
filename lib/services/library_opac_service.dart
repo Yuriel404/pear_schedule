@@ -5,6 +5,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
+import 'diagnostic_http_client.dart';
 import 'managed_http_client.dart';
 
 import '../models/library_book.dart';
@@ -35,7 +36,12 @@ class LibrarySearchFailure implements Exception {
 class LibraryOpacService {
   LibraryOpacService({http.Client? client})
     : _client =
-          client ?? managedHttpClient(lane: 'schoolService', label: '图书馆检索');
+          client ??
+          managedHttpClient(
+            lane: 'schoolService',
+            label: '图书馆检索',
+            inner: DiagnosticHttpClient(label: '图书馆检索'),
+          );
 
   final http.Client _client;
 

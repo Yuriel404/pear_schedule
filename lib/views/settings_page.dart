@@ -33,6 +33,7 @@ import '../widgets/app_page_body.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/app_color_picker.dart';
+import '../widgets/account_center_card.dart';
 import '../data/legal_documents.dart';
 import '../data/theme_preset_colors.dart';
 import 'consent_document_page.dart';
@@ -403,6 +404,39 @@ class SettingsPage extends StatelessWidget {
                             onChanged: AppScope.of(
                               context,
                             ).settings.setShowSemesterDateMissingNotice,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: AppColors.card(context),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.shadow(context),
+                            blurRadius: 18,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '账号',
+                            style: TextStyle(
+                              color: AppColors.textPrimary(context),
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          AccountCenterCard(
+                            controller: AppScope.of(context).accountCenter,
                           ),
                         ],
                       ),

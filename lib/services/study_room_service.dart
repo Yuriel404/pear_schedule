@@ -183,9 +183,11 @@ class StudyRoomService {
       _loggedIn = false;
       throw const StudyRoomException('会话已过期，请重新登录');
     }
-    return [
+    final rooms = [
       for (final id in ids) StudyRoom(id: int.tryParse(id) ?? 0, name: '研讨室'),
     ];
+    _logParsed('研讨室房间列表', '${rooms.length} 间', rooms);
+    return rooms;
   }
 
   /// 某房间某天的完整房态。
@@ -210,13 +212,19 @@ class StudyRoomService {
       return match?.group(0) ?? '';
     }
 
-    return RoomDayState(
+    final state = RoomDayState(
       room: room,
       day: day,
       slots: slots,
       openAt: clock('${json['btime'] ?? ''}'),
       closeAt: clock('${json['etime'] ?? ''}'),
     );
+    _logParsed(
+      '研讨室房态',
+      '房间 ${room.id} 第 $day 天：${slots.length} 段',
+      state,
+    );
+    return state;
   }
 
   /// 一次拉完所有房间的房态（4 路并发，单间失败降级为空）。
@@ -250,9 +258,12 @@ class StudyRoomService {
     final list = (json['ulist'] as List?) ?? const [];
     for (final item in list) {
       if (item is Map && '${item['code'] ?? ''}' == code.trim()) {
-        return StudyRoomMember.fromJson(item.cast<String, dynamic>());
+        final member = StudyRoomMember.fromJson(item.cast<String, dynamic>());
+        _logParsed('研讨室成员', '学号 $code 找到成员', member);
+        return member;
       }
     }
+    _logParsed('研讨室成员', '学号 $code 未找到成员', {'code': code, 'list': list});
     return null;
   }
 
@@ -279,11 +290,21 @@ class StudyRoomService {
       'uarr': memberIds.join(','),
     });
     final code = int.tryParse('${json['errcode'] ?? 0}') ?? 0;
-    return StudyRoomResult(
+    final result = StudyRoomResult(
       ok: code == 0,
       code: code,
       message: '${json['errmsg'] ?? ''}',
     );
+    _logParsed('研讨室提交预约', '房间 $roomId 第 $day 天 $begin~$end', {
+      ...result.toJson(),
+      'roomId': roomId,
+      'day': day,
+      'begin': begin,
+      'end': end,
+      'purpose': purpose,
+      'memberIds': memberIds,
+    });
+    return result;
   }
 
   // ---------------------------------------------------------------------------
@@ -297,28 +318,53 @@ class StudyRoomService {
       _loggedIn = false;
       throw const StudyRoomException('会话已过期，请重新登录');
     }
-    return _parseOrders(html);
+    final orders = _parseOrders(html);
+    _logParsed('研讨室我的预约', '${orders.length} 条', orders);
+    return orders;
   }
 
   /// 撤销预约。成功后**当天不能再约**（额度不退还），界面必须提示。
   Future<StudyRoomResult> cancel(List<String> orderIds) async {
     final raw = await _ajaxRaw('DelUserOrder', {'idlist': orderIds.join(',')});
-    return StudyRoomResult(
+    final result = StudyRoomResult(
       ok: raw.trim() == '1',
       code: raw.trim() == '1' ? 1 : 0,
       message: raw.trim() == '1' ? '已撤销' : '撤销失败',
     );
+    _logParsed('研讨室撤销预约', '订单 ${orderIds.join(',')}：${result.message}', {
+      ...result.toJson(),
+      'orderIds': orderIds,
+      'raw': raw,
+    });
+    return result;
   }
 
   /// 签退。服务端按当前会话找进行中的预约，不需要传订单号。
   Future<StudyRoomResult> checkout() async {
     final json = await _ajaxJson('checkout', const {});
     final code = int.tryParse('${json['errcode'] ?? 0}') ?? 0;
-    return StudyRoomResult(
+    final result = StudyRoomResult(
       ok: code == 0,
       code: code,
       message: '${json['errmsg'] ?? ''}',
     );
+    _logParsed('研讨室签退', result.message, {
+      ...result.toJson(),
+      'response': json,
+    });
+    return result;
+  }
+
+  /// 记录解析出的完整数据（摘要 + JSON），与教务侧日志口径一致。
+  void _logParsed(String step, String detail, Object? data) {
+    final buffer = StringBuffer(detail);
+    if (data != null) {
+      buffer
+        ..writeln()
+        ..writeln('完整数据（JSON）：')
+        ..write(const JsonEncoder.withIndent('  ').convert(data));
+    }
+    _diagnostics?.add(step: step, detail: buffer.toString());
   }
 
   // ---------------------------------------------------------------------------

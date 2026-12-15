@@ -13,6 +13,7 @@ import '../services/opened_backup_service.dart';
 import '../views/backup_page.dart';
 import '../views/root_page.dart';
 import '../widgets/mentor_web_bridge.dart';
+import '../widgets/student_verification_guide.dart';
 import 'app_scope.dart';
 import 'route_observer.dart';
 import 'page_view_observer.dart';
@@ -41,6 +42,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    dependencies.accountCenter.removeListener(_onAccountCenterChanged);
     unawaited(_openedBackupSubscription?.cancel());
     _openedBackups.dispose();
     if (widget.dependencies == null) dependencies.dispose();
@@ -53,6 +55,34 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     unawaited(_listenForOpenedBackups());
     unawaited(_initializeApp());
+    // 授权回调可能在界面起来之前就完成（Web 端是整页重载），所以先补一次检查，
+    // 之后靠监听接住其余情况。
+    dependencies.accountCenter.addListener(_onAccountCenterChanged);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _onAccountCenterChanged(),
+    );
+  }
+
+  bool _verificationGuideShowing = false;
+
+  /// 授权回来的账号没有学籍时，引导去补一次认证。
+  ///
+  /// 标记由控制器一次性发出，取走即清，因此这里只可能弹一次，不会在每次
+  /// 通知时重复打断用户。
+  void _onAccountCenterChanged() {
+    if (_verificationGuideShowing || !mounted) return;
+    if (!dependencies.accountCenter.takeStudentVerificationGuide()) return;
+    _verificationGuideShowing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final context = _navigatorKey.currentContext;
+        if (context != null && context.mounted) {
+          await StudentVerificationGuide.show(context);
+        }
+      } finally {
+        _verificationGuideShowing = false;
+      }
+    });
   }
 
   Future<void> _listenForOpenedBackups() async {

@@ -136,7 +136,14 @@ class SyjxService {
 
     _diagnostics?.add(
       step: '实验系统',
-      detail: '学期 $current，$done 门课程，共 ${tasks.length} 条实验',
+      detail:
+          '学期 $current，$done 门课程，共 ${tasks.length} 条实验\n'
+          '完整数据（JSON）：\n'
+          '${const JsonEncoder.withIndent('  ').convert({
+            'semester': current,
+            'semesters': semesters.map((item) => item.toJson()).toList(),
+            'tasks': tasks.map((task) => task.toJson()).toList(),
+          })}',
     );
     return ExperimentSnapshot(
       semesters: semesters,

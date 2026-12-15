@@ -16,6 +16,9 @@ enum FeatureEntryKind {
 
   /// Web 端隐藏（只有移动端/桌面端才有）。
   nativeOnly,
+
+  /// 依赖内嵌网页视图，只有 Android 与 iOS 有实现。
+  mobileWebView,
 }
 
 /// 应用页的一个功能入口。
@@ -82,6 +85,11 @@ const featureEntries = <FeatureEntry>[
   FeatureEntry(
     id: 'pomodoro',
     data: QuickEntryData('番茄钟', Icons.timer_outlined),
+  ),
+  FeatureEntry(
+    id: 'calculator',
+    data: QuickEntryData('计算器', Icons.calculate_outlined),
+    kind: FeatureEntryKind.mobileWebView,
   ),
   FeatureEntry(
     id: 'library',
@@ -187,6 +195,10 @@ bool isFeatureVisible(FeatureEntry entry, {required bool isGraduate}) {
       return !isGraduate;
     case FeatureEntryKind.nativeOnly:
       return !kIsWeb;
+    case FeatureEntryKind.mobileWebView:
+      return !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS);
   }
 }
 

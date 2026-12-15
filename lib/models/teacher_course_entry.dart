@@ -79,6 +79,31 @@ class TeacherCourseEntry {
   /// 网课等没有实体教室的记录地点为空，界面需要一个稳定占位。
   String get displayLocation => location.isEmpty ? '地点未知' : location;
 
+  /// 诊断日志用的完整字段快照。
+  Map<String, dynamic> toJson() => {
+    'serialNo': serialNo,
+    'className': className,
+    'capacity': capacity,
+    'courseCode': courseCode,
+    'courseName': courseName,
+    'teacher': teacher,
+    'department': department,
+    'timeCode': timeCode,
+    'location': location,
+    'weeksText': weeksText,
+    'oddEvenText': oddEvenText,
+    'groupName': groupName,
+    'activeWeeks': activeWeeks,
+    'slots': [
+      for (final slot in slots)
+        {
+          'dayIndex': slot.dayIndex,
+          'startSection': slot.startSection,
+          'sectionCount': slot.sectionCount,
+        },
+    ],
+  };
+
   /// 解析「开课时间」列里可能存在的多个时段编码。
   ///
   /// 一行可以在多个时间上课，页面会把它们放在相邻文本里，按空白切开逐个解析；

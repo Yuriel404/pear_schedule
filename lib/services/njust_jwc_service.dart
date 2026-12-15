@@ -36,6 +36,7 @@ import '../models/schedule_xls_models.dart';
 import '../models/score_entry.dart';
 import 'app_user_agent.dart';
 import 'diagnostic/diagnostic_level.dart';
+import 'diagnostic_http_client.dart';
 import 'diagnostic_log.dart';
 import 'demo_data.dart';
 import 'demo_session.dart';
@@ -854,6 +855,7 @@ class NjustJwcService {
       '解析成绩',
       '${entries.length} 条：'
           '${_joinTitles(_uniqueTitles(entries.map((entry) => entry.score.isEmpty ? entry.title : '${entry.title}(${entry.score})')))}',
+      data: entries.map((entry) => entry.toJson()).toList(),
     );
     return entries;
   }
@@ -915,6 +917,7 @@ class NjustJwcService {
         '解析四六级成绩',
         '${bestEntry.examLevel}  ${bestEntry.totalScore} 分'
             '${bestEntry.examDate.isEmpty ? '' : '  ${bestEntry.examDate}'}',
+        data: bestEntry.toJson(),
       );
     }
     return bestEntry;
@@ -1045,6 +1048,10 @@ class NjustJwcService {
 
     final courses = _dedupeCourses(_mergeContiguousCourses(blocks));
     final courseTitles = _uniqueTitles(courses.map((course) => course.title));
+    final courseTeachers = dataList == null
+        ? const <String, String>{}
+        : _teachersOfDataList(dataList);
+    final practiceCourses = printExport?.practices ?? const <XlsPracticeCourse>[];
     final source = printExport == null ? '明细列表+课表网格（无打印导出）' : '打印导出+明细列表+课表网格';
     _recordParsed(
       '解析课表',
@@ -1053,6 +1060,20 @@ class NjustJwcService {
           '${courseTitles.length} 门课程（原始 ${blocks.length} 个课块'
           '${printExport == null || printExport.practices.isEmpty ? '' : '，${printExport.practices.length} 门集中实践'}）：'
           '${_joinTitles(courseTitles)}',
+      data: {
+        'studentName': studentName,
+        'semesterName': selectedSemester,
+        'semesterNames': semesterNames,
+        'source': source,
+        'rawBlockCount': blocks.length,
+        // 合并前的原始课块与合并去重后的课程都保留，便于对照哪一步丢了数据。
+        'rawBlocks': blocks.map((block) => block.toJson()).toList(),
+        'courses': courses.map((course) => course.toJson()).toList(),
+        'courseTeachers': courseTeachers,
+        'practiceCourses': practiceCourses
+            .map((practice) => practice.toJson())
+            .toList(),
+      },
     );
 
     return ScheduleResult(
@@ -1061,12 +1082,10 @@ class NjustJwcService {
       courses: courses,
       semesterNames: semesterNames,
       // 课程号 → 教师取自列表表格：成绩页显示教师靠它，课表网格里的教师不可靠。
-      courseTeachers: dataList == null
-          ? const <String, String>{}
-          : _teachersOfDataList(dataList),
+      courseTeachers: courseTeachers,
       // 集中实践课只出现在打印导出里（网格和明细列表都没有），
       // 没有具体节次，交由界面单独展示，不混进课时网格。
-      practiceCourses: printExport?.practices ?? const [],
+      practiceCourses: practiceCourses,
     );
   }
 
@@ -1817,6 +1836,11 @@ class NjustJwcService {
       date == null
           ? '未从页面解析到 $term 第 1 周的起始日期'
           : '$term 第 1 周周一：${formatSemesterDate(date)}',
+      data: {
+        'term': term,
+        'firstWeekStart': date == null ? null : formatSemesterDate(date),
+        'firstWeekStartIso': date?.toIso8601String(),
+      },
     );
     return date;
   }
@@ -1872,6 +1896,7 @@ class NjustJwcService {
       '解析考试安排',
       '学期 $semesterName  ${entries.length} 条：'
           '${_joinTitles(_uniqueTitles(entries.map((entry) => entry.examTime.isEmpty ? entry.title : '${entry.title}(${entry.examTime})')))}',
+      data: entries.map((entry) => entry.toJson()).toList(),
     );
     return entries;
   }
@@ -1983,6 +2008,10 @@ class NjustJwcService {
         '解析教学楼列表',
         '校区 $campusCode  ${buildings.length} 栋：'
             '${_joinTitles(buildings.map((building) => building.name).toList())}',
+        data: {
+          'campusCode': campusCode,
+          'buildings': buildings.map((building) => building.toJson()).toList(),
+        },
       );
       return buildings;
     }, label: '教室课表-教学楼列表');
@@ -2040,6 +2069,15 @@ class NjustJwcService {
             '节次 ${sectionStart ?? '-'}~${sectionEnd ?? '-'}  '
             '${_uniqueTitles(entries.map((entry) => entry.roomName)).length} 间教室'
             '（${entries.length} 个课程格）',
+        data: {
+          'semesterName': semesterName,
+          'campusCode': campusCode,
+          'buildingId': buildingId,
+          'week': week,
+          'sectionStart': sectionStart,
+          'sectionEnd': sectionEnd,
+          'entries': entries.map((entry) => entry.toJson()).toList(),
+        },
       );
       return entries;
     }, label: '教室课表');
@@ -2816,7 +2854,11 @@ class NjustJwcService {
       // 200 但内容不对：最常见是落到门户登录页，或教务处调整了页面结构。
       return _outlineFail('返回内容不是大纲页（可能落到了登录页）');
     }
-    _recordParsed('完整官方课程大纲', '${outlineId.length} 位大纲标识');
+    _recordParsed(
+      '完整官方课程大纲',
+      '${outlineId.length} 位大纲标识',
+      data: {'outlineId': outlineId, 'bodyLength': body.length},
+    );
     return body;
   }
 
@@ -2841,6 +2883,7 @@ class NjustJwcService {
       '解析教师名单',
       '共 ${directory.teachers.length} 名教师  '
           '院系 ${directory.departments.length} 项',
+      data: directory.toJson(),
     );
     return directory;
   }
@@ -2970,7 +3013,15 @@ class NjustJwcService {
       }
     }
 
-    _recordParsed('解析教师课表', '教师 $teacher  学期 $term  ${entries.length} 条记录');
+    _recordParsed(
+      '解析教师课表',
+      '教师 $teacher  学期 $term  ${entries.length} 条记录',
+      data: {
+        'teacher': teacher,
+        'term': term,
+        'entries': entries.map((entry) => entry.toJson()).toList(),
+      },
+    );
     return entries;
   }
 
@@ -3145,6 +3196,7 @@ class NjustJwcService {
       '上课院系 ${options.teachingDepartments.length} 项  '
           '开课院系 ${options.offeringDepartments.length} 项  '
           '课程属性 ${options.courseProperties.length} 项',
+      data: options.toJson(),
     );
     return options;
   }
@@ -3265,6 +3317,12 @@ class NjustJwcService {
       '解析课程上课位置',
       '关键词「$key」 学期 $term  $filterNote  ${courseNames.length} 门课'
           '（${entries.length} 个时段）：${_joinTitles(courseNames)}',
+      data: {
+        'key': key,
+        'term': term,
+        'filters': filters.toJson(),
+        'entries': entries.map((entry) => entry.toJson()).toList(),
+      },
     );
     return entries;
   }
@@ -3735,9 +3793,20 @@ class NjustJwcService {
       ? text
       : String.fromCharCodes(text.runes.take(maxRunes));
 
-  /// 记录 App 侧解析结果，例如“12 门课程：高等数学、大学英语…”。
-  void _recordParsed(String step, String detail) {
-    _diagnostics?.add(step: step, detail: detail, isResult: true);
+  /// 记录 App 侧解析结果。
+  ///
+  /// [detail] 只是给人看的摘要；[data] 非空时会把解析出来的完整字段（不省略
+  /// 任何条目、不做折叠）以 JSON 追加在摘要后面，方便离线对照原始响应定位
+  /// 解析问题。日志里既有摘要，也有全部数据。
+  void _recordParsed(String step, String detail, {Object? data}) {
+    final buffer = StringBuffer(detail);
+    if (data != null) {
+      buffer
+        ..writeln()
+        ..writeln('完整数据（JSON）：')
+        ..write(const JsonEncoder.withIndent('  ').convert(data));
+    }
+    _diagnostics?.add(step: step, detail: buffer.toString(), isResult: true);
   }
 
   List<String> _uniqueTitles(Iterable<String> titles) {
@@ -3751,10 +3820,16 @@ class NjustJwcService {
     return unique;
   }
 
-  String _joinTitles(List<String> titles, {int maxItems = 8}) {
+  /// 把标题列表拼成摘要。默认全部列出，不再只保留前几项。
+  ///
+  /// 旧版本在这里取前 8 项加“等 N 项”，排查解析时看不到后面的课程 / 成绩；
+  /// 现在完整输出（原始字段数据另见 [_recordParsed] 的 JSON 部分）。
+  String _joinTitles(List<String> titles, {int? maxItems}) {
     if (titles.isEmpty) return '无';
-    if (titles.length <= maxItems) return titles.join('、');
-    return '${titles.take(maxItems).join('、')} …等 ${titles.length} 项';
+    if (maxItems == null || titles.length <= maxItems) {
+      return titles.join('、');
+    }
+    return titles.take(maxItems).join('、');
   }
 
   NjustSession _requireSession() {
@@ -4074,7 +4149,15 @@ class NjustJwcService {
       _recordParsed(
         '失物招领列表',
         '${type.code} 第 $pageNumber 页：${items.length} 条，共 $total 条'
-            '（itemType=$itemType，关键词=${searchText.isEmpty ? '无' : searchText}）',
+        '（itemType=$itemType，关键词=${searchText.isEmpty ? '无' : searchText}）',
+        data: {
+          'type': type.code,
+          'pageNumber': pageNumber,
+          'itemType': itemType,
+          'search': searchText,
+          'total': total,
+          'items': items.map((item) => item.toJson()).toList(),
+        },
       );
       return (items: items, total: total);
     }, label: '失物招领');
@@ -4130,6 +4213,17 @@ class NjustJwcService {
           (payload['totalSize'] as num?)?.toInt() ??
           (payload['total'] as num?)?.toInt() ??
           items.length;
+      _recordParsed(
+        '我发布的失物招领',
+        '${type.code} 第 $pageNumber 页：${items.length} 条，共 $total 条',
+        data: {
+          'type': type.code,
+          'pageNumber': pageNumber,
+          'pageSize': pageSize,
+          'total': total,
+          'items': items.map((item) => item.toJson()).toList(),
+        },
+      );
       return (items: items, total: total);
     }, label: '我发布的失物招领');
   }
@@ -4189,6 +4283,15 @@ class NjustJwcService {
             ]
           : const <LostFoundItem>[];
       // 接口的 totalSize 是全校条数，不能直接用。
+      _recordParsed(
+        '我发布的历史失物招领',
+        '${type.code}：${items.length} 条',
+        data: {
+          'type': type.code,
+          'userId': userId,
+          'items': items.map((item) => item.toJson()).toList(),
+        },
+      );
       return (items: items, total: items.length);
     }, label: '我发布的历史');
   }
@@ -4911,7 +5014,14 @@ class NjustJwcService {
       _recordParsed(
         '咨询列表',
         '第 $pageNumber 页：${items.length} 条，共 $total 条'
-            '（区=$zone，关键词=${search.isEmpty ? '无' : search}）',
+        '（区=$zone，关键词=${search.isEmpty ? '无' : search}）',
+        data: {
+          'pageNumber': pageNumber,
+          'zone': zone,
+          'search': search,
+          'total': total,
+          'items': items.map((item) => item.toJson()).toList(),
+        },
       );
       return (items: items, total: total);
     }, label: '咨询列表');
@@ -4959,7 +5069,16 @@ class NjustJwcService {
       final payload = _decodeZxzxJson(response, '我的咨询');
       final items = ZxzxConsultItem.listFromResponse(payload);
       final total = zxzxExtractTotal(payload, items.length);
-      _recordParsed('我的咨询', '第 $pageNumber 页：${items.length} 条，共 $total 条');
+      _recordParsed(
+        '我的咨询',
+        '第 $pageNumber 页：${items.length} 条，共 $total 条',
+        data: {
+          'pageNumber': pageNumber,
+          'search': search,
+          'total': total,
+          'items': items.map((item) => item.toJson()).toList(),
+        },
+      );
       return (items: items, total: total);
     }, label: '我的咨询');
   }
@@ -5001,9 +5120,15 @@ class NjustJwcService {
       for (final row in zxzxExtractRows(payload)) {
         if (zxzxField(row, const ['WID', 'wid']) != wid) continue;
         final reply = ZxzxReply.fromJson(row);
+        _recordParsed(
+          '咨询回复正文',
+          'WID=$wid ${reply.content.isEmpty ? '无回复正文' : '已取到回复'}',
+          data: reply.toJson(),
+        );
         if (reply.content.isNotEmpty) return reply;
         return null;
       }
+      _recordParsed('咨询回复正文', 'WID=$wid 未在响应中找到该记录');
       return null;
     }, label: '咨询回复正文');
   }
@@ -5027,7 +5152,15 @@ class NjustJwcService {
         fields: {'wid': wid},
         label: '咨询详情',
       );
-      return ZxzxConsultDetail.fromPayload(_decodeZxzxJson(response, '咨询详情'));
+      final detail = ZxzxConsultDetail.fromPayload(
+        _decodeZxzxJson(response, '咨询详情'),
+      );
+      _recordParsed(
+        '咨询详情',
+        'WID=$wid ${detail == null ? '未解析到记录' : '回复 ${detail.replies.length} 条'}',
+        data: detail?.toJson(),
+      );
+      return detail;
     }, label: '咨询详情');
   }
 
@@ -5667,8 +5800,9 @@ class NjustJwcService {
   /// 用于免密登录的安全提醒：告诉用户「这条授权链接是从哪个网络发起的」。
   Future<String?> fetchClientIp() async {
     if (isDemoSession) return '127.0.0.1';
+    final client = DiagnosticHttpClient(sink: _diagnostics, label: '本机公网 IP');
     try {
-      final response = await http.get(
+      final response = await client.get(
         Uri.parse('https://ehall2.njust.edu.cn/common/clientIp'),
         headers: _headers,
       );
@@ -5680,6 +5814,8 @@ class NjustJwcService {
       }
     } catch (error) {
       debugPrint('[ip] fetchClientIp failed: $error');
+    } finally {
+      client.close();
     }
     return null;
   }
@@ -5689,8 +5825,9 @@ class NjustJwcService {
   /// 返回形如「河北省沧州市 联通」；失败返回 null。
   Future<String?> fetchIpLocation(String ip) async {
     if (isDemoSession) return '本地演示网络';
+    final client = DiagnosticHttpClient(sink: _diagnostics, label: 'IP 归属地');
     try {
-      final response = await http.get(
+      final response = await client.get(
         Uri.parse(
           'https://whois.pconline.com.cn/jsFunction.jsp'
           '?callback=jsShow&ip=${Uri.encodeComponent(ip)}',
@@ -5708,6 +5845,8 @@ class NjustJwcService {
       debugPrint('[ip] location empty, raw=${text.trim()}');
     } catch (error) {
       debugPrint('[ip] fetchIpLocation failed: $error');
+    } finally {
+      client.close();
     }
     return null;
   }
@@ -5715,8 +5854,9 @@ class NjustJwcService {
   /// 二维码图片（PNG）：`getCode?uuid=` 匿名可取，只需带上 Referer。
   Future<Uint8List?> fetchQrCodeImage(String uuid) async {
     if (isDemoSession) return null;
+    final client = DiagnosticHttpClient(sink: _diagnostics, label: '登录二维码');
     try {
-      final response = await http.get(
+      final response = await client.get(
         Uri.parse(
           '$_authserverBase/qrCode/getCode'
           '?uuid=${Uri.encodeComponent(uuid)}',
@@ -5728,8 +5868,49 @@ class NjustJwcService {
       }
     } catch (error) {
       debugPrint('[qr] fetchQrCodeImage failed: $error');
+    } finally {
+      client.close();
     }
     return null;
+  }
+
+  /// 为指定的 `service` 单独签发一张 CAS service ticket。
+  ///
+  /// 每张票据只对签发它的 `service` 有效且只能用一次，因此不同下游服务必须各
+  /// 自签发，不能复用同一张。实现只有一步：「GET 登录页 → 从 302 的
+  /// `Location` 里取 `ticket`」，不碰任何业务页面。
+  ///
+  /// 返回 null 表示当前会话没有可用的 CAS 登录态，或学校未对该 service 放行；
+  /// 两种情况对调用方是同一件事：拿不到票据就不建号，不影响用户继续用课表。
+  Future<String?> issueServiceTicket(String service) async {
+    if (isDemoSession) return null;
+    final session = _session;
+    if (session == null) return null;
+    return _issueServiceTicketOf(session, service);
+  }
+
+  /// [issueServiceTicket] 的实现，可指定会话（登录页里会话尚未被接管时用）。
+  Future<String?> _issueServiceTicketOf(
+    NjustSession session,
+    String service,
+  ) async {
+    try {
+      final response = await session.get(
+        Uri.parse(
+          '$_authserverBase/login?service=${Uri.encodeComponent(service)}',
+        ),
+        headers: _buildIdsHeaders(),
+        followRedirects: false,
+      );
+      final location =
+          response.headers['location'] ?? response.headers['Location'];
+      if (location == null || location.isEmpty) return null;
+      final ticket = Uri.tryParse(location)?.queryParameters['ticket'];
+      if (ticket == null || ticket.isEmpty) return null;
+      return ticket;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// 从 CAS 读回当前登录账号的学号（`cas:user`）。
@@ -5756,19 +5937,8 @@ class NjustJwcService {
   Future<String?> _fetchCasUsernameOf(NjustSession session) async {
     const service = 'https://ehall2.njust.edu.cn/login';
     try {
-      final ticketResponse = await session.get(
-        Uri.parse(
-          '$_authserverBase/login?service=${Uri.encodeComponent(service)}',
-        ),
-        headers: _buildIdsHeaders(),
-        followRedirects: false,
-      );
-      final location =
-          ticketResponse.headers['location'] ??
-          ticketResponse.headers['Location'];
-      if (location == null || location.isEmpty) return null;
-      final ticket = Uri.tryParse(location)?.queryParameters['ticket'];
-      if (ticket == null || ticket.isEmpty) return null;
+      final ticket = await _issueServiceTicketOf(session, service);
+      if (ticket == null) return null;
 
       final validateResponse = await session.get(
         Uri.parse(
@@ -6415,6 +6585,12 @@ class NjustJwcService {
       '解析课表（研究生）',
       '学期 $selectedSemester（可选 ${semesterNames.length} 个） '
           '${courseTitles.length} 门课程：${_joinTitles(courseTitles)}',
+      data: {
+        'studentName': studentName,
+        'semesterName': selectedSemester,
+        'semesterNames': semesterNames,
+        'courses': courses.map((course) => course.toJson()).toList(),
+      },
     );
 
     return ScheduleResult(
@@ -6471,6 +6647,7 @@ class NjustJwcService {
       '解析成绩（研究生）',
       '${entries.length} 条：'
           '${_joinTitles(_uniqueTitles(entries.map((entry) => entry.score.isEmpty ? entry.title : '${entry.title}(${entry.score})')))}',
+      data: entries.map((entry) => entry.toJson()).toList(),
     );
     return entries;
   }

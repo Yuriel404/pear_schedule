@@ -228,23 +228,20 @@ class NjustSession {
     return RequestManager.instance.run<http.Response>(
       lane: lane,
       label: '$method ${uri.host}',
-      task: () =>
-          _sendQueued(
-            method,
-            uri,
-            headers: headers,
-            bodyBytes: bodyBytes,
-            followRedirects: followRedirects,
-            label: label,
-            redactResponse: redactResponse,
-            redactRequestBody: redactRequestBody,
-            timeout: limit,
-            bypassChannel: bypassChannel,
-          ).timeout(
-            limit,
-            onTimeout: () =>
-                throw TimeoutException('等待响应超时：${uri.host}', limit),
-          ),
+      // 超时由 _sendQueued 内部按次上限统一处理并在失败时写诊断记录；
+      // 外层再套一层 .timeout 会在同一时刻抢先生效，导致诊断里缺少超时记录。
+      task: () => _sendQueued(
+        method,
+        uri,
+        headers: headers,
+        bodyBytes: bodyBytes,
+        followRedirects: followRedirects,
+        label: label,
+        redactResponse: redactResponse,
+        redactRequestBody: redactRequestBody,
+        timeout: limit,
+        bypassChannel: bypassChannel,
+      ),
     );
   }
 
@@ -298,6 +295,12 @@ class NjustSession {
                 '（${delay.inMilliseconds}ms 后）：$error',
           );
         },
+      ).timeout(
+        effectiveTimeout,
+        onTimeout: () => throw TimeoutException(
+          '等待响应超时：${uri.host}',
+          effectiveTimeout,
+        ),
       );
     } catch (error) {
       // 与原生端一致：失败也留一条记录，否则"页面一直转圈"在日志里查无此事。
@@ -378,6 +381,12 @@ class NjustSession {
     final wireUri = WebVpnChannel.wireUriFor(uri, bypass: bypassChannel);
     final onChannel = useChannel || WebVpnChannel.isWrapped(wireUri);
     final wireHeaders = WebVpnChannel.channelHeaders(headers, wireUri);
+    if (wireUri != uri) {
+      _diagnostics?.add(
+        step: '请求地址改写',
+        detail: '$method $uri → $wireUri（$label）',
+      );
+    }
     final response = await _sendOnce(
       method,
       wireUri,

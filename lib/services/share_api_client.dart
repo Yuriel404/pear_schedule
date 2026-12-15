@@ -4,8 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'diagnostic_http_client.dart';
 import 'managed_http_client.dart';
-
 import 'share_service_base.dart';
 
 /// 分享服务的 HTTP 底座。
@@ -14,7 +14,13 @@ import 'share_service_base.dart';
 /// 所以集中在这里。界面层只关心 [ShareCodeException] 的消息。
 class ShareApiClient {
   ShareApiClient({http.Client? client, String? baseUrl})
-    : _client = client ?? managedHttpClient(lane: 'content', label: '分享服务'),
+    : _client =
+          client ??
+          managedHttpClient(
+            lane: 'content',
+            label: '分享服务',
+            inner: DiagnosticHttpClient(label: '分享服务'),
+          ),
       _baseUrl = (baseUrl ?? ShareServiceEndpoints.baseUrl).trim();
 
   final http.Client _client;

@@ -35,6 +35,15 @@ class StudyRoom {
   int get minMembers => (minCount - 1).clamp(0, 99);
   int get maxMembers => (maxCount - 1).clamp(0, 99);
 
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'tip': tip,
+    'minCount': minCount,
+    'maxCount': maxCount,
+    'state': state,
+  };
+
   factory StudyRoom.fromJson(Map<String, dynamic> json) {
     int asInt(Object? value, int fallback) {
       if (value is int) return value;
@@ -64,6 +73,12 @@ class RoomSlot {
   final String holderId;
 
   String get endCode => RoomSlot.addTenMinutes(code);
+
+  Map<String, dynamic> toJson() => {
+    'code': code,
+    'busy': busy,
+    'holderId': holderId,
+  };
 
   /// `HH:MM` 往后推 10 分钟（跨零点回绕）。
   ///
@@ -208,6 +223,14 @@ class RoomDayState {
 
   bool get isFreeAllDay => busySpans.isEmpty;
 
+  Map<String, dynamic> toJson() => {
+    'room': room.toJson(),
+    'day': day,
+    'openAt': openAt,
+    'closeAt': closeAt,
+    'slots': slots.map((slot) => slot.toJson()).toList(),
+  };
+
   /// 某个 10 分钟起点是否空闲。
   bool isFreeAt(String code) {
     for (final slot in slots) {
@@ -231,6 +254,8 @@ class StudyRoomMember {
 
   /// 学号。
   final String code;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'code': code};
 
   factory StudyRoomMember.fromJson(Map<String, dynamic> json) =>
       StudyRoomMember(
@@ -263,6 +288,16 @@ class StudyRoomOrder {
   final String endAt;
   final String note;
 
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'roomName': roomName,
+    'status': status,
+    'createdAt': createdAt,
+    'startAt': startAt,
+    'endAt': endAt,
+    'note': note,
+  };
+
   /// 「已预约」且还没开始 → 可以撤销。
   bool get canCancel => status.contains('已预约') || status.contains('未开始');
 
@@ -275,6 +310,12 @@ class StudyRoomResult {
   const StudyRoomResult({required this.ok, this.code = 0, this.message = ''});
 
   final bool ok;
+
+  Map<String, dynamic> toJson() => {
+    'ok': ok,
+    'code': code,
+    'message': message,
+  };
 
   /// 服务端 `errcode`；`DelUserOrder` 时为 0/1。
   final int code;

@@ -44,6 +44,20 @@ class ClassroomCourseEntry {
 
   String get classesText => classNames.join('、');
 
+  /// 诊断日志用的完整字段快照。
+  Map<String, dynamic> toJson() => {
+    'roomName': roomName,
+    'courseName': courseName,
+    'teacher': teacher,
+    'weeksText': weeksText,
+    'classNames': classNames,
+    'dayIndex': dayIndex,
+    'sectionGroupIndex': sectionGroupIndex,
+    'startSection': startSection,
+    'sectionCount': sectionCount,
+    'activeWeeks': activeWeeks,
+  };
+
   /// 列表里的次要信息：「李鹏  第 2-6、8-10、13 周  第 1-3 节」。
   ///
   /// 节次缀在最后：列表虽然已经按查询的时段筛过，但同一间教室在这一时段里可能
@@ -80,4 +94,6 @@ class ClassroomBuilding {
 
   final String id;
   final String name;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name};
 }

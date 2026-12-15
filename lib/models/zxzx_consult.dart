@@ -308,6 +308,26 @@ class ZxzxConsultItem {
   /// 配图令牌（emapcomponent fileToken）；为空表示没有配图。
   final String? imageToken;
 
+  /// 诊断日志用的完整字段快照。
+  Map<String, dynamic> toJson() => {
+    'wid': wid,
+    'title': title,
+    'content': content,
+    'asker': asker,
+    'askerId': askerId,
+    'askedAt': askedAt,
+    'state': state,
+    'zoneName': zoneName,
+    'zoneId': zoneId,
+    'typeId': typeId,
+    'typeName': typeName,
+    'replyContent': replyContent,
+    'replier': replier,
+    'replierId': replierId,
+    'repliedAt': repliedAt,
+    'imageToken': imageToken,
+  };
+
   factory ZxzxConsultItem.fromJson(Map<dynamic, dynamic> json) {
     return ZxzxConsultItem(
       wid: zxzxField(json, const ['WID', 'wid', 'ID', 'id']),
@@ -452,6 +472,15 @@ class ZxzxReply {
     return '$replier（$replierId）';
   }
 
+  /// 诊断日志用的完整字段快照。
+  Map<String, dynamic> toJson() => {
+    'replier': replier,
+    'replierId': replierId,
+    'repliedAt': repliedAt,
+    'content': content,
+    'zoneName': zoneName,
+  };
+
   factory ZxzxReply.fromJson(Map<dynamic, dynamic> json) {
     return ZxzxReply(
       // `HFR` 是工号，不能当姓名候选。
@@ -494,6 +523,12 @@ class ZxzxConsultDetail {
 
   final ZxzxConsultItem item;
   final List<ZxzxReply> replies;
+
+  /// 诊断日志用的完整字段快照。
+  Map<String, dynamic> toJson() => {
+    'item': item.toJson(),
+    'replies': replies.map((reply) => reply.toJson()).toList(),
+  };
 
   static ZxzxConsultDetail? fromPayload(Object? payload) {
     final rows = zxzxExtractRows(payload);

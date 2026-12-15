@@ -175,6 +175,8 @@ flutter:
     # 注意：assets/icon/app_icon.png 只是 flutter_launcher_icons 的源图，
     # 已生成到 res/mipmap-*（共 183KB）；运行时没有任何代码加载它，
     # 列在这里会额外打进 flutter_assets 占 1.67MB。
+    # 图标唯一源文件是 app_icon.png（紫色）；assets/icon/appicon.DEPRECATED.png
+    # 是已废弃的旧版蓝色图标，禁止使用（见 assets/icon/README.md）。
     - assets/images/
     - assets/runtime_config.json
     # 课程类别映射库：课程号 → 类别，由 tool/build_course_categories.py

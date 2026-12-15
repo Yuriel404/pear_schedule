@@ -39,6 +39,15 @@ abstract class AccountRepository extends Repository {
   /// 因此把它们当成"未登录"，点一下刷新就被要求重新扫码。
   bool get canResumeSession;
 
+  /// 为指定 `service` 签发一张一次性的 CAS service ticket。
+  ///
+  /// 供账号中心建号使用：学籍认证服务是独立的下游系统，必须拿它专用的票据，
+  /// 不能复用登录教务时那张（票据一次性，且只对签发它的 service 有效）。
+  ///
+  /// 默认实现返回 null，表示当前实现不具备 CAS 会话；具备会话的实现覆写它。
+  /// 返回 null 时调用方按「本次不建号」处理，不影响用户继续使用课表。
+  Future<String?> issueServiceTicket(String service) async => null;
+
   /// 上次登录失败是否因为「本地会话失效且没有保存密码」。
   ///
   /// 静默续期失败时，空密码的账密登录必然失败，此时应提示「登录状态已失效」
@@ -202,6 +211,12 @@ class LocalAccountRepository extends AccountRepository {
 
   @override
   IdsSingleSessionForm? get singleSessionForm => _singleSessionForm;
+
+  @override
+  Future<String?> issueServiceTicket(String service) async {
+    if (isDemoSession) return null;
+    return _service.issueServiceTicket(service);
+  }
 
   LocalAccountRepository(
     this._service,

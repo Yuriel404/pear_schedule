@@ -49,6 +49,20 @@ class CourseLocationEntry {
 
   bool get hasLocation => location.isNotEmpty;
 
+  /// 诊断日志用的完整字段快照。
+  Map<String, dynamic> toJson() => {
+    'courseName': courseName,
+    'classNames': classNames,
+    'teacher': teacher,
+    'location': location,
+    'weeksText': weeksText,
+    'dayIndex': dayIndex,
+    'sectionGroupIndex': sectionGroupIndex,
+    'startSection': startSection,
+    'sectionCount': sectionCount,
+    'activeWeeks': activeWeeks,
+  };
+
   /// 合班课的班级展示文案。
   String get classesText => classNames.join('、');
 
