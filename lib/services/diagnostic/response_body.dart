@@ -1,10 +1,13 @@
 import 'dart:convert';
 
-/// 完整保留的正文字符上限（不是字节）。
+/// 默认正文字符上限（不是字节）。
 ///
 /// 诊断日志默认关闭，用户是为了排查问题才打开；这种场景下"看得见页面长什么样"
-/// 比"省几 KB"重要得多，所以默认保留完整正文，只用这个上限挡住异常巨大的响应。
-const int defaultBodyLimit = 256 * 1024;
+/// 比"省几 KB"重要得多。默认 **0 表示不限制**：响应正文原样整份保留，不再
+/// 因为体积被截断，否则页面后半段 / 解析出错的表格段在日志里根本看不到。
+///
+/// 调用方仍可显式传入正数上限（测试或特殊场景）；0 / 负数都按不限制处理。
+const int defaultBodyLimit = 0;
 
 /// 一次 HTTP 响应的正文。
 ///
@@ -62,7 +65,7 @@ class ResponseBody {
   /// 响应自带的标题（`<title>` 文本）；没有则为空串。
   final String title;
 
-  /// 原始正文全文。除超过 [defaultBodyLimit] 外不做任何改写。
+  /// 原始正文全文。默认不做任何截断或改写。
   final String body;
 
   /// 正文是否因为超过上限而被截断。
@@ -91,7 +94,8 @@ ResponseBody readResponseBody(
   if (bytes.isEmpty) return const ResponseBody.empty();
   // 解得出中文最好；解不出就用替换字符保留，绝不因为"读不通"而丢掉字节。
   final text = utf8.decode(bytes, allowMalformed: true);
-  final truncated = text.length > bodyLimit;
+  // bodyLimit <= 0（默认）表示不限制，正文整份保留。
+  final truncated = bodyLimit > 0 && text.length > bodyLimit;
   return ResponseBody(
     kind: detectKind(text, contentType),
     byteLength: bytes.length,

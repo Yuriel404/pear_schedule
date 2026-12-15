@@ -50,6 +50,14 @@ void main() {
       expect(body.byteLength, utf8Bytes(huge).length);
     });
 
+    test('默认不截断，巨大的响应正文也完整保留', () {
+      final huge = '<html><body>${'x' * (defaultBodyLimit + 5000)}</body></html>';
+      final body = readResponseBody(utf8Bytes(huge));
+      expect(body.bodyTruncated, isFalse);
+      expect(body.body, huge);
+      expect(body.byteLength, utf8Bytes(huge).length);
+    });
+
     test('解不出的字节不会丢，结构信息照样能读', () {
       final gbk = <int>[
         ...utf8Bytes('<html><head><title>'),

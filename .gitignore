@@ -119,3 +119,14 @@ tool/_probe_out/
 
 # Go 服务端本地编译残留
 /server/*.exe~
+
+# 本地会话缓存与登录态（等价于 Cookie / 密钥，绝不入库）
+/tool/.cas_session_*.json
+/tool/.free_classroom_session.json
+/tool/exam_info_key.local
+
+# 本地构建与打包产物
+/dist/
+
+# 本地代理工作树（DSH worktrees）
+/.agents/

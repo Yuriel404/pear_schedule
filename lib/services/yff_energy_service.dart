@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'diagnostic_http_client.dart';
+
 import '../models/jiangyin_dorm_energy.dart';
 import 'app_user_agent.dart';
 
@@ -39,7 +41,8 @@ class YffUnauthorizedException extends YffEnergyException {
 ///
 /// 本类只发 GET 与查询类 POST，不下单、不上传、不改密。
 class YffEnergyService {
-  YffEnergyService({http.Client? client}) : _client = client ?? http.Client();
+  YffEnergyService({http.Client? client})
+    : _client = client ?? DiagnosticHttpClient(label: '江阴电费');
 
   final http.Client _client;
 

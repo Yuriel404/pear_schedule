@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'diagnostic_http_client.dart';
 import 'remote_endpoints.dart';
 
 /// 远端版本指针（`package_info.json`）里我们关心的字段。
@@ -47,9 +48,15 @@ class AppMetadataService {
 
   /// 读取远端版本指针（版本名 + 可选 versionCode）。
   Future<RemoteVersionInfo> remoteInfo() async {
-    final response = await http
-        .get(_packageInfoUri)
-        .timeout(const Duration(seconds: 20));
+    final client = DiagnosticHttpClient(label: '版本信息');
+    final http.Response response;
+    try {
+      response = await client
+          .get(_packageInfoUri)
+          .timeout(const Duration(seconds: 20));
+    } finally {
+      client.close();
+    }
     if (response.statusCode != 200) {
       throw Exception('版本信息获取失败 (${response.statusCode})');
     }

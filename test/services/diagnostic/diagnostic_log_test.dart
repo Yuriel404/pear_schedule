@@ -380,4 +380,31 @@ void main() {
       expect(DiagnosticLog.current, isNull);
     });
   });
+
+  group('控制台调试输出转投', () {
+    late DiagnosticLog log;
+
+    setUp(() async {
+      log = DiagnosticLog(_FakeStorage(), _MemoryStore());
+      await log.setEnabled(true);
+    });
+
+    test('带标签的应用调试行记为调试级别，完整保留正文', () {
+      log.addConsoleLine('[image-cache] 下载 分层校验环.png 12345 字节');
+      final entry = log.recentFirst.single;
+      expect(entry.step, '控制台');
+      expect(entry.effectiveLevel, LogLevel.debug);
+      expect(entry.detail, contains('分层校验环.png'));
+      expect(entry.detail, contains('12345'));
+    });
+
+    test('Clarity 仍走原路径，[diag] 镜像与无标签框架输出不记录', () {
+      log.addConsoleLine('[Clarity] E: upload failed');
+      log.addConsoleLine('[diag] 诊断日志自己的镜像');
+      log.addConsoleLine('I/flutter ( 123): 框架自己的输出');
+      expect(log.entries, hasLength(1));
+      expect(log.recentFirst.single.step, 'Clarity');
+      expect(log.recentFirst.single.effectiveLevel, LogLevel.error);
+    });
+  });
 }

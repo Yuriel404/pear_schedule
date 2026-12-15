@@ -40,6 +40,8 @@ import '../repositories/pomodoro_repository.dart';
 import '../viewmodels/pomodoro_view_model.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
+import '../services/account_center_controller.dart';
+import '../services/oauth_callback_capture.dart';
 import '../services/image_picker_service.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/schedule_repository.dart';
@@ -130,6 +132,19 @@ class AppDependencies {
       preferences,
       demoSession: demoSession,
     );
+    // 账号中心与教务账号是两套凭据：教务走学校代理，账号中心直连
+    // verify.njust.store 与 auth2.njust.store。这里只装配状态中枢，
+    // 真正的建号动作在登录成功后由登录流程触发。
+    accountCenter = AccountCenterController(preferences: preferences);
+    // 启动即恢复本地账号中心状态：已设过独立密码或已绑定微信 / QQ 的用户，
+    // 不必再走一次破冰；不等待，读不到就等价于首次使用。
+    unawaited(accountCenter.restore());
+    // 授权回调：整页跳转回来时地址栏上带着 code 与 state。取走参数时已经把
+    // 它们从地址栏抹掉，这里只负责换票；失败记错误，不打断启动。
+    final oauthCallback = takeOAuthCallbackParams();
+    if (oauthCallback != null) {
+      unawaited(_completeOAuthCallback(accountCenter, oauthCallback));
+    }
     // 会话中途失效时，只要用户没有手动退出（本地仍保存着账号密码），就由服务层
     // 用这份凭据静默重登并重放请求，避免打扰用户；退出登录后凭据被清除，
     // 这里自然取不到值，退回到“提示重新登录”。
@@ -240,6 +255,7 @@ class AppDependencies {
       scoreSimulations: scoreSimulationRepository,
       alerts: alerts,
       diagnostics: diagnostics,
+      accountCenter: accountCenter,
     );
     final metadata = AppMetadataService();
     final updateInstaller = AppUpdateService(diagnostics: diagnostics);
@@ -269,7 +285,7 @@ class AppDependencies {
     commonLinks = CommonLinksRepository(
       RemoteContentService(diagnostics: diagnostics, clock: serverClock),
     );
-    // 感谢名单：「关于」弹窗里的几组人，由 headless CMS 维护，拉不到用内置名单。
+    // 感谢名单：「关于」页里的几组人，由 headless CMS 维护，拉不到用内置名单。
     credits = CreditsRepository(
       RemoteContentService(diagnostics: diagnostics, clock: serverClock),
     );
@@ -537,7 +553,7 @@ class AppDependencies {
   /// 常用链接表（云端 JSON + 内置兜底）。
   late final CommonLinksRepository commonLinks;
 
-  /// 感谢名单（云端 JSON + 内置兜底），供「关于」弹窗渲染。
+  /// 感谢名单（云端 JSON + 内置兜底），供「关于」页渲染。
   late final CreditsRepository credits;
 
   /// 导师目录（研究生院公开页面，七天缓存）。
@@ -577,6 +593,9 @@ class AppDependencies {
   DateTime? _lastLoadedExamSyncAt;
   DateTime? _lastLoadedScoreSyncAt;
   late final AccountRepository account;
+
+  /// 梨课程账号中心：学籍认证服务会话、用户中心官方令牌、站内独立密码。
+  late final AccountCenterController accountCenter;
   late final ScheduleRepository scheduleRepository;
   late final ScoresRepository scoresRepository;
   late final ExamsRepository examsRepository;
@@ -676,6 +695,28 @@ class AppDependencies {
   /// 上一次同步到网络层的通道，避免无关设置变更也重置通道状态。
   NetworkChannel _syncedChannel = NetworkChannel.direct;
 
+  /// 处理授权回调：校验后换票，并把结果落到账号中心。
+  ///
+  /// 参数已在取走时从地址栏抹掉。带错误时只记原因；带 code 时交给控制器校验
+  /// `state` 并换票，`state` 不符会被控制器拒绝，这里不重复判断。
+  Future<void> _completeOAuthCallback(
+    AccountCenterController accountCenter,
+    OAuthCallbackParams callback,
+  ) async {
+    if (callback.error.isNotEmpty) {
+      accountCenter.recordAuthorizationError(callback.error);
+      return;
+    }
+    if (callback.code.isEmpty) {
+      accountCenter.recordAuthorizationError('invalid_callback');
+      return;
+    }
+    await accountCenter.completeUserCenterLogin(
+      code: callback.code,
+      state: callback.state,
+    );
+  }
+
   /// 设置里的网络通道变化时同步到网络层。
   void _syncWebVpnChannel() {
     final channel = settingsRepository.networkChannel;
@@ -717,6 +758,7 @@ class AppDependencies {
     weekChangeReminder.dispose();
     session.dispose();
     account.dispose();
+    accountCenter.dispose();
     scheduleRepository.dispose();
     scoresRepository.dispose();
     examsRepository.dispose();

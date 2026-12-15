@@ -92,6 +92,30 @@ class ExperimentTask {
   /// 是否已排定具体时间。
   bool get scheduled => date != null;
 
+  /// 诊断日志用的完整字段快照。
+  Map<String, dynamic> toJson() => {
+    'semester': semester,
+    'courseName': courseName,
+    'courseCode': courseCode,
+    'courseStatus': courseStatus,
+    'credits': credits,
+    'courseHours': courseHours,
+    'index': index,
+    'name': name,
+    'hours': hours,
+    'teacher': teacher,
+    'rawWhen': rawWhen,
+    'place': place,
+    'action': action,
+    'date': date?.toIso8601String(),
+    'startTime': startTime,
+    'endTime': endTime,
+    'week': week,
+    'weekday': weekday,
+    'period': period,
+    'reportDue': reportDue,
+  };
+
   /// `19:00-20:35`。
   String get timeRange =>
       startTime.isEmpty && endTime.isEmpty ? '' : '$startTime-$endTime';
@@ -262,6 +286,8 @@ class ExperimentSemester {
 
   /// `2026-2027-1夏秋学期`
   final String label;
+
+  Map<String, dynamic> toJson() => {'value': value, 'label': label};
 
   /// 界面上的短标签：去掉与 value 重复的前缀。
   String get shortLabel {

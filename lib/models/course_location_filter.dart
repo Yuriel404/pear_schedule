@@ -86,6 +86,17 @@ class CourseLocationFilters {
   /// 节次范围终点：第几大节（1–5）；null 表示不限。
   final int? sectionEnd;
 
+  /// 诊断日志用的完整字段快照。
+  Map<String, dynamic> toJson() => {
+    'teachingDepartment': teachingDepartment,
+    'offeringDepartment': offeringDepartment,
+    'courseProperty': courseProperty,
+    'weekStart': weekStart,
+    'weekEnd': weekEnd,
+    'sectionStart': sectionStart,
+    'sectionEnd': sectionEnd,
+  };
+
   /// 一个条件都没选：此时必须靠关键词限定范围。
   bool get isEmpty =>
       teachingDepartment == null &&
@@ -373,6 +384,8 @@ class CourseFilterOption {
   @override
   int get hashCode => Object.hash(value, label);
 
+  Map<String, dynamic> toJson() => {'value': value, 'label': label};
+
   @override
   String toString() => 'CourseFilterOption($value, $label)';
 }
@@ -408,6 +421,19 @@ class CourseLocationFilterOptions {
       teachingDepartments.isEmpty &&
       offeringDepartments.isEmpty &&
       courseProperties.isEmpty;
+
+  /// 诊断日志用的完整字段快照。
+  Map<String, dynamic> toJson() => {
+    'teachingDepartments': teachingDepartments
+        .map((option) => option.toJson())
+        .toList(),
+    'offeringDepartments': offeringDepartments
+        .map((option) => option.toJson())
+        .toList(),
+    'courseProperties': courseProperties
+        .map((option) => option.toJson())
+        .toList(),
+  };
 
   /// value → 显示名；查不到时返回 value 原文。
   String labelOf(CourseLocationFilterKind kind, String value) {

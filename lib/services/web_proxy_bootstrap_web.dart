@@ -18,10 +18,10 @@ Future<void> ensureWebProxyReady() async {
       body: jsonEncode(const {'reset': false}),
     );
     if (response.statusCode != 200) {
-      debugPrint('Web proxy bootstrap failed: ${response.statusCode}');
+      debugPrint('[web-proxy] Web proxy bootstrap failed: ${response.statusCode}');
     }
   } catch (error) {
-    debugPrint('Web proxy bootstrap failed: $error');
+    debugPrint('[web-proxy] Web proxy bootstrap failed: $error');
   } finally {
     client.close();
   }

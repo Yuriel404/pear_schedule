@@ -6,6 +6,7 @@ import '../models/course_category_catalog.dart';
 import 'app_user_agent.dart';
 import 'demo_data.dart';
 import 'demo_session.dart';
+import 'diagnostic_http_client.dart';
 import 'diagnostic_log.dart';
 import 'remote_endpoints.dart';
 
@@ -37,7 +38,9 @@ class CourseCategoryService {
     if (_demoSession?.active ?? false) {
       return DemoData.courseCategories;
     }
-    final client = _client ?? http.Client();
+    final client =
+        _client ??
+        DiagnosticHttpClient(sink: _diagnostics, label: '选修课分类表');
     final ownsClient = _client == null;
     try {
       final response = await client

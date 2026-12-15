@@ -336,6 +336,7 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
     // 告警变化要驱动界面刷新；让界面只订阅日志本身，订阅点越少越不容易漏刷。
     _alerts?.addListener(notifyListeners);
     current = this;
+    activeDiagnosticSink = this;
   }
 
   static const _enabledStorageKey = 'diagnostic_enabled';
@@ -400,6 +401,7 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
     _disposed = true;
     _alerts?.removeListener(notifyListeners);
     if (identical(current, this)) current = null;
+    if (identical(activeDiagnosticSink, this)) activeDiagnosticSink = null;
     super.dispose();
   }
 
@@ -539,6 +541,34 @@ class DiagnosticLog extends ChangeNotifier implements DiagnosticSink {
     r'^\[Clarity\] ([A-Z]): (.*)$',
     dotAll: true,
   );
+
+  /// 把控制台里的一行调试输出转投进诊断日志。
+  ///
+  /// Zone 的 print 钩子会收到**所有** print（包括 Flutter 框架自己的）：
+  /// - `[Clarity]` 走 [addClarityLine]，保留既有级别语义；
+  /// - 其他以 `[` 开头的行（应用自己的 `[image-cache]`、`[BLE]`、`[prefs]`、
+  ///   `[ip]`、`[qr]` 等调试输出）记为 DEBUG，方便离线排查；
+  /// - `[diag]` 是诊断日志自己的控制台镜像，忽略以免递归；
+  /// - 其余框架噪声不掺进业务日志。
+  void addConsoleLine(String line) {
+    if (!_enabled) return;
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) return;
+    if (_clarityLine.hasMatch(trimmed)) {
+      addClarityLine(line);
+      return;
+    }
+    if (trimmed.startsWith('[diag]')) return;
+    if (!trimmed.startsWith('[')) return;
+    _push(
+      DiagnosticEntry(
+        at: DateTime.now(),
+        step: '控制台',
+        detail: line,
+        level: LogLevel.debug,
+      ),
+    );
+  }
 
   /// 把 Clarity SDK 的一行输出转投进诊断日志。
   ///

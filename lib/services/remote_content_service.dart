@@ -8,6 +8,7 @@ import '../models/remote_feature_flags.dart';
 import '../models/remote_notice.dart';
 import '../models/semester_date_catalog.dart';
 import 'app_user_agent.dart';
+import 'diagnostic_http_client.dart';
 import 'diagnostic_log.dart';
 import 'remote_endpoints.dart';
 import 'server_clock.dart';
@@ -124,7 +125,10 @@ class RemoteContentService {
 
   /// 唯一的网络出口：所有失败都在这里被吃掉，绝不上抛。
   Future<Object?> _getJson(Uri uri, String label) async {
-    final client = _client ?? http.Client();
+    // 没有注入客户端时用会写诊断日志的包装：以前这里只记失败摘要，
+    // 成功时连请求 / 响应正文都没有。
+    final client =
+        _client ?? DiagnosticHttpClient(sink: _diagnostics, label: label);
     final ownsClient = _client == null;
     try {
       final response = await client

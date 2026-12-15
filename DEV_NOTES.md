@@ -2,7 +2,7 @@
 
 > **面向开发 / 维护的记录，不面向用户。**
 >
-> App 内「软件日志」与 GitHub Release 页展示的都是 [`RELEASE_NOTES.md`](RELEASE_NOTES.md)
+> App 内「关于 → 更新日志」与 GitHub Release 页展示的都是 [`RELEASE_NOTES.md`](RELEASE_NOTES.md)
 > ——那里**只写用户可见的已发布特性**（新增 / 优化 / 修复 + 安装说明）。凡是"用户看不
 > 见、只与工程实现有关"的内容（方案取舍与回退、目录与脚本调整、CI、构建细节等）一律
 > 记到本文件，不要混进 RELEASE_NOTES。
@@ -11,7 +11,7 @@
 >
 > | 文件 | 受众 | 去向 |
 > | --- | --- | --- |
-> | `RELEASE_NOTES.md` | 用户 | App 内「软件日志」全文、GitHub Release 说明 |
+> | `RELEASE_NOTES.md` | 用户 | App 内「更新日志」全文（按版本折叠）、GitHub Release 说明 |
 > | `DEV_NOTES.md`（本文件） | 开发者 / 维护者 | 仅仓库内，不出现在 App 与发布页 |
 
 ---
@@ -37,6 +37,32 @@
 - 到点提醒本轮未做。`AppNotificationService` 现有能力只有即时通知，定时排程还
   需要时区初始化与排程结果确认，属于独立改动，见
   `docs/日程与待办设计.md` 第 8 节与第 10 节。
+
+## 「关于」改成整页，更新日志独立一页
+
+- 原来是 `login_page.dart` 里的 `AlertDialog`：420 宽、58% 屏高的框里塞了赞助码、
+  版本号、四个按钮、折叠的更新日志和感谢名单，更新日志展开后还自带第二层滚动。
+  现在拆成 `views/about_page.dart`（概要 + 入口 + 致谢）与
+  `views/changelog_page.dart`（更新日志），均从账号页右上角进入，路由名 `/about`
+  与 `/about/changelog`。
+- 更新日志**默认全部折叠**，每条只露版本号、日期、改动项数与一句引言，点按展开
+  这一条的完整正文；顶部「全部展开 / 全部收起」可一次看全。`ReleaseEntry.parseAll`
+  （`models/release_entry.dart`）按一级标题切版本，兼容一行式日期与元信息表格两种
+  旧写法，日期统一成 `YYYY-MM-DD`，命中的那条标出「当前版本」。
+- 更新日志页通过 deferred import 进入，发布说明全文（约 40KB 的常量）从主 chunk
+  移出；`collapsible_release_notes.dart` 随之删除。
+- 「关于」不延迟加载：它是账号页右上角的常规入口，体量很小；它拉起的更新日志、
+  诊断日志、网络诊断、反馈群仍是 deferred。
+- 三个「发现新版本」入口（启动自动提示、右上角胶囊、关于页检查更新）统一走
+  `widgets/update_prompt.dart` 的 `showAppUpdatePrompt`：抢同一把锁、展示后统一
+  标记「已提示过」。关于页现在直接在上面叠更新弹窗，不再先关掉自己。
+- 图标是 `assets/images/app_icon_about.png`（由 `assets/icon/app_icon.png` 缩到
+  256px 生成，约 45KB）；**不要用 `assets/icon/appicon.DEPRECATED.png`**（已改名
+  标注废弃，见 `assets/icon/README.md`）：那是旧版蓝色图标，桌面/移动端/Web 的
+  启动器图标都是从 `app_icon.png` 生成的紫色版。也不要把 1.7MB 的源图列进 assets。
+- 关于页与更新日志页的卡片、图标都**不投影**：只用底色/描边与圆角和背景区分，保持
+  平面风格（不要给这两个页面加 `AppElevation.card` 一类阴影）。
+- HarmonyOS 子工程（`harmonyos_app/`）仍是旧的关于弹窗，未同步迁移。
 
 # v1.1.9（开发中）
 

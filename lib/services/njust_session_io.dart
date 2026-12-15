@@ -209,9 +209,6 @@ class NjustSession {
       redactRequestBody: redactRequestBody,
       timeout: limit,
       bypassChannel: bypassChannel,
-    ).timeout(
-      limit,
-      onTimeout: () => throw TimeoutException('等待响应超时：${uri.host}', limit),
     );
 
     return RequestSerialQueue.instance.run(() async {
@@ -302,6 +299,26 @@ class NjustSession {
     final wireHeaders = WebVpnChannel.channelHeaders(headers, wireUri);
     final wireLabel = wireUri == uri ? label : (label.isEmpty ? 'WebVPN' : '$label/WebVPN');
 
+    // 诊断日志记录真正发出的请求头：调用方 headers 之外，还有 CookieJar 自动
+    // 附带的 Cookie 与 WebVPN 通道头。以前只记了调用方传进来的 headers，
+    // “哪张票没带上 / 网关头是什么”在日志里完全看不到。
+    final sentCookies = _cookies.forUri(wireUri);
+    final loggedRequestHeaders = <String, String>{
+      ...wireHeaders,
+      if (sentCookies.isNotEmpty)
+        'cookie': [
+          if ((wireHeaders['cookie'] ?? wireHeaders['Cookie'] ?? '').isNotEmpty)
+            wireHeaders['cookie'] ?? wireHeaders['Cookie']!,
+          ...sentCookies.map((cookie) => '${cookie.name}=${cookie.value}'),
+        ].join('; '),
+    };
+    if (wireUri != uri) {
+      _diagnostics?.add(
+        step: '请求地址改写',
+        detail: '$method $uri → $wireUri（$wireLabel）',
+      );
+    }
+
     // 请求体先转成日志文本：失败时也要能把这次请求写进诊断记录。
     final requestBodyLog = redactRequestBody
         ? '（请求体已脱敏：不记录账号密码表单）'
@@ -351,6 +368,12 @@ class NjustSession {
                 '（${delay.inMilliseconds}ms 后）：$error',
           );
         },
+      ).timeout(
+        effectiveTimeout,
+        onTimeout: () => throw TimeoutException(
+          '等待响应超时：${wireUri.host}',
+          effectiveTimeout,
+        ),
       );
     } catch (error) {
       // 失败也要留一条完整记录：哪一步断的、花了多久、试了几次。
@@ -358,7 +381,7 @@ class NjustSession {
       _diagnostics?.addHttp(
         method: method,
         url: uri.toString(),
-        requestHeaders: headers,
+        requestHeaders: loggedRequestHeaders,
         requestBody: requestBodyLog,
         label: wireLabel,
         durationMs: stopwatch.elapsedMilliseconds,
@@ -398,7 +421,7 @@ class NjustSession {
     _diagnostics?.addHttp(
       method: method,
       url: uri.toString(),
-      requestHeaders: headers,
+      requestHeaders: loggedRequestHeaders,
       requestBody: requestBodyLog,
       responseHeaders: responseHeaders,
       responseBytes: bytes,

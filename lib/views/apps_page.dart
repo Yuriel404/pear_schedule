@@ -27,6 +27,7 @@ import '../widgets/text_fit.dart';
 // 例外：`campus_tools_page` 没有 deferred——`settings_page` 里也直接引用了它，
 // 而同一个库不能既被延迟导入又被普通导入，所以它留在主 chunk 里。
 import 'background_settings_page.dart' deferred as background_settings_page;
+import 'calculator_page.dart' deferred as calculator_page;
 import 'campus_tools_page.dart';
 import 'classroom_schedule_page.dart' deferred as classroom_schedule_page;
 import 'common_links_page.dart' deferred as common_links_page;
@@ -607,6 +608,8 @@ class _AppsPageState extends State<AppsPage> {
         return pending == 0 ? '日程与待办' : '还有 $pending 项待办';
       case '番茄钟':
         return '专注与休息交替计时';
+      case '计算器':
+        return '原机面板科学计算器';
       case '校园工具':
         return '校园日历与校园地图';
       case '常用链接':
@@ -910,6 +913,20 @@ class _AppsPageState extends State<AppsPage> {
           load: pomodoro_page.loadLibrary,
           path: '/pomodoro',
           builder: () => pomodoro_page.PomodoroPage(),
+        ),
+      );
+      return;
+    }
+
+    if (label == '计算器') {
+      // 资源随包发布，运行时不联网；不要求登录，也不受 Web 端跨域限制。
+      opened();
+      unawaited(
+        pushDeferredPage(
+          context,
+          load: calculator_page.loadLibrary,
+          path: '/calculator',
+          builder: () => calculator_page.CalculatorPage(),
         ),
       );
       return;

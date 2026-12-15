@@ -61,6 +61,18 @@ class XlsScheduleLesson {
     _ => 1,
   };
 
+  Map<String, dynamic> toJson() => {
+    'courseName': courseName,
+    'teacher': teacher,
+    'classroom': classroom,
+    'weekRaw': weekRaw,
+    'weeks': weeks,
+    'dayIndex': dayIndex,
+    'bigSectionIndex': bigSectionIndex,
+    'startSection': startSection,
+    'sectionCount': sectionCount,
+  };
+
   @override
   String toString() =>
       'XlsScheduleLesson($courseName, 周$weekRaw, day$dayIndex, '
@@ -91,6 +103,14 @@ class XlsPracticeCourse {
 
   /// 学号（合班实践时可能是多人，这里取导出原文）。
   final String studentId;
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'weeks': weeks,
+    'hours': hours,
+    'teacher': teacher,
+    'studentId': studentId,
+  };
 
   @override
   String toString() =>

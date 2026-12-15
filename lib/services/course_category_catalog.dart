@@ -86,7 +86,7 @@ class CourseCategoryCatalog {
       _cached = catalog;
       return catalog;
     } catch (error) {
-      debugPrint('课程类别映射库加载失败，退回关键词规则：$error');
+      debugPrint('[course-category] 课程类别映射库加载失败，退回关键词规则：$error');
       _cached = empty;
       return empty;
     }

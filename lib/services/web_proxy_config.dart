@@ -1,7 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
+
+import 'diagnostic_http_client.dart';
 
 class WebProxyConfig {
   const WebProxyConfig({
@@ -49,11 +50,13 @@ Future<WebProxyConfig> getWebProxyConfig() async {
   final cacheBust = DateTime.now().millisecondsSinceEpoch;
   for (final path in _runtimeConfigCandidatePaths) {
     final resolvedUri = Uri.base.resolve('$path?_=$cacheBust');
+    final client = DiagnosticHttpClient(label: '网页代理配置');
     try {
-      final response = await http.get(resolvedUri);
+      final response = await client.get(resolvedUri);
       if (response.statusCode != 200) {
         debugPrint(
-          'Web proxy config not found: $resolvedUri (${response.statusCode})',
+          '[web-proxy] Web proxy config not found: '
+          '$resolvedUri (${response.statusCode})',
         );
         continue;
       }
@@ -66,16 +69,21 @@ Future<WebProxyConfig> getWebProxyConfig() async {
         proxyBaseUrl: proxyBaseUrl,
       );
       debugPrint(
-        'Web proxy config loaded from $resolvedUri, useCustomProxy=${config.useCustomProxy}',
+        '[web-proxy] Web proxy config loaded from '
+        '$resolvedUri, useCustomProxy=${config.useCustomProxy}',
       );
       _cachedConfig = config;
       return config;
     } catch (error) {
-      debugPrint('Web proxy config load failed from $resolvedUri: $error');
+      debugPrint(
+        '[web-proxy] Web proxy config load failed from $resolvedUri: $error',
+      );
+    } finally {
+      client.close();
     }
   }
 
-  debugPrint('Web proxy config fallback to built-in proxy path');
+  debugPrint('[web-proxy] Web proxy config fallback to built-in proxy path');
   _cachedConfig = _fallbackConfig;
   return _fallbackConfig;
 }

@@ -27,6 +27,7 @@ import '../widgets/semester_start_date_hint.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/app_color_picker.dart';
+import '../widgets/account_center_card.dart';
 import '../data/theme_preset_colors.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -271,6 +272,39 @@ class SettingsPage extends StatelessWidget {
                       onChanged: AppScope.of(
                         context,
                       ).settings.setShowSemesterDateMissingNotice,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.shadow(context),
+                      blurRadius: 18,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '账号',
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    AccountCenterCard(
+                      controller: AppScope.of(context).accountCenter,
                     ),
                   ],
                 ),

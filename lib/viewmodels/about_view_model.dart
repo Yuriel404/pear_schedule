@@ -3,12 +3,12 @@ import '../models/remote_notice.dart';
 import '../repositories/notice_repository.dart';
 import '../repositories/update_repository.dart';
 
-/// 「关于」里的更新检查：只回答"远端是什么版本、本机要不要更新"。
+/// 「关于」页里的更新检查：只回答"远端是什么版本、本机要不要更新"。
 ///
 /// 刻意**不做下载**：下载与安装统一由更新弹窗承担（见
-/// `NoticeViewModel.installPendingUpdate`）。「关于」本身是个弹窗，在弹窗里再挂
-/// 一层下载进度会叠成两层，两处文案也容易分叉；这里检查到有更新就把它交回调用方，
-/// 由调用方关掉「关于」再拉起更新弹窗。
+/// `NoticeViewModel.installPendingUpdate`）。关于页不自己维护一套进度与安装文案，
+/// 那会和更新弹窗分叉；这里检查到有更新就把它交回调用方，由调用方拉起
+/// [showAppUpdatePrompt] 那一个统一的更新弹窗（直接叠在关于页上，不必退出本页）。
 class AboutViewModel extends ViewModel {
   AboutViewModel(this._updates, this._notices) : super([]);
   final UpdateRepository _updates;

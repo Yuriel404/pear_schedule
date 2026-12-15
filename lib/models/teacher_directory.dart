@@ -18,6 +18,12 @@ class TeacherDirectory {
   bool get isEmpty => teachers.isEmpty;
   int get teacherCount => teachers.length;
 
+  /// 诊断日志用的完整字段快照（含全部教师与院系映射）。
+  Map<String, dynamic> toJson() => {
+    'teachers': teachers.map((teacher) => teacher.toJson()).toList(),
+    'departments': departments.map((department) => department.toJson()).toList(),
+  };
+
   /// 院系编号 → 名称；编号为空、或这份名单没抓到院系表时返回 null。
   ///
   /// 查不到就返回 null 而不是原样返回编号：让调用方自己决定是显示编号还是

@@ -7,6 +7,7 @@ import '../models/course_outline.dart';
 import 'app_user_agent.dart';
 import 'demo_data.dart';
 import 'demo_session.dart';
+import 'diagnostic_http_client.dart';
 import 'diagnostic_log.dart';
 
 /// 课程大纲镜像的读取与缓存。
@@ -106,7 +107,9 @@ class CourseOutlineService {
   }
 
   Future<http.Response> _get(Uri uri, {required Duration timeout}) async {
-    final client = _client ?? http.Client();
+    final client =
+        _client ??
+        DiagnosticHttpClient(sink: _diagnostics, label: '课程大纲镜像');
     final ownsClient = _client == null;
     try {
       return await client

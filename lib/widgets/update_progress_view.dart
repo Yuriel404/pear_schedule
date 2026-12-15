@@ -6,8 +6,9 @@ import '../models/update_progress.dart';
 
 /// 统一的更新下载进度视图：进度条 + 「已下载 XX%」+ 速度 / 剩余时间 + 字节数。
 ///
-/// 「更新弹窗」与「关于」页的更新区都用它，保证两处展示一致。总量未知或
-/// [progress] 为 null 时回退到不确定进度条（不显示百分比与速度）。
+/// 更新下载与安装在统一的「发现新版本」弹窗里进行（关于页只负责检查、不再内联
+/// 进度），所以这里是那一处弹窗的展示组件。总量未知或 [progress] 为 null 时回退到
+/// 不确定进度条（不显示百分比与速度）。
 class UpdateProgressView extends StatelessWidget {
   const UpdateProgressView({super.key, required this.progress});
 

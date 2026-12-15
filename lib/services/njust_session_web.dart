@@ -231,9 +231,6 @@ class NjustSession {
         redactRequestBody: redactRequestBody,
         timeout: limit,
         bypassChannel: bypassChannel,
-      ).timeout(
-        limit,
-        onTimeout: () => throw TimeoutException('等待响应超时：${uri.host}', limit),
       ),
     );
   }
@@ -288,6 +285,12 @@ class NjustSession {
                 '（${delay.inMilliseconds}ms 后）：$error',
           );
         },
+      ).timeout(
+        effectiveTimeout,
+        onTimeout: () => throw TimeoutException(
+          '等待响应超时：${uri.host}',
+          effectiveTimeout,
+        ),
       );
     } catch (error) {
       // 与原生端一致：失败也留一条记录，否则"页面一直转圈"在日志里查无此事。
@@ -368,6 +371,12 @@ class NjustSession {
     final wireUri = WebVpnChannel.wireUriFor(uri, bypass: bypassChannel);
     final onChannel = useChannel || WebVpnChannel.isWrapped(wireUri);
     final wireHeaders = WebVpnChannel.channelHeaders(headers, wireUri);
+    if (wireUri != uri) {
+      _diagnostics?.add(
+        step: '请求地址改写',
+        detail: '$method $uri → $wireUri（$label）',
+      );
+    }
     final response = await _sendOnce(
       method,
       wireUri,

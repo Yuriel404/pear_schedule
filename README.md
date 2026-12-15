@@ -429,6 +429,33 @@ test/                          离线回归测试与替身
 
 具体的分层职责、迁移映射和验证范围见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
+## 第三方开源许可
+
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) 是第三方组件索引，覆盖四类来源：
+
+| 来源 | 数量 | 是否随包分发 |
+| --- | --- | --- |
+| Dart / Flutter 运行时依赖（`pubspec.lock`） | 133 | 是 |
+| Android 原生依赖（`gradlew :app:dependencies`） | 131 + 4 个 Flutter 引擎 AAR | 是 |
+| 服务端与工具链（express、@edgeone/pages-blob；Go 无第三方模块） | 2 | 否 |
+| 开发与构建期依赖（Dart dev + cf-proxy 构建工具） | 20 + 3 | 否 |
+
+由脚本生成，不要手工编辑：
+
+```powershell
+flutter pub get
+python tool/gen_third_party_notices.py                  # 生成
+python tool/gen_third_party_notices.py --check          # 校验是否过期（CI 用）
+python tool/gen_third_party_notices.py --scan-android   # 依赖变化后刷新 Android 快照
+```
+
+**许可证全文不在这份文件里重复**：Flutter 构建时会把 Dart 依赖的 LICENSE 汇总进产物中的
+`NOTICES`（Web 端位于 `assets/NOTICES`）随包分发；Android 库的许可声明随各库 POM/AAR 分发。
+应用内「账号页 → 关于 → 开源许可」走 Flutter 自带的 `LicensePage`，读的也是同一份数据。
+
+另外一处需要留意：`flutter_blue_plus` 自 2.0.0 起把许可证换成了自制的 FlutterBluePlus License
+（对营利性组织使用要求商业许可），本项目仍锁定在仍是 BSD-3-Clause 的 1.36.8，升级前先确认使用场景。
+
 ## 检查
 
 ```powershell

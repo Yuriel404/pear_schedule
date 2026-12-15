@@ -14,30 +14,29 @@ import '../app/app_scope.dart';
 import '../app/course_color_shading.dart';
 import '../app/motion_spec.dart';
 import '../app/deferred_navigation.dart';
-import '../models/app_credits.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/remote_notice.dart';
-import '../repositories/credits_repository.dart';
 import '../services/device_model_service.dart';
 import '../services/ids_login_failure_hint.dart';
 import '../services/ids_single_session.dart';
 import '../services/ids_single_session_hint.dart';
+import '../services/oauth_navigation.dart';
 import '../services/web_proxy_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../widgets/animated_ellipsis.dart';
-import '../widgets/cached_network_image.dart';
-import '../widgets/collapsible_release_notes.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/semester_selector.dart';
 import '../widgets/semester_start_date_sync.dart';
-import '../widgets/update_dialog.dart';
-// 这四个页面只有点进去才用得到（成绩、诊断日志、网络诊断、反馈群），改成
-// deferred 导入让 Web 端把它们切出主 chunk；跳转统一走 pushDeferredPage。
+import '../widgets/update_prompt.dart';
+import 'about_page.dart';
+// 这三个页面只有点进去才用得到（成绩、馆藏检索、诊断日志），改成 deferred 导入
+// 让 Web 端把它们切出主 chunk；跳转统一走 pushDeferredPage。
+//
+// 「关于」不再延迟加载：它是账号页右上角的常规入口，本身很小，而它再往下拉起的
+// 更新日志 / 网络诊断 / 反馈群各自仍是 deferred，发布说明全文因此照样不进首屏。
 import 'diagnostic_page.dart' deferred as diagnostic_page;
-import 'feedback_group_page.dart' deferred as feedback_group_page;
 import 'ilibrary_page.dart' deferred as ilibrary_page;
-import 'network_diagnostic_page.dart' deferred as network_diagnostic_page;
 import 'scores_page.dart' deferred as scores_page;
 
 class LoginPage extends StatefulWidget {
@@ -61,259 +60,24 @@ class _LoginPageState extends State<LoginPage> {
     });
   }
 
-  static const _sponsorCardImageUrl = 'assets/images/sponsor_card.jpg';
-  static const _sponsorCardTitle = '赞助支持';
-  static const _sponsorCardDescription = '觉得好用的话，可以扫码请作者喝杯咖啡';
-  // 本应用自己的官网（反馈群入口也在上面），不是学校主页。
-  static const _feedbackUrl = 'https://m.njust.store';
-  static const _feedbackText = '进入官网查看更多信息及加入反馈群：';
-
   /// 点击「发现新版本」胶囊：直接打开更新弹窗。
   ///
-  /// 启动时的自动弹窗展示过后 [NoticeViewModel.pendingUpdate] 已被清空，
-  /// 这里用 [NoticeViewModel.availableUpdate] 兜底，保证「立即更新」可用；
-  /// 弹窗关闭后照常记下「这一版已提示过」，避免下次启动再自动弹一遍。
-  /// [dismissBefore] 非空时，先把那一层弹窗（「关于」）关掉再弹更新弹窗：
-  /// 「关于」本身就是弹窗，不关就会叠成两层。
-  Future<void> _openUpdateDialog(
-    RemoteUpdate update, {
-    BuildContext? dismissBefore,
-  }) async {
-    // 与 root_page 的自动提示共用同一把锁：同一个「发现新版本」弹窗别叠成两层。
-    // 先抢到锁再关「关于」——抢不到说明已经有一个在展示，这时保持「关于」不动，
-    // 免得用户看到"点了检查更新、关于却自己关了"。
-    if (!_notices.beginUpdatePrompt()) return;
-    AppScope.of(context).diagnostics.addAction(
-      '打开更新弹窗',
-      detail: dismissBefore == null ? '右上角胶囊' : '关于  检查更新',
-    );
-    _notices.pendingUpdate ??= update;
-    try {
-      if (dismissBefore != null) Navigator.of(dismissBefore).pop();
-      await showUpdateDialog(
-        context,
-        update: update,
-        onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
-        downloadProgress: _notices.downloadProgress,
-      );
-      if (!mounted) return;
-      await _notices.markUpdateShown();
-    } finally {
-      _notices.endUpdatePrompt();
-    }
-  }
+  /// 锁、「这一版已提示过」标记都在 [showAppUpdatePrompt] 里，这里只告诉它入口
+  /// 是个人页胶囊而不是「关于」页。
+  Future<void> _openUpdateDialog(RemoteUpdate update) =>
+      showAppUpdatePrompt(context, update, trigger: '右上角胶囊');
 
-  Future<void> _showAboutDialog(BuildContext context) async {
-    final textPrimary = AppColors.textPrimary(context);
-    final textSecondary = AppColors.textSecondary(context);
-    final about = AppScope.of(context).about;
-    final localVersion = await about.localVersion();
-    if (!context.mounted) return;
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return ListenableBuilder(
-          listenable: about,
-          builder: (dialogContext, child) {
-            return AlertDialog(
-              backgroundColor: AppColors.card(dialogContext),
-              titlePadding: const EdgeInsets.fromLTRB(24, 22, 12, 0),
-              contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-              actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '关于',
-                      style: TextStyle(
-                        color: textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: '关闭',
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                    icon: Icon(Icons.close_rounded, color: textSecondary),
-                  ),
-                ],
-              ),
-              content: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: 420,
-                  maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.58,
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _AboutSponsorCard(
-                        title: _sponsorCardTitle,
-                        description: _sponsorCardDescription,
-                        imageUrl: _sponsorCardImageUrl,
-                      ),
-                      const SizedBox(height: 12),
-                      _AboutInfoCard(title: '当前版本', items: [localVersion]),
-                      // 点过「检查更新」才出现：与本机版本并列，一眼看出远端指针
-                      // 实际是多少（排查「为什么没提示更新」时最有用）。
-                      if (about.remoteVersionLabel != null) ...[
-                        const SizedBox(height: 12),
-                        _AboutInfoCard(
-                          title: '远端版本',
-                          items: [about.remoteVersionLabel!],
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (about.shouldShowApkUpdate)
-                            FilledButton.icon(
-                              onPressed: about.isCheckingUpdate
-                                  ? null
-                                  : () async {
-                                      AppScope.of(
-                                        dialogContext,
-                                      ).diagnostics.addAction(
-                                        '检查更新',
-                                        detail: localVersion,
-                                      );
-                                      final update = await about
-                                          .checkForUpdate();
-                                      if (!dialogContext.mounted) return;
-                                      // 没有更新：结论留在「关于」里即可，不动弹窗。
-                                      if (update == null) return;
-                                      // 有更新：交回统一的更新弹窗（它会先关掉
-                                      // 「关于」，避免两层弹窗叠着）。
-                                      await _openUpdateDialog(
-                                        update,
-                                        dismissBefore: dialogContext,
-                                      );
-                                    },
-                              icon: about.isCheckingUpdate
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : const Icon(Icons.system_update_alt_rounded),
-                              label: Text(
-                                about.isCheckingUpdate ? '检测中...' : '检查更新',
-                              ),
-                            ),
-                          // 诊断日志不常显，入口放在「关于」里，需要时再查看/导出。
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              AppScope.of(
-                                dialogContext,
-                              ).diagnostics.addAction('打开诊断日志');
-                              unawaited(
-                                pushDeferredPage(
-                                  dialogContext,
-                                  load: diagnostic_page.loadLibrary,
-                                  path: '/diagnostic',
-                                  builder: () =>
-                                      diagnostic_page.DiagnosticPage(),
-                                ),
-                              );
-                            },
-                            icon: const Icon(
-                              Icons.bug_report_outlined,
-                              size: 18,
-                            ),
-                            label: const Text('诊断日志'),
-                          ),
-                          // 网络诊断也是排障工具，与「诊断日志」并列。
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              AppScope.of(
-                                dialogContext,
-                              ).diagnostics.addAction('打开网络诊断');
-                              unawaited(
-                                pushDeferredPage(
-                                  dialogContext,
-                                  load: network_diagnostic_page.loadLibrary,
-                                  path: '/network-diagnostic',
-                                  builder: () =>
-                                      network_diagnostic_page.NetworkDiagnosticPage(),
-                                ),
-                              );
-                            },
-                            icon: const Icon(
-                              Icons.wifi_tethering_rounded,
-                              size: 18,
-                            ),
-                            label: const Text('网络诊断'),
-                          ),
-                          // 反馈群：跳到网页版反馈页，遇到问题能直接找到作者。
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              AppScope.of(
-                                dialogContext,
-                              ).diagnostics.addAction('打开反馈群');
-                              unawaited(
-                                pushDeferredPage(
-                                  dialogContext,
-                                  load: feedback_group_page.loadLibrary,
-                                  path: '/feedback-group',
-                                  builder: () =>
-                                      feedback_group_page.FeedbackGroupPage(),
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.forum_outlined, size: 18),
-                            label: const Text('反馈群'),
-                          ),
-                        ],
-                      ),
-                      if (about.updateMessage?.isNotEmpty ?? false) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          about.updateMessage!,
-                          style: TextStyle(color: textSecondary, height: 1.45),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      const _AboutFeedbackLink(
-                        text: _feedbackText,
-                        url: _feedbackUrl,
-                      ),
-                      const SizedBox(height: 20),
-                      const CollapsibleReleaseNotes(),
-                      const SizedBox(height: 16),
-                      Text(
-                        '感谢列表 (排名不分先后)',
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      const _AboutCredits(),
-                    ],
-                  ),
-                ),
-              ),
-              actions: [
-                FilledButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.accentDeep(context),
-                  ),
-                  child: const Text('知道了'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+  /// 打开整页的「关于」。原来是弹窗，内容挤在一列滚动里；现在拆成整页，
+  /// 更新日志另有一页（见 about_page.ChangelogPage）。
+  void _openAbout() {
+    AppScope.of(context).diagnostics.addAction('打开关于');
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const AboutPage(),
+          settings: const RouteSettings(name: '/about'),
+        ),
+      ),
     );
   }
 
@@ -398,7 +162,7 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   IconButton(
                     tooltip: '关于',
-                    onPressed: () => _showAboutDialog(context),
+                    onPressed: _openAbout,
                     icon: Icon(Icons.info_outline_rounded, color: headerColor),
                   ),
                   IconButton(
@@ -466,419 +230,6 @@ class _UpdateCapsule extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 「当前版本 / 远端版本」这类单行信息卡。
-class _AboutInfoCard extends StatelessWidget {
-  const _AboutInfoCard({required this.title, required this.items});
-
-  final String title;
-  final List<String> items;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: AppColors.textPrimary(context),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 8),
-          for (final item in items) ...[
-            Text(
-              item,
-              style: TextStyle(
-                color: AppColors.textSecondary(context),
-                height: 1.45,
-                fontSize: 10,
-              ),
-            ),
-            if (item != items.last) const SizedBox(height: 4),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// 「关于」里的感谢名单：从云端拉取，拉不到用内置名单。
-///
-/// 弹窗不等网络：先用内置名单（或上一次拿到的云端名单）渲染，远端回来后再刷
-/// 一次。这样 CDN 挂掉或断网时「关于」照常秒开，名单也不会空着。
-class _AboutCredits extends StatefulWidget {
-  const _AboutCredits();
-
-  @override
-  State<_AboutCredits> createState() => _AboutCreditsState();
-}
-
-class _AboutCreditsState extends State<_AboutCredits> {
-  AppCreditsCatalog _catalog = AppCreditsCatalog.builtIn;
-  bool _started = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    final repository = AppScope.maybeOf(context)?.credits;
-    if (repository == null) return;
-    // 上次拉到的名单先顶上，避免「内置名单 → 云端名单」的跳变。
-    _catalog = repository.cached ?? _catalog;
-    unawaited(_load(repository));
-  }
-
-  Future<void> _load(CreditsRepository repository) async {
-    final catalog = await repository.load();
-    if (!mounted || identical(catalog, _catalog)) return;
-    setState(() => _catalog = catalog);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final sections = _catalog.sections;
-    return Column(
-      children: [
-        for (var i = 0; i < sections.length; i++) ...[
-          if (i > 0) const SizedBox(height: 14),
-          _CreditSectionCard(section: sections[i]),
-        ],
-      ],
-    );
-  }
-}
-
-/// 一组人：标题 + 头像墙。头像可缺省，名字最多两行。
-class _CreditSectionCard extends StatelessWidget {
-  const _CreditSectionCard({required this.section});
-
-  final CreditSection section;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            section.title,
-            style: TextStyle(
-              color: AppColors.textPrimary(context),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 12,
-            children: [
-              for (final member in section.members)
-                _CreditMemberTile(member: member),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 单个成员：圆形头像 + 名字。没给头像时用名字首字占位。
-class _CreditMemberTile extends StatelessWidget {
-  const _CreditMemberTile({required this.member});
-
-  static const double _avatarSize = 44;
-  static const double _width = 68;
-
-  final CreditMember member;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: _width,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ClipOval(
-            child: SizedBox(
-              width: _avatarSize,
-              height: _avatarSize,
-              child: _buildAvatar(context),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            member.name,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: AppColors.textSecondary(context),
-              fontSize: 10,
-              height: 1.3,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAvatar(BuildContext context) {
-    final url = member.avatarUrl;
-    if (url == null) return _buildPlaceholderAvatar(context);
-    return CachedNetworkImage(
-      url: url,
-      fit: BoxFit.cover,
-      // 加载中与失败都退回占位圈：头像是装饰，破图比没有更难看。
-      placeholder: _buildPlaceholderAvatar(context),
-      errorBuilder: (context, error) => _buildPlaceholderAvatar(context),
-    );
-  }
-
-  Widget _buildPlaceholderAvatar(BuildContext context) {
-    return Container(
-      alignment: Alignment.center,
-      color: AppColors.accentTint(context),
-      child: Text(
-        _initialOf(member.name),
-        style: TextStyle(
-          color: AppColors.accentDeep(context),
-          fontSize: 16,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-
-  /// 名字首字；走 runes 取，避免把 emoji / 代理对切成半个字符。
-  static String _initialOf(String name) {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return '?';
-    return String.fromCharCode(trimmed.runes.first);
-  }
-}
-
-/// 「关于」里的官网 / 反馈群入口，整行可点击。
-class _AboutFeedbackLink extends StatelessWidget {
-  const _AboutFeedbackLink({required this.text, required this.url});
-
-  final String text;
-  final String url;
-
-  Future<void> _open(BuildContext context) async {
-    final dependencies = AppScope.of(context);
-    dependencies.diagnostics.addAction('打开官网/反馈群链接', detail: url);
-    final ok = await dependencies.links.open(url);
-    if (!context.mounted || ok) return;
-    dependencies.diagnostics.addAction(
-      '打开官网/反馈群链接  失败',
-      detail: url,
-      isError: true,
-    );
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('链接打开失败：$url')));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final linkColor = AppColors.accentDeep(context);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => _open(context),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: AppColors.cardSoft(context),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: linkColor.withValues(alpha: 0.35)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.open_in_new_rounded, size: 16, color: linkColor),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.5,
-                      color: AppColors.textSecondary(context),
-                    ),
-                    children: [
-                      TextSpan(text: text),
-                      TextSpan(
-                        text: url,
-                        style: TextStyle(
-                          color: linkColor,
-                          fontWeight: FontWeight.w700,
-                          decoration: TextDecoration.underline,
-                          decorationColor: linkColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AboutSponsorCard extends StatelessWidget {
-  const _AboutSponsorCard({
-    required this.title,
-    required this.description,
-    required this.imageUrl,
-  });
-
-  final String title;
-  final String description;
-  final String imageUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    final normalizedImageUrl = imageUrl.trim();
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: AppColors.textPrimary(context),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            description,
-            style: TextStyle(
-              color: AppColors.textSecondary(context),
-              height: 1.45,
-              fontSize: 11,
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (normalizedImageUrl.isEmpty)
-            _AboutSponsorImageFrame(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(
-                  '在代码中填写赞助图片路径后会显示在这里。',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppColors.textSecondary(context),
-                    fontSize: 11,
-                    height: 1.45,
-                  ),
-                ),
-              ),
-            )
-          else
-            _AboutSponsorImageFrame(
-              child: normalizedImageUrl.startsWith('http')
-                  ? Image.network(
-                      normalizedImageUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) {
-                        return const _AboutSponsorImageError(
-                          message: '赞助图片加载失败，请检查图片链接。',
-                        );
-                      },
-                    )
-                  : Image.asset(
-                      normalizedImageUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) {
-                        return const _AboutSponsorImageError(
-                          message: '赞助图片加载失败，请检查资源路径。',
-                        );
-                      },
-                    ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AboutSponsorImageFrame extends StatelessWidget {
-  const _AboutSponsorImageFrame({required this.child});
-
-  static const _sponsorImageAspectRatio = 1.0;
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.maxFinite,
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.divider(context)),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: AspectRatio(
-          aspectRatio: _sponsorImageAspectRatio,
-          child: Center(child: child),
-        ),
-      ),
-    );
-  }
-}
-
-class _AboutSponsorImageError extends StatelessWidget {
-  const _AboutSponsorImageError({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Text(
-        message,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          color: AppColors.textSecondary(context),
-          fontSize: 11,
-          height: 1.45,
         ),
       ),
     );
@@ -1107,6 +458,20 @@ class _LoginCardState extends State<LoginCard> {
   }
 
   Future<void> _openIdsPortal() => _openExternalUrl(_idsPortalUrl, '打开统一身份认证');
+
+  /// 打开用户中心授权页。
+  ///
+  /// Web 端在本标签页整页跳转，回调参数由应用启动阶段捕获并换票，这里不等待
+  /// 任何返回值；原生端交给系统浏览器，回来后由各自的回调通道处理。
+  Future<void> _openUserCenterLogin() async {
+    final controller = AppScope.of(context).accountCenter;
+    final uri = await controller.beginUserCenterLogin();
+    final opened = await openAuthorizationPage(uri);
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('无法打开账号中心')));
+  }
 
   /// 打开外部链接（统一身份认证主页 / 偏好设置页等），失败时给出提示。
   Future<void> _openExternalUrl(String url, String actionLabel) async {
@@ -1553,6 +918,17 @@ class _LoginCardState extends State<LoginCard> {
                   ),
                 ),
               ],
+              // 账号中心登录：不输统一身份认证密码，用微信 / QQ 或站内独立密码
+              // 进。新设备与公用电脑上更省事，因此作为次要入口常驻底部。
+              if (!viewModel.isLoggedIn)
+                Center(
+                  child: TextButton(
+                    onPressed: viewModel.isLoading
+                        ? null
+                        : _openUserCenterLogin,
+                    child: const Text('使用梨课程账号中心登录（微信 / QQ / 独立密码）'),
+                  ),
+                ),
             ],
           ],
         );
