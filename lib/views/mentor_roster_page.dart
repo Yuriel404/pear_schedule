@@ -8,28 +8,28 @@ import '../widgets/app_toast.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/mentor_roster.dart';
-import '../services/mentor_roster_service.dart';
+import '../services/mentor_mirror_service.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/list_skeleton.dart';
-import '../widgets/mentor_web_bridge.dart';
+import '../widgets/mentor_time_note.dart';
 import 'mentor_profile_page.dart';
 
 /// 一个学院的导师名单。
 ///
-/// 数据来自 `gsmis.njust.edu.cn/open/DsDir_View.aspx`，页面在瑞数动态防护
-/// 后面，由隐藏网页视图取 DOM 后本地解析（见 `widgets/mentor_web_bridge.dart`），
-/// 取到即缓存七天。按一级学科分组，组内再分博导与硕导。
+/// 数据来自导师信息镜像的 `/data/roster/{yxsh}.json`，按一级学科分组，组内再分
+/// 博导与硕导。镜像每周更新一次，本地缓存七天。
 class MentorRosterPage extends StatefulWidget {
   const MentorRosterPage({
     super.key,
+    required this.collegeCode,
     required this.collegeName,
-    required this.url,
   });
 
-  final String collegeName;
+  /// 学院编号，三位数字。取数与缓存键都用它。
+  final String collegeCode;
 
-  /// 官方名单页地址。缓存键、抓取地址、浏览器兜底都用它。
-  final String url;
+  /// 学院名称，标题先用它，名单取到后以镜像里的为准。
+  final String collegeName;
 
   @override
   State<MentorRosterPage> createState() => _MentorRosterPageState();
@@ -42,6 +42,14 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
   final TextEditingController _search = TextEditingController();
 
   MentorRoster? _roster;
+
+  /// 镜像生成这片数据的时间。名单 JSON 里没有这个字段，只能从总索引拿：两者是
+  /// 同一趟生成出来的，索引的 `generatedAt` 就是全站统一的抓取日期。
+  DateTime? _generatedAt;
+
+  /// 第一次取数是否已经有结果（命中缓存、成功、失败都算）。首帧用它决定显示
+  /// 骨架屏还是空状态，避免闪一下「还没有取到」。
+  bool _booted = false;
   bool _loading = false;
   String? _error;
   String _query = '';
@@ -58,21 +66,29 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
     super.dispose();
   }
 
-  /// 先给缓存，再判断要不要联网；七天内不再打扰校方服务器。
+  /// 先给缓存，再判断要不要联网；七天内不再请求。
   Future<void> _start() async {
-    final cached = _repository.cachedRoster(widget.url);
+    await _loadGeneratedAt();
+    final cached = _repository.cachedRoster(widget.collegeCode);
     if (!mounted) return;
     if (cached != null) {
-      setState(() => _roster = cached);
-      if (_repository.isFresh(cached.fetchedAt)) return;
+      setState(() {
+        _roster = cached;
+        _booted = true;
+      });
+      if (_repository.isFresh(cached.cachedAt)) return;
     }
-    if (!MentorWebBridge.isSupported) return;
     await _refresh();
   }
 
-  /// 下拉刷新。没有网页视图时不做任何事，失败的必定是这条路。
-  Future<void> _pullToRefresh() =>
-      MentorWebBridge.isSupported ? _refresh() : Future<void>.value();
+  /// 取索引里的生产时间。索引由目录页写入内存或磁盘，这里读的是同一份存档，
+  /// 不额外发请求；读不到就只显示更新日期。
+  Future<void> _loadGeneratedAt() async {
+    final repository = _dependencies.mentorDirectory;
+    final directory = repository.cached ?? await repository.restore();
+    if (!mounted || directory == null) return;
+    setState(() => _generatedAt = directory.generatedAt);
+  }
 
   Future<void> _refresh() async {
     if (_loading) return;
@@ -83,24 +99,19 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
 
     final diagnostics = _dependencies.diagnostics;
     try {
-      final roster = await _repository.refreshRoster(widget.url);
+      final roster = await _repository.refreshRoster(widget.collegeCode);
       if (!mounted) return;
       setState(() {
         _roster = roster;
+        _booted = true;
         _loading = false;
       });
-    } on MentorFetchException catch (error) {
+    } on MentorMirrorException catch (error) {
       diagnostics.addAction('导师名单  加载失败', detail: error.message, isError: true);
       if (!mounted) return;
       setState(() {
         _error = error.message;
-        _loading = false;
-      });
-    } on MentorParseException catch (error) {
-      diagnostics.addAction('导师名单  解析失败', detail: error.message, isError: true);
-      if (!mounted) return;
-      setState(() {
-        _error = error.message;
+        _booted = true;
         _loading = false;
       });
     } catch (error) {
@@ -108,26 +119,43 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
       if (!mounted) return;
       setState(() {
         _error = '加载失败，请稍后重试';
+        _booted = true;
         _loading = false;
       });
     }
   }
 
   Future<void> _openInBrowser() async {
+    final url = _roster?.sourceUrl ?? '';
+    if (url.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
-    final ok = await _dependencies.links.open(widget.url);
+    final ok = await _dependencies.links.open(url);
     if (ok) return;
     AppToast.showOn(messenger, '链接打开失败', error: true);
   }
 
-  void _openMentor(MentorRef mentor) {
+  Future<void> _openMentor(MentorRef mentor) async {
+    // 镜像没取到这位导师的档案时没有 key，只能去源站看。
+    if (!mentor.hasProfile) {
+      final messenger = ScaffoldMessenger.of(context);
+      if (mentor.sourceUrl.isEmpty) return;
+      final ok = await _dependencies.links.open(mentor.sourceUrl);
+      if (!ok) {
+        messenger.showSnackBar(const SnackBar(content: Text('链接打开失败')));
+      }
+      return;
+    }
+    if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         settings: const RouteSettings(name: '/mentor-info/profile'),
         builder: (_) => MentorProfilePage(
+          mentorKey: mentor.key,
           mentorName: mentor.name,
-          url: mentor.url,
           isDoctoral: mentor.isDoctoral,
+          collegeName: (_roster?.name.isNotEmpty ?? false)
+              ? _roster!.name
+              : widget.collegeName,
         ),
       ),
     );
@@ -165,11 +193,14 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
   Widget build(BuildContext context) {
     final roster = _roster;
     final visible = _visible;
+    final canOpenSource = roster?.sourceUrl.isNotEmpty ?? false;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.collegeName,
+          (roster?.name.isNotEmpty ?? false)
+              ? roster!.name
+              : widget.collegeName,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
@@ -179,9 +210,7 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
         actions: [
           IconButton(
             tooltip: '刷新',
-            onPressed: _loading || !MentorWebBridge.isSupported
-                ? null
-                : () => unawaited(_refresh()),
+            onPressed: _loading ? null : () => unawaited(_refresh()),
             icon: _loading
                 ? const SizedBox(
                     width: 18,
@@ -190,19 +219,20 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
                   )
                 : const Icon(Icons.refresh_rounded),
           ),
-          PopupMenuButton<String>(
-            tooltip: '更多',
-            onSelected: (value) {
-              if (value == 'browser') unawaited(_openInBrowser());
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem<String>(value: 'browser', child: Text('在浏览器中打开')),
-            ],
-          ),
+          if (canOpenSource)
+            PopupMenuButton<String>(
+              tooltip: '更多',
+              onSelected: (value) {
+                if (value == 'browser') unawaited(_openInBrowser());
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem<String>(value: 'browser', child: Text('在浏览器中打开')),
+              ],
+            ),
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: _pullToRefresh,
+        onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.fromLTRB(
@@ -217,15 +247,12 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
               const SizedBox(height: 12),
               _buildSearchField(),
             ],
-            if (!MentorWebBridge.isSupported) ...[
-              const SizedBox(height: 12),
-              _buildUnsupportedCard(),
-            ] else if (_error != null) ...[
+            if (_error != null) ...[
               const SizedBox(height: 12),
               _buildErrorCard(hasCache: roster != null),
             ],
             const SizedBox(height: 12),
-            if (roster == null && _loading)
+            if (roster == null && !_booted)
               const ListSkeleton(itemCount: 4)
             else if (visible.isEmpty)
               _buildEmptyHint(roster == null)
@@ -246,55 +273,43 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
 
   Widget _buildHeader(MentorRoster roster) {
     final foreground = AppColors.heroOnSurface(context);
-    final doctoral = roster.disciplines.expand((d) => d.doctoral).length;
-    final master = roster.disciplines.expand((d) => d.master).length;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          decoration: BoxDecoration(
-            color: AppColors.heroSurface(context),
-            borderRadius: BorderRadius.circular(18),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: AppColors.heroSurface(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            roster.name.isEmpty ? widget.collegeName : roster.name,
+            style: TextStyle(
+              color: foreground,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              height: 1.25,
+            ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                roster.department.isEmpty
-                    ? widget.collegeName
-                    : roster.department,
-                style: TextStyle(
-                  color: foreground,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  height: 1.25,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '${roster.disciplines.length} 个学科'
-                '　$doctoral 位博导'
-                '　$master 位硕导',
-                style: TextStyle(
-                  color: foreground.withValues(alpha: 0.86),
-                  fontSize: 12,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '更新于 ${_formatTime(roster.fetchedAt)}',
-                style: TextStyle(
-                  color: foreground.withValues(alpha: 0.68),
-                  fontSize: 11,
-                ),
-              ),
-            ],
+          const SizedBox(height: 8),
+          Text(
+            '${roster.disciplines.length} 个学科'
+            '　${roster.doctoralCount} 位博导'
+            '　${roster.masterCount} 位硕导',
+            style: TextStyle(
+              color: foreground.withValues(alpha: 0.86),
+              fontSize: 12,
+              height: 1.4,
+            ),
           ),
-        ),
-      ],
+          const SizedBox(height: 4),
+          MentorTimeNote(
+            generatedAt: _generatedAt ?? roster.fetchedAt,
+            fetchedAt: roster.fetchedAt,
+            color: foreground.withValues(alpha: 0.68),
+          ),
+        ],
+      ),
     );
   }
 
@@ -315,34 +330,6 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
                 setState(() => _query = '');
               },
             ),
-    );
-  }
-
-  Widget _buildUnsupportedCard() {
-    final secondary = AppColors.textSecondary(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.info_outline_rounded, size: 18, color: secondary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '当前平台请在浏览器中查看',
-              style: TextStyle(fontSize: 12, height: 1.4, color: secondary),
-            ),
-          ),
-          const SizedBox(width: 6),
-          TextButton(
-            onPressed: () => unawaited(_openInBrowser()),
-            child: const Text('打开'),
-          ),
-        ],
-      ),
     );
   }
 
@@ -375,8 +362,6 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
   }
 
   Widget _buildEmptyHint(bool noCache) {
-    // 不支持应用内加载时，上面已经有说明卡片，这里不再重复一遍空状态。
-    if (!MentorWebBridge.isSupported) return const SizedBox.shrink();
     final secondary = AppColors.textSecondary(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 48),
@@ -398,13 +383,6 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
         ],
       ),
     );
-  }
-
-  static String _formatTime(DateTime time) {
-    final local = time.toLocal();
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '${local.month}月${local.day}日 $hour:$minute';
   }
 }
 
@@ -455,21 +433,17 @@ class _DisciplineCard extends StatelessWidget {
           ),
           if (doctoral.isNotEmpty) ...[
             const SizedBox(height: 12),
-            _SupervisorGroup(
-              label: '博导',
-              supervisors: doctoral,
-              emphasized: true,
-              onTap: onTap,
-            ),
+            _SupervisorGroup(label: '博导', supervisors: doctoral, onTap: onTap),
           ],
-          if (master.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _SupervisorGroup(
-              label: '硕导',
-              supervisors: master,
-              emphasized: false,
-              onTap: onTap,
+          if (doctoral.isNotEmpty && master.isNotEmpty)
+            Divider(
+              height: 25,
+              thickness: 0.6,
+              color: AppColors.divider(context).withValues(alpha: 0.6),
             ),
+          if (master.isNotEmpty) ...[
+            if (doctoral.isEmpty) const SizedBox(height: 12),
+            _SupervisorGroup(label: '硕导', supervisors: master, onTap: onTap),
           ],
         ],
       ),
@@ -481,13 +455,11 @@ class _SupervisorGroup extends StatelessWidget {
   const _SupervisorGroup({
     required this.label,
     required this.supervisors,
-    required this.emphasized,
     required this.onTap,
   });
 
   final String label;
   final List<MentorRef> supervisors;
-  final bool emphasized;
   final ValueChanged<MentorRef> onTap;
 
   @override
@@ -497,25 +469,20 @@ class _SupervisorGroup extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '$label ${supervisors.length}',
+          '$label：${supervisors.length} 位',
           style: TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
-            letterSpacing: 0.3,
-            color: emphasized ? AppColors.accentDeep(context) : secondary,
+            color: secondary,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 9),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
             for (final supervisor in supervisors)
-              _SupervisorChip(
-                ref: supervisor,
-                emphasized: emphasized,
-                onTap: () => onTap(supervisor),
-              ),
+              _SupervisorChip(ref: supervisor, onTap: () => onTap(supervisor)),
           ],
         ),
       ],
@@ -524,27 +491,16 @@ class _SupervisorGroup extends StatelessWidget {
 }
 
 class _SupervisorChip extends StatelessWidget {
-  const _SupervisorChip({
-    required this.ref,
-    required this.emphasized,
-    required this.onTap,
-  });
+  const _SupervisorChip({required this.ref, required this.onTap});
 
   final MentorRef ref;
-  final bool emphasized;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final background = emphasized
-        ? AppColors.accentTint(context)
-        : AppColors.cardSoft(context);
-    final foreground = emphasized
-        ? AppColors.accentDeep(context)
-        : AppColors.textPrimary(context);
-
+    final profileMissing = !ref.hasProfile;
     return Material(
-      color: background,
+      color: AppColors.cardSoft(context),
       borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -555,9 +511,10 @@ class _SupervisorChip extends StatelessWidget {
             ref.name,
             style: TextStyle(
               fontSize: 13,
-              fontWeight: emphasized ? FontWeight.w600 : FontWeight.w500,
-              color: foreground,
-              decoration: TextDecoration.none,
+              fontWeight: FontWeight.w500,
+              color: profileMissing
+                  ? AppColors.textSecondary(context)
+                  : AppColors.textPrimary(context),
             ),
           ),
         ),
