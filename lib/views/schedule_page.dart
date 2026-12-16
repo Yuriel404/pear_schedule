@@ -7,15 +7,19 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/a11y_announce.dart';
+import '../app/account_navigation.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../app/app_typography.dart';
 import '../app/route_observer.dart';
 import '../app/deferred_navigation.dart';
 import '../app/window_size.dart';
 import '../models/agenda_entry.dart';
 import '../models/agenda_schedule_link.dart';
 import '../models/course_block_data.dart';
+import '../models/course_overlap_order.dart';
 import '../models/peer_overlay_course.dart';
+import '../models/pomodoro.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../models/schedule_snapshot.dart';
 import '../services/peer_schedule_service.dart';
@@ -37,17 +41,22 @@ import '../widgets/app_sheet.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/course_week_change_card.dart';
 import '../widgets/day_agenda_view.dart';
+import '../widgets/desktop/schedule_context_panel.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/schedule_grid.dart';
 import '../widgets/schedule_more_menu.dart';
 import '../widgets/schedule_top_toolbar.dart';
 import '../widgets/schedule_share_card.dart';
+import '../widgets/schedule_view_switch.dart';
 import '../widgets/screenshot_privacy_hint.dart';
 import '../widgets/semester_start_date_hint.dart';
 import '../widgets/week_selector.dart';
 
 class SchedulePage extends StatefulWidget {
-  const SchedulePage({super.key});
+  const SchedulePage({super.key, this.selectionRequest});
+
+  /// 桌面命令面板选中某门课程后，通过它把选中请求递进课表页。
+  final ValueNotifier<CourseBlockData?>? selectionRequest;
 
   @override
   State<SchedulePage> createState() => _SchedulePageState();
@@ -68,11 +77,57 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   /// 只存在会话内，不落盘：它是「看哪一屏」的临时选择，不该影响下次启动。
   bool _dayMode = false;
 
+  /// 宽屏右侧上下文面板是否展开。
+  bool _contextPanelVisible = true;
+
+  /// 当前选中的课程（右侧面板显示课程详情）；为空时显示今日概览。
+  CourseBlockData? _selectedCourse;
+
+  /// 右侧面板的「完整详情」按钮需要调用网格自己的详情入口。
+  final GlobalKey<ScheduleGridState> _gridKey = GlobalKey<ScheduleGridState>();
+
+  /// 专注模式当前锁定的课程；为空表示不在专注模式。
+  CourseBlockData? _focusCourse;
+
+  /// 专注模式自己的焦点节点：进入时主动抢焦点，Esc 才能稳定退出。
+  final FocusNode _focusModeNode = FocusNode(debugLabel: 'schedule-focus-mode');
+
   @override
   void initState() {
     super.initState();
     unawaited(ScreenshotWatch.instance.add(_handleScreenshot));
     unawaited(_reloadPeers());
+    widget.selectionRequest?.addListener(_consumeSelectionRequest);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _consumeSelectionRequest();
+    });
+  }
+
+  /// 命令面板选了某门课：切到包含它的周次、退出单日/整学期视图，并选中进右侧面板。
+  void _consumeSelectionRequest() {
+    final request = widget.selectionRequest?.value;
+    if (request == null || !mounted) return;
+    widget.selectionRequest!.value = null;
+    final weeks = request.activeWeeks;
+    final targetWeek = weeks.isEmpty
+        ? viewModel.selectedWeek
+        : weeks.contains(viewModel.selectedWeek)
+        ? viewModel.selectedWeek
+        : weeks.reduce(
+            (a, b) =>
+                (a - viewModel.selectedWeek).abs() <=
+                    (b - viewModel.selectedWeek).abs()
+                ? a
+                : b,
+          );
+    if (viewModel.showWholeSemester || viewModel.selectedWeek != targetWeek) {
+      viewModel.selectWeek(targetWeek);
+    }
+    setState(() {
+      _dayMode = false;
+      _selectedCourse = request;
+      _contextPanelVisible = true;
+    });
   }
 
   @override
@@ -197,8 +252,16 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     if (mounted) setState(() {});
   }
 
+  /// 右侧面板勾选「课表叠加」后立即落盘并重绘主网格。
+  Future<void> _setVisiblePeers(Set<String> ids) async {
+    await AppScope.of(context).settings.setVisiblePeerIds(ids.toList());
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    widget.selectionRequest?.removeListener(_consumeSelectionRequest);
+    _focusModeNode.dispose();
     ScreenshotWatch.instance.remove(_handleScreenshot);
     appRouteObserver.unsubscribe(this);
     super.dispose();
@@ -445,24 +508,55 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     }
   }
 
+  /// 当前视图形态。三个入口（周课表 / 单日 / 整学期）共用这一份判定。
+  ScheduleViewMode get _scheduleViewMode {
+    if (_dayMode) return ScheduleViewMode.day;
+    if (viewModel.showWholeSemester) return ScheduleViewMode.semester;
+    return ScheduleViewMode.week;
+  }
+
+  /// 统一切换视图形态。
+  ///
+  /// 以前周课表、单日、整学期由两个布尔量分别维护，从单日直接切整学期时会
+  /// 出现两个状态同时为真的中间态。现在所有入口都调用这里，状态只改一次。
+  void _setScheduleView(ScheduleViewMode mode) {
+    if (mode == _scheduleViewMode) return;
+    final previous = _scheduleViewMode;
+    final agenda = AppScope.of(context).agenda;
+    setState(() {
+      _dayMode = mode == ScheduleViewMode.day;
+      viewModel.showWholeSemester = mode == ScheduleViewMode.semester;
+      _selectedCourse = null;
+    });
+    if (mode == ScheduleViewMode.day) _alignAgendaDate(agenda);
+    final action = switch (mode) {
+      ScheduleViewMode.week => '切换到周课表',
+      ScheduleViewMode.day => '切换到单日视图',
+      ScheduleViewMode.semester => '切换为整学期课表',
+    };
+    AppScope.of(context).diagnostics.addAction(action);
+    // 整学期与单周的差别不一定一眼能看出来（整学期视图要滚动才察觉），
+    // 提示文案与诊断日志保持同口径；单日视图的变化足够明显，不再加提示。
+    if (mode == ScheduleViewMode.semester ||
+        previous == ScheduleViewMode.semester) {
+      AppToast.show(
+        context,
+        mode == ScheduleViewMode.semester ? '已切换为整学期课表' : '已切换为单周课表',
+        duration: const Duration(seconds: 2),
+      );
+    }
+  }
+
   /// 单周 ↔ 整学期切换。
   ///
   /// 原先这是周次栏上一个独立图标按钮，和「周次下拉」「更多」并排成三列，
   /// 横向被撑得很散。它本质也是"视图切换"，收进「更多」后周次栏只剩
   /// 下拉 + 一个菜单按钮，间距立刻回到正常。
   void _toggleWholeSemester() {
-    setState(() {
-      viewModel.showWholeSemester = !viewModel.showWholeSemester;
-    });
-    AppScope.of(context).diagnostics.addAction(
-      viewModel.showWholeSemester ? '切换为整学期课表' : '切换为单周课表',
-    );
-    // 两种视图的差别不一定一眼能看出来（整学期视图要滚动才察觉），
-    // 提示文案与诊断日志保持同口径。
-    AppToast.show(
-      context,
-      viewModel.showWholeSemester ? '已切换为整学期课表' : '已切换为单周课表',
-      duration: const Duration(seconds: 2),
+    _setScheduleView(
+      viewModel.showWholeSemester
+          ? ScheduleViewMode.week
+          : ScheduleViewMode.semester,
     );
   }
 
@@ -472,13 +566,25 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   /// 选中日期对齐到「正在看的那一周」：看当前周取今天，看别的周取那一周的
   /// 周一，避免切过去先看到一片空白。
   void _toggleDayMode() {
+    _setScheduleView(_dayMode ? ScheduleViewMode.week : ScheduleViewMode.day);
+  }
+
+  /// 回到今天：单日视图跳日期，周视图跳当前周，整学期不需要这个动作。
+  void _jumpToToday() {
+    final mode = _scheduleViewMode;
+    if (mode == ScheduleViewMode.semester) return;
     final agenda = AppScope.of(context).agenda;
-    setState(() {
-      _dayMode = !_dayMode;
-      if (_dayMode) viewModel.showWholeSemester = false;
-    });
-    if (_dayMode) _alignAgendaDate(agenda);
-    AppScope.of(context).diagnostics.addAction(_dayMode ? '切换到单日视图' : '切换到周课表');
+    _selectedCourse = null;
+    if (mode == ScheduleViewMode.day) {
+      viewModel.jumpToCurrentWeek();
+      agenda.goToToday();
+      AppScope.of(context).diagnostics.addAction('回到今天', detail: '单日视图');
+      HapticFeedback.selectionClick();
+      return;
+    }
+    HapticFeedback.selectionClick();
+    viewModel.jumpToCurrentWeek();
+    AppScope.of(context).diagnostics.addAction('回到本周');
   }
 
   /// 窄屏顶部信息条。
@@ -648,6 +754,8 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
           ignoring: weekLocked,
           child: WeekSelector(
             compact: true,
+            // 工具条是普通浅色表面，不能沿用 Hero 的白字，否则白底白字。
+            foreground: AppColors.textPrimary(context),
             value: viewModel.selectedWeek,
             minWeek: ScheduleViewModel.minWeek,
             maxWeek: ScheduleViewModel.maxWeek,
@@ -657,7 +765,30 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
           ),
         ),
       ),
-      viewSwitch: const SizedBox.shrink(),
+      todayButton: viewModel.showWholeSemester
+          ? const SizedBox.shrink()
+          : Tooltip(
+              message: _dayMode ? '回到今天' : '回到本周',
+              child: TextButton(
+                onPressed: _jumpToToday,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.accentDeep(context),
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: const Text('今天'),
+              ),
+            ),
+      viewSwitch: ScheduleViewSwitch(
+        value: _scheduleViewMode,
+        onChanged: _setScheduleView,
+      ),
+      panelButton: _buildContextPanelToggle(context),
       moreButton: ScheduleMoreMenuButton(
         dayMode: _dayMode,
         wholeSemester: viewModel.showWholeSemester,
@@ -666,6 +797,32 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         canOverlayPeers: _peers.isNotEmpty,
         peersVisible: AppScope.of(context).settings.visiblePeerIds.isNotEmpty,
         onSelected: _handleMoreAction,
+      ),
+    );
+  }
+
+  /// 宽屏右侧上下文面板的开关；仅在 1200 以上提供（更窄的窗口放三栏会压扁课表）。
+  Widget _buildContextPanelToggle(BuildContext context) {
+    if (WindowWidth.of(MediaQuery.sizeOf(context).width) != WindowWidth.large) {
+      return const SizedBox.shrink();
+    }
+    final visible = _contextPanelVisible;
+    return Tooltip(
+      message: visible ? '收起上下文面板' : '展开上下文面板',
+      child: IconButton(
+        onPressed: () => setState(() => _contextPanelVisible = !visible),
+        icon: Icon(
+          visible
+              ? Icons.keyboard_double_arrow_right_rounded
+              : Icons.keyboard_double_arrow_left_rounded,
+          size: 20,
+          color: AppColors.textSecondary(context),
+        ),
+        style: IconButton.styleFrom(
+          fixedSize: const Size(32, 32),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
       ),
     );
   }
@@ -989,6 +1146,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       return;
     }
     viewModel.changeWeek(delta);
+    _selectedCourse = null;
     HapticFeedback.selectionClick();
     announceForA11y(context, '第 ${viewModel.selectedWeek} 周');
     AppScope.of(
@@ -1014,6 +1172,310 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       initialStartSection: startSection,
       initialWeeks: [viewModel.selectedWeek],
     );
+  }
+
+  /// 宽屏单击课程：右侧面板立即切到该课程，完整详情留给双击或面板按钮。
+  void _handleCourseSelected(CourseBlockData course) {
+    setState(() {
+      _selectedCourse = course;
+      _contextPanelVisible = true;
+    });
+  }
+
+  /// 从课程详情进入专注模式：只保留课程标题与番茄钟倒计时，弱化整张周网格。
+  ///
+  /// 若番茄钟正在休息阶段，先重置回专注阶段再开始；如果已经在专注中则沿用
+  /// 当前进度，避免从一门课切到另一门课时把计时清零。
+  void _startFocusMode(CourseBlockData course) {
+    final pomodoro = AppScope.of(context).pomodoro;
+    if (pomodoro.phase != PomodoroPhase.focus) {
+      pomodoro.reset();
+    }
+    if (pomodoro.status != PomodoroStatus.running) {
+      pomodoro.start();
+    }
+    setState(() {
+      _focusCourse = course;
+      _selectedCourse = course;
+      _contextPanelVisible = true;
+    });
+    // 进入专注模式后右侧面板的按钮被移除，焦点会回落到根节点；主动把焦点
+    // 交给专注页，Esc 与后续键盘事件才会走这里的 CallbackShortcuts。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _focusCourse != null) _focusModeNode.requestFocus();
+    });
+  }
+
+  void _exitFocusMode() {
+    if (!mounted) return;
+    setState(() => _focusCourse = null);
+  }
+
+  /// 专注模式：一张大标题 + 番茄钟。退出后回到原来的三栏工作台，计时不丢。
+  Widget _buildFocusMode(BuildContext context, CourseBlockData course) {
+    final pomodoro = AppScope.of(context).pomodoro;
+    final secondary = AppColors.textSecondary(context);
+    final accent = AppColors.accentDeep(context);
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): _exitFocusMode,
+      },
+      child: Focus(
+        focusNode: _focusModeNode,
+        autofocus: true,
+        child: ListenableBuilder(
+          listenable: pomodoro,
+          builder: (context, _) {
+            final running = pomodoro.status == PomodoroStatus.running;
+            final idle = pomodoro.status == PomodoroStatus.idle;
+            final detail = course.teacher.isNotEmpty
+                ? course.teacher
+                : course.location;
+            final meta = [
+              if (detail.isNotEmpty) detail,
+              if (course.location.isNotEmpty && course.location != detail)
+                course.location,
+            ].join('  ·  ');
+            return Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    AppColors.accentTint(context).withValues(alpha: 0.55),
+                    Theme.of(context).scaffoldBackgroundColor,
+                  ],
+                ),
+              ),
+              child: Stack(
+                children: [
+                  Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 32,
+                        vertical: 28,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.card(context),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: AppColors.divider(
+                                    context,
+                                  ).withValues(alpha: 0.6),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.center_focus_strong_outlined,
+                                    size: 14,
+                                    color: accent,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    '专注模式',
+                                    style: TextStyle(
+                                      color: accent,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 26),
+                            Text(
+                              course.title,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: AppColors.textPrimary(context),
+                                fontSize: 28,
+                                fontWeight: FontWeight.w700,
+                                height: 1.3,
+                              ),
+                            ),
+                            if (meta.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                meta,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: secondary,
+                                  fontSize: 13,
+                                  height: 1.5,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 36),
+                            Text(
+                              pomodoro.clockText,
+                              style: TextStyle(
+                                color: AppColors.textPrimary(context),
+                                fontSize: 72,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.5,
+                                height: 1,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              switch (pomodoro.status) {
+                                PomodoroStatus.idle =>
+                                  '准备开始${pomodoro.phase.label}',
+                                PomodoroStatus.running =>
+                                  '${pomodoro.phase.label}中',
+                                PomodoroStatus.paused =>
+                                  '${pomodoro.phase.label}已暂停',
+                              },
+                              style: TextStyle(
+                                color: secondary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 22),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: LinearProgressIndicator(
+                                value: pomodoro.progress,
+                                minHeight: 5,
+                                borderRadius: BorderRadius.circular(99),
+                                backgroundColor: AppColors.textSecondary(
+                                  context,
+                                ).withValues(alpha: 0.22),
+                                color: accent,
+                              ),
+                            ),
+                            const SizedBox(height: 26),
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 10,
+                              runSpacing: 10,
+                              children: [
+                                FilledButton.icon(
+                                  onPressed: running
+                                      ? pomodoro.pause
+                                      : pomodoro.start,
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor:
+                                        AppColors.accentButtonSurface(context),
+                                    foregroundColor: Colors.white,
+                                    minimumSize: const Size(132, 42),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 18,
+                                    ),
+                                  ),
+                                  icon: Icon(
+                                    running
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    running ? '暂停' : (idle ? '开始专注' : '继续'),
+                                  ),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: _exitFocusMode,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: accent,
+                                    minimumSize: const Size(112, 42),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.grid_view_rounded,
+                                    size: 17,
+                                  ),
+                                  label: const Text('返回课表'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 22),
+                            Text(
+                              '按 Esc 或点「返回课表」退出专注；计时会在右侧面板的番茄钟里继续。',
+                              textAlign: TextAlign.center,
+                              style: AppType.caption.copyWith(
+                                color: secondary,
+                                height: 1.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 12,
+                    right: 16,
+                    child: TextButton.icon(
+                      onPressed: _exitFocusMode,
+                      style: TextButton.styleFrom(foregroundColor: secondary),
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      label: const Text('退出专注'),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// 桌面端单击空白格：按当前周次与节次时间创建一条日程，直接打开编辑器。
+  ///
+  /// 没有开学日期或正在看整学期时无法确定具体日期，退回原有的「新建自定义课程」
+  /// 入口，保证点击空白不会没有反应。
+  Future<void> _createAgendaAtSlot(int dayIndex, int startSection) async {
+    final startDate = viewModel.semesterStartDate;
+    if (startDate == null ||
+        viewModel.showWholeSemester ||
+        startSection >= scheduleTimes.length ||
+        startSection >= scheduleEndTimes.length) {
+      await _openCustomCourseEditorAtSlot(dayIndex, startSection);
+      return;
+    }
+    final agenda = AppScope.of(context).agenda;
+    final weekStart = DateTime(
+      startDate.year,
+      startDate.month,
+      startDate.day,
+    ).add(Duration(days: (viewModel.selectedWeek - 1) * 7));
+    final date = weekStart.add(Duration(days: dayIndex));
+    final startMinute = _minutesFromClock(scheduleTimes[startSection]);
+    final endMinute = _minutesFromClock(scheduleEndTimes[startSection]);
+    if (startMinute == null || endMinute == null || endMinute <= startMinute) {
+      await _openCustomCourseEditorAtSlot(dayIndex, startSection);
+      return;
+    }
+    final draft = agenda
+        .draftEvent(date: date, startMinute: startMinute)
+        .copyWith(endMinute: endMinute, allDay: false);
+    await _openAgendaEditor(draft);
+  }
+
+  static int? _minutesFromClock(String value) {
+    final match = RegExp(r'(\d{1,2}):(\d{2})').firstMatch(value);
+    if (match == null) return null;
+    final hour = int.tryParse(match.group(1)!);
+    final minute = int.tryParse(match.group(2)!);
+    if (hour == null || minute == null) return null;
+    return hour * 60 + minute;
   }
 
   /// 下拉刷新：与个人页「重新同步课表与成绩」按钮走同一条通路
@@ -1101,9 +1563,11 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
             final useWideHeader = WindowWidth.of(
               MediaQuery.sizeOf(context).width,
             ).replacesHeaderWithToolbar;
-            final pagePadding = compact ? 4.0 : 6.0;
+            // 桌面宽窗体：留白略放大到 12，面板圆角从移动端的大圆角收到 16，
+            // 用细描边替代托起整块的大阴影。课表仍然铺满可用宽度，不设上限。
+            final pagePadding = useWideHeader ? 12.0 : (compact ? 4.0 : 6.0);
             final sectionGap = compact ? 10.0 : 12.0;
-            final cardRadius = compact ? 22.0 : 28.0;
+            final cardRadius = useWideHeader ? 16.0 : (compact ? 22.0 : 28.0);
             final cardColor = AppColors.card(context);
             // 课表铺满整个视口（一屏看到最多内容），被胶囊挡住的那段垫在内容末尾：
             // 滚动区间因此一定覆盖得住遮挡，滑到底时最后一节正好停在胶囊上沿。
@@ -1129,8 +1593,28 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                     AppScope.of(context).settings.scheduleExtraScroll
                 ? 0.5
                 : 0.0;
+            // 三栏工作台只在 1200 以上出现；窄窗口继续单栏 + 原有详情弹层。
+            final isLarge =
+                WindowWidth.of(MediaQuery.sizeOf(context).width) ==
+                WindowWidth.large;
+            // 选中的课程可能是旧对象（切换周次/同步后列表已换了一批），按身份键
+            // 在当前可见课程里重新解析；解析不到就退回今日概览。
+            CourseBlockData? resolvedSelection;
+            if (_selectedCourse != null) {
+              final key = courseOrderIdentity(_selectedCourse!);
+              for (final course in visibleCourses) {
+                if (courseOrderIdentity(course) == key) {
+                  resolvedSelection = course;
+                  break;
+                }
+              }
+            }
 
-            return Padding(
+            if (_focusCourse != null) {
+              return _buildFocusMode(context, _focusCourse!);
+            }
+
+            final scheduleBody = Padding(
               padding: EdgeInsets.all(pagePadding),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1196,13 +1680,31 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       decoration: BoxDecoration(
                         color: cardColor,
                         borderRadius: BorderRadius.circular(cardRadius),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.shadow(context),
-                            blurRadius: 20,
-                            offset: Offset(0, 12),
-                          ),
-                        ],
+                        // 宽屏用细描边定界，阴影只留一点点；窄屏保持原有的
+                        // 悬浮卡片观感，避免手机端视觉回归。
+                        border: useWideHeader
+                            ? Border.all(
+                                color: AppColors.divider(
+                                  context,
+                                ).withValues(alpha: 0.8),
+                                width: 0.8,
+                              )
+                            : null,
+                        boxShadow: useWideHeader
+                            ? [
+                                BoxShadow(
+                                  color: AppColors.shadow(context),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ]
+                            : [
+                                BoxShadow(
+                                  color: AppColors.shadow(context),
+                                  blurRadius: 20,
+                                  offset: const Offset(0, 12),
+                                ),
+                              ],
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(cardRadius),
@@ -1214,6 +1716,10 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                 backgroundOverlay:
                                     scheduleBackgroundBytes != null,
                                 onRefresh: _handleRefresh,
+                                actionLabel: '去登录',
+                                actionIcon: Icons.login_rounded,
+                                onAction: () =>
+                                    unawaited(openAccountDestination(context)),
                               )
                             : showEmptyHint
                             ? _SchedulePlaceholder(
@@ -1223,6 +1729,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                 backgroundOverlay:
                                     scheduleBackgroundBytes != null,
                                 onRefresh: _handleRefresh,
+                                actionLabel: '重新同步',
+                                actionIcon: Icons.refresh_rounded,
+                                onAction: () => unawaited(_handleRefresh()),
                               )
                             : _dayMode
                             ? GestureDetector(
@@ -1251,6 +1760,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                   _changeWeek(velocity < 0 ? 1 : -1);
                                 },
                                 child: ScheduleGrid(
+                                  key: _gridKey,
                                   days: scheduleDays,
                                   headerDates: headerDates,
                                   highlightedDayIndex: highlightedDayIndex,
@@ -1266,6 +1776,17 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                       : viewModel.selectedWeek,
                                   onEmptySlotLongPress:
                                       _openCustomCourseEditorAtSlot,
+                                  onEmptySlotTap:
+                                      isLarge && !viewModel.showWholeSemester
+                                      ? _createAgendaAtSlot
+                                      : null,
+                                  onCourseTap: isLarge
+                                      ? _handleCourseSelected
+                                      : null,
+                                  selectedCourseKey:
+                                      isLarge && resolvedSelection != null
+                                      ? courseOrderIdentity(resolvedSelection)
+                                      : null,
                                   peerOverlayCourses: _overlayCourses(),
                                   backgroundImageBytes: scheduleBackgroundBytes,
                                   backgroundVideoPath:
@@ -1285,6 +1806,42 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                   ),
                 ],
               ),
+            );
+            if (!isLarge) return scheduleBody;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: scheduleBody),
+                if (_contextPanelVisible)
+                  SizedBox(
+                    width: LayoutMetrics.detailPanelWidth,
+                    child: DesktopScheduleContextPanel(
+                      course: resolvedSelection,
+                      week: viewModel.showWholeSemester
+                          ? null
+                          : viewModel.selectedWeek,
+                      onClearCourse: () =>
+                          setState(() => _selectedCourse = null),
+                      onCourseUpdated: (updated) =>
+                          setState(() => _selectedCourse = updated),
+                      onOpenDetails: resolvedSelection == null
+                          ? null
+                          : () => _gridKey.currentState?.showCourseDetails(
+                              resolvedSelection!,
+                            ),
+                      onStartFocus: resolvedSelection == null
+                          ? null
+                          : () => _startFocusMode(resolvedSelection!),
+                      onClose: () =>
+                          setState(() => _contextPanelVisible = false),
+                      peers: _peers,
+                      visiblePeerIds: AppScope.of(
+                        context,
+                      ).settings.visiblePeerIds,
+                      onPeersChanged: (ids) => unawaited(_setVisiblePeers(ids)),
+                    ),
+                  ),
+              ],
             );
           },
         );
@@ -1374,6 +1931,9 @@ class _SchedulePlaceholder extends StatelessWidget {
     required this.message,
     required this.backgroundOverlay,
     required this.onRefresh,
+    this.actionLabel,
+    this.actionIcon,
+    this.onAction,
   });
 
   final IconData icon;
@@ -1381,6 +1941,9 @@ class _SchedulePlaceholder extends StatelessWidget {
   final String message;
   final bool backgroundOverlay;
   final Future<void> Function() onRefresh;
+  final String? actionLabel;
+  final IconData? actionIcon;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -1401,6 +1964,23 @@ class _SchedulePlaceholder extends StatelessWidget {
                   title: title,
                   message: message,
                   variant: AppEmptyStateVariant.plain,
+                  actions: [
+                    if (actionLabel != null && onAction != null)
+                      FilledButton.icon(
+                        onPressed: onAction,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.accentButtonSurface(
+                            context,
+                          ),
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: Icon(
+                          actionIcon ?? Icons.arrow_forward_rounded,
+                          size: 18,
+                        ),
+                        label: Text(actionLabel!),
+                      ),
+                  ],
                 ),
               ),
             );

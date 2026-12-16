@@ -69,6 +69,9 @@ class ScheduleGrid extends StatefulWidget {
     this.transitionKey = 0,
     this.transitionDirection = 1,
     this.onEmptySlotLongPress,
+    this.onEmptySlotTap,
+    this.onCourseTap,
+    this.selectedCourseKey,
     this.peerOverlayCourses = const [],
     this.bottomObstruction = 0,
     this.extraScrollFactor = 0,
@@ -92,6 +95,16 @@ class ScheduleGrid extends StatefulWidget {
   final int transitionDirection;
   final FutureOr<void> Function(int dayIndex, int startSection)?
   onEmptySlotLongPress;
+
+  /// 桌面端单击空白格：在对应时段直接新建日程/待办。
+  final FutureOr<void> Function(int dayIndex, int startSection)? onEmptySlotTap;
+
+  /// 桌面端单击课程：由调用方把课程放进右侧上下文面板，而不是立刻打开详情。
+  /// 为空时保持手机端原有行为——单击直接展示详情。
+  final ValueChanged<CourseBlockData>? onCourseTap;
+
+  /// 当前在右侧面板选中的课程身份键（见 courseOrderIdentity）。
+  final String? selectedCourseKey;
 
   /// 叠加显示的「同学的课」。画在自己的课程下面，所以重叠处仍以我的课为准。
   final List<PeerOverlayCourse> peerOverlayCourses;
@@ -120,10 +133,10 @@ class ScheduleGrid extends StatefulWidget {
   final Future<void> Function() onRefresh;
 
   @override
-  State<ScheduleGrid> createState() => _ScheduleGridState();
+  State<ScheduleGrid> createState() => ScheduleGridState();
 }
 
-class _ScheduleGridState extends State<ScheduleGrid> {
+class ScheduleGridState extends State<ScheduleGrid> {
   late final ScheduleViewModel viewModel = AppScope.of(context).schedule;
   late final ScrollController _verticalController;
   DateTime _now = DateTime.now();
@@ -138,6 +151,42 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   /// 现在改成在卡片内部就地展开，展开状态在这里按课程身份保存，切换课程时
   /// 自然收回去。
   String? _expandedColorIdentity;
+
+  /// 桌面端单击选中 / 双击打开详情所用的最近一次点击。
+  String? _lastTappedCourseKey;
+  DateTime? _lastTapAt;
+
+  /// 桌面端鼠标悬停的空闲格；不为空时在格子里浮出一个加号。
+  ({int day, int section})? _hoverSlot;
+
+  /// 供外部（右侧上下文面板的「完整详情」按钮）调用，打开与单击课程相同的详情。
+  void showCourseDetails(CourseBlockData course) => _showCourseDetails(course);
+
+  /// 课程卡单击：桌面端先选中进右侧面板，短时间内的第二次点击再打开完整详情；
+  /// 手机端没有注入 [ScheduleGrid.onCourseTap] 时保持单击直接打开详情。
+  void _handleCourseTap(CourseBlockData course) {
+    final select = widget.onCourseTap;
+    if (select == null) {
+      _showCourseDetails(course);
+      return;
+    }
+    final key = courseOrderIdentity(course);
+    final now = DateTime.now();
+    final lastAt = _lastTapAt;
+    final isDouble =
+        lastAt != null &&
+        _lastTappedCourseKey == key &&
+        now.difference(lastAt) < const Duration(milliseconds: 350);
+    if (isDouble) {
+      _lastTappedCourseKey = null;
+      _lastTapAt = null;
+      _showCourseDetails(course);
+      return;
+    }
+    _lastTappedCourseKey = key;
+    _lastTapAt = now;
+    select(course);
+  }
 
   @override
   void didChangeDependencies() {
@@ -333,12 +382,34 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 minHeight: isSidePanel ? available : 0,
               ),
               child: Container(
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: AppColors.card(context),
                   // 右侧面板贴满高度，圆角只在左边，右边与窗口边缘齐平。
+                  // 桌面改 16 圆角，并补一条细描边与朝左的浅阴影，明确它是
+                  // 从窗口右侧滑出的抽屉，又不是一张挡住整页的弹窗。
                   borderRadius: isSidePanel
-                      ? const BorderRadius.horizontal(left: Radius.circular(24))
+                      ? const BorderRadius.horizontal(left: Radius.circular(16))
                       : const BorderRadius.vertical(top: Radius.circular(32)),
+                  border: isSidePanel
+                      ? Border(
+                          left: BorderSide(
+                            color: AppColors.divider(
+                              context,
+                            ).withValues(alpha: 0.8),
+                            width: 0.8,
+                          ),
+                        )
+                      : null,
+                  boxShadow: isSidePanel
+                      ? [
+                          BoxShadow(
+                            color: AppColors.shadow(context),
+                            blurRadius: 28,
+                            offset: const Offset(-8, 0),
+                          ),
+                        ]
+                      : null,
                 ),
                 child: SafeArea(
                   top: false,
@@ -1237,8 +1308,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     return null;
   }
 
-  void _handleLongPressAtPosition(
+  void _handleEmptySlotAtPosition(
     Offset localPosition, {
+    required FutureOr<void> Function(int dayIndex, int startSection)? callback,
     required double timeColumnWidth,
     required double dayColumnWidth,
     required double headerHeight,
@@ -1246,7 +1318,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     required List<double> gapUnits,
     required double rowHeight,
   }) {
-    final callback = widget.onEmptySlotLongPress;
     if (callback == null) {
       return;
     }
@@ -1269,6 +1340,49 @@ class _ScheduleGridState extends State<ScheduleGrid> {
       return;
     }
     callback(dayIndex, sectionIndex);
+  }
+
+  /// 桌面端悬停：把鼠标所在空闲格记下来，用来浮出「+」提示。
+  void _handleHoverAtPosition(
+    Offset localPosition, {
+    required double timeColumnWidth,
+    required double dayColumnWidth,
+    required double headerHeight,
+    required List<double> sectionUnits,
+    required List<double> gapUnits,
+    required double rowHeight,
+  }) {
+    if (widget.onEmptySlotTap == null) {
+      _clearHoverSlot();
+      return;
+    }
+    ({int day, int section})? next;
+    if (localPosition.dx >= timeColumnWidth &&
+        localPosition.dy >= headerHeight) {
+      final dayIndex = ((localPosition.dx - timeColumnWidth) / dayColumnWidth)
+          .floor();
+      if (dayIndex >= 0 && dayIndex < widget.days.length) {
+        final sectionIndex = _sectionIndexForOffset(
+          localPosition.dy,
+          headerHeight: headerHeight,
+          sectionUnits: sectionUnits,
+          gapUnits: gapUnits,
+          rowHeight: rowHeight,
+        );
+        if (sectionIndex != null && !_hasCourseAtSlot(dayIndex, sectionIndex)) {
+          next = (day: dayIndex, section: sectionIndex);
+        }
+      }
+    }
+    if (next != _hoverSlot) {
+      setState(() => _hoverSlot = next);
+    }
+  }
+
+  void _clearHoverSlot() {
+    if (_hoverSlot != null) {
+      setState(() => _hoverSlot = null);
+    }
   }
 
   String _formatWeeks(List<int> weeks) {
@@ -1624,8 +1738,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onLongPressStart: (details) {
-                  _handleLongPressAtPosition(
+                  _handleEmptySlotAtPosition(
                     details.localPosition,
+                    callback: widget.onEmptySlotLongPress,
                     timeColumnWidth: timeColumnWidth,
                     dayColumnWidth: dayColumnWidth,
                     headerHeight: headerHeight,
@@ -1634,1186 +1749,1314 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                     rowHeight: rowHeight,
                   );
                 },
-                child: SizedBox(
-                  width: totalWidth,
-                  height: contentHeight,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: ColoredBox(
-                          color: AppColors.scheduleGridBackground(context),
-                          child:
-                              widget.backgroundImageBytes == null &&
-                                  (widget.backgroundVideoPath?.isEmpty ?? true)
-                              ? const SizedBox.expand()
-                              : TransformedBackgroundImage(
-                                  bytes: widget.backgroundImageBytes,
-                                  videoPath: widget.backgroundVideoPath,
-                                  transform: widget.backgroundImageTransform,
-                                  opacity: widget.backgroundImageOpacity,
-                                ),
-                        ),
-                      ),
-                      if (showGridVertical)
-                        for (
-                          var index = 0;
-                          index <= widget.days.length;
-                          index++
-                        )
-                          Positioned(
-                            left: timeColumnWidth + index * dayColumnWidth,
-                            top: 0,
-                            // 列描边到课表真实底边为止，不跟着滚动垫底往下延伸。
-                            bottom: obstruction,
-                            child: Container(width: 0.5, color: dividerColor),
-                          ),
-                      if (showGridHorizontal)
-                        for (
-                          var index = 0;
-                          index <= widget.times.length;
-                          index++
-                        )
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            top: index == widget.times.length
-                                ? totalHeight
-                                : sectionTop(index),
-                            child: Container(height: 0.5, color: dividerColor),
-                          ),
-                      // 空档格子的上边界：下边界就是下一节的顶边，上面那圈
-                      // 横线已经画过了。格子有高度之后，12:15 这条线不再和
-                      // 14:00 重合，必须单独补一根。
-                      if (showGridHorizontal)
-                        for (final layout in bandLayouts)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            top: layout.top,
-                            child: Container(height: 0.5, color: dividerColor),
-                          ),
-                      // Positioned(
-                      //   left: 0,
-                      //   top: 0,
-                      //   width: timeColumnWidth,
-                      //   height: headerHeight,
-                      //   child: Center(
-                      //     child: Text(
-                      //       '三月',
-                      //       style: TextStyle(
-                      //         color: const Color(0xFF48606E),
-                      //         fontWeight: FontWeight.w700,
-                      //         fontSize: (dayColumnWidth * (compactMode ? 0.24 : 0.13))
-                      //             .clamp(compactMode ? 10.0 : 12.0, compactMode ? 13.0 : 16.0)
-                      //             .toDouble(),
-                      //       ),
-                      //     ),
-                      //   ),
-                      // ),
-                      for (var index = 0; index < widget.times.length; index++)
-                        Positioned(
-                          left: 0,
-                          top: sectionTop(index),
-                          width: timeColumnWidth,
-                          height: sectionHeight(index, 1),
-                          key: ValueKey('schedule-time-slot-$index'),
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final indexFontSize =
-                                  (rowHeight * (compactMode ? 0.18 : 0.22))
-                                      .clamp(
-                                        compactMode ? 11.0 : 13.0,
-                                        compactMode ? 14.0 : 16.0,
-                                      )
-                                      .toDouble();
-                              final timeFontSize =
-                                  (rowHeight * (compactMode ? 0.11 : 0.14))
-                                      .clamp(
-                                        compactMode ? 8.0 : 10.0,
-                                        compactMode ? 10.0 : 12.0,
-                                      )
-                                      .toDouble();
-
-                              // Scale the complete label to the available slot,
-                              // keeping both the section number and start time.
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2,
-                                  vertical: 1,
-                                ),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      // 开始时间放在小节号上方，结束时间放在下方，
-                                      // 两者都可在设置里单独关掉。
-                                      if (showStartTime) ...[
-                                        Text(
-                                          widget.times[index],
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          style: TextStyle(
-                                            fontSize: timeFontSize,
-                                            color: secondaryTextColor,
-                                            height: 1,
-                                          ),
-                                        ),
-                                        SizedBox(height: rowHeight * 0.03),
-                                      ],
-                                      Text(
-                                        '${index + 1}',
-                                        maxLines: 1,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          color: primaryTextColor,
-                                          fontSize: indexFontSize,
-                                          height: 1,
-                                        ),
-                                      ),
-                                      // 本节结束时间（开始时间 + 45 分钟）；
-                                      // 「网课」这类无区间的行不显示。
-                                      if (showEndTime &&
-                                          index < widget.endTimes.length &&
-                                          widget.endTimes[index].isNotEmpty &&
-                                          widget.endTimes[index] !=
-                                              widget.times[index]) ...[
-                                        SizedBox(height: rowHeight * 0.03),
-                                        Text(
-                                          widget.endTimes[index],
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          style: TextStyle(
-                                            fontSize: timeFontSize,
-                                            color: secondaryTextColor
-                                                .withValues(alpha: 0.72),
-                                            height: 1,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
+                onTapUp: (details) {
+                  _handleEmptySlotAtPosition(
+                    details.localPosition,
+                    callback: widget.onEmptySlotTap,
+                    timeColumnWidth: timeColumnWidth,
+                    dayColumnWidth: dayColumnWidth,
+                    headerHeight: headerHeight,
+                    sectionUnits: sectionUnits,
+                    gapUnits: gapUnits,
+                    rowHeight: rowHeight,
+                  );
+                },
+                child: MouseRegion(
+                  onHover: (event) => _handleHoverAtPosition(
+                    event.localPosition,
+                    timeColumnWidth: timeColumnWidth,
+                    dayColumnWidth: dayColumnWidth,
+                    headerHeight: headerHeight,
+                    sectionUnits: sectionUnits,
+                    gapUnits: gapUnits,
+                    rowHeight: rowHeight,
+                  ),
+                  onExit: (_) => _clearHoverSlot(),
+                  child: SizedBox(
+                    width: totalWidth,
+                    height: contentHeight,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: ColoredBox(
+                            color: AppColors.scheduleGridBackground(context),
+                            child:
+                                widget.backgroundImageBytes == null &&
+                                    (widget.backgroundVideoPath?.isEmpty ??
+                                        true)
+                                ? const SizedBox.expand()
+                                : TransformedBackgroundImage(
+                                    bytes: widget.backgroundImageBytes,
+                                    videoPath: widget.backgroundVideoPath,
+                                    transform: widget.backgroundImageTransform,
+                                    opacity: widget.backgroundImageOpacity,
                                   ),
+                          ),
+                        ),
+                        if (showGridVertical)
+                          for (
+                            var index = 0;
+                            index <= widget.days.length;
+                            index++
+                          )
+                            Positioned(
+                              left: timeColumnWidth + index * dayColumnWidth,
+                              top: 0,
+                              // 列描边到课表真实底边为止，不跟着滚动垫底往下延伸。
+                              bottom: obstruction,
+                              child: Container(width: 0.5, color: dividerColor),
+                            ),
+                        if (showGridHorizontal)
+                          for (
+                            var index = 0;
+                            index <= widget.times.length;
+                            index++
+                          )
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              top: index == widget.times.length
+                                  ? totalHeight
+                                  : sectionTop(index),
+                              child: Container(
+                                height: 0.5,
+                                color: dividerColor,
+                              ),
+                            ),
+                        // 空档格子的上边界：下边界就是下一节的顶边，上面那圈
+                        // 横线已经画过了。格子有高度之后，12:15 这条线不再和
+                        // 14:00 重合，必须单独补一根。
+                        if (showGridHorizontal)
+                          for (final layout in bandLayouts)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              top: layout.top,
+                              child: Container(
+                                height: 0.5,
+                                color: dividerColor,
+                              ),
+                            ),
+                        // Positioned(
+                        //   left: 0,
+                        //   top: 0,
+                        //   width: timeColumnWidth,
+                        //   height: headerHeight,
+                        //   child: Center(
+                        //     child: Text(
+                        //       '三月',
+                        //       style: TextStyle(
+                        //         color: const Color(0xFF48606E),
+                        //         fontWeight: FontWeight.w700,
+                        //         fontSize: (dayColumnWidth * (compactMode ? 0.24 : 0.13))
+                        //             .clamp(compactMode ? 10.0 : 12.0, compactMode ? 13.0 : 16.0)
+                        //             .toDouble(),
+                        //       ),
+                        //     ),
+                        //   ),
+                        // ),
+                        for (
+                          var index = 0;
+                          index < widget.times.length;
+                          index++
+                        )
+                          Positioned(
+                            left: 0,
+                            top: sectionTop(index),
+                            width: timeColumnWidth,
+                            height: sectionHeight(index, 1),
+                            key: ValueKey('schedule-time-slot-$index'),
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                final indexFontSize =
+                                    (rowHeight * (compactMode ? 0.18 : 0.22))
+                                        .clamp(
+                                          compactMode ? 11.0 : 13.0,
+                                          compactMode ? 14.0 : 16.0,
+                                        )
+                                        .toDouble();
+                                final timeFontSize =
+                                    (rowHeight * (compactMode ? 0.11 : 0.14))
+                                        .clamp(
+                                          compactMode ? 8.0 : 10.0,
+                                          compactMode ? 10.0 : 12.0,
+                                        )
+                                        .toDouble();
+
+                                // Scale the complete label to the available slot,
+                                // keeping both the section number and start time.
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 2,
+                                    vertical: 1,
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        // 开始时间放在小节号上方，结束时间放在下方，
+                                        // 两者都可在设置里单独关掉。
+                                        if (showStartTime) ...[
+                                          Text(
+                                            widget.times[index],
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: TextStyle(
+                                              fontSize: timeFontSize,
+                                              color: secondaryTextColor,
+                                              height: 1,
+                                            ),
+                                          ),
+                                          SizedBox(height: rowHeight * 0.03),
+                                        ],
+                                        Text(
+                                          '${index + 1}',
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: primaryTextColor,
+                                            fontSize: indexFontSize,
+                                            height: 1,
+                                          ),
+                                        ),
+                                        // 本节结束时间（开始时间 + 45 分钟）；
+                                        // 「网课」这类无区间的行不显示。
+                                        if (showEndTime &&
+                                            index < widget.endTimes.length &&
+                                            widget.endTimes[index].isNotEmpty &&
+                                            widget.endTimes[index] !=
+                                                widget.times[index]) ...[
+                                          SizedBox(height: rowHeight * 0.03),
+                                          Text(
+                                            widget.endTimes[index],
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: TextStyle(
+                                              fontSize: timeFontSize,
+                                              color: secondaryTextColor
+                                                  .withValues(alpha: 0.72),
+                                              height: 1,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        // 午休 / 晚休格子：默认铺一层极淡的底（比课程卡弱得多，
+                        // 不抢注意力），时间栏只写标题。上沿时间就是上一节的末尾、
+                        // 下沿时间就是下一节的开始，那两条时间本来就标在相邻节次
+                        // 上——挪到格子里只是同一时刻换个位置，所以留在这里写反而
+                        // 等于让一套时间标注拆成两种排法。卡片层在格子之上，
+                        // 落进来的考试正好压在格子里。
+                        for (final layout in bandLayouts) ...[
+                          if (showBreakBandTint)
+                            Positioned(
+                              left: 0,
+                              top: layout.top,
+                              width: totalWidth,
+                              height: layout.height,
+                              child: IgnorePointer(
+                                child: ColoredBox(
+                                  // 极淡一层就够：这里只用来区分「这不是课」，压得
+                                  // 越重越像一块挡板。深色主题不叠加亮色，改用
+                                  // 极低 alpha 的中性浅色，避免出现一大块灰紫。
+                                  color: secondaryTextColor.withValues(
+                                    alpha: AppColors.isDark(context)
+                                        ? 0.045
+                                        : 0.035,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Positioned(
+                            left: 0,
+                            top: layout.top,
+                            width: timeColumnWidth,
+                            height: layout.height,
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 1,
+                                    vertical: 1,
+                                  ),
+                                  child: Text(
+                                    layout.band.label,
+                                    key: ValueKey(
+                                      'schedule-band-label-${layout.gapIndex}',
+                                    ),
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: TextStyle(
+                                      fontSize: bandLabelFontSize,
+                                      height: 1,
+                                      fontWeight: FontWeight.w600,
+                                      color: secondaryTextColor.withValues(
+                                        alpha: 0.86,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        // 进度底色（纯色 / 渐变）：今天列自顶部到当前时间铺底色，
+                        // 底缘即进度边界，线下保持裸背景。放在课程卡层之下，
+                        // 只染色空白格，不给已上过的课程卡蒙色调。
+                        if (nowIndicatorTop != null && progressFill != 'none')
+                          Positioned(
+                            left:
+                                timeColumnWidth +
+                                widget.highlightedDayIndex! * dayColumnWidth,
+                            top: 0,
+                            width: dayColumnWidth,
+                            height: nowIndicatorTop,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: progressFill == 'gradient'
+                                      ? LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            highlightEdgeColor.withValues(
+                                              alpha: 0.0,
+                                            ),
+                                            highlightEdgeColor.withValues(
+                                              alpha: 0.45,
+                                            ),
+                                          ],
+                                        )
+                                      : null,
+                                  color: progressFill == 'solid'
+                                      ? highlightColor
+                                      : null,
+                                ),
+                              ),
+                            ),
+                          ),
+                        Positioned.fill(
+                          child: AnimatedSwitcher(
+                            duration: MotionSpec.durationOf(
+                              context,
+                              MotionSpec.state,
+                            ),
+                            switchInCurve: MotionSpec.decelerate,
+                            switchOutCurve: MotionSpec.accelerate,
+                            layoutBuilder: (currentChild, previousChildren) {
+                              return Stack(
+                                fit: StackFit.expand,
+                                children: [...previousChildren, ?currentChild],
+                              );
+                            },
+                            transitionBuilder: (child, animation) {
+                              final isIncoming =
+                                  child.key ==
+                                  ValueKey<int>(widget.transitionKey);
+                              final beginOffset = isIncoming
+                                  ? Offset(widget.transitionDirection * 0.16, 0)
+                                  : Offset(
+                                      widget.transitionDirection * -0.16,
+                                      0,
+                                    );
+                              final endOffset = isIncoming
+                                  ? Offset.zero
+                                  : Offset(
+                                      widget.transitionDirection * -0.08,
+                                      0,
+                                    );
+
+                              return SlideTransition(
+                                position: Tween<Offset>(
+                                  begin: beginOffset,
+                                  end: endOffset,
+                                ).animate(animation),
+                                child: FadeTransition(
+                                  opacity: animation,
+                                  child: child,
                                 ),
                               );
                             },
-                          ),
-                        ),
-                      // 午休 / 晚休格子：默认铺一层极淡的底（比课程卡弱得多，
-                      // 不抢注意力），时间栏只写标题。上沿时间就是上一节的末尾、
-                      // 下沿时间就是下一节的开始，那两条时间本来就标在相邻节次
-                      // 上——挪到格子里只是同一时刻换个位置，所以留在这里写反而
-                      // 等于让一套时间标注拆成两种排法。卡片层在格子之上，
-                      // 落进来的考试正好压在格子里。
-                      for (final layout in bandLayouts) ...[
-                        if (showBreakBandTint)
-                          Positioned(
-                            left: 0,
-                            top: layout.top,
-                            width: totalWidth,
-                            height: layout.height,
-                            child: IgnorePointer(
-                              child: ColoredBox(
-                                // 极淡一层就够：这里只用来区分「这不是课」，压得
-                                // 越重越像一块挡板。深色主题不叠加亮色，改用
-                                // 极低 alpha 的中性浅色，避免出现一大块灰紫。
-                                color: secondaryTextColor.withValues(
-                                  alpha: AppColors.isDark(context)
-                                      ? 0.045
-                                      : 0.035,
-                                ),
-                              ),
-                            ),
-                          ),
-                        Positioned(
-                          left: 0,
-                          top: layout.top,
-                          width: timeColumnWidth,
-                          height: layout.height,
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 1,
-                                  vertical: 1,
-                                ),
-                                child: Text(
-                                  layout.band.label,
-                                  key: ValueKey(
-                                    'schedule-band-label-${layout.gapIndex}',
-                                  ),
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  style: TextStyle(
-                                    fontSize: bandLabelFontSize,
-                                    height: 1,
-                                    fontWeight: FontWeight.w600,
-                                    color: secondaryTextColor.withValues(
-                                      alpha: 0.86,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                      // 进度底色（纯色 / 渐变）：今天列自顶部到当前时间铺底色，
-                      // 底缘即进度边界，线下保持裸背景。放在课程卡层之下，
-                      // 只染色空白格，不给已上过的课程卡蒙色调。
-                      if (nowIndicatorTop != null && progressFill != 'none')
-                        Positioned(
-                          left:
-                              timeColumnWidth +
-                              widget.highlightedDayIndex! * dayColumnWidth,
-                          top: 0,
-                          width: dayColumnWidth,
-                          height: nowIndicatorTop,
-                          child: IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: progressFill == 'gradient'
-                                    ? LinearGradient(
-                                        begin: Alignment.topCenter,
-                                        end: Alignment.bottomCenter,
-                                        colors: [
-                                          highlightEdgeColor.withValues(
-                                            alpha: 0.0,
+                            child: KeyedSubtree(
+                              key: ValueKey<int>(widget.transitionKey),
+                              child: Stack(
+                                children: [
+                                  // 全列底色为独立开关；进度底色（线下裸色）由
+                                  // 下方纯色/渐变区域负责，两者可叠加也可各自关闭。
+                                  if (widget.highlightedDayIndex != null &&
+                                      todayTint)
+                                    Positioned(
+                                      left:
+                                          timeColumnWidth +
+                                          widget.highlightedDayIndex! *
+                                              dayColumnWidth,
+                                      top: 0,
+                                      width: dayColumnWidth,
+                                      height: totalHeight,
+                                      child: IgnorePointer(
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: highlightColor,
                                           ),
-                                          highlightEdgeColor.withValues(
-                                            alpha: 0.45,
-                                          ),
-                                        ],
-                                      )
-                                    : null,
-                                color: progressFill == 'solid'
-                                    ? highlightColor
-                                    : null,
-                              ),
-                            ),
-                          ),
-                        ),
-                      Positioned.fill(
-                        child: AnimatedSwitcher(
-                          duration: MotionSpec.durationOf(
-                            context,
-                            MotionSpec.state,
-                          ),
-                          switchInCurve: MotionSpec.decelerate,
-                          switchOutCurve: MotionSpec.accelerate,
-                          layoutBuilder: (currentChild, previousChildren) {
-                            return Stack(
-                              fit: StackFit.expand,
-                              children: [...previousChildren, ?currentChild],
-                            );
-                          },
-                          transitionBuilder: (child, animation) {
-                            final isIncoming =
-                                child.key ==
-                                ValueKey<int>(widget.transitionKey);
-                            final beginOffset = isIncoming
-                                ? Offset(widget.transitionDirection * 0.16, 0)
-                                : Offset(widget.transitionDirection * -0.16, 0);
-                            final endOffset = isIncoming
-                                ? Offset.zero
-                                : Offset(widget.transitionDirection * -0.08, 0);
-
-                            return SlideTransition(
-                              position: Tween<Offset>(
-                                begin: beginOffset,
-                                end: endOffset,
-                              ).animate(animation),
-                              child: FadeTransition(
-                                opacity: animation,
-                                child: child,
-                              ),
-                            );
-                          },
-                          child: KeyedSubtree(
-                            key: ValueKey<int>(widget.transitionKey),
-                            child: Stack(
-                              children: [
-                                // 全列底色为独立开关；进度底色（线下裸色）由
-                                // 下方纯色/渐变区域负责，两者可叠加也可各自关闭。
-                                if (widget.highlightedDayIndex != null &&
-                                    todayTint)
-                                  Positioned(
-                                    left:
-                                        timeColumnWidth +
-                                        widget.highlightedDayIndex! *
-                                            dayColumnWidth,
-                                    top: 0,
-                                    width: dayColumnWidth,
-                                    height: totalHeight,
-                                    child: IgnorePointer(
-                                      child: DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          color: highlightColor,
                                         ),
                                       ),
                                     ),
-                                  ),
-                                if (showEdge)
-                                  Positioned(
-                                    left:
-                                        timeColumnWidth +
-                                        widget.highlightedDayIndex! *
-                                            dayColumnWidth,
-                                    top: 0,
-                                    width: 2,
-                                    height: edgeHeight,
-                                    child: _buildTodayColumnEdge(
-                                      followHeight: edgeFollowHeight,
-                                      edgeColor: highlightEdgeColor,
-                                      gradientToRight: true,
+                                  if (showEdge)
+                                    Positioned(
+                                      left:
+                                          timeColumnWidth +
+                                          widget.highlightedDayIndex! *
+                                              dayColumnWidth,
+                                      top: 0,
+                                      width: 2,
+                                      height: edgeHeight,
+                                      child: _buildTodayColumnEdge(
+                                        followHeight: edgeFollowHeight,
+                                        edgeColor: highlightEdgeColor,
+                                        gradientToRight: true,
+                                      ),
                                     ),
-                                  ),
-                                if (showEdge)
-                                  Positioned(
-                                    left:
-                                        timeColumnWidth +
-                                        (widget.highlightedDayIndex! + 1) *
-                                            dayColumnWidth -
-                                        2,
-                                    top: 0,
-                                    width: 2,
-                                    height: edgeHeight,
-                                    child: _buildTodayColumnEdge(
-                                      followHeight: edgeFollowHeight,
-                                      edgeColor: highlightEdgeColor,
-                                      gradientToRight: false,
+                                  if (showEdge)
+                                    Positioned(
+                                      left:
+                                          timeColumnWidth +
+                                          (widget.highlightedDayIndex! + 1) *
+                                              dayColumnWidth -
+                                          2,
+                                      top: 0,
+                                      width: 2,
+                                      height: edgeHeight,
+                                      child: _buildTodayColumnEdge(
+                                        followHeight: edgeFollowHeight,
+                                        edgeColor: highlightEdgeColor,
+                                        gradientToRight: false,
+                                      ),
                                     ),
-                                  ),
-                                for (
-                                  var index = 0;
-                                  index < widget.days.length;
-                                  index++
-                                )
-                                  Positioned(
-                                    left:
-                                        timeColumnWidth +
-                                        index * dayColumnWidth,
-                                    top: 0,
-                                    width: dayColumnWidth,
-                                    height: headerHeight,
-                                    child: Center(
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            compactMode
-                                                ? widget.days[index]
-                                                      .replaceFirst('周', '')
-                                                : widget.days[index],
-                                            style: TextStyle(
-                                              color:
-                                                  widget.highlightedDayIndex ==
-                                                      index
-                                                  ? primaryTextColor
-                                                  : secondaryTextColor,
-                                              fontWeight: FontWeight.w700,
-                                              fontSize:
-                                                  (dayColumnWidth *
-                                                          (compactMode
-                                                              ? 0.24
-                                                              : 0.13))
-                                                      .clamp(
-                                                        compactMode
-                                                            ? 10.0
-                                                            : 12.0,
-                                                        compactMode
-                                                            ? 13.0
-                                                            : 16.0,
-                                                      )
-                                                      .toDouble(),
-                                            ),
-                                          ),
-                                          if (hasHeaderDates) ...[
-                                            SizedBox(
-                                              height: compactMode ? 2 : 4,
-                                            ),
+                                  for (
+                                    var index = 0;
+                                    index < widget.days.length;
+                                    index++
+                                  )
+                                    Positioned(
+                                      left:
+                                          timeColumnWidth +
+                                          index * dayColumnWidth,
+                                      top: 0,
+                                      width: dayColumnWidth,
+                                      height: headerHeight,
+                                      child: Center(
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
                                             Text(
-                                              widget.headerDates![index],
+                                              compactMode
+                                                  ? widget.days[index]
+                                                        .replaceFirst('周', '')
+                                                  : widget.days[index],
                                               style: TextStyle(
                                                 color:
-                                                    (widget.highlightedDayIndex ==
-                                                                index
-                                                            ? primaryTextColor
-                                                            : secondaryTextColor)
-                                                        .withValues(
-                                                          alpha: 0.88,
-                                                        ),
-                                                fontWeight: FontWeight.w600,
+                                                    widget.highlightedDayIndex ==
+                                                        index
+                                                    ? primaryTextColor
+                                                    : secondaryTextColor,
+                                                fontWeight: FontWeight.w700,
                                                 fontSize:
                                                     (dayColumnWidth *
                                                             (compactMode
-                                                                ? 0.16
-                                                                : 0.1))
+                                                                ? 0.24
+                                                                : 0.13))
                                                         .clamp(
-                                                          compactMode
-                                                              ? 8.0
-                                                              : 10.0,
                                                           compactMode
                                                               ? 10.0
                                                               : 12.0,
+                                                          compactMode
+                                                              ? 13.0
+                                                              : 16.0,
                                                         )
                                                         .toDouble(),
                                               ),
                                             ),
+                                            if (hasHeaderDates) ...[
+                                              SizedBox(
+                                                height: compactMode ? 2 : 4,
+                                              ),
+                                              Text(
+                                                widget.headerDates![index],
+                                                style: TextStyle(
+                                                  color:
+                                                      (widget.highlightedDayIndex ==
+                                                                  index
+                                                              ? primaryTextColor
+                                                              : secondaryTextColor)
+                                                          .withValues(
+                                                            alpha: 0.88,
+                                                          ),
+                                                  fontWeight: FontWeight.w600,
+                                                  fontSize:
+                                                      (dayColumnWidth *
+                                                              (compactMode
+                                                                  ? 0.16
+                                                                  : 0.1))
+                                                          .clamp(
+                                                            compactMode
+                                                                ? 8.0
+                                                                : 10.0,
+                                                            compactMode
+                                                                ? 10.0
+                                                                : 12.0,
+                                                          )
+                                                          .toDouble(),
+                                                ),
+                                              ),
+                                            ],
                                           ],
-                                        ],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                for (final peer in widget.peerOverlayCourses)
-                                  Positioned(
-                                    left:
-                                        timeColumnWidth +
-                                        peer.dayIndex * dayColumnWidth +
-                                        courseInset,
-                                    top:
-                                        sectionTop(peer.startSection) +
-                                        courseInset,
-                                    width: dayColumnWidth - courseInset * 2,
-                                    height:
-                                        sectionHeight(
-                                          peer.startSection,
-                                          peer.sectionCount,
-                                        ) -
-                                        courseInset * 2,
-                                    child: _PeerOverlayCard(peer: peer),
-                                  ),
-                                for (
-                                  var courseIndex = 0;
-                                  courseIndex < widget.courses.length;
-                                  courseIndex++
-                                )
-                                  Positioned(
-                                    left:
-                                        timeColumnWidth +
-                                        widget.courses[courseIndex].dayIndex *
-                                            dayColumnWidth +
-                                        courseInset +
-                                        math.min(
-                                              overlapLayers[courseIndex],
-                                              3,
-                                            ) *
-                                            overlapStep,
-                                    top:
-                                        courseTop(widget.courses[courseIndex]) +
-                                        courseInset +
-                                        math.min(
-                                              overlapLayers[courseIndex],
-                                              3,
-                                            ) *
-                                            overlapStep,
-                                    width: dayColumnWidth - courseInset * 2,
-                                    height:
-                                        courseHeight(
-                                          widget.courses[courseIndex],
-                                        ) -
-                                        courseInset * 2,
-                                    child: Builder(
-                                      builder: (context) {
-                                        final course =
-                                            widget.courses[courseIndex];
-                                        final hasOverlap =
-                                            _hasOverlappingCourse(course);
-                                        // 课表卡片按设置移除冗余的「江阴」、并把全角括号
-                                        // 换成半角；详情页、编辑器与存档都不受影响。
-                                        final halfWidthBrackets = AppScope.of(
-                                          context,
-                                        ).settings.halfWidthBracketsInSchedule;
-                                        final useAbbreviations = AppScope.of(
-                                          context,
-                                        ).settings.useCourseAbbreviations;
-                                        final displayTitle = scheduleCardText(
-                                          courseDisplayName(
-                                            course.title,
-                                            useAbbreviations: useAbbreviations,
-                                          ),
-                                          halfWidthBrackets: halfWidthBrackets,
-                                        );
-                                        final displayNote = scheduleCardText(
-                                          course.noteForWeek(
-                                            widget.currentWeek,
-                                          ),
-                                          halfWidthBrackets: halfWidthBrackets,
-                                        );
-                                        final displayLocation =
-                                            scheduleCardText(
-                                              _scheduleCardLocation(
-                                                course.location,
-                                                hideJiangyin:
-                                                    AppScope.of(context)
-                                                        .settings
-                                                        .hideJiangyinInSchedule,
-                                              ),
-                                              halfWidthBrackets:
-                                                  halfWidthBrackets,
-                                            );
-                                        // 卡片实际底色（配色集 / 单课覆盖 / 深浅色换算之后的
-                                        // 那一版）：正文与副行墨色按它的亮度逐卡选取，用户自选
-                                        // 任意课程色时也不会出现白字压浅底。
-                                        final cardSurface =
-                                            AppColors.courseCardColor(
-                                              context,
-                                              course.color,
-                                              colorSet: AppScope.of(
+                                  for (final peer in widget.peerOverlayCourses)
+                                    Positioned(
+                                      left:
+                                          timeColumnWidth +
+                                          peer.dayIndex * dayColumnWidth +
+                                          courseInset,
+                                      top:
+                                          sectionTop(peer.startSection) +
+                                          courseInset,
+                                      width: dayColumnWidth - courseInset * 2,
+                                      height:
+                                          sectionHeight(
+                                            peer.startSection,
+                                            peer.sectionCount,
+                                          ) -
+                                          courseInset * 2,
+                                      child: _PeerOverlayCard(peer: peer),
+                                    ),
+                                  for (
+                                    var courseIndex = 0;
+                                    courseIndex < widget.courses.length;
+                                    courseIndex++
+                                  )
+                                    Positioned(
+                                      left:
+                                          timeColumnWidth +
+                                          widget.courses[courseIndex].dayIndex *
+                                              dayColumnWidth +
+                                          courseInset +
+                                          math.min(
+                                                overlapLayers[courseIndex],
+                                                3,
+                                              ) *
+                                              overlapStep,
+                                      top:
+                                          courseTop(
+                                            widget.courses[courseIndex],
+                                          ) +
+                                          courseInset +
+                                          math.min(
+                                                overlapLayers[courseIndex],
+                                                3,
+                                              ) *
+                                              overlapStep,
+                                      width: dayColumnWidth - courseInset * 2,
+                                      height:
+                                          courseHeight(
+                                            widget.courses[courseIndex],
+                                          ) -
+                                          courseInset * 2,
+                                      child: Builder(
+                                        builder: (context) {
+                                          final course =
+                                              widget.courses[courseIndex];
+                                          final hasOverlap =
+                                              _hasOverlappingCourse(course);
+                                          // 课表卡片按设置移除冗余的「江阴」、并把全角括号
+                                          // 换成半角；详情页、编辑器与存档都不受影响。
+                                          final halfWidthBrackets =
+                                              AppScope.of(context)
+                                                  .settings
+                                                  .halfWidthBracketsInSchedule;
+                                          final useAbbreviations = AppScope.of(
+                                            context,
+                                          ).settings.useCourseAbbreviations;
+                                          final displayTitle = scheduleCardText(
+                                            courseDisplayName(
+                                              course.title,
+                                              useAbbreviations:
+                                                  useAbbreviations,
+                                            ),
+                                            halfWidthBrackets:
+                                                halfWidthBrackets,
+                                          );
+                                          final displayNote = scheduleCardText(
+                                            course.noteForWeek(
+                                              widget.currentWeek,
+                                            ),
+                                            halfWidthBrackets:
+                                                halfWidthBrackets,
+                                          );
+                                          final displayLocation =
+                                              scheduleCardText(
+                                                _scheduleCardLocation(
+                                                  course.location,
+                                                  hideJiangyin:
+                                                      AppScope.of(context)
+                                                          .settings
+                                                          .hideJiangyinInSchedule,
+                                                ),
+                                                halfWidthBrackets:
+                                                    halfWidthBrackets,
+                                              );
+                                          // 卡片实际底色（配色集 / 单课覆盖 / 深浅色换算之后的
+                                          // 那一版）：正文与副行墨色按它的亮度逐卡选取，用户自选
+                                          // 任意课程色时也不会出现白字压浅底。
+                                          final baseCardSurface =
+                                              AppColors.courseCardColor(
                                                 context,
-                                              ).settings.activeCourseColorSet,
-                                              customColorValue:
-                                                  resolveCourseColorOverrideValue(
-                                                    AppScope.of(context)
-                                                        .settings
-                                                        .courseColorOverrides,
-                                                    courseColorIdentity(course),
-                                                    week: widget.currentWeek,
-                                                    dayIndex: course.dayIndex,
-                                                    startSection:
-                                                        course.startSection,
+                                                course.color,
+                                                colorSet: AppScope.of(
+                                                  context,
+                                                ).settings.activeCourseColorSet,
+                                                customColorValue:
+                                                    resolveCourseColorOverrideValue(
+                                                      AppScope.of(context)
+                                                          .settings
+                                                          .courseColorOverrides,
+                                                      courseColorIdentity(
+                                                        course,
+                                                      ),
+                                                      week: widget.currentWeek,
+                                                      dayIndex: course.dayIndex,
+                                                      startSection:
+                                                          course.startSection,
+                                                    ),
+                                              );
+                                          // 桌面宽屏：低饱和底色 + 左侧 3px 指示条 +
+                                          // 选中描边。手机端保持原有高亮卡片与交互。
+                                          final desktopCards = WindowWidth.of(
+                                            MediaQuery.sizeOf(context).width,
+                                          ).replacesHeaderWithToolbar;
+                                          final cardSurface = desktopCards
+                                              ? desktopCourseSurface(
+                                                  baseCardSurface,
+                                                  dark: AppColors.isDark(
+                                                    context,
                                                   ),
-                                            );
-                                        return Semantics(
-                                          button: true,
-                                          label:
-                                              '${course.title}，星期${course.dayIndex + 1}，'
-                                              '第${course.startSection + 1}-${course.endSection}节'
-                                              '${course.location.isEmpty ? '' : '，${course.location}'}',
-                                          child: Hero(
-                                            tag: scheduleCourseHeroTag(course),
-                                            child: Material(
-                                              color: Colors.transparent,
-                                              child: InkWell(
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                      courseRadius,
-                                                    ),
-                                                onTap: () =>
-                                                    _showCourseDetails(course),
-                                                onSecondaryTapUp: (details) =>
-                                                    _showCourseContextMenu(
-                                                      course,
-                                                      details.globalPosition,
-                                                    ),
-                                                child: Ink(
-                                                  decoration: BoxDecoration(
-                                                    color: cardSurface,
+                                                )
+                                              : baseCardSurface;
+                                          final selected =
+                                              desktopCards &&
+                                              widget.selectedCourseKey !=
+                                                  null &&
+                                              widget.selectedCourseKey ==
+                                                  courseOrderIdentity(course);
+                                          final cardIndicator = desktopCards
+                                              ? desktopCourseIndicator(
+                                                  cardSurface,
+                                                )
+                                              : null;
+                                          final hoverText = [
+                                            course.title,
+                                            if (course.teacher.isNotEmpty)
+                                              '教师：${course.teacher}',
+                                            if (displayLocation.isNotEmpty)
+                                              '教室：$displayLocation',
+                                            _formatWeeks(course.activeWeeks),
+                                          ].join('\n');
+                                          return Tooltip(
+                                            message: hoverText,
+                                            waitDuration: const Duration(
+                                              milliseconds: 300,
+                                            ),
+                                            preferBelow: false,
+                                            child: Semantics(
+                                              button: true,
+                                              label:
+                                                  '${course.title}，星期${course.dayIndex + 1}，'
+                                                  '第${course.startSection + 1}-${course.endSection}节'
+                                                  '${course.location.isEmpty ? '' : '，${course.location}'}',
+                                              child: Hero(
+                                                tag: scheduleCourseHeroTag(
+                                                  course,
+                                                ),
+                                                child: Material(
+                                                  color: Colors.transparent,
+                                                  child: InkWell(
                                                     borderRadius:
                                                         BorderRadius.circular(
                                                           courseRadius,
                                                         ),
-                                                    border: Border.all(
-                                                      color:
-                                                          AppColors.isDark(
-                                                            context,
-                                                          )
-                                                          ? const Color(
-                                                              0x3AFFFFFF,
-                                                            )
-                                                          : const Color(
-                                                              0x220F172A,
-                                                            ),
-                                                      width: 0.8,
-                                                    ),
-                                                    boxShadow: const [
-                                                      BoxShadow(
-                                                        color: Color(
-                                                          0x16000000,
+                                                    onTap: () =>
+                                                        _handleCourseTap(
+                                                          course,
                                                         ),
-                                                        blurRadius: 12,
-                                                        offset: Offset(0, 6),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                  child: LayoutBuilder(
-                                                    builder: (context, cardConstraints) {
-                                                      // 左右内边距压到与行高计算共用的下限
-                                                      // [minScheduleCardPadding]：卡片里能放字的宽度
-                                                      // 尽可能大，断行更少；并且仍只由列宽决定，
-                                                      // 不按单张卡片的内容二次收缩（否则同一门课在
-                                                      // 不同天会断在不同位置）。
-                                                      final cardPadding =
-                                                          minScheduleCardPadding;
-                                                      // 节次行与地点行同一字号（metaFontSize）：
-                                                      // 两者在卡片里是同一层信息，字号必须一致；
-                                                      // 宽度不足时换行，不再缩小或裁剪。
-                                                      final cardSectionStyle =
-                                                          TextStyle(
-                                                            fontSize:
-                                                                metaFontSize,
-                                                            color:
-                                                                courseCardMutedInk(
-                                                                  cardSurface,
+                                                    onSecondaryTapUp: (details) =>
+                                                        _showCourseContextMenu(
+                                                          course,
+                                                          details
+                                                              .globalPosition,
+                                                        ),
+                                                    child: Ink(
+                                                      decoration: BoxDecoration(
+                                                        color: cardSurface,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              courseRadius,
+                                                            ),
+                                                        border: Border.all(
+                                                          color: selected
+                                                              ? AppColors.accentDeep(
+                                                                  context,
+                                                                )
+                                                              : AppColors.isDark(
+                                                                  context,
+                                                                )
+                                                              ? const Color(
+                                                                  0x3AFFFFFF,
+                                                                )
+                                                              : const Color(
+                                                                  0x220F172A,
                                                                 ),
-                                                            fontWeight:
-                                                                FontWeight.w500,
-                                                            height: 1.25,
-                                                          );
-                                                      final cardSectionText =
-                                                          _formatCardSectionRange(
-                                                            course,
-                                                          );
-                                                      // —— 样式与缩放信息提到这里定义（原本在
-                                                      // Padding 内部的 LayoutBuilder 里）。因为
-                                                      // 接下来要按「课程名差多少」决定左右内边距，
-                                                      // 而内边距必须在 Padding 那一层就定好。
-                                                      // 样式只有这一份：量宽度与画文字共用。
-                                                      final scaler =
-                                                          MediaQuery.textScalerOf(
-                                                            context,
-                                                          );
-                                                      final textDirection =
-                                                          Directionality.of(
-                                                            context,
-                                                          );
-                                                      // 课程名比基准字号大 1：
-                                                      // schedule_row_height.dart 里的同名
-                                                      // 样式要同步，否则"算"与"画"不一致。
-                                                      final titleSize =
-                                                          (compactMode
-                                                              ? titleFontSize -
-                                                                    0.4
-                                                              : titleFontSize) +
-                                                          1.0;
-                                                      final titleStyle = TextStyle(
-                                                        color: courseCardInk(
-                                                          cardSurface,
+                                                          width: selected
+                                                              ? 2
+                                                              : 0.8,
                                                         ),
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        fontSize: titleSize,
-                                                        // 行距比原来宽一半：课程名折成
-                                                        // 两三行时，行与行贴在一起很难
-                                                        // 扫读（空白是 行高-1，即
-                                                        // 0.28→0.42、紧凑 0.08→0.12）。
-                                                        // 改这里必须同步改
-                                                        // schedule_row_height.dart 里
-                                                        // 同一份样式，否则"算出来放得下、
-                                                        // 画出来却挤"。
-                                                        height: compactMode
-                                                            ? 1.12
-                                                            : 1.42,
-                                                      );
-                                                      final metaStyle = TextStyle(
-                                                        fontSize: metaFontSize,
-                                                        color:
-                                                            courseCardMutedInk(
-                                                              cardSurface,
-                                                            ),
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                        height: 1.25,
-                                                      );
-                                                      // 内边距已在上面按列宽定好并固定下来：这里不再
-                                                      // 按「课程名差多少字」逐张收紧，保证同一列里
-                                                      // 所有卡片的文本可用宽度一致、断行位置一致。
-                                                      final indicatorSize = math.min(
-                                                        10.0,
-                                                        math.max(
-                                                          6.0,
-                                                          math.min(
-                                                                cardConstraints
-                                                                    .maxWidth,
-                                                                cardConstraints
-                                                                    .maxHeight,
-                                                              ) *
-                                                              0.12,
-                                                        ),
-                                                      );
-                                                      final indicatorInset =
-                                                          math.min(
-                                                            6.0,
-                                                            math.max(
-                                                              courseInset *
-                                                                  0.65,
-                                                              3.0,
-                                                            ),
-                                                          );
-                                                      final indicatorWidth =
-                                                          math.min(
-                                                            16.0,
-                                                            math.max(
-                                                              indicatorSize *
-                                                                  1.55,
-                                                              10.0,
-                                                            ),
-                                                          );
-                                                      final indicatorHeight =
-                                                          math.min(
-                                                            7.0,
-                                                            math.max(
-                                                              indicatorSize *
-                                                                  0.6,
-                                                              4.0,
-                                                            ),
-                                                          );
-
-                                                      return Stack(
-                                                        clipBehavior: Clip.none,
-                                                        children: [
-                                                          Padding(
-                                                            // 上下内边距同样压到最小值，把高度尽量
-                                                            // 让给课程名，多出来的几像素常常正好够一行。
-                                                            padding: EdgeInsets.fromLTRB(
-                                                              cardPadding,
-                                                              minScheduleCardPadding +
-                                                                  (hasOverlap
-                                                                      ? indicatorHeight +
-                                                                            indicatorInset
-                                                                      : 0),
-                                                              cardPadding,
-                                                              minScheduleCardPadding,
-                                                            ),
-                                                            child: LayoutBuilder(
-                                                              builder:
-                                                                  (
+                                                        boxShadow: [
+                                                          BoxShadow(
+                                                            color: selected
+                                                                ? AppColors.accentDeep(
                                                                     context,
-                                                                    textConstraints,
-                                                                  ) {
-                                                                    // 标题样式、缩放信息、
-                                                                    // metaStyle 都在 Padding
-                                                                    // 外层定义好了（那里要先按
-                                                                    // 「课程名差多少」决定左右
-                                                                    // 内边距，见 textFit）：
-                                                                    // 这里直接复用，量行高与画
-                                                                    // 文字共用同一份，不会两处
-                                                                    // 不一致。
-                                                                    // Account for the actual font and accessibility scale.
-                                                                    final painter = TextPainter(
-                                                                      text: TextSpan(
-                                                                        text:
-                                                                            '课',
-                                                                        style:
-                                                                            titleStyle,
-                                                                      ),
-                                                                      textDirection:
-                                                                          textDirection,
-                                                                      textScaler:
-                                                                          scaler,
-                                                                    )..layout();
-                                                                    final lineHeight =
-                                                                        painter
-                                                                            .height;
-                                                                    painter
-                                                                        .dispose();
-                                                                    // —— 先量后画：底部必显示区（节次行 / 教室行 / 备注行）
-                                                                    // 先预留，剩下的高度全部按「实际能装几行」分给标题。
-                                                                    final metaLineHeight = measureLineHeight(
-                                                                      style:
-                                                                          metaStyle,
-                                                                      textScaler:
-                                                                          scaler,
-                                                                      textDirection:
-                                                                          textDirection,
-                                                                    );
-                                                                    final sectionGap =
-                                                                        courseInset *
-                                                                        (compactMode
-                                                                            ? 0.2
-                                                                            : 0.4);
-                                                                    final locationGap =
-                                                                        courseInset *
-                                                                        (compactMode
-                                                                            ? 0.2
-                                                                            : 0.35);
-                                                                    final hasLocation = course
-                                                                        .location
-                                                                        .isNotEmpty;
-                                                                    final showNoteLine =
-                                                                        !compactMode &&
-                                                                        course.hasNoteForWeek(
-                                                                          widget
-                                                                              .currentWeek,
-                                                                        );
-                                                                    // 备注行固定一行，优先于标题预留（与渲染顺序一致）。
-                                                                    final noteReserve =
-                                                                        showNoteLine
-                                                                        ? bodyFontSize *
-                                                                                  1.25 +
-                                                                              courseInset *
-                                                                                  0.28
-                                                                        : 0.0;
-                                                                    // —— 空间分配：节次行固定，标题与教室「按需求比例」共享剩余高度。
-                                                                    // 关键：不再给任何一方设人为上限（过去的 3 行 / 1 行上限
-                                                                    // 就是「空间够也省略」的根源），只在真的不够时按比例压缩，
-                                                                    // 并各自保证至少一行、整行省略。
-                                                                    final neededTitleLines = measureNeededLines(
-                                                                      text:
-                                                                          displayTitle,
-                                                                      style:
-                                                                          titleStyle,
-                                                                      maxWidth:
-                                                                          textConstraints
-                                                                              .maxWidth,
-                                                                      textScaler:
-                                                                          scaler,
-                                                                      textDirection:
-                                                                          textDirection,
-                                                                    );
-                                                                    final neededLocationLines =
-                                                                        hasLocation
-                                                                        ? measureNeededLines(
-                                                                            text:
-                                                                                displayLocation,
-                                                                            style:
-                                                                                metaStyle,
-                                                                            maxWidth:
-                                                                                textConstraints.maxWidth,
-                                                                            textScaler:
-                                                                                scaler,
-                                                                            textDirection:
-                                                                                textDirection,
-                                                                          )
-                                                                        : 0;
-                                                                    // 节次行（固定）+ 备注行（固定）之外的可用高度。
-                                                                    // 节次行关掉后不再预留，这段高度留给课程名与教室。
-                                                                    // 节次行允许换行，所以按它实际需要的行数（1~2）
-                                                                    // 预留，避免换行时把标题挤到溢出的同时，
-                                                                    // 也不需要所有卡片都多留一行。
-                                                                    final neededSectionLines =
-                                                                        showCardSectionRange
-                                                                        ? measureNeededLines(
-                                                                            text:
-                                                                                cardSectionText,
-                                                                            style:
-                                                                                cardSectionStyle,
-                                                                            maxWidth:
-                                                                                textConstraints.maxWidth,
-                                                                            textScaler:
-                                                                                scaler,
-                                                                            textDirection:
-                                                                                textDirection,
-                                                                          ).clamp(
-                                                                            1,
-                                                                            2,
-                                                                          )
-                                                                        : 0;
-                                                                    final sectionReserve =
-                                                                        neededSectionLines >
-                                                                            0
-                                                                        ? metaLineHeight *
-                                                                                  neededSectionLines +
-                                                                              sectionGap
-                                                                        : 0.0;
-                                                                    final roomForMeta =
-                                                                        textConstraints
-                                                                            .maxHeight >=
-                                                                        sectionReserve +
-                                                                            lineHeight;
-                                                                    final sharedHeight =
-                                                                        textConstraints
-                                                                            .maxHeight -
-                                                                        (roomForMeta
-                                                                            ? sectionReserve
-                                                                            : 0.0) -
-                                                                        (roomForMeta
-                                                                            ? noteReserve
-                                                                            : 0.0);
-                                                                    // 教室优先：先扣掉课程名保底 1 行，剩余高度优先给教室，最后才回填课程名；
-                                                                    // 连两行都放不下时教室整行隐藏（subLines = 0）。
-                                                                    // 详见 allocateLines 的说明表。
-                                                                    final allocation = allocateLines(
-                                                                      availableHeight:
-                                                                          sharedHeight,
-                                                                      titleLineHeight:
-                                                                          lineHeight,
-                                                                      subLineHeight:
-                                                                          metaLineHeight,
-                                                                      neededTitleLines:
-                                                                          neededTitleLines,
-                                                                      neededSubLines:
-                                                                          neededLocationLines,
-                                                                      gap:
-                                                                          locationGap,
-                                                                      hasSub:
-                                                                          hasLocation,
-                                                                      // 课程名优先：放不下时先把课程名要的行数给足，
-                                                                      // 教室行退到剩余空间，而不是把课程名压成一行截断。
-                                                                      titleFirst:
-                                                                          true,
-                                                                    );
-                                                                    final titleLines =
-                                                                        allocation
-                                                                            .titleLines;
-                                                                    final locationMaxLines =
-                                                                        allocation
-                                                                            .subLines;
-                                                                    if (!roomForMeta) {
-                                                                      // ClipRect 只是极端兜底（可用高度不足一行时），
-                                                                      // 正常情况 titleLines × lineHeight 恰好放得下。
-                                                                      return ClipRect(
-                                                                        child: Text(
-                                                                          displayTitle,
-                                                                          maxLines:
-                                                                              titleLines,
-                                                                          overflow:
-                                                                              TextOverflow.clip,
-                                                                          style:
-                                                                              titleStyle,
-                                                                        ),
-                                                                      );
-                                                                    }
-                                                                    return Column(
-                                                                      crossAxisAlignment:
-                                                                          CrossAxisAlignment
-                                                                              .start,
-                                                                      children: [
-                                                                        Expanded(
-                                                                          child: Column(
-                                                                            crossAxisAlignment:
-                                                                                CrossAxisAlignment.start,
-                                                                            children: [
-                                                                              Flexible(
-                                                                                child: _buildTitleText(
-                                                                                  displayTitle: displayTitle,
-                                                                                  // 分组名要和标题走同一套显示处理（半角括号、罗马数字），
-                                                                                  // 否则标题里已是半角、分组名还是全角，尾部匹配不上就拆不开。
-                                                                                  groupName: scheduleCardText(
-                                                                                    course.groupName,
-                                                                                    halfWidthBrackets: halfWidthBrackets,
-                                                                                  ),
-                                                                                  maxLines: titleLines,
-                                                                                  neededLines: neededTitleLines,
-                                                                                  style: titleStyle,
-                                                                                ),
-                                                                              ),
-                                                                              if (!compactMode &&
-                                                                                  course.hasNoteForWeek(
-                                                                                    widget.currentWeek,
-                                                                                  )) ...[
-                                                                                SizedBox(
-                                                                                  height:
-                                                                                      courseInset *
-                                                                                      0.28,
-                                                                                ),
-                                                                                Flexible(
-                                                                                  child: Text(
-                                                                                    displayNote,
-                                                                                    maxLines: 1,
-                                                                                    overflow: TextOverflow.ellipsis,
-                                                                                    style: TextStyle(
-                                                                                      fontSize: bodyFontSize,
-                                                                                      color: secondaryTextColor,
-                                                                                    ),
-                                                                                  ),
-                                                                                ),
-                                                                              ],
-                                                                            ],
-                                                                          ),
-                                                                        ),
-                                                                        // 教室固定单行，紧贴「1-2节」上方，
-                                                                        // 中间腾出的高度全部留给课程名。
-                                                                        if (course.location.isNotEmpty &&
-                                                                            locationMaxLines >
-                                                                                0) ...[
-                                                                          SizedBox(
-                                                                            height:
-                                                                                courseInset *
-                                                                                (compactMode
-                                                                                    ? 0.2
-                                                                                    : 0.35),
-                                                                          ),
-                                                                          _buildMetaLine(
-                                                                            text:
-                                                                                displayLocation,
-                                                                            fontSize:
-                                                                                metaFontSize,
-                                                                            color:
-                                                                                secondaryTextColor,
-                                                                            maxLines:
-                                                                                locationMaxLines,
-                                                                          ),
-                                                                        ],
-                                                                        if (showCardSectionRange) ...[
-                                                                          SizedBox(
-                                                                            height:
-                                                                                courseInset *
-                                                                                (compactMode
-                                                                                    ? 0.2
-                                                                                    : 0.4),
-                                                                          ),
-                                                                          // 节次行固定贴在卡片最底部（前面的 Expanded
-                                                                          // 占满剩余高度），与地点行同字号、允许换行，
-                                                                          // 不缩小也不裁剪。
-                                                                          Text(
-                                                                            cardSectionText,
-                                                                            maxLines:
-                                                                                2,
-                                                                            softWrap:
-                                                                                true,
-                                                                            overflow:
-                                                                                TextOverflow.clip,
-                                                                            style:
-                                                                                cardSectionStyle,
-                                                                          ),
-                                                                        ],
-                                                                      ],
-                                                                    );
-                                                                  },
-                                                            ),
-                                                          ),
-                                                          if (hasOverlap)
-                                                            Positioned(
-                                                              top:
-                                                                  indicatorInset,
-                                                              left:
-                                                                  indicatorInset,
-                                                              child: IgnorePointer(
-                                                                child: Container(
-                                                                  width:
-                                                                      indicatorWidth,
-                                                                  height:
-                                                                      indicatorHeight,
-                                                                  decoration: BoxDecoration(
-                                                                    color:
-                                                                        overlapIndicatorColor,
-                                                                    borderRadius:
-                                                                        BorderRadius.circular(
-                                                                          indicatorHeight /
-                                                                              2,
-                                                                        ),
-                                                                  ),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          if (course.hasNoteForWeek(
-                                                                widget
-                                                                    .currentWeek,
-                                                              ) &&
-                                                              AppScope.of(
-                                                                    context,
+                                                                  ).withValues(
+                                                                    alpha: 0.20,
                                                                   )
-                                                                  .settings
-                                                                  .showNoteStar)
-                                                            Positioned(
-                                                              top: compactMode
-                                                                  ? -7.5
-                                                                  : -9,
-                                                              right: compactMode
-                                                                  ? -7.5
-                                                                  : -9,
-                                                              child: IgnorePointer(
-                                                                child: Container(
-                                                                  padding:
-                                                                      const EdgeInsets.all(
-                                                                        2,
-                                                                      ),
-                                                                  decoration: BoxDecoration(
-                                                                    color:
-                                                                        AppColors.card(
-                                                                          context,
-                                                                        ),
-                                                                    shape: BoxShape
-                                                                        .circle,
+                                                                : const Color(
+                                                                    0x16000000,
                                                                   ),
-                                                                  child: Icon(
-                                                                    Icons
-                                                                        .star_rounded,
-                                                                    size:
-                                                                        compactMode
-                                                                        ? 11
-                                                                        : 14,
-                                                                    color: AppColors
-                                                                        .primaryDeep,
-                                                                  ),
+                                                            blurRadius: selected
+                                                                ? 16
+                                                                : 12,
+                                                            offset:
+                                                                const Offset(
+                                                                  0,
+                                                                  6,
                                                                 ),
-                                                              ),
-                                                            ),
-                                                          Positioned(
-                                                            right: 4,
-                                                            bottom: 4,
-                                                            child: _CourseTodoDot(
-                                                              courseKey:
-                                                                  agendaCourseKeyOf(
-                                                                    course,
-                                                                  ),
-                                                            ),
                                                           ),
                                                         ],
-                                                      );
-                                                    },
+                                                      ),
+                                                      child: LayoutBuilder(
+                                                        builder:
+                                                            (
+                                                              context,
+                                                              cardConstraints,
+                                                            ) {
+                                                              // 左右内边距压到与行高计算共用的下限
+                                                              // [minScheduleCardPadding]：卡片里能放字的宽度
+                                                              // 尽可能大，断行更少；并且仍只由列宽决定，
+                                                              // 不按单张卡片的内容二次收缩（否则同一门课在
+                                                              // 不同天会断在不同位置）。
+                                                              final cardPadding =
+                                                                  minScheduleCardPadding;
+                                                              // 节次行与地点行同一字号（metaFontSize）：
+                                                              // 两者在卡片里是同一层信息，字号必须一致；
+                                                              // 宽度不足时换行，不再缩小或裁剪。
+                                                              final cardSectionStyle = TextStyle(
+                                                                fontSize:
+                                                                    metaFontSize,
+                                                                color:
+                                                                    courseCardMutedInk(
+                                                                      cardSurface,
+                                                                    ),
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w500,
+                                                                height: 1.25,
+                                                              );
+                                                              final cardSectionText =
+                                                                  _formatCardSectionRange(
+                                                                    course,
+                                                                  );
+                                                              // —— 样式与缩放信息提到这里定义（原本在
+                                                              // Padding 内部的 LayoutBuilder 里）。因为
+                                                              // 接下来要按「课程名差多少」决定左右内边距，
+                                                              // 而内边距必须在 Padding 那一层就定好。
+                                                              // 样式只有这一份：量宽度与画文字共用。
+                                                              final scaler =
+                                                                  MediaQuery.textScalerOf(
+                                                                    context,
+                                                                  );
+                                                              final textDirection =
+                                                                  Directionality.of(
+                                                                    context,
+                                                                  );
+                                                              // 课程名比基准字号大 1：
+                                                              // schedule_row_height.dart 里的同名
+                                                              // 样式要同步，否则"算"与"画"不一致。
+                                                              final titleSize =
+                                                                  (compactMode
+                                                                      ? titleFontSize -
+                                                                            0.4
+                                                                      : titleFontSize) +
+                                                                  1.0;
+                                                              final titleStyle = TextStyle(
+                                                                color:
+                                                                    courseCardInk(
+                                                                      cardSurface,
+                                                                    ),
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                fontSize:
+                                                                    titleSize,
+                                                                // 行距比原来宽一半：课程名折成
+                                                                // 两三行时，行与行贴在一起很难
+                                                                // 扫读（空白是 行高-1，即
+                                                                // 0.28→0.42、紧凑 0.08→0.12）。
+                                                                // 改这里必须同步改
+                                                                // schedule_row_height.dart 里
+                                                                // 同一份样式，否则"算出来放得下、
+                                                                // 画出来却挤"。
+                                                                height:
+                                                                    compactMode
+                                                                    ? 1.12
+                                                                    : 1.42,
+                                                              );
+                                                              final metaStyle = TextStyle(
+                                                                fontSize:
+                                                                    metaFontSize,
+                                                                color:
+                                                                    courseCardMutedInk(
+                                                                      cardSurface,
+                                                                    ),
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w500,
+                                                                height: 1.25,
+                                                              );
+                                                              // 内边距已在上面按列宽定好并固定下来：这里不再
+                                                              // 按「课程名差多少字」逐张收紧，保证同一列里
+                                                              // 所有卡片的文本可用宽度一致、断行位置一致。
+                                                              final indicatorSize = math.min(
+                                                                10.0,
+                                                                math.max(
+                                                                  6.0,
+                                                                  math.min(
+                                                                        cardConstraints
+                                                                            .maxWidth,
+                                                                        cardConstraints
+                                                                            .maxHeight,
+                                                                      ) *
+                                                                      0.12,
+                                                                ),
+                                                              );
+                                                              final indicatorInset =
+                                                                  math.min(
+                                                                    6.0,
+                                                                    math.max(
+                                                                      courseInset *
+                                                                          0.65,
+                                                                      3.0,
+                                                                    ),
+                                                                  );
+                                                              final indicatorWidth =
+                                                                  math.min(
+                                                                    16.0,
+                                                                    math.max(
+                                                                      indicatorSize *
+                                                                          1.55,
+                                                                      10.0,
+                                                                    ),
+                                                                  );
+                                                              final indicatorHeight =
+                                                                  math.min(
+                                                                    7.0,
+                                                                    math.max(
+                                                                      indicatorSize *
+                                                                          0.6,
+                                                                      4.0,
+                                                                    ),
+                                                                  );
+
+                                                              return Stack(
+                                                                clipBehavior:
+                                                                    Clip.none,
+                                                                children: [
+                                                                  if (desktopCards &&
+                                                                      cardIndicator !=
+                                                                          null)
+                                                                    Positioned(
+                                                                      left: 0,
+                                                                      top: 10,
+                                                                      bottom:
+                                                                          10,
+                                                                      width: 3,
+                                                                      child: DecoratedBox(
+                                                                        decoration: BoxDecoration(
+                                                                          color:
+                                                                              cardIndicator,
+                                                                          borderRadius: BorderRadius.circular(
+                                                                            99,
+                                                                          ),
+                                                                        ),
+                                                                      ),
+                                                                    ),
+                                                                  Padding(
+                                                                    // 上下内边距同样压到最小值，把高度尽量
+                                                                    // 让给课程名，多出来的几像素常常正好够一行。
+                                                                    padding: EdgeInsets.fromLTRB(
+                                                                      cardPadding,
+                                                                      minScheduleCardPadding +
+                                                                          (hasOverlap
+                                                                              ? indicatorHeight +
+                                                                                    indicatorInset
+                                                                              : 0),
+                                                                      cardPadding,
+                                                                      minScheduleCardPadding,
+                                                                    ),
+                                                                    child: LayoutBuilder(
+                                                                      builder:
+                                                                          (
+                                                                            context,
+                                                                            textConstraints,
+                                                                          ) {
+                                                                            // 标题样式、缩放信息、
+                                                                            // metaStyle 都在 Padding
+                                                                            // 外层定义好了（那里要先按
+                                                                            // 「课程名差多少」决定左右
+                                                                            // 内边距，见 textFit）：
+                                                                            // 这里直接复用，量行高与画
+                                                                            // 文字共用同一份，不会两处
+                                                                            // 不一致。
+                                                                            // Account for the actual font and accessibility scale.
+                                                                            final painter = TextPainter(
+                                                                              text: TextSpan(
+                                                                                text: '课',
+                                                                                style: titleStyle,
+                                                                              ),
+                                                                              textDirection: textDirection,
+                                                                              textScaler: scaler,
+                                                                            )..layout();
+                                                                            final lineHeight =
+                                                                                painter.height;
+                                                                            painter.dispose();
+                                                                            // —— 先量后画：底部必显示区（节次行 / 教室行 / 备注行）
+                                                                            // 先预留，剩下的高度全部按「实际能装几行」分给标题。
+                                                                            final metaLineHeight = measureLineHeight(
+                                                                              style: metaStyle,
+                                                                              textScaler: scaler,
+                                                                              textDirection: textDirection,
+                                                                            );
+                                                                            final sectionGap =
+                                                                                courseInset *
+                                                                                (compactMode
+                                                                                    ? 0.2
+                                                                                    : 0.4);
+                                                                            final locationGap =
+                                                                                courseInset *
+                                                                                (compactMode
+                                                                                    ? 0.2
+                                                                                    : 0.35);
+                                                                            final hasLocation =
+                                                                                course.location.isNotEmpty;
+                                                                            final showNoteLine =
+                                                                                !compactMode &&
+                                                                                course.hasNoteForWeek(
+                                                                                  widget.currentWeek,
+                                                                                );
+                                                                            // 备注行固定一行，优先于标题预留（与渲染顺序一致）。
+                                                                            final noteReserve =
+                                                                                showNoteLine
+                                                                                ? bodyFontSize *
+                                                                                          1.25 +
+                                                                                      courseInset *
+                                                                                          0.28
+                                                                                : 0.0;
+                                                                            // —— 空间分配：节次行固定，标题与教室「按需求比例」共享剩余高度。
+                                                                            // 关键：不再给任何一方设人为上限（过去的 3 行 / 1 行上限
+                                                                            // 就是「空间够也省略」的根源），只在真的不够时按比例压缩，
+                                                                            // 并各自保证至少一行、整行省略。
+                                                                            final neededTitleLines = measureNeededLines(
+                                                                              text: displayTitle,
+                                                                              style: titleStyle,
+                                                                              maxWidth: textConstraints.maxWidth,
+                                                                              textScaler: scaler,
+                                                                              textDirection: textDirection,
+                                                                            );
+                                                                            final neededLocationLines =
+                                                                                hasLocation
+                                                                                ? measureNeededLines(
+                                                                                    text: displayLocation,
+                                                                                    style: metaStyle,
+                                                                                    maxWidth: textConstraints.maxWidth,
+                                                                                    textScaler: scaler,
+                                                                                    textDirection: textDirection,
+                                                                                  )
+                                                                                : 0;
+                                                                            // 节次行（固定）+ 备注行（固定）之外的可用高度。
+                                                                            // 节次行关掉后不再预留，这段高度留给课程名与教室。
+                                                                            // 节次行允许换行，所以按它实际需要的行数（1~2）
+                                                                            // 预留，避免换行时把标题挤到溢出的同时，
+                                                                            // 也不需要所有卡片都多留一行。
+                                                                            final neededSectionLines =
+                                                                                showCardSectionRange
+                                                                                ? measureNeededLines(
+                                                                                    text: cardSectionText,
+                                                                                    style: cardSectionStyle,
+                                                                                    maxWidth: textConstraints.maxWidth,
+                                                                                    textScaler: scaler,
+                                                                                    textDirection: textDirection,
+                                                                                  ).clamp(
+                                                                                    1,
+                                                                                    2,
+                                                                                  )
+                                                                                : 0;
+                                                                            final sectionReserve =
+                                                                                neededSectionLines >
+                                                                                    0
+                                                                                ? metaLineHeight *
+                                                                                          neededSectionLines +
+                                                                                      sectionGap
+                                                                                : 0.0;
+                                                                            final roomForMeta =
+                                                                                textConstraints.maxHeight >=
+                                                                                sectionReserve +
+                                                                                    lineHeight;
+                                                                            final sharedHeight =
+                                                                                textConstraints.maxHeight -
+                                                                                (roomForMeta
+                                                                                    ? sectionReserve
+                                                                                    : 0.0) -
+                                                                                (roomForMeta
+                                                                                    ? noteReserve
+                                                                                    : 0.0);
+                                                                            // 教室优先：先扣掉课程名保底 1 行，剩余高度优先给教室，最后才回填课程名；
+                                                                            // 连两行都放不下时教室整行隐藏（subLines = 0）。
+                                                                            // 详见 allocateLines 的说明表。
+                                                                            final allocation = allocateLines(
+                                                                              availableHeight: sharedHeight,
+                                                                              titleLineHeight: lineHeight,
+                                                                              subLineHeight: metaLineHeight,
+                                                                              neededTitleLines: neededTitleLines,
+                                                                              neededSubLines: neededLocationLines,
+                                                                              gap: locationGap,
+                                                                              hasSub: hasLocation,
+                                                                              // 课程名优先：放不下时先把课程名要的行数给足，
+                                                                              // 教室行退到剩余空间，而不是把课程名压成一行截断。
+                                                                              titleFirst: true,
+                                                                            );
+                                                                            final titleLines =
+                                                                                allocation.titleLines;
+                                                                            final locationMaxLines =
+                                                                                allocation.subLines;
+                                                                            if (!roomForMeta) {
+                                                                              // ClipRect 只是极端兜底（可用高度不足一行时），
+                                                                              // 正常情况 titleLines × lineHeight 恰好放得下。
+                                                                              return ClipRect(
+                                                                                child: Text(
+                                                                                  displayTitle,
+                                                                                  maxLines: titleLines,
+                                                                                  overflow: TextOverflow.clip,
+                                                                                  style: titleStyle,
+                                                                                ),
+                                                                              );
+                                                                            }
+                                                                            return Column(
+                                                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                                                              children: [
+                                                                                Expanded(
+                                                                                  child: Column(
+                                                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                                                    children: [
+                                                                                      Flexible(
+                                                                                        child: _buildTitleText(
+                                                                                          displayTitle: displayTitle,
+                                                                                          // 分组名要和标题走同一套显示处理（半角括号、罗马数字），
+                                                                                          // 否则标题里已是半角、分组名还是全角，尾部匹配不上就拆不开。
+                                                                                          groupName: scheduleCardText(
+                                                                                            course.groupName,
+                                                                                            halfWidthBrackets: halfWidthBrackets,
+                                                                                          ),
+                                                                                          maxLines: titleLines,
+                                                                                          neededLines: neededTitleLines,
+                                                                                          style: titleStyle,
+                                                                                        ),
+                                                                                      ),
+                                                                                      if (!compactMode &&
+                                                                                          course.hasNoteForWeek(
+                                                                                            widget.currentWeek,
+                                                                                          )) ...[
+                                                                                        SizedBox(
+                                                                                          height:
+                                                                                              courseInset *
+                                                                                              0.28,
+                                                                                        ),
+                                                                                        Flexible(
+                                                                                          child: Text(
+                                                                                            displayNote,
+                                                                                            maxLines: 1,
+                                                                                            overflow: TextOverflow.ellipsis,
+                                                                                            style: TextStyle(
+                                                                                              fontSize: bodyFontSize,
+                                                                                              color: secondaryTextColor,
+                                                                                            ),
+                                                                                          ),
+                                                                                        ),
+                                                                                      ],
+                                                                                    ],
+                                                                                  ),
+                                                                                ),
+                                                                                // 教室固定单行，紧贴「1-2节」上方，
+                                                                                // 中间腾出的高度全部留给课程名。
+                                                                                if (course.location.isNotEmpty &&
+                                                                                    locationMaxLines >
+                                                                                        0) ...[
+                                                                                  SizedBox(
+                                                                                    height:
+                                                                                        courseInset *
+                                                                                        (compactMode
+                                                                                            ? 0.2
+                                                                                            : 0.35),
+                                                                                  ),
+                                                                                  _buildMetaLine(
+                                                                                    text: displayLocation,
+                                                                                    fontSize: metaFontSize,
+                                                                                    color: secondaryTextColor,
+                                                                                    maxLines: locationMaxLines,
+                                                                                  ),
+                                                                                ],
+                                                                                if (showCardSectionRange) ...[
+                                                                                  SizedBox(
+                                                                                    height:
+                                                                                        courseInset *
+                                                                                        (compactMode
+                                                                                            ? 0.2
+                                                                                            : 0.4),
+                                                                                  ),
+                                                                                  // 节次行固定贴在卡片最底部（前面的 Expanded
+                                                                                  // 占满剩余高度），与地点行同字号、允许换行，
+                                                                                  // 不缩小也不裁剪。
+                                                                                  Text(
+                                                                                    cardSectionText,
+                                                                                    maxLines: 2,
+                                                                                    softWrap: true,
+                                                                                    overflow: TextOverflow.clip,
+                                                                                    style: cardSectionStyle,
+                                                                                  ),
+                                                                                ],
+                                                                              ],
+                                                                            );
+                                                                          },
+                                                                    ),
+                                                                  ),
+                                                                  if (hasOverlap)
+                                                                    Positioned(
+                                                                      top:
+                                                                          indicatorInset,
+                                                                      left:
+                                                                          indicatorInset,
+                                                                      child: IgnorePointer(
+                                                                        child: Container(
+                                                                          width:
+                                                                              indicatorWidth,
+                                                                          height:
+                                                                              indicatorHeight,
+                                                                          decoration: BoxDecoration(
+                                                                            color:
+                                                                                overlapIndicatorColor,
+                                                                            borderRadius: BorderRadius.circular(
+                                                                              indicatorHeight /
+                                                                                  2,
+                                                                            ),
+                                                                          ),
+                                                                        ),
+                                                                      ),
+                                                                    ),
+                                                                  if (course.hasNoteForWeek(
+                                                                        widget
+                                                                            .currentWeek,
+                                                                      ) &&
+                                                                      AppScope.of(
+                                                                        context,
+                                                                      ).settings.showNoteStar)
+                                                                    Positioned(
+                                                                      top:
+                                                                          compactMode
+                                                                          ? -7.5
+                                                                          : -9,
+                                                                      right:
+                                                                          compactMode
+                                                                          ? -7.5
+                                                                          : -9,
+                                                                      child: IgnorePointer(
+                                                                        child: Container(
+                                                                          padding:
+                                                                              const EdgeInsets.all(
+                                                                                2,
+                                                                              ),
+                                                                          decoration: BoxDecoration(
+                                                                            color: AppColors.card(
+                                                                              context,
+                                                                            ),
+                                                                            shape:
+                                                                                BoxShape.circle,
+                                                                          ),
+                                                                          child: Icon(
+                                                                            Icons.star_rounded,
+                                                                            size:
+                                                                                compactMode
+                                                                                ? 11
+                                                                                : 14,
+                                                                            color:
+                                                                                AppColors.primaryDeep,
+                                                                          ),
+                                                                        ),
+                                                                      ),
+                                                                    ),
+                                                                  Positioned(
+                                                                    right: 4,
+                                                                    bottom: 4,
+                                                                    child: _CourseTodoDot(
+                                                                      courseKey:
+                                                                          agendaCourseKeyOf(
+                                                                            course,
+                                                                          ),
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              );
+                                                            },
+                                                      ),
+                                                    ),
                                                   ),
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (nowIndicatorTop != null)
-                        Positioned(
-                          left:
-                              timeColumnWidth +
-                              widget.highlightedDayIndex! * dayColumnWidth,
-                          top: nowIndicatorTop,
-                          width: dayColumnWidth,
-                          height: 0,
-                          child: Semantics(
-                            label:
-                                '当前时间 ${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}',
-                            child: IgnorePointer(
-                              child: Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  Positioned(
-                                    top: -1,
-                                    left: 3,
-                                    right: 0,
-                                    child: Container(
-                                      height: 2,
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            highlightEdgeColor.withValues(
-                                              alpha: 0.95,
-                                            ),
-                                            highlightEdgeColor.withValues(
-                                              alpha: 0.35,
-                                            ),
-                                          ],
-                                        ),
-                                        borderRadius: const BorderRadius.all(
-                                          Radius.circular(999),
-                                        ),
+                                          );
+                                        },
                                       ),
                                     ),
-                                  ),
-                                  Positioned(
-                                    top: -3.5,
-                                    left: 0,
-                                    child: Container(
-                                      width: 7,
-                                      height: 7,
-                                      decoration: BoxDecoration(
-                                        color: highlightEdgeColor,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: Colors.white,
-                                          width: 1.2,
-                                        ),
-                                        boxShadow: const [
-                                          BoxShadow(
-                                            color: Color(0x40000000),
-                                            blurRadius: 3,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
                                 ],
                               ),
                             ),
                           ),
                         ),
-                    ],
+                        if (_hoverSlot != null &&
+                            widget.onEmptySlotTap != null &&
+                            _hoverSlot!.day >= 0 &&
+                            _hoverSlot!.day < widget.days.length &&
+                            _hoverSlot!.section >= 0 &&
+                            _hoverSlot!.section < sectionUnits.length)
+                          Positioned(
+                            left:
+                                timeColumnWidth +
+                                _hoverSlot!.day * dayColumnWidth +
+                                (dayColumnWidth - 26) / 2,
+                            top:
+                                sectionTop(_hoverSlot!.section) +
+                                (sectionHeight(_hoverSlot!.section, 1) - 26) /
+                                    2,
+                            width: 26,
+                            height: 26,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: AppColors.accentTint(context),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: AppColors.accent(
+                                      context,
+                                    ).withValues(alpha: 0.5),
+                                    width: 1,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: AppColors.shadow(context),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: Icon(
+                                  Icons.add_rounded,
+                                  size: 18,
+                                  color: AppColors.accentDeep(context),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (nowIndicatorTop != null)
+                          Positioned(
+                            left:
+                                timeColumnWidth +
+                                widget.highlightedDayIndex! * dayColumnWidth,
+                            top: nowIndicatorTop,
+                            width: dayColumnWidth,
+                            height: 0,
+                            child: Semantics(
+                              label:
+                                  '当前时间 ${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}',
+                              child: IgnorePointer(
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Positioned(
+                                      top: -1,
+                                      left: 3,
+                                      right: 0,
+                                      child: Container(
+                                        height: 2,
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            colors: [
+                                              highlightEdgeColor.withValues(
+                                                alpha: 0.95,
+                                              ),
+                                              highlightEdgeColor.withValues(
+                                                alpha: 0.35,
+                                              ),
+                                            ],
+                                          ),
+                                          borderRadius: const BorderRadius.all(
+                                            Radius.circular(999),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: -3.5,
+                                      left: 0,
+                                      child: Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: BoxDecoration(
+                                          color: highlightEdgeColor,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 1.2,
+                                          ),
+                                          boxShadow: const [
+                                            BoxShadow(
+                                              color: Color(0x40000000),
+                                              blurRadius: 3,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -3550,47 +3793,87 @@ class _PeerOverlayCard extends StatelessWidget {
         ? Color.lerp(accent, Colors.white, 0.72)!
         : Color.lerp(accent, const Color(0xFF20182E), 0.58)!;
     return IgnorePointer(
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(4, 3, 4, 3),
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: accent.withValues(alpha: 0.75), width: 1.2),
+      child: CustomPaint(
+        foregroundPainter: _PeerOverlayStripePainter(
+          color: accent.withValues(alpha: dark ? 0.16 : 0.10),
         ),
-        child: ClipRect(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  peer.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    height: 1.15,
-                    fontWeight: FontWeight.w600,
-                    color: textColor,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(4, 3, 4, 3),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: accent.withValues(alpha: 0.75),
+              width: 1.2,
+            ),
+          ),
+          child: ClipRect(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    peer.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      height: 1.15,
+                      fontWeight: FontWeight.w600,
+                      color: textColor,
+                    ),
                   ),
                 ),
-              ),
-              Text(
-                peer.owner,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 8.5,
-                  height: 1.1,
-                  color: textColor.withValues(alpha: 0.85),
+                Text(
+                  peer.owner,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 8.5,
+                    height: 1.1,
+                    color: textColor.withValues(alpha: 0.85),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// 同学课表的斜纹叠加层：和我的实心课程卡区分开，重叠时一眼能看出是谁的。
+class _PeerOverlayStripePainter extends CustomPainter {
+  const _PeerOverlayStripePainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final clip = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      const Radius.circular(8),
+    );
+    canvas.save();
+    canvas.clipRRect(clip);
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.2;
+    for (var x = -size.height; x < size.width; x += 9) {
+      canvas.drawLine(
+        Offset(x, size.height),
+        Offset(x + size.height, 0),
+        paint,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_PeerOverlayStripePainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 /// 课表卡片右下角的状态点。

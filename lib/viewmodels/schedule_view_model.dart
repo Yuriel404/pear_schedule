@@ -489,6 +489,17 @@ class ScheduleViewModel extends ViewModel {
     });
   }
 
+  /// 跳到指定周（单周视图）。桌面命令面板与「跳转到第 N 周」共用。
+  void selectWeek(int week) {
+    final next = week.clamp(minWeek, maxWeek);
+    if (next == selectedWeek && !showWholeSemester) return;
+    updateState(() {
+      weekTransitionDirection = next >= selectedWeek ? 1 : -1;
+      selectedWeek = next;
+      _showWholeSemester = false;
+    });
+  }
+
   /// 开学日期推算出的“当前周”；没有开学日期时为 null。
   ///
   /// 界面用它判断“正在看的是不是本周”，并在非本周时提供「回到本周」入口。

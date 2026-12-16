@@ -44,6 +44,69 @@ const String _maximizedKey = 'desktop_window_maximized_v1';
 
 _WindowBoundsSaver? _saver;
 
+Rect? _miniRestoreBounds;
+bool _miniRestoreMaximized = false;
+bool _miniActive = false;
+
+const Size _miniSize = Size(380, 236);
+const Size _miniMinimumSize = Size(320, 180);
+
+/// 进入迷你悬浮条形态：隐藏标题栏、不缩放、置顶，并记住原来的窗口位置。
+///
+/// 只改变窗口形态，不切换页面：显示哪张卡片由 RootPage 决定。进入前记录
+/// 窗口是否最大化与原始 bounds，退出时原样还原，用户不必手动再拉回大小。
+Future<void> enterDesktopMiniWindow() async {
+  if (!RuntimeSupport.isDesktop || _miniActive) return;
+  try {
+    _miniRestoreMaximized = await windowManager.isMaximized();
+    _miniRestoreBounds = _miniRestoreMaximized
+        ? null
+        : await windowManager.getBounds();
+    if (_miniRestoreMaximized) await windowManager.unmaximize();
+    await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
+    await windowManager.setMinimumSize(_miniMinimumSize);
+    await windowManager.setResizable(false);
+    await windowManager.setAlwaysOnTop(true);
+    await windowManager.setOpacity(0.97);
+    await windowManager.setSize(_miniSize);
+    _miniActive = true;
+  } catch (_) {
+    _miniActive = false;
+  }
+}
+
+/// 退出迷你悬浮条，恢复普通桌面窗口的尺寸、标题栏与置顶状态。
+Future<void> restoreDesktopWindow() async {
+  if (!RuntimeSupport.isDesktop) return;
+  _miniActive = false;
+  try {
+    await windowManager.setAlwaysOnTop(false);
+    await windowManager.setOpacity(1);
+    await windowManager.setResizable(true);
+    await windowManager.setTitleBarStyle(TitleBarStyle.normal);
+    await windowManager.setMinimumSize(_minimumSize);
+    if (_miniRestoreMaximized) {
+      await windowManager.maximize();
+    } else if (_miniRestoreBounds != null) {
+      await windowManager.setBounds(_miniRestoreBounds!);
+    }
+  } catch (_) {
+    // 恢复失败不抛给界面：用户可以手动拖动窗口。
+  }
+  _miniRestoreBounds = null;
+  _miniRestoreMaximized = false;
+}
+
+/// 迷你卡片顶部的拖动把手：交给系统移动窗口。
+Future<void> startDesktopWindowDrag() async {
+  if (!RuntimeSupport.isDesktop || !_miniActive) return;
+  try {
+    await windowManager.startDragging();
+  } catch (_) {
+    // 无边框窗口在极少数环境不支持；忽略即可，卡片仍可点击返回。
+  }
+}
+
 /// 初始化桌面窗口。重复调用安全。
 Future<void> setUpDesktopWindow() async {
   if (!RuntimeSupport.isDesktop) return;

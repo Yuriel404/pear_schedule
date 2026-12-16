@@ -144,6 +144,16 @@ abstract class SettingsRepository extends Repository {
   bool get showSemesterDateMissingNotice;
   Future<void> setShowSemesterDateMissingNotice(bool value);
 
+  /// 桌面端「快捷操作」引导卡是否已被用户收起（默认 false）。
+  ///
+  /// 只影响应用中心顶部的非阻塞提示，不弹窗、不锁任何操作；收起后不再出现。
+  bool get desktopGuideDismissed;
+  Future<void> setDesktopGuideDismissed(bool value);
+
+  /// 桌面左侧导航是否折叠为仅图标（默认 false，展开带文字）。
+  bool get desktopNavCollapsed;
+  Future<void> setDesktopNavCollapsed(bool value);
+
   /// 是否在 Android 状态栏 / 锁屏显示课程实时通知。
   ///
   /// 默认关闭：常驻通知很显眼，必须由用户明确开启。
@@ -591,6 +601,12 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showSemesterDateMissingNotice => _showSemesterDateMissingNotice;
 
   @override
+  bool get desktopGuideDismissed => _desktopGuideDismissed;
+
+  @override
+  bool get desktopNavCollapsed => _desktopNavCollapsed;
+
+  @override
   bool get courseNotificationEnabled => _courseNotificationEnabled;
 
   @override
@@ -791,6 +807,8 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _floatingSnackBar = true;
   bool _showSyncReadyNotice = true;
   bool _showSemesterDateMissingNotice = true;
+  bool _desktopGuideDismissed = false;
+  bool _desktopNavCollapsed = false;
   // 课程提醒默认关闭：实时通知和下课提醒都必须由用户明确开启。
   bool _courseNotificationEnabled = false;
   int _courseReminderLeadMinutes = 25;
@@ -908,6 +926,8 @@ class LocalSettingsRepository extends SettingsRepository {
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
     _showSemesterDateMissingNotice =
         prefs.getBool(_showSemesterDateMissingNoticeKey) ?? true;
+    _desktopGuideDismissed = prefs.getBool(_desktopGuideDismissedKey) ?? false;
+    _desktopNavCollapsed = prefs.getBool(_desktopNavCollapsedKey) ?? false;
     _courseNotificationEnabled =
         prefs.getBool(_courseNotificationEnabledKey) ?? false;
     _courseReminderLeadMinutes =
@@ -1300,6 +1320,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _showSyncReadyNoticeKey = 'sync_ready_notice_enabled';
   static const _showSemesterDateMissingNoticeKey =
       'semester_date_missing_notice_enabled';
+  static const _desktopGuideDismissedKey = 'desktop_guide_dismissed';
+  static const _desktopNavCollapsedKey = 'desktop_nav_collapsed';
   static const _courseNotificationEnabledKey =
       'course_live_notification_enabled';
   static const _courseReminderLeadMinutesKey = 'course_reminder_lead_minutes';
@@ -1487,6 +1509,26 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_showSemesterDateMissingNoticeKey, value);
+  }
+
+  @override
+  Future<void> setDesktopGuideDismissed(bool value) async {
+    if (_desktopGuideDismissed == value) return;
+    _desktopGuideDismissed = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_desktopGuideDismissedKey, value);
+  }
+
+  @override
+  Future<void> setDesktopNavCollapsed(bool value) async {
+    if (_desktopNavCollapsed == value) return;
+    _desktopNavCollapsed = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_desktopNavCollapsedKey, value);
   }
 
   @override

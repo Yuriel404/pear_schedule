@@ -94,7 +94,11 @@ enum WindowHeight {
 /// 数值集中在这里，页面不要各写一份。
 abstract final class LayoutMetrics {
   /// 侧边导航宽度。三个导航项不需要更宽，也不再提供展开态。
+  /// 桌面左侧导航栏展开宽度（图标 + 文字）。
   static const double railWidth = 80;
+
+  /// 桌面左侧导航栏折叠宽度（仅图标）。
+  static const double railCollapsedWidth = 56;
 
   /// 右侧详情面板宽度。
   static const double detailPanelWidth = 320;

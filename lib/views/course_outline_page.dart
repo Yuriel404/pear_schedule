@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/app_toast.dart';
 
+import '../app/account_navigation.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/course_outline.dart';
@@ -139,7 +140,6 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
   }
 
   Future<void> _promptLoginForOfficial() async {
-    final scope = AppScope.of(context);
     final navigator = Navigator.of(context);
     final goLogin = await showAppConfirmDialog(
       context,
@@ -149,9 +149,10 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
       cancelLabel: '查看镜像',
     );
     if (!mounted || !goLogin) return;
-    // 个人页（日志页）是第 2 个 tab，登录入口在那里。
+    // 回到底层后，手机端切到「个人」tab，桌面端打开独立账号页。
     navigator.popUntil((route) => route.isFirst);
-    scope.root.selectTab(2);
+    if (!navigator.mounted) return;
+    await openAccountDestination(navigator.context);
   }
 
   void _changeDataSource(CourseOutlineDataSource value) {

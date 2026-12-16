@@ -176,6 +176,17 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setShowSemesterDateMissingNotice =>
       _settings.setShowSemesterDateMissingNotice;
 
+  /// 桌面快捷操作引导卡是否收起。收起后应用中心不再显示，由用户自己决定，
+  /// 不弹窗、不阻挡任何第一步操作。
+  bool get desktopGuideDismissed => _settings.desktopGuideDismissed;
+  Future<void> Function(bool) get setDesktopGuideDismissed =>
+      _settings.setDesktopGuideDismissed;
+
+  /// 桌面左侧导航是否折叠为仅图标。
+  bool get desktopNavCollapsed => _settings.desktopNavCollapsed;
+  Future<void> Function(bool) get setDesktopNavCollapsed =>
+      _settings.setDesktopNavCollapsed;
+
   bool get courseNotificationEnabled => _settings.courseNotificationEnabled;
   Future<void> Function(bool) get setCourseNotificationEnabled =>
       _settings.setCourseNotificationEnabled;

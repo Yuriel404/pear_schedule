@@ -4,11 +4,13 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../app/account_navigation.dart';
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../app/app_typography.dart';
 import '../app/feature_entries.dart';
+import '../app/window_size.dart';
 import '../models/app_center_layout.dart';
 import '../repositories/settings_repository.dart';
 import '../services/external_link_service.dart';
@@ -24,6 +26,8 @@ import '../widgets/dorm_energy_consent.dart';
 import '../widgets/app_field.dart';
 import '../widgets/app_page_body.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/desktop/desktop_panel.dart';
+import '../widgets/desktop/desktop_shortcuts_dialog.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
 // 下面这些页面只有点进去才用得到，改成 deferred 导入：Web 端 dart2js 会把它们
@@ -82,12 +86,14 @@ class _AppsPageState extends State<AppsPage> {
   /// 此前是裸 SnackBar，不带跳转、也不关上一条；连点几个入口就会排队，
   /// 用户也不知道该去哪登录。这里切到「个人」tab（登录页所在 tab）。
   void _showLoginRequired(BuildContext context) {
-    final root = AppScope.of(context).root;
     AppToast.show(
       context,
       '请先在登录页连接教务系统',
       duration: const Duration(seconds: 4),
-      action: SnackBarAction(label: '去登录', onPressed: () => root.selectTab(2)),
+      action: SnackBarAction(
+        label: '去登录',
+        onPressed: () => unawaited(openAccountDestination(context)),
+      ),
     );
   }
 
@@ -130,17 +136,34 @@ class _AppsPageState extends State<AppsPage> {
             if (!favoriteIds.contains(entry.id)) entry,
         ];
 
+        // 桌面宽窗：搜索收进标题行，页面加宽到 1120，标题旁补一句这一页
+        // 是做什么的。窄窗口仍保持原来的单列标题 + 搜索框，不对移动端做改动。
+        final wide = WindowWidth.of(
+          MediaQuery.sizeOf(context).width,
+        ).replacesHeaderWithToolbar;
+        final settings = AppScope.of(context).settings;
+        final showDesktopGuide =
+            wide && !_editing && !settings.desktopGuideDismissed;
         return AppPageBody(
-          maxWidth: 920,
+          maxWidth: wide ? 1120 : 920,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+            padding: EdgeInsets.fromLTRB(
+              wide ? 28 : 20,
+              wide ? 22 : 20,
+              wide ? 28 : 20,
+              0,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeader(context),
+                _buildHeader(context, wide: wide),
                 if (_editing) _buildEditToolbar(context),
-                if (!_editing) _buildSearchField(context),
-                const SizedBox(height: 10),
+                if (!wide && !_editing) _buildSearchField(context),
+                if (showDesktopGuide) ...[
+                  const SizedBox(height: 12),
+                  _buildDesktopGuide(context),
+                ],
+                SizedBox(height: wide ? 14 : 10),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
@@ -151,11 +174,36 @@ class _AppsPageState extends State<AppsPage> {
                               child: Padding(
                                 padding: const EdgeInsets.only(top: 48),
                                 child: Center(
-                                  child: Text(
-                                    '没有匹配「${_query.trim()}」的功能',
-                                    style: AppType.secondary.copyWith(
-                                      color: AppColors.textSecondary(context),
-                                    ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '没有匹配「${_query.trim()}」的功能',
+                                        style: AppType.secondary.copyWith(
+                                          color: AppColors.textSecondary(
+                                            context,
+                                          ),
+                                        ),
+                                      ),
+                                      if (query.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        TextButton.icon(
+                                          onPressed: _clearSearch,
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            size: 16,
+                                          ),
+                                          label: const Text('清除搜索'),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor:
+                                                AppColors.accentDeep(context),
+                                            minimumSize: const Size(0, 36),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
                               ),
@@ -190,7 +238,21 @@ class _AppsPageState extends State<AppsPage> {
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildHeader(BuildContext context, {bool wide = false}) {
+    if (wide) {
+      return DesktopPageHeader(
+        title: '应用中心',
+        subtitle: '常用服务与全部校园入口',
+        trailing: [
+          if (!_editing)
+            SizedBox(
+              width: 260,
+              child: _buildSearchField(context, topPadding: 0),
+            ),
+          _buildEditButton(context),
+        ],
+      );
+    }
     return Row(
       children: [
         Expanded(
@@ -201,30 +263,143 @@ class _AppsPageState extends State<AppsPage> {
             ),
           ),
         ),
-        TextButton(
-          onPressed: () => setState(() => _editing = !_editing),
-          style: TextButton.styleFrom(
-            foregroundColor: AppColors.accentDeep(context),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            minimumSize: const Size(0, 36),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          child: Text(
-            _editing ? '完成' : '编辑',
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-          ),
-        ),
+        _buildEditButton(context),
       ],
+    );
+  }
+
+  /// 桌面端非阻塞引导：用一张可收起的卡片教三个最常用的桌面操作。
+  ///
+  /// 不在首次启动时强行弹教程：调研里多数主动打开教程的用户会直接跳过，
+  /// 反而拉长进入应用的路径。这里采用「用户可控的小清单」：贴在使用场景
+  /// （应用中心）里，不遮挡任何入口，看过可收起并永久记住。
+  Widget _buildDesktopGuide(BuildContext context) {
+    final primary = AppColors.textPrimary(context);
+    final secondary = AppColors.textSecondary(context);
+    final accent = AppColors.accentDeep(context);
+    return DesktopPanel(
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: AppColors.accentTint(context),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(Icons.keyboard_alt_outlined, size: 18, color: accent),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '桌面快捷操作',
+                  style: TextStyle(
+                    color: primary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text.rich(
+                  TextSpan(
+                    style: TextStyle(color: secondary, fontSize: 11.5),
+                    children: [
+                      TextSpan(
+                        text: 'Ctrl K',
+                        style: TextStyle(
+                          color: primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const TextSpan(text: ' 搜索与命令  ·  '),
+                      TextSpan(
+                        text: '1-4',
+                        style: TextStyle(
+                          color: primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const TextSpan(text: ' 切换模块  ·  '),
+                      TextSpan(
+                        text: '双击课程',
+                        style: TextStyle(
+                          color: primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const TextSpan(text: ' 看详情  ·  右键课程打开菜单'),
+                    ],
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () => unawaited(showDesktopShortcutsDialog(context)),
+            style: TextButton.styleFrom(
+              foregroundColor: accent,
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('查看快捷键'),
+          ),
+          IconButton(
+            tooltip: '收起，不再显示',
+            onPressed: _dismissDesktopGuide,
+            visualDensity: VisualDensity.compact,
+            iconSize: 18,
+            color: secondary,
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _dismissDesktopGuide() async {
+    final settings = AppScope.of(context).settings;
+    await settings.setDesktopGuideDismissed(true);
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _query = '');
+  }
+
+  Widget _buildEditButton(BuildContext context) {
+    return TextButton(
+      onPressed: () => setState(() => _editing = !_editing),
+      style: TextButton.styleFrom(
+        foregroundColor: AppColors.accentDeep(context),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        minimumSize: const Size(0, 36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text(
+        _editing ? '完成' : '编辑',
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
     );
   }
 
   /// 功能搜索：24 个入口平铺时，按名称过滤比让用户记行号更可靠。
   ///
   /// 编辑态不显示：编辑时每张卡右上角多出星标，搜索框会和星标抢注意力，
-  /// 也容易误触；退出编辑再搜。
-  Widget _buildSearchField(BuildContext context) {
+  /// 也容易误触；退出编辑再搜。桌面宽窗把它收进标题行，不再另占一行高度。
+  Widget _buildSearchField(BuildContext context, {double topPadding = 8}) {
     return Padding(
-      padding: const EdgeInsets.only(top: 8),
+      padding: EdgeInsets.only(top: topPadding),
       child: AppTextField(
         controller: _searchController,
         hintText: '搜索功能',

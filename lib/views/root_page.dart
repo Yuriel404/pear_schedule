@@ -3,17 +3,27 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app/account_navigation.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
+import '../app/runtime_support.dart';
+import '../app/window_setup.dart';
+import '../app/window_size.dart';
+import '../models/course_block_data.dart';
 import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
+import '../viewmodels/schedule_view_model.dart';
 import '../widgets/adaptive_nav_shell.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/clock_skew_notice.dart';
 import '../widgets/data_collection_consent.dart';
+import '../widgets/desktop/desktop_command_palette.dart';
+import '../widgets/desktop/desktop_mini_schedule.dart';
+import '../widgets/desktop/desktop_rail.dart';
+import '../widgets/desktop/desktop_shortcuts_dialog.dart';
 import '../widgets/exam_score_alert_dialog.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/notice_dialog.dart';
@@ -24,19 +34,22 @@ import '../services/agenda_reminder_plan.dart';
 import '../services/notification_service.dart';
 import 'apps_page.dart';
 // 诊断日志页也走延迟加载：只在隐藏入口或「关于」里打开，平时不该进首屏包。
+import 'calendar_export_page.dart' deferred as calendar_export_page;
+import 'course_location_page.dart' deferred as course_location_page;
 import 'diagnostic_page.dart' deferred as diagnostic_page;
 // 成绩与考试页只由「点通知」进入，改成 deferred：Web 端切出主 chunk，加载与
 // 压栈统一走 pushDeferredPage（见 _openNotificationTarget）。
 import 'agenda_page.dart' deferred as agenda_page;
+import 'desktop_learning_page.dart' deferred as desktop_learning_page;
 import 'exams_page.dart' deferred as exams_page;
+import 'free_classrooms_page.dart' deferred as free_classrooms_page;
 import 'login_page.dart';
 import 'schedule_page.dart';
+import 'settings_page.dart' deferred as settings_page;
 import 'week_change_settings_page.dart';
 import 'scores_page.dart' deferred as scores_page;
 
-/// 三个主 tab 的图标与文案。
-///
-/// 底部胶囊与左侧导航栏共用这一份：两处各写一遍的话，改一次文案就得记得改两处。
+/// 手机端三个主 tab：应用 / 课表 / 个人。
 const List<FloatingNavBarItem> _rootNavItems = [
   FloatingNavBarItem(
     icon: Icons.apps_outlined,
@@ -52,6 +65,31 @@ const List<FloatingNavBarItem> _rootNavItems = [
     icon: Icons.person_outline_rounded,
     activeIcon: Icons.person_rounded,
     label: '个人',
+  ),
+];
+
+/// 桌面端四个高频模块：课表 / 空教室 / 大纲与实验 / 工具箱。
+/// 账号与设置固定在导航栏底部，不占主模块位置。
+const List<FloatingNavBarItem> _desktopNavItems = [
+  FloatingNavBarItem(
+    icon: Icons.calendar_view_week_outlined,
+    activeIcon: Icons.calendar_view_week_rounded,
+    label: '课表',
+  ),
+  FloatingNavBarItem(
+    icon: Icons.meeting_room_outlined,
+    activeIcon: Icons.meeting_room_rounded,
+    label: '空教室',
+  ),
+  FloatingNavBarItem(
+    icon: Icons.menu_book_outlined,
+    activeIcon: Icons.menu_book_rounded,
+    label: '大纲/实验',
+  ),
+  FloatingNavBarItem(
+    icon: Icons.grid_view_outlined,
+    activeIcon: Icons.grid_view_rounded,
+    label: '工具箱',
   ),
 ];
 
@@ -86,6 +124,17 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
   /// 但三个页面都在冷启动时立即构建会拉高首帧耗时，所以按需构建——只有访问过
   /// 的 tab 才真正创建，没访问过的先占位。
   final Set<int> _visitedTabs = <int>{};
+
+  /// 桌面四个模块的下标与懒加载集合（0 课表 / 1 空教室 / 2 大纲与实验 / 3 工具箱）。
+  int _desktopIndex = 0;
+  final Set<int> _visitedDesktopModules = <int>{0};
+
+  /// 命令面板搜到课程后，把选中请求交给课表页。
+  final ValueNotifier<CourseBlockData?> _pendingCourseSelection =
+      ValueNotifier<CourseBlockData?>(null);
+
+  /// 是否处于桌面迷你悬浮条形态（窗口置顶、只显示下一节课倒计时）。
+  bool _miniMode = false;
 
   /// 上一次按系统返回键的时间：两次以内再按一次才退出应用。
   DateTime? _lastBackAt;
@@ -329,6 +378,7 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
     AppScope.of(context).scores.removeListener(_handleDataChanged);
     _notices.removeListener(_handleNoticeStateChanged);
     viewModel.removeListener(_handleLoginStateChanged);
+    _pendingCourseSelection.dispose();
     super.dispose();
   }
 
@@ -887,6 +937,22 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
   /// 才真正退出，中间用 SnackBar 明确告知。返回键在二级页面仍由各页面自己的
   /// 路由处理（本回调只在根页是当前路由时触发）。
   void _handleRootBack() {
+    if (AdaptiveNavShell.usesSideNavigation(context)) {
+      if (_desktopIndex != 0) {
+        setState(() => _desktopIndex = 0);
+        return;
+      }
+      final now = DateTime.now();
+      final lastBackAt = _lastBackAt;
+      if (lastBackAt != null &&
+          now.difference(lastBackAt) <= const Duration(seconds: 2)) {
+        SystemNavigator.pop();
+        return;
+      }
+      _lastBackAt = now;
+      AppToast.show(context, '再按一次返回键退出应用');
+      return;
+    }
     if (viewModel.currentIndex != 1) {
       viewModel.selectTab(1);
       return;
@@ -911,16 +977,447 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
     _resetPersonalTapCount();
   }
 
-  /// 悬浮导航条（外壳、宽度上限、键盘让位都在 widget 里）。
-  /// 侧边导航与底部胶囊的切换都在 [AdaptiveNavShell] 里：宽度 600 以上换成
-  /// 左侧固定栏，各页不需要自己判断窗口宽度。
-  Widget _buildShell(BuildContext context) {
-    return AdaptiveNavShell(
-      currentIndex: viewModel.currentIndex,
-      onTap: _handleNavTap,
-      items: _rootNavItems,
-      child: _buildPageStack(context),
+  /// 桌面端设置入口：与首页「设置」卡片共用延迟加载，避免把整页设置拉进首屏包。
+  Future<void> _openDesktopSettings() async {
+    if (!mounted) return;
+    await pushDeferredPage(
+      context,
+      load: settings_page.loadLibrary,
+      path: '/settings',
+      builder: () => settings_page.SettingsPage(),
     );
+  }
+
+  Future<void> _openScoresFromDesktop() async {
+    if (!mounted) return;
+    await pushDeferredPage(
+      context,
+      load: scores_page.loadLibrary,
+      path: '/scores',
+      builder: () => scores_page.ScoresPage(),
+    );
+  }
+
+  Future<void> _openExamsFromDesktop() async {
+    if (!mounted) return;
+    await pushDeferredPage(
+      context,
+      load: exams_page.loadLibrary,
+      path: '/exams',
+      builder: () => exams_page.ExamsPage(),
+    );
+  }
+
+  /// 宽屏命令面板（Ctrl/Cmd+K）里的动作。
+  ///
+  /// 桌面端把「四模块切换 + 课程/周次检索 + 空教室/大纲/导出」都汇进这里：
+  /// 输入课程名可直达该课，输入数字可跳到对应周次；不常用的检索项只在输入
+  /// 关键词时出现，打开面板时仍是一屏可扫完的常用命令。
+  List<DesktopCommand> _desktopCommands() {
+    final dependencies = AppScope.of(context);
+    final settings = dependencies.settings;
+    final loggedIn = viewModel.isLoggedIn;
+    final desktop = WindowWidth.of(
+      MediaQuery.sizeOf(context).width,
+    ).usesSideNavigation;
+    final schedule = dependencies.schedule;
+    final commands = <DesktopCommand>[];
+
+    if (desktop) {
+      final labels = ['前往课表', '前往空教室', '前往大纲与实验', '前往工具箱'];
+      final descriptions = [
+        '查看每周课程与日程',
+        '按日期与时间段查询空闲教室',
+        '课程大纲与实验系统',
+        '全部校园服务与常用入口',
+      ];
+      final keywordSets = <List<String>>[
+        const ['课表', '日程', 'calendar', 'schedule'],
+        const ['空教室', '空闲教室', '教室', 'classroom'],
+        const ['大纲', '实验', 'outline', 'experiment'],
+        const ['工具箱', '应用中心', '功能', 'apps', 'toolbox'],
+      ];
+      for (var index = 0; index < _desktopNavItems.length; index++) {
+        commands.add(
+          DesktopCommand(
+            id: 'desktop-nav-$index',
+            label: labels[index],
+            description: descriptions[index],
+            icon: _desktopNavItems[index].activeIcon,
+            shortcut: '${index + 1}',
+            keywords: keywordSets[index],
+            onInvoke: () => _selectDesktopModule(index),
+          ),
+        );
+      }
+      commands.add(
+        DesktopCommand(
+          id: 'open-account',
+          label: '打开账号与同步',
+          description: '登录、同步与校园数据',
+          icon: Icons.person_outline_rounded,
+          keywords: const ['账号', '个人', '登录', '同步', 'profile', 'account'],
+          onInvoke: () => unawaited(openAccountDestination(context)),
+        ),
+      );
+      commands.add(
+        DesktopCommand(
+          id: 'jump-today',
+          label: '回到本周',
+          description: '跳回当前真实所在周',
+          icon: Icons.today_rounded,
+          shortcut: 'T',
+          keywords: const ['今天', '本周', 'today', 'current week'],
+          onInvoke: _jumpToTodayDesktop,
+        ),
+      );
+      commands.add(
+        DesktopCommand(
+          id: 'open-course-search',
+          label: '搜索全校课程与大纲',
+          description: '按课程名、教师或院系查询',
+          icon: Icons.travel_explore_rounded,
+          keywords: const ['搜课', '课程查询', '大纲', 'course', 'outline'],
+          onInvoke: () => unawaited(_openCourseLocationFromDesktop()),
+        ),
+      );
+      commands.add(
+        DesktopCommand(
+          id: 'export-ics',
+          label: '导出课表（.ics）',
+          description: '把课表导出为日历文件',
+          icon: Icons.event_available_outlined,
+          keywords: const ['导出', '日历', 'ics', 'export', 'calendar'],
+          onInvoke: () => unawaited(_openCalendarExportFromDesktop()),
+        ),
+      );
+      if (RuntimeSupport.isDesktop) {
+        commands.add(
+          DesktopCommand(
+            id: 'mini-window',
+            label: '打开迷你悬浮条',
+            description: '置顶显示当前 / 下一节课与倒计时',
+            icon: Icons.picture_in_picture_alt_rounded,
+            keywords: const [
+              '迷你',
+              '悬浮',
+              '置顶',
+              '小窗',
+              '画中画',
+              'mini',
+              'float',
+              'pip',
+            ],
+            onInvoke: () => unawaited(_enterMiniMode()),
+          ),
+        );
+      }
+
+      // 周次：默认不列，输入数字或“第 12 周”才出现。
+      for (
+        var week = ScheduleViewModel.minWeek;
+        week <= ScheduleViewModel.maxWeek;
+        week++
+      ) {
+        commands.add(
+          DesktopCommand(
+            id: 'week-$week',
+            label: '跳转到第 $week 周',
+            description: '切换到该周的单周课表',
+            icon: Icons.date_range_rounded,
+            keywords: ['第$week周', '第 $week 周', '$week', '周次', 'week'],
+            showOnEmptyQuery: false,
+            onInvoke: () => _jumpToWeekDesktop(week),
+          ),
+        );
+      }
+
+      // 当前课表里的每门课：输入课程名 / 教师 / 课程号可直达，并在右侧面板
+      // 选中；同一课程号（多个上课时段）只生成一条。
+      final seenCourses = <String>{};
+      for (final course in schedule.scheduleCourses) {
+        final key = course.courseCode.isNotEmpty
+            ? course.courseCode
+            : '${course.title}|${course.teacher}';
+        if (!seenCourses.add(key)) continue;
+        final meta = [
+          if (course.teacher.isNotEmpty) course.teacher,
+          if (course.courseCode.isNotEmpty) course.courseCode,
+        ].join(' · ');
+        commands.add(
+          DesktopCommand(
+            id: 'course-$key',
+            label: '在课表中查看 ${course.title}',
+            description: meta.isEmpty ? '定位到课程并查看详情' : meta,
+            icon: Icons.menu_book_outlined,
+            keywords: [
+              course.title,
+              if (course.courseCode.isNotEmpty) course.courseCode,
+              if (course.teacher.isNotEmpty) course.teacher,
+              '课程',
+              'course',
+            ],
+            showOnEmptyQuery: false,
+            onInvoke: () => _openCourseOnSchedule(course),
+          ),
+        );
+      }
+    } else {
+      for (var index = 0; index < _rootNavItems.length; index++) {
+        commands.add(
+          DesktopCommand(
+            id: 'nav-$index',
+            label: '前往${_rootNavItems[index].label}',
+            description: index == 0
+                ? '全部校园服务与常用入口'
+                : index == 1
+                ? '查看每周课程与日程'
+                : '账号、同步与校园数据',
+            icon: _rootNavItems[index].activeIcon,
+            shortcut: '${index + 1}',
+            keywords: switch (index) {
+              0 => const ['apps', '应用中心', '功能'],
+              1 => const ['课表', '日程', 'calendar', 'schedule'],
+              _ => const ['个人', '登录', '账号', 'profile'],
+            },
+            onInvoke: () => viewModel.selectTab(index),
+          ),
+        );
+      }
+    }
+
+    commands.addAll([
+      DesktopCommand(
+        id: 'open-settings',
+        label: '打开设置',
+        description: '主题、通知、课表显示与隐私',
+        icon: Icons.settings_outlined,
+        keywords: const ['设置', '偏好', '主题', '通知', '隐私', 'settings'],
+        onInvoke: () => unawaited(_openDesktopSettings()),
+      ),
+      DesktopCommand(
+        id: 'shortcuts',
+        label: '查看键盘快捷键',
+        description: 'Ctrl+K、1-4、←/→、T 与课程右键菜单',
+        icon: Icons.keyboard_alt_outlined,
+        keywords: const ['快捷键', '键盘', '帮助', 'help', 'shortcut'],
+        onInvoke: () => unawaited(showDesktopShortcutsDialog(context)),
+      ),
+      if (loggedIn) ...[
+        DesktopCommand(
+          id: 'open-scores',
+          label: '查看成绩',
+          description: '当前学期的成绩与学分',
+          icon: Icons.query_stats_rounded,
+          keywords: const ['成绩', '学分', '绩点', 'scores'],
+          onInvoke: () => unawaited(_openScoresFromDesktop()),
+        ),
+        DesktopCommand(
+          id: 'open-exams',
+          label: '查看考试安排',
+          description: '考试时间与考场',
+          icon: Icons.fact_check_outlined,
+          keywords: const ['考试', '考场', 'exams'],
+          onInvoke: () => unawaited(_openExamsFromDesktop()),
+        ),
+        if (dependencies.login.canResumeSession)
+          DesktopCommand(
+            id: 'resync',
+            label: '重新同步课表与成绩',
+            description: '从教务系统拉取最新数据',
+            icon: Icons.sync_rounded,
+            keywords: const ['同步', '刷新', '更新', 'sync', 'refresh'],
+            onInvoke: () => unawaited(dependencies.login.resync()),
+          ),
+      ],
+      DesktopCommand(
+        id: 'toggle-theme',
+        label: settings.themeMode == 'dark' ? '切换到浅色主题' : '切换到深色主题',
+        description: '在浅色与深色之间切换',
+        icon: settings.themeMode == 'dark'
+            ? Icons.light_mode_outlined
+            : Icons.dark_mode_outlined,
+        keywords: const ['主题', '深色', '浅色', '夜间', 'theme', 'dark', 'light'],
+        onInvoke: () => unawaited(
+          settings.setThemeMode(
+            settings.themeMode == 'dark' ? 'light' : 'dark',
+          ),
+        ),
+      ),
+    ]);
+    return commands;
+  }
+
+  void _selectDesktopModule(int index) {
+    if (index < 0 || index >= _desktopNavItems.length) return;
+    if (index == _desktopIndex) return;
+    setState(() {
+      _desktopIndex = index;
+      _visitedDesktopModules.add(index);
+    });
+  }
+
+  void _jumpToWeekDesktop(int week) {
+    final schedule = AppScope.of(context).schedule;
+    _selectDesktopModule(0);
+    schedule.selectWeek(week);
+  }
+
+  void _jumpToTodayDesktop() {
+    final dependencies = AppScope.of(context);
+    _selectDesktopModule(0);
+    dependencies.schedule.jumpToCurrentWeek();
+    dependencies.agenda.goToToday();
+  }
+
+  void _openCourseOnSchedule(CourseBlockData course) {
+    _selectDesktopModule(0);
+    _pendingCourseSelection.value = course;
+  }
+
+  Future<void> _openCourseLocationFromDesktop() async {
+    if (!mounted) return;
+    await pushDeferredPage(
+      context,
+      load: course_location_page.loadLibrary,
+      path: '/course-location',
+      builder: () => course_location_page.CourseLocationPage(),
+    );
+  }
+
+  Future<void> _openCalendarExportFromDesktop() async {
+    if (!mounted) return;
+    await pushDeferredPage(
+      context,
+      load: calendar_export_page.loadLibrary,
+      path: '/calendar-export',
+      builder: () => calendar_export_page.CalendarExportPage(),
+    );
+  }
+
+  Future<void> _enterMiniMode() async {
+    if (!RuntimeSupport.isDesktop) {
+      if (mounted) AppToast.show(context, '迷你悬浮条仅在桌面端可用');
+      return;
+    }
+    if (!mounted || _miniMode) return;
+    setState(() => _miniMode = true);
+    await enterDesktopMiniWindow();
+  }
+
+  Future<void> _exitMiniMode() async {
+    if (!mounted) return;
+    setState(() => _miniMode = false);
+    await restoreDesktopWindow();
+  }
+
+  Future<void> _openCommandPalette() async {
+    if (!mounted) return;
+    await showDesktopCommandPalette(context, commands: _desktopCommands());
+  }
+
+  /// 悬浮导航条（外壳、宽度上限、键盘让位都在 widget 里）。
+  /// 桌面端走四模块工作台；窄窗口保持「应用 / 课表 / 个人」三个 tab。
+  Widget _buildShell(BuildContext context) {
+    final desktop = WindowWidth.of(
+      MediaQuery.sizeOf(context).width,
+    ).usesSideNavigation;
+    return AdaptiveNavShell(
+      currentIndex: desktop ? _desktopIndex : viewModel.currentIndex,
+      onTap: desktop ? _handleDesktopModuleTap : _handleNavTap,
+      items: desktop ? _desktopNavItems : _rootNavItems,
+      onOpenCommandPalette: () => unawaited(_openCommandPalette()),
+      onPreviousWeek: desktop && _desktopIndex == 0
+          ? () => _jumpWeekDesktop(-1)
+          : null,
+      onNextWeek: desktop && _desktopIndex == 0
+          ? () => _jumpWeekDesktop(1)
+          : null,
+      onToday: desktop && _desktopIndex == 0 ? _jumpToTodayDesktop : null,
+      railFooter: [
+        DesktopRailButton(
+          icon: Icons.search_rounded,
+          label: '命令',
+          tooltip: '搜索页面、课程与操作',
+          shortcut: 'Ctrl+K',
+          onTap: () => unawaited(_openCommandPalette()),
+        ),
+        DesktopRailButton(
+          icon: Icons.person_outline_rounded,
+          label: '账号',
+          tooltip: '账号与同步',
+          onTap: () => unawaited(openAccountDestination(context)),
+        ),
+        DesktopRailButton(
+          icon: Icons.settings_outlined,
+          label: '设置',
+          tooltip: '打开设置',
+          onTap: () => unawaited(_openDesktopSettings()),
+        ),
+      ],
+      child: desktop
+          ? _buildDesktopPageStack(context)
+          : _buildPageStack(context),
+    );
+  }
+
+  void _handleDesktopModuleTap(int index) {
+    _selectDesktopModule(index);
+  }
+
+  void _jumpWeekDesktop(int delta) {
+    final schedule = AppScope.of(context).schedule;
+    if (schedule.showWholeSemester) schedule.showWholeSemester = false;
+    schedule.changeWeek(delta);
+  }
+
+  /// 桌面四模块：课表 / 空教室 / 大纲与实验 / 工具箱。
+  Widget _buildDesktopPageStack(BuildContext context) {
+    _visitedDesktopModules.add(_desktopIndex);
+    return Column(
+      children: [
+        SizedBox(
+          height: 2,
+          child: viewModel.isAutoSyncing
+              ? const LinearProgressIndicator(minHeight: 2)
+              : null,
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: _desktopIndex,
+            children: [
+              for (var index = 0; index < _desktopNavItems.length; index++)
+                TickerMode(
+                  key: ValueKey<int>(100 + index),
+                  enabled: index == _desktopIndex,
+                  child: _visitedDesktopModules.contains(index)
+                      ? _desktopPageFor(index)
+                      : const SizedBox.shrink(),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _desktopPageFor(int index) {
+    switch (index) {
+      case 0:
+        return SchedulePage(selectionRequest: _pendingCourseSelection);
+      case 1:
+        return _DeferredDesktopModule(
+          load: free_classrooms_page.loadLibrary,
+          builder: (_) => free_classrooms_page.FreeClassroomsPage(),
+        );
+      case 2:
+        return _DeferredDesktopModule(
+          load: desktop_learning_page.loadLibrary,
+          builder: (_) => desktop_learning_page.DesktopLearningPage(),
+        );
+      default:
+        return const AppsPage();
+    }
   }
 
   @override
@@ -944,6 +1441,17 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
         }
         if (!viewModel.hasAcceptedUserAgreement) {
           return _buildConsentRequiredPage(context);
+        }
+        if (_miniMode) {
+          return PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) unawaited(_exitMiniMode());
+            },
+            child: DesktopMiniSchedule(
+              onRestore: () => unawaited(_exitMiniMode()),
+            ),
+          );
         }
         // 外壳统一处理宽屏侧栏与底部胶囊，页面不再自己判断窗口宽度。
         return PopScope(
@@ -993,6 +1501,52 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 桌面模块的延迟加载壳：只有第一次切到该模块才触发代码分包加载。
+class _DeferredDesktopModule extends StatefulWidget {
+  const _DeferredDesktopModule({required this.load, required this.builder});
+
+  final Future<void> Function() load;
+  final WidgetBuilder builder;
+
+  @override
+  State<_DeferredDesktopModule> createState() => _DeferredDesktopModuleState();
+}
+
+class _DeferredDesktopModuleState extends State<_DeferredDesktopModule> {
+  late final Future<void> _loading = widget.load();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<void>(
+      future: _loading,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                '模块加载失败：${snapshot.error}',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textSecondary(context)),
+              ),
+            ),
+          );
+        }
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(
+            child: SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          );
+        }
+        return widget.builder(context);
+      },
     );
   }
 }

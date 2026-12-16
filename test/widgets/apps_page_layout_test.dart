@@ -106,6 +106,69 @@ void main() {
     expect(find.text('成绩学分'), findsOneWidget);
   });
 
+  testWidgets('桌面宽窗搜索收进标题行，页面不溢出', (tester) async {
+    await pumpApps(tester, logicalSize: const Size(1280, 800));
+
+    expect(find.text('常用服务与全部校园入口'), findsOneWidget);
+    final title = tester.getCenter(find.text('应用中心'));
+    final search = tester.getCenter(find.text('搜索功能'));
+    // 两者属于同一行标题区，中心高度差在半行内。
+    expect((title.dy - search.dy).abs(), lessThan(20));
+    expect(tester.takeException(), isNull);
+    // 宽屏下搜索仍在，编辑按钮也保留。
+    expect(find.text('编辑'), findsOneWidget);
+    await _flushWidgetSync(tester);
+  });
+
+  testWidgets('840 宽屏标题行同样放下搜索与编辑，不溢出', (tester) async {
+    await pumpApps(tester, logicalSize: const Size(840, 800));
+
+    expect(find.text('应用中心'), findsOneWidget);
+    expect(find.text('搜索功能'), findsOneWidget);
+    expect(find.text('编辑'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _flushWidgetSync(tester);
+  });
+
+  testWidgets('桌面快捷操作引导可收起，并写入偏好', (tester) async {
+    final dependencies = await pumpApps(
+      tester,
+      logicalSize: const Size(1280, 800),
+    );
+
+    expect(find.text('桌面快捷操作'), findsOneWidget);
+    expect(find.text('查看快捷键'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('收起，不再显示'));
+    await tester.pumpAndSettle();
+    expect(find.text('桌面快捷操作'), findsNothing);
+    expect(dependencies.settingsRepository.desktopGuideDismissed, isTrue);
+    await _flushWidgetSync(tester);
+  });
+
+  testWidgets('窄屏不显示桌面快捷操作引导', (tester) async {
+    await pumpApps(tester, logicalSize: const Size(390, 844));
+
+    expect(find.text('桌面快捷操作'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await _flushWidgetSync(tester);
+  });
+
+  testWidgets('搜索无结果时给出可执行的「清除搜索」', (tester) async {
+    await pumpApps(tester);
+
+    await tester.enterText(find.byType(TextField), '不存在的功能');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('没有匹配'), findsOneWidget);
+    expect(find.text('清除搜索'), findsOneWidget);
+
+    await tester.tap(find.text('清除搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('清除搜索'), findsNothing);
+    expect(find.text('成绩学分'), findsOneWidget);
+    await _flushWidgetSync(tester);
+  });
+
   testWidgets('窄屏 + 大字号下三种布局都不溢出', (tester) async {
     // 320dp 宽 + 系统字体 1.3 倍：最能暴露换行与固定高度算错的情况。
     final dependencies = await pumpApps(
