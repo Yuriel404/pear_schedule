@@ -186,6 +186,16 @@ const featureEntries = <FeatureEntry>[
   ),
 ];
 
+/// 该入口是否适合固定到桌面左侧栏。
+///
+/// 已经有固定入口的不再重复出现：空教室和大纲/实验是侧栏固定模块，
+/// 设置常驻侧栏底部；其余应用都可由用户按需添加。
+bool isSidebarPinnable(FeatureEntry entry) {
+  return entry.id != 'free-classrooms' &&
+      entry.id != 'experiment' &&
+      entry.id != 'settings';
+}
+
 /// 当前账号与平台上是否显示某个入口。
 bool isFeatureVisible(FeatureEntry entry, {required bool isGraduate}) {
   switch (entry.kind) {

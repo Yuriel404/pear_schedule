@@ -1716,8 +1716,8 @@ Widget _rowHeightChips(BuildContext context) {
     runSpacing: 8,
     children: [
       for (final mode in const [
-        ScheduleRowHeightMode.adaptive,
         ScheduleRowHeightMode.even,
+        ScheduleRowHeightMode.adaptive,
         ScheduleRowHeightMode.custom,
       ])
         ChoiceChip(

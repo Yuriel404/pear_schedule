@@ -7,6 +7,8 @@ import '../app/account_navigation.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
+import '../app/feature_entries.dart';
+import '../app/feature_launcher.dart';
 import '../app/runtime_support.dart';
 import '../app/window_setup.dart';
 import '../app/window_size.dart';
@@ -24,6 +26,7 @@ import '../widgets/desktop/desktop_command_palette.dart';
 import '../widgets/desktop/desktop_mini_schedule.dart';
 import '../widgets/desktop/desktop_rail.dart';
 import '../widgets/desktop/desktop_shortcuts_dialog.dart';
+import '../widgets/desktop/sidebar_app_picker.dart';
 import '../widgets/exam_score_alert_dialog.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/notice_dialog.dart';
@@ -1316,48 +1319,90 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
     await showDesktopCommandPalette(context, commands: _desktopCommands());
   }
 
+  /// 用户固定到侧栏的应用。存档里认不出的 id、当前账号不可见的入口直接跳过。
+  List<FeatureEntry> _sidebarAppEntries(BuildContext context) {
+    final apps = AppScope.of(context).apps;
+    final visible = <String, FeatureEntry>{};
+    for (final entry in featureEntries) {
+      if (isSidebarPinnable(entry) &&
+          isFeatureVisible(entry, isGraduate: apps.isGraduateAccount)) {
+        visible[entry.id] = entry;
+      }
+    }
+    return [for (final id in apps.desktopSidebarAppIds) ?visible[id]];
+  }
+
   /// 悬浮导航条（外壳、宽度上限、键盘让位都在 widget 里）。
-  /// 桌面端走四模块工作台；窄窗口保持「应用 / 课表 / 个人」三个 tab。
+  /// 桌面端走四模块 + 用户固定应用的工作台；窄窗口保持「应用 / 课表 / 个人」三个 tab。
   Widget _buildShell(BuildContext context) {
     final desktop = WindowWidth.of(
       MediaQuery.sizeOf(context).width,
     ).usesSideNavigation;
-    return AdaptiveNavShell(
-      currentIndex: desktop ? _desktopIndex : viewModel.currentIndex,
-      onTap: desktop ? _handleDesktopModuleTap : _handleNavTap,
-      items: desktop ? _desktopNavItems : _rootNavItems,
-      onOpenCommandPalette: () => unawaited(_openCommandPalette()),
-      onPreviousWeek: desktop && _desktopIndex == 0
-          ? () => _jumpWeekDesktop(-1)
-          : null,
-      onNextWeek: desktop && _desktopIndex == 0
-          ? () => _jumpWeekDesktop(1)
-          : null,
-      onToday: desktop && _desktopIndex == 0 ? _jumpToTodayDesktop : null,
-      railFooter: [
-        DesktopRailButton(
-          icon: Icons.search_rounded,
-          label: '命令',
-          tooltip: '搜索页面、课程与操作',
-          shortcut: 'Ctrl+K',
-          onTap: () => unawaited(_openCommandPalette()),
-        ),
-        DesktopRailButton(
-          icon: Icons.person_outline_rounded,
-          label: '账号',
-          tooltip: '账号与同步',
-          onTap: () => unawaited(openAccountDestination(context)),
-        ),
-        DesktopRailButton(
-          icon: Icons.settings_outlined,
-          label: '设置',
-          tooltip: '打开设置',
-          onTap: () => unawaited(_openDesktopSettings()),
-        ),
-      ],
-      child: desktop
-          ? _buildDesktopPageStack(context)
-          : _buildPageStack(context),
+    final apps = AppScope.of(context).apps;
+    // 侧栏固定应用的变化来自设置：监听 AppsViewModel（聚合了设置与账号），
+    // 在弹窗里勾选/取消后左侧栏与命令上下文立即同步，无需等页面返回。
+    return ListenableBuilder(
+      listenable: apps,
+      builder: (context, _) {
+        final pinnedEntries = desktop
+            ? _sidebarAppEntries(context)
+            : const <FeatureEntry>[];
+        final pinnedItems = [
+          for (final entry in pinnedEntries)
+            FloatingNavBarItem(
+              icon: entry.data.icon,
+              activeIcon: entry.data.icon,
+              label: entry.data.label,
+            ),
+        ];
+        return AdaptiveNavShell(
+          currentIndex: desktop ? _desktopIndex : viewModel.currentIndex,
+          onTap: desktop ? _handleDesktopModuleTap : _handleNavTap,
+          items: desktop ? _desktopNavItems : _rootNavItems,
+          pinnedItems: pinnedItems,
+          onPinnedTap: desktop
+              ? (index) {
+                  if (index < 0 || index >= pinnedEntries.length) return;
+                  openFeatureEntry(context, pinnedEntries[index]);
+                }
+              : null,
+          onManagePinnedApps: desktop
+              ? () => unawaited(showSidebarAppPicker(context))
+              : null,
+          onOpenCommandPalette: () => unawaited(_openCommandPalette()),
+          onPreviousWeek: desktop && _desktopIndex == 0
+              ? () => _jumpWeekDesktop(-1)
+              : null,
+          onNextWeek: desktop && _desktopIndex == 0
+              ? () => _jumpWeekDesktop(1)
+              : null,
+          onToday: desktop && _desktopIndex == 0 ? _jumpToTodayDesktop : null,
+          railFooter: [
+            DesktopRailButton(
+              icon: Icons.search_rounded,
+              label: '命令',
+              tooltip: '搜索页面、课程与操作',
+              shortcut: 'Ctrl+K',
+              onTap: () => unawaited(_openCommandPalette()),
+            ),
+            DesktopRailButton(
+              icon: Icons.person_outline_rounded,
+              label: '账号',
+              tooltip: '账号与同步',
+              onTap: () => unawaited(openAccountDestination(context)),
+            ),
+            DesktopRailButton(
+              icon: Icons.settings_outlined,
+              label: '设置',
+              tooltip: '打开设置',
+              onTap: () => unawaited(_openDesktopSettings()),
+            ),
+          ],
+          child: desktop
+              ? _buildDesktopPageStack(context)
+              : _buildPageStack(context),
+        );
+      },
     );
   }
 

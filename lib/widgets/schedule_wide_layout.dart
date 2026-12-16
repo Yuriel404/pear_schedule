@@ -40,6 +40,21 @@ abstract final class ScheduleWideLayout {
       width.usesSideNavigation && height == WindowHeight.short
       ? LayoutMetrics.minSectionRowHeight
       : 0.0;
+
+  /// 一屏显示模式在侧边导航矮窗口里的行高下限。
+  ///
+  /// 默认诉求是「尽可能一屏看到全部节次」：窗口只有 700 逻辑高时，12 节均分
+  /// 大约剩 35 左右；守 48 会让最后两节掉到屏幕外。这里允许压到 32，保证
+  /// 常见桌面高度下能一屏放下；更矮才滚动。自适应/自定义模式仍走 48 下限。
+  static const double oneScreenMinRowHeight = 32.0;
+
+  /// 一屏显示（even）的基准行高下限；其余模式继续用 [minRowHeight]。
+  static double minRowHeightForOneScreen(
+    WindowWidth width,
+    WindowHeight height,
+  ) => width.usesSideNavigation && height == WindowHeight.short
+      ? oneScreenMinRowHeight
+      : 0.0;
 }
 
 /// 课表网格的三个字号与「是否紧凑档」。

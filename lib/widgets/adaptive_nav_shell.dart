@@ -25,6 +25,9 @@ class AdaptiveNavShell extends StatelessWidget {
     required this.items,
     required this.child,
     this.railFooter = const <Widget>[],
+    this.pinnedItems = const <FloatingNavBarItem>[],
+    this.onPinnedTap,
+    this.onManagePinnedApps,
     this.onOpenCommandPalette,
     this.onPreviousWeek,
     this.onNextWeek,
@@ -34,6 +37,13 @@ class AdaptiveNavShell extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
   final List<FloatingNavBarItem> items;
+
+  /// 固定在桌面侧栏「我的应用」里的应用；窄屏形态不渲染。
+  final List<FloatingNavBarItem> pinnedItems;
+  final ValueChanged<int>? onPinnedTap;
+
+  /// 打开侧栏应用选择弹窗；空表示不提供添加/管理入口。
+  final VoidCallback? onManagePinnedApps;
 
   /// 当前 tab 的页面本体。
   final Widget child;
@@ -171,6 +181,9 @@ class AdaptiveNavShell extends StatelessWidget {
         currentIndex: currentIndex,
         onTap: onTap,
         items: items,
+        pinnedItems: pinnedItems,
+        onPinnedTap: onPinnedTap,
+        onManagePinnedApps: onManagePinnedApps,
         footer: railFooter,
       );
     }
@@ -181,6 +194,9 @@ class AdaptiveNavShell extends StatelessWidget {
           currentIndex: currentIndex,
           onTap: onTap,
           items: items,
+          pinnedItems: pinnedItems,
+          onPinnedTap: onPinnedTap,
+          onManagePinnedApps: onManagePinnedApps,
           footer: railFooter,
           collapsed: settings.desktopNavCollapsed,
           onToggleCollapsed: () => unawaited(

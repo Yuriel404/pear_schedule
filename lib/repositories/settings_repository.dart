@@ -260,6 +260,16 @@ abstract class SettingsRepository extends Repository {
   /// 「常用」最多能放几个。超过之后置顶区会占掉大半屏，反而更难找。
   static const int maxAppCenterFavorites = 8;
 
+  /// 桌面左侧栏固定的应用 id 列表，按加入顺序排列。
+  ///
+  /// 与「常用」分开：常用决定应用中心内哪些入口排在最前，侧栏应用只决定
+  /// 桌面左侧栏里显示哪些快捷入口。两处可以各有取舍。
+  List<String> get desktopSidebarAppIds;
+  Future<void> setDesktopSidebarAppIds(List<String> value);
+
+  /// 侧栏最多能固定几个应用：左侧栏高度有限，再多就必须滚动。
+  static const int maxDesktopSidebarApps = 6;
+
   /// 底部导航条的样式：悬浮胶囊，或贴在屏幕底部的一条。
   NavBarStyle get navBarStyle;
   Future<void> setNavBarStyle(NavBarStyle value);
@@ -272,7 +282,7 @@ abstract class SettingsRepository extends Repository {
   bool get scheduleExtraScroll;
   Future<void> setScheduleExtraScroll(bool value);
 
-  /// 课表行高的取值方式：自适应（内容放不下才拉长）或自定义比例。
+  /// 课表行高的取值方式：均分（一屏显示，默认）、自适应或自定义比例。
   ScheduleRowHeightMode get scheduleRowHeightMode;
   Future<void> setScheduleRowHeightMode(ScheduleRowHeightMode value);
 
@@ -669,6 +679,9 @@ class LocalSettingsRepository extends SettingsRepository {
   List<String> get appCenterFavorites => _appCenterFavorites;
 
   @override
+  List<String> get desktopSidebarAppIds => _desktopSidebarAppIds;
+
+  @override
   NavBarStyle get navBarStyle => _navBarStyle;
 
   @override
@@ -840,7 +853,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _todayColumnTint = true;
   String _progressFillStyle = 'none';
   String _todayColumnEdge = 'on';
-  ScheduleRowHeightMode _scheduleRowHeightMode = ScheduleRowHeightMode.adaptive;
+  ScheduleRowHeightMode _scheduleRowHeightMode = ScheduleRowHeightMode.even;
   double _scheduleRowHeightScale = ScheduleRowHeightScale.defaultValue;
   ScheduleBreakBandDisplay _scheduleBreakBandDisplay =
       ScheduleBreakBandDisplay.always;
@@ -848,6 +861,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _scheduleBreakBandTint = true;
   AppCenterLayout _appCenterLayout = AppCenterLayout.card;
   List<String> _appCenterFavorites = const [];
+  List<String> _desktopSidebarAppIds = const [];
   NavBarStyle _navBarStyle = NavBarStyle.floating;
   bool _contentUnderNavBar = true;
   bool _scheduleExtraScroll = false;
@@ -988,6 +1002,9 @@ class LocalSettingsRepository extends SettingsRepository {
     );
     _appCenterFavorites = _decodeAppCenterFavorites(
       prefs.getString(_appCenterFavoritesKey),
+    );
+    _desktopSidebarAppIds = _decodeDesktopSidebarAppIds(
+      prefs.getString(_desktopSidebarAppsKey),
     );
     _navBarStyle = NavBarStyle.fromStorage(prefs.getString(_navBarStyleKey));
     _contentUnderNavBar = prefs.getBool(_contentUnderNavBarKey) ?? true;
@@ -1386,6 +1403,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _scheduleBreakBandTintKey = 'schedule_break_band_tint';
   static const _appCenterLayoutKey = 'app_center_layout';
   static const _appCenterFavoritesKey = 'app_center_favorites';
+  static const _desktopSidebarAppsKey = 'desktop_sidebar_app_ids';
   static const _navBarStyleKey = 'nav_bar_style';
   static const _contentUnderNavBarKey = 'content_under_nav_bar';
   static const _scheduleExtraScrollKey = 'schedule_extra_scroll';
@@ -2472,6 +2490,44 @@ class LocalSettingsRepository extends SettingsRepository {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
       return _normalizeAppCenterFavorites([
+        for (final item in decoded)
+          if (item is String) item,
+      ]);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  Future<void> setDesktopSidebarAppIds(List<String> value) async {
+    final normalized = _normalizeDesktopSidebarAppIds(value);
+    if (listEquals(_desktopSidebarAppIds, normalized)) return;
+    _desktopSidebarAppIds = normalized;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_desktopSidebarAppsKey, jsonEncode(normalized));
+  }
+
+  /// 去空、去重、截到侧栏上限。顺序保留：后加入的排在最后。
+  static List<String> _normalizeDesktopSidebarAppIds(List<String> raw) {
+    final result = <String>[];
+    for (final rawId in raw) {
+      final id = rawId.trim();
+      if (id.isEmpty || result.contains(id)) continue;
+      if (result.length >= SettingsRepository.maxDesktopSidebarApps) break;
+      result.add(id);
+    }
+    return result;
+  }
+
+  /// 解码侧栏应用列表；与「常用」同样存 JSON 字符串，坏数据当作空列表。
+  static List<String> _decodeDesktopSidebarAppIds(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return _normalizeDesktopSidebarAppIds([
         for (final item in decoded)
           if (item is String) item,
       ]);

@@ -730,6 +730,49 @@ void main() {
       await reopened.acceptCurrentPolicy(dataCollection: false);
       expect(reopened.appCenterFavorites, isEmpty);
     });
+
+    test('侧栏应用列表去重、去空并截到上限，顺序保留', () async {
+      final settings = LocalSettingsRepository(
+        _MemoryStorage(),
+        ImagePickerService(),
+      );
+      await settings.restore();
+      await settings.acceptCurrentPolicy(dataCollection: false);
+
+      await settings.setDesktopSidebarAppIds([
+        'scores',
+        '  scores  ',
+        '',
+        'library',
+        for (var i = 0; i < 10; i++) 'extra-$i',
+      ]);
+
+      final pinned = settings.desktopSidebarAppIds;
+      expect(pinned.first, 'scores');
+      expect(pinned[1], 'library');
+      expect(pinned.length, SettingsRepository.maxDesktopSidebarApps);
+      expect(pinned[2], 'extra-0');
+    });
+
+    test('侧栏应用存成 JSON 字符串，坏数据当作空列表', () async {
+      final storage = _MemoryStorage();
+      final settings = LocalSettingsRepository(storage, ImagePickerService());
+      await settings.restore();
+      await settings.acceptCurrentPolicy(dataCollection: false);
+
+      await settings.setDesktopSidebarAppIds(['exams', 'library']);
+
+      final raw = storage.values['desktop_sidebar_app_ids'];
+      expect(raw, isA<String>());
+      expect(raw, contains('exams'));
+
+      final broken = _MemoryStorage()
+        ..values['desktop_sidebar_app_ids'] = '{"not":"a list"}';
+      final reopened = LocalSettingsRepository(broken, ImagePickerService());
+      await reopened.restore();
+      await reopened.acceptCurrentPolicy(dataCollection: false);
+      expect(reopened.desktopSidebarAppIds, isEmpty);
+    });
   });
 
   group('网络连接方式', () {

@@ -10,8 +10,8 @@ import '../floating_nav_bar.dart';
 /// 与底部胶囊共用同一份 [FloatingNavBarItem]，但形态单独实现：
 ///
 /// - 展开 80 宽（图标 + 短标签），折叠 56 宽（仅图标），折叠状态落盘；
-/// - 顶部放品牌标识与周次锚点，中间是主模块，底部留给全局动作；
-/// - 选中态用浅色底板 + 左侧竖条，鼠标悬停有整块反馈，键盘可达。
+/// - 顶部放品牌标识与周次锚点，中间是主模块与用户固定的应用，底部留给全局动作；
+/// - 选中态用浅色底板与强调色图标，鼠标悬停有整块反馈，键盘可达。
 ///
 /// 原来的 `NavigationRail` 也能实现前两点，但它的标签与指示器样式跟随
 /// Material 默认值，很难在 80 宽内同时放下品牌、导航和底部动作。这里保留
@@ -22,6 +22,9 @@ class DesktopNavRail extends StatelessWidget {
     required this.currentIndex,
     required this.onTap,
     required this.items,
+    this.pinnedItems = const <FloatingNavBarItem>[],
+    this.onPinnedTap,
+    this.onManagePinnedApps,
     this.footer = const <Widget>[],
     this.collapsed = false,
     this.onToggleCollapsed,
@@ -31,6 +34,13 @@ class DesktopNavRail extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
   final List<FloatingNavBarItem> items;
+
+  /// 用户固定到侧栏的应用：显示在固定模块之后，点击直接打开应用。
+  final List<FloatingNavBarItem> pinnedItems;
+  final ValueChanged<int>? onPinnedTap;
+
+  /// 打开「选择应用」弹窗。为空时不显示添加入口。
+  final VoidCallback? onManagePinnedApps;
 
   /// 固定在导航栏底部的全局动作。
   final List<Widget> footer;
@@ -71,31 +81,64 @@ class DesktopNavRail extends StatelessWidget {
             ),
             child: Column(
               children: [
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 const _BrandMark(),
                 if (showWeekAnchor) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 6),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: DesktopWeekAnchor(collapsed: collapsed),
                   ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 Expanded(
-                  child: Column(
-                    children: [
-                      for (var index = 0; index < items.length; index++)
-                        Padding(
-                          padding: EdgeInsets.only(bottom: collapsed ? 2 : 6),
-                          child: _RailDestination(
-                            item: items[index],
-                            index: index,
-                            selected: index == currentIndex,
-                            collapsed: collapsed,
-                            onTap: () => onTap(index),
+                  child: _RailMiddleScroll(
+                    child: Column(
+                      children: [
+                        for (var index = 0; index < items.length; index++)
+                          Padding(
+                            padding: EdgeInsets.only(bottom: collapsed ? 1 : 3),
+                            child: _RailDestination(
+                              item: items[index],
+                              index: index,
+                              selected: index == currentIndex,
+                              collapsed: collapsed,
+                              onTap: () => onTap(index),
+                            ),
                           ),
-                        ),
-                    ],
+                        if (pinnedItems.isNotEmpty ||
+                            onManagePinnedApps != null) ...[
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: collapsed ? 16 : 14,
+                            ),
+                            child: Divider(
+                              height: collapsed ? 12 : 14,
+                              thickness: 1,
+                              color: AppColors.divider(
+                                context,
+                              ).withValues(alpha: 0.65),
+                            ),
+                          ),
+                          _RailAppsHeader(
+                            collapsed: collapsed,
+                            onAdd: onManagePinnedApps,
+                          ),
+                          for (
+                            var index = 0;
+                            index < pinnedItems.length;
+                            index++
+                          )
+                            _RailPinnedApp(
+                              item: pinnedItems[index],
+                              collapsed: collapsed,
+                              onTap: onPinnedTap == null
+                                  ? null
+                                  : () => onPinnedTap!(index),
+                            ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
                 if (onToggleCollapsed != null)
@@ -114,18 +157,56 @@ class DesktopNavRail extends StatelessWidget {
                       color: AppColors.divider(context).withValues(alpha: 0.7),
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   for (final action in footer)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
+                      padding: const EdgeInsets.only(bottom: 2),
                       child: action,
                     ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 中间导航区：模块与固定应用共用一段可滚动区域。
+///
+/// 带一个细滚动条：固定 5–6 个应用而窗口较矮时，底部被裁掉的行会有明确的
+/// 「还能往下滚」提示，而不是突然消失。
+class _RailMiddleScroll extends StatefulWidget {
+  const _RailMiddleScroll({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_RailMiddleScroll> createState() => _RailMiddleScrollState();
+}
+
+class _RailMiddleScrollState extends State<_RailMiddleScroll> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scrollbar(
+      controller: _controller,
+      thumbVisibility: true,
+      thickness: 2.5,
+      radius: const Radius.circular(99),
+      child: SingleChildScrollView(
+        controller: _controller,
+        padding: EdgeInsets.zero,
+        child: widget.child,
       ),
     );
   }
@@ -228,7 +309,7 @@ class DesktopWeekAnchor extends StatelessWidget {
                   width: collapsed ? 38 : 60,
                   padding: EdgeInsets.symmetric(
                     horizontal: collapsed ? 2 : 4,
-                    vertical: collapsed ? 5 : 7,
+                    vertical: collapsed ? 4 : 5,
                   ),
                   decoration: BoxDecoration(
                     color: AppColors.cardSoft(context),
@@ -279,6 +360,169 @@ class DesktopWeekAnchor extends StatelessWidget {
   }
 }
 
+/// 「我的应用」分区标题与添加入口。
+///
+/// 展开时一行放「我的应用」和加号；折叠成图标条时只保留加号，避免占高度。
+class _RailAppsHeader extends StatelessWidget {
+  const _RailAppsHeader({required this.collapsed, required this.onAdd});
+
+  final bool collapsed;
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    final addButton = onAdd == null
+        ? null
+        : _RailPlusButton(
+            collapsed: collapsed,
+            tooltip: '选择应用添加到侧边栏',
+            onTap: onAdd!,
+          );
+    if (collapsed) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 2),
+        child: Center(child: addButton ?? const SizedBox(height: 2)),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 0, 5, 1),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '我的应用',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: secondary,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+                height: 1.1,
+              ),
+            ),
+          ),
+          ?addButton,
+        ],
+      ),
+    );
+  }
+}
+
+class _RailPlusButton extends StatelessWidget {
+  const _RailPlusButton({
+    required this.collapsed,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final bool collapsed;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final extent = collapsed ? 24.0 : 20.0;
+    return Tooltip(
+      message: tooltip,
+      waitDuration: const Duration(milliseconds: 350),
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(7),
+            onTap: onTap,
+            hoverColor: AppColors.accentTint(
+              context,
+            ).withValues(alpha: AppColors.isDark(context) ? 0.16 : 0.55),
+            child: SizedBox(
+              width: extent,
+              height: extent,
+              child: Icon(
+                Icons.add_rounded,
+                size: collapsed ? 17 : 16,
+                color: AppColors.accentDeep(context),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 用户固定到侧栏的单个应用：紧凑一行，不参与当前模块的选中态。
+class _RailPinnedApp extends StatelessWidget {
+  const _RailPinnedApp({
+    required this.item,
+    required this.collapsed,
+    required this.onTap,
+  });
+
+  final FloatingNavBarItem item;
+  final bool collapsed;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    final primary = AppColors.textPrimary(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      child: Tooltip(
+        message: item.label,
+        waitDuration: const Duration(milliseconds: 500),
+        child: Semantics(
+          button: true,
+          label: item.label,
+          hint: '打开应用',
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: onTap,
+              hoverColor: AppColors.accentTint(
+                context,
+              ).withValues(alpha: AppColors.isDark(context) ? 0.16 : 0.55),
+              child: SizedBox(
+                height: collapsed ? 28 : 34,
+                child: collapsed
+                    ? Center(child: Icon(item.icon, size: 17, color: secondary))
+                    : Row(
+                        children: [
+                          const SizedBox(width: 4),
+                          Icon(item.icon, size: 16, color: secondary),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: Text(
+                              item.label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: primary,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w500,
+                                height: 1.08,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                        ],
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _RailCollapseButton extends StatelessWidget {
   const _RailCollapseButton({required this.collapsed, required this.onTap});
 
@@ -289,7 +533,7 @@ class _RailCollapseButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final tip = collapsed ? '展开导航栏' : '折叠为仅图标';
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 2),
       child: Tooltip(
         message: tip,
         waitDuration: const Duration(milliseconds: 500),
@@ -304,7 +548,7 @@ class _RailCollapseButton extends StatelessWidget {
               onTap: onTap,
               child: SizedBox(
                 width: 40,
-                height: 32,
+                height: 28,
                 child: Icon(
                   collapsed
                       ? Icons.keyboard_double_arrow_right_rounded
@@ -344,7 +588,7 @@ class _RailDestination extends StatelessWidget {
     final shortcut = index < 4 ? '${index + 1}' : null;
     final padding = collapsed ? 6.0 : 10.0;
     final width = collapsed ? 44.0 : 60.0;
-    final height = collapsed ? 46.0 : 56.0;
+    final height = collapsed ? 40.0 : 48.0;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: padding),
       child: Semantics(
@@ -461,7 +705,7 @@ class DesktopRailButton extends StatelessWidget {
               ).withValues(alpha: AppColors.isDark(context) ? 0.16 : 0.55),
               child: SizedBox(
                 width: collapsed ? 40 : 48,
-                height: collapsed ? 38 : 46,
+                height: collapsed ? 32 : 40,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [

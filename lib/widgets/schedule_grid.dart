@@ -1488,21 +1488,27 @@ class ScheduleGridState extends State<ScheduleGrid> {
         // —— 行高：基准是「课表刚好铺满一屏」，再按设置决定要不要拉长。
         //    拉长后 totalHeight 超过视口，由外层的 SingleChildScrollView 接管滚动。
         //
-        //    高度不足 620 的宽窗口（平板横屏、桌面分屏）里，「刚好一屏」会把每节
-        //    压到 40 以下。下限 48 在这里就地抬起来，三种模式一致——超出视口的
-        //    部分由外层滚动，不再靠压缩行高硬塞（见 ScheduleWideLayout.minRowHeight）。
+        //    默认的「一屏显示」在侧边导航的矮窗口里允许均分到 32（否则 12 节
+        //    在 700 高的窗口里放不进一屏）；自适应/自定义仍守 48 下限，超出
+        //    视口的部分由外层滚动。
+        final settings = AppScope.of(context).settings;
+        final rowHeightMode = settings.scheduleRowHeightMode;
+        final fitRowHeight =
+            (viewportHeight - headerHeight) / totalSectionUnits;
         final baseRowHeight = math.max(
-          (viewportHeight - headerHeight) / totalSectionUnits,
-          ScheduleWideLayout.minRowHeight(widthClass, heightClass),
+          fitRowHeight,
+          rowHeightMode == ScheduleRowHeightMode.even
+              ? ScheduleWideLayout.minRowHeightForOneScreen(
+                  widthClass,
+                  heightClass,
+                )
+              : ScheduleWideLayout.minRowHeight(widthClass, heightClass),
         );
-        final rowHeight = switch (AppScope.of(
-          context,
-        ).settings.scheduleRowHeightMode) {
+        final rowHeight = switch (rowHeightMode) {
           // 用户自己定倍率：想看多大就多大，与内容无关。
           ScheduleRowHeightMode.custom =>
-            baseRowHeight *
-                AppScope.of(context).settings.scheduleRowHeightScale,
-          // 均分：一律不拉长，课表刚好铺满一屏（行高可配置之前的原始行为）。
+            baseRowHeight * settings.scheduleRowHeightScale,
+          // 一屏显示：一律不拉长，尽量让全部节次落在一屏。
           ScheduleRowHeightMode.even => baseRowHeight,
           // 自适应：内容放得下就完全不动，放不下才等比拉长。
           ScheduleRowHeightMode.adaptive => requiredRowHeightForFullContent(

@@ -692,6 +692,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
             foreground: onHero,
             dayMode: _dayMode,
             wholeSemester: viewModel.showWholeSemester,
+            oneScreenMode:
+                AppScope.of(context).settings.scheduleRowHeightMode ==
+                ScheduleRowHeightMode.even,
             canToggleStudentName: studentName != null,
             hideStudentName: viewModel.hideStudentName,
             canOverlayPeers: _peers.isNotEmpty,
@@ -783,6 +786,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       moreButton: ScheduleMoreMenuButton(
         dayMode: _dayMode,
         wholeSemester: viewModel.showWholeSemester,
+        oneScreenMode:
+            AppScope.of(context).settings.scheduleRowHeightMode ==
+            ScheduleRowHeightMode.even,
         canToggleStudentName: viewModel.studentName != null,
         hideStudentName: viewModel.hideStudentName,
         canOverlayPeers: _peers.isNotEmpty,
@@ -837,6 +843,8 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         _openFullscreen();
       case ScheduleMoreAction.wholeSemester:
         _toggleWholeSemester();
+      case ScheduleMoreAction.oneScreen:
+        unawaited(_toggleOneScreenMode());
       case ScheduleMoreAction.dayMode:
         _toggleDayMode();
       case ScheduleMoreAction.createAgenda:
@@ -846,6 +854,18 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       case ScheduleMoreAction.overlayPeers:
         unawaited(_pickOverlayPeers());
     }
+  }
+
+  /// 「一屏显示全部课程」：在均分（一屏）与自适应（按内容拉长）之间切换。
+  ///
+  /// 默认就是均分；想放大阅读或看完整备注时切到自适应，课表允许滚动。
+  Future<void> _toggleOneScreenMode() async {
+    final settings = AppScope.of(context).settings;
+    final next = settings.scheduleRowHeightMode == ScheduleRowHeightMode.even
+        ? ScheduleRowHeightMode.adaptive
+        : ScheduleRowHeightMode.even;
+    await settings.setScheduleRowHeightMode(next);
+    if (mounted) setState(() {});
   }
 
   void _alignAgendaDate(AgendaViewModel agenda) {

@@ -283,4 +283,20 @@ void main() {
     expect(find.text('查询和充值宿舍电费'), findsOneWidget);
     await _flushWidgetSync(tester);
   });
+
+  testWidgets('编辑态：宽屏提供「侧边栏应用」入口', (tester) async {
+    await pumpApps(tester, logicalSize: const Size(1280, 800));
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('侧边栏应用'), findsOneWidget);
+    await _flushWidgetSync(tester);
+  });
+
+  testWidgets('编辑态：手机端不提供「侧边栏应用」入口', (tester) async {
+    await pumpApps(tester);
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('侧边栏应用'), findsNothing);
+    await _flushWidgetSync(tester);
+  });
 }

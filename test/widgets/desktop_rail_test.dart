@@ -27,12 +27,28 @@ const _items = [
   ),
 ];
 
+const _pinnedApps = [
+  FloatingNavBarItem(
+    icon: Icons.query_stats_rounded,
+    activeIcon: Icons.query_stats_rounded,
+    label: '成绩学分',
+  ),
+  FloatingNavBarItem(
+    icon: Icons.event_note_rounded,
+    activeIcon: Icons.event_note_rounded,
+    label: '日程',
+  ),
+];
+
 void main() {
   Future<void> pumpRail(
     WidgetTester tester, {
     bool collapsed = false,
     VoidCallback? onToggle,
     List<Widget> footer = const [],
+    List<FloatingNavBarItem> pinnedItems = const [],
+    ValueChanged<int>? onPinnedTap,
+    VoidCallback? onManagePinnedApps,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -43,6 +59,9 @@ void main() {
                 currentIndex: 0,
                 onTap: (_) {},
                 items: _items,
+                pinnedItems: pinnedItems,
+                onPinnedTap: onPinnedTap,
+                onManagePinnedApps: onManagePinnedApps,
                 collapsed: collapsed,
                 onToggleCollapsed: onToggle,
                 showWeekAnchor: false,
@@ -100,5 +119,37 @@ void main() {
     );
     await tester.tap(find.byIcon(Icons.keyboard_double_arrow_right_rounded));
     expect(toggled, 1);
+  });
+
+  testWidgets('固定应用显示在模块下方，可点击打开，也能点加号管理', (tester) async {
+    final tapped = <int>[];
+    var managed = 0;
+    await pumpRail(
+      tester,
+      pinnedItems: _pinnedApps,
+      onPinnedTap: tapped.add,
+      onManagePinnedApps: () => managed += 1,
+    );
+
+    expect(find.text('我的应用'), findsOneWidget);
+    expect(find.text('成绩学分'), findsOneWidget);
+    expect(find.text('日程'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('成绩学分'));
+    expect(tapped, [0]);
+    await tester.tap(find.text('日程'));
+    expect(tapped, [0, 1]);
+
+    await tester.tap(find.byTooltip('选择应用添加到侧边栏'));
+    expect(managed, 1);
+  });
+
+  testWidgets('没有固定应用时仍保留添加入口', (tester) async {
+    var managed = 0;
+    await pumpRail(tester, onManagePinnedApps: () => managed += 1);
+    expect(find.text('我的应用'), findsOneWidget);
+    await tester.tap(find.byTooltip('选择应用添加到侧边栏'));
+    expect(managed, 1);
   });
 }
