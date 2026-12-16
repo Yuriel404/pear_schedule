@@ -65,6 +65,9 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
   late final TextEditingController _room;
   late final TextEditingController _seat;
 
+  /// 备注：只在本地，教务没有对应字段。自建考试也能写。
+  late final TextEditingController _note;
+
   late DateTime _date;
   TimeOfDay? _start;
   TimeOfDay? _end;
@@ -88,6 +91,7 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
     _endText,
     _room.text.trim(),
     _seat.text.trim(),
+    _note.text.trim(),
   ].join('\u0001');
 
   bool get _dirty => _signature != _initialSignature;
@@ -97,8 +101,11 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
     super.initState();
     final e = widget.initial;
     _name = TextEditingController(text: e?.courseName ?? '');
-    _room = TextEditingController(text: e?.examRoom ?? '');
-    _seat = TextEditingController(text: e?.seatNumber ?? '');
+    // 教务考试已有手动修改时，编辑页要回填用户当前看到的值（display*），
+    // 否则一打开就被原始值覆盖，保存后修改会悄悄丢失。
+    _room = TextEditingController(text: e?.displayExamRoom ?? '');
+    _seat = TextEditingController(text: e?.displaySeatNumber ?? '');
+    _note = TextEditingController(text: e?.note ?? '');
 
     final now = DateTime.now();
     _date = DateTime(now.year, now.month, now.day);
@@ -112,7 +119,7 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
       final dateOnly = end.hour == 23 && end.minute == 59 && end.second == 59;
       if (!dateOnly) _end = TimeOfDay.fromDateTime(end);
     } else {
-      final raw = (e?.examTime ?? '').trim();
+      final raw = (e?.displayExamTime ?? '').trim();
       if (raw.isNotEmpty) _legacyRaw = raw;
     }
     // 初值确定后再算指纹，作为「尚未修改」的基准。
@@ -145,6 +152,7 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
     _name.dispose();
     _room.dispose();
     _seat.dispose();
+    _note.dispose();
     super.dispose();
   }
 
@@ -267,24 +275,59 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
       return;
     }
     final base = widget.initial;
-    Navigator.of(context).pop(
-      (base ??
-              const ExamEntry(
-                semester: '',
-                courseCode: '',
-                courseName: '',
-                examTime: '',
-                examRoom: '',
-                seatNumber: '',
-              ))
-          .copyWith(
-            courseName: name,
-            examTime: _examTimeText,
-            examRoom: _room.text.trim(),
-            seatNumber: _seat.text.trim(),
-            isCustom: true,
-          ),
-    );
+    final note = _note.text.trim();
+    if (base == null) {
+      Navigator.of(context).pop(
+        const ExamEntry(
+          semester: '',
+          courseCode: '',
+          courseName: '',
+          examTime: '',
+          examRoom: '',
+          seatNumber: '',
+        ).copyWith(
+          courseName: name,
+          examTime: _examTimeText,
+          examRoom: _room.text.trim(),
+          seatNumber: _seat.text.trim(),
+          note: note,
+          isCustom: true,
+        ),
+      );
+      return;
+    }
+
+    if (base.isCustom) {
+      Navigator.of(context).pop(
+        base.copyWith(
+          courseName: name,
+          examTime: _examTimeText,
+          examRoom: _room.text.trim(),
+          seatNumber: _seat.text.trim(),
+          note: note,
+        ),
+      );
+      return;
+    }
+
+    // 教务考试：原值一律不动，改动写进覆盖值。
+    //
+    // 课程名不跟随编辑：它是覆盖记录的稳定键的一部分，改了名字下次同步就
+    // 认不出这条记录，用户改过的时间地点会全部失效。
+    final time = _examTimeText;
+    final room = _room.text.trim();
+    final seat = _seat.text.trim();
+    var result = base.copyWith(clearOverrides: true, note: note);
+    if (time != base.examTime) {
+      result = result.copyWith(overrideExamTime: time);
+    }
+    if (room != base.examRoom) {
+      result = result.copyWith(overrideExamRoom: room);
+    }
+    if (seat != base.seatNumber) {
+      result = result.copyWith(overrideSeatNumber: seat);
+    }
+    Navigator.of(context).pop(result);
   }
 
   @override
@@ -324,6 +367,14 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
                     label: '考试名称',
                     hint: '如：高等数学补考',
                     autofocus: widget.initial == null,
+                    // 教务考试的课程名是覆盖记录的稳定键：改了名字，下次同步
+                    // 就认不出这条记录，用户改过的时间地点会全部失效。
+                    readOnly:
+                        widget.initial != null && !widget.initial!.isCustom,
+                    helperText:
+                        widget.initial != null && !widget.initial!.isCustom
+                        ? '教务课程名不可修改'
+                        : null,
                     errorText: _nameError,
                     onChanged: (_) {
                       if (_nameError != null) setState(() => _nameError = null);
@@ -423,11 +474,13 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
                 children: [
                   _field(context, controller: _room, label: '地点', hint: '可留空'),
                   const SizedBox(height: 12),
+                  _field(context, controller: _seat, label: '座位号', hint: '可留空'),
+                  const SizedBox(height: 12),
                   _field(
                     context,
-                    controller: _seat,
-                    label: '座位号',
-                    hint: '可留空',
+                    controller: _note,
+                    label: '备注',
+                    hint: '如：带计算器、考场改到二楼',
                     last: true,
                     onSubmitted: (_) => _submit(),
                   ),
@@ -445,8 +498,10 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
     required TextEditingController controller,
     required String label,
     String? hint,
+    String? helperText,
     String? errorText,
     bool autofocus = false,
+    bool readOnly = false,
     bool last = false,
     ValueChanged<String>? onChanged,
     ValueChanged<String>? onSubmitted,
@@ -454,6 +509,7 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
     return TextField(
       controller: controller,
       autofocus: autofocus,
+      readOnly: readOnly,
       textInputAction: last ? TextInputAction.done : TextInputAction.next,
       onChanged: onChanged,
       onSubmitted: onSubmitted,
@@ -462,6 +518,7 @@ class _ExamEditorDialogState extends State<ExamEditorDialog> {
         context,
         labelText: label,
         hintText: hint,
+        helperText: helperText,
       ).copyWith(errorText: errorText),
     );
   }

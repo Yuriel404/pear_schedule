@@ -12,6 +12,8 @@ import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/course_code_link.dart';
 import '../models/exam_entry.dart';
+import '../services/external_link_service.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/data_disclaimer_gate.dart';
 import '../widgets/exam_editor_dialog.dart';
@@ -86,7 +88,13 @@ class _ExamsPageState extends State<ExamsPage> {
   Future<void> _openEditor([ExamEntry? initial]) async {
     final result = await ExamEditorDialog.show(context, initial: initial);
     if (result == null) return;
-    await viewModel.saveCustomExam(result);
+    if (initial != null && !initial.isCustom) {
+      // 教务考试：原值不动，只保存用户改过的时间/地点/座位号与备注，
+      // 下次同步仍能按原记录匹配并保留。
+      await viewModel.saveExamOverride(result);
+    } else {
+      await viewModel.saveCustomExam(result);
+    }
   }
 
   Future<void> _confirmDelete(ExamEntry exam) async {
@@ -110,6 +118,49 @@ class _ExamsPageState extends State<ExamsPage> {
     );
     if (ok == true) {
       await viewModel.deleteCustomExam(exam.id);
+    }
+  }
+
+  /// 清除手动修改。备注是用户自己写的，不在清除范围内。
+  Future<void> _restoreExamAutoValues(ExamEntry exam) async {
+    final ok = await showAppDialog<bool>(
+      context: context,
+      icon: Icons.restore_rounded,
+      title: '恢复教务值？',
+      content: const Text('你手动改过的时间、地点、座位号会被清空，备注会保留。'),
+      actions: [
+        AppDialogAction(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '恢复',
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
+    );
+    if (ok == true) {
+      await viewModel.restoreExamAutoValues(exam);
+    }
+  }
+
+  /// 打开考试通知原文或签到单。链接来自考试信息服务，只接受 http(s)。
+  Future<void> _openExamLink(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return;
+    }
+    var opened = false;
+    try {
+      opened = await ExternalLinkService().open(uri);
+    } catch (_) {
+      // 没有浏览器/平台调用失败：按「打不开」提示，不让页面抛异常。
+      opened = false;
+    }
+    if (!opened && mounted) {
+      AppToast.show(context, '没有可用的浏览器打开这个链接', error: true);
     }
   }
 
@@ -223,8 +274,17 @@ class _ExamsPageState extends State<ExamsPage> {
             child: _ExamCard(
               exam: exam,
               isPast: exam.isPast(now),
-              onEdit: exam.isCustom ? () => _openEditor(exam) : null,
+              onEdit: () => _openEditor(exam),
               onDelete: exam.isCustom ? () => _confirmDelete(exam) : null,
+              onRestore: !exam.isCustom && exam.isEdited
+                  ? () => _restoreExamAutoValues(exam)
+                  : null,
+              onOpenNotice: exam.noticeUrl.isNotEmpty
+                  ? () => _openExamLink(exam.noticeUrl)
+                  : null,
+              onOpenSource: exam.sourceUrl.isNotEmpty
+                  ? () => _openExamLink(exam.sourceUrl)
+                  : null,
             ),
           ),
       ],
@@ -235,9 +295,12 @@ class _ExamsPageState extends State<ExamsPage> {
 class _ExamCard extends StatelessWidget {
   const _ExamCard({
     required this.exam,
+    required this.onEdit,
     this.isPast = false,
-    this.onEdit,
     this.onDelete,
+    this.onRestore,
+    this.onOpenNotice,
+    this.onOpenSource,
   });
 
   final ExamEntry exam;
@@ -245,9 +308,18 @@ class _ExamCard extends StatelessWidget {
   /// 已经考完的历史考试：标题改用次要色并划线，保持可读但降低视觉权重。
   final bool isPast;
 
-  /// 只有自建考试才给编辑/删除；教务来的改不了也删不掉。
-  final VoidCallback? onEdit;
+  /// 所有考试都能编辑：自建考试改自身字段，教务考试改覆盖值。
+  final VoidCallback onEdit;
+
+  /// 删除只对自建考试开放；教务考试不提供删除。
   final VoidCallback? onDelete;
+
+  /// 只有手动改过教务值时才给「恢复教务值」。
+  final VoidCallback? onRestore;
+
+  /// 考试信息服务的通知原文与签到单地址；没有命中时不显示。
+  final VoidCallback? onOpenNotice;
+  final VoidCallback? onOpenSource;
 
   @override
   Widget build(BuildContext context) {
@@ -298,18 +370,27 @@ class _ExamCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (onEdit != null || onDelete != null)
-                PopupMenuButton<String>(
-                  tooltip: '更多',
-                  onSelected: (v) {
-                    if (v == 'edit') onEdit?.call();
-                    if (v == 'delete') onDelete?.call();
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'edit', child: Text('编辑')),
-                    PopupMenuItem(value: 'delete', child: Text('删除')),
-                  ],
-                ),
+              PopupMenuButton<String>(
+                tooltip: '更多',
+                onSelected: (v) {
+                  if (v == 'edit') onEdit();
+                  if (v == 'notice') onOpenNotice?.call();
+                  if (v == 'source') onOpenSource?.call();
+                  if (v == 'restore') onRestore?.call();
+                  if (v == 'delete') onDelete?.call();
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'edit', child: Text('编辑')),
+                  if (onOpenNotice != null)
+                    const PopupMenuItem(value: 'notice', child: Text('查看原文')),
+                  if (onOpenSource != null)
+                    const PopupMenuItem(value: 'source', child: Text('下载座位表')),
+                  if (onRestore != null)
+                    const PopupMenuItem(value: 'restore', child: Text('恢复教务值')),
+                  if (onDelete != null)
+                    const PopupMenuItem(value: 'delete', child: Text('删除')),
+                ],
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -339,8 +420,63 @@ class _ExamCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (exam.isEdited) ...[
+            const SizedBox(height: 10),
+            _ExamEditedFlag(divergentFields: exam.divergentFields),
+          ],
+          if (exam.hasNote) ...[
+            const SizedBox(height: 10),
+            Text(
+              exam.note,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// 教务考试被手动改过的标记。
+///
+/// 与教务最新值不一致时换成错误色并列出冲突字段：教务改期或换考场后，
+/// 用户上次手动改的内容和学校最新发布的不一致，必须让他看见。
+class _ExamEditedFlag extends StatelessWidget {
+  const _ExamEditedFlag({required this.divergentFields});
+
+  final List<String> divergentFields;
+
+  @override
+  Widget build(BuildContext context) {
+    final diverged = divergentFields.isNotEmpty;
+    final color = diverged
+        ? Theme.of(context).colorScheme.error
+        : AppColors.accentDeep(context);
+    final text = diverged ? '已修改，与教务不一致：${divergentFields.join('、')}' : '已修改';
+    return Row(
+      children: [
+        Icon(
+          diverged ? Icons.warning_amber_rounded : Icons.edit_outlined,
+          size: 14,
+          color: color,
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              height: 1.35,
+              color: color,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

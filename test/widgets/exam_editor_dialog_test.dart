@@ -210,4 +210,64 @@ void main() {
     expect(saved!.examTime, matches(RegExp(r'^\d{4}-\d{2}-\d{2}$')));
     expect(saved!.id, 'custom-1', reason: '编辑应保留原有 id');
   });
+
+  testWidgets('教务考试：编辑前回填当前展示值，保存只写覆盖值', (tester) async {
+    ExamEntry? saved;
+    const initial = ExamEntry(
+      semester: '2026-2027-1',
+      courseCode: 'A001',
+      courseName: '高等数学',
+      examTime: '2026-12-28 14:00~16:00',
+      examRoom: 'A101',
+      seatNumber: '1',
+      overrideExamRoom: 'B202',
+      note: '带计算器',
+    );
+    await open(tester, initial: initial, onResult: (value) => saved = value);
+
+    final fields = find.byType(TextField);
+    expect(tester.widget<TextField>(fields.at(0)).readOnly, isTrue);
+    expect(tester.widget<TextField>(fields.at(0)).controller?.text, '高等数学');
+    expect(tester.widget<TextField>(fields.at(1)).controller?.text, 'B202');
+    expect(tester.widget<TextField>(fields.at(2)).controller?.text, '1');
+    expect(tester.widget<TextField>(fields.at(3)).controller?.text, '带计算器');
+
+    await tester.enterText(fields.at(1), 'C303');
+    await tester.enterText(fields.at(3), '考场改到三楼');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(saved, isNotNull);
+    expect(saved!.courseName, '高等数学');
+    expect(saved!.examRoom, 'A101', reason: '教务原值不能被覆盖');
+    expect(saved!.overrideExamRoom, 'C303');
+    expect(saved!.overrideSeatNumber, isNull);
+    expect(saved!.note, '考场改到三楼');
+  });
+
+  testWidgets('教务考试：改回教务值会清掉对应覆盖值，其他覆盖保留', (tester) async {
+    ExamEntry? saved;
+    const initial = ExamEntry(
+      semester: '2026-2027-1',
+      courseCode: 'A001',
+      courseName: '高等数学',
+      examTime: '2026-12-28 14:00~16:00',
+      examRoom: 'A101',
+      seatNumber: '1',
+      overrideExamRoom: 'B202',
+      overrideSeatNumber: '9',
+    );
+    await open(tester, initial: initial, onResult: (value) => saved = value);
+
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(1), 'A101');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(saved, isNotNull);
+    expect(saved!.overrideExamRoom, isNull, reason: '改回教务值就不再需要覆盖');
+    expect(saved!.overrideSeatNumber, '9', reason: '没改的覆盖应保留');
+    expect(saved!.displayExamRoom, 'A101');
+    expect(saved!.displaySeatNumber, '9');
+  });
 }
