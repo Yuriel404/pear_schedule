@@ -10,6 +10,7 @@ void main() {
     required double width,
     String title = '2025-2026 学年 第 1 学期',
     String? studentLine = '张三',
+    Widget todayButton = const SizedBox.shrink(),
   }) async {
     tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1;
@@ -21,6 +22,7 @@ void main() {
             title: title,
             studentLine: studentLine,
             weekSelector: const Text('第 8 周'),
+            todayButton: todayButton,
             viewSwitch: const Text('课表 日程'),
             moreButton: const Icon(Icons.more_vert),
           ),
@@ -72,9 +74,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     // 标题被压缩到剩余宽度内，控件行不受影响。
-    final titleRect = tester.getRect(
-      find.textContaining('计算机科学与技术'),
-    );
+    final titleRect = tester.getRect(find.textContaining('计算机科学与技术'));
     final weekRect = tester.getRect(find.text('第 8 周'));
     expect(titleRect.right, lessThanOrEqualTo(weekRect.left));
   });
@@ -84,5 +84,23 @@ void main() {
       await pumpToolbar(tester, width: width);
       expect(tester.takeException(), isNull, reason: '宽度 $width');
     }
+  });
+
+  testWidgets('840 宽下同时放周次、今天、视图切换与更多也不溢出', (tester) async {
+    await pumpToolbar(
+      tester,
+      width: 840,
+      title: '2025-2026 学年第一学期 计算机科学与技术（卓越工程师班）课程表',
+      studentLine: '欧阳某某某某某某某某某某',
+      todayButton: const Text('今天'),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('今天'), findsOneWidget);
+    // 今天按钮位于周次与视图切换之间，属于同一条工具栏。
+    final weekRect = tester.getRect(find.text('第 8 周'));
+    final todayRect = tester.getRect(find.text('今天'));
+    final switchRect = tester.getRect(find.text('课表 日程'));
+    expect(todayRect.left, greaterThanOrEqualTo(weekRect.right));
+    expect(switchRect.left, greaterThanOrEqualTo(todayRect.right));
   });
 }

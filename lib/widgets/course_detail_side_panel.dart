@@ -50,7 +50,8 @@ Future<void> showCourseDetailSidePanel(
     context: context,
     barrierDismissible: true,
     barrierLabel: '关闭课程详情',
-    barrierColor: Colors.black.withValues(alpha: 0.24),
+    // 桌面端只压暗一层，不抢走课表；面板本身带描边与浅阴影。
+    barrierColor: Colors.black.withValues(alpha: 0.18),
     transitionDuration: duration,
     pageBuilder: (context, animation, secondaryAnimation) {
       // Esc 绑在面板自己身上，不绑在外壳上：弹层与外壳是 Navigator 下的兄弟

@@ -119,7 +119,10 @@ void main() {
         0,
       );
       expect(
-        ScheduleWideLayout.minRowHeight(WindowWidth.expanded, WindowHeight.tall),
+        ScheduleWideLayout.minRowHeight(
+          WindowWidth.expanded,
+          WindowHeight.tall,
+        ),
         0,
       );
     });
@@ -137,6 +140,30 @@ void main() {
       expect(
         ScheduleWideLayout.minRowHeight(WindowWidth.medium, WindowHeight.short),
         48,
+      );
+    });
+
+    test('一屏显示在侧边导航矮窗口里只守 32，给 12 节留出一屏空间', () {
+      expect(
+        ScheduleWideLayout.minRowHeightForOneScreen(
+          WindowWidth.large,
+          WindowHeight.short,
+        ),
+        32,
+      );
+      expect(
+        ScheduleWideLayout.minRowHeightForOneScreen(
+          WindowWidth.large,
+          WindowHeight.normal,
+        ),
+        0,
+      );
+      expect(
+        ScheduleWideLayout.minRowHeightForOneScreen(
+          WindowWidth.compact,
+          WindowHeight.short,
+        ),
+        0,
       );
     });
   });

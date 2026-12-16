@@ -19,13 +19,16 @@ import '../widgets/semester_selector.dart';
 /// 只展示实验教学管理系统里的数据，不提供选课、预约、报名等写操作。
 /// 接口契约见 `docs/实验教学管理系统接口.md`。
 class ExperimentPage extends StatefulWidget {
-  const ExperimentPage({super.key});
+  const ExperimentPage({super.key, this.embedded = false});
+
+  /// 嵌入桌面「大纲/实验」模块时隐藏自己的 AppBar，由外层提供标题区。
+  final bool embedded;
 
   @override
-  State<ExperimentPage> createState() => _ExperimentPageState();
+  State<ExperimentPage> createState() => ExperimentPageState();
 }
 
-class _ExperimentPageState extends State<ExperimentPage> {
+class ExperimentPageState extends State<ExperimentPage> {
   late final SyjxService _service;
   final Map<String, ExperimentSnapshot> _cache = {};
 
@@ -123,22 +126,26 @@ class _ExperimentPageState extends State<ExperimentPage> {
   static String _courseKey(ExperimentCourse course) =>
       '${course.code}|${course.name}';
 
+  /// 供外层模块页的刷新按钮调用。
+  void reload() => unawaited(_load(semester: _semester, force: true));
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('实验系统'),
-        backgroundColor: Colors.transparent,
-        actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _loading
-                ? null
-                : () => _load(semester: _semester, force: true),
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
+      backgroundColor: widget.embedded ? Colors.transparent : null,
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              title: const Text('实验系统'),
+              backgroundColor: Colors.transparent,
+              actions: [
+                IconButton(
+                  tooltip: '刷新',
+                  onPressed: _loading ? null : reload,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+              ],
+            ),
       body: _buildBody(context),
     );
   }

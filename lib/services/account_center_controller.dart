@@ -62,12 +62,15 @@ class AccountCenterController extends ChangeNotifier {
   /// 用户中心客户端标识。需与用户中心后台注册的应用名一致。
   static const String defaultClientId = 'app_course';
 
-  /// 建号时交给学校 CAS 的 `service`。
+  /// 建号这张票据向学校系统申请的 `service`。
   ///
-  /// 必须与学籍认证服务侧校验票据时使用的字符串完全一致：CAS 票据只对签发它
-  /// 的 service 有效，两边不等价只会换回 `INVALID_TICKET`。
-  static const String campusService =
-      'https://verify.njust.store/api/auth/campus-login';
+  /// 不能填学籍认证服务自己的地址：学校系统只为校内已登记的业务地址签发与核销
+  /// 票据，`verify.njust.store` 不在其列，填了连票都换不出来。这里沿用客户端
+  /// `fetchCasUsername` 一直在用的网上办事大厅地址，该值已确认能正常换票与核销。
+  ///
+  /// 同一个字符串既用于申请票据，也随 `campus-login` 提交给服务端核销，服务端
+  /// 的 `cas.allowed_hosts` 包含 `ehall2.njust.edu.cn`。
+  static const String campusService = 'https://ehall2.njust.edu.cn/login';
 
   final PreferencesService _preferences;
   final VerifyAccountService _verify;

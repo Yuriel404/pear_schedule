@@ -81,5 +81,13 @@ void main() {
       expect(featureEntryById('settings')?.data.label, '设置');
       expect(featureEntryById('no-longer-exists'), isNull);
     });
+
+    test('侧栏可固定应用排除已有固定入口的重复项', () {
+      expect(isSidebarPinnable(featureEntryById('scores')!), isTrue);
+      expect(isSidebarPinnable(featureEntryById('pomodoro')!), isTrue);
+      expect(isSidebarPinnable(featureEntryById('free-classrooms')!), isFalse);
+      expect(isSidebarPinnable(featureEntryById('experiment')!), isFalse);
+      expect(isSidebarPinnable(featureEntryById('settings')!), isFalse);
+    });
   });
 }

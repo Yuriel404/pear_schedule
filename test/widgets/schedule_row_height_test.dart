@@ -86,7 +86,6 @@ void main() {
     expect(many, closeTo(one, 1.0));
   });
 
-
   group('行高封顶：1 节高的长名课程不该把整表拉成两三屏', () {
     const longName = '毛泽东思想和中国特色社会主义理论体系概论（实践环节）';
 
@@ -94,26 +93,23 @@ void main() {
       final raw = requiredOf([card(title: longName, units: 1)]);
       expect(raw, greaterThan(baseRowHeight * 2));
 
-      final capped = requiredOf(
-        [card(title: longName, units: 1)],
-        maxRowHeight: baseRowHeight * adaptiveMaxRowHeightScale,
-      );
+      final capped = requiredOf([
+        card(title: longName, units: 1),
+      ], maxRowHeight: baseRowHeight * adaptiveMaxRowHeightScale);
       expect(capped, closeTo(baseRowHeight * adaptiveMaxRowHeightScale, 0.001));
     });
 
     test('本来就放得下时不受上限影响', () {
-      final capped = requiredOf(
-        [card()],
-        maxRowHeight: baseRowHeight * adaptiveMaxRowHeightScale,
-      );
+      final capped = requiredOf([
+        card(),
+      ], maxRowHeight: baseRowHeight * adaptiveMaxRowHeightScale);
       expect(capped, baseRowHeight);
     });
 
     test('上限低于基准行高时不会把课表压得比「均分」还矮', () {
-      final capped = requiredOf(
-        [card(title: longName, units: 1)],
-        maxRowHeight: 10,
-      );
+      final capped = requiredOf([
+        card(title: longName, units: 1),
+      ], maxRowHeight: 10);
       expect(capped, baseRowHeight);
     });
 
@@ -122,24 +118,17 @@ void main() {
         card(title: '专业综合实践', location: 'Ⅳ-101', units: 1),
       ]);
       final long = requiredOf([
-        card(
-          title: '专业综合实践',
-          location: '江阴校区格物楼C103机房（东区）（新楼）',
-          units: 1,
-        ),
+        card(title: '专业综合实践', location: '江阴校区格物楼C103机房（东区）（新楼）', units: 1),
       ]);
       expect(long, closeTo(short, 0.001));
     });
   });
 
   test('模式与倍率的取值边界', () {
-    expect(
-      ScheduleRowHeightMode.fromStorage(null),
-      ScheduleRowHeightMode.adaptive,
-    );
+    expect(ScheduleRowHeightMode.fromStorage(null), ScheduleRowHeightMode.even);
     expect(
       ScheduleRowHeightMode.fromStorage('nonsense'),
-      ScheduleRowHeightMode.adaptive,
+      ScheduleRowHeightMode.even,
     );
     expect(
       ScheduleRowHeightMode.fromStorage('custom'),

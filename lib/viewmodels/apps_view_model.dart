@@ -72,4 +72,23 @@ class AppsViewModel extends ViewModel {
     await _settings.setAppCenterFavorites(next);
     return true;
   }
+
+  /// 桌面左侧栏固定的应用 id 列表，按加入顺序。
+  List<String> get desktopSidebarAppIds => _settings.desktopSidebarAppIds;
+
+  bool isDesktopSidebarApp(String id) =>
+      _settings.desktopSidebarAppIds.contains(id);
+
+  /// 切换侧栏固定应用。返回 false 表示已到上限；取消固定永远成功。
+  Future<bool> toggleDesktopSidebarApp(String id) async {
+    final next = List<String>.of(_settings.desktopSidebarAppIds);
+    if (next.remove(id)) {
+      await _settings.setDesktopSidebarAppIds(next);
+      return true;
+    }
+    if (next.length >= SettingsRepository.maxDesktopSidebarApps) return false;
+    next.add(id);
+    await _settings.setDesktopSidebarAppIds(next);
+    return true;
+  }
 }

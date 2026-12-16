@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -9,51 +8,20 @@ import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../app/app_typography.dart';
 import '../app/feature_entries.dart';
+import '../app/feature_launcher.dart';
+import '../app/window_size.dart';
 import '../models/app_center_layout.dart';
 import '../repositories/settings_repository.dart';
-import '../services/external_link_service.dart';
-import 'schedule_share_page.dart';
-import 'share_code_page.dart';
-import 'semester_report_page.dart';
-import 'webvpn_page.dart';
-import '../app/deferred_navigation.dart';
 import '../viewmodels/apps_view_model.dart';
-import '../widgets/app_dialog.dart';
-import '../widgets/build_info_dialog.dart';
-import '../widgets/dorm_energy_consent.dart';
 import '../widgets/app_field.dart';
 import '../widgets/app_page_body.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/build_info_dialog.dart';
+import '../widgets/desktop/desktop_panel.dart';
+import '../widgets/desktop/desktop_shortcuts_dialog.dart';
+import '../widgets/desktop/sidebar_app_picker.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
-// 下面这些页面只有点进去才用得到，改成 deferred 导入：Web 端 dart2js 会把它们
-// 切到独立 chunk，首屏的 main.dart.js 因此少下一块（移动端无 chunk，loadLibrary
-// 立即完成，行为不变）。跳转统一走 pushDeferredPage。
-//
-// 例外：`campus_tools_page` 没有 deferred——`settings_page` 里也直接引用了它，
-// 而同一个库不能既被延迟导入又被普通导入，所以它留在主 chunk 里。
-import 'background_settings_page.dart' deferred as background_settings_page;
-import 'calculator_page.dart' deferred as calculator_page;
-import 'campus_tools_page.dart';
-import 'classroom_schedule_page.dart' deferred as classroom_schedule_page;
-import 'common_links_page.dart' deferred as common_links_page;
-import 'course_location_page.dart' deferred as course_location_page;
-import 'course_selection_page.dart' deferred as course_selection_page;
-import 'custom_courses_page.dart' deferred as custom_courses_page;
-import 'agenda_page.dart' deferred as agenda_page;
-import 'dorm_energy_page.dart' deferred as dorm_energy_page;
-import 'employment_info_page.dart' deferred as employment_info_page;
-import 'exams_page.dart' deferred as exams_page;
-import 'experiment_page.dart' deferred as experiment_page;
-import 'free_classrooms_page.dart' deferred as free_classrooms_page;
-import 'ilibrary_page.dart' deferred as ilibrary_page;
-import 'lost_found_page.dart' deferred as lost_found_page;
-import 'mentor_info_page.dart' deferred as mentor_info_page;
-import 'pomodoro_page.dart' deferred as pomodoro_page;
-import 'scores_page.dart' deferred as scores_page;
-import 'settings_page.dart' deferred as settings_page;
-import 'teacher_schedule_page.dart' deferred as teacher_schedule_page;
-import 'zxzx_consult_page.dart' deferred as zxzx_consult_page;
 
 class AppsPage extends StatefulWidget {
   const AppsPage({super.key});
@@ -75,20 +43,6 @@ class _AppsPageState extends State<AppsPage> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
-  }
-
-  /// 未登录拦截的统一提示：先关掉上一条再弹，并给一个「去登录」跳转。
-  ///
-  /// 此前是裸 SnackBar，不带跳转、也不关上一条；连点几个入口就会排队，
-  /// 用户也不知道该去哪登录。这里切到「个人」tab（登录页所在 tab）。
-  void _showLoginRequired(BuildContext context) {
-    final root = AppScope.of(context).root;
-    AppToast.show(
-      context,
-      '请先在登录页连接教务系统',
-      duration: const Duration(seconds: 4),
-      action: SnackBarAction(label: '去登录', onPressed: () => root.selectTab(2)),
-    );
   }
 
   @override
@@ -130,17 +84,34 @@ class _AppsPageState extends State<AppsPage> {
             if (!favoriteIds.contains(entry.id)) entry,
         ];
 
+        // 桌面宽窗：搜索收进标题行，页面加宽到 1120，标题旁补一句这一页
+        // 是做什么的。窄窗口仍保持原来的单列标题 + 搜索框，不对移动端做改动。
+        final wide = WindowWidth.of(
+          MediaQuery.sizeOf(context).width,
+        ).replacesHeaderWithToolbar;
+        final settings = AppScope.of(context).settings;
+        final showDesktopGuide =
+            wide && !_editing && !settings.desktopGuideDismissed;
         return AppPageBody(
-          maxWidth: 920,
+          maxWidth: wide ? 1120 : 920,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+            padding: EdgeInsets.fromLTRB(
+              wide ? 28 : 20,
+              wide ? 22 : 20,
+              wide ? 28 : 20,
+              0,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeader(context),
+                _buildHeader(context, wide: wide),
                 if (_editing) _buildEditToolbar(context),
-                if (!_editing) _buildSearchField(context),
-                const SizedBox(height: 10),
+                if (!wide && !_editing) _buildSearchField(context),
+                if (showDesktopGuide) ...[
+                  const SizedBox(height: 12),
+                  _buildDesktopGuide(context),
+                ],
+                SizedBox(height: wide ? 14 : 10),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
@@ -151,11 +122,36 @@ class _AppsPageState extends State<AppsPage> {
                               child: Padding(
                                 padding: const EdgeInsets.only(top: 48),
                                 child: Center(
-                                  child: Text(
-                                    '没有匹配「${_query.trim()}」的功能',
-                                    style: AppType.secondary.copyWith(
-                                      color: AppColors.textSecondary(context),
-                                    ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '没有匹配「${_query.trim()}」的功能',
+                                        style: AppType.secondary.copyWith(
+                                          color: AppColors.textSecondary(
+                                            context,
+                                          ),
+                                        ),
+                                      ),
+                                      if (query.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        TextButton.icon(
+                                          onPressed: _clearSearch,
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            size: 16,
+                                          ),
+                                          label: const Text('清除搜索'),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor:
+                                                AppColors.accentDeep(context),
+                                            minimumSize: const Size(0, 36),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
                               ),
@@ -190,7 +186,21 @@ class _AppsPageState extends State<AppsPage> {
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildHeader(BuildContext context, {bool wide = false}) {
+    if (wide) {
+      return DesktopPageHeader(
+        title: '应用中心',
+        subtitle: '常用服务与全部校园入口',
+        trailing: [
+          if (!_editing)
+            SizedBox(
+              width: 260,
+              child: _buildSearchField(context, topPadding: 0),
+            ),
+          _buildEditButton(context),
+        ],
+      );
+    }
     return Row(
       children: [
         Expanded(
@@ -201,30 +211,143 @@ class _AppsPageState extends State<AppsPage> {
             ),
           ),
         ),
-        TextButton(
-          onPressed: () => setState(() => _editing = !_editing),
-          style: TextButton.styleFrom(
-            foregroundColor: AppColors.accentDeep(context),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            minimumSize: const Size(0, 36),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          child: Text(
-            _editing ? '完成' : '编辑',
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-          ),
-        ),
+        _buildEditButton(context),
       ],
+    );
+  }
+
+  /// 桌面端非阻塞引导：用一张可收起的卡片教三个最常用的桌面操作。
+  ///
+  /// 不在首次启动时强行弹教程：调研里多数主动打开教程的用户会直接跳过，
+  /// 反而拉长进入应用的路径。这里采用「用户可控的小清单」：贴在使用场景
+  /// （应用中心）里，不遮挡任何入口，看过可收起并永久记住。
+  Widget _buildDesktopGuide(BuildContext context) {
+    final primary = AppColors.textPrimary(context);
+    final secondary = AppColors.textSecondary(context);
+    final accent = AppColors.accentDeep(context);
+    return DesktopPanel(
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: AppColors.accentTint(context),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(Icons.keyboard_alt_outlined, size: 18, color: accent),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '桌面快捷操作',
+                  style: TextStyle(
+                    color: primary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text.rich(
+                  TextSpan(
+                    style: TextStyle(color: secondary, fontSize: 11.5),
+                    children: [
+                      TextSpan(
+                        text: 'Ctrl K',
+                        style: TextStyle(
+                          color: primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const TextSpan(text: ' 搜索与命令  ·  '),
+                      TextSpan(
+                        text: '1-4',
+                        style: TextStyle(
+                          color: primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const TextSpan(text: ' 切换模块  ·  '),
+                      TextSpan(
+                        text: '双击课程',
+                        style: TextStyle(
+                          color: primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const TextSpan(text: ' 看详情  ·  右键课程打开菜单'),
+                    ],
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () => unawaited(showDesktopShortcutsDialog(context)),
+            style: TextButton.styleFrom(
+              foregroundColor: accent,
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('查看快捷键'),
+          ),
+          IconButton(
+            tooltip: '收起，不再显示',
+            onPressed: _dismissDesktopGuide,
+            visualDensity: VisualDensity.compact,
+            iconSize: 18,
+            color: secondary,
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _dismissDesktopGuide() async {
+    final settings = AppScope.of(context).settings;
+    await settings.setDesktopGuideDismissed(true);
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _query = '');
+  }
+
+  Widget _buildEditButton(BuildContext context) {
+    return TextButton(
+      onPressed: () => setState(() => _editing = !_editing),
+      style: TextButton.styleFrom(
+        foregroundColor: AppColors.accentDeep(context),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        minimumSize: const Size(0, 36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text(
+        _editing ? '完成' : '编辑',
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
     );
   }
 
   /// 功能搜索：24 个入口平铺时，按名称过滤比让用户记行号更可靠。
   ///
   /// 编辑态不显示：编辑时每张卡右上角多出星标，搜索框会和星标抢注意力，
-  /// 也容易误触；退出编辑再搜。
-  Widget _buildSearchField(BuildContext context) {
+  /// 也容易误触；退出编辑再搜。桌面宽窗把它收进标题行，不再另占一行高度。
+  Widget _buildSearchField(BuildContext context, {double topPadding = 8}) {
     return Padding(
-      padding: const EdgeInsets.only(top: 8),
+      padding: EdgeInsets.only(top: topPadding),
       child: AppTextField(
         controller: _searchController,
         hintText: '搜索功能',
@@ -275,9 +398,30 @@ class _AppsPageState extends State<AppsPage> {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            '点星标加入常用，最多 ${SettingsRepository.maxAppCenterFavorites} 个',
-            style: TextStyle(fontSize: 12, color: secondary),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '点星标加入常用，最多 ${SettingsRepository.maxAppCenterFavorites} 个',
+                style: TextStyle(fontSize: 12, color: secondary),
+              ),
+              if (WindowWidth.of(
+                MediaQuery.sizeOf(context).width,
+              ).usesSideNavigation)
+                TextButton.icon(
+                  onPressed: () => unawaited(showSidebarAppPicker(context)),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.accentDeep(context),
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.widgets_outlined, size: 16),
+                  label: const Text('侧边栏应用'),
+                ),
+            ],
           ),
         ],
       ),
@@ -677,7 +821,7 @@ class _AppsPageState extends State<AppsPage> {
       _toggleFavorite(entry);
       return;
     }
-    _handleTap(context, entry.data.label);
+    openFeatureEntry(context, entry);
   }
 
   Future<void> _toggleFavorite(FeatureEntry entry) async {
@@ -853,500 +997,6 @@ class _AppsPageState extends State<AppsPage> {
     final info = await scope.buildInfo.load();
     if (!context.mounted) return;
     await showBuildInfoDialog(context, info);
-  }
-
-  void _handleTap(BuildContext context, String label) {
-    // 每次点击只记一条：进入页面记为操作，被拦截则把原因一起记下来，
-    // 这样“点了没反应”的反馈能直接从日志里看出来。
-    final diagnostics = AppScope.of(context).diagnostics;
-    void opened() => diagnostics.addAction('打开 $label');
-    void blocked(String reason) =>
-        diagnostics.addAction('打开 $label', detail: reason, isError: true);
-
-    // 失物招领与师生服务平台跑在 ehall 上：接口不带 CORS 头、登录态又是
-    // ehall 域的 Cookie，浏览器里直连不了（同源代理的白名单也没有放行它们）。
-    // Web 端直接把人送到学校官方页面，由那边自己完成 CAS 登录。
-    if (kIsWeb) {
-      final webUrl = featureWebUrl(label);
-      if (webUrl != null) {
-        diagnostics.addAction('打开 $label', detail: 'Web 端改为打开官方页面');
-        unawaited(() async {
-          final ok = await ExternalLinkService().open(Uri.parse(webUrl));
-          if (ok) return;
-          if (!context.mounted) return;
-          AppToast.show(context, '没有打开官方页面，请允许浏览器打开新标签页');
-        }());
-        return;
-      }
-    }
-
-    if (label == '成绩学分') {
-      if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
-        blocked('未登录且无缓存，已提示先登录');
-        _showLoginRequired(context);
-        return;
-      }
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: scores_page.loadLibrary,
-          path: '/scores',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => scores_page.ScoresPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '宿舍电费') {
-      // Web 端不提供该功能：江阴接口的跨域预检返回 405，南京侧依赖一卡通会话，
-      // 且充值页只接受在支付客户端内打开。这里直接说明，不进入页面，也不展示授权声明。
-      if (kIsWeb) {
-        blocked('Web 端不支持，已提示');
-        unawaited(
-          showAppDialog<void>(
-            context: context,
-            icon: Icons.bolt_outlined,
-            title: '宿舍电费',
-            content: const Text('宿舍电费需要在手机端使用，网页版暂不提供查询与充值。'),
-            actions: [
-              AppDialogAction(
-                label: '知道了',
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
-          ),
-        );
-        return;
-      }
-      // 首次进入先展示授权与免责声明：该功能会使用统一身份认证凭据访问一卡通，
-      // 并把充值导向外部收款页面。不同意就不进入，其余功能不受影响。
-      final rememberedCampus = viewModel.dormEnergyMemo?.campus;
-      unawaited(() async {
-        final accepted = await ensureDormEnergyDisclaimer(context);
-        if (!accepted || !context.mounted) return;
-        opened();
-        await pushDeferredPage(
-          context,
-          load: dorm_energy_page.loadLibrary,
-          path: '/dorm-energy',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () =>
-              dorm_energy_page.DormEnergyPage(initialCampus: rememberedCampus),
-        );
-      }());
-      return;
-    }
-
-    if (label == 'i图书馆') {
-      // 图书馆相关的工具收在一个入口下：馆藏查询 + 研讨室预约。
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: ilibrary_page.loadLibrary,
-          path: '/library',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => ilibrary_page.ILibraryPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '选课情况汇总') {
-      // 与成绩学分同一套拦截：需要教务成绩，未登录时只允许看缓存。
-      if (!viewModel.isLoggedIn && !viewModel.hasScoresCache) {
-        blocked('未登录且无缓存，已提示先登录');
-        _showLoginRequired(context);
-        return;
-      }
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: course_selection_page.loadLibrary,
-          path: '/course-selection',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => course_selection_page.CourseSelectionPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '课表背景') {
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: background_settings_page.loadLibrary,
-          path: '/schedule-background',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => background_settings_page.BackgroundSettingsPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '自定义课程') {
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: custom_courses_page.loadLibrary,
-          path: '/custom-courses',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => custom_courses_page.CustomCoursesPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '日程') {
-      // 日程与待办是纯本地数据，不要求登录，也不受 Web 端跨域限制。
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: agenda_page.loadLibrary,
-          path: '/agenda',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => agenda_page.AgendaPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '番茄钟') {
-      // 纯本地计时，不要求登录，也不受 Web 端跨域限制。
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: pomodoro_page.loadLibrary,
-          path: '/pomodoro',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => pomodoro_page.PomodoroPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '计算器') {
-      // 资源随包发布，运行时不联网；不要求登录，也不受 Web 端跨域限制。
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: calculator_page.loadLibrary,
-          path: '/calculator',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => calculator_page.CalculatorPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '失物招领') {
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: lost_found_page.loadLibrary,
-          path: '/lost-found',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => lost_found_page.LostFoundPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '师生服务平台') {
-      // 与失物招领同为 ehall 旧门户的微应用，需要已登录的统一身份认证会话；
-      // 未登录时进页面由页面自己给出提示。
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: zxzx_consult_page.loadLibrary,
-          path: '/zxzx-consult',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => zxzx_consult_page.ZxzxConsultPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '校园工具') {
-      opened();
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => const CampusToolsPage(),
-          settings: const RouteSettings(name: '/campus-tools'),
-        ),
-      );
-      return;
-    }
-
-    if (label == '常用链接') {
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: common_links_page.loadLibrary,
-          path: '/common-links',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => common_links_page.CommonLinksPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '就业信息') {
-      // 91job 是公开数据，不需要登录，也不受账号类型限制。
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: employment_info_page.loadLibrary,
-          path: '/employment-info',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => employment_info_page.EmploymentInfoPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '导师信息') {
-      // 导师目录是公开页面，不需要登录，也不受账号类型限制。
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: mentor_info_page.loadLibrary,
-          path: '/mentor-info',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => mentor_info_page.MentorInfoPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '实验系统') {
-      if (!viewModel.isLoggedIn) {
-        blocked('未登录，已提示先登录');
-        _showLoginRequired(context);
-        return;
-      }
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: experiment_page.loadLibrary,
-          path: '/experiment',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => experiment_page.ExperimentPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '考试安排') {
-      if (!viewModel.isLoggedIn && !viewModel.hasExamsCache) {
-        blocked('未登录且无缓存，已提示先登录');
-        _showLoginRequired(context);
-        return;
-      }
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: exams_page.loadLibrary,
-          path: '/exams',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => exams_page.ExamsPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '设置') {
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: settings_page.loadLibrary,
-          path: '/settings',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => settings_page.SettingsPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '教师课表') {
-      // 该功能必须登录才能查（接口要教务会话），但页面本身可以在未登录时打开
-      // 并给出提示——这里只是省掉一次必然失败的请求。
-      if (!viewModel.isLoggedIn) {
-        blocked('未登录，已提示先登录');
-        _showLoginRequired(context);
-        return;
-      }
-      if (viewModel.isGraduateAccount) {
-        blocked('研究生账号暂未接入');
-        AppToast.show(context, '研究生系统暂未接入教师课表');
-        return;
-      }
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: teacher_schedule_page.loadLibrary,
-          path: '/teacher-schedule',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => teacher_schedule_page.TeacherSchedulePage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '课程查询') {
-      // 与「教师课表」同一套拦截：两个接口都要已登录的本科教务会话。
-      if (!viewModel.isLoggedIn) {
-        blocked('未登录，已提示先登录');
-        _showLoginRequired(context);
-        return;
-      }
-      if (viewModel.isGraduateAccount) {
-        blocked('研究生账号暂未接入');
-        AppToast.show(context, '研究生系统暂未接入上课地点查询');
-        return;
-      }
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: course_location_page.loadLibrary,
-          path: '/course-location',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => course_location_page.CourseLocationPage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '教室课表') {
-      if (!viewModel.isLoggedIn) {
-        blocked('未登录，已提示先登录');
-        _showLoginRequired(context);
-        return;
-      }
-      if (!viewModel.hasSemesterStartDate) {
-        blocked('未设置开学日期，已提示先设置');
-        AppToast.show(context, '请先设置开学日期');
-        return;
-      }
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: classroom_schedule_page.loadLibrary,
-          path: '/classroom-schedule',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => classroom_schedule_page.ClassroomSchedulePage(),
-        ),
-      );
-      return;
-    }
-
-    if (label == '课表协作') {
-      opened();
-      unawaited(
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const ScheduleSharePage()),
-        ),
-      );
-      return;
-    }
-
-    if (label == '分享码') {
-      opened();
-      unawaited(
-        Navigator.of(
-          context,
-        ).push(MaterialPageRoute<void>(builder: (_) => const ShareCodePage())),
-      );
-      return;
-    }
-
-    if (label == 'WebVPN') {
-      opened();
-      unawaited(
-        Navigator.of(
-          context,
-        ).push(MaterialPageRoute<void>(builder: (_) => const WebVpnPage())),
-      );
-      return;
-    }
-
-    if (label == '学期报告') {
-      // 纯本地计算，用缓存课表也能生成，不要求登录。
-      opened();
-      unawaited(
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const SemesterReportPage()),
-        ),
-      );
-      return;
-    }
-
-    if (label == '空闲教室') {
-      if (!viewModel.isLoggedIn) {
-        blocked('未登录，已提示先登录');
-        _showLoginRequired(context);
-        return;
-      }
-      if (!viewModel.hasSemesterStartDate) {
-        blocked('未设置开学日期，已提示先设置');
-        AppToast.show(context, '请先设置开学日期');
-        return;
-      }
-      opened();
-      unawaited(
-        pushDeferredPage(
-          context,
-          load: free_classrooms_page.loadLibrary,
-          path: '/free-classrooms',
-          label: label,
-          diagnostics: diagnostics,
-          builder: () => free_classrooms_page.FreeClassroomsPage(),
-        ),
-      );
-      return;
-    }
-
-    blocked('入口未接入');
-    AppToast.show(context, '$label 入口已预留');
   }
 }
 

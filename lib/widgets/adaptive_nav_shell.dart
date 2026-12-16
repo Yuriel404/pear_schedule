@@ -1,10 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/window_size.dart';
 import '../models/nav_bar_style.dart';
+import 'desktop/desktop_rail.dart';
 import 'floating_nav_bar.dart';
 
 /// 应用外壳：宽度 600 以上用侧边导航，以下用底部胶囊。
@@ -12,8 +14,9 @@ import 'floating_nav_bar.dart';
 /// 抽成独立 widget 而不是写在 `RootPage.build` 里，是为了让「宽窗换形态」这条
 /// 逻辑有地方被测到：`RootPage` 依赖整个 `AppScope`，测试里搭不起来。
 ///
-/// 三个 tab 用不上 [NavigationRail] 的折叠或展开态：展开到 256 会把课表的一列
-/// 吃掉，折叠又要多记一个状态。80 宽固定栏是这里最省事也最稳的形态。
+/// 三个 tab 用不上展开态：展开到 256 会把课表的一列吃掉，折叠又要多记一个
+/// 状态。80 宽固定栏是这里最省事也最稳的形态。品牌标识与底部全局动作都收进
+/// [DesktopNavRail]，壳层只负责拼装与快捷键。
 class AdaptiveNavShell extends StatelessWidget {
   const AdaptiveNavShell({
     super.key,
@@ -21,26 +24,55 @@ class AdaptiveNavShell extends StatelessWidget {
     required this.onTap,
     required this.items,
     required this.child,
+    this.railFooter = const <Widget>[],
+    this.pinnedItems = const <FloatingNavBarItem>[],
+    this.onPinnedTap,
+    this.onManagePinnedApps,
+    this.onOpenCommandPalette,
+    this.onPreviousWeek,
+    this.onNextWeek,
+    this.onToday,
   });
 
   final int currentIndex;
   final ValueChanged<int> onTap;
   final List<FloatingNavBarItem> items;
 
+  /// 固定在桌面侧栏「我的应用」里的应用；窄屏形态不渲染。
+  final List<FloatingNavBarItem> pinnedItems;
+  final ValueChanged<int>? onPinnedTap;
+
+  /// 打开侧栏应用选择弹窗；空表示不提供添加/管理入口。
+  final VoidCallback? onManagePinnedApps;
+
   /// 当前 tab 的页面本体。
   final Widget child;
+
+  /// 宽屏导航栏底部的全局动作（命令、设置等）。窄屏不渲染。
+  final List<Widget> railFooter;
+
+  /// Ctrl/Cmd+K 与导航栏的「命令」按钮共用这一条回调。
+  final VoidCallback? onOpenCommandPalette;
+
+  /// 课表时间轴快捷键：← / → 翻周，T 回到本周。
+  /// 只在桌面端且当前停在课表模块时由 RootPage 注入。
+  final VoidCallback? onPreviousWeek;
+  final VoidCallback? onNextWeek;
+  final VoidCallback? onToday;
 
   /// 当前宽度是否使用侧边导航。
   static bool usesSideNavigation(BuildContext context) =>
       WindowWidth.of(MediaQuery.sizeOf(context).width).usesSideNavigation;
 
-  /// 三个 tab 的快捷键：Ctrl+1/2/3（macOS 上再加 Cmd+1/2/3）。
+  /// 前四个模块的快捷键：数字 1-4，以及兼容旧习惯的 Ctrl/Cmd+1-4。
   ///
-  /// 只覆盖前三个 tab：再多一个就要和浏览器标签页的快捷键抢，得不偿失。
+  /// 数字键在输入框里会被文本编辑消费掉，不会误切模块；桌面端按用户调研
+  /// 提供「1-4」直接切模块，加修饰键的旧组合继续保留。
   static const List<LogicalKeyboardKey> tabShortcutKeys = [
     LogicalKeyboardKey.digit1,
     LogicalKeyboardKey.digit2,
     LogicalKeyboardKey.digit3,
+    LogicalKeyboardKey.digit4,
   ];
 
   /// 切换 tab。越界或原地不动时不回调，免得父层多一次无意义的重建。
@@ -57,16 +89,39 @@ class AdaptiveNavShell extends StatelessWidget {
     final navOverlaysContent = navBarOverlaysContent(context);
     final docked =
         AppScope.maybeOf(context)?.settings.navBarStyle == NavBarStyle.docked;
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        // Windows / Linux 用 Ctrl，macOS 用 Cmd。两套都注册：同一份代码跑在
-        // 三个桌面平台上，没必要按平台分支。
-        for (var i = 0; i < tabShortcutKeys.length; i++)
-          SingleActivator(tabShortcutKeys[i], control: true): () =>
-              _selectTab(i),
-        for (var i = 0; i < tabShortcutKeys.length; i++)
-          SingleActivator(tabShortcutKeys[i], meta: true): () => _selectTab(i),
+    final bindings = <ShortcutActivator, VoidCallback>{
+      // Windows / Linux 用 Ctrl，macOS 用 Cmd。两套都注册：同一份代码跑在
+      // 三个桌面平台上，没必要按平台分支。
+      for (var i = 0; i < tabShortcutKeys.length; i++)
+        SingleActivator(tabShortcutKeys[i]): _plainShortcut(
+          () => _selectTab(i),
+        ),
+      for (var i = 0; i < tabShortcutKeys.length; i++)
+        SingleActivator(tabShortcutKeys[i], control: true): () => _selectTab(i),
+      for (var i = 0; i < tabShortcutKeys.length; i++)
+        SingleActivator(tabShortcutKeys[i], meta: true): () => _selectTab(i),
+      if (onOpenCommandPalette != null) ...{
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+            onOpenCommandPalette!,
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+            onOpenCommandPalette!,
       },
+    };
+    if (onPreviousWeek != null) {
+      bindings[const SingleActivator(LogicalKeyboardKey.arrowLeft)] =
+          _plainShortcut(onPreviousWeek!);
+    }
+    if (onNextWeek != null) {
+      bindings[const SingleActivator(LogicalKeyboardKey.arrowRight)] =
+          _plainShortcut(onNextWeek!);
+    }
+    if (onToday != null) {
+      bindings[const SingleActivator(LogicalKeyboardKey.keyT)] = _plainShortcut(
+        onToday!,
+      );
+    }
+    return CallbackShortcuts(
+      bindings: bindings,
       // 快捷键要有焦点才派发得出去，而应用刚启动时没有任何控件拿焦点。
       // autofocus 只在挂载时请求一次，用户点进输入框之后不会抢回来。
       //
@@ -87,7 +142,7 @@ class AdaptiveNavShell extends StatelessWidget {
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildNavigationRail(context),
+                      _buildDesktopRail(context),
                       Expanded(child: child),
                     ],
                   )
@@ -106,36 +161,49 @@ class AdaptiveNavShell extends StatelessWidget {
     );
   }
 
-  Widget _buildNavigationRail(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.navBackground(context),
-        border: Border(
-          right: BorderSide(
-            color: AppColors.divider(context).withValues(alpha: 0.6),
-            width: 0.8,
+  /// 输入框聚焦时，1-4、T、←/→ 属于正在编辑的文字，不应该切模块或翻周。
+  /// 带 Ctrl / Cmd 的组合不受影响：那些本来就不会输入字符。
+  VoidCallback _plainShortcut(VoidCallback action) {
+    return () {
+      final focusContext = FocusManager.instance.primaryFocus?.context;
+      final typing =
+          focusContext?.findAncestorWidgetOfExactType<EditableText>() != null;
+      if (!typing) action();
+    };
+  }
+
+  /// 导航栏折叠状态落在主题设置里，切页、重启后保持；组件测试没有 AppScope
+  /// 时退回不折叠的只读形态。
+  Widget _buildDesktopRail(BuildContext context) {
+    final settings = AppScope.maybeOf(context)?.settings;
+    if (settings == null) {
+      return DesktopNavRail(
+        currentIndex: currentIndex,
+        onTap: onTap,
+        items: items,
+        pinnedItems: pinnedItems,
+        onPinnedTap: onPinnedTap,
+        onManagePinnedApps: onManagePinnedApps,
+        footer: railFooter,
+      );
+    }
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) {
+        return DesktopNavRail(
+          currentIndex: currentIndex,
+          onTap: onTap,
+          items: items,
+          pinnedItems: pinnedItems,
+          onPinnedTap: onPinnedTap,
+          onManagePinnedApps: onManagePinnedApps,
+          footer: railFooter,
+          collapsed: settings.desktopNavCollapsed,
+          onToggleCollapsed: () => unawaited(
+            settings.setDesktopNavCollapsed(!settings.desktopNavCollapsed),
           ),
-        ),
-      ),
-      child: NavigationRail(
-        selectedIndex: currentIndex,
-        onDestinationSelected: onTap,
-        labelType: NavigationRailLabelType.all,
-        minWidth: LayoutMetrics.railWidth,
-        backgroundColor: Colors.transparent,
-        indicatorColor: AppColors.accentTint(context),
-        destinations: [
-          for (final item in items)
-            NavigationRailDestination(
-              icon: Icon(item.icon),
-              selectedIcon: Icon(
-                item.activeIcon,
-                color: AppColors.accentDeep(context),
-              ),
-              label: Text(item.label),
-            ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

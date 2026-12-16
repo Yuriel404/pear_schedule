@@ -18,18 +18,15 @@ void main() {
       );
     });
 
-    test('未知 / 空值回落到自适应（老存档升级时不会变成奇怪的模式）', () {
+    test('未知 / 空值回落到默认的一屏显示（even）', () {
       expect(
         ScheduleRowHeightMode.fromStorage(null),
-        ScheduleRowHeightMode.adaptive,
+        ScheduleRowHeightMode.even,
       );
-      expect(
-        ScheduleRowHeightMode.fromStorage(''),
-        ScheduleRowHeightMode.adaptive,
-      );
+      expect(ScheduleRowHeightMode.fromStorage(''), ScheduleRowHeightMode.even);
       expect(
         ScheduleRowHeightMode.fromStorage('uniform'),
-        ScheduleRowHeightMode.adaptive,
+        ScheduleRowHeightMode.even,
       );
     });
 

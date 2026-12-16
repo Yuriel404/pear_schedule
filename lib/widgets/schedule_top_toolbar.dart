@@ -20,6 +20,8 @@ class ScheduleTopToolbar extends StatelessWidget {
     required this.weekSelector,
     required this.viewSwitch,
     required this.moreButton,
+    this.todayButton = const SizedBox.shrink(),
+    this.panelButton = const SizedBox.shrink(),
     this.height = LayoutMetrics.topBarHeight,
   });
 
@@ -35,6 +37,12 @@ class ScheduleTopToolbar extends StatelessWidget {
   final Widget weekSelector;
   final Widget viewSwitch;
   final Widget moreButton;
+
+  /// 「今天」按钮。整学期视图等不需要跳回本周的场合传空控件，不占位。
+  final Widget todayButton;
+
+  /// 右侧上下文面板的显示 / 收起按钮。宽度不够时传空控件。
+  final Widget panelButton;
   final double height;
 
   @override
@@ -94,9 +102,12 @@ class ScheduleTopToolbar extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             weekSelector,
-            const SizedBox(width: 6),
+            const SizedBox(width: 2),
+            todayButton,
+            const SizedBox(width: 4),
             viewSwitch,
             const SizedBox(width: 2),
+            panelButton,
             moreButton,
           ],
         ),

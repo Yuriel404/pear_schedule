@@ -10,6 +10,7 @@ class WeekSelector extends StatelessWidget {
     required this.minWeek,
     required this.maxWeek,
     required this.onChanged,
+    this.foreground,
   });
 
   final bool compact;
@@ -18,10 +19,16 @@ class WeekSelector extends StatelessWidget {
   final int maxWeek;
   final ValueChanged<int>? onChanged;
 
+  /// 触发器上的前景色。为空时跟随 Hero 底色（白字 / 深字）；放在普通浅色
+  /// 表面（例如桌面端顶部工具条）时由调用方传入正文色，否则白字会消失在
+  /// 浅底上。
+  final Color? foreground;
+
   @override
   Widget build(BuildContext context) {
-    // 触发器在 Hero 上：文字与箭头按 Hero 底色亮度自动选白/深。
-    final onTrigger = AppColors.heroOnSurface(context);
+    // 触发器在 Hero 上：文字与箭头按 Hero 底色亮度自动选白/深；桌面工具条等
+    // 普通浅色表面由调用方给 foreground，避免继续用 Hero 的前景色。
+    final onTrigger = foreground ?? AppColors.heroOnSurface(context);
     // 展开的面板统一走应用内的菜单口径（与「更多」以及成绩、课表查询的
     // 菜单同底色/同文字色），不再沿用 Hero 的紫底白字——那是唯一一处紫色
     // 菜单，且自定义主题色时前景色会跟着翻转，和别的菜单越看越不像一家。

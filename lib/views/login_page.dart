@@ -15,6 +15,7 @@ import '../app/app_typography.dart';
 import '../app/course_color_shading.dart';
 import '../app/motion_spec.dart';
 import '../app/deferred_navigation.dart';
+import '../app/window_size.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/remote_notice.dart';
 import '../services/device_model_service.dart';
@@ -29,6 +30,7 @@ import '../widgets/animated_ellipsis.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_field.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/desktop/desktop_panel.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/semester_selector.dart';
 import '../widgets/semester_start_date_sync.dart';
@@ -91,6 +93,17 @@ class _LoginPageState extends State<LoginPage> {
       listenable: viewModel,
       builder: (context, child) {
         final headerColor = Theme.of(context).colorScheme.onSurface;
+        final windowWidth = WindowWidth.of(MediaQuery.sizeOf(context).width);
+        final wide =
+            windowWidth == WindowWidth.expanded ||
+            windowWidth == WindowWidth.large;
+        // 账号页的桌面形态：登录态下放宽到 1120 并排两栏；未登录时表单仍
+        // 保持在 560 的阅读宽度内，不把输入框横向拉成一条长带。带侧栏的
+        // 平板窗口给一个中间档，避免内容贴边。
+        final contentMaxWidth = wide
+            ? (viewModel.isLoggedIn ? 1120.0 : 560.0)
+            : (windowWidth.usesSideNavigation ? 820.0 : double.infinity);
+        final gutter = wide ? 28.0 : 20.0;
         // 内容高度随账号状态动态变化：已登录时除基本信息外还有一卡通/校园网/
         // 图书馆/邮箱条目（异步加载完成后才出现），未登录时还有验证码与排查
         // 提示。不可滚动的话，矮屏或小字体设置下底部按钮会被挤出可视区，
@@ -100,92 +113,118 @@ class _LoginPageState extends State<LoginPage> {
           // 底部额外留出悬浮导航条压住的高度：退出登录按钮、一卡通等信息
           // 都在页面最末，被胶囊盖住就点不到了。
           padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
+            gutter,
+            wide ? 24 : 20,
+            gutter,
             24 + floatingNavBarInset(context),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      viewModel.isLoggedIn ? '账号' : '登录',
-                      style: AppType.display.copyWith(color: headerColor),
-                    ),
-                  ),
-                  // 有可用更新时，右上角多出一枚「发现新版本」胶囊：
-                  // 点击直接打开更新弹窗；装上新版本前一直显示。
-                  ListenableBuilder(
-                    listenable: _notices,
-                    builder: (context, _) {
-                      final update = _notices.availableUpdate;
-                      if (update == null) return SizedBox.shrink();
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: _UpdateCapsule(
-                          onTap: () => _openUpdateDialog(update),
-                        ),
-                      );
-                    },
-                  ),
-                  // 日志收集开启后，右上角常驻一个入口：连点「个人」开启过一次，
-                  // 之后从图标进；没开启时不占位，普通用户看不到这个按钮。
-                  ListenableBuilder(
-                    listenable: AppScope.of(context).diagnostics,
-                    builder: (context, _) {
-                      if (!AppScope.of(context).diagnostics.isEnabled) {
-                        return const SizedBox.shrink();
-                      }
-                      return IconButton(
-                        tooltip: '日志收集',
-                        onPressed: () {
-                          AppScope.of(
-                            context,
-                          ).diagnostics.addAction('打开诊断日志', detail: '个人右上角');
-                          unawaited(
-                            pushDeferredPage(
-                              context,
-                              load: diagnostic_page.loadLibrary,
-                              path: '/diagnostic',
-                              builder: () => diagnostic_page.DiagnosticPage(),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: contentMaxWidth),
+              child: SizedBox(
+                width: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (ModalRoute.of(context)?.canPop ?? false)
+                          IconButton(
+                            tooltip: '返回',
+                            onPressed: () => Navigator.of(context).maybePop(),
+                            icon: Icon(
+                              Icons.arrow_back_rounded,
+                              color: headerColor,
                             ),
-                          );
-                        },
-                        icon: Icon(
-                          Icons.bug_report_outlined,
-                          color: headerColor,
+                          ),
+                        Expanded(
+                          child: Text(
+                            viewModel.isLoggedIn ? '账号' : '登录',
+                            style: AppType.display.copyWith(
+                              fontSize: wide ? 24 : null,
+                              letterSpacing: wide ? -0.2 : null,
+                              color: headerColor,
+                            ),
+                          ),
                         ),
-                      );
-                    },
-                  ),
-                  IconButton(
-                    tooltip: '关于',
-                    onPressed: _openAbout,
-                    icon: Icon(Icons.info_outline_rounded, color: headerColor),
-                  ),
-                  IconButton(
-                    tooltip: viewModel.themeMode == 'dark'
-                        ? '切换到浅色主题'
-                        : '切换到暗色主题',
-                    onPressed: viewModel.toggleTheme,
-                    icon: Icon(
-                      viewModel.themeMode == 'dark'
-                          ? Icons.light_mode_rounded
-                          : Icons.dark_mode_rounded,
-                      color: headerColor,
+                        // 有可用更新时，右上角多出一枚「发现新版本」胶囊：
+                        // 点击直接打开更新弹窗；装上新版本前一直显示。
+                        ListenableBuilder(
+                          listenable: _notices,
+                          builder: (context, _) {
+                            final update = _notices.availableUpdate;
+                            if (update == null) return SizedBox.shrink();
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 4),
+                              child: _UpdateCapsule(
+                                onTap: () => _openUpdateDialog(update),
+                              ),
+                            );
+                          },
+                        ),
+                        // 日志收集开启后，右上角常驻一个入口：连点「个人」开启过一次，
+                        // 之后从图标进；没开启时不占位，普通用户看不到这个按钮。
+                        ListenableBuilder(
+                          listenable: AppScope.of(context).diagnostics,
+                          builder: (context, _) {
+                            if (!AppScope.of(context).diagnostics.isEnabled) {
+                              return const SizedBox.shrink();
+                            }
+                            return IconButton(
+                              tooltip: '日志收集',
+                              onPressed: () {
+                                AppScope.of(context).diagnostics.addAction(
+                                  '打开诊断日志',
+                                  detail: '个人右上角',
+                                );
+                                unawaited(
+                                  pushDeferredPage(
+                                    context,
+                                    load: diagnostic_page.loadLibrary,
+                                    path: '/diagnostic',
+                                    builder: () =>
+                                        diagnostic_page.DiagnosticPage(),
+                                  ),
+                                );
+                              },
+                              icon: Icon(
+                                Icons.bug_report_outlined,
+                                color: headerColor,
+                              ),
+                            );
+                          },
+                        ),
+                        IconButton(
+                          tooltip: '关于',
+                          onPressed: _openAbout,
+                          icon: Icon(
+                            Icons.info_outline_rounded,
+                            color: headerColor,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: viewModel.themeMode == 'dark'
+                              ? '切换到浅色主题'
+                              : '切换到暗色主题',
+                          onPressed: viewModel.toggleTheme,
+                          icon: Icon(
+                            viewModel.themeMode == 'dark'
+                                ? Icons.light_mode_rounded
+                                : Icons.dark_mode_rounded,
+                            color: headerColor,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    // 已登录时不再展示说明行，避免与账号卡片的标题重复。
+                    if (!viewModel.isLoggedIn) const Text('登录教务系统以同步课表。'),
+                    const SizedBox(height: 20),
+                    const LoginCard(),
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
-              // 已登录时不再展示说明行，避免与账号卡片的标题重复。
-              if (!viewModel.isLoggedIn) const Text('登录教务系统以同步课表。'),
-              const SizedBox(height: 20),
-              const LoginCard(),
-            ],
+            ),
           ),
         );
       },
@@ -236,7 +275,6 @@ class _UpdateCapsule extends StatelessWidget {
     );
   }
 }
-
 
 class LoginCard extends StatefulWidget {
   const LoginCard({super.key});
@@ -971,78 +1009,157 @@ class _LoggedInPanel extends StatelessWidget {
   final Future<void> Function() onOpenScores;
   final Future<void> Function() onLogout;
 
+  bool _isWide(BuildContext context) {
+    final width = WindowWidth.of(MediaQuery.sizeOf(context).width);
+    return width == WindowWidth.expanded || width == WindowWidth.large;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final wide = _isWide(context);
+    if (!wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildIdentity(context),
+          ?_buildDemoNotice(context),
+          const SizedBox(height: 18),
+          _buildInfoTiles(),
+          _buildErrorBlock(context),
+          _PersonalDataSection(key: personalDataKey),
+          const SizedBox(height: 16),
+          _buildSyncAction(context),
+          const SizedBox(height: 12),
+          _buildSecondaryActions(context),
+        ],
+      );
+    }
+
+    // 桌面两栏：左侧是账号身份与同步信息，右侧是校园数据与动作。
+    // 两栏各自是独立面板，高度不强行拉齐；窗口变矮时整页仍然滚动。
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 5,
+          child: DesktopPanel(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _AccountSectionLabel(
+                  icon: Icons.badge_outlined,
+                  label: '账号信息',
+                ),
+                const SizedBox(height: 16),
+                _buildIdentity(context),
+                ?_buildDemoNotice(context),
+                const SizedBox(height: 12),
+                _buildInfoTiles(),
+                _buildErrorBlock(context),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 20),
+        Expanded(
+          flex: 6,
+          child: DesktopPanel(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _AccountSectionLabel(
+                  icon: Icons.apartment_rounded,
+                  label: '校园数据与同步',
+                ),
+                const SizedBox(height: 14),
+                _PersonalDataSection(key: personalDataKey),
+                const SizedBox(height: 16),
+                _buildSyncAction(context),
+                const SizedBox(height: 12),
+                _buildSecondaryActions(context),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildIdentity(BuildContext context) {
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
+    return Row(
+      children: [
+        Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            color: AppColors.appIconBackground(context),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Icon(
+            Icons.verified_user_rounded,
+            color: AppColors.appIconForeground(context),
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isDemoSession ? '本地演示账号' : '已登录',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                studentName?.isNotEmpty == true ? studentName! : username,
+                style: TextStyle(fontSize: 14, color: textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
+  Widget? _buildDemoNotice(BuildContext context) {
+    if (!isDemoSession) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: AppColors.accentTint(context).withValues(alpha: 0.28),
+          borderRadius: BorderRadius.circular(14),
+          border: Border(
+            left: BorderSide(color: AppColors.accentDeep(context), width: 3),
+          ),
+        ),
+        child: Text(
+          '当前内容全部来自本机演示数据，不会连接统一身份认证、教务处或学校其他服务。',
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.5,
+            color: AppColors.textSecondary(context),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInfoTiles() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                color: AppColors.appIconBackground(context),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Icon(
-                Icons.verified_user_rounded,
-                color: AppColors.appIconForeground(context),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isDemoSession ? '本地演示账号' : '已登录',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    studentName?.isNotEmpty == true ? studentName! : username,
-                    style: TextStyle(fontSize: 14, color: textSecondary),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        if (isDemoSession) ...[
-          const SizedBox(height: 16),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.accentTint(context).withValues(alpha: 0.28),
-              borderRadius: BorderRadius.circular(14),
-              border: Border(
-                left: BorderSide(
-                  color: AppColors.accentDeep(context),
-                  width: 3,
-                ),
-              ),
-            ),
-            child: Text(
-              '当前内容全部来自本机演示数据，不会连接统一身份认证、教务处或学校其他服务。',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: textSecondary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-        const SizedBox(height: 18),
         // 不再单列「账号」：顶部已展示姓名与学号，重复一栏没有信息量。
         _InfoTile(
           label: '类型',
@@ -1057,106 +1174,145 @@ class _LoggedInPanel extends StatelessWidget {
             onChanged: onSelectSemester,
           ),
         _InfoTile(label: '成绩数量', value: '$scoreCount 条'),
-        if (errorText?.isNotEmpty ?? false) ...[
-          const SizedBox(height: 4),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: SelectableText(
-                  errorText!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: Color(0xFFB42318),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: errorText!));
-                  if (!context.mounted) return;
-                  AppToast.show(context, '错误信息已复制');
-                },
-                icon: const Icon(Icons.copy_rounded, size: 16),
-                label: const Text('复制'),
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFFB42318),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ],
-          ),
-          Text(
-            '日志默认关闭：在「关于 → 诊断日志」打开记录后复现问题，即可导出完整请求与响应',
-            style: TextStyle(
-              fontSize: 11,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-        ],
-        _PersonalDataSection(key: personalDataKey),
-        const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: isLoading ? null : onRefresh,
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accentButtonSurface(context),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-            ),
-            child: isLoading
-                ? const AnimatedEllipsis(text: '同步中')
-                : Text(
-                    isDemoSession
-                        ? '重新载入演示数据'
-                        : (isGraduateAccount ? '重新同步全部数据' : '重新同步课表、成绩与个人数据'),
-                  ),
-          ),
-        ),
-        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Widget _buildErrorBlock(BuildContext context) {
+    if (errorText?.isNotEmpty != true) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 4),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: OutlinedButton(
-                onPressed: onOpenScores,
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+              child: SelectableText(
+                errorText!,
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  color: Color(0xFFB42318),
+                  fontWeight: FontWeight.w600,
                 ),
-                child: const Text('查看成绩'),
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: OutlinedButton(
-                // 同步中也可以退出：退出时会直接取消请求队列与会话，旧结果
-                // 不会再写回登录页或下一个账号。
-                onPressed: () async {
-                  AppScope.of(context).diagnostics.addAction('退出登录');
-                  // 退出会清掉已保存的学号、密码与会话，误触不可撤销：
-                  // 先确认再执行（此前是点一下直接退出）。
-                  final confirmed = await showAppConfirmDialog(
-                    context,
-                    title: '退出登录',
-                    message:
-                        '正在进行的同步会被立即取消，并清除已保存的学号、密码与登录会话，下次使用需要重新登录。\n本地课程、备注与设置会保留。',
-                    confirmLabel: '退出登录',
-                  );
-                  if (!confirmed || !context.mounted) return;
-                  onLogout();
-                },
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  foregroundColor: AppColors.accentDeep(context),
-                ),
-                child: const Text('退出登录'),
+            const SizedBox(width: 8),
+            TextButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: errorText!));
+                if (!context.mounted) return;
+                AppToast.show(context, '错误信息已复制');
+              },
+              icon: const Icon(Icons.copy_rounded, size: 16),
+              label: const Text('复制'),
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFB42318),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                visualDensity: VisualDensity.compact,
               ),
             ),
           ],
+        ),
+        Text(
+          '日志默认关闭：在「关于 → 诊断日志」打开记录后复现问题，即可导出完整请求与响应',
+          style: TextStyle(
+            fontSize: 11,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSyncAction(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton(
+        onPressed: isLoading ? null : onRefresh,
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.accentButtonSurface(context),
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 16),
+        ),
+        child: isLoading
+            ? const AnimatedEllipsis(text: '同步中')
+            : Text(
+                isDemoSession
+                    ? '重新载入演示数据'
+                    : (isGraduateAccount ? '重新同步全部数据' : '重新同步课表、成绩与个人数据'),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildSecondaryActions(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton(
+            onPressed: onOpenScores,
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+            child: const Text('查看成绩'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: OutlinedButton(
+            // 同步中也可以退出：退出时会直接取消请求队列与会话，旧结果
+            // 不会再写回登录页或下一个账号。
+            onPressed: () async {
+              AppScope.of(context).diagnostics.addAction('退出登录');
+              // 退出会清掉已保存的学号、密码与会话，误触不可撤销：
+              // 先确认再执行（此前是点一下直接退出）。
+              final confirmed = await showAppConfirmDialog(
+                context,
+                title: '退出登录',
+                message:
+                    '正在进行的同步会被立即取消，并清除已保存的学号、密码与登录会话，下次使用需要重新登录。\n本地课程、备注与设置会保留。',
+                confirmLabel: '退出登录',
+              );
+              if (!confirmed || !context.mounted) return;
+              onLogout();
+            },
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              foregroundColor: AppColors.accentDeep(context),
+            ),
+            child: const Text('退出登录'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 桌面双栏里的分组小标题：图标 + 文案，不抢主标题的层级。
+class _AccountSectionLabel extends StatelessWidget {
+  const _AccountSectionLabel({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: secondary),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            color: secondary,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.1,
+          ),
         ),
       ],
     );

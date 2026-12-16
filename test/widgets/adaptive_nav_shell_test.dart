@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/window_size.dart';
 import 'package:njust_schedule/widgets/adaptive_nav_shell.dart';
+import 'package:njust_schedule/widgets/desktop/desktop_rail.dart';
 import 'package:njust_schedule/widgets/floating_nav_bar.dart';
 
 /// 与 `root_page.dart` 里的 `_rootNavItems` 同一套图标与文案。
@@ -38,6 +39,12 @@ void main() {
     int index = 0,
     ValueChanged<int>? onTap,
     _Probe? probe,
+    List<Widget> railFooter = const <Widget>[],
+    VoidCallback? onOpenCommandPalette,
+    VoidCallback? onPreviousWeek,
+    VoidCallback? onNextWeek,
+    VoidCallback? onToday,
+    Widget? child,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -49,17 +56,24 @@ void main() {
             currentIndex: index,
             onTap: onTap ?? (i) => setState(() => index = i),
             items: _items,
-            child: Builder(
-              builder: (inner) {
-                if (probe != null) {
-                  probe
-                    ..inset = floatingNavBarInset(inner)
-                    ..cover = floatingNavBarCoverHeight(inner)
-                    ..builds += 1;
-                }
-                return Text('页 $index');
-              },
-            ),
+            railFooter: railFooter,
+            onOpenCommandPalette: onOpenCommandPalette,
+            onPreviousWeek: onPreviousWeek,
+            onNextWeek: onNextWeek,
+            onToday: onToday,
+            child:
+                child ??
+                Builder(
+                  builder: (inner) {
+                    if (probe != null) {
+                      probe
+                        ..inset = floatingNavBarInset(inner)
+                        ..cover = floatingNavBarCoverHeight(inner)
+                        ..builds += 1;
+                    }
+                    return Text('页 $index');
+                  },
+                ),
           ),
         ),
       ),
@@ -72,7 +86,7 @@ void main() {
       final probe = _Probe();
       await pumpShell(tester, size: const Size(599, 900), probe: probe);
 
-      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.byType(DesktopNavRail), findsNothing);
       expect(find.byType(FloatingNavBar), findsOneWidget);
       // 悬浮 + 允许内容穿过（测试里没有 AppScope，判据退化成「是」）。
       expect(tester.widget<Scaffold>(find.byType(Scaffold)).extendBody, isTrue);
@@ -84,9 +98,12 @@ void main() {
       final probe = _Probe();
       await pumpShell(tester, size: const Size(600, 900), probe: probe);
 
-      expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.byType(DesktopNavRail), findsOneWidget);
       expect(find.byType(FloatingNavBar), findsNothing);
-      expect(tester.widget<Scaffold>(find.byType(Scaffold)).extendBody, isFalse);
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold)).extendBody,
+        isFalse,
+      );
       // 侧边导航没有底栏，页面再垫一次底部留白就会多出一段空白。
       expect(probe.inset, 0);
       expect(probe.cover, 0);
@@ -95,7 +112,7 @@ void main() {
     for (final width in <double>[840, 1024, 1200, 1600]) {
       testWidgets('宽度 $width 也是侧边导航', (tester) async {
         await pumpShell(tester, size: Size(width, 900));
-        expect(find.byType(NavigationRail), findsOneWidget);
+        expect(find.byType(DesktopNavRail), findsOneWidget);
         expect(find.byType(FloatingNavBar), findsNothing);
       });
     }
@@ -105,7 +122,7 @@ void main() {
     const width = 900.0;
     await pumpShell(tester, size: const Size(width, 900));
 
-    final rail = tester.getRect(find.byType(NavigationRail));
+    final rail = tester.getRect(find.byType(DesktopNavRail));
     expect(rail.left, 0);
     expect(rail.width, LayoutMetrics.railWidth);
     expect(rail.height, 900);
@@ -118,11 +135,7 @@ void main() {
 
   testWidgets('侧栏三项都在，点哪项就切到哪一页', (tester) async {
     final tapped = <int>[];
-    await pumpShell(
-      tester,
-      size: const Size(900, 900),
-      onTap: tapped.add,
-    );
+    await pumpShell(tester, size: const Size(900, 900), onTap: tapped.add);
 
     expect(find.text('应用'), findsOneWidget);
     expect(find.text('课表'), findsOneWidget);
@@ -152,11 +165,7 @@ void main() {
     // 外壳只负责把点击原样转出来：双击课表回当前周、连点个人开日志这些
     // 隐藏交互挂在 RootPage 的回调里，侧栏与底栏必须传出同一串下标。
     final tapped = <int>[];
-    await pumpShell(
-      tester,
-      size: const Size(1200, 900),
-      onTap: tapped.add,
-    );
+    await pumpShell(tester, size: const Size(1200, 900), onTap: tapped.add);
     await tester.tap(find.text('个人'));
     await tester.tap(find.text('个人'));
     expect(tapped, [2, 2]);
@@ -191,12 +200,119 @@ void main() {
       expect(tapped, isEmpty);
     });
 
-    testWidgets('没有 Ctrl 的数字键不切页', (tester) async {
+    testWidgets('数字键 2 / 3 直接切页，不再需要 Ctrl', (tester) async {
       final tapped = <int>[];
       await pumpShell(tester, size: const Size(1200, 900), onTap: tapped.add);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
-      expect(tapped, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+      expect(tapped, [1, 2]);
     });
+
+    testWidgets('← / → 与 T 交给课表时间轴回调', (tester) async {
+      var previous = 0;
+      var next = 0;
+      var today = 0;
+      await pumpShell(
+        tester,
+        size: const Size(1200, 900),
+        onPreviousWeek: () => previous += 1,
+        onNextWeek: () => next += 1,
+        onToday: () => today += 1,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      expect((previous, next, today), (1, 1, 1));
+
+      // 没注入回调时（例如不在课表模块）这些键不会触发任何动作。
+      await pumpShell(tester, size: const Size(1200, 900));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('输入框聚焦时 1-4、T、方向键不触发全局动作', (tester) async {
+      final tapped = <int>[];
+      var previous = 0;
+      var today = 0;
+      await pumpShell(
+        tester,
+        size: const Size(1200, 900),
+        onTap: tapped.add,
+        onPreviousWeek: () => previous += 1,
+        onToday: () => today += 1,
+        child: const Padding(
+          padding: EdgeInsets.all(120),
+          child: TextField(autofocus: true),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), '正在输入');
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+
+      expect(tapped, isEmpty);
+      expect(previous, 0);
+      expect(today, 0);
+      // 带修饰键的全局命令仍然可用。
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(tapped, [1]);
+    });
+  });
+
+  testWidgets('宽屏导航栏带品牌、底部动作与 Ctrl+K 命令面板入口', (tester) async {
+    var commandPanel = 0;
+    var quickAction = 0;
+    await pumpShell(
+      tester,
+      size: const Size(1200, 900),
+      onOpenCommandPalette: () => commandPanel += 1,
+      railFooter: [
+        DesktopRailButton(
+          icon: Icons.search_rounded,
+          label: '命令',
+          shortcut: 'Ctrl+K',
+          onTap: () => quickAction += 1,
+        ),
+      ],
+    );
+
+    // 汉字品牌标识与底部动作都在侧栏内。
+    expect(find.text('梨'), findsOneWidget);
+    expect(find.text('命令'), findsOneWidget);
+    final brandRect = tester.getRect(find.text('梨'));
+    final commandRect = tester.getRect(find.text('命令'));
+    expect(brandRect.top, lessThan(commandRect.top));
+
+    await tester.tap(find.text('命令'));
+    expect(quickAction, 1);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(commandPanel, 1);
+  });
+
+  testWidgets('窄屏不渲染桌面端底部动作与品牌标识', (tester) async {
+    await pumpShell(
+      tester,
+      size: const Size(420, 900),
+      railFooter: [
+        DesktopRailButton(
+          icon: Icons.search_rounded,
+          label: '命令',
+          onTap: () {},
+        ),
+      ],
+    );
+
+    expect(find.byType(DesktopNavRail), findsNothing);
+    expect(find.text('梨'), findsNothing);
+    expect(find.text('命令'), findsNothing);
   });
 }

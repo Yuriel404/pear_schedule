@@ -113,6 +113,22 @@ Color _solveLightness(
   return best;
 }
 
+/// 桌面宽屏课程卡的「低饱和」表面色。
+///
+/// 桌面观看距离近、颜色面积大，保留可辨色的相但把饱和度压低、明度抬高，
+/// 让相邻课程卡不再是一排荧光色块。用于桌面宽屏卡片；手机卡片保持原色，
+/// 避免把移动端一起改掉。
+Color desktopCourseSurface(Color lightColor, {required bool dark}) {
+  final hsl = HSLColor.fromColor(lightColor);
+  if (dark) {
+    final saturation = (hsl.saturation * 0.72).clamp(0.0, 0.32);
+    return HSLColor.fromAHSL(1, hsl.hue, saturation, hsl.lightness).toColor();
+  }
+  final saturation = (hsl.saturation * 0.45 + 0.04).clamp(0.04, 0.30);
+  final lightness = (hsl.lightness * 0.30 + 0.68).clamp(0.84, 0.93);
+  return HSLColor.fromAHSL(1, hsl.hue, saturation, lightness).toColor();
+}
+
 /// 这张深色卡片上应该用白色还是深色的正文色。
 Color onDarkCourseSurface(Color surface) =>
     surface.computeLuminance() > 0.35 ? const Color(0xFF241F35) : Colors.white;

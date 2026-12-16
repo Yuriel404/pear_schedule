@@ -13,8 +13,11 @@ enum ScheduleMoreAction {
   /// 全屏查看。
   fullscreen,
 
-  /// 单周课表 / 整学期课表。
+  /// 整学期课表 / 单周课表。
   wholeSemester,
+
+  /// 一屏显示全部课程 / 按内容拉长。
+  oneScreen,
 
   /// 课表 / 日程（单日视图）。
   dayMode,
@@ -37,6 +40,7 @@ List<PopupMenuEntry<ScheduleMoreAction>> scheduleMoreMenuItems(
   BuildContext context, {
   required bool dayMode,
   required bool wholeSemester,
+  bool oneScreenMode = false,
   bool canToggleStudentName = false,
   bool hideStudentName = false,
   bool canOverlayPeers = false,
@@ -69,6 +73,21 @@ List<PopupMenuEntry<ScheduleMoreAction>> scheduleMoreMenuItems(
             ? Icons.view_week_outlined
             : Icons.calendar_view_month_rounded,
         label: wholeSemester ? '单周课表' : '整学期课表',
+      ),
+    ),
+    // 默认开启，让所有节次尽量落在一屏；关掉后按内容自适应拉长并可滚动。
+    PopupMenuItem<ScheduleMoreAction>(
+      value: ScheduleMoreAction.oneScreen,
+      child: _MenuItemRow(
+        icon: Icons.fit_screen_outlined,
+        label: '一屏显示全部课程',
+        trailing: oneScreenMode
+            ? Icon(
+                Icons.check_rounded,
+                size: 18,
+                color: AppColors.accentDeep(context),
+              )
+            : null,
       ),
     ),
     if (canToggleStudentName)
@@ -113,6 +132,7 @@ class ScheduleMoreMenuButton extends StatelessWidget {
     required this.onSelected,
     this.compact = false,
     this.foreground,
+    this.oneScreenMode = false,
     this.canToggleStudentName = false,
     this.hideStudentName = false,
     this.canOverlayPeers = false,
@@ -123,6 +143,7 @@ class ScheduleMoreMenuButton extends StatelessWidget {
   final bool wholeSemester;
   final ValueChanged<ScheduleMoreAction> onSelected;
   final bool compact;
+  final bool oneScreenMode;
   final bool canToggleStudentName;
   final bool hideStudentName;
   final bool canOverlayPeers;
@@ -158,6 +179,7 @@ class ScheduleMoreMenuButton extends StatelessWidget {
           context,
           dayMode: dayMode,
           wholeSemester: wholeSemester,
+          oneScreenMode: oneScreenMode,
           canToggleStudentName: canToggleStudentName,
           hideStudentName: hideStudentName,
           canOverlayPeers: canOverlayPeers,
@@ -169,10 +191,11 @@ class ScheduleMoreMenuButton extends StatelessWidget {
 }
 
 class _MenuItemRow extends StatelessWidget {
-  const _MenuItemRow({required this.icon, required this.label});
+  const _MenuItemRow({required this.icon, required this.label, this.trailing});
 
   final IconData icon;
   final String label;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -181,6 +204,7 @@ class _MenuItemRow extends StatelessWidget {
         Icon(icon, size: 18, color: AppColors.accentDeep(context)),
         const SizedBox(width: 8),
         Text(label),
+        if (trailing != null) ...[const SizedBox(width: 10), trailing!],
       ],
     );
   }

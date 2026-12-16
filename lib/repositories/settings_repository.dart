@@ -144,6 +144,16 @@ abstract class SettingsRepository extends Repository {
   bool get showSemesterDateMissingNotice;
   Future<void> setShowSemesterDateMissingNotice(bool value);
 
+  /// 桌面端「快捷操作」引导卡是否已被用户收起（默认 false）。
+  ///
+  /// 只影响应用中心顶部的非阻塞提示，不弹窗、不锁任何操作；收起后不再出现。
+  bool get desktopGuideDismissed;
+  Future<void> setDesktopGuideDismissed(bool value);
+
+  /// 桌面左侧导航是否折叠为仅图标（默认 false，展开带文字）。
+  bool get desktopNavCollapsed;
+  Future<void> setDesktopNavCollapsed(bool value);
+
   /// 是否在 Android 状态栏 / 锁屏显示课程实时通知。
   ///
   /// 默认关闭：常驻通知很显眼，必须由用户明确开启。
@@ -250,6 +260,16 @@ abstract class SettingsRepository extends Repository {
   /// 「常用」最多能放几个。超过之后置顶区会占掉大半屏，反而更难找。
   static const int maxAppCenterFavorites = 8;
 
+  /// 桌面左侧栏固定的应用 id 列表，按加入顺序排列。
+  ///
+  /// 与「常用」分开：常用决定应用中心内哪些入口排在最前，侧栏应用只决定
+  /// 桌面左侧栏里显示哪些快捷入口。两处可以各有取舍。
+  List<String> get desktopSidebarAppIds;
+  Future<void> setDesktopSidebarAppIds(List<String> value);
+
+  /// 侧栏最多能固定几个应用：左侧栏高度有限，再多就必须滚动。
+  static const int maxDesktopSidebarApps = 6;
+
   /// 底部导航条的样式：悬浮胶囊，或贴在屏幕底部的一条。
   NavBarStyle get navBarStyle;
   Future<void> setNavBarStyle(NavBarStyle value);
@@ -262,7 +282,7 @@ abstract class SettingsRepository extends Repository {
   bool get scheduleExtraScroll;
   Future<void> setScheduleExtraScroll(bool value);
 
-  /// 课表行高的取值方式：自适应（内容放不下才拉长）或自定义比例。
+  /// 课表行高的取值方式：均分（一屏显示，默认）、自适应或自定义比例。
   ScheduleRowHeightMode get scheduleRowHeightMode;
   Future<void> setScheduleRowHeightMode(ScheduleRowHeightMode value);
 
@@ -591,6 +611,12 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showSemesterDateMissingNotice => _showSemesterDateMissingNotice;
 
   @override
+  bool get desktopGuideDismissed => _desktopGuideDismissed;
+
+  @override
+  bool get desktopNavCollapsed => _desktopNavCollapsed;
+
+  @override
   bool get courseNotificationEnabled => _courseNotificationEnabled;
 
   @override
@@ -651,6 +677,9 @@ class LocalSettingsRepository extends SettingsRepository {
 
   @override
   List<String> get appCenterFavorites => _appCenterFavorites;
+
+  @override
+  List<String> get desktopSidebarAppIds => _desktopSidebarAppIds;
 
   @override
   NavBarStyle get navBarStyle => _navBarStyle;
@@ -791,6 +820,8 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _floatingSnackBar = true;
   bool _showSyncReadyNotice = true;
   bool _showSemesterDateMissingNotice = true;
+  bool _desktopGuideDismissed = false;
+  bool _desktopNavCollapsed = false;
   // 课程提醒默认关闭：实时通知和下课提醒都必须由用户明确开启。
   bool _courseNotificationEnabled = false;
   int _courseReminderLeadMinutes = 25;
@@ -822,7 +853,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _todayColumnTint = true;
   String _progressFillStyle = 'none';
   String _todayColumnEdge = 'on';
-  ScheduleRowHeightMode _scheduleRowHeightMode = ScheduleRowHeightMode.adaptive;
+  ScheduleRowHeightMode _scheduleRowHeightMode = ScheduleRowHeightMode.even;
   double _scheduleRowHeightScale = ScheduleRowHeightScale.defaultValue;
   ScheduleBreakBandDisplay _scheduleBreakBandDisplay =
       ScheduleBreakBandDisplay.always;
@@ -830,6 +861,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _scheduleBreakBandTint = true;
   AppCenterLayout _appCenterLayout = AppCenterLayout.card;
   List<String> _appCenterFavorites = const [];
+  List<String> _desktopSidebarAppIds = const [];
   NavBarStyle _navBarStyle = NavBarStyle.floating;
   bool _contentUnderNavBar = true;
   bool _scheduleExtraScroll = false;
@@ -908,6 +940,8 @@ class LocalSettingsRepository extends SettingsRepository {
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
     _showSemesterDateMissingNotice =
         prefs.getBool(_showSemesterDateMissingNoticeKey) ?? true;
+    _desktopGuideDismissed = prefs.getBool(_desktopGuideDismissedKey) ?? false;
+    _desktopNavCollapsed = prefs.getBool(_desktopNavCollapsedKey) ?? false;
     _courseNotificationEnabled =
         prefs.getBool(_courseNotificationEnabledKey) ?? false;
     _courseReminderLeadMinutes =
@@ -968,6 +1002,9 @@ class LocalSettingsRepository extends SettingsRepository {
     );
     _appCenterFavorites = _decodeAppCenterFavorites(
       prefs.getString(_appCenterFavoritesKey),
+    );
+    _desktopSidebarAppIds = _decodeDesktopSidebarAppIds(
+      prefs.getString(_desktopSidebarAppsKey),
     );
     _navBarStyle = NavBarStyle.fromStorage(prefs.getString(_navBarStyleKey));
     _contentUnderNavBar = prefs.getBool(_contentUnderNavBarKey) ?? true;
@@ -1300,6 +1337,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _showSyncReadyNoticeKey = 'sync_ready_notice_enabled';
   static const _showSemesterDateMissingNoticeKey =
       'semester_date_missing_notice_enabled';
+  static const _desktopGuideDismissedKey = 'desktop_guide_dismissed';
+  static const _desktopNavCollapsedKey = 'desktop_nav_collapsed';
   static const _courseNotificationEnabledKey =
       'course_live_notification_enabled';
   static const _courseReminderLeadMinutesKey = 'course_reminder_lead_minutes';
@@ -1364,6 +1403,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _scheduleBreakBandTintKey = 'schedule_break_band_tint';
   static const _appCenterLayoutKey = 'app_center_layout';
   static const _appCenterFavoritesKey = 'app_center_favorites';
+  static const _desktopSidebarAppsKey = 'desktop_sidebar_app_ids';
   static const _navBarStyleKey = 'nav_bar_style';
   static const _contentUnderNavBarKey = 'content_under_nav_bar';
   static const _scheduleExtraScrollKey = 'schedule_extra_scroll';
@@ -1487,6 +1527,26 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_showSemesterDateMissingNoticeKey, value);
+  }
+
+  @override
+  Future<void> setDesktopGuideDismissed(bool value) async {
+    if (_desktopGuideDismissed == value) return;
+    _desktopGuideDismissed = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_desktopGuideDismissedKey, value);
+  }
+
+  @override
+  Future<void> setDesktopNavCollapsed(bool value) async {
+    if (_desktopNavCollapsed == value) return;
+    _desktopNavCollapsed = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_desktopNavCollapsedKey, value);
   }
 
   @override
@@ -2430,6 +2490,44 @@ class LocalSettingsRepository extends SettingsRepository {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
       return _normalizeAppCenterFavorites([
+        for (final item in decoded)
+          if (item is String) item,
+      ]);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  Future<void> setDesktopSidebarAppIds(List<String> value) async {
+    final normalized = _normalizeDesktopSidebarAppIds(value);
+    if (listEquals(_desktopSidebarAppIds, normalized)) return;
+    _desktopSidebarAppIds = normalized;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setString(_desktopSidebarAppsKey, jsonEncode(normalized));
+  }
+
+  /// 去空、去重、截到侧栏上限。顺序保留：后加入的排在最后。
+  static List<String> _normalizeDesktopSidebarAppIds(List<String> raw) {
+    final result = <String>[];
+    for (final rawId in raw) {
+      final id = rawId.trim();
+      if (id.isEmpty || result.contains(id)) continue;
+      if (result.length >= SettingsRepository.maxDesktopSidebarApps) break;
+      result.add(id);
+    }
+    return result;
+  }
+
+  /// 解码侧栏应用列表；与「常用」同样存 JSON 字符串，坏数据当作空列表。
+  static List<String> _decodeDesktopSidebarAppIds(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return _normalizeDesktopSidebarAppIds([
         for (final item in decoded)
           if (item is String) item,
       ]);

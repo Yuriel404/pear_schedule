@@ -53,7 +53,7 @@ class RemoteEndpoints {
         'https://course-cdn.njust.store/NJUSTSchedule/common_links.json',
   );
 
-  /// 感谢名单（「关于」页里那几组人）。
+  /// 感谢名单（按分工分组的贡献者）。
   ///
   /// 整份名单由 headless CMS 维护，App 只读、不写；拉取失败时用内置名单兜底
   /// （详见 AppCreditsCatalog.builtIn）。
