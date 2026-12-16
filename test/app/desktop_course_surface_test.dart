@@ -13,12 +13,6 @@ double _luminance(Color color) {
       0.0722 * channel(color.b);
 }
 
-double _contrast(Color fg, Color bg) {
-  final a = _luminance(fg);
-  final b = _luminance(bg);
-  return (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05);
-}
-
 void main() {
   const lightCards = <Color>[
     Color(0xFF8FD3C7),
@@ -57,25 +51,6 @@ void main() {
       final surface = desktopCourseSurface(base, dark: true);
       expect(HSLColor.fromColor(surface).saturation, lessThanOrEqualTo(0.321));
       expect(_luminance(surface), lessThan(0.2));
-    }
-  });
-
-  test('左侧 3px 指示条对浅色和深色卡都有足够对比', () {
-    for (final base in lightCards) {
-      final surface = desktopCourseSurface(base, dark: false);
-      expect(
-        _contrast(desktopCourseIndicator(surface), surface),
-        greaterThanOrEqualTo(3.0),
-        reason: 'indicator on light $base',
-      );
-    }
-    for (final base in darkCards) {
-      final surface = desktopCourseSurface(base, dark: true);
-      expect(
-        _contrast(desktopCourseIndicator(surface), surface),
-        greaterThanOrEqualTo(3.0),
-        reason: 'indicator on dark $base',
-      );
     }
   });
 }

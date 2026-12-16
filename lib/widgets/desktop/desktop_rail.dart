@@ -376,48 +376,30 @@ class _RailDestination extends StatelessWidget {
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Stack(
-                  alignment: Alignment.center,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (selected)
-                      Positioned(
-                        left: 0,
-                        top: collapsed ? 12 : 14,
-                        bottom: collapsed ? 12 : 14,
-                        child: Container(
-                          width: 3,
-                          decoration: BoxDecoration(
-                            color: AppColors.navSelected(context),
-                            borderRadius: BorderRadius.circular(99),
-                          ),
+                    Icon(
+                      selected ? item.activeIcon : item.icon,
+                      size: 22,
+                      color: ink,
+                    ),
+                    if (!collapsed) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 10.5,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          height: 1.1,
                         ),
                       ),
-                    Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          selected ? item.activeIcon : item.icon,
-                          size: 22,
-                          color: ink,
-                        ),
-                        if (!collapsed) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            item.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: ink,
-                              fontSize: 10.5,
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              height: 1.1,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+                    ],
                   ],
                 ),
               ),

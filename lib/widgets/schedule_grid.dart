@@ -2357,11 +2357,6 @@ class ScheduleGridState extends State<ScheduleGrid> {
                                                   null &&
                                               widget.selectedCourseKey ==
                                                   courseOrderIdentity(course);
-                                          final cardIndicator = desktopCards
-                                              ? desktopCourseIndicator(
-                                                  cardSurface,
-                                                )
-                                              : null;
                                           final hoverText = [
                                             course.title,
                                             if (course.teacher.isNotEmpty)
@@ -2587,25 +2582,6 @@ class ScheduleGridState extends State<ScheduleGrid> {
                                                                 clipBehavior:
                                                                     Clip.none,
                                                                 children: [
-                                                                  if (desktopCards &&
-                                                                      cardIndicator !=
-                                                                          null)
-                                                                    Positioned(
-                                                                      left: 0,
-                                                                      top: 10,
-                                                                      bottom:
-                                                                          10,
-                                                                      width: 3,
-                                                                      child: DecoratedBox(
-                                                                        decoration: BoxDecoration(
-                                                                          color:
-                                                                              cardIndicator,
-                                                                          borderRadius: BorderRadius.circular(
-                                                                            99,
-                                                                          ),
-                                                                        ),
-                                                                      ),
-                                                                    ),
                                                                   Padding(
                                                                     // 上下内边距同样压到最小值，把高度尽量
                                                                     // 让给课程名，多出来的几像素常常正好够一行。

@@ -10,7 +10,6 @@ import '../../models/agenda_entry.dart';
 import '../../models/course_block_data.dart';
 import '../../models/exam_entry.dart';
 import '../../models/course_overlap_order.dart';
-import '../../models/pomodoro.dart';
 import '../../models/schedule_snapshot.dart';
 import '../../views/agenda_page.dart' deferred as agenda_page;
 import '../../views/exams_page.dart' deferred as exams_page;
@@ -36,7 +35,6 @@ class DesktopScheduleContextPanel extends StatefulWidget {
     required this.onCourseUpdated,
     this.onOpenDetails,
     this.onClose,
-    this.onStartFocus,
     this.peers = const <ScheduleSnapshot>[],
     this.visiblePeerIds = const <String>[],
     this.onPeersChanged,
@@ -56,9 +54,6 @@ class DesktopScheduleContextPanel extends StatefulWidget {
 
   /// 收起整个上下文面板。
   final VoidCallback? onClose;
-
-  /// 进入该课程的专注模式（联动番茄钟）。
-  final VoidCallback? onStartFocus;
 
   /// 本机保存的同学课表，用于「课表叠加」勾选。
   final List<ScheduleSnapshot> peers;
@@ -149,11 +144,7 @@ class _DesktopScheduleContextPanelState
         ),
       ),
       child: ListenableBuilder(
-        listenable: Listenable.merge([
-          dependencies.agenda,
-          dependencies.exams,
-          dependencies.pomodoro,
-        ]),
+        listenable: Listenable.merge([dependencies.agenda, dependencies.exams]),
         builder: (context, _) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -242,30 +233,14 @@ class _DesktopScheduleContextPanelState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 4,
-              height: 38,
-              margin: const EdgeInsets.only(top: 2, right: 10),
-              decoration: BoxDecoration(
-                color: AppColors.accentDeep(context),
-                borderRadius: BorderRadius.circular(99),
-              ),
-            ),
-            Expanded(
-              child: Text(
-                course.title,
-                style: TextStyle(
-                  color: primary,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  height: 1.35,
-                ),
-              ),
-            ),
-          ],
+        Text(
+          course.title,
+          style: TextStyle(
+            color: primary,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            height: 1.35,
+          ),
         ),
         if (course.sourceLabel.isNotEmpty) ...[
           const SizedBox(height: 6),
@@ -379,116 +354,12 @@ class _DesktopScheduleContextPanelState
               ),
           ],
         ),
-        if (widget.onStartFocus != null) ...[
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: widget.onStartFocus,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: accent,
-                minimumSize: const Size(0, 38),
-              ),
-              icon: const Icon(Icons.center_focus_strong_outlined, size: 17),
-              label: const Text('开始专注 · 番茄钟'),
-            ),
-          ),
-        ],
         const SizedBox(height: 12),
         Text(
           '双击课程卡片可打开完整详情，在那里编辑课程、颜色与周次备注。',
           style: AppType.caption.copyWith(color: secondary, height: 1.5),
         ),
       ],
-    );
-  }
-
-  /// 右侧面板里的一行极简番茄钟：不离开当前上下文也能开始/暂停。
-  Widget _buildPomodoroQuick(BuildContext context) {
-    final pomodoro = AppScope.of(context).pomodoro;
-    final running = pomodoro.status == PomodoroStatus.running;
-    final idle = pomodoro.status == PomodoroStatus.idle;
-    final accent = AppColors.accentDeep(context);
-    final detail = switch (pomodoro.status) {
-      PomodoroStatus.idle => '准备开始 ${pomodoro.phase.label}',
-      PomodoroStatus.running => '${pomodoro.phase.label}中',
-      PomodoroStatus.paused => '${pomodoro.phase.label}已暂停',
-    };
-    return Container(
-      padding: const EdgeInsets.fromLTRB(11, 9, 8, 9),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: AppColors.divider(context).withValues(alpha: 0.55),
-          width: 0.8,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: AppColors.accentTint(context),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(Icons.timer_outlined, size: 18, color: accent),
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '专注计时',
-                  style: TextStyle(
-                    color: AppColors.textSecondary(context),
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  '${pomodoro.clockText} · $detail',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: AppColors.textPrimary(context),
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          TextButton(
-            onPressed: running ? pomodoro.pause : pomodoro.start,
-            style: TextButton.styleFrom(
-              foregroundColor: accent,
-              minimumSize: const Size(0, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(running ? '暂停' : (idle ? '开始' : '继续')),
-          ),
-          if (!idle)
-            IconButton(
-              tooltip: '重置番茄钟',
-              onPressed: pomodoro.reset,
-              icon: Icon(
-                Icons.refresh_rounded,
-                size: 16,
-                color: AppColors.textSecondary(context),
-              ),
-              style: IconButton.styleFrom(
-                fixedSize: const Size(28, 28),
-                padding: EdgeInsets.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-            ),
-        ],
-      ),
     );
   }
 
@@ -534,8 +405,6 @@ class _DesktopScheduleContextPanelState
           '不离开课表，顺手看一眼今天的安排。',
           style: AppType.caption.copyWith(color: secondary),
         ),
-        const SizedBox(height: 14),
-        _buildPomodoroQuick(context),
         const SizedBox(height: 18),
         _sectionTitle(
           context,

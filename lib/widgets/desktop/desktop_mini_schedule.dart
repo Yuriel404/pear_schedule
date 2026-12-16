@@ -44,7 +44,7 @@ class _DesktopMiniScheduleState extends State<DesktopMiniSchedule> {
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([scope.schedule, scope.pomodoro]),
+      listenable: scope.schedule,
       builder: (context, _) {
         final slot = _findMiniSlot(scope.schedule, _now);
         return Material(

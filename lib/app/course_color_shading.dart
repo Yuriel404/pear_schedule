@@ -129,18 +129,6 @@ Color desktopCourseSurface(Color lightColor, {required bool dark}) {
   return HSLColor.fromAHSL(1, hsl.hue, saturation, lightness).toColor();
 }
 
-/// 宽屏课程卡左侧 3px 指示条的颜色。
-///
-/// 与低饱和底色同一色相，但抬高对比度，让人靠左侧竖条就能扫出课程 Identity。
-Color desktopCourseIndicator(Color cardSurface) {
-  final hsl = HSLColor.fromColor(cardSurface);
-  final lightSurface = cardSurface.computeLuminance() > 0.32;
-  final saturation = (hsl.saturation * 0.8 + 0.35).clamp(0.35, 0.70);
-  // 浅底上的 3px 竖条要能一眼扫出来，明度压到 0.34；深底上用更亮的同色相。
-  final lightness = lightSurface ? 0.34 : 0.76;
-  return HSLColor.fromAHSL(1, hsl.hue, saturation, lightness).toColor();
-}
-
 /// 这张深色卡片上应该用白色还是深色的正文色。
 Color onDarkCourseSurface(Color surface) =>
     surface.computeLuminance() > 0.35 ? const Color(0xFF241F35) : Colors.white;
