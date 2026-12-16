@@ -49,6 +49,17 @@ void main() {
     });
   });
 
+  group('研究生学期报告', () {
+    test('学期报告对研究生可见（只由本地课表推算）', () {
+      final report = featureEntries.firstWhere(
+        (entry) => entry.id == 'semester-report',
+      );
+      expect(report.kind, FeatureEntryKind.always);
+      expect(isFeatureVisible(report, isGraduate: true), isTrue);
+      expect(isFeatureVisible(report, isGraduate: false), isTrue);
+    });
+  });
+
   group('稳定 id', () {
     test('每个入口都有非空且唯一的 id', () {
       final ids = featureEntries.map((entry) => entry.id).toList();

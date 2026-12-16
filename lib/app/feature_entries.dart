@@ -137,10 +137,10 @@ const featureEntries = <FeatureEntry>[
     id: 'background',
     data: QuickEntryData('课表背景', Icons.wallpaper_rounded),
   ),
+  // 学期报告只由本地课表推算，不读成绩、不发请求，研究生同样可用。
   FeatureEntry(
     id: 'semester-report',
     data: QuickEntryData('学期报告', Icons.emoji_events_outlined),
-    kind: FeatureEntryKind.undergraduateOnly,
   ),
   FeatureEntry(
     id: 'experiment',

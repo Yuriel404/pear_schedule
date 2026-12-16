@@ -892,6 +892,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: scores_page.loadLibrary,
           path: '/scores',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => scores_page.ScoresPage(),
         ),
       );
@@ -930,6 +932,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: dorm_energy_page.loadLibrary,
           path: '/dorm-energy',
+          label: label,
+          diagnostics: diagnostics,
           builder: () =>
               dorm_energy_page.DormEnergyPage(initialCampus: rememberedCampus),
         );
@@ -945,6 +949,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: ilibrary_page.loadLibrary,
           path: '/library',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => ilibrary_page.ILibraryPage(),
         ),
       );
@@ -964,6 +970,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: course_selection_page.loadLibrary,
           path: '/course-selection',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => course_selection_page.CourseSelectionPage(),
         ),
       );
@@ -977,6 +985,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: background_settings_page.loadLibrary,
           path: '/schedule-background',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => background_settings_page.BackgroundSettingsPage(),
         ),
       );
@@ -990,6 +1000,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: custom_courses_page.loadLibrary,
           path: '/custom-courses',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => custom_courses_page.CustomCoursesPage(),
         ),
       );
@@ -1004,6 +1016,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: agenda_page.loadLibrary,
           path: '/agenda',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => agenda_page.AgendaPage(),
         ),
       );
@@ -1018,6 +1032,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: pomodoro_page.loadLibrary,
           path: '/pomodoro',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => pomodoro_page.PomodoroPage(),
         ),
       );
@@ -1032,6 +1048,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: calculator_page.loadLibrary,
           path: '/calculator',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => calculator_page.CalculatorPage(),
         ),
       );
@@ -1045,6 +1063,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: lost_found_page.loadLibrary,
           path: '/lost-found',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => lost_found_page.LostFoundPage(),
         ),
       );
@@ -1060,6 +1080,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: zxzx_consult_page.loadLibrary,
           path: '/zxzx-consult',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => zxzx_consult_page.ZxzxConsultPage(),
         ),
       );
@@ -1084,6 +1106,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: common_links_page.loadLibrary,
           path: '/common-links',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => common_links_page.CommonLinksPage(),
         ),
       );
@@ -1098,6 +1122,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: employment_info_page.loadLibrary,
           path: '/employment-info',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => employment_info_page.EmploymentInfoPage(),
         ),
       );
@@ -1112,6 +1138,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: mentor_info_page.loadLibrary,
           path: '/mentor-info',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => mentor_info_page.MentorInfoPage(),
         ),
       );
@@ -1130,6 +1158,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: experiment_page.loadLibrary,
           path: '/experiment',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => experiment_page.ExperimentPage(),
         ),
       );
@@ -1148,6 +1178,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: exams_page.loadLibrary,
           path: '/exams',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => exams_page.ExamsPage(),
         ),
       );
@@ -1161,6 +1193,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: settings_page.loadLibrary,
           path: '/settings',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => settings_page.SettingsPage(),
         ),
       );
@@ -1186,6 +1220,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: teacher_schedule_page.loadLibrary,
           path: '/teacher-schedule',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => teacher_schedule_page.TeacherSchedulePage(),
         ),
       );
@@ -1210,6 +1246,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: course_location_page.loadLibrary,
           path: '/course-location',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => course_location_page.CourseLocationPage(),
         ),
       );
@@ -1233,6 +1271,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: classroom_schedule_page.loadLibrary,
           path: '/classroom-schedule',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => classroom_schedule_page.ClassroomSchedulePage(),
         ),
       );
@@ -1297,6 +1337,8 @@ class _AppsPageState extends State<AppsPage> {
           context,
           load: free_classrooms_page.loadLibrary,
           path: '/free-classrooms',
+          label: label,
+          diagnostics: diagnostics,
           builder: () => free_classrooms_page.FreeClassroomsPage(),
         ),
       );

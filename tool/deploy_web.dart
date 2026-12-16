@@ -74,6 +74,7 @@ Future<void> main(List<String> args) async {
 
   stdout.writeln('\n=== 覆盖静态产物 ===');
   _replaceRepoContents(repoDir, buildDir);
+  _writeEdgeOneConfig(repoDir);
   _patchDeployedVersion(
     repoDir: repoDir,
     expectedVersion: displayVersion,
@@ -120,6 +121,89 @@ Future<void> main(List<String> args) async {
         '  git -C "${repoDir.path}" push origin ${options.displayVersion ?? versionName}',
       );
     }
+  }
+
+  await _checkEntryCachePolicy();
+}
+
+/// 写入 EdgeOne Pages 的站点配置。
+///
+/// `flutter_bootstrap.js` 决定加载哪个 `main.dart.js`，`flutter.js` 是它的上层
+/// 加载器。EdgeOne Pages 默认把这两个文件当普通静态资源长缓存（实测
+/// `Cache-Control: public, must-revalidate, max-age=31536000`），部署后会有相当
+/// 一部分用户继续用旧的引导脚本，表现为「更新了但看不到新版本」。
+///
+/// 这里显式声明这两个文件不缓存：
+/// - `headers` 作用于返回给客户端的响应头；
+/// - `caches` 作用于边缘缓存 TTL，缓存时间为 0 表示不缓存。
+///
+/// 两者都要写。只写 `headers` 时，边缘仍可能返回旧的缓存对象，客户端拿到的
+/// 内容依旧是旧的，只是带了一个正确的头。
+///
+/// 格式见 EdgeOne Pages 的 edgeone.json 文档。文件放在部署仓库根目录，与
+/// `index.html` 同级。
+void _writeEdgeOneConfig(Directory repoDir) {
+  final file = File(_join(repoDir.path, 'edgeone.json'));
+  const content = '''{
+  "headers": [
+    {
+      "source": "/flutter_bootstrap.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    },
+    {
+      "source": "/flutter.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    }
+  ],
+  "caches": [
+    { "source": "/flutter_bootstrap.js", "cacheTtl": 0 },
+    { "source": "/flutter.js", "cacheTtl": 0 }
+  ]
+}
+''';
+  file.writeAsStringSync(content);
+}
+
+/// 检查线上引导脚本的缓存策略。
+///
+/// `flutter_bootstrap.js` 决定加载哪个 `main.dart.js`。它一旦被长时间缓存，
+/// 部署后会有相当一部分用户继续用旧的引导脚本，表现为「更新了但看不到新版本」。
+/// 正确策略是 `no-cache`（或 `max-age=0`），让浏览器每次使用前校验一次。
+///
+/// 这个响应头由 ESA 的边缘规则给出，不在本脚本的职责范围内，所以这里只检查
+/// 并提示，不修改任何远端配置。
+Future<void> _checkEntryCachePolicy() async {
+  const url = 'https://course.njust.store/flutter_bootstrap.js';
+  final client = HttpClient();
+  stdout.writeln('\n=== 引导脚本缓存检查 ===');
+  try {
+    final request = await client.getUrl(Uri.parse(url));
+    request.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
+    final response = await request.close();
+    final cacheControl =
+        response.headers.value(HttpHeaders.cacheControlHeader) ?? '（未设置）';
+    await response.drain();
+    stdout.writeln(
+      '  flutter_bootstrap.js : ${response.statusCode}  $cacheControl',
+    );
+    final ok =
+        cacheControl.contains('no-cache') || cacheControl.contains('max-age=0');
+    if (!ok) {
+      stderr.writeln('  警告：该头应为 no-cache 或 max-age=0。');
+      stderr.writeln('        当前值会让部分用户继续使用旧的引导脚本，更新后看不到新版本。');
+      stderr.writeln('        部署仓库根目录会写入 edgeone.json，若此处仍不合规，');
+      stderr.writeln(
+        '        说明 EdgeOne Pages 尚未同步该配置，或 caches 的 cacheTtl 需要调整。',
+      );
+    }
+  } catch (error) {
+    stdout.writeln('  无法检查（$error），不影响本次发布。');
+  } finally {
+    client.close();
   }
 }
 
