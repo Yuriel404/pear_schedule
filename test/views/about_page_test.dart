@@ -63,7 +63,7 @@ void main() {
     return dependencies;
   }
 
-  testWidgets('整页展示应用信息、入口、致谢与声明', (tester) async {
+  testWidgets('整页展示应用信息、入口与声明', (tester) async {
     await pumpPage(tester);
 
     expect(find.widgetWithText(AppBar, '关于'), findsOneWidget);
@@ -74,23 +74,27 @@ void main() {
     expect(find.text('开源许可'), findsOneWidget);
     expect(find.text('反馈群'), findsOneWidget);
     expect(find.text('官方网站'), findsOneWidget);
+    expect(find.text('可信资源'), findsOneWidget);
     expect(find.text('诊断日志'), findsOneWidget);
     expect(find.text('网络诊断'), findsOneWidget);
     expect(find.text('支持开发'), findsOneWidget);
-
-    // 致谢名单与页脚在首屏之下，滚到底部再断言。
-    await tester.scrollUntilVisible(find.text('感谢名单'), 400);
     expect(find.text('感谢名单'), findsOneWidget);
+    expect(find.text('感谢所有帮助过梨课程的朋友'), findsOneWidget);
+
+    // 页脚在首屏之下，滚到底部再断言。
     await tester.scrollUntilVisible(find.textContaining('非官方课程表工具'), 200);
     expect(find.textContaining('非官方课程表工具'), findsOneWidget);
   });
 
-  testWidgets('页面本身不再平铺更新日志正文', (tester) async {
+  testWidgets('页面本身不再平铺更新日志正文、感谢名单与赞助码', (tester) async {
     await pumpPage(tester);
 
-    // 更新日志已经挪到独立一页：这一页只留入口。
+    // 更新日志、感谢名单、支持开发都已挪到各自独立页：这一页只留入口。
     expect(find.text('软件日志'), findsNothing);
     expect(find.textContaining('## 新增功能'), findsNothing);
+    expect(find.text('排名不分先后'), findsNothing);
+    expect(find.text('404 Not Found'), findsNothing);
+    expect(find.textContaining('扫码请作者'), findsNothing);
   });
 
   testWidgets('点「更新日志」进入第二屏，默认折叠', (tester) async {

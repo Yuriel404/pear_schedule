@@ -294,7 +294,7 @@ class AppDependencies {
     commonLinks = CommonLinksRepository(
       RemoteContentService(diagnostics: diagnostics, clock: serverClock),
     );
-    // 感谢名单：「关于」页里的几组人，由 headless CMS 维护，拉不到用内置名单。
+    // 感谢名单：「感谢名单」页里的几组人，由 headless CMS 维护，拉不到用内置名单。
     credits = CreditsRepository(
       RemoteContentService(diagnostics: diagnostics, clock: serverClock),
     );
@@ -760,7 +760,7 @@ class AppDependencies {
   /// 常用链接表（云端 JSON + 内置兜底）。
   late final CommonLinksRepository commonLinks;
 
-  /// 感谢名单（云端 JSON + 内置兜底），供「关于」页渲染。
+  /// 感谢名单（云端 JSON + 内置兜底），供「感谢名单」页渲染。
   late final CreditsRepository credits;
 
   /// 导师目录（研究生院公开页面，七天缓存）。

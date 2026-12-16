@@ -23,8 +23,13 @@ class AccountCenterEndpoints {
   /// 根路径必定命中首页，应用启动时从查询串里取 `code` 与 `state` 即可。
   static const String webRedirectUri = 'https://course.njust.store/';
 
-  /// 原生客户端回调地址，需在系统里注册为可处理的 scheme。
-  static const String nativeRedirectUri = 'njustschedule://oauth/callback';
+  /// 原生客户端回调地址。
+  ///
+  /// 沿用应用已有的 `likecheng://oauth/<provider>` 约定（现有 `/github`、`/baidu`
+  /// 两路，见 Android `MainActivity.routeOAuthUri` 与 iOS `AppDelegate`），账号
+  /// 中心取 `/account`。原生层目前只分发前两路，`/account` 还需要在两端各加一路
+  /// 转发，否则系统把回调交回应用后无人接手。
+  static const String nativeRedirectUri = 'likecheng://oauth/account';
 
   /// 当前平台应使用的回调地址。
   static Uri get redirectUri => Uri.parse(

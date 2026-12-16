@@ -90,11 +90,11 @@ void main() {
       expect(uri.path, '/');
     });
 
-    test('原生回调地址是可注册的自定义 scheme', () {
+    test('原生回调沿应用既有的 likecheng://oauth/<provider> 约定', () {
       final uri = Uri.parse(AccountCenterEndpoints.nativeRedirectUri);
-      expect(uri.scheme, 'njustschedule');
+      expect(uri.scheme, 'likecheng');
       expect(uri.host, 'oauth');
-      expect(uri.path, '/callback');
+      expect(uri.path, '/account');
     });
 
     test('单元测试环境按原生平台取回调地址', () {

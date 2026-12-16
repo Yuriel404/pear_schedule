@@ -7,13 +7,13 @@ import 'remote_content_cache.dart';
 /// 与 [RemoteContentService] 的分工同常用链接表：那里只管「远端有什么」，
 /// 这里管「多久读一次、拿不到怎么办」。拉取失败一律由远端层回落到
 /// [AppCreditsCatalog.builtIn]，这里不会往上抛异常，也不产生任何用户可见的
-/// 错误——「关于」页照常打开，名单照常完整。
+/// 错误——「感谢名单」页照常打开，名单照常完整。
 class CreditsRepository {
   CreditsRepository(this._remote);
 
   final RemoteContentService _remote;
 
-  /// 名单以天为单位才会变，10 分钟足够；用户改完云端 JSON 后重新打开「关于」页
+  /// 名单以天为单位才会变，10 分钟足够；用户改完云端 JSON 后重新打开「感谢名单」页
   /// （缓存过期后）就能看到新名单，不必等重装。
   static const _cacheTtl = Duration(minutes: 10);
 
