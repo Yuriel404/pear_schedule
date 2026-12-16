@@ -59,8 +59,10 @@ class LocalExamsRepository extends ExamsRepository {
     this._storage, {
     DemoSession? demoSession,
     String? Function()? accountKeyProvider,
+    DateTime Function()? now,
   }) : _demoSession = demoSession,
-       _accountKeyProvider = accountKeyProvider;
+       _accountKeyProvider = accountKeyProvider,
+       _now = now ?? DateTime.now;
 
   /// 自建考试的存档键。教务来的那份仍存在 [storageKey]。
   static const customStorageKey = 'custom_exams';
@@ -72,7 +74,10 @@ class LocalExamsRepository extends ExamsRepository {
   final PreferencesService _storage;
   final DemoSession? _demoSession;
 
-  /// 教务来的考试。同步会整体替换它。
+  /// 判断考试是否已结束用的时钟；测试可注入固定时间。
+  final DateTime Function() _now;
+
+  /// 教务来的考试。同步会替换它，但已考完且教务不再返回的会保留下来。
   List<ExamEntry> _remoteExams = const [];
 
   /// 用户自建的考试。同步永不触碰，只能由用户增删改。
@@ -106,13 +111,22 @@ class LocalExamsRepository extends ExamsRepository {
     _isRefreshing = true;
     _lastError = null;
     notifyListeners();
+    final previous = _remoteExams;
     try {
-      _remoteExams = isGraduateAccount
-          ? const []
-          : await _service.fetchExams(
-              semesterName: semesterName,
-              jitter: jitter,
-            );
+      if (isGraduateAccount) {
+        _remoteExams = const [];
+      } else {
+        final latest = await _service.fetchExams(
+          semesterName: semesterName,
+          jitter: jitter,
+        );
+        _remoteExams = mergeRetainedPastExams(
+          previous: previous,
+          latest: latest,
+          semesterName: semesterName,
+          now: _now(),
+        );
+      }
       await _persist();
     } catch (error) {
       _lastError = error.toString().replaceFirst('Exception: ', '');
@@ -120,6 +134,54 @@ class LocalExamsRepository extends ExamsRepository {
       _isRefreshing = false;
       notifyListeners();
     }
+  }
+
+  /// 合并本次同步到的教务考试与本地已有的记录。
+  ///
+  /// 教务的考试列表只反映「现在还能查到的安排」：考试结束后，它可能把该场
+  /// 从页面里撤掉。直接整表替换会让考过的考试凭空消失，所以这里保留那些
+  /// 本次没返回、但已经考完的旧记录，用于在列表里置灰/划线展示：
+  ///
+  /// - 本次返回的条目一律采用（时间、地点、座位以教务最新为准）；
+  /// - 上次有、本次没有、且已结束的同场考试保留；
+  /// - 尚未考完却从结果里消失的（取消、换场次）不保留；
+  /// - 本次返回空列表而本地非空时保留本地整份数据，防止教务偶发空页把记录抹掉。
+  ///
+  /// 前后台同步共用这份合并逻辑（后台直接读写存档，见 `BackgroundSyncService`）。
+  static List<ExamEntry> mergeRetainedPastExams({
+    required List<ExamEntry> previous,
+    required List<ExamEntry> latest,
+    required String semesterName,
+    required DateTime now,
+  }) {
+    if (latest.isEmpty && previous.isNotEmpty) {
+      return List<ExamEntry>.unmodifiable(previous);
+    }
+    if (previous.isEmpty || latest.isEmpty) {
+      return List<ExamEntry>.unmodifiable(latest);
+    }
+    final semester = semesterName.trim();
+    final latestIdentities = {for (final exam in latest) _mergeIdentity(exam)};
+    final retained = <ExamEntry>[
+      for (final exam in previous)
+        if (exam.semester.trim() == semester &&
+            exam.isPast(now) &&
+            !latestIdentities.contains(_mergeIdentity(exam)))
+          exam,
+    ];
+    if (retained.isEmpty) {
+      return List<ExamEntry>.unmodifiable(latest);
+    }
+    return List<ExamEntry>.unmodifiable([...latest, ...retained]);
+  }
+
+  /// 判断「同一场考试」的身份：课程号优先，没有课程号时退回课名。
+  ///
+  /// 与后台提醒的 `_examIdentity` 保持一致：同一门课的考试时间/地点调整属于
+  /// 同一场，不能把旧时间那条也当成历史记录留下来。
+  static String _mergeIdentity(ExamEntry exam) {
+    final code = exam.courseCode.trim();
+    return code.isEmpty ? exam.courseName.trim() : code;
   }
 
   @override

@@ -95,6 +95,19 @@ class ExamEntry {
     }
     return range.end.isAfter(now);
   }
+
+  /// 是否已经考完（结束时刻不晚于 [now]）。
+  ///
+  /// 用于「考过的考试继续留在列表里但置灰展示」：时间解析不出来时返回
+  /// false，不把无法判断的条目当成历史记录；这类条目在下一次同步里若被
+  /// 教务去掉，也会按正常规则移除。
+  bool isPast(DateTime now) {
+    final range = timeRange;
+    if (range == null) {
+      return false;
+    }
+    return !range.end.isAfter(now);
+  }
 }
 
 /// 一场考试的起止时刻。

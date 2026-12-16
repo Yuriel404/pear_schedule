@@ -51,7 +51,8 @@ class _ExamsPageState extends State<ExamsPage> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, child) {
-        final exams = viewModel.sortedExams;
+        final now = DateTime.now();
+        final exams = viewModel.sortedExamsAt(now);
         final hasCachedExams = !viewModel.isLoggedIn && viewModel.hasExamsCache;
 
         return Scaffold(
@@ -68,7 +69,7 @@ class _ExamsPageState extends State<ExamsPage> {
                 16,
                 16 + bottomSafePadding(context),
               ),
-              child: _buildBody(context, exams: exams),
+              child: _buildBody(context, exams: exams, now: now),
             ),
           ),
           // 自建考试不依赖教务登录：没连教务也能记补考、竞赛。
@@ -112,7 +113,11 @@ class _ExamsPageState extends State<ExamsPage> {
     }
   }
 
-  Widget _buildBody(BuildContext context, {required List<ExamEntry> exams}) {
+  Widget _buildBody(
+    BuildContext context, {
+    required List<ExamEntry> exams,
+    required DateTime now,
+  }) {
     if (!viewModel.isLoggedIn && exams.isEmpty) {
       return const AppEmptyState(
         icon: Icons.fact_check_outlined,
@@ -217,6 +222,7 @@ class _ExamsPageState extends State<ExamsPage> {
             padding: const EdgeInsets.only(bottom: 20),
             child: _ExamCard(
               exam: exam,
+              isPast: exam.isPast(now),
               onEdit: exam.isCustom ? () => _openEditor(exam) : null,
               onDelete: exam.isCustom ? () => _confirmDelete(exam) : null,
             ),
@@ -227,9 +233,17 @@ class _ExamsPageState extends State<ExamsPage> {
 }
 
 class _ExamCard extends StatelessWidget {
-  const _ExamCard({required this.exam, this.onEdit, this.onDelete});
+  const _ExamCard({
+    required this.exam,
+    this.isPast = false,
+    this.onEdit,
+    this.onDelete,
+  });
 
   final ExamEntry exam;
+
+  /// 已经考完的历史考试：标题改用次要色并划线，保持可读但降低视觉权重。
+  final bool isPast;
 
   /// 只有自建考试才给编辑/删除；教务来的改不了也删不掉。
   final VoidCallback? onEdit;
@@ -237,6 +251,9 @@ class _ExamCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final titleColor = isPast
+        ? AppColors.textSecondary(context)
+        : AppColors.textPrimary(context);
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -265,7 +282,9 @@ class _ExamCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary(context),
+                        color: titleColor,
+                        decoration: isPast ? TextDecoration.lineThrough : null,
+                        decorationColor: titleColor,
                       ),
                     ),
                     if (exam.courseCode.isNotEmpty) ...[
@@ -273,6 +292,7 @@ class _ExamCard extends StatelessWidget {
                       CourseCodeLink(
                         courseCode: exam.courseCode,
                         courseName: exam.title,
+                        color: isPast ? titleColor : null,
                       ),
                     ],
                   ],
@@ -300,16 +320,22 @@ class _ExamCard extends StatelessWidget {
             runSpacing: 8,
             children: [
               if (exam.examTime.isNotEmpty)
-                _ExamChip(icon: Icons.schedule_rounded, label: exam.examTime),
+                _ExamChip(
+                  icon: Icons.schedule_rounded,
+                  label: exam.examTime,
+                  muted: isPast,
+                ),
               if (exam.examRoom.isNotEmpty)
                 _ExamChip(
                   icon: Icons.location_on_outlined,
                   label: exam.examRoom,
+                  muted: isPast,
                 ),
               if (exam.seatNumber.isNotEmpty)
                 _ExamChip(
                   icon: Icons.event_seat_outlined,
                   label: '座位 ${exam.seatNumber}',
+                  muted: isPast,
                 ),
             ],
           ),
@@ -320,10 +346,17 @@ class _ExamCard extends StatelessWidget {
 }
 
 class _ExamChip extends StatelessWidget {
-  const _ExamChip({required this.icon, required this.label});
+  const _ExamChip({
+    required this.icon,
+    required this.label,
+    this.muted = false,
+  });
 
   final IconData icon;
   final String label;
+
+  /// 已结束的考试：图标同步改用次要色，和标题的弱化保持一致。
+  final bool muted;
 
   @override
   Widget build(BuildContext context) {
@@ -336,7 +369,13 @@ class _ExamChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: AppColors.accentDeep(context)),
+          Icon(
+            icon,
+            size: 16,
+            color: muted
+                ? AppColors.textSecondary(context)
+                : AppColors.accentDeep(context),
+          ),
           const SizedBox(width: 6),
           // 教务的时间/地点偶尔会很长：给一个省略号上限，避免芯片把整行
           // 撑出屏幕（Wrap 只换行，不负责收窄单个子项）。

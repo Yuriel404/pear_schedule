@@ -465,7 +465,16 @@ class BackgroundSyncService {
     }
 
     _fetchedExams = latest.length;
-    await _writeExams(latest);
+    // 教务可能在考试结束后不再返回该场；保留已考完的旧记录，列表里置灰
+    // 展示，而不是让它们随下一次刷新消失。前台刷新走同一份合并逻辑。
+    await _writeExams(
+      LocalExamsRepository.mergeRetainedPastExams(
+        previous: previous,
+        latest: latest,
+        semesterName: semester,
+        now: _now(),
+      ),
+    );
 
     // 只挑"还没发过通知"的：同一条考试/成绩不会因为每 15 分钟跑一次就重复弹通知。
     // 这里**刻意不登记"已弹窗"**——用户还没打开 App，进 App 时仍会贴脸提醒一次。

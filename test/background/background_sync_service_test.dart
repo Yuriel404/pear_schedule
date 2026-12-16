@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -336,6 +337,29 @@ void main() {
     final prefs = await storage.open();
     expect(prefs.getString(LocalExamsRepository.storageKey), isNotEmpty);
     expect(notifications.examCalls, isEmpty);
+  });
+
+  test('教务不再返回已考完的考试时仍保留本地记录', () async {
+    final past = exam(
+      code: 'P001',
+      name: '已考完的课',
+      time: '2020-01-12 09:00~11:00',
+    );
+    await _writeExams(storage, [past]);
+    await alerts.seedBaseline(exams: [past]);
+    api.exams = [exam()];
+
+    final outcome = await build().run();
+    expect(outcome.succeeded, isTrue);
+
+    final prefs = await storage.open();
+    final decoded =
+        jsonDecode(prefs.getString(LocalExamsRepository.storageKey)!)
+            as List<dynamic>;
+    final codes = [
+      for (final item in decoded) (item as Map<String, dynamic>)['courseCode'],
+    ];
+    expect(codes, containsAll(['A001', 'P001']));
   });
 
   test('网络失败 → 允许 WorkManager 退避重试', () async {
