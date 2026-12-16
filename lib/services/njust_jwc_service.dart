@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/course_color_palette.dart';
 import '../models/account_type.dart';
+import 'exam_info_service.dart';
 import 'gbk_codec_service.dart';
 import 'preferences_service.dart';
 import '../models/cet_score_entry.dart';
@@ -40,6 +41,7 @@ import 'diagnostic_http_client.dart';
 import 'diagnostic_log.dart';
 import 'demo_data.dart';
 import 'demo_session.dart';
+import 'graduate_login_page.dart';
 import 'ids_single_session.dart';
 import 'njust_session.dart';
 import 'network_channel_probe.dart';
@@ -63,14 +65,19 @@ class NjustJwcService {
     SessionPersistence? sessionPersistence,
     DemoSession? demoSession,
     PreferencesService? preferences,
+    ExamInfoService? examInfoService,
   }) : _sessionFactory =
            sessionFactory ?? (() => NjustSession(diagnostics: diagnostics)),
        _diagnostics = diagnostics,
        _sessionPersistence = sessionPersistence,
        _demoSession = demoSession,
-       _preferences = preferences;
+       _preferences = preferences,
+       _examInfoService = examInfoService ?? const ExamInfoService();
   final NjustSession Function() _sessionFactory;
   final DiagnosticLog? _diagnostics;
+
+  /// 研究生考试座位号查询；测试可注入假的实现。
+  final ExamInfoService _examInfoService;
 
   /// 给 ViewModel 层补「开始加载 / 加载结束」记录用。
   ///
@@ -140,6 +147,12 @@ class NjustJwcService {
   static const _graduateMenuBaseUrl = 'https://yjs.njust.edu.cn/Gstudent/';
   static const _graduateCourseEntryName = '学期课表信息查询';
   static const _graduateScoreEntryName = '课程成绩信息查询';
+  static const _graduateExamEntryName = '学期考试信息查询';
+
+  /// 考试页的学期下拉控件名与课表页不同：课表是 `ctl00$contentParent$drpXq`，
+  /// 考试页多一层命名容器，是 `ctl00$contentParent$drpXq$drpXq`。
+  static const _graduateExamSelectId = 'ctl00_contentParent_drpXq_drpXq';
+  static const _graduateExamSelectName = 'ctl00\$contentParent\$drpXq\$drpXq';
 
   NjustSession? _session;
   _PortalType? _portalType;
@@ -172,6 +185,13 @@ class NjustJwcService {
   int _authGeneration = 0;
   String? _graduateCourseQueryUrl;
   String? _graduateScoreQueryUrl;
+  String? _graduateExamQueryUrl;
+
+  /// 研究生门户 leftmenu.aspx 顶部「欢迎您:姓名」里的姓名。
+  ///
+  /// 本科姓名来自正方课表页的 `.Nsb_top_menu_nc`，研究生这里同属业务页面顺带
+  /// 抓取，不经过统一身份认证。取不到时 [_fetchGraduateSchedule] 回退到学号。
+  String? _graduateStudentName;
   String? _activeUsername;
   NjustSession? _webVpnOutlineSession;
   String? _webVpnOutlineBasePath;
@@ -1051,7 +1071,8 @@ class NjustJwcService {
     final courseTeachers = dataList == null
         ? const <String, String>{}
         : _teachersOfDataList(dataList);
-    final practiceCourses = printExport?.practices ?? const <XlsPracticeCourse>[];
+    final practiceCourses =
+        printExport?.practices ?? const <XlsPracticeCourse>[];
     final source = printExport == null ? '明细列表+课表网格（无打印导出）' : '打印导出+明细列表+课表网格';
     _recordParsed(
       '解析课表',
@@ -1847,7 +1868,7 @@ class NjustJwcService {
 
   Future<List<ExamEntry>> _fetchExams({required String semesterName}) async {
     if (isGraduatePortal) {
-      return const [];
+      return _fetchGraduateExams(semesterName: semesterName);
     }
     if (semesterName.trim().isEmpty) {
       return const [];
@@ -1899,6 +1920,238 @@ class NjustJwcService {
       data: entries.map((entry) => entry.toJson()).toList(),
     );
     return entries;
+  }
+
+  Future<List<ExamEntry>> _fetchGraduateExams({
+    required String semesterName,
+  }) async {
+    final examUrl = _graduateExamQueryUrl;
+    if (examUrl == null || examUrl.isEmpty) {
+      return const [];
+    }
+
+    var response = await _get(examUrl, referer: examUrl, label: '考试安排（研究生）');
+    var body = _decodeResponseBody(response.bodyBytes);
+    _ensureGraduateLoggedIn(body);
+    if (SchoolErrorPage.matches(body)) {
+      throw Exception(SchoolErrorPage.message);
+    }
+    var document = html_parser.parse(body);
+
+    final term = semesterName.trim();
+    if (term.isNotEmpty) {
+      final selectedText = _graduateSelectedSemesterText(
+        document,
+        selectId: _graduateExamSelectId,
+      );
+      final optionValue = _graduateSemesterValueByLabel(
+        document,
+        term,
+        selectId: _graduateExamSelectId,
+      );
+      if (optionValue != null &&
+          term != selectedText &&
+          optionValue !=
+              _graduateSelectedSemesterValue(
+                document,
+                selectId: _graduateExamSelectId,
+              )) {
+        response = await _postForm(
+          examUrl,
+          referer: examUrl,
+          fields: _buildGraduateSemesterPostFields(
+            document,
+            optionValue,
+            selectName: _graduateExamSelectName,
+          ),
+          label: '考试安排（研究生，切换学期）',
+        );
+        body = _decodeResponseBody(response.bodyBytes);
+        _ensureGraduateLoggedIn(body);
+        if (SchoolErrorPage.matches(body)) {
+          throw Exception(SchoolErrorPage.message);
+        }
+        document = html_parser.parse(body);
+      }
+    }
+
+    final table = document.querySelector('#ctl00_contentParent_dgData');
+    if (table == null) {
+      return const [];
+    }
+    final rows = table.querySelectorAll('tr');
+    if (rows.length <= 1) {
+      return const [];
+    }
+
+    // 列顺序按表头文字定位，不写死下标：研究生门户改版时列可能增删。
+    final headerCells = rows.first.querySelectorAll('th, td');
+    final columnIndex = <String, int>{};
+    for (var i = 0; i < headerCells.length; i++) {
+      final name = _normalizeWhitespace(headerCells[i].text);
+      if (name.isNotEmpty) {
+        columnIndex[name] = i;
+      }
+    }
+
+    final selectedSemester =
+        _graduateSelectedSemesterText(
+          document,
+          selectId: _graduateExamSelectId,
+        ) ??
+        term;
+    final entries = <ExamEntry>[];
+    for (final row in rows.skip(1)) {
+      final cells = row.querySelectorAll('td');
+      if (cells.isEmpty) {
+        continue;
+      }
+      String cell(String name) {
+        final index = columnIndex[name];
+        if (index == null || index >= cells.length) {
+          return '';
+        }
+        return _normalizeWhitespace(
+          cells[index].text.replaceAll('\u00a0', ' '),
+        );
+      }
+
+      final courseName = cell('考试课程');
+      if (courseName.isEmpty) {
+        continue;
+      }
+      entries.add(
+        ExamEntry(
+          semester: selectedSemester,
+          courseCode: '',
+          courseName: courseName,
+          examTime: _normalizeGraduateExamTime(cell('考试日期'), cell('考试时间')),
+          examRoom: cell('考试地点'),
+          // 页面这一列是「考场人数」，不是本人座位号。座位号只能按学号向
+          // 考试信息服务查询，见 _applyExamSeatNumbers。
+          seatNumber: '',
+        ),
+      );
+    }
+
+    entries.sort((left, right) => left.examTime.compareTo(right.examTime));
+    final seated = await _applyExamSeatNumbers(entries);
+    _recordParsed(
+      '解析考试安排（研究生）',
+      '学期 $selectedSemester  ${seated.length} 条：'
+          '${_joinTitles(_uniqueTitles(seated.map((entry) => entry.examTime.isEmpty ? entry.title : '${entry.title}(${entry.examTime})')))}',
+    );
+    return seated;
+  }
+
+  /// 研究生考试座位号填充。
+  ///
+  /// 研究生门户的考试页只给考场与考场人数，没有本人座位号。座位号取自
+  /// 考试信息服务（按学号查询），匹配键是「日期 + 归一课程名」。
+  ///
+  /// 任一环节失败都原样返回，不阻断考试列表：座位号只是展示字段。
+  Future<List<ExamEntry>> _applyExamSeatNumbers(List<ExamEntry> entries) async {
+    if (entries.isEmpty) {
+      return entries;
+    }
+    final sid = _activeUsername?.trim() ?? '';
+    if (sid.isEmpty) {
+      return entries;
+    }
+    final service = _examInfoService;
+    if (!service.isConfigured) {
+      return entries;
+    }
+    final hits = await service.fetchSeats(sid);
+    if (hits == null || hits.isEmpty) {
+      return entries;
+    }
+    final filled = <ExamEntry>[];
+    var matched = 0;
+    for (final entry in entries) {
+      final date = _examDateOf(entry.examTime);
+      final course = ExamSeatHit.normalizeCourseName(entry.courseName);
+      ExamSeatHit? hit;
+      for (final candidate in hits) {
+        if (candidate.matches(date: date, normalizedCourse: course)) {
+          hit = candidate;
+          break;
+        }
+      }
+      if (hit == null || hit.seat.isEmpty) {
+        filled.add(entry);
+        continue;
+      }
+      matched++;
+      filled.add(
+        entry.copyWith(
+          seatNumber: hit.seat,
+          examRoom: entry.examRoom.isEmpty ? hit.room : entry.examRoom,
+          noticeUrl: hit.noticeUrl,
+          sourceUrl: hit.sourceUrl,
+        ),
+      );
+    }
+    _recordParsed(
+      '查询考试座位号',
+      matched == 0
+          ? '学号 $sid 未匹配到座位记录'
+          : '学号 $sid 匹配 $matched/${entries.length} 条',
+    );
+    return filled;
+  }
+
+  /// 从 `YYYY-MM-DD HH:MM~HH:MM` 取出补零后的日期部分。
+  String _examDateOf(String examTime) {
+    final match = RegExp(
+      r'^\s*(\d{4})-(\d{1,2})-(\d{1,2})',
+    ).firstMatch(examTime);
+    if (match == null) {
+      return '';
+    }
+    final month = int.tryParse(match.group(2) ?? '');
+    final day = int.tryParse(match.group(3) ?? '');
+    if (month == null || day == null) {
+      return '';
+    }
+    return '${match.group(1)}-${month.toString().padLeft(2, '0')}-'
+        '${day.toString().padLeft(2, '0')}';
+  }
+
+  /// 把研究生考试页拆成两列的日期与时段拼成通用时间文本。
+  ///
+  /// [parseExamTimeRange] 要求 `YYYY-MM-DD HH:MM~HH:MM`，研究生页给的是
+  /// `2026-12-13` 与 `上午 8:25-10:25`，这里去掉中文时段前缀并补零。
+  /// 解析不出时段时保留原文，由 [parseExamTimeRange] 按「只有日期」兜底。
+  String _normalizeGraduateExamTime(String date, String time) {
+    final normalizedDate = date.trim();
+    final normalizedTime = time.trim();
+    if (normalizedDate.isEmpty) {
+      return normalizedTime;
+    }
+    if (normalizedTime.isEmpty) {
+      return normalizedDate;
+    }
+
+    final match = RegExp(
+      r'(上午|下午|晚上)?\s*(\d{1,2}):(\d{2})\s*[-~～—]\s*(\d{1,2}):(\d{2})',
+    ).firstMatch(normalizedTime);
+    if (match == null) {
+      return '$normalizedDate $normalizedTime';
+    }
+
+    int hour(String? raw) {
+      final value = int.tryParse(raw ?? '') ?? 0;
+      final period = match.group(1) ?? '';
+      if ((period == '下午' || period == '晚上') && value < 12) {
+        return value + 12;
+      }
+      return value;
+    }
+
+    final startHour = hour(match.group(2)).toString().padLeft(2, '0');
+    final endHour = hour(match.group(4)).toString().padLeft(2, '0');
+    return '$normalizedDate $startHour:${match.group(3)}~$endHour:${match.group(5)}';
   }
 
   Future<String> fetchFreeClassroomsRawHtml({
@@ -3568,6 +3821,8 @@ class NjustJwcService {
     _reusedScheduleSession = null;
     _graduateCourseQueryUrl = null;
     _graduateScoreQueryUrl = null;
+    _graduateExamQueryUrl = null;
+    _graduateStudentName = null;
     _activeUsername = null;
     _webVpnOutlineSession = null;
     _webVpnOutlineBasePath = null;
@@ -4149,7 +4404,7 @@ class NjustJwcService {
       _recordParsed(
         '失物招领列表',
         '${type.code} 第 $pageNumber 页：${items.length} 条，共 $total 条'
-        '（itemType=$itemType，关键词=${searchText.isEmpty ? '无' : searchText}）',
+            '（itemType=$itemType，关键词=${searchText.isEmpty ? '无' : searchText}）',
         data: {
           'type': type.code,
           'pageNumber': pageNumber,
@@ -5014,7 +5269,7 @@ class NjustJwcService {
       _recordParsed(
         '咨询列表',
         '第 $pageNumber 页：${items.length} 条，共 $total 条'
-        '（区=$zone，关键词=${search.isEmpty ? '无' : search}）',
+            '（区=$zone，关键词=${search.isEmpty ? '无' : search}）',
         data: {
           'pageNumber': pageNumber,
           'zone': zone,
@@ -6455,31 +6710,47 @@ class NjustJwcService {
     ).join();
   }
 
+  /// 建立研究生系统的应用会话：从门户授权入口进系统，再从左侧菜单取课表入口。
+  ///
+  /// 只有这条路径会注册 `ASP.NET_SessionId` 与 `MOD_AUTH_CAS`（见
+  /// [GraduateLoginPage]）。直接打开业务页只拿到 CAS 票据，业务页会把自己
+  /// 踢回登录页，所以这里进不去就等于会话没建起来。
   Future<void> _initializeGraduatePortal(String username) async {
-    final serviceResponse = await _get(
-      '$_graduateServiceShowUrl&_t=${math.Random().nextDouble()}',
-      referer: _idsLoginUrl,
-    );
-    final serviceBody = _decodeResponseBody(serviceResponse.bodyBytes);
-    final serviceJson = jsonDecode(serviceBody) as Map<String, dynamic>;
-    final grantData =
-        ((serviceJson['data'] as Map<String, dynamic>?)?['grantData']
-            as List<dynamic>?) ??
-        const [];
-    final serviceUrl = grantData.isEmpty
-        ? ''
-        : (grantData.first as Map<String, dynamic>)['serviceUrl']?.toString() ??
-              '';
-    if (serviceUrl.isEmpty) {
-      throw Exception('研究生服务授权失败');
-    }
-
-    final serviceReferer = await _enterGraduateServiceUrl(serviceUrl);
-    final leftMenuResponse = await _get(
-      'https://yjs.njust.edu.cn/Gstudent/leftmenu.aspx?UID=$username',
+    var serviceUrl = await _fetchGraduateGrantUrl();
+    var serviceReferer = await _enterGraduateServiceUrl(serviceUrl);
+    var leftMenuBody = await _fetchGraduateLeftMenu(
+      username,
       referer: serviceReferer,
     );
-    final leftMenuBody = _decodeResponseBody(leftMenuResponse.bodyBytes);
+
+    // 门户会话刚建立时，授权入口偶发还没生效：落地页仍是系统自己的登录页。
+    // 重新取一次授权再进；只重试一次，会话确实失效时不能反复撞登录。
+    if (GraduateLoginPage.matches(leftMenuBody)) {
+      _recordEvent(
+        module: LogModule.http,
+        eventType: 'graduate_portal_retry',
+        step: '研究生门户会话未建立',
+        detail: '授权入口落地页仍是系统登录页，换新授权重试一次',
+      );
+      await Future<void>.delayed(const Duration(seconds: 1));
+      serviceUrl = await _fetchGraduateGrantUrl();
+      serviceReferer = await _enterGraduateServiceUrl(serviceUrl);
+      leftMenuBody = await _fetchGraduateLeftMenu(
+        username,
+        referer: serviceReferer,
+      );
+      if (GraduateLoginPage.matches(leftMenuBody)) {
+        clearSession();
+        throw SessionExpiredException('研究生会话已失效，请重新登录');
+      }
+    }
+
+    _graduateStudentName = _parseGraduateStudentName(leftMenuBody);
+    _graduateStudentName ??= await _fetchGraduateStudentNameFallback(
+      username: username,
+      referer: serviceReferer,
+      leftMenuBody: leftMenuBody,
+    );
     final courseQueryUrl = _findGraduateMenuAbsoluteUrl(
       leftMenuBody,
       targetName: _graduateCourseEntryName,
@@ -6490,13 +6761,62 @@ class NjustJwcService {
       targetName: _graduateScoreEntryName,
       baseUrl: _graduateMenuBaseUrl,
     );
+    // 考试入口是附加功能：找不到时考试列表为空，不能阻断登录与课表同步。
+    final examQueryUrl = _findGraduateExamUrl(
+      leftMenuBody,
+      baseUrl: _graduateMenuBaseUrl,
+    );
     if (courseQueryUrl == null || courseQueryUrl.isEmpty) {
       throw Exception('未找到研究生课表入口');
     }
     _graduateCourseQueryUrl = courseQueryUrl;
     _graduateScoreQueryUrl = scoreQueryUrl;
+    _graduateExamQueryUrl = examQueryUrl != null && examQueryUrl.isNotEmpty
+        ? examQueryUrl
+        : null;
   }
 
+  /// 取研究生系统的门户授权入口 `ulogin.aspx?gid_=...`。
+  ///
+  /// `serviceShow` 依赖门户会话（`ehall2` 的 Cookie），返回的 `serviceUrl`
+  /// 是一次性的 SSO 令牌。
+  Future<String> _fetchGraduateGrantUrl() async {
+    final response = await _get(
+      '$_graduateServiceShowUrl&_t=${math.Random().nextDouble()}',
+      referer: _idsLoginUrl,
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    final json = jsonDecode(body) as Map<String, dynamic>;
+    final grantData =
+        ((json['data'] as Map<String, dynamic>?)?['grantData']
+            as List<dynamic>?) ??
+        const [];
+    final serviceUrl = grantData.isEmpty
+        ? ''
+        : (grantData.first as Map<String, dynamic>)['serviceUrl']?.toString() ??
+              '';
+    if (serviceUrl.isEmpty) {
+      throw Exception('研究生服务授权失败');
+    }
+    return serviceUrl;
+  }
+
+  Future<String> _fetchGraduateLeftMenu(
+    String username, {
+    required String referer,
+  }) async {
+    final response = await _get(
+      'https://yjs.njust.edu.cn/Gstudent/leftmenu.aspx?UID=$username',
+      referer: referer,
+    );
+    return _decodeResponseBody(response.bodyBytes);
+  }
+
+  /// 从门户授权入口进研究生系统，返回落地页地址，供后续请求当 Referer。
+  ///
+  /// 这里自己跟随跳转（`followRedirects: false`），拿到的 Location 在通道模式下
+  /// 是网关改写过的包装地址，必须先用 [WebVpnChannel.followUri] 还原。否则指向
+  /// 统一身份认证的那一跳会被直接发到网关，网关侧没有 CAS 会话，只会渲染登录页。
   Future<String> _enterGraduateServiceUrl(String serviceUrl) async {
     final session = _requireSession();
     var currentUri = Uri.parse(serviceUrl);
@@ -6519,7 +6839,7 @@ class NjustJwcService {
         return currentUri.toString();
       }
 
-      final nextUri = currentUri.resolve(location);
+      final nextUri = WebVpnChannel.followUri(currentUri.resolve(location));
       currentReferer = currentUri.toString();
       currentUri = nextUri;
       response = await session.get(
@@ -6576,7 +6896,7 @@ class NjustJwcService {
         .toSet()
         .toList();
     final selectedSemester = _graduateSelectedSemesterText(document) ?? '未知学期';
-    final studentName = _activeUsername ?? '未知';
+    final studentName = _graduateDisplayName();
     final courses = _dedupeCourses(
       _mergeContiguousCourses(_parseGraduateScheduleTable(document)),
     );
@@ -6653,7 +6973,8 @@ class NjustJwcService {
   }
 
   void _ensureGraduateLoggedIn(String body) {
-    if (body.contains('统一身份认证') ||
+    if (GraduateLoginPage.matches(body) ||
+        body.contains('统一身份认证') ||
         body.contains('用户登录') ||
         body.contains('authserver/login')) {
       clearSession();
@@ -6715,6 +7036,127 @@ class NjustJwcService {
     return '第 $numeric 学期';
   }
 
+  /// 研究生门户 leftmenu.aspx 顶部的「欢迎您:姓名」。
+  ///
+  /// 姓名与学期、登录时长在同一行文本里。先让 HTML 解析器解掉标签与实体，
+  /// 再按标签截取，避免把后面的「2026-2027秋学期」一起吞进去。
+  /// 研究生账号在界面上显示的姓名，格式与本科一致。
+  ///
+  /// 本科取自正方课表页的 `.Nsb_top_menu_nc`，原文就是「张三（2021123456）」，
+  /// 姓名与学号在同一段文本里，界面原样显示，不再另拼。研究生门户顶栏只给
+  /// 姓名，这里补上括号里的学号，两边显示格式才一致。
+  String _graduateDisplayName() {
+    final name = _graduateStudentName?.trim() ?? '';
+    final sid = _activeUsername?.trim() ?? '';
+    if (name.isEmpty) {
+      return sid.isEmpty ? '未知' : sid;
+    }
+    if (sid.isEmpty) {
+      return name;
+    }
+    return '$name($sid)';
+  }
+
+  /// 研究生门户顶栏「欢迎您:姓名」。
+  ///
+  /// 姓名与学期、登录时长在同一行文本里。先让 HTML 解析器解掉标签与实体，
+  /// 再按标签截取，避免把后面的「2026-2027秋学期」一起吞进去。
+  ///
+  /// 优先按 2 到 6 个汉字匹配（少数民族姓名允许带间隔号），命中不了再退回
+  /// 到宽松规则。顶栏里姓名后面可能紧贴「退出」「同学」这类文字，只靠
+  /// 「非空白非数字」截断会多吞字符。
+  String? _parseGraduateStudentName(String html) {
+    if (html.trim().isEmpty) {
+      return null;
+    }
+    final text = html_parser.parse(html).body?.text ?? html;
+    final strict = RegExp(
+      r'欢迎您[:：]\s*([\u4e00-\u9fa5]{2,6}(?:[·•][\u4e00-\u9fa5]{2,10})?)',
+    ).firstMatch(text);
+    final strictName = strict?.group(1)?.trim();
+    if (strictName != null && strictName.isNotEmpty) {
+      return strictName;
+    }
+    final loose = RegExp(r'欢迎您[:：]\s*([^\s\d<，,。]{2,16})').firstMatch(text);
+    final looseName = loose?.group(1)?.trim();
+    if (looseName == null || looseName.isEmpty) {
+      return null;
+    }
+    return looseName;
+  }
+
+  /// 姓名在 leftmenu 里解析不到时的回退。
+  ///
+  /// 门户首页 `Default.aspx` 是框架页，脚本里给三个 iframe 赋 src：
+  /// `leftmenu.aspx`（zTree 菜单数据）、`loging.aspx`（内容区）、
+  /// `topmenu.aspx`（顶栏）。姓名只在顶栏那一帧里。
+  ///
+  /// 注意文件名是全小写的 `topmenu.aspx`，写成 `Top.aspx` 会 302 到
+  /// `error.njust.edu.cn` 的 404 页。
+  Future<String?> _fetchGraduateStudentNameFallback({
+    required String username,
+    required String referer,
+    required String leftMenuBody,
+  }) async {
+    for (final page in const <String>['topmenu.aspx', 'loging.aspx']) {
+      try {
+        final response = await _get(
+          '$_graduateMenuBaseUrl$page?UID=$username',
+          referer: referer,
+          label: '研究生门户姓名（$page）',
+        );
+        final name = _parseGraduateStudentName(
+          _decodeResponseBody(response.bodyBytes),
+        );
+        if (name != null) {
+          _recordParsed('研究生门户姓名', '取自 $page');
+          return name;
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+    _recordParsed(
+      '研究生门户姓名',
+      leftMenuBody.contains('欢迎您')
+          ? 'leftmenu 含「欢迎您」但未匹配，顶栏帧也未取到'
+          : 'leftmenu 与顶栏帧均不含「欢迎您」，姓名回退学号',
+    );
+    return null;
+  }
+
+  /// 考试入口先按菜单名找，找不到再按页面路径找。
+  ///
+  /// 菜单名属于展示文案，研究生门户改版时可能微调；页面路径比它稳定。
+  String? _findGraduateExamUrl(String html, {required String baseUrl}) {
+    final byName = _findGraduateMenuAbsoluteUrl(
+      html,
+      targetName: _graduateExamEntryName,
+      baseUrl: baseUrl,
+    );
+    if (byName != null && byName.isNotEmpty) {
+      return byName;
+    }
+
+    final blockPattern = RegExp(
+      r"var\s+(nodes\d+)\s*=\s*\[(.*?)\];",
+      dotAll: true,
+    );
+    final itemPattern = RegExp(
+      r"\{[^{}]*?name:\s*'([^']*)'[^{}]*?url:\s*'([^']*)'[^{}]*?\}",
+      dotAll: true,
+    );
+    for (final block in blockPattern.allMatches(html)) {
+      for (final item in itemPattern.allMatches(block.group(2) ?? '')) {
+        final relativeUrl = item.group(2)?.trim() ?? '';
+        if (relativeUrl.contains('CourseTestInfo.aspx')) {
+          return Uri.parse(baseUrl).resolve(relativeUrl).toString();
+        }
+      }
+    }
+    return null;
+  }
+
   String? _findGraduateMenuAbsoluteUrl(
     String html, {
     required String targetName,
@@ -6746,27 +7188,32 @@ class NjustJwcService {
     return null;
   }
 
-  String? _graduateSelectedSemesterText(dom.Document document) {
+  String? _graduateSelectedSemesterText(
+    dom.Document document, {
+    String selectId = 'ctl00_contentParent_drpXq',
+  }) {
     return document
-        .querySelector('#ctl00_contentParent_drpXq option[selected="selected"]')
+        .querySelector('#$selectId option[selected="selected"]')
         ?.text
         .trim();
   }
 
-  String? _graduateSelectedSemesterValue(dom.Document document) {
+  String? _graduateSelectedSemesterValue(
+    dom.Document document, {
+    String selectId = 'ctl00_contentParent_drpXq',
+  }) {
     return document
-        .querySelector('#ctl00_contentParent_drpXq option[selected="selected"]')
+        .querySelector('#$selectId option[selected="selected"]')
         ?.attributes['value']
         ?.trim();
   }
 
   String? _graduateSemesterValueByLabel(
     dom.Document document,
-    String semesterName,
-  ) {
-    for (final option in document.querySelectorAll(
-      '#ctl00_contentParent_drpXq option',
-    )) {
+    String semesterName, {
+    String selectId = 'ctl00_contentParent_drpXq',
+  }) {
+    for (final option in document.querySelectorAll('#$selectId option')) {
       final label = option.text.trim();
       final value = option.attributes['value']?.trim() ?? '';
       if (semesterName == label || semesterName == value) {
@@ -6778,20 +7225,21 @@ class NjustJwcService {
 
   Map<String, String> _buildGraduateSemesterPostFields(
     dom.Document document,
-    String semesterValue,
-  ) {
+    String semesterValue, {
+    String selectName = 'ctl00\$contentParent\$drpXq',
+  }) {
     String valueOf(String selector) =>
         document.querySelector(selector)?.attributes['value']?.trim() ?? '';
 
     return {
-      '__EVENTTARGET': 'ctl00\$contentParent\$drpXq',
+      '__EVENTTARGET': selectName,
       '__EVENTARGUMENT': '',
       '__LASTFOCUS': '',
       '__VIEWSTATE': valueOf('#__VIEWSTATE'),
       '__VIEWSTATEGENERATOR': valueOf('#__VIEWSTATEGENERATOR'),
       '__EVENTVALIDATION': valueOf('#__EVENTVALIDATION'),
       '__VIEWSTATEENCRYPTED': valueOf('#__VIEWSTATEENCRYPTED'),
-      'ctl00\$contentParent\$drpXq': semesterValue,
+      selectName: semesterValue,
     };
   }
 

@@ -193,9 +193,6 @@ class ScheduleViewModel extends ViewModel {
       _schedule.clearAdjustments(course);
 
   List<CourseBlockData> examCourses() {
-    if (isGraduateAccount) {
-      return const [];
-    }
     return buildExamCourses(
       exams: exams,
       semesterStartDate: semesterStartDate,
@@ -231,7 +228,7 @@ class ScheduleViewModel extends ViewModel {
     final examCourses = <CourseBlockData>[];
 
     for (final exam in exams) {
-      final parsed = _parseExamSchedule(exam.examTime);
+      final parsed = _parseExamSchedule(exam.displayExamTime);
       if (parsed == null) {
         continue;
       }
@@ -270,7 +267,7 @@ class ScheduleViewModel extends ViewModel {
       // 备注里不再抄一遍考试时间：时间由 examTimeText 按教务原文展示，
       // 两处都写反而会因为格式（~ / -、有没有日期）不一致而对不上。
       final noteParts = <String>[
-        if (exam.seatNumber.isNotEmpty) '座位 ${exam.seatNumber}',
+        if (exam.displaySeatNumber.isNotEmpty) '座位 ${exam.displaySeatNumber}',
       ];
       examCourses.add(
         CourseBlockData(
@@ -278,7 +275,9 @@ class ScheduleViewModel extends ViewModel {
           source: CourseDataSource.exam,
           title: '${exam.title}（考试）',
           note: noteParts.join('  '),
-          location: exam.examRoom.isEmpty ? '考试地点待定' : exam.examRoom,
+          location: exam.displayExamRoom.isEmpty
+              ? '考试地点待定'
+              : exam.displayExamRoom,
           teacher: '考试安排',
           courseCode: exam.courseCode,
           dayIndex: dayIndex,
@@ -286,7 +285,7 @@ class ScheduleViewModel extends ViewModel {
           sectionCount: endSection - startSection + 1,
           color: _examCardColor,
           activeWeeks: [week],
-          examTimeText: exam.examTime,
+          examTimeText: exam.displayExamTime,
           // 位置按真实钟点摆，节次只是拿不到时间轴时的兜底：13:30 的考试
           // 折到「第 6 节」是 14:00 起，画进格子会同时盖住 14:00 的课。
           clockStartMinute: parsed.startHour * 60 + parsed.startMinute,

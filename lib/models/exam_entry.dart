@@ -1,3 +1,11 @@
+import '../data/schedule_data.dart';
+
+/// 读取可空的字符串字段：缺失或空串都当作「没有这个值」。
+String? _nullableText(Object? value) {
+  final text = value?.toString().trim() ?? '';
+  return text.isEmpty ? null : text;
+}
+
 class ExamEntry {
   const ExamEntry({
     required this.semester,
@@ -6,6 +14,12 @@ class ExamEntry {
     required this.examTime,
     required this.examRoom,
     required this.seatNumber,
+    this.noticeUrl = '',
+    this.sourceUrl = '',
+    this.overrideExamTime,
+    this.overrideExamRoom,
+    this.overrideSeatNumber,
+    this.note = '',
     this.id = '',
     this.isCustom = false,
     this.ownerKey = '',
@@ -27,7 +41,93 @@ class ExamEntry {
   final String examRoom;
   final String seatNumber;
 
+  /// 研究生院官网原文地址。只有从考试信息服务匹配到座位记录时才有值。
+  ///
+  /// 用系统浏览器打开，不需要签名：这是公告页的公网地址。
+  final String noticeUrl;
+
+  /// 签到单（逐人座位表）的上游 xlsx 地址。
+  ///
+  /// 同样用系统浏览器打开。走服务端的 `/api/v1/files/{key}` 要带 HMAC 签名，
+  /// 浏览器带不了，所以用上游直链。
+  final String sourceUrl;
+
+  /// 用户手动改过的开考时间。为空表示沿用自动获取的值。
+  ///
+  /// 覆盖值单独存，不改 [examTime]：同步时要拿原值算身份键，也要拿原值和
+  /// 用户值比较，才能判断「本地和教务是否已经不一致」。
+  final String? overrideExamTime;
+
+  /// 用户手动改过的教室。语义同 [overrideExamTime]。
+  final String? overrideExamRoom;
+
+  /// 用户手动改过的座位号。语义同 [overrideExamTime]。
+  final String? overrideSeatNumber;
+
+  /// 用户备注，例如「带计算器」「考场改到二楼」。只在本地，教务没有对应值，
+  /// 因此永远不算与教务冲突。
+  final String note;
+
+  /// 实际展示用的开考时间。
+  String get displayExamTime => overrideExamTime ?? examTime;
+
+  /// 实际展示用的教室。
+  String get displayExamRoom => overrideExamRoom ?? examRoom;
+
+  /// 实际展示用的座位号。
+  String get displaySeatNumber => overrideSeatNumber ?? seatNumber;
+
+  /// 是否改过教务给出的字段（时间、教室、座位号）。
+  ///
+  /// 备注不算：教务没有备注这一项，写了备注不代表与教务不一致。
+  bool get isEdited =>
+      overrideExamTime != null ||
+      overrideExamRoom != null ||
+      overrideSeatNumber != null;
+
+  /// 是否写了备注。
+  bool get hasNote => note.isNotEmpty;
+
+  /// 是否有任何本地内容需要跨同步保留。
+  bool get hasLocalContent => isEdited || hasNote;
+
+  /// 有用户修改、且自动值已经不是用户改的那个值的字段。
+  ///
+  /// 教务改期或换考场之后，这里会非空，卡片要把差异挑出来提醒用户：他上次
+  /// 手动改的内容和学校最新发布的不一致了，需要自己确认以哪份为准。
+  List<String> get divergentFields {
+    final fields = <String>[];
+    if (overrideExamTime != null && overrideExamTime != examTime) {
+      fields.add('时间');
+    }
+    if (overrideExamRoom != null && overrideExamRoom != examRoom) {
+      fields.add('地点');
+    }
+    if (overrideSeatNumber != null && overrideSeatNumber != seatNumber) {
+      fields.add('座位号');
+    }
+    return fields;
+  }
+
+  /// 覆盖项的稳定键：学期 + 课程名 + 自动获取的开考时间。
+  ///
+  /// 必须用 [examTime] 而不是 [displayExamTime]：用户改完时间后，键仍要指向
+  /// 同一条记录，否则刷新一次就找不到自己那条覆盖记录了。
+  String get identityKey => '$semester|$courseName|$examTime';
+
   String get title => courseName.isEmpty ? '未命名考试' : courseName;
+
+  /// 星期标签，形如「周日」。时间解析不出时为空串。
+  ///
+  /// 用 [scheduleDays] 而不是另建一份映射：课表页、考试列表、提醒弹窗都从
+  /// 这一个常量取，不会出现两套叫法。
+  String get weekdayLabel {
+    final start = timeRange?.start;
+    if (start == null) {
+      return '';
+    }
+    return scheduleDays[start.weekday - 1];
+  }
 
   Map<String, dynamic> toJson() {
     return {
@@ -37,6 +137,12 @@ class ExamEntry {
       'examTime': examTime,
       'examRoom': examRoom,
       'seatNumber': seatNumber,
+      if (noticeUrl.isNotEmpty) 'noticeUrl': noticeUrl,
+      if (sourceUrl.isNotEmpty) 'sourceUrl': sourceUrl,
+      if (overrideExamTime != null) 'overrideExamTime': overrideExamTime,
+      if (overrideExamRoom != null) 'overrideExamRoom': overrideExamRoom,
+      if (overrideSeatNumber != null) 'overrideSeatNumber': overrideSeatNumber,
+      if (note.isNotEmpty) 'note': note,
       if (id.isNotEmpty) 'id': id,
       if (isCustom) 'isCustom': true,
       if (ownerKey.isNotEmpty) 'ownerKey': ownerKey,
@@ -51,6 +157,12 @@ class ExamEntry {
       examTime: json['examTime']?.toString() ?? '',
       examRoom: json['examRoom']?.toString() ?? '',
       seatNumber: json['seatNumber']?.toString() ?? '',
+      noticeUrl: json['noticeUrl']?.toString() ?? '',
+      sourceUrl: json['sourceUrl']?.toString() ?? '',
+      overrideExamTime: _nullableText(json['overrideExamTime']),
+      overrideExamRoom: _nullableText(json['overrideExamRoom']),
+      overrideSeatNumber: _nullableText(json['overrideSeatNumber']),
+      note: json['note']?.toString() ?? '',
       id: json['id']?.toString() ?? '',
       isCustom: json['isCustom'] == true,
       ownerKey: json['ownerKey']?.toString() ?? '',
@@ -64,6 +176,15 @@ class ExamEntry {
     String? examTime,
     String? examRoom,
     String? seatNumber,
+    String? noticeUrl,
+    String? sourceUrl,
+    String? overrideExamTime,
+    String? overrideExamRoom,
+    String? overrideSeatNumber,
+    String? note,
+
+    /// 置为 true 时清掉三个覆盖值，「恢复教务值」走这条。
+    bool clearOverrides = false,
     String? id,
     bool? isCustom,
     String? ownerKey,
@@ -75,6 +196,18 @@ class ExamEntry {
       examTime: examTime ?? this.examTime,
       examRoom: examRoom ?? this.examRoom,
       seatNumber: seatNumber ?? this.seatNumber,
+      noticeUrl: noticeUrl ?? this.noticeUrl,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
+      overrideExamTime: clearOverrides
+          ? null
+          : (overrideExamTime ?? this.overrideExamTime),
+      overrideExamRoom: clearOverrides
+          ? null
+          : (overrideExamRoom ?? this.overrideExamRoom),
+      overrideSeatNumber: clearOverrides
+          ? null
+          : (overrideSeatNumber ?? this.overrideSeatNumber),
+      note: note ?? this.note,
       id: id ?? this.id,
       isCustom: isCustom ?? this.isCustom,
       ownerKey: ownerKey ?? this.ownerKey,
@@ -82,7 +215,9 @@ class ExamEntry {
   }
 
   /// 考试时间文本的解析结果；文本对不上格式时为 null。
-  ExamTimeRange? get timeRange => parseExamTimeRange(examTime);
+  ///
+  /// 用展示值解析：用户改过时间后，星期和「是否已考完」都要跟着用户的时间走。
+  ExamTimeRange? get timeRange => parseExamTimeRange(displayExamTime);
 
   /// 是否还没考完（「未来的考试」判定）。
   ///

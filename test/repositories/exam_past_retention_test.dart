@@ -135,6 +135,53 @@ void main() {
     expect(repository.exams.map((e) => e.courseCode), ['F002']);
   });
 
+  test('研究生账号也走同一拉取路径，不再把考试列表直接置空', () async {
+    final future = exam(code: 'G001', name: '研究生考试');
+    service.exams = [future];
+    final repository = repo();
+    await repository.restore();
+    await repository.refresh(semesterName: semester, isGraduateAccount: true);
+    expect(repository.exams.map((e) => e.courseCode), ['G001']);
+  });
+
+  test('教务考试的本地修改与备注跨同步保留，恢复时只清覆盖值', () async {
+    service.exams = [
+      exam(code: 'A001', time: futureTime, room: 'A101', seat: '1'),
+    ];
+    final repository = repo();
+    await repository.restore();
+    await repository.refresh(semesterName: semester, isGraduateAccount: false);
+
+    final current = repository.exams.single;
+    await repository.saveExamOverride(
+      current.copyWith(overrideExamRoom: 'B202', note: '带计算器'),
+    );
+    expect(repository.exams.single.displayExamRoom, 'B202');
+    expect(repository.exams.single.note, '带计算器');
+
+    // 重开仓库：修改与备注仍在。
+    final restored = repo();
+    await restored.restore();
+    expect(restored.exams.single.displayExamRoom, 'B202');
+    expect(restored.exams.single.note, '带计算器');
+
+    // 教务把教室改了：新值落进原始字段，用户覆盖值保留，差异能识别。
+    service.exams = [
+      exam(code: 'A001', time: futureTime, room: 'C303', seat: '1'),
+    ];
+    await restored.refresh(semesterName: semester, isGraduateAccount: false);
+    final refreshed = restored.exams.single;
+    expect(refreshed.examRoom, 'C303');
+    expect(refreshed.displayExamRoom, 'B202');
+    expect(refreshed.divergentFields, ['地点']);
+
+    // 恢复教务值：只清覆盖，备注保留。
+    await restored.restoreExamAutoValues(refreshed);
+    expect(restored.exams.single.displayExamRoom, 'C303');
+    expect(restored.exams.single.isEdited, isFalse);
+    expect(restored.exams.single.note, '带计算器');
+  });
+
   test('存档里的自建考试与保留的历史考试并存', () async {
     final past = exam(code: 'P001', time: pastTime);
     service.exams = [past];

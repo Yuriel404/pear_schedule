@@ -119,6 +119,21 @@ class WebVpnChannel {
     );
   }
 
+  /// 手动跟随跳转时，把 Location 还原成逻辑地址。
+  ///
+  /// 会话层自己跟随跳转时，门票失效与 CAS 中转都在 `_sendBytesSerial` 里处理；
+  /// 业务代码用 `followRedirects: false` 自己循环跟随，拿到的 Location 已经是
+  /// 网关改写过的包装地址，直接请求会打到网关的 CAS 登录页（网关侧没有 CAS
+  /// 会话），表现为“业务系统又要求登录一次统一身份认证”。
+  ///
+  /// 所以每一跳都要先还原：指向统一身份认证的换回直连，其余包装地址还原成
+  /// 逻辑地址，交给会话层重新包装。
+  static Uri followUri(Uri next) {
+    final direct = casDirectUri(next);
+    if (direct != null) return direct;
+    return WebVpnService.unwrap(next) ?? next;
+  }
+
   /// 是否已经是网关的包装地址。
   static bool isWrapped(Uri uri) {
     if (uri.host != WebVpnService.host) return false;

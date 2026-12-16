@@ -28,9 +28,10 @@ class ExamsViewModel extends ViewModel {
       final aPast = a.isPast(now);
       final bPast = b.isPast(now);
       if (aPast != bPast) return aPast ? 1 : -1;
+      // 排序用展示时间：用户改过开考时间后，列表要按他改的时间排。
       final byTime = aPast
-          ? b.examTime.compareTo(a.examTime)
-          : a.examTime.compareTo(b.examTime);
+          ? b.displayExamTime.compareTo(a.displayExamTime)
+          : a.displayExamTime.compareTo(b.displayExamTime);
       return byTime != 0 ? byTime : a.title.compareTo(b.title);
     });
     return list;
@@ -41,4 +42,12 @@ class ExamsViewModel extends ViewModel {
       _exams.saveCustomExam(exam);
 
   Future<void> deleteCustomExam(String id) => _exams.deleteCustomExam(id);
+
+  /// 保存一条教务考试的手动修改。
+  Future<void> saveExamOverride(ExamEntry exam) =>
+      _exams.saveExamOverride(exam);
+
+  /// 清除手动修改，恢复教务值。
+  Future<void> restoreExamAutoValues(ExamEntry exam) =>
+      _exams.restoreExamAutoValues(exam);
 }

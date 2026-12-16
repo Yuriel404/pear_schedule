@@ -748,9 +748,6 @@ class _AppsPageState extends State<AppsPage> {
       case '实验系统':
         return '查看实验教学安排';
       case '考试安排':
-        if (viewModel.isGraduateAccount) {
-          return '研究生暂未接入';
-        }
         return viewModel.exams.isEmpty
             ? '查看考试安排'
             : viewModel.isLoggedIn
@@ -1140,11 +1137,6 @@ class _AppsPageState extends State<AppsPage> {
     }
 
     if (label == '考试安排') {
-      if (viewModel.isGraduateAccount) {
-        blocked('研究生账号暂未接入');
-        AppToast.show(context, '研究生系统暂未接入考试安排');
-        return;
-      }
       if (!viewModel.isLoggedIn && !viewModel.hasExamsCache) {
         blocked('未登录且无缓存，已提示先登录');
         _showLoginRequired(context);

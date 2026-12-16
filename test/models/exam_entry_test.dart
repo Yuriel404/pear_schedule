@@ -35,4 +35,25 @@ void main() {
       expect(entry.isUpcoming(DateTime(2030, 1, 1)), isTrue);
     });
   });
+
+  group('考试信息来源链接', () {
+    test('通知原文与签到单地址能随考试存档往返', () {
+      final entry = exam('2026-12-14 09:00~11:00').copyWith(
+        noticeUrl: 'https://gs.njust.edu.cn/notice/1',
+        sourceUrl: 'https://gs.njust.edu.cn/notice/1/checkin.xlsx',
+      );
+      final restored = ExamEntry.fromJson(entry.toJson());
+      expect(restored.noticeUrl, 'https://gs.njust.edu.cn/notice/1');
+      expect(
+        restored.sourceUrl,
+        'https://gs.njust.edu.cn/notice/1/checkin.xlsx',
+      );
+    });
+
+    test('没有来源链接时不写多余字段，旧存档兼容', () {
+      final json = exam('2026-12-14 09:00~11:00').toJson();
+      expect(json.containsKey('noticeUrl'), isFalse);
+      expect(json.containsKey('sourceUrl'), isFalse);
+    });
+  });
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:njust_schedule/services/exam_info_key_codec.dart';
 
 import 'gen_release_notes.dart';
 import 'sync_web_version.dart';
@@ -34,7 +35,11 @@ const int _defaultStart = 10105;
 /// 默认只为真实设备的两种 ARM ABI 构建：`x86_64` 只有模拟器会用到。
 const String _defaultTargetPlatform = 'android-arm,android-arm64';
 
-const String _usage = '''
+/// 考试信息服务密钥的本地文件（相对 tool 目录），已写入 .gitignore。
+const String _examInfoKeyFile = 'exam_info_key.local';
+
+const String _usage =
+    '''
 发布构建脚本
 
   dart run tool/release.dart [选项]
@@ -61,6 +66,10 @@ const String _usage = '''
   RELEASE_BUMP=0      等价于 --no-bump
 
 规则：同一个 versionCode 只能对应一个版本（禁止重复）；编号允许跳号。
+
+密钥：考试信息服务的座位查询密钥放在 tool/$_examInfoKeyFile（不入库），
+构建时编码后注入 --dart-define=EXAM_INFO_KEY。文件缺失不中断构建，App 内的
+座位查询自动关闭，其余功能不受影响。CI 用同名文件或 Secret 提供。
 
 状态与历史保存在 tool/release_version.json，随版本一起提交以便追溯。
 构建 APK 后会自动把 version / versionCode / sha256 写入
@@ -212,6 +221,7 @@ Future<_Artifact?> _buildRelease(
   // 构建时间：在发起构建的瞬间取样，注入 APK 供 App 内「构建信息」面板展示。
   // 用 UTC 写入、App 侧固定转成 UTC+8（北京时间）显示，与设备时区无关。
   final buildTime = DateTime.now().toUtc().toIso8601String();
+  final examKeyHex = _readExamInfoKeyHex(root);
   final result = await Process.run(
     'flutter',
     <String>[
@@ -223,6 +233,7 @@ Future<_Artifact?> _buildRelease(
       // 因此 ABI 必须在命令行指定。
       '--target-platform=$targetPlatform',
       '--dart-define=BUILD_TIME=$buildTime',
+      if (examKeyHex.isNotEmpty) '--dart-define=EXAM_INFO_KEY=$examKeyHex',
     ],
     workingDirectory: root.path,
     runInShell: true,
@@ -236,7 +247,14 @@ Future<_Artifact?> _buildRelease(
 
   final relative = format == 'apk'
       ? <String>['build', 'app', 'outputs', 'flutter-apk', 'app-release.apk']
-      : <String>['build', 'app', 'outputs', 'bundle', 'release', 'app-release.aab'];
+      : <String>[
+          'build',
+          'app',
+          'outputs',
+          'bundle',
+          'release',
+          'app-release.aab',
+        ];
   var path = root.path;
   for (final part in relative) {
     path = _join(path, part);
@@ -250,17 +268,36 @@ Future<_Artifact?> _buildRelease(
   return _Artifact(path: file.path, bytes: file.lengthSync());
 }
 
+/// 读取考试信息服务密钥，编码成给 `--dart-define` 的十六进制串。
+///
+/// 明文只存在 `tool/exam_info_key.local`（已 gitignore），仓库与源码里都不出现；
+/// 产物里存的是编码后的十六进制串，运行时由 `decodeExamInfoKey` 还原。
+/// 文件缺失或为空时返回空串：构建照常进行，App 内的座位查询自动关闭。
+String _readExamInfoKeyHex(Directory root) {
+  final file = File(_join(root.path, 'tool', _examInfoKeyFile));
+  if (!file.existsSync()) {
+    stdout.writeln('提示：未找到 tool/$_examInfoKeyFile，本次构建不含座位查询密钥。');
+    return '';
+  }
+  final plain = file.readAsStringSync(encoding: utf8).trim();
+  if (plain.isEmpty) {
+    stderr.writeln('警告：tool/$_examInfoKeyFile 是空文件，座位查询将不可用。');
+    return '';
+  }
+  return encodeExamInfoKey(plain);
+}
+
 /// 用 aapt2 读取 APK 实际的 versionCode，与期望值比对。
 String _verifyApkVersionCode(String apkPath, int expected) {
   final aapt2 = _findAapt2();
   if (aapt2 == null) {
     return 'aapt2 未找到，已跳过校验';
   }
-  final result = Process.runSync(
-    aapt2,
-    <String>['dump', 'badging', apkPath],
-    runInShell: true,
-  );
+  final result = Process.runSync(aapt2, <String>[
+    'dump',
+    'badging',
+    apkPath,
+  ], runInShell: true);
   final output = '${result.stdout}';
   final match = RegExp(r"versionCode='(\d+)'").firstMatch(output);
   final actual = match == null ? null : int.tryParse(match.group(1)!);
@@ -392,7 +429,10 @@ Map<String, int> _codesFromState(Map<String, Object?> state) {
 ///
 /// 同时看 `codes`（每个版本名对应的编号）与 `history`（每次发布的记录），
 /// 两者取最大——只取其一都可能漏掉某次分配。
-int? _maxAssignedCode(Map<String, int> codes, List<Map<String, Object?>> history) {
+int? _maxAssignedCode(
+  Map<String, int> codes,
+  List<Map<String, Object?>> history,
+) {
   var max = 0;
   var found = false;
   for (final code in codes.values) {
@@ -477,11 +517,11 @@ Future<void> _writePackageInfo(
 
 Future<String?> _gitCommit(Directory root) async {
   try {
-    final result = await Process.run(
-      'git',
-      <String>['rev-parse', '--short', 'HEAD'],
-      workingDirectory: root.path,
-    );
+    final result = await Process.run('git', <String>[
+      'rev-parse',
+      '--short',
+      'HEAD',
+    ], workingDirectory: root.path);
     if (result.exitCode != 0) return null;
     return '${result.stdout}'.trim();
   } on ProcessException {

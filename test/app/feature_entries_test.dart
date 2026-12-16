@@ -40,6 +40,15 @@ void main() {
     });
   });
 
+  group('研究生考试入口', () {
+    test('考试安排对研究生可见（研究生门户已接入学期考试信息查询）', () {
+      final exams = featureEntries.firstWhere((entry) => entry.id == 'exams');
+      expect(exams.kind, FeatureEntryKind.always);
+      expect(isFeatureVisible(exams, isGraduate: true), isTrue);
+      expect(isFeatureVisible(exams, isGraduate: false), isTrue);
+    });
+  });
+
   group('稳定 id', () {
     test('每个入口都有非空且唯一的 id', () {
       final ids = featureEntries.map((entry) => entry.id).toList();

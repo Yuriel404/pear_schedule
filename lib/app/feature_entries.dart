@@ -152,7 +152,6 @@ const featureEntries = <FeatureEntry>[
   FeatureEntry(
     id: 'exams',
     data: QuickEntryData('考试安排', Icons.fact_check_outlined),
-    kind: FeatureEntryKind.undergraduateOnly,
   ),
   FeatureEntry(
     id: 'free-classrooms',

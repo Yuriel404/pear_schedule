@@ -16,6 +16,9 @@ abstract class ExamsRepository extends Repository {
 
   /// [jitter] 默认 false：查考试是用户点出来的操作（切学期、手动刷新），
   /// 不该人为延后；只有后台静默补拉会显式传 true。
+  ///
+  /// [isGraduateAccount] 保留用于兼容既有调用方：本科与研究生考试都经
+  /// [NjustJwcService.fetchExams] 取，具体走哪个门户由服务层按会话决定。
   Future<void> refresh({
     required String semesterName,
     required bool isGraduateAccount,
@@ -34,6 +37,18 @@ abstract class ExamsRepository extends Repository {
 
   /// 删除一条自建考试。教务来的记录没有 id，调用前应判断 [ExamEntry.isCustom]。
   Future<void> deleteCustomExam(String id);
+
+  // ---- 教务考试的本地修改 ----
+  //
+  // 教务给的考试经常改期、换考场，系统更新又不及时。允许用户改开考时间、
+  // 教室、座位号并写备注：覆盖值按 [ExamEntry.identityKey] 存进来源列表，
+  // 同步时保留；与教务值不一致时，界面必须把差异挑出来提醒。
+
+  /// 保存一条教务考试的手动修改。
+  Future<void> saveExamOverride(ExamEntry exam);
+
+  /// 清除手动修改，恢复教务值。备注不受影响。
+  Future<void> restoreExamAutoValues(ExamEntry exam);
 }
 
 class LocalExamsRepository extends ExamsRepository {
@@ -113,20 +128,29 @@ class LocalExamsRepository extends ExamsRepository {
     notifyListeners();
     final previous = _remoteExams;
     try {
-      if (isGraduateAccount) {
-        _remoteExams = const [];
-      } else {
-        final latest = await _service.fetchExams(
-          semesterName: semesterName,
-          jitter: jitter,
-        );
-        _remoteExams = mergeRetainedPastExams(
-          previous: previous,
-          latest: latest,
-          semesterName: semesterName,
-          now: _now(),
-        );
-      }
+      // 研究生门户的「学期考试信息查询」与本科教务返回同一套 ExamEntry；
+      // 本科/研究生都从这里取，不再按账号类型跳过。
+      final latest = await _service.fetchExams(
+        semesterName: semesterName,
+        jitter: jitter,
+      );
+      final merged = mergeRetainedPastExams(
+        previous: previous,
+        latest: latest,
+        semesterName: semesterName,
+        now: _now(),
+      );
+      // 覆盖值按身份键先记一份：同步会用新数据整体替换来源列表，不先存就
+      // 会在每次刷新后丢掉用户手动改过的内容。已考完被保留下来的旧记录本就
+      // 来自 previous，再套一次旧内容也不会产生新数据。
+      final previousLocal = <String, ExamEntry>{
+        for (final exam in previous)
+          if (exam.hasLocalContent) exam.identityKey: exam,
+      };
+      _remoteExams = [
+        for (final exam in merged)
+          _withPreservedOverride(exam, previousLocal[exam.identityKey]),
+      ];
       await _persist();
     } catch (error) {
       _lastError = error.toString().replaceFirst('Exception: ', '');
@@ -134,6 +158,50 @@ class LocalExamsRepository extends ExamsRepository {
       _isRefreshing = false;
       notifyListeners();
     }
+  }
+
+  /// 把旧记录里的本地内容套到同步后的新记录上。
+  ///
+  /// 只搬本地内容，其余字段一律用新拉到的值：教务改了时间或考场，要以新值为准，
+  /// 差异交给界面提示，不在这里自动消解。
+  ExamEntry _withPreservedOverride(ExamEntry fresh, ExamEntry? previous) {
+    if (previous == null) {
+      return fresh;
+    }
+    return fresh.copyWith(
+      overrideExamTime: previous.overrideExamTime,
+      overrideExamRoom: previous.overrideExamRoom,
+      overrideSeatNumber: previous.overrideSeatNumber,
+      note: previous.note,
+    );
+  }
+
+  @override
+  Future<void> saveExamOverride(ExamEntry exam) async {
+    final index = _remoteExams.indexWhere(
+      (item) => item.identityKey == exam.identityKey,
+    );
+    if (index < 0) {
+      return;
+    }
+    _remoteExams = [..._remoteExams]..[index] = exam;
+    await _persist();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> restoreExamAutoValues(ExamEntry exam) async {
+    final index = _remoteExams.indexWhere(
+      (item) => item.identityKey == exam.identityKey,
+    );
+    if (index < 0) {
+      return;
+    }
+    // 只清三个覆盖值，备注是用户自己写的，和教务无关，保留。
+    _remoteExams = [..._remoteExams]
+      ..[index] = _remoteExams[index].copyWith(clearOverrides: true);
+    await _persist();
+    notifyListeners();
   }
 
   /// 合并本次同步到的教务考试与本地已有的记录。

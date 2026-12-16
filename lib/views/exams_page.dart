@@ -319,22 +319,22 @@ class _ExamCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (exam.examTime.isNotEmpty)
+              if (exam.displayExamTime.isNotEmpty)
                 _ExamChip(
                   icon: Icons.schedule_rounded,
-                  label: exam.examTime,
+                  label: exam.displayExamTime,
                   muted: isPast,
                 ),
-              if (exam.examRoom.isNotEmpty)
+              if (exam.displayExamRoom.isNotEmpty)
                 _ExamChip(
                   icon: Icons.location_on_outlined,
-                  label: exam.examRoom,
+                  label: exam.displayExamRoom,
                   muted: isPast,
                 ),
-              if (exam.seatNumber.isNotEmpty)
+              if (exam.displaySeatNumber.isNotEmpty)
                 _ExamChip(
                   icon: Icons.event_seat_outlined,
-                  label: '座位 ${exam.seatNumber}',
+                  label: '座位 ${exam.displaySeatNumber}',
                   muted: isPast,
                 ),
             ],

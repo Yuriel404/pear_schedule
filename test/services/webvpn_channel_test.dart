@@ -156,6 +156,37 @@ void main() {
     });
   });
 
+  group('followUri', () {
+    test('包装的 CAS 地址还原为直连的启动器地址', () {
+      final wrapped = Uri.parse(
+        WebVpnService.convert(
+          'https://ids.njust.edu.cn/authserver/login?service=http%3A%2F%2Fyjs.njust.edu.cn%2F',
+        )!,
+      );
+      final next = WebVpnChannel.followUri(wrapped);
+      expect(next.host, WebVpnService.idsHost);
+      expect(next.path, '/authserver/login');
+      expect(next.queryParameters['service'], 'http://yjs.njust.edu.cn/');
+    });
+
+    test('包装的业务地址还原为逻辑地址', () {
+      final wrapped = Uri.parse(
+        WebVpnService.convert(
+          'https://yjs.njust.edu.cn/Gstudent/Default.aspx?UID=1',
+        )!,
+      );
+      final next = WebVpnChannel.followUri(wrapped);
+      expect(next.host, 'yjs.njust.edu.cn');
+      expect(next.path, '/Gstudent/Default.aspx');
+      expect(next.queryParameters['UID'], '1');
+    });
+
+    test('非网关地址原样返回', () {
+      final uri = Uri.parse('https://ehall2.njust.edu.cn/login');
+      expect(WebVpnChannel.followUri(uri), uri);
+    });
+  });
+
   group('isTicketLoginLocation', () {
     test('网关门户登录页判定为门票失效', () {
       expect(
