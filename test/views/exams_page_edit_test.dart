@@ -14,12 +14,13 @@ import 'package:njust_schedule/views/exams_page.dart';
 void main() {
   Future<AppDependencies> pumpPage(
     WidgetTester tester,
-    _MemoryStorage storage,
-  ) async {
+    _MemoryStorage storage, {
+    Size size = const Size(390, 844),
+  }) async {
     SharedPreferences.setMockInitialValues({
       'exams_disclaimer_accepted_v1': true,
     });
-    tester.view.physicalSize = const Size(390, 844) * 2;
+    tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
 
@@ -156,6 +157,77 @@ void main() {
     expect(saved.id, 'custom-1');
     expect(saved.courseName, '补考（改）');
     expect(saved.note, '带计算器');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    dependencies.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+  testWidgets('考试卡重点展示座位号与教室，时间带星期', (tester) async {
+    const remote = ExamEntry(
+      semester: '2026-2027-1',
+      courseCode: 'A001',
+      courseName: '高等工程数学',
+      examTime: '2099-12-28 14:00~16:00',
+      examRoom: 'I-202',
+      seatNumber: '23',
+    );
+    final storage = _MemoryStorage();
+    await storage.setString(
+      LocalExamsRepository.storageKey,
+      jsonEncode([remote.toJson()]),
+    );
+
+    final dependencies = await pumpPage(tester, storage);
+    const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    final weekday = weekdays[DateTime(2099, 12, 28).weekday - 1];
+    expect(
+      find.text('2099-12-28 $weekday 14:00~16:00'),
+      findsOneWidget,
+      reason: '时间行要带星期，和考试日期对得上',
+    );
+
+    // 座位号与教室不再挤在小胶囊里，而是作为卡片上的重点指标。
+    expect(find.text('座位号'), findsOneWidget);
+    expect(find.text('23'), findsOneWidget);
+    expect(find.text('教室'), findsOneWidget);
+    expect(find.text('I-202'), findsOneWidget);
+    expect(find.text('座位 23'), findsNothing);
+
+    final seat = tester.widget<Text>(find.text('23'));
+    final room = tester.widget<Text>(find.text('I-202'));
+    expect(seat.style?.fontSize, 30);
+    expect(seat.style?.fontWeight, FontWeight.w700);
+    expect(room.style?.fontSize, 17);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    dependencies.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('窄屏下座位号与长教室名不溢出', (tester) async {
+    const remote = ExamEntry(
+      semester: '2026-2027-1',
+      courseCode: 'A001',
+      courseName: '高等工程数学',
+      examTime: '2099-12-28 14:00~16:00',
+      examRoom: '江阴校区格物楼C103教室',
+      seatNumber: '23',
+    );
+    final storage = _MemoryStorage();
+    await storage.setString(
+      LocalExamsRepository.storageKey,
+      jsonEncode([remote.toJson()]),
+    );
+
+    final dependencies = await pumpPage(
+      tester,
+      storage,
+      size: const Size(320, 568),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('座位号'), findsOneWidget);
+    expect(find.text('23'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     dependencies.dispose();

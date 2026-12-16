@@ -305,7 +305,7 @@ class _ExamCard extends StatelessWidget {
 
   final ExamEntry exam;
 
-  /// 已经考完的历史考试：标题改用次要色并划线，保持可读但降低视觉权重。
+  /// 已经考完的历史考试：标题改用次要色并划线，座位/教室同步降为次要色。
   final bool isPast;
 
   /// 所有考试都能编辑：自建考试改自身字段，教务考试改覆盖值。
@@ -321,11 +321,15 @@ class _ExamCard extends StatelessWidget {
   final VoidCallback? onOpenNotice;
   final VoidCallback? onOpenSource;
 
+  bool get _hasSeat => exam.displaySeatNumber.isNotEmpty;
+  bool get _hasRoom => exam.displayExamRoom.isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
     final titleColor = isPast
         ? AppColors.textSecondary(context)
         : AppColors.textPrimary(context);
+    final timeLabel = _examTimeLabel(exam);
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -367,6 +371,17 @@ class _ExamCard extends StatelessWidget {
                         color: isPast ? titleColor : null,
                       ),
                     ],
+                    if (timeLabel.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        timeLabel,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.35,
+                          color: AppColors.textSecondary(context),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -393,36 +408,52 @@ class _ExamCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          // 时间、地点、座位一律走 Wrap 换行：之前座位号挤在标题行末尾，
-          // 标题稍长就会被压成一条缝，窄屏上还会和「更多」按钮贴在一起。
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (exam.displayExamTime.isNotEmpty)
-                _ExamChip(
-                  icon: Icons.schedule_rounded,
-                  label: exam.displayExamTime,
-                  muted: isPast,
-                ),
-              if (exam.displayExamRoom.isNotEmpty)
-                _ExamChip(
-                  icon: Icons.location_on_outlined,
-                  label: exam.displayExamRoom,
-                  muted: isPast,
-                ),
-              if (exam.displaySeatNumber.isNotEmpty)
-                _ExamChip(
-                  icon: Icons.event_seat_outlined,
-                  label: '座位 ${exam.displaySeatNumber}',
-                  muted: isPast,
-                ),
-            ],
-          ),
           if (exam.isEdited) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             _ExamEditedFlag(divergentFields: exam.divergentFields),
+          ],
+          if (_hasSeat || _hasRoom) ...[
+            const SizedBox(height: 14),
+            Container(height: 1, color: AppColors.divider(context)),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (_hasSeat && _hasRoom) ...[
+                  // 座位号按内容宽度，教室吃掉剩余；两侧平分时座位号只用
+                  // 几十像素却占掉半行，教室稍长就出省略号。
+                  _ExamMetric(
+                    value: exam.displaySeatNumber,
+                    label: '座位号',
+                    fontSize: 30,
+                    highlighted: !isPast,
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: _ExamMetric(
+                      value: exam.displayExamRoom,
+                      label: '教室',
+                      fontSize: 17,
+                      highlighted: !isPast,
+                      alignEnd: true,
+                    ),
+                  ),
+                ] else if (_hasSeat)
+                  _ExamMetric(
+                    value: exam.displaySeatNumber,
+                    label: '座位号',
+                    fontSize: 30,
+                    highlighted: !isPast,
+                  )
+                else
+                  _ExamMetric(
+                    value: exam.displayExamRoom,
+                    label: '教室',
+                    fontSize: 17,
+                    highlighted: !isPast,
+                  ),
+              ],
+            ),
           ],
           if (exam.hasNote) ...[
             const SizedBox(height: 10),
@@ -437,6 +468,79 @@ class _ExamCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// 「2026-12-13 周日 08:25~10:25」。
+///
+/// 星期由 [ExamEntry.weekdayLabel] 按日期在本地推算，不依赖教务返回。
+String _examTimeLabel(ExamEntry exam) {
+  final time = exam.displayExamTime.trim();
+  final weekday = exam.weekdayLabel;
+  if (time.isEmpty) {
+    return weekday;
+  }
+  if (weekday.isEmpty) {
+    return time;
+  }
+  final match = RegExp(r'^(\d{4}-\d{1,2}-\d{1,2})\s*(.*)$').firstMatch(time);
+  if (match == null) {
+    return '$time $weekday';
+  }
+  final date = match.group(1)!;
+  final rest = (match.group(2) ?? '').trim();
+  return rest.isEmpty ? '$date $weekday' : '$date $weekday $rest';
+}
+
+/// 考试卡片上的重点指标：座位号与教室。
+///
+/// 未结束的考试用强调色；已考完的降为次要色，避免整页历史场次都很抢眼。
+class _ExamMetric extends StatelessWidget {
+  const _ExamMetric({
+    required this.value,
+    required this.label,
+    required this.fontSize,
+    required this.highlighted,
+    this.alignEnd = false,
+  });
+
+  final String value;
+  final String label;
+  final double fontSize;
+  final bool highlighted;
+  final bool alignEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: alignEnd
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: [
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: highlighted ? FontWeight.w700 : FontWeight.w500,
+            color: highlighted
+                ? AppColors.accentDeep(context)
+                : AppColors.textSecondary(context),
+            height: 1.1,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -477,58 +581,6 @@ class _ExamEditedFlag extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ExamChip extends StatelessWidget {
-  const _ExamChip({
-    required this.icon,
-    required this.label,
-    this.muted = false,
-  });
-
-  final IconData icon;
-  final String label;
-
-  /// 已结束的考试：图标同步改用次要色，和标题的弱化保持一致。
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            icon,
-            size: 16,
-            color: muted
-                ? AppColors.textSecondary(context)
-                : AppColors.accentDeep(context),
-          ),
-          const SizedBox(width: 6),
-          // 教务的时间/地点偶尔会很长：给一个省略号上限，避免芯片把整行
-          // 撑出屏幕（Wrap 只换行，不负责收窄单个子项）。
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
