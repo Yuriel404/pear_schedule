@@ -35,9 +35,12 @@ import '../viewmodels/about_view_model.dart';
 import '../viewmodels/links_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
 import 'package:flutter/widgets.dart';
+import '../models/credential_models.dart';
 import '../models/pomodoro.dart';
 import '../repositories/pomodoro_repository.dart';
+import '../viewmodels/credential_manager_view_model.dart';
 import '../viewmodels/pomodoro_view_model.dart';
+import '../services/credential_lifecycle.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
 import '../services/account_center_controller.dart';
@@ -125,21 +128,33 @@ class AppDependencies {
     // 会话 Cookie 落盘：教务与研讨室（换 WebVPN 门票）共用同一份，
     // 研讨室那边靠它拿到 CASTGC 静默换票，不用再输一次密码。
     sessionPersistence = PreferencesSessionPersistence(preferences);
+    // 凭据生命周期日志：只记状态、时间与值指纹，不落 Cookie / ST 原文。
+    final credentialJournal = CredentialJournal(preferences);
     _api =
         api ??
         NjustJwcService(
           diagnostics: diagnostics,
           sessionPersistence: sessionPersistence,
           demoSession: demoSession,
+          credentialSink: credentialJournal,
           // 官方大纲的 WebVPN 路径缓存要落盘，冷启动才不用重走换票。
           preferences: preferences,
         );
+    // 测试注入的 api 也接到同一份凭据日志上。
+    _api.credentialSink = credentialJournal;
     officialCourseOutlines = OfficialCourseOutlineService(_api, demoSession);
     account = LocalAccountRepository(
       _api,
       preferences,
       demoSession: demoSession,
     );
+    credentialManager = CredentialManagerViewModel(
+      journal: credentialJournal,
+      readSnapshot: _api.readCredentialCookieSnapshot,
+      probeServiceTicket: _api.probeServiceTicket,
+      refreshSession: _refreshCasCredentials,
+    );
+    unawaited(credentialManager.restore());
     // 账号中心与教务账号是两套凭据：教务走学校代理，账号中心直连
     // verify.njust.store 与 auth2.njust.store。这里只装配状态中枢，
     // 真正的建号动作在登录成功后由登录流程触发。
@@ -451,8 +466,11 @@ class AppDependencies {
       settingsRepository,
       teacherScheduleRepository,
     );
-    // 网络诊断是独立的主动检测工具，不依赖账号 / 会话，也不参与业务请求。
-    networkDiagnostic = NetworkDiagnosticViewModel();
+    // 网络诊断是独立的主动检测工具；服务可达性与端口检测不依赖账号，
+    // 凭据链路测试则通过凭据管理器读取当前会话并签发/校验 ST。
+    networkDiagnostic = NetworkDiagnosticViewModel(
+      credentialProbe: credentialManager.runDiagnosticChecks,
+    );
     // 通道自检要发真实的校内请求（含换票），因此必须拿着教务会话。
     networkChannel = NetworkChannelViewModel(_api);
     settingsRepository.addListener(_syncWebVpnChannel);
@@ -872,7 +890,10 @@ class AppDependencies {
   /// 课程查询（按课程名 / 院系 / 课程属性）。
   late final CourseLocationViewModel courseLocation;
 
-  /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务）。
+  /// 凭据管理器：CASTGC / Cookie / ST 的本机状态、日志与手动更新。
+  late final CredentialManagerViewModel credentialManager;
+
+  /// 网络可达性诊断（单独页面，主动检测梨课程依赖的服务、端口与凭据链路）。
   late final NetworkDiagnosticViewModel networkDiagnostic;
 
   /// 网络连接方式设置页里的通道自检。
@@ -930,6 +951,62 @@ class AppDependencies {
     networkChannel.clearReport();
   }
 
+  /// 凭据管理器手动更新：用保存的账号重新走统一身份认证，换取新的 CASTGC，
+  /// 再签发并校验一张 ehall 专用 ST。原文全程不离开服务层。
+  Future<CredentialRefreshOutcome> _refreshCasCredentials() async {
+    if (account.isDemoSession) {
+      return const CredentialRefreshOutcome(
+        success: false,
+        message: '演示模式无需更新',
+      );
+    }
+    final username = account.savedUsername?.trim() ?? '';
+    final password = account.savedPassword ?? '';
+    if (username.isEmpty) {
+      return const CredentialRefreshOutcome(success: false, message: '请先登录');
+    }
+    if (password.isEmpty) {
+      return const CredentialRefreshOutcome(
+        success: false,
+        message: '需要重新登录后更新',
+      );
+    }
+    try {
+      final loggedIn = await _api.login(
+        username: username,
+        password: password,
+        isGraduateAccount: account.savedIsGraduateAccount,
+        forceFreshAuth: true,
+      );
+      if (!loggedIn) {
+        return const CredentialRefreshOutcome(
+          success: false,
+          message: '更新失败：认证未通过',
+        );
+      }
+      account.markSessionRestored();
+      final probe = await _api.probeServiceTicket();
+      if (probe.valid) {
+        return const CredentialRefreshOutcome(success: true, message: '已更新');
+      }
+      if (probe.skipped) {
+        return const CredentialRefreshOutcome(
+          success: true,
+          message: 'CASTGC 已更新',
+        );
+      }
+      return CredentialRefreshOutcome(
+        success: false,
+        message: 'CASTGC 已更新，ST 校验失败',
+      );
+    } catch (error) {
+      return CredentialRefreshOutcome(
+        success: false,
+        message: '更新失败：${error.runtimeType}',
+      );
+    }
+  }
+
   /// 旧存档迁移器。账号恢复完成后由 [ensureAgendaMigration] 调一次。
   late final AgendaLegacyMigrator agendaMigrator;
 
@@ -959,6 +1036,7 @@ class AppDependencies {
     teacherSchedule.dispose();
     courseLocation.dispose();
     networkDiagnostic.dispose();
+    credentialManager.dispose();
     networkChannel.dispose();
     lostFound.dispose();
     zxzxConsult.dispose();

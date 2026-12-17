@@ -9,9 +9,10 @@ import '../app/deferred_navigation.dart';
 import '../viewmodels/about_view_model.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/update_prompt.dart';
-// 更新日志、感谢名单、支持开发、诊断日志、网络诊断、反馈群、可信资源都只在
-// 点进去时用得到，统一延迟加载，首屏不为它们付体积（Web 端会被切到独立 chunk）。
+// 更新日志、感谢名单、支持开发、诊断日志、网络诊断、凭据管理器、反馈群、可信资源
+// 都只在点进去时用得到，统一延迟加载，首屏不为它们付体积（Web 端会被切到独立 chunk）。
 import 'changelog_page.dart' deferred as changelog_page;
+import 'credential_manager_page.dart' deferred as credential_manager_page;
 import 'credits_page.dart' deferred as credits_page;
 import 'diagnostic_page.dart' deferred as diagnostic_page;
 import 'feedback_group_page.dart' deferred as feedback_group_page;
@@ -32,7 +33,7 @@ import 'trusted_resources_page.dart' deferred as trusted_resources_page;
 ///   [credits_page.CreditsPage]、[sponsor_page.SponsorPage]），首页不再平铺长名单
 ///   或大幅二维码；
 /// - 入口按语义分三组：应用信息（更新 / 日志 / 许可 / 可信资源）、参与和支持
-///   （反馈 / 官网 / 感谢名单 / 支持开发）、诊断工具（诊断日志 / 网络诊断）。
+///   （反馈 / 官网 / 感谢名单 / 支持开发）、诊断工具（诊断日志 / 网络诊断 / 凭据管理器）。
 ///
 /// 页面本身不持有业务状态：更新检查的结果都读 [AboutViewModel]，所以从这里返回
 /// 再进来，结论仍然在。
@@ -135,6 +136,18 @@ class _AboutPageState extends State<AboutPage> {
         load: network_diagnostic_page.loadLibrary,
         path: '/network-diagnostic',
         builder: () => network_diagnostic_page.NetworkDiagnosticPage(),
+      ),
+    );
+  }
+
+  void _openCredentialManager() {
+    _dependencies.diagnostics.addAction('打开凭据管理器');
+    unawaited(
+      pushDeferredPage(
+        context,
+        load: credential_manager_page.loadLibrary,
+        path: '/credential-manager',
+        builder: () => credential_manager_page.CredentialManagerPage(),
       ),
     );
   }
@@ -327,6 +340,12 @@ class _AboutPageState extends State<AboutPage> {
           icon: Icons.wifi_tethering_rounded,
           title: '网络诊断',
           onTap: _openNetworkDiagnostics,
+        ),
+        _ActionRow(
+          icon: Icons.key_rounded,
+          title: '凭据管理器',
+          subtitle: '查看 CASTGC / Cookie / ST 状态与日志，手动更新凭据',
+          onTap: _openCredentialManager,
         ),
       ],
     );

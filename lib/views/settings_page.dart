@@ -18,6 +18,7 @@ import 'backup_page.dart';
 import 'calendar_export_page.dart';
 import 'campus_tools_page.dart';
 import 'course_color_sets_page.dart';
+import 'credential_manager_page.dart';
 import 'exam_score_settings_page.dart';
 import 'network_channel_settings_page.dart';
 import 'settings_search_sheet.dart';
@@ -72,6 +73,13 @@ final List<SettingsSearchEntry> _settingsSearchEntries = [
     icon: Icons.wifi_rounded,
     keywords: const ['网络', '通道', '代理', '自检'],
     builder: (_) => const NetworkChannelSettingsPage(),
+  ),
+  SettingsSearchEntry(
+    label: '凭据管理器',
+    description: '查看 CASTGC、Cookie 与 ST 状态、日志并手动更新',
+    icon: Icons.key_rounded,
+    keywords: const ['凭据', '凭证', 'cookie', 'castgc', 'st', '登录', '更新'],
+    builder: (_) => const CredentialManagerPage(),
   ),
   SettingsSearchEntry(
     label: '清理存储',
@@ -592,6 +600,22 @@ class _SettingsPageState extends State<SettingsPage> {
                                         const NetworkChannelSettingsPage(),
                                     settings: const RouteSettings(
                                       name: '/settings/network-channel',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              _buildNavCard(
+                                context,
+                                title: '凭据管理器',
+                                description: 'CASTGC / Cookie / ST 的状态、日志与手动更新',
+                                onTap: () => Navigator.of(context).push(
+                                  appPageRoute<void>(
+                                    context: context,
+                                    builder: (_) =>
+                                        const CredentialManagerPage(),
+                                    settings: const RouteSettings(
+                                      name: '/credential-manager',
                                     ),
                                   ),
                                 ),

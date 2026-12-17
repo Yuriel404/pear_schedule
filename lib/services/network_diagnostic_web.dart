@@ -45,6 +45,28 @@ class NetworkDiagnosticService {
     );
   }
 
+  /// 浏览器不能直接建立原始 TCP 连接，端口矩阵明确标记为平台不支持。
+  Future<List<NetworkPortResult>> diagnosePorts(
+    List<NetworkPortTarget> targets, {
+    void Function(NetworkPortTarget target, int port)? onStart,
+    void Function(NetworkPortResult result)? onResult,
+  }) {
+    final results = <NetworkPortResult>[
+      for (final target in targets)
+        for (final port in target.ports)
+          NetworkPortResult(
+            target: target,
+            port: port,
+            status: NetworkPortStatus.unsupported,
+          ),
+    ];
+    for (final result in results) {
+      onStart?.call(result.target, result.port);
+      onResult?.call(result);
+    }
+    return Future.value(results);
+  }
+
   Future<NetworkDiagnosticResult> diagnostic(
     NetworkDiagnosticTarget target,
   ) async {

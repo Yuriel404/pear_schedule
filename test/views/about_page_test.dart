@@ -77,6 +77,7 @@ void main() {
     expect(find.text('可信资源'), findsOneWidget);
     expect(find.text('诊断日志'), findsOneWidget);
     expect(find.text('网络诊断'), findsOneWidget);
+    expect(find.text('凭据管理器'), findsOneWidget);
     expect(find.text('支持开发'), findsOneWidget);
     expect(find.text('感谢名单'), findsOneWidget);
     expect(find.text('感谢所有帮助过梨课程的朋友'), findsOneWidget);

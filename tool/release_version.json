@@ -9,7 +9,7 @@
     "1.1.8-preview": 10117,
     "1.2.0": 10118,
     "1.2.1": 10122,
-    "1.2.2": 10127
+    "1.2.2": 10128
   },
   "history": [
     {
@@ -731,6 +731,30 @@
       "bytes": 32442518,
       "verified": "ok",
       "sha256": "85c3efd71eee51bff0134c2b50fa8df136d780b33c98071aac1ca8055c4f85d2"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10128,
+      "action": "当前值 +1",
+      "at": "2026-12-17T10:18:07.668703",
+      "commit": "fafce96",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\.agents\\worktrees\\network-diagnostics-credentials\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 67685008,
+      "verified": "ok",
+      "sha256": "4a65c7506df84033a26db832cef6a9993016fb08f3776fe1dd4f251dc342cbb5"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10128,
+      "action": "保持当前编号",
+      "at": "2026-12-17T10:35:43.433508",
+      "commit": "fafce96",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\.agents\\worktrees\\network-diagnostics-credentials\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 67685008,
+      "verified": "ok",
+      "sha256": "464e174a597df1557ae184c7111c1e20fceb61575b3651c50c463f2bb35c2dd9"
     }
   ]
 }

@@ -65,6 +65,133 @@ const List<NetworkDiagnosticTarget> kNetworkDiagnosticTargets = [
   ),
 ];
 
+/// 需要检测的一组 TCP 端口。
+///
+/// 服务可达性（DNS/TLS/HTTPS）与端口开放性是两件事：80/8080/8443 没开
+/// 并不代表 443 上的业务不可用。因此端口结果单独展示，不参与整体可达性判定。
+class NetworkPortTarget {
+  const NetworkPortTarget({
+    required this.name,
+    required this.host,
+    required this.ports,
+  });
+
+  final String name;
+  final String host;
+  final List<int> ports;
+}
+
+/// 梨课程会接触到的学校服务及其常见 Web 端口。
+///
+/// 除了业务主入口的 443，额外覆盖 HTTP 跳转口（80）、备用 HTTP/HTTPS
+/// 端口（8080/8443）。不同网络环境下开放情况不同，关闭的端口属于正常信息。
+const List<NetworkPortTarget> kNetworkDiagnosticPortTargets = [
+  NetworkPortTarget(
+    name: '统一身份认证',
+    host: 'ids.njust.edu.cn',
+    ports: [443, 80, 8443, 8080],
+  ),
+  NetworkPortTarget(
+    name: '本科教务系统',
+    host: 'bkjw.njust.edu.cn',
+    ports: [443, 80, 8443, 8080],
+  ),
+  NetworkPortTarget(
+    name: '研究生系统',
+    host: 'yjs.njust.edu.cn',
+    ports: [443, 80, 8080],
+  ),
+  NetworkPortTarget(
+    name: '一站式门户',
+    host: 'ehall2.njust.edu.cn',
+    ports: [443, 80, 8443, 8080],
+  ),
+  NetworkPortTarget(
+    name: 'WebVPN 网关',
+    host: 'webvpn.njust.edu.cn',
+    ports: [443, 80, 8443, 8080],
+  ),
+  NetworkPortTarget(
+    name: '梨课程网络资源',
+    host: 'course-cdn.njust.store',
+    ports: [443, 80, 8080],
+  ),
+];
+
+/// 单个 TCP 端口的检测结论。
+enum NetworkPortStatus {
+  open,
+  closed,
+  timeout,
+  unreachable,
+  unsupported;
+
+  String get label => switch (this) {
+    NetworkPortStatus.open => '开放',
+    NetworkPortStatus.closed => '已关闭',
+    NetworkPortStatus.timeout => '超时',
+    NetworkPortStatus.unreachable => '不可达',
+    NetworkPortStatus.unsupported => '不支持',
+  };
+
+  bool get isOpen => this == NetworkPortStatus.open;
+}
+
+/// 单个端口的结果。
+class NetworkPortResult {
+  const NetworkPortResult({
+    required this.target,
+    required this.port,
+    required this.status,
+    this.durationMs,
+    this.errorType,
+    this.errorMessage,
+  });
+
+  final NetworkPortTarget target;
+  final int port;
+  final NetworkPortStatus status;
+  final int? durationMs;
+  final String? errorType;
+  final String? errorMessage;
+}
+
+typedef NetworkPortProbe =
+    Future<NetworkPortResult> Function(NetworkPortTarget target, int port);
+
+/// 以受限并发执行端口探测，结果顺序与目标/端口顺序一致。
+Future<List<NetworkPortResult>> runNetworkPortDiagnostic(
+  List<NetworkPortTarget> targets,
+  NetworkPortProbe probe, {
+  int concurrency = 4,
+  void Function(NetworkPortTarget target, int port)? onStart,
+  void Function(NetworkPortResult result)? onResult,
+}) async {
+  final tasks = <({NetworkPortTarget target, int port})>[
+    for (final target in targets)
+      for (final port in target.ports) (target: target, port: port),
+  ];
+  if (tasks.isEmpty) return const [];
+  final results = List<NetworkPortResult?>.filled(tasks.length, null);
+  var cursor = 0;
+
+  Future<void> worker() async {
+    while (true) {
+      final index = cursor++;
+      if (index >= tasks.length) return;
+      final task = tasks[index];
+      onStart?.call(task.target, task.port);
+      final result = await probe(task.target, task.port);
+      results[index] = result;
+      onResult?.call(result);
+    }
+  }
+
+  final workers = concurrency.clamp(1, tasks.length);
+  await Future.wait(List<Future<void>>.generate(workers, (_) => worker()));
+  return [for (final result in results) ?result];
+}
+
 /// 单个目标的检测结论。
 ///
 /// 状态只描述「网络是否可达」，不含任何业务含义。
