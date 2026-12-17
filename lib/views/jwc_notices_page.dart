@@ -1,20 +1,26 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/app_typography.dart';
+import '../app/runtime_support.dart';
 import '../models/jwc_notice.dart';
 import '../repositories/jwc_notices_repository.dart';
 import '../services/external_link_service.dart';
+import '../services/jwc_attachment_opener.dart';
 import '../services/jwc_notices_service.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
 import '../widgets/app_page_body.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/cached_network_image.dart';
+import '../widgets/image_preview_dialog.dart';
 import '../widgets/list_skeleton.dart';
+import 'jwc_notice_webview_page.dart';
 
 const int _jwcNoticePageSize = 20;
 
@@ -75,9 +81,11 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
     if (mounted) setState(() {});
   }
 
-  Future<JwcNoticesCheckResult?> _checkNewSafe() async {
+  Future<JwcNoticesCheckResult?> _checkNewSafe({
+    bool refreshSource = true,
+  }) async {
     try {
-      return await _repository.checkForNew();
+      return await _repository.checkForNew(refreshSource: refreshSource);
     } catch (_) {
       // 新通知检测失败不阻塞列表；可能是服务未启动或暂时无网络。
       return null;
@@ -91,7 +99,6 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
       _loading = true;
       _error = null;
     });
-    final checkFuture = _checkNewSafe();
     try {
       final source = await _repository.fetchSource();
       if (!mounted || token != _listToken) return;
@@ -99,6 +106,8 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
           !source.groups.any((group) => group.key == _selectedGroup)) {
         _selectedGroup = '';
       }
+      // 源目录请求已刷新 generated_at 版本，后续列表与新通知检查共享同一 v。
+      final checkFuture = _checkNewSafe(refreshSource: false);
       final page = await _repository.loadPage(
         group: _selectedGroup,
         query: _query,
@@ -114,6 +123,11 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
         _loading = false;
         _error = null;
       });
+      final check = await checkFuture;
+      if (!mounted || token != _listToken) return;
+      if (check != null && check.newCount > 0) {
+        AppToast.show(context, '发现 ${check.newCount} 条新通知');
+      }
     } catch (error) {
       if (!mounted || token != _listToken) return;
       final message = _friendlyError(error);
@@ -124,13 +138,6 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
       if (_items.isNotEmpty) {
         AppToast.show(context, '刷新失败：$message', error: true);
       }
-      return;
-    }
-
-    final check = await checkFuture;
-    if (!mounted || token != _listToken) return;
-    if (check != null && check.newCount > 0) {
-      AppToast.show(context, '发现 ${check.newCount} 条新通知');
     }
   }
 
@@ -245,6 +252,11 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
 
   Future<void> _openDetail(JwcNoticeSummary item) async {
     unawaited(_repository.markRead(item.id));
+    if (kIsWeb) {
+      // Web 端只保留列表，点击直接新标签页打开学校原站，不请求详情。
+      await openJwcOriginal(context, url: item.url, title: item.title);
+      return;
+    }
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) =>
@@ -252,6 +264,11 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
         settings: RouteSettings(name: '/jwc-notices/${item.id}'),
       ),
     );
+  }
+
+  Future<void> _openOriginalFromList(JwcNoticeSummary item) async {
+    unawaited(_repository.markRead(item.id));
+    await openJwcOriginal(context, url: item.url, title: item.title);
   }
 
   @override
@@ -468,6 +485,9 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
                     item: item,
                     isNew: _repository.isUnread(item.id),
                     onTap: () => unawaited(_openDetail(item)),
+                    onOpenOriginal: kIsWeb
+                        ? null
+                        : () => unawaited(_openOriginalFromList(item)),
                   ),
                 );
               }
@@ -574,11 +594,15 @@ class _JwcNoticeCard extends StatelessWidget {
     required this.item,
     required this.isNew,
     required this.onTap,
+    this.onOpenOriginal,
   });
 
   final JwcNoticeSummary item;
   final bool isNew;
   final VoidCallback onTap;
+
+  /// 原生端列表直接查看原站的兜底入口；Web 端为 null。
+  final VoidCallback? onOpenOriginal;
 
   @override
   Widget build(BuildContext context) {
@@ -632,33 +656,52 @@ class _JwcNoticeCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              Row(
                 children: [
-                  if (categoryLabel.isNotEmpty)
-                    _JwcMetaTag(label: categoryLabel, accent: accent),
-                  if (item.date.isNotEmpty)
-                    Text(
-                      item.date,
-                      style: AppType.caption.copyWith(color: secondary),
-                    ),
-                  if (item.attachmentsCount > 0)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Icon(
-                          Icons.attach_file_rounded,
-                          size: 13,
-                          color: secondary,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          '${item.attachmentsCount}',
-                          style: AppType.caption.copyWith(color: secondary),
-                        ),
+                        if (categoryLabel.isNotEmpty)
+                          _JwcMetaTag(label: categoryLabel, accent: accent),
+                        if (item.date.isNotEmpty)
+                          Text(
+                            item.date,
+                            style: AppType.caption.copyWith(color: secondary),
+                          ),
+                        if (item.attachmentsCount > 0)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.attach_file_rounded,
+                                size: 13,
+                                color: secondary,
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                '${item.attachmentsCount}',
+                                style: AppType.caption.copyWith(
+                                  color: secondary,
+                                ),
+                              ),
+                            ],
+                          ),
                       ],
+                    ),
+                  ),
+                  if (onOpenOriginal != null)
+                    TextButton(
+                      onPressed: onOpenOriginal,
+                      style: TextButton.styleFrom(
+                        foregroundColor: accent,
+                        minimumSize: const Size(0, 30),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('查看原文'),
                     ),
                 ],
               ),
@@ -727,6 +770,7 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
   JwcNoticeDetail? _detail;
   String? _error;
   bool _loading = true;
+  String? _openingAttachment;
 
   @override
   void initState() {
@@ -775,6 +819,78 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
     }
   }
 
+  Future<void> _openOriginal(String raw) async {
+    await openJwcOriginal(
+      context,
+      url: raw.trim(),
+      title: widget.summary.title,
+    );
+  }
+
+  bool _isImageAttachment(String name, Uri uri) {
+    const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp'];
+    final candidates = [name.toLowerCase(), uri.path.toLowerCase()];
+    for (final candidate in candidates) {
+      final path = candidate.split('/').last;
+      for (final extension in imageExtensions) {
+        if (path.endsWith(extension)) return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _openAttachment(JwcNoticeAttachment attachment) async {
+    final url = widget.repository.attachmentUrl(attachment).trim();
+    final name = attachment.name.trim().isEmpty ? '附件' : attachment.name.trim();
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      if (mounted) AppToast.show(context, '附件地址不可用', error: true);
+      return;
+    }
+
+    if (_isImageAttachment(name, uri)) {
+      try {
+        await showImagePreview(context, url: url, title: name);
+      } catch (_) {
+        if (mounted) AppToast.show(context, '图片加载失败', error: true);
+      }
+      return;
+    }
+
+    if (!RuntimeSupport.supportsFileOpen) {
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        '当前平台不支持直接打开附件',
+        error: true,
+        action: SnackBarAction(
+          label: '浏览器打开',
+          onPressed: () => unawaited(_openUrl(url)),
+        ),
+      );
+      return;
+    }
+
+    if (_openingAttachment != null) return;
+    setState(() => _openingAttachment = url);
+    var opened = false;
+    try {
+      opened = await openJwcAttachmentNatively(url: url, fileName: name);
+    } finally {
+      if (mounted) setState(() => _openingAttachment = null);
+    }
+    if (!mounted || opened) return;
+    AppToast.show(
+      context,
+      '无法用系统应用打开附件',
+      error: true,
+      action: SnackBarAction(
+        label: '浏览器打开',
+        onPressed: () => unawaited(_openUrl(url)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
@@ -784,10 +900,10 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
         title: const Text('通知详情'),
         actions: [
           IconButton(
-            tooltip: '打开原文',
+            tooltip: '查看原文',
             onPressed: sourceUrl.isEmpty
                 ? null
-                : () => unawaited(_openUrl(sourceUrl)),
+                : () => unawaited(_openOriginal(sourceUrl)),
             icon: const Icon(Icons.open_in_new_rounded),
           ),
         ],
@@ -817,8 +933,8 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
         ),
         if (sourceUrl.isNotEmpty)
           TextButton(
-            onPressed: () => unawaited(_openUrl(sourceUrl)),
-            child: const Text('打开原文'),
+            onPressed: () => unawaited(_openOriginal(sourceUrl)),
+            child: const Text('查看原文'),
           ),
       ],
     );
@@ -838,6 +954,7 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
         if (entry.key.trim().isNotEmpty && entry.value.trim().isNotEmpty) entry,
     ];
     final attachments = detail.attachments;
+    final imageUrls = detail.imageUrls;
     final sourceUrl = detail.url.trim();
 
     return SingleChildScrollView(
@@ -897,6 +1014,25 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
             )
           else
             _buildNoContentNotice(context, detail),
+          if (imageUrls.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            Text(
+              '图片（${imageUrls.length}）',
+              style: AppType.bodyDense.copyWith(
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary(context),
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (var index = 0; index < imageUrls.length; index++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _JwcInlineImage(
+                  url: imageUrls[index],
+                  title: '图片 ${index + 1} / ${imageUrls.length}',
+                ),
+              ),
+          ],
           if (metaEntries.isNotEmpty) ...[
             const SizedBox(height: 24),
             Text(
@@ -943,11 +1079,14 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
             ),
             const SizedBox(height: 8),
             for (final attachment in attachments)
-              _JwcAttachmentTile(
-                name: attachment.name.isEmpty ? '附件' : attachment.name,
-                onTap: () {
+              Builder(
+                builder: (context) {
                   final url = widget.repository.attachmentUrl(attachment);
-                  unawaited(_openUrl(url));
+                  return _JwcAttachmentTile(
+                    name: attachment.name.isEmpty ? '附件' : attachment.name,
+                    busy: _openingAttachment == url,
+                    onTap: () => unawaited(_openAttachment(attachment)),
+                  );
                 },
               ),
           ],
@@ -957,9 +1096,9 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
             child: OutlinedButton.icon(
               onPressed: sourceUrl.isEmpty
                   ? null
-                  : () => unawaited(_openUrl(sourceUrl)),
+                  : () => unawaited(_openOriginal(sourceUrl)),
               icon: const Icon(Icons.open_in_new_rounded, size: 18),
-              label: const Text('打开原文'),
+              label: const Text('查看原文'),
             ),
           ),
         ],
@@ -1003,10 +1142,15 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
 }
 
 class _JwcAttachmentTile extends StatelessWidget {
-  const _JwcAttachmentTile({required this.name, required this.onTap});
+  const _JwcAttachmentTile({
+    required this.name,
+    required this.onTap,
+    this.busy = false,
+  });
 
   final String name;
   final VoidCallback onTap;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -1018,7 +1162,7 @@ class _JwcAttachmentTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
+          onTap: busy ? null : onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             child: Row(
@@ -1036,12 +1180,70 @@ class _JwcAttachmentTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(
-                  Icons.open_in_new_rounded,
-                  size: 16,
-                  color: AppColors.textSecondary(context),
-                ),
+                if (busy)
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: accent,
+                    ),
+                  )
+                else
+                  Icon(
+                    Icons.open_in_new_rounded,
+                    size: 16,
+                    color: AppColors.textSecondary(context),
+                  ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 原生详情页的正文图片缩略图：按正文顺序展示，点击进入全屏查看器。
+class _JwcInlineImage extends StatelessWidget {
+  const _JwcInlineImage({required this.url, required this.title});
+
+  final String url;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.cardSoft(context),
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () =>
+            unawaited(showImagePreview(context, url: url, title: title)),
+        child: SizedBox(
+          width: double.infinity,
+          height: 220,
+          child: CachedNetworkImage(
+            url: url,
+            fit: BoxFit.contain,
+            placeholder: const Center(child: CircularProgressIndicator()),
+            errorBuilder: (context, error) => Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.broken_image_outlined,
+                    color: AppColors.textSecondary(context),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '图片加载失败',
+                    style: AppType.caption.copyWith(
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -329,4 +329,28 @@ class JwcNoticeDetail {
     if (keys.isEmpty) return group;
     return keys.map(jwcNoticeGroupLabel).where((e) => e.isNotEmpty).join(' / ');
   }
+
+  /// 正文中可展示的远程图片（http/https、去重、过滤源站附件小图标）。
+  ///
+  /// 只用于原生端图片区；Web 端只显示列表，不渲染详情图片。
+  List<String> get imageUrls {
+    final result = <String>[];
+    final pattern = RegExp(
+      r'''<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']''',
+      caseSensitive: false,
+    );
+    for (final match in pattern.allMatches(contentHtml)) {
+      final raw = (match.group(1) ?? '').trim().replaceAll('&amp;', '&');
+      if (raw.isEmpty) continue;
+      final uri = Uri.tryParse(raw);
+      if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+        continue;
+      }
+      if (uri.path.toLowerCase().contains('/themes/default/images/icon_')) {
+        continue;
+      }
+      if (!result.contains(raw)) result.add(raw);
+    }
+    return List<String>.unmodifiable(result);
+  }
 }

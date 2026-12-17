@@ -309,16 +309,31 @@ static const String jwcNoticesBaseUrl = String.fromEnvironment(
 - 本地联调：构建/运行 Web、桌面或模拟器时用 `--dart-define=JWC_NOTICES_BASE_URL=http://127.0.0.1:8787` 覆盖默认地址，不影响正式构建；
 - Android 模拟器访问宿主机用 `http://10.0.2.2:8787`；真机需填宿主机局域网地址或使用正式 HTTPS 域名；
 - `JwcNoticesService` 负责请求与解析，默认走 `managedHttpClient`（content 车道），支持测试注入 `MockClient`；
-- `JwcNoticesRepository` 负责列表/详情缓存、详情记忆缓存、新通知本地状态。
+- `JwcNoticesRepository` 负责列表/详情缓存、详情记忆缓存、新通知本地状态，并保存当前数据版本（服务端 `generated_at`）。
 
 ### 6.2 页面与功能
 
 - 应用中心入口：`feature_entries.dart` 注册 `id: jwc-notices`、label `教务通知`；`feature_launcher.dart` 延迟加载 `JwcNoticesPage`；
-- 列表页：栏目筛选（全部 + `groups` 返回的栏目）、关键词搜索（服务端 `q`）、刷新、20 条分页、加载更多、空/错误状态；
-- 详情页：标题、日期、栏目、摘要、`content_text` 正文、发布信息、附件、打开原文；对 `external/failed/pending` 给出说明并按状态回退原文；
-- App 不使用 `content_html` 渲染（使用纯文本避免 WebView/XSS 面）；附件点击通过 `ExternalLinkService` 打开。
+- 原生列表页：栏目筛选（全部 + `groups` 返回的栏目）、关键词搜索（服务端 `q`）、刷新、20 条分页、加载更多、空/错误状态；每条通知除进入原生详情外，还提供“查看原文”按钮；
+- 原生详情页：标题、日期、栏目、摘要、`content_text` 正文、发布信息、附件、查看原文；对 `external/failed/pending` 给出说明并按状态回退原文；
+- 原生正文图片：从清洗后的 `content_html` 中按出现顺序提取图片（只接受 http/https，去重，过滤附件小图标），在正文下方用原生图片区展示，支持缓存加载、失败占位和点击全屏查看。App 仍不使用 `content_html` 整体渲染正文，避免 WebView/XSS 面；
+- 原生附件：图片附件直接打开图片预览；其它类型附件先下载到临时目录，再交给系统默认程序打开（PDF/Office/压缩包等目前不引入 App 内文档渲染器）；系统应用打不开、或平台不支持文件打开时，提供“浏览器打开”的兜底操作，用户仍可通过“查看原文”查看原文页；
+- “查看原文”：Android / iOS 使用 App 内 WebView 页面，复用 `WebViewBrowserShell`，带可信域名提示、刷新、在浏览器打开、分享、全屏和加载失败重试；非 http/https 导航阻止，原站里的附件下载链接交给系统浏览器；其它原生平台或 Web 直接外部浏览器打开；
+- Web 端：**只保留原生列表**，搜索/栏目筛选/分页/刷新/新通知标志仍可用；点击列表项直接在新标签页打开学校原文，不进入 App 详情页、不请求详情接口、不加载正文图片和附件；点击时更新已读状态。
 
-### 6.3 新通知提示
+### 6.3 请求版本与 CDN 缓存击穿
+
+来源接口早上游目前返回 `Cache-Control: no-store`，但公网经过 CDN 后实际观察到 `max-age=3600`。为兼顾刷新及时性和 CDN 缓存命中，Flutter 请求按版本号参数处理：
+
+1. 进入通知页、应用中心后台检查或刷新时，`JwcNoticesRepository.fetchSource()` 先请求：
+   `GET /api/sources/jwc-notices?_t=<当前毫秒时间戳>`
+   这一步只用于拿到最新的 `generated_at`，避免源目录被 CDN 旧缓存挡住；
+2. 取得 `generated_at` 后作为 `_version`，列表请求带 `v=<generated_at>`（同时保留 `group` / `q` / `limit` / `offset` / `sort`），详情请求带 `v=<generated_at>`；
+3. 同一版本内所有客户端 URL 相同，可命中 CDN；服务端数据更新后 `generated_at` 改变，URL 自动变化，生成新的 CDN 缓存 key，旧缓存不再命中；
+4. 详情内存缓存的 key 带版本，数据更新后不会读取旧详情；`checkForNew()` 默认先刷新源目录再检查新通知；
+5. `v` / `_t` 是未知查询参数，现有只读 API 解析逻辑会忽略；原站 WebView URL 不附加这些参数，保持原文地址不变。
+
+### 6.4 新通知提示
 
 本地状态 key：`jwc_notices_new_state_v1`，保存 `initialized`、`known_ids`（最多 1000）、`unread_ids`（最多 500）。
 
@@ -329,7 +344,7 @@ static const String jwcNoticesBaseUrl = String.fromEnvironment(
   - 通知页横幅“有 N 条新通知待查看”+“全部已读”；
   - 列表项“新”标签与强调边框；
   - 刷新发现新条目时 Toast“发现 N 条新通知”；
-- 打开详情调用 `markRead`，点“全部已读”清空未读；状态跨 App 重启保留；
+- 打开详情、Web 端列表点击原文或原生列表“查看原文”都会调用 `markRead`，点“全部已读”清空未读；状态跨 App 重启保留；
 - 进入应用中心时做一次 10 分钟节流的后台检查（失败静默），打开/刷新通知页时主动检查。
 
 ## 7. 部署形态（当前方案）
@@ -387,7 +402,7 @@ static const String jwcNoticesBaseUrl = String.fromEnvironment(
    ```
    即：即使清洗漏掉内联脚本/事件处理器，CSP 也会阻止执行；`X-Frame-Options: DENY` 防点击劫持/框架嵌套；`Referrer-Policy: no-referrer`；`Permissions-Policy` 禁用摄像头/麦克风/定位。
 4. **JSON 响应**：`Content-Type: application/json; charset=utf-8`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store`；错误信息只含可读文本，不拼接 HTML。
-5. **App 侧**：详情正文用 `SelectableText(content_text)`，不执行 `content_html`；外链统一 `ExternalLinkService` 打开，不注入 WebView；附件只接受 http/https URL。
+5. **App 侧**：详情正文用 `SelectableText(content_text)`，不执行 `content_html`；正文图片只从清洗后的 `<img src>` 提取 http/https 地址并由原生图片组件加载，不渲染任意 HTML；附件只接受 http/https URL；“查看原文”使用带可信域名提示的 WebView 外壳（仅 Android/iOS），阻止非 http/https 导航，其它平台和 Web 回退外部浏览器。图片与附件失败不会影响正文展示，仍可查看原文。
 6. 残留风险：正文中的图片来自源站，控制台会按 `http/https` 加载，存在正常的外部图片请求；仅允许图片，不允许脚本/iframe。以后若 App 要渲染富文本，必须在服务端清洗基础上使用禁止脚本的 WebView/渲染器，不能直接把原始 `content_html` 注入 WebView。
 
 ### 10.2 RCE 与危险执行面

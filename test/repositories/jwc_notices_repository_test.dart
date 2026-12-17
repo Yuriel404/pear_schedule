@@ -56,8 +56,9 @@ class _FakeService extends JwcNoticesService {
     int limit = 20,
     int offset = 0,
     String sort = 'date_desc',
+    String version = '',
   }) async {
-    queryCalls.add('$group|$query|$limit|$offset');
+    queryCalls.add('$group|$query|$limit|$offset|$version');
     final filtered = [
       for (final item in items)
         if (group.isEmpty || item.categories.contains(group)) item,
@@ -77,7 +78,7 @@ class _FakeService extends JwcNoticesService {
   }
 
   @override
-  Future<JwcNoticesSource> fetchSource() async {
+  Future<JwcNoticesSource> fetchSource({String? cacheBuster}) async {
     return JwcNoticesSource(
       id: 'jwc-notices',
       name: '教务通知公告',
@@ -119,7 +120,7 @@ void main() {
       expect(first.baseline, isTrue);
       expect(first.newCount, 0);
       expect(repository.unreadCount, 0);
-      expect(service.queryCalls.last, '||100|0');
+      expect(service.queryCalls.last, '||100|0|2026-12-17T16:54:55+08:00');
 
       service.items = [_notice('3'), _notice('2'), _notice('1')];
       final second = await repository.checkForNew();

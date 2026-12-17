@@ -53,14 +53,27 @@ class JwcNoticesRepository extends ChangeNotifier {
   LinkedHashSet<String> _unreadIds = LinkedHashSet<String>();
   bool _initialized = false;
   DateTime? _lastAutomaticCheckAt;
+  String _version = '';
 
   String get baseUrl => _service.baseUrl;
+
+  /// 当前数据快照版本（服务端 `generated_at`），用于列表/详情请求的 `v` 参数。
+  String get version => _version;
 
   int get unreadCount => _unreadIds.length;
 
   bool isUnread(String id) => _unreadIds.contains(id);
 
-  Future<JwcNoticesSource> fetchSource() => _service.fetchSource();
+  /// 拉取目录并要求最新版本：源目录请求带 `_t` 缓存击穿参数，拿到新的
+  /// `generated_at` 后，后续列表/详情请求使用该版本作为 `v` 参数。
+  Future<JwcNoticesSource> fetchSource() async {
+    final source = await _service.fetchSource(
+      cacheBuster: '${DateTime.now().millisecondsSinceEpoch}',
+    );
+    final generatedAt = source.generatedAt.trim();
+    if (generatedAt.isNotEmpty) _version = generatedAt;
+    return source;
+  }
 
   Future<JwcNoticePage> loadPage({
     String group = '',
@@ -73,15 +86,17 @@ class JwcNoticesRepository extends ChangeNotifier {
       query: query,
       limit: limit,
       offset: offset,
+      version: _version,
     );
   }
 
-  /// 详情在本次进程内只取一次；列表快照更新不影响已打开的详情。
+  /// 详情在本次进程内只取一次；缓存 key 带版本，数据更新后不会读到旧详情。
   Future<JwcNoticeDetail> loadDetail(String id) async {
-    final cached = _detailCache[id];
+    final key = '$_version|$id';
+    final cached = _detailCache[key];
     if (cached != null) return cached;
-    final detail = await _service.fetchDetail(id);
-    _detailCache[id] = detail;
+    final detail = await _service.fetchDetail(id, version: _version);
+    _detailCache[key] = detail;
     return detail;
   }
 
@@ -108,8 +123,15 @@ class JwcNoticesRepository extends ChangeNotifier {
   ///
   /// 新通知会加入未读集合，并持久化到本地；第一次检查只建立已知 ID 基线，
   /// 不把归档中已有的全部文章都标成“新”。
-  Future<JwcNoticesCheckResult> checkForNew() async {
-    final page = await _service.fetchItems(limit: 100, offset: 0);
+  Future<JwcNoticesCheckResult> checkForNew({bool refreshSource = true}) async {
+    if (refreshSource || _version.isEmpty) {
+      await fetchSource();
+    }
+    final page = await _service.fetchItems(
+      limit: 100,
+      offset: 0,
+      version: _version,
+    );
     final ids = [
       for (final item in page.items)
         if (item.id.isNotEmpty) item.id,

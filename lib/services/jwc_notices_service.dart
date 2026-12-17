@@ -22,9 +22,9 @@ class JwcNoticesApiException implements Exception {
 
 /// 读取 `tools/njust-mirrors` 提供的教务通知只读 JSON 接口。
 ///
-/// 默认基址来自 [RemoteEndpoints.jwcNoticesBaseUrl]（本地开发为
-/// `http://127.0.0.1:8787`），后续切换域名时改默认值或使用
-/// `--dart-define=JWC_NOTICES_BASE_URL=https://jwc-info.njust.store`。
+/// 默认基址来自 [RemoteEndpoints.jwcNoticesBaseUrl]（正式部署为
+/// `https://jwc-info.njust.store`），本地联调时用
+/// `--dart-define=JWC_NOTICES_BASE_URL=http://127.0.0.1:8787` 覆盖。
 class JwcNoticesService {
   JwcNoticesService({
     http.Client? client,
@@ -58,8 +58,15 @@ class JwcNoticesService {
   }
 
   /// 数据源目录与栏目列表。
-  Future<JwcNoticesSource> fetchSource() async {
-    final json = await _getJson('/api/sources/$sourceId');
+  ///
+  /// [cacheBuster] 写成 `_t` 查询参数，用于获取最新 `generated_at` 版本；
+  /// 业务数据请求使用版本参数 `v`。
+  Future<JwcNoticesSource> fetchSource({String? cacheBuster}) async {
+    final buster = cacheBuster?.trim() ?? '';
+    final json = await _getJson(
+      '/api/sources/$sourceId',
+      buster.isEmpty ? null : {'_t': buster},
+    );
     try {
       return JwcNoticesSource.fromJson(json);
     } catch (error) {
@@ -69,12 +76,16 @@ class JwcNoticesService {
   }
 
   /// 查询通知列表（摘要）。[group] 为空表示全部栏目；服务端按栏目成员关系筛选。
+  ///
+  /// [version] 是服务端 `generated_at`，非空时写成 `v` 查询参数：同一版本
+  /// 共享缓存，版本更新后自动创建新的 CDN 缓存 key。
   Future<JwcNoticePage> fetchItems({
     String group = '',
     String query = '',
     int limit = 20,
     int offset = 0,
     String sort = 'date_desc',
+    String version = '',
   }) async {
     final params = <String, String>{
       'limit': '$limit',
@@ -85,6 +96,8 @@ class JwcNoticesService {
     if (trimmedGroup.isNotEmpty) params['group'] = trimmedGroup;
     final trimmedQuery = query.trim();
     if (trimmedQuery.isNotEmpty) params['q'] = trimmedQuery;
+    final trimmedVersion = version.trim();
+    if (trimmedVersion.isNotEmpty) params['v'] = trimmedVersion;
     final json = await _getJson('/api/sources/$sourceId/items', params);
     try {
       return JwcNoticePage.fromJson(json);
@@ -95,9 +108,13 @@ class JwcNoticesService {
   }
 
   /// 按通知 ID 读取完整详情。
-  Future<JwcNoticeDetail> fetchDetail(String id) async {
+  Future<JwcNoticeDetail> fetchDetail(String id, {String version = ''}) async {
     final encodedId = Uri.encodeComponent(id.trim());
-    final json = await _getJson('/api/sources/$sourceId/items/$encodedId');
+    final trimmedVersion = version.trim();
+    final json = await _getJson(
+      '/api/sources/$sourceId/items/$encodedId',
+      trimmedVersion.isEmpty ? null : {'v': trimmedVersion},
+    );
     final rawItem = json['item'];
     if (rawItem is! Map) {
       throw const JwcNoticesApiException('没有找到这条通知');

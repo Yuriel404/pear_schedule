@@ -74,18 +74,20 @@ void main() {
         baseUrl: 'http://127.0.0.1:8787/',
       );
 
-      final source = await service.fetchSource();
+      final source = await service.fetchSource(cacheBuster: '1730000000000');
       expect(source.id, 'jwc-notices');
       expect(source.itemCount, 352);
       expect(source.groups.first.key, 'teacher');
       expect(source.groups.first.fetched, 192);
       expect(source.groups.last.total, 137);
+      expect(requests.first.queryParameters['_t'], '1730000000000');
 
       final page = await service.fetchItems(
         group: 'teacher',
         query: '考试',
         limit: 20,
         offset: 20,
+        version: '2026-12-17T16:54:55+08:00',
       );
       expect(page.total, 192);
       expect(page.offset, 20);
@@ -104,10 +106,13 @@ void main() {
       expect(listUri.queryParameters['limit'], '20');
       expect(listUri.queryParameters['offset'], '20');
       expect(listUri.queryParameters['sort'], 'date_desc');
+      expect(listUri.queryParameters['v'], '2026-12-17T16:54:55+08:00');
     });
 
     test('详情解析与附件优先使用本地副本，否则回退原站地址', () async {
+      final requests = <Uri>[];
       final client = MockClient((request) async {
+        requests.add(request.url);
         if (request.url.path == '/api/sources/jwc-notices/items/376422') {
           return _json({
             'source': 'jwc-notices',
@@ -151,7 +156,11 @@ void main() {
         client: client,
         baseUrl: 'http://127.0.0.1:8787',
       );
-      final detail = await service.fetchDetail('376422');
+      final detail = await service.fetchDetail(
+        '376422',
+        version: '2026-12-17T16:54:55+08:00',
+      );
+      expect(requests.single.queryParameters['v'], '2026-12-17T16:54:55+08:00');
       expect(detail.id, '376422');
       expect(detail.hasDetail, isTrue);
       expect(detail.detailStatus, 'ok');

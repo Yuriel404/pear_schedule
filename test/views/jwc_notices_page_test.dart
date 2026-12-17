@@ -51,7 +51,7 @@ class _FakeService extends JwcNoticesService {
   final List<JwcNoticeSummary> items;
 
   @override
-  Future<JwcNoticesSource> fetchSource() async {
+  Future<JwcNoticesSource> fetchSource({String? cacheBuster}) async {
     return JwcNoticesSource(
       id: 'jwc-notices',
       name: '教务通知公告',
@@ -71,6 +71,7 @@ class _FakeService extends JwcNoticesService {
     int limit = 20,
     int offset = 0,
     String sort = 'date_desc',
+    String version = '',
   }) async {
     return JwcNoticePage(
       source: 'jwc-notices',
@@ -83,7 +84,7 @@ class _FakeService extends JwcNoticesService {
   }
 
   @override
-  Future<JwcNoticeDetail> fetchDetail(String id) async {
+  Future<JwcNoticeDetail> fetchDetail(String id, {String version = ''}) async {
     return JwcNoticeDetail(
       id: id,
       title: '新增通知',
