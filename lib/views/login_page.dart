@@ -17,6 +17,7 @@ import '../app/motion_spec.dart';
 import '../app/deferred_navigation.dart';
 import '../app/window_size.dart';
 import '../models/ehall2_personal_data.dart';
+import '../models/ecard_card_balance.dart';
 import '../models/remote_notice.dart';
 import '../services/device_model_service.dart';
 import '../services/ids_login_failure_hint.dart';
@@ -1321,8 +1322,9 @@ class _AccountSectionLabel extends StatelessWidget {
 
 /// ehall2「新个人数据」区块：一卡通 / 校园网 / 图书馆 / 邮箱。
 ///
-/// 登录跳转链已持有 ehall2 会话 Cookie，这里只做两个只读查询（页面配置 +
-/// 各条目明细）；任何失败都整块隐藏，不影响个人信息展示。
+/// 校园网、图书馆、邮箱来自 ehall2「新个人数据」卡片；一卡通余额改由
+/// 一卡通平台（ecard）的校园卡接口读取，取卡账户余额与电子账户余额之和。
+/// 任何失败都整块显示为空占位，不影响个人信息展示。
 /// Web 端受浏览器跨域限制无法直连 ehall2，不展示。
 class _PersonalDataSection extends StatefulWidget {
   const _PersonalDataSection({super.key});
@@ -1333,6 +1335,8 @@ class _PersonalDataSection extends StatefulWidget {
 
 class _PersonalDataSectionState extends State<_PersonalDataSection> {
   List<Ehall2PersonalDataItem>? _items;
+  EcardCardBalance? _cardBalance;
+  bool _cardBalanceDone = false;
 
   Future<void> refresh({bool forceRefresh = false}) async {
     if (!mounted) return;
@@ -1349,6 +1353,15 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
 
   Future<void> _load({bool forceRefresh = false}) async {
     if (!mounted) return;
+    // 两个来源各自更新，一卡通余额慢或失败不拖住另外三个格子。
+    await Future.wait([
+      _loadPersonalData(forceRefresh: forceRefresh),
+      _loadCardBalance(),
+    ]);
+  }
+
+  Future<void> _loadPersonalData({bool forceRefresh = false}) async {
+    if (!mounted) return;
     try {
       final items = await AppScope.of(
         context,
@@ -1358,6 +1371,22 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _items = const []);
+    }
+  }
+
+  Future<void> _loadCardBalance() async {
+    if (!mounted) return;
+    try {
+      final balance = await AppScope.of(context).login.fetchCampusCardBalance();
+      if (!mounted) return;
+      setState(() {
+        _cardBalance = balance;
+        _cardBalanceDone = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      // 失败时保留上一次成功读到的余额；第一次就失败则显示「暂无数据」。
+      setState(() => _cardBalanceDone = true);
     }
   }
 
@@ -1388,9 +1417,27 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
       return SizedBox.shrink();
     }
     final items = _items;
-    final displayItems = (items == null || items.isEmpty)
+    final baseItems = (items == null || items.isEmpty)
         ? _placeholderItems(items == null ? '加载中…' : '暂无数据')
         : items;
+    final cardBalance = _cardBalance;
+    final cardMainInfo = cardBalance != null
+        ? cardBalance.displayText
+        : (_cardBalanceDone ? '暂无数据' : '加载中…');
+    final displayItems = [
+      for (final item in baseItems)
+        if (item.wid == '1')
+          Ehall2PersonalDataItem(
+            wid: item.wid,
+            title: item.title,
+            mainInfo: cardMainInfo,
+            subInfo: '',
+            needRetrieve: '0',
+            extraInfo: '',
+          )
+        else
+          item,
+    ];
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(top: 4, bottom: 4),

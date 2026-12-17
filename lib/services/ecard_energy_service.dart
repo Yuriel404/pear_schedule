@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/dorm_energy.dart';
+import '../models/ecard_card_balance.dart';
 import 'diagnostic_sink.dart';
 import 'njust_session.dart';
 import 'session_persistence.dart';
@@ -233,6 +234,41 @@ class EcardEnergyService {
     );
     final payload = _decode(response, '读取电费余额');
     return DormReading.fromIecResponse(payload, room);
+  }
+
+  /// 读校园卡余额。
+  ///
+  /// 页面上的「卡账户余额」= `db_balance + unsettle_amount`，
+  /// 「电子账户余额」= `elec_accamt`；这里返回两者合计。
+  Future<EcardCardBalance> loadCampusCardBalance() async {
+    final token = await ensureToken();
+    final response = await _session.get(
+      Uri.parse('$ecardOrigin/berserker-app/ykt/tsm/queryCurrentCard'),
+      headers: {
+        'synjones-auth': 'bearer $token',
+        // 与 campus-card-pc 页面一致；该接口不需要 Authorization: Basic。
+        'synAccessSource': 'pc',
+        'Accept': 'application/json, text/plain, */*',
+        'Referer': '$ecardOrigin/campus-card-pc/campusCard',
+      },
+      label: '校园卡余额',
+      // 响应含身份证号、手机号，正文不写进诊断日志。
+      redactResponse: true,
+    );
+    final payload = _decode(response, '读取校园卡余额');
+    final data = payload['data'];
+    if (data is Map) {
+      final retcode = data['retcode'];
+      if (retcode != null && retcode.toString() != '0') {
+        final message = data['errmsg'] ?? payload['msg'] ?? '未知错误';
+        throw DormEnergyException('读取校园卡余额失败：$message');
+      }
+    }
+    final balance = EcardCardBalance.fromResponse(payload);
+    if (balance == null) {
+      throw const DormEnergyException('没有可用的校园卡');
+    }
+    return balance;
   }
 
   // ---------------------------------------------------------------------------

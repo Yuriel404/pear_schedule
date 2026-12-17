@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'repository.dart';
 import '../models/account_type.dart';
 import '../models/ehall2_personal_data.dart';
+import '../models/ecard_card_balance.dart';
 import '../models/saved_account.dart';
 import 'package:flutter/foundation.dart';
 import '../services/account_vault.dart';
@@ -10,9 +11,11 @@ import '../services/account_vault_store.dart';
 import '../services/credential_obfuscation.dart';
 import '../services/demo_data.dart';
 import '../services/demo_session.dart';
+import '../services/ecard_energy_service.dart';
 import '../services/ids_single_session.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
+import '../services/session_persistence.dart';
 
 abstract class AccountRepository extends Repository {
   Uint8List? get loginCaptchaImageBytes;
@@ -101,6 +104,11 @@ abstract class AccountRepository extends Repository {
   Future<List<Ehall2PersonalDataItem>> fetchEhall2PersonalData({
     bool forceRefresh = false,
   });
+
+  /// 查询校园卡余额（一卡通平台，卡账户余额与电子账户余额之和）。
+  ///
+  /// 只读查询；失败时抛异常，由界面决定是否展示。
+  Future<EcardCardBalance> fetchCampusCardBalance();
 
   /// 上一次成功登录的学号，**不随退出登录清除**。
   ///
@@ -223,15 +231,22 @@ class LocalAccountRepository extends AccountRepository {
     this._storage, {
     DemoSession? demoSession,
     DateTime Function()? now,
+    EcardEnergyService? ecardService,
   }) : _demoSession = demoSession,
        _now = now ?? DateTime.now,
+       _ecardService = ecardService,
        _vault = AccountVaultStore(_storage);
   final NjustJwcService _service;
   final PreferencesService _storage;
   final DemoSession? _demoSession;
   final DateTime Function() _now;
+  EcardEnergyService? _ecardService;
   final AccountVaultStore _vault;
   AccountVaultState _vaultState = AccountVaultState.empty;
+
+  EcardEnergyService get _ecard => _ecardService ??= EcardEnergyService(
+    sessionPersistence: PreferencesSessionPersistence(_storage),
+  );
 
   @override
   List<SavedAccount> get savedAccounts => _vaultState.sorted;
@@ -777,6 +792,7 @@ class LocalAccountRepository extends AccountRepository {
       _singleSessionForm = null;
       _loginCaptchaImageBytes = null;
       _service.clearSession();
+      _ecardService?.resetToken();
       _demoSession?.deactivate();
       _restoreDemoSnapshot();
       notifyListeners();
@@ -797,6 +813,7 @@ class LocalAccountRepository extends AccountRepository {
     // 清掉会话 Cookie，防止退出后旧会话仍被复用。
     _hasPersistedSession = false;
     _service.clearSession();
+    _ecardService?.resetToken();
 
     final prefs = await _storage.open();
     await prefs.remove(_usernameKey);
@@ -850,6 +867,27 @@ class LocalAccountRepository extends AccountRepository {
       // 网络或学校接口暂时失败时，宁可继续展示上一份数据，也不把四个格子
       // 突然改成「暂无数据」。
       if (cache != null) return cache.items;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<EcardCardBalance> fetchCampusCardBalance() async {
+    if (isDemoSession) {
+      return const EcardCardBalance(
+        cardAccountCents: 6000,
+        electronicAccountCents: 2640,
+      );
+    }
+    final ecard = _ecard;
+    final hadToken = ecard.hasToken;
+    try {
+      return await ecard.loadCampusCardBalance();
+    } on DormEnergyException {
+      // 票据可能被本应用的电费页换新而顶掉；服务已清掉旧票据，最多重换一次。
+      if (hadToken && !ecard.hasToken) {
+        return ecard.loadCampusCardBalance();
+      }
       rethrow;
     }
   }
