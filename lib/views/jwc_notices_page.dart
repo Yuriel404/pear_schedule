@@ -274,11 +274,6 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
     );
   }
 
-  Future<void> _openOriginalFromList(JwcNoticeSummary item) async {
-    unawaited(_repository.markRead(item.id));
-    await openJwcOriginal(context, url: item.url, title: item.title);
-  }
-
   @override
   Widget build(BuildContext context) {
     final unread = _repository.unreadCount;
@@ -439,7 +434,7 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
 
   Widget _buildBody(BuildContext context) {
     if (_loading && _items.isEmpty) {
-      return const ListSkeleton(itemCount: 5);
+      return const _JwcPulseLoading(itemCount: 5);
     }
     if (_error != null && _items.isEmpty) {
       return _buildError(context);
@@ -493,9 +488,6 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
                     item: item,
                     isNew: _repository.isUnread(item.id),
                     onTap: () => unawaited(_openDetail(item)),
-                    onOpenOriginal: kIsWeb
-                        ? null
-                        : () => unawaited(_openOriginalFromList(item)),
                   ),
                 );
               }
@@ -602,21 +594,16 @@ class _JwcNoticeCard extends StatelessWidget {
     required this.item,
     required this.isNew,
     required this.onTap,
-    this.onOpenOriginal,
   });
 
   final JwcNoticeSummary item;
   final bool isNew;
   final VoidCallback onTap;
 
-  /// 原生端列表直接查看原站的兜底入口；Web 端为 null。
-  final VoidCallback? onOpenOriginal;
-
   @override
   Widget build(BuildContext context) {
     final accent = AppColors.accentDeep(context);
     final secondary = AppColors.textSecondary(context);
-    final summary = item.summary.trim();
     final categoryLabel = item.categoryLabel.isEmpty
         ? item.group
         : item.categoryLabel;
@@ -664,67 +651,36 @@ class _JwcNoticeCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (categoryLabel.isNotEmpty)
-                          _JwcMetaTag(label: categoryLabel, accent: accent),
-                        if (item.date.isNotEmpty)
-                          Text(
-                            item.date,
-                            style: AppType.caption.copyWith(color: secondary),
-                          ),
-                        if (item.attachmentsCount > 0)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.attach_file_rounded,
-                                size: 13,
-                                color: secondary,
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                '${item.attachmentsCount}',
-                                style: AppType.caption.copyWith(
-                                  color: secondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                      ],
+                  if (categoryLabel.isNotEmpty)
+                    _JwcMetaTag(label: categoryLabel, accent: accent),
+                  if (item.date.isNotEmpty)
+                    Text(
+                      item.date,
+                      style: AppType.caption.copyWith(color: secondary),
                     ),
-                  ),
-                  if (onOpenOriginal != null)
-                    TextButton(
-                      onPressed: onOpenOriginal,
-                      style: TextButton.styleFrom(
-                        foregroundColor: accent,
-                        minimumSize: const Size(0, 30),
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: const Text('查看原文'),
+                  if (item.attachmentsCount > 0)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.attach_file_rounded,
+                          size: 13,
+                          color: secondary,
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          '${item.attachmentsCount}',
+                          style: AppType.caption.copyWith(color: secondary),
+                        ),
+                      ],
                     ),
                 ],
               ),
-              if (summary.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  summary,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppType.caption.copyWith(
-                    color: secondary,
-                    height: 1.55,
-                  ),
-                ),
-              ],
             ],
           ),
         ),
@@ -1078,7 +1034,7 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
       body: AppPageBody(
         maxWidth: 840,
         child: _loading && detail == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const _JwcPulseLoading(itemCount: 3)
             : _error != null && detail == null
             ? _buildError(context, sourceUrl)
             : _buildDetail(context, detail!),
@@ -1108,11 +1064,7 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
   }
 
   Widget _buildDetail(BuildContext context, JwcNoticeDetail detail) {
-    final accent = AppColors.accentDeep(context);
     final secondary = AppColors.textSecondary(context);
-    final categoryLabel = detail.categoryLabel.isEmpty
-        ? detail.group
-        : detail.categoryLabel;
     final contentText = detail.contentText.trim();
     final contentBlocks = parseJwcNoticeContent(detail.contentHtml);
     final metaEntries = [
@@ -1141,32 +1093,21 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
               color: AppColors.textPrimary(context),
             ),
           ),
-          if (categoryLabel.isNotEmpty ||
-              detail.date.isNotEmpty ||
-              metaEntries.isNotEmpty) ...[
+          if (metaEntries.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.md),
-            if (metaEntries.isNotEmpty) ...[
-              Text(
-                '发布信息',
-                style: AppType.caption.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: secondary,
-                ),
+            Text(
+              '发布信息',
+              style: AppType.caption.copyWith(
+                fontWeight: FontWeight.w600,
+                color: secondary,
               ),
-              const SizedBox(height: 6),
-            ],
+            ),
+            const SizedBox(height: 6),
             Wrap(
               spacing: AppSpacing.sm,
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (categoryLabel.isNotEmpty)
-                  _JwcMetaTag(label: categoryLabel, accent: accent),
-                if (detail.date.isNotEmpty)
-                  Text(
-                    detail.date,
-                    style: AppType.caption.copyWith(color: secondary),
-                  ),
                 for (final entry in metaEntries)
                   _JwcInfoChip(label: entry.key, value: entry.value),
               ],
@@ -1339,6 +1280,47 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
       child: Text(
         message,
         style: AppType.bodyDense.copyWith(color: secondary, height: 1.6),
+      ),
+    );
+  }
+}
+
+/// 通知页与详情页首屏加载时的脉冲骨架。
+class _JwcPulseLoading extends StatefulWidget {
+  const _JwcPulseLoading({this.itemCount = 5});
+
+  final int itemCount;
+
+  @override
+  State<_JwcPulseLoading> createState() => _JwcPulseLoadingState();
+}
+
+class _JwcPulseLoadingState extends State<_JwcPulseLoading>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat(reverse: true);
+  late final Animation<double> _opacity = Tween<double>(
+    begin: 0.45,
+    end: 1,
+  ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: '正在加载',
+      child: ExcludeSemantics(
+        child: FadeTransition(
+          opacity: _opacity,
+          child: ListSkeleton(itemCount: widget.itemCount),
+        ),
       ),
     );
   }

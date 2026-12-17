@@ -3,14 +3,15 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_typography.dart';
 import '../models/jwc_notice_content.dart';
 
 /// 通知正文中的原生表格。
 ///
 /// 普通表格使用 Flutter `Table`；带 `colspan/rowspan` 的表格用固定列宽的
-/// `Stack` 网格布局，支持横向滚动和合并单元格。单元格文字按实际可用宽度
-/// 自动换行，长表格不会挤在屏幕宽度内。
+/// `Stack` 网格布局，支持合并单元格。表格优先按可用宽度自适应，只有列数
+/// 多到无法在屏幕宽度内保持可读时才启用横向滚动。
 class JwcNoticeTableView extends StatelessWidget {
   const JwcNoticeTableView({super.key, required this.table});
 
@@ -21,51 +22,85 @@ class JwcNoticeTableView extends StatelessWidget {
     if (table.rows.isEmpty || table.columnCount == 0) {
       return const SizedBox.shrink();
     }
-    final baseStyle = AppType.caption.copyWith(
-      color: AppColors.textPrimary(context),
-      height: 1.45,
-    );
-    final headerStyle = baseStyle.copyWith(fontWeight: FontWeight.w700);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available =
+            constraints.maxWidth.isFinite && constraints.maxWidth > 0
+            ? constraints.maxWidth
+            : 600.0;
+        final baseStyle = AppType.caption.copyWith(
+          color: AppColors.textPrimary(context),
+          height: 1.4,
+          fontSize: table.columnCount > 6 ? 11 : 12,
+        );
+        final headerStyle = baseStyle.copyWith(fontWeight: FontWeight.w700);
+        final minimumColumnWidth = table.columnCount <= 4 ? 64.0 : 48.0;
+        final shouldFit = table.columnCount * minimumColumnWidth <= available;
 
-    final tableWidget = table.hasSpans
-        ? _buildMergedTable(context, baseStyle, headerStyle)
-        : _buildPlainTable(context, baseStyle, headerStyle);
+        final content = table.hasSpans
+            ? _buildMergedTable(
+                context,
+                available,
+                shouldFit,
+                baseStyle,
+                headerStyle,
+              )
+            : _buildPlainTable(
+                context,
+                available,
+                shouldFit,
+                baseStyle,
+                headerStyle,
+              );
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: tableWidget,
-      ),
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: shouldFit
+              ? content
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: content,
+                ),
+        );
+      },
     );
   }
 
   Widget _buildPlainTable(
     BuildContext context,
+    double available,
+    bool shouldFit,
     TextStyle baseStyle,
     TextStyle headerStyle,
   ) {
-    final widths = List<double>.filled(table.columnCount, 76);
+    final lengths = List<int>.filled(table.columnCount, 1);
     for (final row in table.rows) {
       for (var column = 0; column < row.cells.length; column++) {
-        if (column >= widths.length) break;
-        widths[column] = math.max(
-          widths[column],
-          _estimatedColumnWidth(row.cells[column].text),
+        if (column >= lengths.length) break;
+        lengths[column] = math.max(
+          lengths[column],
+          row.cells[column].text.runes.length,
         );
       }
     }
-
+    final weights = [for (final length in lengths) _textWeight(length)];
+    final preferredWidths = [
+      for (final length in lengths) _preferredWidth(length),
+    ];
     final borderColor = AppColors.divider(context);
     final headerBackground = AppColors.cardSoft(context);
+    final cellPadding = table.columnCount > 5 ? 6.0 : 8.0;
+
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(AppRadius.small),
       child: Table(
         border: TableBorder.all(color: borderColor, width: 0.7),
         defaultVerticalAlignment: TableCellVerticalAlignment.middle,
         columnWidths: {
-          for (var column = 0; column < widths.length; column++)
-            column: FixedColumnWidth(widths[column]),
+          for (var column = 0; column < table.columnCount; column++)
+            column: shouldFit
+                ? FlexColumnWidth(weights[column])
+                : FixedColumnWidth(preferredWidths[column]),
         },
         children: [
           for (final row in table.rows)
@@ -76,10 +111,10 @@ class JwcNoticeTableView extends StatelessWidget {
               children: [
                 for (var column = 0; column < table.columnCount; column++)
                   _buildCell(
-                    context,
                     column < row.cells.length ? row.cells[column] : null,
                     baseStyle,
                     headerStyle,
+                    cellPadding,
                   ),
               ],
             ),
@@ -89,13 +124,13 @@ class JwcNoticeTableView extends StatelessWidget {
   }
 
   Widget _buildCell(
-    BuildContext context,
     JwcNoticeTableCell? cell,
     TextStyle baseStyle,
     TextStyle headerStyle,
+    double padding,
   ) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: padding, vertical: padding),
       alignment: Alignment.centerLeft,
       child: Text(
         cell?.text ?? '',
@@ -106,28 +141,40 @@ class JwcNoticeTableView extends StatelessWidget {
 
   Widget _buildMergedTable(
     BuildContext context,
+    double available,
+    bool shouldFit,
     TextStyle baseStyle,
     TextStyle headerStyle,
   ) {
-    final widths = List<double>.filled(table.columnCount, 76);
+    final lengths = List<int>.filled(table.columnCount, 1);
     for (final placement in table.placements) {
-      final estimated = _estimatedColumnWidth(placement.cell.text);
+      final units = placement.cell.text.runes.length;
       if (placement.cell.colspan == 1) {
-        widths[placement.column] = math.max(
-          widths[placement.column],
-          estimated,
-        );
+        lengths[placement.column] = math.max(lengths[placement.column], units);
       } else {
-        final share = (estimated / placement.cell.colspan).clamp(76.0, 240.0);
+        final perColumn = math.max(3, (units / placement.cell.colspan).ceil());
         for (
           var column = placement.column;
           column < placement.column + placement.cell.colspan &&
               column < table.columnCount;
           column++
         ) {
-          widths[column] = math.max(widths[column], share);
+          lengths[column] = math.max(lengths[column], perColumn);
         }
       }
+    }
+    final weights = [for (final length in lengths) _textWeight(length)];
+    final preferredWidths = [
+      for (final length in lengths) _preferredWidth(length),
+    ];
+    final widths = <double>[];
+    if (shouldFit) {
+      final totalWeight = weights.fold<double>(0, (sum, w) => sum + w);
+      for (final weight in weights) {
+        widths.add(available * weight / totalWeight);
+      }
+    } else {
+      widths.addAll(preferredWidths);
     }
 
     final rowHeights = List<double>.filled(table.rows.length, 40);
@@ -173,7 +220,7 @@ class JwcNoticeTableView extends StatelessWidget {
     final cardBackground = AppColors.card(context);
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(AppRadius.small),
       child: SizedBox(
         width: totalWidth,
         height: totalHeight,
@@ -213,10 +260,9 @@ class JwcNoticeTableView extends StatelessWidget {
     );
   }
 
-  double _estimatedColumnWidth(String text) {
-    final units = text.runes.length;
-    return (76 + units * 7.5).clamp(76.0, 240.0);
-  }
+  double _textWeight(int units) => (0.8 + units * 0.12).clamp(1.0, 3.5);
+
+  double _preferredWidth(int units) => (72 + units * 7.5).clamp(76.0, 240.0);
 
   double _span(List<double> values, int start, int count) {
     var total = 0.0;
