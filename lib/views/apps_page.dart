@@ -906,7 +906,7 @@ class _AppsPageState extends State<AppsPage> {
         return '专注与休息交替计时';
       case '计算器':
         return '原机面板科学计算器';
-      case '校园工具':
+      case '地图校历':
         return '校园日历与校园地图';
       case '常用链接':
         return '常用链接入口';

@@ -111,7 +111,7 @@ const featureEntries = <FeatureEntry>[
   ),
   FeatureEntry(
     id: 'campus-tools',
-    data: QuickEntryData('校园工具', Icons.explore_rounded),
+    data: QuickEntryData('地图校历', Icons.explore_rounded),
   ),
   FeatureEntry(
     id: 'common-links',

@@ -110,7 +110,7 @@ final List<SettingsSearchEntry> _settingsSearchEntries = [
     builder: (_) => const WeekChangeSettingsPage(),
   ),
   SettingsSearchEntry(
-    label: '校园工具',
+    label: '地图校历',
     description: '校园日历、校园地图等工具入口',
     icon: Icons.explore_outlined,
     keywords: const ['校园', '地图', '日历', '工具'],

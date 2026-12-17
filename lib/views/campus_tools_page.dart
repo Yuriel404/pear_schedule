@@ -192,7 +192,7 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('校园工具'),
+        title: const Text('地图校历'),
         backgroundColor: Colors.transparent,
       ),
       body: RefreshIndicator(

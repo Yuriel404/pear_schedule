@@ -282,7 +282,7 @@ void openFeatureEntry(BuildContext context, FeatureEntry entry) {
     return;
   }
 
-  if (label == '校园工具') {
+  if (label == '地图校历') {
     opened();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
