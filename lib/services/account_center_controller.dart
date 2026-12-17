@@ -59,8 +59,13 @@ class AccountCenterController extends ChangeNotifier {
   static const String pendingStateKey = 'account_center.pkce_state';
   static const String pendingVerifierKey = 'account_center.pkce_verifier';
 
-  /// 用户中心客户端标识。需与用户中心后台注册的应用名一致。
-  static const String defaultClientId = 'app_course';
+  /// 用户中心应用（Casdoor 控制台「梨课程」应用）的 Client ID。
+  ///
+  /// 取的是 Casdoor 应用编辑页 OIDC/OAuth 标签里的「Client ID」，不是应用名；
+  /// 该应用已登记回调 `https://course.njust.store/` 与 `likecheng://oauth/account`，
+  /// 授权类型为 Authorization Code 与 Refresh Token。客户端是 PKCE 公共客户端，
+  /// 不持有也不发送 Client Secret。
+  static const String defaultClientId = 'c42fd7e2a1dca9af833a';
 
   /// 建号这张票据向学校系统申请的 `service`。
   ///

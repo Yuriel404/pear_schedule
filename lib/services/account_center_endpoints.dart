@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 /// 账号中心相关的外部地址，集中一处，避免散落在界面里。
 ///
-/// 回调地址必须与 Casdoor 后台 `app_course` 的 Redirect URLs 完全一致：多一个
+/// 回调地址必须与 Casdoor 后台「梨课程」应用（Client ID 见 controller）的 Redirect URLs 完全一致：多一个
 /// 尾斜杠、少一个路径段都会被拒。
 class AccountCenterEndpoints {
   const AccountCenterEndpoints._();
