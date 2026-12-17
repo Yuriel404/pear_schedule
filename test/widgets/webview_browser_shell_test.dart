@@ -44,11 +44,17 @@ void main() {
     expect(find.text('计算器'), findsOneWidget);
     expect(find.text('calc-cnx.njust.store'), findsOneWidget);
     expect(find.textContaining('可信网站'), findsNothing);
-    expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.open_in_browser_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.share_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.fullscreen_rounded), findsOneWidget);
+    expect(find.byTooltip('更多'), findsOneWidget);
+    expect(find.byIcon(Icons.more_vert_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.refresh_rounded), findsNothing);
     expect(find.text('网页内容'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    expect(find.text('刷新'), findsOneWidget);
+    expect(find.text('在浏览器中打开'), findsOneWidget);
+    expect(find.text('分享'), findsOneWidget);
+    expect(find.text('全屏'), findsOneWidget);
   });
 
   testWidgets('不可信主机：显示警告条幅并写明内容来自哪个 host', (tester) async {
@@ -61,7 +67,7 @@ void main() {
     expect(find.text('计算器'), findsOneWidget);
   });
 
-  testWidgets('浏览器打开、分享、全屏与返回按钮触发对应回调', (tester) async {
+  testWidgets('更多菜单中的操作与返回按钮触发对应回调', (tester) async {
     var reloaded = 0;
     var opened = 0;
     var shared = 0;
@@ -76,18 +82,21 @@ void main() {
       onBack: () => backed++,
     );
 
-    expect(find.byTooltip('重新加载'), findsOneWidget);
-    expect(find.byTooltip('在浏览器中打开'), findsOneWidget);
-    expect(find.byTooltip('分享'), findsOneWidget);
-    expect(find.byTooltip('全屏'), findsOneWidget);
-    expect(find.byTooltip('返回'), findsOneWidget);
+    Future<void> selectMenu(String label) async {
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
 
-    await tester.tap(find.byIcon(Icons.refresh_rounded));
-    await tester.tap(find.byIcon(Icons.open_in_browser_rounded));
-    await tester.tap(find.byIcon(Icons.share_outlined));
-    await tester.tap(find.byIcon(Icons.fullscreen_rounded));
+    expect(find.byTooltip('更多'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsOneWidget);
+    await selectMenu('刷新');
+    await selectMenu('在浏览器中打开');
+    await selectMenu('分享');
+    await selectMenu('全屏');
     await tester.tap(find.byIcon(Icons.arrow_back_rounded));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(reloaded, 1);
     expect(opened, 1);

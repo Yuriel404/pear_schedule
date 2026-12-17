@@ -5,8 +5,8 @@ import '../app/motion_spec.dart';
 
 /// 应用内 WebView 的统一浏览器外壳。
 ///
-/// 顶部显示页面标题与当前主机名小字，以及「重新加载 / 在浏览器中打开 / 分享 /
-/// 全屏」四个操作；当前主机不可信时，在内容上方常驻一条警告条幅。进入全屏后
+/// 顶部显示页面标题与当前主机名小字；刷新、在浏览器中打开、分享、全屏统一收进
+/// 右上角「更多」菜单；当前主机不可信时，在内容上方常驻一条警告条幅。进入全屏后
 /// 隐藏标题栏，只保留右上角的退出全屏按钮。
 ///
 /// 外壳只负责展示，不持有 [WebViewController]；当前主机、是否可信、加载进度与
@@ -123,31 +123,53 @@ class WebViewBrowserShell extends StatelessWidget {
         scheme: scheme,
       ),
       actions: [
-        _BarAction(
-          icon: Icons.refresh_rounded,
-          tooltip: '重新加载',
-          onPressed: onReload,
-        ),
-        _BarAction(
-          icon: Icons.open_in_browser_rounded,
-          tooltip: '在浏览器中打开',
-          onPressed: onOpenInBrowser,
-        ),
-        _BarAction(
-          icon: Icons.share_outlined,
-          tooltip: '分享',
-          onPressed: onShare,
-        ),
-        _BarAction(
-          icon: Icons.fullscreen_rounded,
-          tooltip: '全屏',
-          onPressed: onToggleFullscreen,
+        PopupMenuButton<_BrowserAction>(
+          tooltip: '更多',
+          icon: const Icon(Icons.more_vert_rounded),
+          onSelected: (action) {
+            switch (action) {
+              case _BrowserAction.reload:
+                onReload();
+              case _BrowserAction.openInBrowser:
+                onOpenInBrowser();
+              case _BrowserAction.share:
+                onShare();
+              case _BrowserAction.fullscreen:
+                onToggleFullscreen();
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem(
+              value: _BrowserAction.reload,
+              child: _MenuActionRow(icon: Icons.refresh_rounded, label: '刷新'),
+            ),
+            PopupMenuItem(
+              value: _BrowserAction.openInBrowser,
+              child: _MenuActionRow(
+                icon: Icons.open_in_browser_rounded,
+                label: '在浏览器中打开',
+              ),
+            ),
+            PopupMenuItem(
+              value: _BrowserAction.share,
+              child: _MenuActionRow(icon: Icons.share_outlined, label: '分享'),
+            ),
+            PopupMenuItem(
+              value: _BrowserAction.fullscreen,
+              child: _MenuActionRow(
+                icon: Icons.fullscreen_rounded,
+                label: '全屏',
+              ),
+            ),
+          ],
         ),
         const SizedBox(width: 4),
       ],
     );
   }
 }
+
+enum _BrowserAction { reload, openInBrowser, share, fullscreen }
 
 class _PageTitle extends StatelessWidget {
   const _PageTitle({
@@ -198,26 +220,16 @@ class _PageTitle extends StatelessWidget {
   }
 }
 
-class _BarAction extends StatelessWidget {
-  const _BarAction({
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
+class _MenuActionRow extends StatelessWidget {
+  const _MenuActionRow({required this.icon, required this.label});
 
   final IconData icon;
-  final String tooltip;
-  final VoidCallback onPressed;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: tooltip,
-      onPressed: onPressed,
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-      iconSize: 21,
-      icon: Icon(icon),
+    return Row(
+      children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)],
     );
   }
 }

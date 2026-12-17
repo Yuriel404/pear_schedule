@@ -79,6 +79,7 @@ class _JwcNoticeWebViewPageState extends State<JwcNoticeWebViewPage> {
   String? _failure;
   late Uri _entryUri;
   late Uri _currentUri;
+  late String _displayTitle;
   bool _isFullscreen = false;
 
   @override
@@ -86,6 +87,8 @@ class _JwcNoticeWebViewPageState extends State<JwcNoticeWebViewPage> {
     super.initState();
     _entryUri = Uri.tryParse(widget.url.trim()) ?? Uri();
     _currentUri = _entryUri;
+    final initialTitle = widget.title.trim();
+    _displayTitle = initialTitle.isEmpty ? '查看原文' : initialTitle;
     if (jwcWebViewSupported) {
       unawaited(_boot());
     } else {
@@ -140,9 +143,24 @@ class _JwcNoticeWebViewPageState extends State<JwcNoticeWebViewPage> {
     }
   }
 
-  void _handlePageFinished(String url) {
+  Future<void> _handlePageFinished(String url) async {
     _progress.value = 100;
     _updateCurrentUri(url);
+    await _refreshPageTitle();
+  }
+
+  Future<void> _refreshPageTitle() async {
+    final controller = _controller;
+    if (controller == null) return;
+    try {
+      final pageTitle = (await controller.getTitle())?.trim() ?? '';
+      if (!mounted || pageTitle.isEmpty || pageTitle == _displayTitle) {
+        return;
+      }
+      setState(() => _displayTitle = pageTitle);
+    } catch (_) {
+      // 某些页面拿不到 document.title 时保留文章标题兜底。
+    }
   }
 
   void _handleUrlChange(UrlChange change) {
@@ -291,7 +309,7 @@ class _JwcNoticeWebViewPageState extends State<JwcNoticeWebViewPage> {
         unawaited(_handleBack());
       },
       child: WebViewBrowserShell(
-        title: '查看原文',
+        title: _displayTitle,
         host: host,
         trusted: isTrustedWebHost(host),
         progress: _progress,
