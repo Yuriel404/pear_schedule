@@ -39,7 +39,7 @@ void main() {
     final uri = Uri.parse(
       CalculatorPage.calculatorUrl,
     ).replace(queryParameters: {'embed': '1'});
-    expect(uri.host, 'calculator.weo.asia');
+    expect(uri.host, 'calc-cnx.njust.store');
     expect(uri.path, '/app/');
     expect(uri.queryParameters['embed'], '1');
   });

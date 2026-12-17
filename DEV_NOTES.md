@@ -83,6 +83,23 @@
   诊断工具（诊断日志 / 网络诊断）。
 - HarmonyOS 子工程（`harmonyos_app/`）仍是旧的关于弹窗，未同步迁移。
 
+## 计算器 WebView：可信提示与浏览器工具栏
+
+- 计算器地址切到梨课程自建镜像 `https://calc-cnx.njust.store/app/`，加载时仍拼
+  `?embed=1`；网页本体在 `fx991cnx-web`，不在本仓库。
+- `views/calculator_page.dart` 改用统一外壳 `widgets/webview_browser_shell.dart`：
+  标题下小字显示当前 `Uri.host`，顶部提供重新加载、在浏览器打开、分享、全屏。
+  全屏隐藏标题栏并用 `immersiveSticky` 隐藏系统栏，右上角浮出退出全屏；返回键
+  优先退出全屏，其次回退网页历史，最后退出页面。
+- 可信判断在 `services/trusted_web_host.dart`：`njust.store` 及子域、
+  `njust.edu.cn` 及子域、`202.119.0.0/16`。其它主机在内容上方显示「内容来自
+  host，不是……可信网站」常驻警告条幅；全屏下也保留。
+- WebView 内的 http(s) 链接不再强制跳系统浏览器，留在页内并走可信提示；
+  非 http(s) scheme 直接拦截。
+- 流畅性处理：进度用 `ValueNotifier` 只驱动顶部细进度条，不整页重建；WebView
+  固定在同一个 key 与位置，警告、加载失败遮罩、全屏切换都不重建底层 WebView；
+  失败重试复用当前地址，不再强制回到计算器首页。
+
 # v1.1.9（开发中）
 
 ## 课表纵向布局：午休 / 晚休格子
