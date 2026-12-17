@@ -204,7 +204,7 @@ Flutter App（教务通知功能）
 | `categories` | 所属栏目成员列表；分类筛选按成员判断 |
 | `summary` | 页面 `meta description` 摘要，可为空 |
 | `content_text` | 正文纯文本；表格按「单元格 \| 单元格」逐行输出，列表以 `- ` 开头，图片为 `[图片：alt]` |
-| `content_html` | 清洗后的正文 HTML，保留表格/列表/图片/链接；只存清洗结果，不存原始危险 HTML |
+| `content_html` | 清洗后的正文 HTML，保留表格/列表/图片/链接；内嵌 PDF 播放器会被替换为不含脚本的 `<span data-jwc-pdf-url="..." data-jwc-pdf-title="..."></span>` 占位；只存清洗结果，不存原始危险 HTML |
 | `meta` | 发布部门、发布者、发布时间、作者、审核人、编辑等键值（不收录浏览次数） |
 | `attachments` | 附件元数据；默认 `{name,url}`；下载模式增加 `file/bytes/sha256/download_status/download_error` |
 | `has_detail` | 是否已有可用详情 |
@@ -251,8 +251,9 @@ Flutter App（教务通知功能）
 
 ### 4.5 正文清洗与发布
 
-- `lib/content.js`：白名单标签/属性清洗，移除 `script/style/iframe/object/embed/form/input` 等标签和所有 `on*`、`style`、`srcdoc` 属性；链接/图片补绝对地址；限制为 http/https（链接另允许 mailto）；保留表格 `colspan/rowspan` 等结构属性；
-- 控制台再次做客户端白名单清洗；
+- `lib/content.js`：白名单标签/属性清洗，移除 `script/style/iframe/object/embed/form/input` 等标签和所有 `on*`、`style`、`srcdoc` 属性；链接/图片补绝对地址；限制为 http/https（链接另允许 mailto）；保留表格 `colspan/rowspan` 等结构属性；仅允许 `span` 上的安全 PDF 占位属性 `data-jwc-pdf-url` / `data-jwc-pdf-title`，并在清洗时再次校验 PDF URL；
+- `sources/jwc-notices/parse.js` 解析 `wp_pdf_player` 与 PDF iframe 时，把播放器节点原位替换为上述安全占位；同一 PDF 仍按原逻辑提取到 `attachments`；
+- 控制台再次做客户端白名单清洗；但 App 不会把 `content_html` 当 HTML 执行，而是解析成文本、图片、表格、内嵌 PDF 块；
 - `lib/publish.js`：先写临时文件再 rename；空列表、非裁剪导致的条数下降会拒绝覆盖；两份文件写入顺序为 `items.json` 再 `index.json`。
 
 ## 5. 接口规约
@@ -315,10 +316,10 @@ static const String jwcNoticesBaseUrl = String.fromEnvironment(
 
 - 应用中心入口：`feature_entries.dart` 注册 `id: jwc-notices`、label `教务通知`；`feature_launcher.dart` 延迟加载 `JwcNoticesPage`；
 - 原生列表页：栏目筛选（全部 + `groups` 返回的栏目）、关键词搜索（服务端 `q`）、刷新、20 条分页、加载更多、空/错误状态；每条通知除进入原生详情外，还提供“查看原文”按钮；
-- 原生详情页：标题、日期、栏目、摘要、正文、发布信息、附件、查看原文；对 `external/failed/pending` 给出说明并按状态回退原文；
-- 原生正文：使用 `package:html` 把清洗后的 `content_html` 拆成文本块与表格块（不执行 HTML、不渲染任意标签），按原文顺序原生渲染；表格支持横向滚动、自动换行，以及 `colspan/rowspan` 合并单元格；`content_html` 为空时才退回 `content_text` 纯文本；
-- 原生正文图片：从清洗后的 `content_html` 中按出现顺序提取图片（只接受 http/https，去重，过滤附件小图标），在正文下方用原生图片区展示，支持缓存加载、失败占位和点击全屏查看。App 仍不使用 WebView 渲染正文，避免 XSS 面；
-- 原生附件：图片附件直接打开图片预览；其它类型附件点击后先弹出操作菜单（“下载并打开” / “在浏览器中打开”），下载时显示文件名与进度弹窗，下载完成后交给系统默认程序打开（PDF/Office/压缩包等目前不引入 App 内文档渲染器）；下载失败、没有可用系统应用或平台不支持文件打开时给出明确提示，并提供“浏览器打开”的兜底操作，用户始终可通过“查看原文”查看原文页；
+- 原生详情页：标题、日期、栏目、正文、发布信息、附件、查看原文；不再展示列表用的 `summary` 摘要；对 `external/failed/pending` 给出说明并按状态回退原文；
+- 原生正文：使用 `package:html` 把清洗后的 `content_html` 按原文顺序拆成文本、图片、表格、内嵌 PDF 内容块（不执行 HTML、不渲染任意标签）；表格支持横向滚动、自动换行和 `colspan/rowspan` 合并单元格；图片按原文位置插入，点击全屏查看，并过滤附件小图标；`content_html` 为空时才退回 `content_text` 纯文本；
+- 内嵌 PDF：解析安全的 `span[data-jwc-pdf-url]` 占位为正文 PDF 块，在原文对应位置用 App 内原生 PDF 预览器展示（`pdfx`），支持缩放、滚动、全屏和加载失败重试；没有正文文字、只有 PDF 的通知也在文章页直接显示 PDF 预览；同一 PDF 仍保留在 `attachments` 中；
+- 原生附件：图片附件直接打开图片预览；PDF 附件提供“应用内预览”并用 `JwcPdfViewerPage` 打开；其它附件点击后先弹出操作菜单（“下载并打开” / “在浏览器中打开”），下载时显示文件名与进度弹窗，下载完成后交给系统默认程序打开；下载失败、没有可用系统应用或平台不支持文件打开时给出明确提示，并提供“浏览器打开”的兜底操作，用户始终可通过“查看原文”查看原文页；
 - “查看原文”：Android / iOS 使用 App 内 WebView 页面，复用 `WebViewBrowserShell`。标题栏优先显示当前网页 `document.title`（加载前用列表文章标题兜底），下方显示当前主机与可信提示；刷新、在浏览器打开、分享、全屏统一收进右上角“更多”菜单，全屏时保留退出全屏按钮；支持加载进度、加载失败重试和非 http/https 导航阻止，原站里的附件下载链接交给系统浏览器；其它原生平台或 Web 直接外部浏览器打开；
 - Web 端：**只保留原生列表**，搜索/栏目筛选/分页/刷新/新通知标志仍可用；点击列表项直接在新标签页打开学校原文，不进入 App 详情页、不请求详情接口、不加载正文图片和附件；点击时更新已读状态。
 
