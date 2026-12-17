@@ -21,6 +21,7 @@ import '../models/ecard_card_balance.dart';
 import '../models/remote_notice.dart';
 import '../services/device_model_service.dart';
 import '../services/ids_login_failure_hint.dart';
+import '../services/image_save_service.dart';
 import '../services/ids_single_session.dart';
 import '../services/ids_single_session_hint.dart';
 import '../services/oauth_navigation.dart';
@@ -2676,6 +2677,7 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
   String _status = '';
   Timer? _timer;
   bool _busy = false;
+  bool _savingCard = false;
   bool _expired = false;
   int _elapsedSeconds = 0;
 
@@ -2756,36 +2758,78 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
     }
   }
 
+  /// 把当前登录卡片渲染成 PNG；尚未排版完成时等待一帧。
+  Future<Uint8List?> _captureCardPng() async {
+    await WidgetsBinding.instance.endOfFrame;
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    if (!mounted) return null;
+    final boundary =
+        _cardKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (boundary == null) return null;
+    final image = await boundary.toImage(pixelRatio: 3);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    return data?.buffer.asUint8List();
+  }
+
+  /// 保存登录卡片图片，不自动打开分享面板。
+  Future<void> _saveCard() async {
+    if (_savingCard || _link == null) return;
+    setState(() => _savingCard = true);
+    try {
+      final bytes = await _captureCardPng();
+      if (!mounted) return;
+      if (bytes == null) {
+        AppToast.show(context, '生成登录卡片失败，请重试', error: true);
+        return;
+      }
+      final result = await saveImageToGallery(
+        bytes: bytes,
+        fileName: '梨课程免密登录.png',
+        sourceUrl: '',
+        mimeType: 'image/png',
+      );
+      if (!mounted) return;
+      final text = _clipboardText(_link!);
+      AppToast.show(
+        context,
+        result.message,
+        duration: const Duration(seconds: 5),
+        action: result.saved
+            ? SnackBarAction(
+                label: '分享',
+                onPressed: () => unawaited(_shareCard(text)),
+              )
+            : null,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        '保存登录卡片失败：${error.toString().replaceFirst('Exception: ', '')}',
+        error: true,
+      );
+    } finally {
+      if (mounted) setState(() => _savingCard = false);
+    }
+  }
+
   /// 分享登录卡片（二维码 + 全部说明）；拿不到二维码时退回纯文本。
   Future<void> _shareCard(String text) async {
     try {
-      // 卡片是随 setState 才入树的：等一帧再留一点余量，确保已经画完。
-      await WidgetsBinding.instance.endOfFrame;
-      await Future<void>.delayed(const Duration(milliseconds: 120));
+      final bytes = await _captureCardPng();
       if (!mounted) return;
-      final boundary =
-          _cardKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
-      if (boundary == null) {
+      if (bytes == null) {
         await _shareText(text);
         return;
       }
-      final image = await boundary.toImage(pixelRatio: 3);
-      final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (data == null) {
-        await _shareText(text);
-        return;
-      }
-      if (!mounted) return;
       final box = context.findRenderObject() as RenderBox?;
       final result = await SharePlus.instance.share(
         ShareParams(
           files: [
-            XFile.fromData(
-              data.buffer.asUint8List(),
-              name: '梨课程免密登录.png',
-              mimeType: 'image/png',
-            ),
+            XFile.fromData(bytes, name: '梨课程免密登录.png', mimeType: 'image/png'),
           ],
+          fileNameOverrides: const ['梨课程免密登录.png'],
           text: text,
           subject: '梨课程免密登录',
           sharePositionOrigin: box == null
@@ -3160,6 +3204,24 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
                   ),
                 ),
               ),
+              if (_link != null) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _savingCard || _busy
+                        ? null
+                        : () => unawaited(_saveCard()),
+                    icon: Icon(
+                      kIsWeb ? Icons.download_rounded : Icons.save_alt_rounded,
+                      size: 18,
+                    ),
+                    label: Text(
+                      _savingCard ? '正在保存…' : (kIsWeb ? '下载登录卡片' : '保存登录卡片'),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 4),
               Row(
                 children: [

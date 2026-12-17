@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +9,8 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../services/diagnostic_export_service.dart';
 import '../services/diagnostic_log.dart';
+import '../services/export_delivery.dart';
+import '../services/file_save_service.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -83,12 +88,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     );
   }
 
-  /// 导出为 txt 文件：Web 端直接下载，其他平台调用系统分享。
-  /// 长文本不适合放剪贴板，只有平台不支持分享文件时才退回复制。
-  ///
-  /// 分享面板会盖住 App，且 `share()` 要等用户操作后才返回，
-  /// 所以提示返回给调用方就近常驻展示，而不是只弹 SnackBar。
-  Future<String?> _shareReport(String content, {required String prefix}) async {
+  /// 保存为 txt：Web 直接下载，其余平台打开系统保存位置选择框。
+  Future<String?> _saveReport(String content, {required String prefix}) async {
     final fileName = DiagnosticExportService.fileNameFor(prefix: prefix);
     try {
       if (kIsWeb) {
@@ -98,6 +99,28 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         );
         return downloaded ? '已下载：$fileName' : '下载失败：$fileName（请重试）';
       }
+      final saved = await saveFileBytes(
+        Uint8List.fromList(utf8.encode(content)),
+        fileName: fileName,
+        mimeType: 'text/plain',
+        dialogTitle: '保存诊断日志',
+      );
+      return saved.message;
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          '保存失败：${error.toString().replaceFirst('Exception: ', '')}',
+          copyFallback: content,
+        );
+      }
+      return null;
+    }
+  }
+
+  /// 把 txt 文件作为附件交给系统分享；不隐式保存到用户目录。
+  Future<String?> _shareReport(String content, {required String prefix}) async {
+    final fileName = DiagnosticExportService.fileNameFor(prefix: prefix);
+    try {
       final result = await _exporter.shareAsTextFile(
         content,
         fileName: fileName,
@@ -109,7 +132,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     } catch (error) {
       if (mounted) {
         _showMessage(
-          '当前平台无法导出文件：${error.toString().replaceFirst('Exception: ', '')}',
+          '当前平台无法分享文件：${error.toString().replaceFirst('Exception: ', '')}',
           copyFallback: content,
         );
       }
@@ -117,32 +140,44 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     }
   }
 
-  Future<void> _shareAll() async {
+  Future<void> _exportAll(ExportDelivery delivery) async {
     final appVersion = await AppScope.of(context).about.localVersion();
     if (!mounted) return;
-    final confirmed = await _confirmShare();
+    final confirmed = await _confirmExport(delivery);
     if (!confirmed || !mounted) return;
     setState(() => _exportHint = '正在导出…');
     final report = await _log.buildReport(appVersion: appVersion);
     if (!mounted) return;
-    final hint = await _shareReport(report, prefix: 'njust_diagnostic');
+    final hint = delivery == ExportDelivery.save
+        ? await _saveReport(report, prefix: 'njust_diagnostic')
+        : await _shareReport(report, prefix: 'njust_diagnostic');
     if (!mounted) return;
     setState(() => _exportHint = hint);
   }
 
-  Future<bool> _confirmShare() async {
+  Future<bool> _confirmExport(ExportDelivery delivery) {
+    final saving = delivery == ExportDelivery.save || kIsWeb;
     return showAppConfirmDialog(
       context,
-      title: kIsWeb ? '下载诊断日志' : '分享诊断日志',
-      message: kIsWeb
-          ? '将导出为 txt 文件并开始下载，可直接发送给作者。\n\n'
-                '日志按原样导出，未做脱敏：含完整的请求与响应，'
-                '可能带有账号、密码、Cookie 以及课程、教师等信息，请谨慎分享。'
-          : '将导出为 txt 文件并打开系统分享面板，可直接发送给作者。\n\n'
-                '日志按原样导出，未做脱敏：含完整的请求与响应，'
-                '可能带有账号、密码、Cookie 以及课程、教师等信息，请谨慎分享。',
-      confirmLabel: kIsWeb ? '导出并下载' : '导出并分享',
+      title: saving ? '保存诊断日志' : '分享诊断日志',
+      message:
+          '将导出为 txt 文件并${saving ? (kIsWeb ? '开始下载' : '让你选择保存位置') : '打开系统分享面板'}，'
+          '可直接发送给作者。\n\n'
+          '日志按原样导出，未做脱敏：含完整的请求与响应，'
+          '可能带有账号、密码、Cookie 以及课程、教师等信息，请谨慎分享。',
+      confirmLabel: saving ? (kIsWeb ? '导出并下载' : '导出并保存') : '导出并分享',
     );
+  }
+
+  Future<String?> _exportEntry(
+    DiagnosticEntry entry,
+    ExportDelivery delivery,
+  ) async {
+    final report = _log.buildEntryReport(entry);
+    if (delivery == ExportDelivery.save) {
+      return _saveReport(report, prefix: 'njust_diagnostic_entry');
+    }
+    return _shareReport(report, prefix: 'njust_diagnostic_entry');
   }
 
   @override
@@ -156,13 +191,30 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             title: const Text('诊断日志'),
             backgroundColor: Colors.transparent,
             actions: [
-              IconButton(
-                tooltip: kIsWeb ? '导出全部并下载' : '导出全部并分享',
-                onPressed: entries.isEmpty ? null : _shareAll,
-                icon: Icon(
-                  kIsWeb ? Icons.download_rounded : Icons.ios_share_rounded,
+              if (!kIsWeb)
+                IconButton(
+                  tooltip: '保存全部日志',
+                  onPressed: entries.isEmpty
+                      ? null
+                      : () => unawaited(_exportAll(ExportDelivery.save)),
+                  icon: const Icon(Icons.download_rounded),
                 ),
-              ),
+              if (!kIsWeb)
+                IconButton(
+                  tooltip: '分享全部日志',
+                  onPressed: entries.isEmpty
+                      ? null
+                      : () => unawaited(_exportAll(ExportDelivery.share)),
+                  icon: const Icon(Icons.ios_share_rounded),
+                )
+              else
+                IconButton(
+                  tooltip: '下载全部日志',
+                  onPressed: entries.isEmpty
+                      ? null
+                      : () => unawaited(_exportAll(ExportDelivery.save)),
+                  icon: const Icon(Icons.download_rounded),
+                ),
               IconButton(
                 tooltip: '清空',
                 onPressed: entries.isEmpty ? null : _confirmClear,
@@ -198,10 +250,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 padding: const EdgeInsets.only(top: 10),
                 child: _DiagnosticCard(
                   entry: entry,
-                  onShare: () => _shareReport(
-                    _log.buildEntryReport(entry),
-                    prefix: 'njust_diagnostic_entry',
-                  ),
+                  onSave: () => _exportEntry(entry, ExportDelivery.save),
+                  onShare: () => _exportEntry(entry, ExportDelivery.share),
                 ),
               );
             },
@@ -353,9 +403,12 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
-            onPressed: _shareAll,
-            icon: const Icon(Icons.ios_share_rounded, size: 18),
-            label: const Text('导出并分享全部日志'),
+            onPressed: () => unawaited(_exportAll(ExportDelivery.save)),
+            icon: Icon(
+              kIsWeb ? Icons.download_rounded : Icons.save_alt_rounded,
+              size: 18,
+            ),
+            label: Text(kIsWeb ? '下载全部日志' : '保存全部日志'),
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.accentButtonSurface(context),
               foregroundColor: Colors.white,
@@ -363,6 +416,17 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             ),
           ),
         ),
+        if (!kIsWeb) ...[
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => unawaited(_exportAll(ExportDelivery.share)),
+              icon: const Icon(Icons.ios_share_rounded, size: 18),
+              label: const Text('分享全部日志'),
+            ),
+          ),
+        ],
         if (_exportHint != null) ...[
           const SizedBox(height: 10),
           Container(
@@ -390,11 +454,18 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
 }
 
 class _DiagnosticCard extends StatefulWidget {
-  const _DiagnosticCard({required this.entry, required this.onShare});
+  const _DiagnosticCard({
+    required this.entry,
+    required this.onSave,
+    required this.onShare,
+  });
 
   final DiagnosticEntry entry;
 
-  /// 触发导出分享，返回要就近展示的提示。
+  /// 保存这一条日志，返回要就近展示的提示。
+  final Future<String?> Function() onSave;
+
+  /// 分享这一条日志，返回要就近展示的提示。
   final Future<String?> Function() onShare;
 
   @override
@@ -403,17 +474,17 @@ class _DiagnosticCard extends StatefulWidget {
 
 class _DiagnosticCardState extends State<_DiagnosticCard> {
   String? _hint;
-  bool _sharing = false;
+  bool _busy = false;
 
-  Future<void> _handleShare() async {
+  Future<void> _handle(Future<String?> Function() action) async {
     setState(() {
-      _sharing = true;
+      _busy = true;
       _hint = '正在导出…';
     });
-    final hint = await widget.onShare();
+    final hint = await action();
     if (!mounted) return;
     setState(() {
-      _sharing = false;
+      _busy = false;
       _hint = hint;
     });
   }
@@ -498,16 +569,30 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: _sharing ? null : _handleShare,
+                    onPressed: _busy
+                        ? null
+                        : () => unawaited(_handle(widget.onSave)),
                     icon: Icon(
-                      kIsWeb ? Icons.download_rounded : Icons.ios_share_rounded,
+                      kIsWeb ? Icons.download_rounded : Icons.save_alt_rounded,
                       size: 16,
                     ),
                     label: Text(
-                      _sharing ? '导出中…' : (kIsWeb ? '导出并下载' : '导出这条并分享'),
+                      _busy ? '导出中…' : (kIsWeb ? '下载' : '保存'),
                     ),
                   ),
                 ),
+                if (!kIsWeb) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () => unawaited(_handle(widget.onShare)),
+                      icon: const Icon(Icons.ios_share_rounded, size: 16),
+                      label: const Text('分享'),
+                    ),
+                  ),
+                ],
               ],
             ),
             if (_hint != null) ...[

@@ -12,7 +12,9 @@ import '../app/app_scope.dart';
 import '../models/remote_feature_flags.dart';
 import '../services/backup_service.dart';
 import '../services/dev_mode_service.dart';
+import '../services/export_delivery.dart';
 import '../services/external_link_service.dart';
+import '../services/file_save_service.dart';
 import '../widgets/cloud_backup_restore_sheet.dart';
 import 'baidu_cloud_backup_card.dart';
 import 'github_release_backup_card.dart';
@@ -101,7 +103,8 @@ class _BackupPageState extends State<BackupPage> {
     super.dispose();
   }
 
-  void _toast(String message) => AppToast.show(context, message);
+  void _toast(String message, {SnackBarAction? action}) =>
+      AppToast.show(context, message, action: action);
 
   /// 读取云端开关原值（不含开发模式覆盖），供面板展示「云端：开启 / 关闭」。
   Future<void> _loadCloudFlags({bool force = false}) async {
@@ -292,7 +295,7 @@ class _BackupPageState extends State<BackupPage> {
     false => _FlagChoice.forceOff,
   };
 
-  Future<void> _export() async {
+  Future<void> _export(ExportDelivery delivery) async {
     final choice = await _promptBackupPassword(cloud: false);
     if (choice == null || !mounted) return;
     final password = choice.password;
@@ -301,31 +304,67 @@ class _BackupPageState extends State<BackupPage> {
       final result = await _service.export(password: password);
       if (!mounted) return;
       final name = BackupService.fileNameFor(DateTime.now());
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [
-            XFile.fromData(
-              result.bytes,
-              name: name,
-              mimeType: BackupService.mimeType,
-            ),
-          ],
-          fileNameOverrides: [name],
-          // 浏览器里没有可用的分享目标时（桌面 Chrome / Edge），
-          // 让 share_plus 退回「下载文件」，否则导出会什么都不发生。
-          downloadFallbackEnabled: true,
-        ),
-      );
+      if (delivery == ExportDelivery.save) {
+        final saved = await saveFileBytes(
+          result.bytes,
+          fileName: name,
+          mimeType: BackupService.mimeType,
+          dialogTitle: '保存备份文件',
+        );
+        if (!mounted) return;
+        setState(() => _busy = false);
+        _toast(
+          saved.saved
+              ? '${saved.message}\n已生成 ${result.report.entryCount} 项数据，'
+                    '${(result.bytes.length / 1024).toStringAsFixed(1)} KB'
+              : saved.message,
+          action: saved.saved
+              ? SnackBarAction(
+                  label: '分享',
+                  onPressed: () => unawaited(_shareBackup(result.bytes, name)),
+                )
+              : null,
+        );
+        return;
+      }
+      final shared = await _shareBackup(result.bytes, name);
       if (!mounted) return;
       setState(() => _busy = false);
-      _toast(
-        '已生成 ${result.report.entryCount} 项数据，'
-        '${(result.bytes.length / 1024).toStringAsFixed(1)} KB',
-      );
+      if (shared) {
+        _toast(
+          '已生成 ${result.report.entryCount} 项数据，'
+          '${(result.bytes.length / 1024).toStringAsFixed(1)} KB',
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
-      _toast('导出失败：${error.toString().replaceFirst('Exception: ', '')}');
+      _toast(
+        '${delivery == ExportDelivery.save ? '保存' : '分享'}失败：'
+        '${error.toString().replaceFirst('Exception: ', '')}',
+      );
+    }
+  }
+
+  Future<bool> _shareBackup(Uint8List bytes, String name) async {
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(bytes, name: name, mimeType: BackupService.mimeType),
+          ],
+          fileNameOverrides: [name],
+          // 浏览器里没有可用的分享目标时（桌面 Chrome / Edge），
+          // 让 share_plus 退回「下载文件」，否则分享会什么都不发生。
+          downloadFallbackEnabled: true,
+        ),
+      );
+      return true;
+    } catch (error) {
+      if (mounted) {
+        _toast('分享失败：${error.toString().replaceFirst('Exception: ', '')}');
+      }
+      return false;
     }
   }
 
@@ -635,12 +674,25 @@ class _BackupPageState extends State<BackupPage> {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: _busy ? null : () => unawaited(_export()),
+                  onPressed: _busy
+                      ? null
+                      : () => unawaited(_export(ExportDelivery.save)),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.accentButtonSurface(context),
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 13),
                   ),
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('生成并保存'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => unawaited(_export(ExportDelivery.share)),
                   icon: const Icon(Icons.ios_share_rounded, size: 18),
                   label: const Text('生成并分享'),
                 ),

@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -5,15 +9,17 @@ import '../app/app_scope.dart';
 import '../models/course_block_data.dart';
 import '../services/calendar_export_service.dart';
 import '../services/diagnostic_export_service.dart' show shareOriginOf;
+import '../services/file_save_service.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 
 /// 课表导出为 .ics 日历文件。
 ///
 /// 入口在设置页「课表显示」分组。导出的是一份标准 iCalendar 文件，
-/// 优先交给系统日历应用打开；没有可用应用时回退到分享面板，
-/// Web 上不支持分享文件时会自动降级为下载。
+/// 可以另存到用户选择的位置，也可以交给系统日历打开；没有可用应用时
+/// 回退到分享面板。
 ///
 /// 这里只保存「本次会话」的范围与提醒选择，不写入设置：这类一次性
 /// 导出选项持久化后反而容易被遗忘，下次导出时沿用旧范围更容易出错。
@@ -211,21 +217,47 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
               _buildCard(
                 context,
                 title: '导出',
-                subtitle: '生成 .ics 文件，优先用日历应用打开',
+                subtitle: '生成 .ics 文件，可保存或交给日历应用',
                 children: [
                   _buildNote(
                     context,
                     text:
-                        '会先尝试唤起系统日历打开；没有可用的日历应用时，'
-                        '再回退到分享面板（可发给 QQ / 微信 / 文件管理）。'
+                        '“保存 .ics 文件”可选择保存位置；“用日历打开 / 分享”会先尝试'
+                        '唤起系统日历，没有可用的日历应用时再回退到分享面板。'
                         '重复导入同一份课表会覆盖旧日程，不会叠出重复课表。',
                   ),
                   const SizedBox(height: 14),
-                  Builder(
-                    builder: (buttonContext) {
-                      return SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
+                  SizedBox(
+                    width: double.infinity,
+                    child: Builder(
+                      builder: (buttonContext) {
+                        return FilledButton.icon(
+                          onPressed: canExport && !exporting
+                              ? () => _export(
+                                  buttonContext,
+                                  courses: courses,
+                                  startDate: startDate,
+                                  eventCount: eventCount,
+                                  save: true,
+                                )
+                              : null,
+                          icon: Icon(
+                            exporting
+                                ? Icons.hourglass_top_rounded
+                                : Icons.download_rounded,
+                            size: 18,
+                          ),
+                          label: Text(exporting ? '正在导出…' : '保存 .ics 文件'),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Builder(
+                      builder: (buttonContext) {
+                        return OutlinedButton.icon(
                           onPressed: canExport && !exporting
                               ? () => _export(
                                   buttonContext,
@@ -240,10 +272,10 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                                 : Icons.event_available_rounded,
                             size: 18,
                           ),
-                          label: Text(exporting ? '正在导出…' : '导出并打开'),
-                        ),
-                      );
-                    },
+                          label: Text(exporting ? '正在导出…' : '用日历打开 / 分享'),
+                        );
+                      },
+                    ),
                   ),
                   if (resultHint != null) ...[
                     const SizedBox(height: 12),
@@ -265,21 +297,24 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
   }
 
   Future<void> _export(
-    BuildContext context, {
+    BuildContext buttonContext, {
     required List<CourseBlockData> courses,
     required DateTime startDate,
     required int eventCount,
+    bool save = false,
   }) async {
     final schedule = AppScope.of(context).schedule;
     // 分享面板的锚点在点击那一刻取：await 之后这个 context 可能已经失效。
-    final shareOrigin = shareOriginOf(context);
+    final shareOrigin = shareOriginOf(buttonContext);
     final confirmed = await showAppConfirmDialog(
-      context,
-      title: '生成日历文件',
-      message:
-          '将生成包含 $eventCount 个日程的 .ics 文件，并优先用系统日历打开。\n\n'
-          '文件内容包含课程名、教师、上课地点等课表信息，请谨慎分享。',
-      confirmLabel: '导出',
+      buttonContext,
+      title: save ? '保存日历文件' : '生成日历文件',
+      message: save
+          ? '将生成包含 $eventCount 个日程的 .ics 文件，并让你选择保存位置。\n\n'
+                '文件内容包含课程名、教师、上课地点等课表信息，请谨慎分享。'
+          : '将生成包含 $eventCount 个日程的 .ics 文件，并优先用系统日历打开。\n\n'
+                '文件内容包含课程名、教师、上课地点等课表信息，请谨慎分享。',
+      confirmLabel: save ? '保存' : '导出',
     );
     if (!confirmed || !mounted) return;
 
@@ -299,9 +334,43 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
         // 每周都要用当周的真实形态：局部调整过时间/地点的课程才不会导错。
         resolve: (course, week) => schedule.effectiveCourse(course, week: week),
       );
-      final opened = await exporter.tryOpenIcsFile(content, fileName: fileName);
+      final opened = save
+          ? false
+          : await exporter.tryOpenIcsFile(content, fileName: fileName);
       final String hint;
-      if (opened) {
+      if (save) {
+        final saved = await saveFileBytes(
+          Uint8List.fromList(utf8.encode(content)),
+          fileName: fileName,
+          mimeType: 'text/calendar',
+          dialogTitle: '保存日历文件',
+        );
+        hint = saved.message;
+        if (mounted) {
+          AppToast.show(
+            context,
+            saved.message,
+            duration: const Duration(seconds: 5),
+            action: saved.saved
+                ? SnackBarAction(
+                    label: '分享',
+                    onPressed: () => unawaited(
+                      _shareSavedIcs(content, fileName, shareOrigin),
+                    ),
+                  )
+                : null,
+          );
+        }
+        if (!saved.saved) {
+          if (!mounted) return;
+          setState(() {
+            exporting = false;
+            resultHint = hint;
+          });
+          _notify('保存日历文件  失败', detail: hint);
+          return;
+        }
+      } else if (opened) {
         hint = '已打开日历文件：$fileName，请在日历应用中确认导入';
       } else {
         final result = await exporter.shareIcsFile(
@@ -316,21 +385,45 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
         exporting = false;
         resultHint = hint;
       });
-      _notify('导出日历  完成', detail: hint);
+      _notify(save ? '保存日历文件  完成' : '导出日历  完成', detail: hint);
     } catch (error) {
       if (!mounted) return;
       final message = error.toString().replaceFirst('Exception: ', '');
       setState(() {
         exporting = false;
-        resultHint = '导出失败：$message';
+        resultHint = '${save ? '保存' : '导出'}失败：$message';
       });
-      _notify('导出日历  失败', detail: message);
+      _notify(save ? '保存日历文件  失败' : '导出日历  失败', detail: message);
     }
   }
 
   String _calendarName(String? semesterName) {
     final semester = semesterName?.trim() ?? '';
     return semester.isEmpty ? '梨课程课表' : '梨课程课表 $semester';
+  }
+
+  Future<void> _shareSavedIcs(
+    String content,
+    String fileName,
+    Rect? shareOrigin,
+  ) async {
+    try {
+      final result = await exporter.shareIcsFile(
+        content,
+        fileName: fileName,
+        sharePositionOrigin: shareOrigin,
+      );
+      if (!mounted) return;
+      final hint = CalendarExportService.describeResult(result, fileName);
+      setState(() => resultHint = hint);
+    } catch (error) {
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        '分享失败：${error.toString().replaceFirst('Exception: ', '')}',
+        error: true,
+      );
+    }
   }
 
   void _notify(String action, {String? detail}) {

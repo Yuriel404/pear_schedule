@@ -7,6 +7,9 @@ import '../app/app_colors.dart';
 /// 用枚举而不是下标数字：菜单项的顺序即使用户看惯了也不该被代码顺序绑住，
 /// 顺序调整时改枚举声明即可，回调里的分支不用跟着重排。
 enum ScheduleMoreAction {
+  /// 保存课表图片到用户选择的位置或系统相册。
+  save,
+
   /// 分享课表图片。
   share,
 
@@ -108,6 +111,10 @@ List<PopupMenuEntry<ScheduleMoreAction>> scheduleMoreMenuItems(
           label: peersVisible ? '调整叠加显示' : '叠加同学课表',
         ),
       ),
+    const PopupMenuItem<ScheduleMoreAction>(
+      value: ScheduleMoreAction.save,
+      child: _MenuItemRow(icon: Icons.download_rounded, label: '保存课表图片'),
+    ),
     const PopupMenuItem<ScheduleMoreAction>(
       value: ScheduleMoreAction.share,
       child: _MenuItemRow(icon: Icons.ios_share_rounded, label: '分享课表图片'),
