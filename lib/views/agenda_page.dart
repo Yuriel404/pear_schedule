@@ -510,6 +510,7 @@ class _AgendaPageState extends State<AgendaPage> {
     final viewModel = AppScope.of(context).agenda;
     final choice = await showAppSheet<AgendaEntryKind>(
       context: context,
+      showDragHandle: false,
       backgroundColor: Colors.transparent,
       // 用 Material 而不是带底色的 Container：ListTile 的点击水波画在最近的
       // Material 上，隔着 DecoratedBox 会看不见（调试模式会直接断言失败）。

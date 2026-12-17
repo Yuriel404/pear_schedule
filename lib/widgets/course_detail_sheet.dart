@@ -50,6 +50,7 @@ Future<void> showCourseDetailSheet(
   return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
+    showDragHandle: false,
     backgroundColor: Colors.transparent,
     builder: (context) {
       // 高度随内容自适应，最多占屏 88%，内容不多时不留大片空白。

@@ -32,6 +32,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('编辑弹层只保留卡片内拖拽条，系统拖拽条关闭', (tester) async {
+    await pumpEditor(
+      tester,
+      AgendaEntry(
+        id: 'e-drag',
+        kind: AgendaEntryKind.todo,
+        title: '交作业',
+        date: date,
+        createdAt: DateTime(2026, 11, 1),
+      ),
+    );
+
+    final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
+    expect(sheet.showDragHandle, isFalse);
+  });
+
   testWidgets('有时刻的日程显示提醒选项，可多选', (tester) async {
     await pumpEditor(
       tester,

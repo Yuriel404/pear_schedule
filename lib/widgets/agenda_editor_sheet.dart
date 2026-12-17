@@ -32,6 +32,7 @@ Future<AgendaEditorResult?> showAgendaEditor(
   return showAppSheet<AgendaEditorResult>(
     context: context,
     isScrollControlled: true,
+    showDragHandle: false,
     backgroundColor: Colors.transparent,
     builder: (context) => _AgendaEditorSheet(
       initial: initial,
@@ -548,6 +549,7 @@ class _AgendaEditorSheetState extends State<_AgendaEditorSheet> {
   Future<void> _pickCourse() async {
     final selected = await showAppSheet<_CourseOption>(
       context: context,
+      showDragHandle: false,
       backgroundColor: Colors.transparent,
       // 用 Material 而不是带底色的 Container：ListTile 的点击水波画在最近的
       // Material 上，隔着 DecoratedBox 会看不见（调试模式会直接断言失败）。

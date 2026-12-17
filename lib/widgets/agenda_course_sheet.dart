@@ -21,6 +21,7 @@ Future<void> showAgendaCourseSheet(
 }) {
   return showAppSheet<void>(
     context: context,
+    showDragHandle: false,
     backgroundColor: Colors.transparent,
     builder: (context) {
       final accent = AppColors.accentDeep(context);

@@ -305,6 +305,7 @@ class _AdvancedSearchButton extends StatelessWidget {
           onPressed: () => showAppSheet<void>(
             context: context,
             isScrollControlled: true,
+            showDragHandle: false,
             backgroundColor: Colors.transparent,
             builder: (sheetContext) =>
                 _AdvancedFilterSheet(viewModel: viewModel),

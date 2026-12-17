@@ -1046,6 +1046,7 @@ void showCourseQueryDetails(
   );
   showAppSheet<void>(
     context: context,
+    showDragHandle: false,
     backgroundColor: Colors.transparent,
     builder: (sheetContext) {
       return Container(
