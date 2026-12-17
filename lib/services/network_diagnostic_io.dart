@@ -29,6 +29,8 @@ class NetworkDiagnosticService {
     this.retryDelay = const Duration(milliseconds: 400),
     this.port = 443,
     this.concurrency = 2,
+    this.portTimeout = const Duration(seconds: 3),
+    this.portConcurrency = 4,
   });
 
   /// DNS 解析超时。
@@ -52,6 +54,12 @@ class NetworkDiagnosticService {
   /// 并发上限：避免诊断本身同时发起大量连接。
   final int concurrency;
 
+  /// 单个 TCP 端口连接的超时时间。
+  final Duration portTimeout;
+
+  /// 端口矩阵的并发上限（仅 TCP 连接，不含 TLS/HTTP）。
+  final int portConcurrency;
+
   /// 与教务 / IDS 请求完全一致的 User-Agent。
   ///
   /// 诊断的目的是「复现 App 访问学校站点时的真实链路」：UA 若与业务请求不同，
@@ -74,6 +82,64 @@ class NetworkDiagnosticService {
       onStart: onStart,
       onResult: onResult,
     );
+  }
+
+  /// 检测一组目标的常用 TCP 端口；只做三次握手，不发送业务数据。
+  Future<List<NetworkPortResult>> diagnosePorts(
+    List<NetworkPortTarget> targets, {
+    void Function(NetworkPortTarget target, int port)? onStart,
+    void Function(NetworkPortResult result)? onResult,
+  }) {
+    return runNetworkPortDiagnostic(
+      targets,
+      _probePort,
+      concurrency: portConcurrency,
+      onStart: onStart,
+      onResult: onResult,
+    );
+  }
+
+  Future<NetworkPortResult> _probePort(
+    NetworkPortTarget target,
+    int port,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    try {
+      final socket = await Socket.connect(
+        target.host,
+        port,
+        timeout: portTimeout,
+      );
+      socket.destroy();
+      stopwatch.stop();
+      return NetworkPortResult(
+        target: target,
+        port: port,
+        status: NetworkPortStatus.open,
+        durationMs: stopwatch.elapsedMilliseconds,
+      );
+    } catch (error) {
+      stopwatch.stop();
+      final message = error.toString().toLowerCase();
+      final NetworkPortStatus status;
+      if (looksLikeNetworkTimeout(error)) {
+        status = NetworkPortStatus.timeout;
+      } else if (message.contains('refused') ||
+          message.contains('rejected') ||
+          message.contains('actively denied')) {
+        status = NetworkPortStatus.closed;
+      } else {
+        status = NetworkPortStatus.unreachable;
+      }
+      return NetworkPortResult(
+        target: target,
+        port: port,
+        status: status,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorType: error.runtimeType.toString(),
+        errorMessage: error.toString(),
+      );
+    }
   }
 
   /// 检测单个目标。

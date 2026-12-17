@@ -35,6 +35,8 @@ import '../models/free_classroom_entry.dart';
 import '../models/schedule_result.dart';
 import '../models/schedule_xls_models.dart';
 import '../models/score_entry.dart';
+import '../models/credential_models.dart';
+import 'credential_lifecycle.dart';
 import 'app_user_agent.dart';
 import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic_http_client.dart';
@@ -58,6 +60,30 @@ import 'webvpn_service.dart';
 // `import 'services/njust_jwc_service.dart'` 的调用方不用改。
 export 'session_exception.dart' show SessionExpiredException;
 
+/// 解析 CAS `serviceValidate` 响应里的登录账号。
+///
+/// 只有同时出现 `authenticationSuccess` 和非空的 `<cas:user>` 才算校验成功；
+/// 单独 HTTP 200 不代表票据有效（CAS 失败时也返回 200）。
+String? parseCasValidationUser(String body) {
+  if (!body.contains('authenticationSuccess')) return null;
+  final match = RegExp(r'<cas:user>([^<]+)</cas:user>').firstMatch(body);
+  final user = match?.group(1)?.trim();
+  return user == null || user.isEmpty ? null : user;
+}
+
+/// 凭据测试阶段申请 ST 的结果；只有确实收到 CAS 响应才允许判定 CASTGC 失效。
+class _ServiceTicketIssue {
+  const _ServiceTicketIssue({
+    required this.ticket,
+    required this.message,
+    required this.receivedResponse,
+  });
+
+  final String? ticket;
+  final String message;
+  final bool receivedResponse;
+}
+
 class NjustJwcService {
   NjustJwcService({
     NjustSession Function()? sessionFactory,
@@ -66,6 +92,7 @@ class NjustJwcService {
     DemoSession? demoSession,
     PreferencesService? preferences,
     ExamInfoService? examInfoService,
+    this.credentialSink,
   }) : _sessionFactory =
            sessionFactory ?? (() => NjustSession(diagnostics: diagnostics)),
        _diagnostics = diagnostics,
@@ -75,6 +102,9 @@ class NjustJwcService {
        _examInfoService = examInfoService ?? const ExamInfoService();
   final NjustSession Function() _sessionFactory;
   final DiagnosticLog? _diagnostics;
+
+  /// 凭据生命周期事件的接收端（只传状态/摘要，不传票据原文）。
+  CredentialLifecycleSink? credentialSink;
 
   /// 研究生考试座位号查询；测试可注入假的实现。
   final ExamInfoService _examInfoService;
@@ -142,6 +172,9 @@ class NjustJwcService {
 
   /// 统一身份认证（CAS）根地址：取票据、校验票据、二维码登录都挂在这里。
   static const _authserverBase = 'https://ids.njust.edu.cn/authserver';
+
+  /// 凭据自检使用的 service：ehall 登录入口，能反映学校 CAS 对 App 登录态的认可。
+  static const _casDiagnosticService = 'https://ehall2.njust.edu.cn/login';
   static const _graduateServiceShowUrl =
       'https://ehall2.njust.edu.cn/serviceShow?isMobile=0&serviceId=854314156332171264';
   static const _graduateMenuBaseUrl = 'https://yjs.njust.edu.cn/Gstudent/';
@@ -524,7 +557,7 @@ class NjustJwcService {
       }
 
       // 复用成功：刷新保存时间，延长可复用窗口。
-      await _persistSession();
+      await _persistSession(reason: '复用本地会话');
       _recordSessionReuse('复用本地会话成功，跳过统一身份认证');
       return true;
     } catch (error) {
@@ -799,15 +832,62 @@ class NjustJwcService {
     );
   }
 
-  Future<void> _persistSession() async {
-    final persistence = _sessionPersistence;
-    if (persistence == null) return;
-    // 会话必须与学号绑定落盘，否则下次复用时无法校验归属，只能当作不可复用。
+  Future<void> _persistSession({String reason = '登录会话已保存'}) async {
+    // 会话必须与学号绑定；学号缺失时仍让内存态同步给凭据日志，
+    // 只是不做跨启动落盘，避免归属变成未知。
     final username = _activeUsername;
-    if (username == null || username.isEmpty) return;
     final cookies = _session?.exportSessionCookies() ?? const [];
     if (cookies.isEmpty) return;
-    await persistence.write(username: username, cookies: cookies);
+    if (username != null && username.isNotEmpty) {
+      await _sessionPersistence?.write(username: username, cookies: cookies);
+    }
+    await credentialSink?.syncCookies(
+      cookies,
+      username: username,
+      reason: reason,
+    );
+  }
+
+  /// 读取本机当前可见的会话 Cookie 快照。
+  ///
+  /// 优先读内存中的活动会话；没有活动会话时回退到落盘的会话存档（只读）。
+  /// Web 端上游 Cookie 在代理服务端，[CredentialCookieSnapshot.localCookiesVisible]
+  /// 会明确为 false，页面据此显示“平台不支持”，不伪造空会话结论。
+  Future<CredentialCookieSnapshot> readCredentialCookieSnapshot({
+    String reason = '读取本地会话',
+  }) async {
+    if (isDemoSession) {
+      return CredentialCookieSnapshot(
+        cookies: const [],
+        username: DemoSession.studentId,
+        demo: true,
+      );
+    }
+    final active = _session?.exportSessionCookies() ?? const [];
+    if (active.isNotEmpty) {
+      return CredentialCookieSnapshot(
+        cookies: active,
+        username: _activeUsername,
+        localCookiesVisible: true,
+      );
+    }
+    if (kIsWeb) {
+      return CredentialCookieSnapshot(
+        cookies: const [],
+        username: _activeUsername,
+        localCookiesVisible: false,
+      );
+    }
+    try {
+      final saved = await _sessionPersistence?.read();
+      return CredentialCookieSnapshot(
+        cookies: saved?.cookies ?? const [],
+        username: saved?.username ?? _activeUsername,
+        localCookiesVisible: true,
+      );
+    } catch (_) {
+      return const CredentialCookieSnapshot(cookies: []);
+    }
   }
 
   Future<List<ScoreEntry>> fetchScores({bool jitter = false}) {
@@ -3830,7 +3910,13 @@ class NjustJwcService {
     _courseLocationFilterOptions = null;
     _clearPendingIdsAuth();
     clearQrLogin();
-    if (clearPersisted) unawaited(_clearPersistedSession());
+    if (clearPersisted) {
+      unawaited(_clearPersistedSession());
+      unawaited(
+        credentialSink?.clearCredentials(reason: '退出登录或会话已失效') ??
+            Future<void>.value(),
+      );
+    }
   }
 
   Future<void> _clearPersistedSession() async {
@@ -6011,7 +6097,7 @@ class NjustJwcService {
         }
       }
       // 保存会话，下次冷启动可直接复用，省掉整段统一身份认证。
-      await _persistSession();
+      await _persistSession(reason: '账号密码登录');
       _recordEvent(
         module: LogModule.http,
         eventType: 'login',
@@ -6141,7 +6227,179 @@ class NjustJwcService {
     if (isDemoSession) return null;
     final session = _session;
     if (session == null) return null;
-    return _issueServiceTicketOf(session, service);
+    final ticket = await _issueServiceTicketOf(session, service);
+    await credentialSink?.recordServiceTicket(
+      service: service,
+      success: ticket != null,
+      fingerprint: ticket == null ? null : credentialFingerprint(ticket),
+      secret: ticket,
+      message: ticket == null ? '签发 ST 失败（本地会话可能已失效）' : null,
+    );
+    return ticket;
+  }
+
+  /// 测试一次性 ST 的完整链路：签发一张 ehall 专用票据，再用 CAS
+  /// `serviceValidate` 校验一次。票据原文只在本方法内使用，日志只记指纹与结果。
+  ///
+  /// 校验必然消费掉这张一次性票据；这是本测试的预期行为，不会影响业务会话。
+  Future<ServiceTicketProbeResult> probeServiceTicket() async {
+    if (isDemoSession) {
+      return const ServiceTicketProbeResult(
+        issued: false,
+        valid: false,
+        skipped: true,
+        message: '演示模式',
+      );
+    }
+    final session = _session;
+    if (session == null) {
+      return const ServiceTicketProbeResult(
+        issued: false,
+        valid: false,
+        message: '未登录',
+      );
+    }
+
+    final stopwatch = Stopwatch()..start();
+    String? ticket;
+    try {
+      final issue = await _requestServiceTicketForProbe(session);
+      ticket = issue.ticket;
+      if (ticket == null) {
+        stopwatch.stop();
+        if (issue.receivedResponse) {
+          // CAS 明确返回了响应（例如登录页）却不肯签票，才算 CASTGC 不可用；
+          // 网络异常时只报测试失败，不能把仍可能有效的凭据标死。
+          await credentialSink?.markCastgcInvalid(reason: issue.message);
+        }
+        final result = ServiceTicketProbeResult(
+          issued: false,
+          valid: false,
+          message: issue.message,
+          durationMs: stopwatch.elapsedMilliseconds,
+        );
+        await credentialSink?.recordServiceTicket(
+          service: _casDiagnosticService,
+          success: false,
+          message: result.message,
+        );
+        return result;
+      }
+
+      final activeTicket = ticket;
+
+      final response = await session.get(
+        Uri.parse(
+          '$_authserverBase/serviceValidate'
+          '?service=${Uri.encodeComponent(_casDiagnosticService)}'
+          '&ticket=${Uri.encodeComponent(activeTicket)}',
+        ),
+        headers: _buildIdsHeaders(),
+        followRedirects: false,
+        label: 'ST 自检校验',
+      );
+      final body = _decodeResponseBody(response.bodyBytes);
+      final user = parseCasValidationUser(body);
+      stopwatch.stop();
+      if (response.statusCode == 200 && user != null) {
+        final result = ServiceTicketProbeResult(
+          issued: true,
+          valid: true,
+          userLabel: _maskCasUser(user),
+          message: 'ST 校验通过',
+          durationMs: stopwatch.elapsedMilliseconds,
+        );
+        await credentialSink?.recordServiceTicket(
+          service: _casDiagnosticService,
+          success: true,
+          fingerprint: credentialFingerprint(activeTicket),
+          secret: activeTicket,
+          message: result.message,
+        );
+        return result;
+      }
+
+      final result = ServiceTicketProbeResult(
+        issued: true,
+        valid: false,
+        message: response.statusCode == 200
+            ? 'ST 校验失败'
+            : 'ST 校验失败，HTTP ${response.statusCode}',
+        durationMs: stopwatch.elapsedMilliseconds,
+      );
+      await credentialSink?.recordServiceTicket(
+        service: _casDiagnosticService,
+        success: false,
+        fingerprint: credentialFingerprint(activeTicket),
+        secret: activeTicket,
+        message: result.message,
+      );
+      return result;
+    } catch (error) {
+      stopwatch.stop();
+      // 异常文本可能包含带 ticket 的 URL；这里只保留错误类型，绝不把原文写进日志。
+      final result = ServiceTicketProbeResult(
+        issued: ticket != null,
+        valid: false,
+        message: ticket == null ? 'ST 签发失败：网络异常' : 'ST 校验失败：网络异常',
+        durationMs: stopwatch.elapsedMilliseconds,
+      );
+      await credentialSink?.recordServiceTicket(
+        service: _casDiagnosticService,
+        success: false,
+        fingerprint: ticket == null ? null : credentialFingerprint(ticket),
+        secret: ticket,
+        message: result.message,
+      );
+      return result;
+    }
+  }
+
+  Future<_ServiceTicketIssue> _requestServiceTicketForProbe(
+    NjustSession session,
+  ) async {
+    try {
+      final response = await session.get(
+        Uri.parse(
+          '$_authserverBase/login'
+          '?service=${Uri.encodeComponent(_casDiagnosticService)}',
+        ),
+        headers: _buildIdsHeaders(),
+        followRedirects: false,
+        label: '凭据测试/签发 ST',
+      );
+      final location =
+          response.headers['location'] ?? response.headers['Location'];
+      if (location != null && location.isNotEmpty) {
+        final ticket = Uri.tryParse(location)?.queryParameters['ticket'];
+        if (ticket != null && ticket.isNotEmpty) {
+          return _ServiceTicketIssue(
+            ticket: ticket,
+            message: '',
+            receivedResponse: true,
+          );
+        }
+      }
+      return _ServiceTicketIssue(
+        ticket: null,
+        message: response.statusCode == 200
+            ? 'CASTGC 已失效或未放行该服务'
+            : 'CAS 返回 HTTP ${response.statusCode}',
+        receivedResponse: true,
+      );
+    } catch (_) {
+      return const _ServiceTicketIssue(
+        ticket: null,
+        message: 'ST 签发失败：网络异常',
+        receivedResponse: false,
+      );
+    }
+  }
+
+  static String _maskCasUser(String user) {
+    final trimmed = user.trim();
+    if (trimmed.length <= 4) return '***';
+    return '${trimmed.substring(0, 2)}***${trimmed.substring(trimmed.length - 2)}';
   }
 
   /// [issueServiceTicket] 的实现，可指定会话（登录页里会话尚未被接管时用）。
@@ -6398,7 +6656,7 @@ class NjustJwcService {
     _graduateScoreQueryUrl = null;
     _pendingIdsAuth = null;
     _pendingSingleSession = null;
-    await _persistSession();
+    await _persistSession(reason: '二维码登录');
     _recordEvent(
       module: LogModule.http,
       eventType: 'login',

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_page_route.dart';
 import '../app/app_scope.dart';
+import '../models/credential_models.dart';
 import '../services/network_diagnostic.dart';
 import '../viewmodels/network_diagnostic_view_model.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
+import 'credential_manager_page.dart';
 
 /// 「网络诊断」页面。
 ///
@@ -60,6 +63,10 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
               const SizedBox(height: 16),
               ..._buildTargetCards(context, viewModel),
               const SizedBox(height: 16),
+              _buildPortSection(context, viewModel),
+              const SizedBox(height: 16),
+              _buildCredentialSection(context, viewModel),
+              const SizedBox(height: 16),
               _buildFooter(context, viewModel),
             ],
           );
@@ -104,15 +111,16 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            '用于检测梨课程相关服务的网络可达性。',
-            style: TextStyle(fontSize: 12.5, height: 1.5, color: textSecondary),
-          ),
           if (running && viewModel.activeHost.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
               '正在检测 ${viewModel.activeHost}…',
+              style: TextStyle(fontSize: 12, height: 1.5, color: textSecondary),
+            ),
+          ] else if (viewModel.isCredentialRunning) ...[
+            const SizedBox(height: 4),
+            Text(
+              '正在测试 CASTGC / Cookie / ST…',
               style: TextStyle(fontSize: 12, height: 1.5, color: textSecondary),
             ),
           ],
@@ -120,9 +128,15 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: running ? null : viewModel.run,
+              onPressed: viewModel.isBusy ? null : viewModel.run,
               icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: Text(running ? '正在检测…' : '重新检测'),
+              label: Text(
+                running
+                    ? '正在检测…'
+                    : viewModel.isCredentialRunning
+                    ? '正在测试凭据…'
+                    : '重新检测',
+              ),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.accentButtonSurface(context),
                 foregroundColor: Colors.white,
@@ -157,6 +171,284 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
     return cards;
   }
 
+  Widget _buildPortSection(
+    BuildContext context,
+    NetworkDiagnosticViewModel viewModel,
+  ) {
+    final textSecondary = AppColors.textSecondary(context);
+    final resultsByKey = {
+      for (final result in viewModel.portResults)
+        '${result.target.host}:${result.port}': result,
+    };
+    return AppSectionCard(
+      title: 'TCP 端口',
+      child: Column(
+        children: [
+          for (
+            var index = 0;
+            index < viewModel.portTargets.length;
+            index++
+          ) ...[
+            if (index > 0)
+              Divider(
+                height: 20,
+                color: AppColors.divider(context).withValues(alpha: 0.6),
+              ),
+            Builder(
+              builder: (context) {
+                final target = viewModel.portTargets[index];
+                final results = [
+                  for (final port in target.ports)
+                    resultsByKey['${target.host}:$port'],
+                ];
+                final openCount = results
+                    .where((result) => result?.status.isOpen == true)
+                    .length;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                target.name,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary(context),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                target.host,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (viewModel.portResults.isNotEmpty)
+                          Text(
+                            '$openCount/${target.ports.length} 开放',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final port in target.ports)
+                          _buildPortChip(
+                            context,
+                            port,
+                            resultsByKey['${target.host}:$port'],
+                            pending:
+                                viewModel.isRunning &&
+                                resultsByKey['${target.host}:$port'] == null,
+                          ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPortChip(
+    BuildContext context,
+    int port,
+    NetworkPortResult? result, {
+    required bool pending,
+  }) {
+    final status = result?.status;
+    final color = status == null
+        ? AppColors.textSecondary(context)
+        : _portStatusColor(context, status);
+    final label = status == null
+        ? '$port ${pending ? '检测中' : '待检测'}'
+        : '$port ${status.label}';
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.30)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+    final detail = result?.errorMessage;
+    if (detail == null || detail.isEmpty) return chip;
+    return Tooltip(message: detail, child: chip);
+  }
+
+  Widget _buildCredentialSection(
+    BuildContext context,
+    NetworkDiagnosticViewModel viewModel,
+  ) {
+    final textSecondary = AppColors.textSecondary(context);
+    final checks = viewModel.credentialChecks;
+    return AppSectionCard(
+      title: '登录凭据测试',
+      trailing: TextButton(
+        onPressed: () => Navigator.of(context).push(
+          appPageRoute<void>(
+            context: context,
+            builder: (_) => const CredentialManagerPage(),
+            settings: const RouteSettings(name: '/credential-manager'),
+          ),
+        ),
+        child: const Text('凭据管理器'),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (checks.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                viewModel.isCredentialRunning
+                    ? '正在测试…'
+                    : viewModel.hasCredentialTests
+                    ? '尚未测试'
+                    : '未接入',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.5,
+                  color: textSecondary,
+                ),
+              ),
+            )
+          else
+            for (var index = 0; index < checks.length; index++) ...[
+              if (index > 0)
+                Divider(
+                  height: 18,
+                  color: AppColors.divider(context).withValues(alpha: 0.6),
+                ),
+              _buildCredentialCheck(context, checks[index]),
+            ],
+          const SizedBox(height: 4),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: viewModel.isBusy || !viewModel.hasCredentialTests
+                  ? null
+                  : viewModel.runCredentialTests,
+              icon: const Icon(Icons.verified_user_outlined, size: 18),
+              label: Text(viewModel.isCredentialRunning ? '正在测试凭据…' : '重新测试凭据'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.accentDeep(context),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCredentialCheck(
+    BuildContext context,
+    CredentialDiagnosticCheck check,
+  ) {
+    final color = _credentialStatusColor(context, check.status);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(
+            _credentialStatusIcon(check.status),
+            size: 17,
+            color: color,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    check.title,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    check.status.label,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: color,
+                    ),
+                  ),
+                  if (check.durationMs != null) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '${check.durationMs} ms',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary(context),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                check.summary,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.45,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+              for (final detail in check.details)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    detail,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.45,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildFooter(
     BuildContext context,
     NetworkDiagnosticViewModel viewModel,
@@ -171,11 +463,6 @@ class _NetworkDiagnosticPageState extends State<NetworkDiagnosticPage> {
             '最后检测：${_formatSince(finishedAt)}',
             style: TextStyle(fontSize: 12, color: textSecondary),
           ),
-        const SizedBox(height: 8),
-        Text(
-          '诊断结果仅反映当前网络环境，不代表对应服务的业务状态。',
-          style: TextStyle(fontSize: 12, height: 1.5, color: textSecondary),
-        ),
       ],
     );
   }
@@ -469,6 +756,33 @@ IconData _statusIcon(NetworkDiagnosticStatus status) => switch (status) {
   NetworkDiagnosticStatus.timeout => Icons.schedule_rounded,
   _ => Icons.cancel_rounded,
 };
+
+Color _portStatusColor(BuildContext context, NetworkPortStatus status) =>
+    switch (status) {
+      NetworkPortStatus.open => AppColors.success(context),
+      NetworkPortStatus.timeout => AppColors.warning(context),
+      NetworkPortStatus.unreachable => AppColors.danger(context),
+      NetworkPortStatus.closed ||
+      NetworkPortStatus.unsupported => AppColors.textSecondary(context),
+    };
+
+Color _credentialStatusColor(
+  BuildContext context,
+  CredentialDiagnosticStatus status,
+) => switch (status) {
+  CredentialDiagnosticStatus.passed => AppColors.success(context),
+  CredentialDiagnosticStatus.warning => AppColors.warning(context),
+  CredentialDiagnosticStatus.failed => AppColors.danger(context),
+  CredentialDiagnosticStatus.skipped => AppColors.textSecondary(context),
+};
+
+IconData _credentialStatusIcon(CredentialDiagnosticStatus status) =>
+    switch (status) {
+      CredentialDiagnosticStatus.passed => Icons.check_circle_rounded,
+      CredentialDiagnosticStatus.warning => Icons.error_rounded,
+      CredentialDiagnosticStatus.failed => Icons.cancel_rounded,
+      CredentialDiagnosticStatus.skipped => Icons.remove_circle_outline_rounded,
+    };
 
 Color _overallColor(BuildContext context, NetworkDiagnosticOverall overall) =>
     switch (overall) {
