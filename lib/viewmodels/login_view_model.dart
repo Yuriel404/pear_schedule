@@ -77,9 +77,10 @@ class LoginViewModel extends ViewModel {
   }) => _account.fetchEhall2PersonalData(forceRefresh: forceRefresh);
 
   /// 查询校园卡余额（一卡通平台，卡账户余额与电子账户余额之和）。
-  /// 只读查询；失败抛异常，由界面显示为「暂无数据」。
-  Future<EcardCardBalance> fetchCampusCardBalance() =>
-      _account.fetchCampusCardBalance();
+  /// 自动刷新周期为每日一次；[forceRefresh] 为用户主动刷新。
+  Future<EcardCardBalance> fetchCampusCardBalance({
+    bool forceRefresh = false,
+  }) => _account.fetchCampusCardBalance(forceRefresh: forceRefresh);
   bool get needsLoginCaptcha => _account.needsLoginCaptcha;
   Future<void> refreshLoginCaptcha(String username) =>
       _account.refreshLoginCaptcha(

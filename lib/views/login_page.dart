@@ -1356,7 +1356,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     // 两个来源各自更新，一卡通余额慢或失败不拖住另外三个格子。
     await Future.wait([
       _loadPersonalData(forceRefresh: forceRefresh),
-      _loadCardBalance(),
+      _loadCardBalance(forceRefresh: forceRefresh),
     ]);
   }
 
@@ -1374,10 +1374,12 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     }
   }
 
-  Future<void> _loadCardBalance() async {
+  Future<void> _loadCardBalance({bool forceRefresh = false}) async {
     if (!mounted) return;
     try {
-      final balance = await AppScope.of(context).login.fetchCampusCardBalance();
+      final balance = await AppScope.of(
+        context,
+      ).login.fetchCampusCardBalance(forceRefresh: forceRefresh);
       if (!mounted) return;
       setState(() {
         _cardBalance = balance;

@@ -108,7 +108,8 @@ abstract class AccountRepository extends Repository {
   /// 查询校园卡余额（一卡通平台，卡账户余额与电子账户余额之和）。
   ///
   /// 只读查询；失败时抛异常，由界面决定是否展示。
-  Future<EcardCardBalance> fetchCampusCardBalance();
+  /// 自动刷新周期为每日一次，[forceRefresh] 为用户主动刷新。
+  Future<EcardCardBalance> fetchCampusCardBalance({bool forceRefresh = false});
 
   /// 上一次成功登录的学号，**不随退出登录清除**。
   ///
@@ -462,6 +463,12 @@ class LocalAccountRepository extends AccountRepository {
 
   static String ehall2PersonalDataCacheKey(String studentId) =>
       'ehall2_personal_data_cache_${studentId.trim()}';
+
+  /// 校园卡余额（一卡通平台）的自动刷新周期：每日一次。
+  static const campusCardBalanceCacheTtl = Duration(hours: 24);
+
+  static String campusCardBalanceCacheKey(String studentId) =>
+      'campus_card_balance_cache_${studentId.trim()}';
 
   /// 上一个版本使用过的键（内容为 `学号|账号类型`），仅用于一次性迁移。
   static const _legacyIdentityKey = 'last_login_identity';
@@ -822,6 +829,7 @@ class LocalAccountRepository extends AccountRepository {
     final studentId = _lastLoginStudentId;
     if (studentId != null && studentId.isNotEmpty) {
       await prefs.remove(ehall2PersonalDataCacheKey(studentId));
+      await prefs.remove(campusCardBalanceCacheKey(studentId));
     }
     // 注意：不要移除 _studentIdKey、也不要在内存中清空 _lastLoginStudentId，
     // 否则既会丢失数据分档，又会让下次登录同一学号被当成换号而清空本地缓存。
@@ -872,13 +880,46 @@ class LocalAccountRepository extends AccountRepository {
   }
 
   @override
-  Future<EcardCardBalance> fetchCampusCardBalance() async {
+  Future<EcardCardBalance> fetchCampusCardBalance({
+    bool forceRefresh = false,
+  }) async {
     if (isDemoSession) {
       return const EcardCardBalance(
         cardAccountCents: 6000,
         electronicAccountCents: 2640,
       );
     }
+    final studentId = _lastLoginStudentId?.trim() ?? '';
+    final prefs = await _storage.open();
+    final cache = studentId.isEmpty
+        ? null
+        : _readCampusCardBalanceCache(prefs, studentId);
+    if (!forceRefresh &&
+        cache != null &&
+        _now().difference(cache.cachedAt) < campusCardBalanceCacheTtl) {
+      return cache.balance;
+    }
+    try {
+      final balance = await _loadCampusCardBalance();
+      if (studentId.isNotEmpty) {
+        await prefs.setString(
+          campusCardBalanceCacheKey(studentId),
+          jsonEncode({
+            'cachedAt': _now().toIso8601String(),
+            'cardAccountCents': balance.cardAccountCents,
+            'electronicAccountCents': balance.electronicAccountCents,
+          }),
+        );
+      }
+      return balance;
+    } catch (_) {
+      // 网络或学校接口暂时失败时，继续展示上一份余额，不立刻变成「暂无数据」。
+      if (cache != null) return cache.balance;
+      rethrow;
+    }
+  }
+
+  Future<EcardCardBalance> _loadCampusCardBalance() async {
     final ecard = _ecard;
     final hadToken = ecard.hasToken;
     try {
@@ -889,6 +930,35 @@ class LocalAccountRepository extends AccountRepository {
         return ecard.loadCampusCardBalance();
       }
       rethrow;
+    }
+  }
+
+  _CampusCardBalanceCache? _readCampusCardBalanceCache(
+    PreferencesService prefs,
+    String studentId,
+  ) {
+    final raw = prefs.getString(campusCardBalanceCacheKey(studentId));
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final payload = jsonDecode(raw);
+      if (payload is! Map) return null;
+      final cachedAt = DateTime.tryParse(payload['cachedAt']?.toString() ?? '');
+      final cardAccountCents = payload['cardAccountCents'];
+      final electronicAccountCents = payload['electronicAccountCents'];
+      if (cachedAt == null ||
+          cardAccountCents is! num ||
+          electronicAccountCents is! num) {
+        return null;
+      }
+      return _CampusCardBalanceCache(
+        cachedAt: cachedAt,
+        balance: EcardCardBalance(
+          cardAccountCents: cardAccountCents.toInt(),
+          electronicAccountCents: electronicAccountCents.toInt(),
+        ),
+      );
+    } catch (_) {
+      return null;
     }
   }
 
@@ -1098,4 +1168,14 @@ class _Ehall2PersonalDataCache {
 
   final DateTime cachedAt;
   final List<Ehall2PersonalDataItem> items;
+}
+
+class _CampusCardBalanceCache {
+  const _CampusCardBalanceCache({
+    required this.cachedAt,
+    required this.balance,
+  });
+
+  final DateTime cachedAt;
+  final EcardCardBalance balance;
 }
