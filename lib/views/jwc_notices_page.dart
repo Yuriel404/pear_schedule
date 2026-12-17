@@ -1196,7 +1196,7 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
         return SelectableText(
           contentText,
           style: AppType.body.copyWith(
-            height: 1.75,
+            height: 1.8,
             color: AppColors.textPrimary(context),
           ),
         );
@@ -1228,14 +1228,14 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
     }
 
     final bodyStyle = AppType.body.copyWith(
-      height: 1.75,
+      height: 1.8,
       color: AppColors.textPrimary(context),
     );
     final children = <Widget>[];
     for (final block in blocks) {
       if (block is JwcNoticeTextBlock) {
         if (children.isNotEmpty) children.add(const SizedBox(height: 10));
-        children.add(SelectableText(block.text, style: bodyStyle));
+        children.add(_buildTextParagraphs(context, block.text, bodyStyle));
       } else if (block is JwcNoticeTableBlock) {
         if (children.isNotEmpty) children.add(const SizedBox(height: 10));
         children.add(JwcNoticeTableView(table: block.table));
@@ -1268,6 +1268,31 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
     if (trimmed.isEmpty) return false;
     final uri = Uri.tryParse(trimmed);
     return (uri?.path ?? trimmed).toLowerCase().endsWith('.pdf');
+  }
+
+  Widget _buildTextParagraphs(
+    BuildContext context,
+    String text,
+    TextStyle style,
+  ) {
+    final paragraphs = text
+        .split(RegExp(r'\n\s*\n'))
+        .map((paragraph) => paragraph.trim())
+        .where((paragraph) => paragraph.isNotEmpty)
+        .toList(growable: false);
+    if (paragraphs.isEmpty) return const SizedBox.shrink();
+    if (paragraphs.length == 1) {
+      return SelectableText(paragraphs.first, style: style);
+    }
+    final children = <Widget>[];
+    for (var index = 0; index < paragraphs.length; index++) {
+      if (index > 0) children.add(const SizedBox(height: AppSpacing.lg));
+      children.add(SelectableText(paragraphs[index], style: style));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
   }
 
   Widget _buildNoContentNotice(BuildContext context, JwcNoticeDetail detail) {

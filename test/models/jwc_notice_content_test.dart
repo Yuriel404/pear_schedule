@@ -46,6 +46,15 @@ void main() {
       expect(image.url, 'https://example.com/a.jpg');
     });
 
+    test('段落之间保留双换行，段内 br 保留单换行', () {
+      final blocks = parseJwcNoticeContent('<p>第一段第一行<br>第一段第二行</p><p>第二段</p>');
+      expect(blocks, hasLength(1));
+      expect(
+        (blocks.single as JwcNoticeTextBlock).text,
+        '第一段第一行\n第一段第二行\n\n第二段',
+      );
+    });
+
     test('文本、图片、内嵌 PDF 按正文顺序产出内容块', () {
       final blocks = parseJwcNoticeContent('''
         <p>前文<img src="https://example.com/a.jpg" alt="示例图">后文</p>

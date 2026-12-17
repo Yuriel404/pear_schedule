@@ -205,10 +205,16 @@ List<JwcNoticeContentBlock> parseJwcNoticeContent(String html) {
   final blocks = <JwcNoticeContentBlock>[];
   final buffer = StringBuffer();
 
-  void ensureNewline() {
+  void ensureLineBreak() {
+    if (buffer.isEmpty) return;
+    if (!buffer.toString().endsWith('\n')) buffer.write('\n');
+  }
+
+  void ensureParagraphBreak() {
     if (buffer.isEmpty) return;
     final current = buffer.toString();
-    if (!current.endsWith('\n')) buffer.write('\n');
+    if (current.endsWith('\n\n')) return;
+    buffer.write(current.endsWith('\n') ? '\n' : '\n\n');
   }
 
   void flush() {
@@ -264,12 +270,20 @@ List<JwcNoticeContentBlock> parseJwcNoticeContent(String html) {
     }
     final block = _contentBlockTags.contains(tag);
     if (block) {
-      ensureNewline();
-      if (tag == 'li') buffer.write('• ');
-      for (final child in node.nodes) {
-        visit(child);
+      if (tag == 'li') {
+        ensureLineBreak();
+        buffer.write('• ');
+        for (final child in node.nodes) {
+          visit(child);
+        }
+        ensureLineBreak();
+      } else {
+        ensureParagraphBreak();
+        for (final child in node.nodes) {
+          visit(child);
+        }
+        ensureParagraphBreak();
       }
-      ensureNewline();
     } else {
       for (final child in node.nodes) {
         visit(child);
