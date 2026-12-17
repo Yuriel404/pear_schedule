@@ -10,6 +10,7 @@ import '../models/teacher_ref.dart';
 import '../viewmodels/teacher_schedule_view_model.dart';
 import '../widgets/app_empty_hint.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_refresh_view.dart';
 import '../widgets/course_query_widgets.dart';
 
 /// 教师课表查询（蹭课查询）：**按教师**。
@@ -119,7 +120,12 @@ class _TeacherSearchPaneState extends State<_TeacherSearchPane> {
           const SizedBox(height: 10),
           _DirectorySyncRow(viewModel: viewModel),
           const SizedBox(height: 10),
-          Expanded(child: _TeacherSearchResults(viewModel: viewModel)),
+          Expanded(
+            child: AppRefreshView(
+              onRefresh: viewModel.syncDirectory,
+              child: _TeacherSearchResults(viewModel: viewModel),
+            ),
+          ),
         ],
       ),
     );
@@ -153,32 +159,34 @@ class _DirectorySyncRow extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 10),
-        TextButton.icon(
-          onPressed: viewModel.isSyncingDirectory
-              ? null
-              : () {
-                  AppScope.of(context).diagnostics.addAction('同步教师名单');
-                  unawaited(viewModel.syncDirectory());
-                },
-          icon: viewModel.isSyncingDirectory
-              ? SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.accentDeep(context),
-                  ),
-                )
-              : const Icon(Icons.sync_rounded, size: 18),
-          label: Text(viewModel.isSyncingDirectory ? '同步中' : '同步名单'),
-          style: TextButton.styleFrom(
-            foregroundColor: AppColors.accentDeep(context),
-            minimumSize: const Size(0, 34),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        if (AppRefreshView.showExplicitRefreshAction) ...[
+          const SizedBox(width: 10),
+          TextButton.icon(
+            onPressed: viewModel.isSyncingDirectory
+                ? null
+                : () {
+                    AppScope.of(context).diagnostics.addAction('同步教师名单');
+                    unawaited(viewModel.syncDirectory());
+                  },
+            icon: viewModel.isSyncingDirectory
+                ? SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.accentDeep(context),
+                    ),
+                  )
+                : const Icon(Icons.sync_rounded, size: 18),
+            label: Text(viewModel.isSyncingDirectory ? '同步中' : '同步名单'),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.accentDeep(context),
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -207,15 +215,16 @@ class _TeacherSearchResults extends StatelessWidget {
   Widget build(BuildContext context) {
     final results = viewModel.teacherResults;
     if (viewModel.teacherQuery.trim().isEmpty) {
-      return const AppEmptyHint(message: '输入教师姓名开始搜索');
+      return _scrollableHint('输入教师姓名开始搜索');
     }
     if (!viewModel.hasDirectoryCache) {
-      return AppEmptyHint(message: viewModel.directoryHint ?? '教师名单尚未同步完成');
+      return _scrollableHint(viewModel.directoryHint ?? '教师名单尚未同步完成');
     }
     if (results.isEmpty) {
-      return const AppEmptyHint(message: '没有匹配的教师，换个关键词试试');
+      return _scrollableHint('没有匹配的教师，换个关键词试试');
     }
     return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
       itemCount: results.length,
       separatorBuilder: (context, index) =>
           Divider(height: 1, color: AppColors.divider(context)),
@@ -271,6 +280,16 @@ class _TeacherSearchResults extends StatelessWidget {
       },
     );
   }
+
+  Widget _scrollableHint(String message) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        const SizedBox(height: 16),
+        AppEmptyHint(message: message),
+      ],
+    );
+  }
 }
 
 /// 教师课表结果：**独立的子页面**。
@@ -314,6 +333,17 @@ class _TeacherScheduleResultPageState
       appBar: AppBar(
         title: const Text('教师课表'),
         backgroundColor: Colors.transparent,
+        actions: [
+          if (AppRefreshView.showExplicitRefreshAction)
+            IconButton(
+              tooltip: '刷新',
+              onPressed: viewModel.isLoadingTeacherCourses
+                  ? null
+                  : () =>
+                        unawaited(viewModel.loadTeacherCourses(widget.teacher)),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+        ],
       ),
       body: SafeArea(
         // 结果面板**刻意不带左右内缩**：它原本是搜索页里的一块区域，缩进由
@@ -325,20 +355,23 @@ class _TeacherScheduleResultPageState
           child: ListenableBuilder(
             listenable: viewModel,
             builder: (context, child) {
-              return CourseQueryResultPanel(
-                viewModel: viewModel,
-                // 「机械工程学院 任杰老师 课表」；院系未知时退回「任杰老师 课表」。
-                title: viewModel.resultTitleFor(teacher),
-                isLoading: viewModel.isLoadingTeacherCourses,
-                errorMessage: viewModel.teacherCoursesError,
-                blocks: viewModel.blocksOfTeacherCourses(
-                  viewModel.visibleTeacherCourses,
+              return AppRefreshView(
+                onRefresh: () => viewModel.loadTeacherCourses(widget.teacher),
+                child: CourseQueryResultPanel(
+                  viewModel: viewModel,
+                  // 「机械工程学院 任杰老师 课表」；院系未知时退回「任杰老师 课表」。
+                  title: viewModel.resultTitleFor(teacher),
+                  isLoading: viewModel.isLoadingTeacherCourses,
+                  errorMessage: viewModel.teacherCoursesError,
+                  blocks: viewModel.blocksOfTeacherCourses(
+                    viewModel.visibleTeacherCourses,
+                  ),
+                  // 空态把「谁 + 哪个学期 + 哪一周」写清楚：否则用户分不清是
+                  // 这位老师真没课，还是被周次 / 学期条件筛掉了。
+                  emptyMessage: viewModel.emptyCoursesMessageFor(teacher),
+                  listBuilder: (context) =>
+                      _TeacherCourseList(viewModel: viewModel),
                 ),
-                // 空态把「谁 + 哪个学期 + 哪一周」写清楚：否则用户分不清是
-                // 这位老师真没课，还是被周次 / 学期条件筛掉了。
-                emptyMessage: viewModel.emptyCoursesMessageFor(teacher),
-                listBuilder: (context) =>
-                    _TeacherCourseList(viewModel: viewModel),
               );
             },
           ),
@@ -358,6 +391,7 @@ class _TeacherCourseList extends StatelessWidget {
   Widget build(BuildContext context) {
     final entries = viewModel.visibleTeacherCourses;
     return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       // 水平方向不额外内缩：条目左右边界与页面其余内容对齐（结果区已不再
       // 套外层卡片，多出来的 10px 会让条目比头部缩进一截）。
       padding: const EdgeInsets.fromLTRB(0, 8, 0, 10),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_refresh_view.dart';
 import '../models/course_selection_summary.dart';
 import '../viewmodels/course_selection_view_model.dart';
 import '../widgets/app_empty_state.dart';
@@ -54,17 +55,18 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
             title: const Text('选课情况汇总'),
             backgroundColor: Colors.transparent,
             actions: [
-              IconButton(
-                tooltip: '刷新',
-                onPressed: viewModel.isRefreshing ? null : _refresh,
-                icon: viewModel.isRefreshing
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.refresh_rounded),
-              ),
+              if (AppRefreshView.showExplicitRefreshAction)
+                IconButton(
+                  tooltip: '刷新',
+                  onPressed: viewModel.isRefreshing ? null : _refresh,
+                  icon: viewModel.isRefreshing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                ),
             ],
           ),
           body: _buildBody(context, summary),
@@ -94,7 +96,7 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
       );
     }
 
-    return RefreshIndicator(
+    return AppRefreshView(
       onRefresh: _refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),

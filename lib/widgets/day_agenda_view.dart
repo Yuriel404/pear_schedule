@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'app_refresh_view.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
@@ -250,7 +251,7 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     );
 
     if (widget.onRefresh != null) {
-      body = RefreshIndicator(
+      body = AppRefreshView(
         onRefresh: widget.onRefresh!,
         color: AppColors.accentDeep(context),
         child: body,

@@ -26,6 +26,14 @@ import '../widgets/webview_browser_shell.dart';
 ///
 /// 上游按 GPL-3.0 发布。这里只以 URL 打开页面，安装包内不分发上游代码、WASM
 /// 或 ROM，因此不构成对安装包整体的传染；若要改为内置资源，需要重新评估。
+/// 计算器自己的固定布局嵌入页禁止 WebView 缩放，其余网页保持可缩放。
+bool calculatorAllowsZoom(Uri uri) {
+  final embedded =
+      uri.host == 'calc-cnx.njust.store' &&
+      (uri.path == '/app' || uri.path.startsWith('/app/'));
+  return !embedded;
+}
+
 class CalculatorPage extends StatefulWidget {
   const CalculatorPage({super.key});
 
@@ -95,11 +103,23 @@ class _CalculatorPageState extends State<CalculatorPage> {
       );
     if (!mounted) return;
     setState(() => _controller = controller);
+    await controller.enableZoom(false);
     await controller.loadRequest(_entryUri);
+  }
+
+  /// 只有计算器自己的固定布局嵌入页禁止缩放；跳转到站外链接后恢复缩放。
+  Future<void> _applyZoomPolicy(Uri uri) async {
+    final controller = _controller;
+    if (controller == null) return;
+    await controller.enableZoom(calculatorAllowsZoom(uri));
   }
 
   void _handlePageStarted(String url) {
     if (!mounted) return;
+    final uri = Uri.tryParse(url);
+    if (uri != null) {
+      unawaited(_applyZoomPolicy(uri));
+    }
     // 进度只用 ValueNotifier 驱动顶部细条，不触发整页重建，WebView 保持稳定。
     _progress.value = 0;
     _updateCurrentUri(url);

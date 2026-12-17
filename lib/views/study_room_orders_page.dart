@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../widgets/app_refresh_view.dart';
 
 import '../app/app_colors.dart';
 import '../models/study_room.dart';
@@ -129,11 +130,12 @@ class _StudyRoomOrdersPageState extends State<StudyRoomOrdersPage> {
             onPressed: () => Navigator.of(context).pop(_changed),
           ),
           actions: [
-            IconButton(
-              tooltip: '刷新',
-              onPressed: _loading ? null : () => unawaited(_refresh()),
-              icon: const Icon(Icons.refresh_rounded),
-            ),
+            if (AppRefreshView.showExplicitRefreshAction)
+              IconButton(
+                tooltip: '刷新',
+                onPressed: _loading ? null : () => unawaited(_refresh()),
+                icon: const Icon(Icons.refresh_rounded),
+              ),
           ],
         ),
         body: _buildBody(context),
@@ -177,7 +179,7 @@ class _StudyRoomOrdersPageState extends State<StudyRoomOrdersPage> {
       );
     }
 
-    return RefreshIndicator(
+    return AppRefreshView(
       onRefresh: _refresh,
       child: ListView.separated(
         padding: EdgeInsets.fromLTRB(

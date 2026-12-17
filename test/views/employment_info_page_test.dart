@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/employment_info.dart';
 import 'package:njust_schedule/repositories/employment_repository.dart';
 import 'package:njust_schedule/views/employment_info_page.dart';
+import 'package:njust_schedule/widgets/app_refresh_view.dart';
 
 class _FakeEmploymentRepository extends EmploymentRepository {
   EmploymentColumn? lastColumn;
@@ -112,6 +114,35 @@ void main() {
     // 查看原文移到标题栏的图标，不再占右下角整枚 FAB。
     expect(find.byTooltip('查看原文'), findsOneWidget);
     expect(find.byType(FloatingActionButton), findsNothing);
+  });
+
+  testWidgets('移动端隐藏重复刷新按钮，下拉复用列表刷新', (tester) async {
+    final previous = debugDefaultTargetPlatformOverride;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      final repository = _FakeEmploymentRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(seedColor: Colors.purple),
+          ),
+          home: EmploymentInfoPage(repository: repository),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('刷新'), findsNothing);
+      final refresh = tester.widget<AppRefreshView>(
+        find.byType(AppRefreshView),
+      );
+      final before = repository.loadPageCalls;
+      await refresh.onRefresh();
+      await tester.pumpAndSettle();
+      expect(repository.loadPageCalls, before + 1);
+      expect(find.text('后端开发工程师'), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = previous;
+    }
   });
 
   testWidgets('窄屏 320 + 200% 字号下就业信息列表不溢出', (tester) async {

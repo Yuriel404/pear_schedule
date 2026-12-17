@@ -12,7 +12,9 @@ import '../services/njust_session.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
 import '../widgets/app_page_body.dart';
+import '../widgets/app_refresh_view.dart';
 import '../widgets/app_section_card.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
 import '../widgets/list_skeleton.dart';
@@ -93,6 +95,29 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
     }
   }
 
+  Future<void> _refresh() async {
+    setState(() => _loading = true);
+    try {
+      final result = await _repository.loadPage(
+        _column,
+        page: 1,
+        keyword: _keyword,
+      );
+      if (!mounted) return;
+      setState(() {
+        _items = result.records;
+        _page = result;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = '$error');
+      AppToast.show(context, '刷新失败：$error', error: true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
   void _switchColumn(EmploymentColumn column) {
     if (column == _column) return;
     setState(() => _column = column);
@@ -114,6 +139,12 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
       appBar: AppBar(
         title: const Text('就业信息'),
         actions: [
+          if (AppRefreshView.showExplicitRefreshAction)
+            IconButton(
+              tooltip: '刷新',
+              onPressed: _loading ? null : _refresh,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
           IconButton(
             tooltip: _searchOpen ? '收起搜索' : '搜索',
             icon: Icon(
@@ -130,7 +161,12 @@ class _EmploymentInfoPageState extends State<EmploymentInfoPage> {
             children: [
               if (_searchOpen) _buildSearchField(context),
               _buildColumnBar(context),
-              Expanded(child: _buildBody(context)),
+              Expanded(
+                child: AppRefreshView(
+                  onRefresh: _refresh,
+                  child: _buildBody(context),
+                ),
+              ),
             ],
           ),
         ),
@@ -461,7 +497,13 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
           ),
         ],
       ),
-      body: AppPageBody(maxWidth: 840, child: _buildContent(context, detail)),
+      body: AppPageBody(
+        maxWidth: 840,
+        child: AppRefreshView(
+          onRefresh: _load,
+          child: _buildContent(context, detail),
+        ),
+      ),
     );
   }
 
@@ -489,6 +531,7 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
       detail.contact,
     ].whereType<String>().where((value) => value.trim().isNotEmpty).toList();
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(16, 12, 16, 96 + bottomSafePadding(context)),
       children: [
         Text(

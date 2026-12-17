@@ -14,6 +14,7 @@ import '../widgets/app_empty_state.dart';
 import '../app/app_dimens.dart';
 import '../widgets/app_field.dart';
 import '../widgets/app_soft_panel.dart';
+import '../widgets/app_refresh_view.dart';
 import '../widgets/course_query_widgets.dart';
 import 'course_outline_page.dart';
 
@@ -220,45 +221,61 @@ class _CourseSearchPaneState extends State<_CourseSearchPane> {
           ),
           const SizedBox(height: 10),
           Expanded(
-            child: hasResult
-                ? CourseQueryResultPanel(
-                    viewModel: viewModel,
-                    title: viewModel.courseResultTitle,
-                    isLoading: viewModel.isLoadingCourseLocations,
-                    errorMessage: viewModel.courseLocationsError,
-                    blocks: viewModel.blocksOfCourseLocations(
-                      viewModel.visibleCourseLocations,
-                    ),
-                    emptyMessage: '没有符合条件的课程，换个关键词或放宽筛选试试',
-                    onBack: viewModel.clearCourseLocations,
-                    listBuilder: (context) =>
-                        _CourseLocationList(viewModel: viewModel),
-                  )
-                : SingleChildScrollView(
-                    // 提示卡比原来的一行字高得多：屏幕矮（横屏手机）或字体放大时
-                    // 允许滚动，避免 RenderFlex 溢出。
-                    padding: const EdgeInsets.only(top: 10),
-                    child: AppSoftPanel(
-                      child: AppEmptyState(
-                        icon: Icons.place_outlined,
-                        title: '查询某课程的上课地点',
-                        message: '输入课程名关键词，或到高级搜索里按院系、周次、节次筛选',
-                        variant: AppEmptyStateVariant.plain,
-                        // 未登录 / 研究生账号时点了也发不出请求，只留说明。
-                        suggestions: viewModel.blockedHint == null
-                            ? const ['高等数学', '大学物理', '数据结构']
-                            : const [],
-                        onSuggestionTap: (keyword) {
-                          viewModel.updateCourseNameQuery(keyword);
-                          _search(context);
-                        },
+            child: AppRefreshView(
+              onRefresh: _refresh,
+              child: hasResult
+                  ? CourseQueryResultPanel(
+                      viewModel: viewModel,
+                      title: viewModel.courseResultTitle,
+                      isLoading: viewModel.isLoadingCourseLocations,
+                      errorMessage: viewModel.courseLocationsError,
+                      blocks: viewModel.blocksOfCourseLocations(
+                        viewModel.visibleCourseLocations,
+                      ),
+                      emptyMessage: '没有符合条件的课程，换个关键词或放宽筛选试试',
+                      onBack: viewModel.clearCourseLocations,
+                      listBuilder: (context) =>
+                          _CourseLocationList(viewModel: viewModel),
+                    )
+                  : SingleChildScrollView(
+                      // 提示卡比原来的一行字高得多：屏幕矮（横屏手机）或字体放大时
+                      // 允许滚动，避免 RenderFlex 溢出。
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.only(top: 10),
+                      child: AppSoftPanel(
+                        child: AppEmptyState(
+                          icon: Icons.place_outlined,
+                          title: '查询某课程的上课地点',
+                          message: '输入课程名关键词，或到高级搜索里按院系、周次、节次筛选',
+                          variant: AppEmptyStateVariant.plain,
+                          // 未登录 / 研究生账号时点了也发不出请求，只留说明。
+                          suggestions: viewModel.blockedHint == null
+                              ? const ['高等数学', '大学物理', '数据结构']
+                              : const [],
+                          onSuggestionTap: (keyword) {
+                            viewModel.updateCourseNameQuery(keyword);
+                            _search(context);
+                          },
+                        ),
                       ),
                     ),
-                  ),
+            ),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _refresh() async {
+    final viewModel = widget.viewModel;
+    final hasResult =
+        viewModel.appliedCourseNameQuery.isNotEmpty ||
+        !viewModel.appliedCourseFilters.isEmpty;
+    if (hasResult && viewModel.canSearchCourseLocations) {
+      await viewModel.searchCourseLocations();
+    } else {
+      await viewModel.loadCourseFilterOptions(forceRefresh: true);
+    }
   }
 
   void _search(BuildContext context) {
@@ -949,6 +966,7 @@ class _CourseLocationList extends StatelessWidget {
   Widget build(BuildContext context) {
     final entries = viewModel.visibleCourseLocations;
     return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       // 水平方向不额外内缩：条目左右边界与页面其余内容对齐（结果区已不再
       // 套外层卡片，多出来的 10px 会让条目比头部缩进一截）。
       padding: const EdgeInsets.fromLTRB(0, 8, 0, 10),

@@ -7,6 +7,7 @@ import '../widgets/app_toast.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_refresh_view.dart';
 import '../models/mentor_roster.dart';
 import '../services/mentor_mirror_service.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -208,17 +209,18 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _loading ? null : () => unawaited(_refresh()),
-            icon: _loading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh_rounded),
-          ),
+          if (AppRefreshView.showExplicitRefreshAction)
+            IconButton(
+              tooltip: '刷新',
+              onPressed: _loading ? null : () => unawaited(_refresh()),
+              icon: _loading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded),
+            ),
           if (canOpenSource)
             PopupMenuButton<String>(
               tooltip: '更多',
@@ -231,7 +233,7 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
             ),
         ],
       ),
-      body: RefreshIndicator(
+      body: AppRefreshView(
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),

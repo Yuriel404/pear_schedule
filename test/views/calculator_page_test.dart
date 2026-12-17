@@ -44,6 +44,19 @@ void main() {
     expect(uri.queryParameters['embed'], '1');
   });
 
+  test('计算器嵌入页禁用缩放，站外页面恢复缩放', () {
+    expect(
+      calculatorAllowsZoom(
+        Uri.parse('https://calc-cnx.njust.store/app/?embed=1'),
+      ),
+      isFalse,
+    );
+    expect(
+      calculatorAllowsZoom(Uri.parse('https://example.com/document')),
+      isTrue,
+    );
+  });
+
   testWidgets('不支持的平台给出说明而不是空白页', (tester) async {
     final previous = debugDefaultTargetPlatformOverride;
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;

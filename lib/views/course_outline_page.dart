@@ -14,6 +14,7 @@ import '../services/external_link_service.dart';
 import '../services/official_course_outline_service.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_refresh_view.dart';
 import '../widgets/bottom_safe_area.dart';
 
 enum CourseOutlineDataSource { official, mirror }
@@ -64,6 +65,15 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
       _officialFailure = null;
       _future = _load();
     });
+  }
+
+  Future<void> _refresh() async {
+    _reload();
+    try {
+      await _future;
+    } catch (_) {
+      // FutureBuilder 会在页面上展示错误，刷新回调只需要负责结束指示器。
+    }
   }
 
   void _handleOfficialStep(CourseOutlineStep step) {
@@ -201,6 +211,12 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (AppRefreshView.showExplicitRefreshAction)
+            IconButton(
+              tooltip: '刷新',
+              onPressed: () => unawaited(_refresh()),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
           IconButton(
             tooltip: _dataSource == CourseOutlineDataSource.mirror
                 ? '切换到官方大纲'
@@ -232,13 +248,16 @@ class _CourseOutlinePageState extends State<CourseOutlinePage> {
               onOpenBrowser: () => unawaited(_openInBrowser()),
             );
           }
-          return _OutlineBody(
-            data: snapshot.requireData,
-            requestedSource: _dataSource,
-            officialFailure: _officialFailure,
-            openingBrowser: _openingBrowser,
-            onOpenBrowser: () =>
-                unawaited(_openInBrowser(snapshot.requireData)),
+          return AppRefreshView(
+            onRefresh: _refresh,
+            child: _OutlineBody(
+              data: snapshot.requireData,
+              requestedSource: _dataSource,
+              officialFailure: _officialFailure,
+              openingBrowser: _openingBrowser,
+              onOpenBrowser: () =>
+                  unawaited(_openInBrowser(snapshot.requireData)),
+            ),
           );
         },
       ),
@@ -267,6 +286,7 @@ class _OutlineBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final outline = data.outline;
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
       children: [
         _CourseHeader(data: data),

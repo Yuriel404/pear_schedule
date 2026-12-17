@@ -8,6 +8,7 @@ import '../app/app_scope.dart';
 import '../models/app_credits.dart';
 import '../repositories/credits_repository.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/app_refresh_view.dart';
 import '../widgets/cached_network_image.dart';
 import 'feedback_group_page.dart';
 
@@ -74,10 +75,16 @@ class _CreditsPageState extends State<CreditsPage> {
     unawaited(_load(repository));
   }
 
-  Future<void> _load(CreditsRepository repository) async {
-    final catalog = await repository.load();
+  Future<void> _load(CreditsRepository repository, {bool force = false}) async {
+    final catalog = await repository.load(force: force);
     if (!mounted || identical(catalog, _catalog)) return;
     setState(() => _catalog = catalog);
+  }
+
+  Future<void> _refresh() async {
+    final repository = AppScope.maybeOf(context)?.credits;
+    if (repository == null) return;
+    await _load(repository, force: true);
   }
 
   void _openFeedbackGroup() {
@@ -104,64 +111,76 @@ class _CreditsPageState extends State<CreditsPage> {
       appBar: AppBar(
         title: const Text('感谢名单'),
         backgroundColor: Colors.transparent,
+        actions: [
+          if (AppRefreshView.showExplicitRefreshAction)
+            IconButton(
+              tooltip: '刷新',
+              onPressed: _refresh,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+        ],
       ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          AppSpacing.sm,
-          AppSpacing.lg,
-          AppSpacing.xxl + bottomSafePadding(context),
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      body: AppRefreshView(
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.sm,
+            AppSpacing.lg,
+            AppSpacing.xxl + bottomSafePadding(context),
+          ),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '梨课程由一群同学共同完成，感谢每一位提供技术、测试、数据、设计与推广支持，以及赞助开发的朋友。',
+                    style: TextStyle(
+                      color: AppColors.textSecondary(context),
+                      fontSize: 13,
+                      height: 1.55,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    '共 $total 条致谢 · 排名不分先后',
+                    style: TextStyle(
+                      color: AppColors.textSecondary(context),
+                      fontSize: 12.5,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            for (var index = 0; index < sections.length; index++) ...[
+              if (index > 0) const SizedBox(height: AppSpacing.md),
+              _CreditSectionCard(section: sections[index]),
+            ],
+            const SizedBox(height: AppSpacing.xxl),
+            Column(
               children: [
                 Text(
-                  '梨课程由一群同学共同完成，感谢每一位提供技术、测试、数据、设计与推广支持，以及赞助开发的朋友。',
-                  style: TextStyle(
-                    color: AppColors.textSecondary(context),
-                    fontSize: 13,
-                    height: 1.55,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  '共 $total 条致谢 · 排名不分先后',
+                  '名单有遗漏或希望更名？',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     color: AppColors.textSecondary(context),
                     fontSize: 12.5,
                     height: 1.4,
                   ),
                 ),
+                TextButton(
+                  onPressed: _openFeedbackGroup,
+                  child: const Text('欢迎在反馈群告诉我们'),
+                ),
               ],
             ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          for (var index = 0; index < sections.length; index++) ...[
-            if (index > 0) const SizedBox(height: AppSpacing.md),
-            _CreditSectionCard(section: sections[index]),
           ],
-          const SizedBox(height: AppSpacing.xxl),
-          Column(
-            children: [
-              Text(
-                '名单有遗漏或希望更名？',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppColors.textSecondary(context),
-                  fontSize: 12.5,
-                  height: 1.4,
-                ),
-              ),
-              TextButton(
-                onPressed: _openFeedbackGroup,
-                child: const Text('欢迎在反馈群告诉我们'),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
