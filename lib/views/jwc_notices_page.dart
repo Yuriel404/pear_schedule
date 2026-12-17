@@ -8,6 +8,7 @@ import '../app/app_scope.dart';
 import '../app/app_typography.dart';
 import '../app/runtime_support.dart';
 import '../models/jwc_notice.dart';
+import '../models/jwc_notice_content.dart';
 import '../repositories/jwc_notices_repository.dart';
 import '../services/external_link_service.dart';
 import '../services/jwc_attachment_opener.dart';
@@ -19,10 +20,13 @@ import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
 import '../widgets/image_preview_dialog.dart';
+import '../widgets/jwc_notice_table_view.dart';
 import '../widgets/list_skeleton.dart';
 import 'jwc_notice_webview_page.dart';
 
 const int _jwcNoticePageSize = 20;
+
+enum _AttachmentAction { downloadAndOpen, openInBrowser }
 
 String _friendlyError(Object error) {
   if (error is JwcNoticesApiException) return error.message;
@@ -857,38 +861,150 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
       return;
     }
 
-    if (!RuntimeSupport.supportsFileOpen) {
-      if (!mounted) return;
-      AppToast.show(
-        context,
-        '当前平台不支持直接打开附件',
-        error: true,
-        action: SnackBarAction(
-          label: '浏览器打开',
-          onPressed: () => unawaited(_openUrl(url)),
-        ),
-      );
+    if (_openingAttachment != null) return;
+    final accent = AppColors.accentDeep(context);
+    final action = await showModalBottomSheet<_AttachmentAction>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: Icon(Icons.attach_file_rounded, color: accent),
+                title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                subtitle: const Text('通知附件'),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.download_rounded),
+                title: const Text('下载并打开'),
+                subtitle: const Text('下载到临时目录后交给系统应用打开'),
+                enabled: RuntimeSupport.supportsFileOpen,
+                onTap: RuntimeSupport.supportsFileOpen
+                    ? () => Navigator.of(
+                        sheetContext,
+                      ).pop(_AttachmentAction.downloadAndOpen)
+                    : null,
+              ),
+              ListTile(
+                leading: const Icon(Icons.open_in_browser_rounded),
+                title: const Text('在浏览器中打开'),
+                subtitle: const Text('使用系统浏览器或下载管理器'),
+                onTap: () => Navigator.of(
+                  sheetContext,
+                ).pop(_AttachmentAction.openInBrowser),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+    if (!mounted || action == null) return;
+    if (action == _AttachmentAction.openInBrowser) {
+      await _openUrl(url);
       return;
     }
-
-    if (_openingAttachment != null) return;
-    setState(() => _openingAttachment = url);
-    var opened = false;
-    try {
-      opened = await openJwcAttachmentNatively(url: url, fileName: name);
-    } finally {
-      if (mounted) setState(() => _openingAttachment = null);
+    if (!RuntimeSupport.supportsFileOpen) {
+      _showAttachmentBrowserFallback(url, message: '当前平台不支持直接打开附件');
+      return;
     }
-    if (!mounted || opened) return;
+    await _downloadAndOpenAttachment(url, name);
+  }
+
+  void _showAttachmentBrowserFallback(String url, {required String message}) {
+    if (!mounted) return;
     AppToast.show(
       context,
-      '无法用系统应用打开附件',
+      message,
       error: true,
       action: SnackBarAction(
         label: '浏览器打开',
         onPressed: () => unawaited(_openUrl(url)),
       ),
     );
+  }
+
+  Future<void> _downloadAndOpenAttachment(String url, String name) async {
+    if (_openingAttachment != null) return;
+    final progress = ValueNotifier<double?>(null);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    var dialogOpen = true;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            title: const Text('正在下载附件'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 14),
+                ValueListenableBuilder<double?>(
+                  valueListenable: progress,
+                  builder: (context, value, child) {
+                    final percent = value == null
+                        ? null
+                        : '${(value * 100).clamp(0, 100).round()}%';
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        LinearProgressIndicator(value: value),
+                        const SizedBox(height: 6),
+                        Text(
+                          percent == null ? '正在准备下载…' : '已下载 $percent',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    setState(() => _openingAttachment = url);
+    var opened = false;
+    try {
+      opened = await openJwcAttachmentNatively(
+        url: url,
+        fileName: name,
+        onProgress: (value) {
+          progress.value = value;
+        },
+      );
+    } catch (_) {
+      opened = false;
+    } finally {
+      if (dialogOpen) {
+        try {
+          navigator.pop();
+        } catch (_) {}
+        dialogOpen = false;
+      }
+      if (mounted) setState(() => _openingAttachment = null);
+      // 等弹窗退场动画结束后再释放进度值，避免退场帧仍监听已 dispose 的 notifier。
+      unawaited(
+        Future<void>.delayed(
+          const Duration(milliseconds: 800),
+          progress.dispose,
+        ),
+      );
+    }
+    if (!mounted) return;
+    if (opened) {
+      AppToast.show(context, '附件已打开');
+      return;
+    }
+    _showAttachmentBrowserFallback(url, message: '附件下载失败或无法用系统应用打开');
   }
 
   @override
@@ -947,7 +1063,7 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
         ? detail.group
         : detail.categoryLabel;
     final contentText = detail.contentText.trim();
-    final hasContent = contentText.isNotEmpty;
+    final contentBlocks = parseJwcNoticeContent(detail.contentHtml);
     final summary = detail.summary.trim();
     final metaEntries = [
       for (final entry in detail.meta.entries)
@@ -1004,16 +1120,7 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
             ),
           ],
           const SizedBox(height: 16),
-          if (hasContent)
-            SelectableText(
-              contentText,
-              style: AppType.body.copyWith(
-                height: 1.75,
-                color: AppColors.textPrimary(context),
-              ),
-            )
-          else
-            _buildNoContentNotice(context, detail),
+          _buildContentBody(context, detail, contentBlocks, contentText),
           if (imageUrls.isNotEmpty) ...[
             const SizedBox(height: 20),
             Text(
@@ -1103,6 +1210,45 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildContentBody(
+    BuildContext context,
+    JwcNoticeDetail detail,
+    List<JwcNoticeContentBlock> blocks,
+    String contentText,
+  ) {
+    if (blocks.isEmpty) {
+      if (contentText.isNotEmpty) {
+        return SelectableText(
+          contentText,
+          style: AppType.body.copyWith(
+            height: 1.75,
+            color: AppColors.textPrimary(context),
+          ),
+        );
+      }
+      return _buildNoContentNotice(context, detail);
+    }
+
+    final bodyStyle = AppType.body.copyWith(
+      height: 1.75,
+      color: AppColors.textPrimary(context),
+    );
+    final children = <Widget>[];
+    for (final block in blocks) {
+      if (block is JwcNoticeTextBlock) {
+        if (children.isNotEmpty) children.add(const SizedBox(height: 10));
+        children.add(SelectableText(block.text, style: bodyStyle));
+      } else if (block is JwcNoticeTableBlock) {
+        if (children.isNotEmpty) children.add(const SizedBox(height: 10));
+        children.add(JwcNoticeTableView(table: block.table));
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
     );
   }
 

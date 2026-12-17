@@ -315,9 +315,10 @@ static const String jwcNoticesBaseUrl = String.fromEnvironment(
 
 - 应用中心入口：`feature_entries.dart` 注册 `id: jwc-notices`、label `教务通知`；`feature_launcher.dart` 延迟加载 `JwcNoticesPage`；
 - 原生列表页：栏目筛选（全部 + `groups` 返回的栏目）、关键词搜索（服务端 `q`）、刷新、20 条分页、加载更多、空/错误状态；每条通知除进入原生详情外，还提供“查看原文”按钮；
-- 原生详情页：标题、日期、栏目、摘要、`content_text` 正文、发布信息、附件、查看原文；对 `external/failed/pending` 给出说明并按状态回退原文；
-- 原生正文图片：从清洗后的 `content_html` 中按出现顺序提取图片（只接受 http/https，去重，过滤附件小图标），在正文下方用原生图片区展示，支持缓存加载、失败占位和点击全屏查看。App 仍不使用 `content_html` 整体渲染正文，避免 WebView/XSS 面；
-- 原生附件：图片附件直接打开图片预览；其它类型附件先下载到临时目录，再交给系统默认程序打开（PDF/Office/压缩包等目前不引入 App 内文档渲染器）；系统应用打不开、或平台不支持文件打开时，提供“浏览器打开”的兜底操作，用户仍可通过“查看原文”查看原文页；
+- 原生详情页：标题、日期、栏目、摘要、正文、发布信息、附件、查看原文；对 `external/failed/pending` 给出说明并按状态回退原文；
+- 原生正文：使用 `package:html` 把清洗后的 `content_html` 拆成文本块与表格块（不执行 HTML、不渲染任意标签），按原文顺序原生渲染；表格支持横向滚动、自动换行，以及 `colspan/rowspan` 合并单元格；`content_html` 为空时才退回 `content_text` 纯文本；
+- 原生正文图片：从清洗后的 `content_html` 中按出现顺序提取图片（只接受 http/https，去重，过滤附件小图标），在正文下方用原生图片区展示，支持缓存加载、失败占位和点击全屏查看。App 仍不使用 WebView 渲染正文，避免 XSS 面；
+- 原生附件：图片附件直接打开图片预览；其它类型附件点击后先弹出操作菜单（“下载并打开” / “在浏览器中打开”），下载时显示文件名与进度弹窗，下载完成后交给系统默认程序打开（PDF/Office/压缩包等目前不引入 App 内文档渲染器）；下载失败、没有可用系统应用或平台不支持文件打开时给出明确提示，并提供“浏览器打开”的兜底操作，用户始终可通过“查看原文”查看原文页；
 - “查看原文”：Android / iOS 使用 App 内 WebView 页面，复用 `WebViewBrowserShell`。标题栏优先显示当前网页 `document.title`（加载前用列表文章标题兜底），下方显示当前主机与可信提示；刷新、在浏览器打开、分享、全屏统一收进右上角“更多”菜单，全屏时保留退出全屏按钮；支持加载进度、加载失败重试和非 http/https 导航阻止，原站里的附件下载链接交给系统浏览器；其它原生平台或 Web 直接外部浏览器打开；
 - Web 端：**只保留原生列表**，搜索/栏目筛选/分页/刷新/新通知标志仍可用；点击列表项直接在新标签页打开学校原文，不进入 App 详情页、不请求详情接口、不加载正文图片和附件；点击时更新已读状态。
 
@@ -402,7 +403,7 @@ static const String jwcNoticesBaseUrl = String.fromEnvironment(
    ```
    即：即使清洗漏掉内联脚本/事件处理器，CSP 也会阻止执行；`X-Frame-Options: DENY` 防点击劫持/框架嵌套；`Referrer-Policy: no-referrer`；`Permissions-Policy` 禁用摄像头/麦克风/定位。
 4. **JSON 响应**：`Content-Type: application/json; charset=utf-8`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store`；错误信息只含可读文本，不拼接 HTML。
-5. **App 侧**：详情正文用 `SelectableText(content_text)`，不执行 `content_html`；正文图片只从清洗后的 `<img src>` 提取 http/https 地址并由原生图片组件加载，不渲染任意 HTML；附件只接受 http/https URL；“查看原文”使用带可信域名提示的 WebView 外壳（仅 Android/iOS），阻止非 http/https 导航，其它平台和 Web 回退外部浏览器。图片与附件失败不会影响正文展示，仍可查看原文。
+5. **App 侧**：正文用 `SelectableText` 渲染从清洗后 HTML 解析出的文本块，表格用原生表格组件渲染（只解析结构，不执行 HTML/脚本）；不把原始 `content_html` 交给 WebView 或 HTML 渲染器；正文图片只从清洗后的 `<img src>` 提取 http/https 地址并由原生图片组件加载；附件只接受 http/https URL；“查看原文”使用带可信域名提示的 WebView 外壳（仅 Android/iOS），阻止非 http/https 导航，其它平台和 Web 回退外部浏览器。图片与附件失败不会影响正文展示，仍可查看原文。
 6. 残留风险：正文中的图片来自源站，控制台会按 `http/https` 加载，存在正常的外部图片请求；仅允许图片，不允许脚本/iframe。以后若 App 要渲染富文本，必须在服务端清洗基础上使用禁止脚本的 WebView/渲染器，不能直接把原始 `content_html` 注入 WebView。
 
 ### 10.2 RCE 与危险执行面

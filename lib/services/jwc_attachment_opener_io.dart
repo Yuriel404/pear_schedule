@@ -12,6 +12,7 @@ import '../app/runtime_support.dart';
 Future<bool> openJwcAttachmentNatively({
   required String url,
   required String fileName,
+  void Function(double? progress)? onProgress,
 }) async {
   if (!RuntimeSupport.supportsFileOpen) return false;
   final uri = Uri.tryParse(url.trim());
@@ -39,6 +40,8 @@ Future<bool> openJwcAttachmentNatively({
     if (response.statusCode != 200) return false;
     final contentLength = response.contentLength;
     if (contentLength != null && contentLength > maxBytes) return false;
+    final hasKnownLength = contentLength != null && contentLength > 0;
+    onProgress?.call(hasKnownLength ? 0 : null);
 
     sink = file.openWrite();
     var received = 0;
@@ -46,9 +49,13 @@ Future<bool> openJwcAttachmentNatively({
       received += chunk.length;
       if (received > maxBytes) return false;
       sink.add(chunk);
+      if (hasKnownLength) {
+        onProgress?.call((received / contentLength).clamp(0.0, 1.0));
+      }
     }
     await sink.close();
     sink = null;
+    onProgress?.call(1);
 
     final result = await OpenFilex.open(file.path);
     return result.type == ResultType.done;

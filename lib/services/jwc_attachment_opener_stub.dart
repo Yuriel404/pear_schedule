@@ -2,6 +2,8 @@
 Future<bool> openJwcAttachmentNatively({
   required String url,
   required String fileName,
+  void Function(double? progress)? onProgress,
 }) async {
+  onProgress?.call(null);
   return false;
 }
