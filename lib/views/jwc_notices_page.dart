@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
@@ -30,6 +31,22 @@ import 'jwc_notice_webview_page.dart';
 const int _jwcNoticePageSize = 20;
 
 enum _AttachmentAction { previewPdf, downloadAndOpen, openInBrowser }
+
+enum _JwcDetailMenuAction { share, viewOriginal }
+
+class _JwcMenuRow extends StatelessWidget {
+  const _JwcMenuRow({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)],
+    );
+  }
+}
 
 String _friendlyError(Object error) {
   if (error is JwcNoticesApiException) return error.message;
@@ -287,11 +304,6 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
             ),
             onPressed: _toggleSearch,
           ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _loading ? null : () => unawaited(_refresh()),
-            icon: const Icon(Icons.refresh_rounded),
-          ),
         ],
       ),
       body: AppPageBody(
@@ -512,12 +524,6 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
       actions: [
         if (hasKeyword)
           TextButton(onPressed: _clearSearch, child: const Text('清空搜索')),
-        if (!_loading)
-          FilledButton.tonalIcon(
-            onPressed: () => unawaited(_refresh()),
-            icon: const Icon(Icons.refresh_rounded, size: 18),
-            label: const Text('刷新'),
-          ),
       ],
     );
   }
@@ -819,6 +825,20 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
     );
   }
 
+  Future<void> _shareOriginal(String raw) async {
+    final url = raw.trim();
+    if (url.isEmpty) return;
+    try {
+      await SharePlus.instance.share(
+        ShareParams(text: url, subject: widget.summary.title),
+      );
+    } catch (_) {
+      if (mounted) {
+        AppToast.show(context, '分享失败，请稍后重试', error: true);
+      }
+    }
+  }
+
   bool _isImageAttachment(String name, Uri uri) {
     const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp'];
     final candidates = [name.toLowerCase(), uri.path.toLowerCase()];
@@ -1021,12 +1041,35 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
       appBar: AppBar(
         title: const Text('通知详情'),
         actions: [
-          IconButton(
-            tooltip: '查看原文',
-            onPressed: sourceUrl.isEmpty
-                ? null
-                : () => unawaited(_openOriginal(sourceUrl)),
-            icon: const Icon(Icons.open_in_new_rounded),
+          PopupMenuButton<_JwcDetailMenuAction>(
+            tooltip: '更多',
+            icon: const Icon(Icons.more_vert_rounded),
+            onSelected: (action) {
+              switch (action) {
+                case _JwcDetailMenuAction.share:
+                  unawaited(_shareOriginal(sourceUrl));
+                case _JwcDetailMenuAction.viewOriginal:
+                  unawaited(_openOriginal(sourceUrl));
+              }
+            },
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: _JwcDetailMenuAction.share,
+                enabled: sourceUrl.isNotEmpty,
+                child: const _JwcMenuRow(
+                  icon: Icons.share_outlined,
+                  label: '分享',
+                ),
+              ),
+              PopupMenuItem(
+                value: _JwcDetailMenuAction.viewOriginal,
+                enabled: sourceUrl.isNotEmpty,
+                child: const _JwcMenuRow(
+                  icon: Icons.open_in_new_rounded,
+                  label: '查看原文',
+                ),
+              ),
+            ],
           ),
         ],
       ),
