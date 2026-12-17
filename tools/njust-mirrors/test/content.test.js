@@ -54,3 +54,20 @@ test('表格转纯文本按行与单元格分隔，列表与图片有可读表�
   assert.match(text, /- 提前到场/);
   assert.match(text, /\[图片：座位图\]/);
 });
+
+test('清洗正文 HTML 时只保留安全的 PDF 内嵌占位属性', () => {
+  const safe = sanitizeContentHtml(
+    '<p><span data-jwc-pdf-url="/_upload/article/files/a.pdf" data-jwc-pdf-title="A" onclick="evil()">占位</span></p>',
+    'https://jwc.njust.edu.cn/',
+  );
+  assert.match(
+    safe,
+    /<span data-jwc-pdf-url="https:\/\/jwc\.njust\.edu\.cn\/_upload\/article\/files\/a\.pdf" data-jwc-pdf-title="A">/,
+  );
+  assert.ok(!/onclick/i.test(safe));
+  const bad = sanitizeContentHtml(
+    '<span data-jwc-pdf-url="javascript:alert(1)" data-jwc-pdf-title="bad"></span>',
+    'https://jwc.njust.edu.cn/',
+  );
+  assert.ok(!/data-jwc-pdf-url|javascript:/i.test(bad));
+});

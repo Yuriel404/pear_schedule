@@ -32,16 +32,36 @@ void main() {
       expect(table.placements[3].column, 1);
     });
 
-    test('普通表格没有 span 标记，并过滤图片与脚本文字', () {
+    test('普通表格没有 span 标记，并过滤脚本、保留安全图片', () {
       final blocks = parseJwcNoticeContent(
         '<p>正文</p><table><tr><td>1</td><td>2</td></tr></table>'
         '<img src="https://example.com/a.jpg"><script>bad()</script>',
       );
-      expect(blocks.length, 2);
+      expect(blocks.length, 3);
       final table = (blocks[1] as JwcNoticeTableBlock).table;
       expect(table.hasSpans, isFalse);
       expect(table.columnCount, 2);
       expect(table.rows.single.cells.map((cell) => cell.text), ['1', '2']);
+      final image = blocks[2] as JwcNoticeImageBlock;
+      expect(image.url, 'https://example.com/a.jpg');
+    });
+
+    test('文本、图片、内嵌 PDF 按正文顺序产出内容块', () {
+      final blocks = parseJwcNoticeContent('''
+        <p>前文<img src="https://example.com/a.jpg" alt="示例图">后文</p>
+        <p><span data-jwc-pdf-url="https://example.com/a.pdf" data-jwc-pdf-title="正文附件.pdf"></span></p>
+      ''');
+      expect(blocks.length, 4);
+      expect((blocks[0] as JwcNoticeTextBlock).text, '前文');
+      expect(
+        (blocks[1] as JwcNoticeImageBlock).url,
+        'https://example.com/a.jpg',
+      );
+      expect((blocks[1] as JwcNoticeImageBlock).alt, '示例图');
+      expect((blocks[2] as JwcNoticeTextBlock).text, '后文');
+      final pdf = blocks[3] as JwcNoticePdfBlock;
+      expect(pdf.url, 'https://example.com/a.pdf');
+      expect(pdf.title, '正文附件.pdf');
     });
   });
 }

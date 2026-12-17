@@ -97,6 +97,7 @@ dependencies:
   # 原生目录、不注册插件通道，纯 Dart 调 nativeapi（window_manager 0.6 的同一个
   # 底层），不额外增加要编译的 C++。
   screen_retriever: ^0.3.1
+  pdfx: ^2.11.1
 
 dev_dependencies:
   flutter_test:

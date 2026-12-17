@@ -21,12 +21,13 @@ import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
 import '../widgets/image_preview_dialog.dart';
 import '../widgets/jwc_notice_table_view.dart';
+import '../widgets/jwc_pdf_preview.dart';
 import '../widgets/list_skeleton.dart';
 import 'jwc_notice_webview_page.dart';
 
 const int _jwcNoticePageSize = 20;
 
-enum _AttachmentAction { downloadAndOpen, openInBrowser }
+enum _AttachmentAction { previewPdf, downloadAndOpen, openInBrowser }
 
 String _friendlyError(Object error) {
   if (error is JwcNoticesApiException) return error.message;
@@ -863,6 +864,7 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
 
     if (_openingAttachment != null) return;
     final accent = AppColors.accentDeep(context);
+    final isPdf = _isPdfPath(name) || _isPdfPath(url);
     final action = await showModalBottomSheet<_AttachmentAction>(
       context: context,
       showDragHandle: true,
@@ -877,6 +879,15 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
                 subtitle: const Text('通知附件'),
               ),
               const Divider(height: 1),
+              if (isPdf)
+                ListTile(
+                  leading: const Icon(Icons.picture_as_pdf_outlined),
+                  title: const Text('应用内预览'),
+                  subtitle: const Text('使用 App 内 PDF 阅读器'),
+                  onTap: () => Navigator.of(
+                    sheetContext,
+                  ).pop(_AttachmentAction.previewPdf),
+                ),
               ListTile(
                 leading: const Icon(Icons.download_rounded),
                 title: const Text('下载并打开'),
@@ -903,6 +914,14 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
       },
     );
     if (!mounted || action == null) return;
+    if (action == _AttachmentAction.previewPdf) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => JwcPdfViewerPage(title: name, url: url),
+        ),
+      );
+      return;
+    }
     if (action == _AttachmentAction.openInBrowser) {
       await _openUrl(url);
       return;
@@ -1064,13 +1083,11 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
         : detail.categoryLabel;
     final contentText = detail.contentText.trim();
     final contentBlocks = parseJwcNoticeContent(detail.contentHtml);
-    final summary = detail.summary.trim();
     final metaEntries = [
       for (final entry in detail.meta.entries)
         if (entry.key.trim().isNotEmpty && entry.value.trim().isNotEmpty) entry,
     ];
     final attachments = detail.attachments;
-    final imageUrls = detail.imageUrls;
     final sourceUrl = detail.url.trim();
 
     return SingleChildScrollView(
@@ -1101,45 +1118,8 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
               color: AppColors.textPrimary(context),
             ),
           ),
-          if (summary.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.cardSoft(context),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                summary,
-                style: AppType.bodyDense.copyWith(
-                  color: AppColors.textPrimary(context),
-                  height: 1.6,
-                ),
-              ),
-            ),
-          ],
           const SizedBox(height: 16),
           _buildContentBody(context, detail, contentBlocks, contentText),
-          if (imageUrls.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            Text(
-              '图片（${imageUrls.length}）',
-              style: AppType.bodyDense.copyWith(
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            const SizedBox(height: 8),
-            for (var index = 0; index < imageUrls.length; index++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _JwcInlineImage(
-                  url: imageUrls[index],
-                  title: '图片 ${index + 1} / ${imageUrls.length}',
-                ),
-              ),
-          ],
           if (metaEntries.isNotEmpty) ...[
             const SizedBox(height: 24),
             Text(
@@ -1229,6 +1209,29 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
           ),
         );
       }
+      // 兼容尚未生成正文 PDF 占位标记的旧快照：纯 PDF 通知仍直接显示 PDF 预览。
+      final fallbackPdfs = <Widget>[];
+      for (final attachment in detail.attachments) {
+        final url = widget.repository.attachmentUrl(attachment).trim();
+        final name = attachment.name.trim();
+        if (_isPdfPath(url) || _isPdfPath(name)) {
+          fallbackPdfs.add(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: JwcPdfPreview(
+                url: url,
+                title: name.isEmpty ? 'PDF 文档' : name,
+              ),
+            ),
+          );
+        }
+      }
+      if (fallbackPdfs.isNotEmpty) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: fallbackPdfs,
+        );
+      }
       return _buildNoContentNotice(context, detail);
     }
 
@@ -1244,12 +1247,35 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
       } else if (block is JwcNoticeTableBlock) {
         if (children.isNotEmpty) children.add(const SizedBox(height: 10));
         children.add(JwcNoticeTableView(table: block.table));
+      } else if (block is JwcNoticeImageBlock) {
+        if (children.isNotEmpty) children.add(const SizedBox(height: 10));
+        children.add(
+          _JwcInlineImage(
+            url: block.url,
+            title: block.alt.isEmpty ? '正文图片' : block.alt,
+          ),
+        );
+      } else if (block is JwcNoticePdfBlock) {
+        if (children.isNotEmpty) children.add(const SizedBox(height: 10));
+        children.add(
+          JwcPdfPreview(
+            url: block.url,
+            title: block.title.isEmpty ? 'PDF 文档' : block.title,
+          ),
+        );
       }
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: children,
     );
+  }
+
+  bool _isPdfPath(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return false;
+    final uri = Uri.tryParse(trimmed);
+    return (uri?.path ?? trimmed).toLowerCase().endsWith('.pdf');
   }
 
   Widget _buildNoContentNotice(BuildContext context, JwcNoticeDetail detail) {

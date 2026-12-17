@@ -71,7 +71,31 @@ function sanitizeChildren($, node, baseUrl) {
       }
       if ((tag === 'col' || tag === 'colgroup') && lower === 'span') keep = true;
       if (tag === 'ol' && lower === 'start') keep = true;
+      if (
+        tag === 'span' &&
+        (lower === 'data-jwc-pdf-url' || lower === 'data-jwc-pdf-title')
+      ) {
+        keep = true;
+      }
       if (!keep) delete attribs[name];
+    }
+
+    if (tag === 'span') {
+      const rawPdfUrl = attribs['data-jwc-pdf-url'];
+      if (rawPdfUrl) {
+        const resolvedPdf = resolveUrl(rawPdfUrl, baseUrl, false);
+        if (resolvedPdf) {
+          attribs['data-jwc-pdf-url'] = resolvedPdf;
+          if (!attribs['data-jwc-pdf-title']) {
+            attribs['data-jwc-pdf-title'] = '';
+          }
+        } else {
+          delete attribs['data-jwc-pdf-url'];
+          delete attribs['data-jwc-pdf-title'];
+        }
+      } else {
+        delete attribs['data-jwc-pdf-title'];
+      }
     }
 
     if (tag === 'a') {

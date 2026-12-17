@@ -21,6 +21,20 @@ class JwcNoticeTableBlock extends JwcNoticeContentBlock {
   final JwcNoticeTable table;
 }
 
+class JwcNoticeImageBlock extends JwcNoticeContentBlock {
+  const JwcNoticeImageBlock({required this.url, this.alt = ''});
+
+  final String url;
+  final String alt;
+}
+
+class JwcNoticePdfBlock extends JwcNoticeContentBlock {
+  const JwcNoticePdfBlock({required this.url, this.title = ''});
+
+  final String url;
+  final String title;
+}
+
 class JwcNoticeTableRow {
   const JwcNoticeTableRow(this.cells);
 
@@ -211,7 +225,33 @@ List<JwcNoticeContentBlock> parseJwcNoticeContent(String html) {
     if (node is! Element) return;
     final tag = node.localName?.toLowerCase() ?? '';
     if (tag == 'script' || tag == 'style' || tag == 'noscript') return;
-    if (tag == 'img') return;
+    if (tag == 'span' && _isPdfMarker(node)) {
+      final url = (node.attributes['data-jwc-pdf-url'] ?? '').trim();
+      flush();
+      blocks.add(
+        JwcNoticePdfBlock(
+          url: url,
+          title: (node.attributes['data-jwc-pdf-title'] ?? '').trim(),
+        ),
+      );
+      return;
+    }
+    if (tag == 'img') {
+      final url = (node.attributes['src'] ?? '').trim().replaceAll(
+        '&amp;',
+        '&',
+      );
+      if (_isSafeHttpsUrl(url) && !_isDecorativeAttachmentIcon(url)) {
+        flush();
+        blocks.add(
+          JwcNoticeImageBlock(
+            url: url,
+            alt: (node.attributes['alt'] ?? '').trim(),
+          ),
+        );
+      }
+      return;
+    }
     if (tag == 'br') {
       buffer.write('\n');
       return;
@@ -242,6 +282,22 @@ List<JwcNoticeContentBlock> parseJwcNoticeContent(String html) {
   }
   flush();
   return List<JwcNoticeContentBlock>.unmodifiable(blocks);
+}
+
+bool _isPdfMarker(Element node) {
+  final url = (node.attributes['data-jwc-pdf-url'] ?? '').trim();
+  return _isSafeHttpsUrl(url);
+}
+
+bool _isSafeHttpsUrl(String raw) {
+  final uri = Uri.tryParse(raw);
+  return uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+}
+
+bool _isDecorativeAttachmentIcon(String url) {
+  final uri = Uri.tryParse(url);
+  return uri != null &&
+      uri.path.toLowerCase().contains('/themes/default/images/icon_');
 }
 
 JwcNoticeTable? _parseTable(Element table) {

@@ -132,6 +132,38 @@ function contentToText(html) {
   return htmlToText(sanitizeContentHtml(html, `${BASE_URL}/`));
 }
 
+function pdfNameFromUrl(rawUrl) {
+  try {
+    const pathname = new URL(rawUrl).pathname;
+    const last = pathname.split('/').pop() || '';
+    return cleanText(decodeURIComponent(last));
+  } catch (_) {
+    return '';
+  }
+}
+
+function looksLikePdfUrl(rawUrl) {
+  try {
+    return new URL(rawUrl).pathname.toLowerCase().endsWith('.pdf');
+  } catch (_) {
+    return false;
+  }
+}
+
+function makePdfMarker($, rawUrl, rawTitle, baseUrl) {
+  let url;
+  try {
+    url = new URL(rawUrl, `${baseUrl}/`).toString();
+  } catch (_) {
+    return null;
+  }
+  if (!/^https?:/i.test(url)) return null;
+  const title = cleanText(rawTitle) || pdfNameFromUrl(url);
+  return $('<span></span>')
+    .attr('data-jwc-pdf-url', url)
+    .attr('data-jwc-pdf-title', title);
+}
+
 /**
  * 解析详情页。
  * @param {string} html
@@ -149,16 +181,14 @@ function parseDetail(html, { baseUrl = BASE_URL } = {}) {
   const summary = cleanText($('meta[name="description"]').attr('content') || '');
 
   const contentEl = $('.wp_articlecontent').first();
-  let contentRaw = contentEl.length ? contentEl.html() || '' : '';
-  if (!contentEl.length || (!contentEl.text().trim() && !contentRaw.trim())) {
+  let contentRoot = contentEl;
+  if (!contentEl.length || (!contentEl.text().trim() && !(contentEl.html() || '').trim())) {
     // 纯 PDF 通知的正文占位在 .Article_Content（大写 C）里。
     const alt = $('.Article_Content').first();
-    if (alt.length) contentRaw = alt.html() || '';
+    if (alt.length) contentRoot = alt;
   }
-  // 保留表格/列表/图片结构；链接、图片地址补成绝对地址并去掉危险标签。
-  const contentHtml = sanitizeContentHtml(contentRaw, `${baseUrl}/`);
-  const contentText = htmlToText(contentHtml);
 
+  // 先按原始内容识别附件（含 PDF 播放器），再为正文生成安全的 PDF 占位标记。
   const attachments = [];
   const seen = new Set();
   const pushAttachment = (rawHref, rawName) => {
@@ -219,6 +249,50 @@ function parseDetail(html, { baseUrl = BASE_URL } = {}) {
       // 忽略坏地址。
     }
   });
+
+  // 将正文里的 PDF 播放器替换为可被 App 识别的安全占位符；保留其在正文中的
+  // 原始顺序，但不保留源站脚本、iframe 或 pdf.js。
+  contentRoot
+    .find('.wp_pdf_player[pdfsrc], [sudyplayer="wp_pdf_player"][pdfsrc]')
+    .each((_, el) => {
+      const holder = $(el);
+      const label = holder.attr('sudyfile-attr') || '';
+      const nameMatch = label.match(/['"]title['"]\s*:\s*['"]([^'"]*)['"]/);
+      const marker = makePdfMarker(
+        $,
+        holder.attr('pdfsrc'),
+        nameMatch ? nameMatch[1] : '',
+        baseUrl,
+      );
+      if (marker) holder.replaceWith(marker);
+    });
+  contentRoot.find('iframe[src]').each((_, frame) => {
+    const holder = $(frame);
+    const src = holder.attr('src') || '';
+    try {
+      const frameUrl = new URL(src, `${baseUrl}/`);
+      const fileParam = frameUrl.searchParams.get('file');
+      const rawPdf = fileParam || frameUrl.href;
+      const absPdf = fileParam
+        ? new URL(fileParam, `${baseUrl}/`).toString()
+        : frameUrl.toString();
+      if (!looksLikePdfUrl(absPdf)) return;
+      const marker = makePdfMarker(
+        $,
+        rawPdf,
+        holder.attr('title') || pdfNameFromUrl(absPdf),
+        baseUrl,
+      );
+      if (marker) holder.replaceWith(marker);
+    } catch (_) {
+      // 忽略坏地址。
+    }
+  });
+
+  // 保留表格/列表/图片结构与安全 PDF 占位；链接、图片地址补成绝对地址并去掉危险标签。
+  const contentRaw = contentRoot.length ? contentRoot.html() || '' : '';
+  const contentHtml = sanitizeContentHtml(contentRaw, `${baseUrl}/`);
+  const contentText = htmlToText(contentHtml);
 
   return {
     title: title || null,

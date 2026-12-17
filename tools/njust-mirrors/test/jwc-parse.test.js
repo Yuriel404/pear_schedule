@@ -93,7 +93,7 @@ test('parseDetail 解析考试通知：发布部门与 xls 附件', () => {
   assert.ok(detail.content_text.includes('考试'));
 });
 
-test('parseDetail 解析纯 PDF 通知：pdfsrc 作为附件，正文为空属正常', () => {
+test('parseDetail 解析纯 PDF 通知：正文保留安全占位，pdfsrc 同时作为附件', () => {
   const detail = parseDetail(fixture('jwc_detail_pdf.html'));
   assert.equal(detail.published_at, '2026-11-30');
   assert.equal(detail.meta['发布部门'], '教务处');
@@ -101,4 +101,46 @@ test('parseDetail 解析纯 PDF 通知：pdfsrc 作为附件，正文为空属�
   assert.equal(detail.attachments.length, 1);
   assert.match(detail.attachments[0].url, /\.pdf$/);
   assert.match(detail.attachments[0].name, /立项申报工作的通知\.pdf$/);
+  assert.match(detail.content_html, /data-jwc-pdf-url="https:\/\/jwc\.njust\.edu\.cn\/_upload\/article\/files\/[^"]+\.pdf"/);
+  assert.match(detail.content_html, /data-jwc-pdf-title="[^"]*立项申报工作的通知\.pdf"/);
+  assert.ok(!/wp_pdf_player|pdfsrc|iframe|<script/i.test(detail.content_html));
+});
+
+test('parseDetail 混合正文保留 PDF 在正文中的原始位置', () => {
+  const html = `
+    <div class="entry">
+      <div class="wp_articlecontent">
+        <p>第一段</p>
+        <p><span class="wp_pdf_player" sudyplayer="wp_pdf_player" pdfsrc="/_upload/article/files/demo.pdf" sudyfile-attr="{'title':'演示附件.pdf'}"></span></p>
+        <p>第二段</p>
+      </div>
+    </div>
+  `;
+  const detail = parseDetail(html);
+  assert.equal(detail.attachments.length, 1);
+  assert.equal(detail.attachments[0].name, '演示附件.pdf');
+  const before = detail.content_html.indexOf('第一段');
+  const marker = detail.content_html.indexOf('data-jwc-pdf-url');
+  const after = detail.content_html.indexOf('第二段');
+  assert.ok(before >= 0 && marker > before && after > marker);
+  assert.match(detail.content_html, /data-jwc-pdf-url="https:\/\/jwc\.njust\.edu\.cn\/_upload\/article\/files\/demo\.pdf"/);
+  assert.match(detail.content_html, /data-jwc-pdf-title="演示附件\.pdf"/);
+  assert.ok(!/wp_pdf_player|pdfsrc|iframe|<script/i.test(detail.content_html));
+});
+
+test('parseDetail 保留 iframe PDF 播放器的正文位置', () => {
+  const html = `
+    <div class="wp_articlecontent">
+      <p>前文</p>
+      <iframe src="/_js/_portletPlugs/swfPlayer/pdfjs/viewer.html?file=%2F_upload%2Farticle%2Ffiles%2Fdemo.pdf"></iframe>
+      <p>后文</p>
+    </div>
+  `;
+  const detail = parseDetail(html);
+  assert.equal(detail.attachments.length, 1);
+  assert.match(detail.attachments[0].url, /demo\.pdf$/);
+  assert.match(detail.content_html, /data-jwc-pdf-url="https:\/\/jwc\.njust\.edu\.cn\/_upload\/article\/files\/demo\.pdf"/);
+  assert.ok(detail.content_html.indexOf('前文') < detail.content_html.indexOf('data-jwc-pdf-url'));
+  assert.ok(detail.content_html.indexOf('data-jwc-pdf-url') < detail.content_html.indexOf('后文'));
+  assert.ok(!/<iframe|viewer\.html/i.test(detail.content_html));
 });
