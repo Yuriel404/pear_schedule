@@ -54,7 +54,19 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: BackupPage(devMode: devMode)));
       await tester.pumpAndSettle();
 
+      final scrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.text('生成并保存'),
+        200,
+        scrollable: scrollable,
+      );
       expect(find.text('生成并保存'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('生成并分享'),
+        200,
+        scrollable: scrollable,
+      );
       expect(find.text('生成并分享'), findsOneWidget);
     } finally {
       debugDefaultTargetPlatformOverride = null;
