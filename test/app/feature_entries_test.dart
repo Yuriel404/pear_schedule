@@ -78,6 +78,7 @@ void main() {
 
     test('按 id 能找回入口，未知 id 返回 null', () {
       expect(featureEntryById('scores')?.data.label, '成绩学分');
+      expect(featureEntryById('jwc-notices')?.data.label, '教务通知');
       expect(featureEntryById('settings')?.data.label, '设置');
       expect(featureEntryById('no-longer-exists'), isNull);
     });

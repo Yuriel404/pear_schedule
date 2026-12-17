@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>校园公开信息镜像 · 只读查询台</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="/" aria-label="校园公开信息镜像首页">
+          <span class="brand-mark" aria-hidden="true">镜</span>
+          <span class="brand-text">
+            <strong>校园镜像</strong>
+            <span>公开信息查询台</span>
+          </span>
+        </a>
+
+        <div class="side-section side-sources">
+          <h2 class="side-label">数据源</h2>
+          <nav id="source-list" class="source-list" aria-label="数据源列表"></nav>
+        </div>
+
+        <div class="side-section side-status">
+          <h2 class="side-label">发布状态</h2>
+          <div id="status-card" class="status-card">
+            <p class="status-empty">正在读取…</p>
+          </div>
+        </div>
+
+        <p class="side-foot">
+          只读查询 · 抓取由定时任务执行<br />
+          内容以学校官网为准
+        </p>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div class="topbar-copy">
+            <p class="eyebrow">南京理工大学 · 公开信息</p>
+            <h1 id="source-title">公开信息镜像</h1>
+          </div>
+          <div class="topbar-actions">
+            <span id="refresh-note" class="refresh-note" aria-live="polite"></span>
+            <button
+              id="reload-btn"
+              class="button ghost"
+              type="button"
+              title="重新向本机服务读取当前数据"
+            >
+              重新载入数据
+            </button>
+          </div>
+        </header>
+
+        <section class="source-meta" aria-label="数据源说明">
+          <p id="source-description" class="description">正在连接本机镜像服务…</p>
+          <a
+            id="source-homepage"
+            class="text-link"
+            target="_blank"
+            rel="noopener noreferrer"
+            hidden
+            >访问官网 ↗</a
+          >
+        </section>
+
+        <section class="toolbar" aria-label="搜索与筛选">
+          <label class="search-box">
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.2-3.2" />
+            </svg>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="搜索标题、摘要、正文或发布信息…"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="搜索通知"
+            />
+          </label>
+          <div class="toolbar-row">
+            <div id="group-tabs" class="chips" role="group" aria-label="按栏目筛选"></div>
+            <label class="sort">
+              排序
+              <select id="sort-select" aria-label="排序方式">
+                <option value="date_desc">最新发布</option>
+                <option value="date_asc">最早发布</option>
+                <option value="title_asc">标题排序</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <div class="result-bar">
+          <span id="result-count" aria-live="polite">准备就绪</span>
+          <span id="active-filter"></span>
+        </div>
+
+        <section id="results" class="results" aria-live="polite" aria-busy="false"></section>
+
+        <div class="load-more-wrap">
+          <button id="load-more" class="button" type="button" hidden>加载更多</button>
+        </div>
+      </main>
+    </div>
+
+    <dialog id="detail-dialog" class="detail-dialog" aria-labelledby="detail-title">
+      <div class="dialog-inner">
+        <header class="dialog-head">
+          <div class="dialog-kicker">
+            <span id="detail-badge" class="badge" hidden></span>
+            <span id="detail-date" class="detail-date"></span>
+          </div>
+          <button id="detail-close" class="icon-button" type="button" aria-label="关闭详情">
+            ×
+          </button>
+          <h2 id="detail-title">通知详情</h2>
+        </header>
+
+        <div id="detail-scroll" class="dialog-scroll">
+          <div id="detail-meta" class="meta-grid"></div>
+          <p id="detail-summary" class="detail-summary" hidden></p>
+          <div id="detail-content" class="detail-content"></div>
+          <section id="detail-attachments-wrap" hidden>
+            <h3 class="section-label">附件</h3>
+            <ul id="detail-attachments" class="attachment-list"></ul>
+          </section>
+        </div>
+
+        <footer class="dialog-foot">
+          <a
+            id="detail-origin"
+            class="button primary"
+            target="_blank"
+            rel="noopener noreferrer"
+            >打开原文 ↗</a
+          >
+          <button id="detail-close-foot" class="button ghost" type="button">关闭</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <script src="/assets/app.js" defer></script>
+  </body>
+</html>

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../repositories/notice_repository.dart';
 import '../repositories/common_links_repository.dart';
+import '../repositories/jwc_notices_repository.dart';
 import '../repositories/mentor_directory_repository.dart';
 import '../repositories/mentor_roster_repository.dart';
 import '../repositories/credits_repository.dart';
@@ -12,6 +13,7 @@ import '../services/app_metadata_service.dart';
 import '../services/build_info_service.dart';
 import '../services/app_update_service.dart';
 import '../services/remote_content_service.dart';
+import '../services/jwc_notices_service.dart';
 import '../services/server_clock.dart';
 import '../services/diagnostic/alert_center.dart';
 import '../services/diagnostic_log.dart';
@@ -41,6 +43,7 @@ import '../repositories/pomodoro_repository.dart';
 import '../viewmodels/credential_manager_view_model.dart';
 import '../viewmodels/pomodoro_view_model.dart';
 import '../services/credential_lifecycle.dart';
+import '../services/ecard_energy_service.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
 import '../services/account_center_controller.dart';
@@ -147,6 +150,10 @@ class AppDependencies {
       _api,
       preferences,
       demoSession: demoSession,
+      ecardService: EcardEnergyService(
+        sessionPersistence: sessionPersistence,
+        diagnostics: diagnostics,
+      ),
     );
     credentialManager = CredentialManagerViewModel(
       journal: credentialJournal,
@@ -438,6 +445,11 @@ class AppDependencies {
       scoresRepository,
       examsRepository,
       settingsRepository,
+    );
+    // 教务通知镜像：公开只读接口 + 本地未读新通知状态，供页面与应用中心角标共用。
+    jwcNotices = JwcNoticesRepository(
+      preferences: preferences,
+      service: JwcNoticesService(diagnostics: diagnostics),
     );
     freeClassrooms = FreeClassroomsViewModel(
       account,
@@ -879,6 +891,7 @@ class AppDependencies {
   late final SemesterSyncViewModel semesterSync;
   late final BackgroundSettingsViewModel backgroundSettings;
   late final AppsViewModel apps;
+  late final JwcNoticesRepository jwcNotices;
   late final FreeClassroomsViewModel freeClassrooms;
 
   /// 教室课表（按教学楼整楼查询，点教室看整周）。
@@ -1031,6 +1044,7 @@ class AppDependencies {
     semesterSync.dispose();
     backgroundSettings.dispose();
     apps.dispose();
+    jwcNotices.dispose();
     freeClassrooms.dispose();
     classroomSchedule.dispose();
     teacherSchedule.dispose();

@@ -81,6 +81,17 @@ class RemoteEndpoints {
     defaultValue: '',
   );
 
+  /// 教务通知镜像服务（`tools/njust-mirrors`）基址。
+  ///
+  /// 默认指向正式部署 `https://jwc-info.njust.store`；本地联调时用
+  /// `--dart-define=JWC_NOTICES_BASE_URL=http://127.0.0.1:8787` 覆盖（不会影响
+  /// 正式构建）。Android 模拟器访问宿主机要用 `http://10.0.2.2:8787`，真机要填
+  /// 宿主机所在局域网地址；正式 HTTPS 域名则没有这个区别。
+  static const String jwcNoticesBaseUrl = String.fromEnvironment(
+    'JWC_NOTICES_BASE_URL',
+    defaultValue: 'https://jwc-info.njust.store',
+  );
+
   /// 选修课分类表（课程号 / 课程名 → 类别）。
   ///
   /// 这份数据由学生维护在 `enhance.njust.store`（非学校系统），Web 端该站

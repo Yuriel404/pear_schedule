@@ -1,0 +1,23 @@
+[Unit]
+Description=njust-mirrors public mirror crawl
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/njust-mirrors
+User=njust-mirrors
+Group=njust-mirrors
+Environment=NODE_ENV=production
+ExecStart=/usr/local/bin/node /opt/njust-mirrors/bin/mirror.js crawl all
+TimeoutStartSec=30min
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/njust-mirrors/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true

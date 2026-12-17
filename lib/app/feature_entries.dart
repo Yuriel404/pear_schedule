@@ -118,6 +118,10 @@ const featureEntries = <FeatureEntry>[
     data: QuickEntryData('常用链接', Icons.link_rounded),
   ),
   FeatureEntry(
+    id: 'jwc-notices',
+    data: QuickEntryData('教务通知', Icons.campaign_outlined),
+  ),
+  FeatureEntry(
     id: 'employment-info',
     data: QuickEntryData('就业信息', Icons.work_outline_rounded),
   ),

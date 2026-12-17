@@ -1,0 +1,23 @@
+{
+  "sources": {
+    "jwc-notices": {
+      "columns": ["teacher", "student", "news", "events"],
+      "mode": "auto",
+      "delayMs": 600,
+      "tokenTtlMs": 45000,
+      "detailCacheTtlMinutes": 720,
+      "maxPagesPerRun": 200,
+      "maxDetailAttempts": 5,
+      "retention": {
+        "maxTotalItems": 2000,
+        "maxItemsPerCategory": 1000
+      },
+      "attachments": {
+        "mode": "link",
+        "maxFilesPerItem": 10,
+        "maxFileBytes": 20971520,
+        "maxTotalBytes": 536870912
+      }
+    }
+  }
+}

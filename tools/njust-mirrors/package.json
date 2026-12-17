@@ -1,0 +1,24 @@
+{
+  "name": "njust-mirrors",
+  "private": true,
+  "version": "0.1.0",
+  "description": "南京理工大学公开信息镜像：Node + sdenv 抓取、静态 JSON 发布、只读查询控制台",
+  "main": "lib/server.js",
+  "bin": {
+    "mirror": "bin/mirror.js"
+  },
+  "scripts": {
+    "crawl": "node bin/mirror.js crawl all",
+    "serve": "node bin/mirror.js serve",
+    "status": "node bin/mirror.js status",
+    "sources": "node bin/mirror.js sources",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "sdenv": "^1.1.3"
+  }
+}

@@ -11,6 +11,7 @@ import '../app/feature_entries.dart';
 import '../app/feature_launcher.dart';
 import '../app/window_size.dart';
 import '../models/app_center_layout.dart';
+import '../repositories/jwc_notices_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../viewmodels/apps_view_model.dart';
 import '../widgets/app_field.dart';
@@ -31,6 +32,7 @@ class AppsPage extends StatefulWidget {
 
 class _AppsPageState extends State<AppsPage> {
   late final AppsViewModel viewModel = AppScope.of(context).apps;
+  late final JwcNoticesRepository _jwcNotices = AppScope.of(context).jwcNotices;
 
   /// 是否处于「编辑」态：显示星标与布局切换，点入口不再跳转而是切换常用。
   bool _editing = false;
@@ -38,6 +40,17 @@ class _AppsPageState extends State<AppsPage> {
   /// 功能搜索关键词。24 个入口平铺时，搜索比“记住第几行”快得多。
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    // 进入应用中心时后台检查一次教务通知，让“教务通知”入口在用户打开页面前
+    // 也能显示新通知角标；检查失败静默，不影响应用中心其他功能。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_jwcNotices.checkForNewIfStale());
+    });
+  }
 
   @override
   void dispose() {
@@ -48,7 +61,7 @@ class _AppsPageState extends State<AppsPage> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: viewModel,
+      listenable: Listenable.merge([viewModel, _jwcNotices]),
       builder: (context, child) {
         // 功能清单在 feature_entries.dart 里维护：加功能不用改这个文件。
         final visibleEntries = [
@@ -609,6 +622,7 @@ class _AppsPageState extends State<AppsPage> {
     final card = entry.data;
     final titleColor = AppColors.textPrimary(context);
     final subtitleColor = AppColors.textSecondary(context);
+    final badge = _buildEntryBadge(context, entry);
     return Semantics(
       button: true,
       label: '${card.label}，${_subtitle(card.label)}',
@@ -630,17 +644,24 @@ class _AppsPageState extends State<AppsPage> {
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: _cardIconExtent,
-                      height: _cardIconExtent,
-                      decoration: BoxDecoration(
-                        color: AppColors.appIconBackground(context),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Icon(
-                        card.icon,
-                        color: AppColors.appIconForeground(context),
-                      ),
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: _cardIconExtent,
+                          height: _cardIconExtent,
+                          decoration: BoxDecoration(
+                            color: AppColors.appIconBackground(context),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Icon(
+                            card.icon,
+                            color: AppColors.appIconForeground(context),
+                          ),
+                        ),
+                        if (badge != null)
+                          Positioned(right: -6, top: -6, child: badge),
+                      ],
                     ),
                     const Spacer(),
                     if (_editing) _buildStar(context, entry),
@@ -667,6 +688,7 @@ class _AppsPageState extends State<AppsPage> {
   }
 
   Widget _buildGridTile(BuildContext context, FeatureEntry entry) {
+    final badge = _buildEntryBadge(context, entry);
     return Semantics(
       button: true,
       label: '${entry.data.label}，${_subtitle(entry.data.label)}',
@@ -705,7 +727,9 @@ class _AppsPageState extends State<AppsPage> {
                         right: -6,
                         top: -5,
                         child: _buildStar(context, entry, size: 18),
-                      ),
+                      )
+                    else if (badge != null)
+                      Positioned(right: -6, top: -6, child: badge),
                   ],
                 ),
                 const SizedBox(height: _gridIconLabelGap),
@@ -726,6 +750,7 @@ class _AppsPageState extends State<AppsPage> {
 
   Widget _buildListTile(BuildContext context, FeatureEntry entry) {
     final subtitleColor = AppColors.textSecondary(context);
+    final badge = _buildEntryBadge(context, entry);
     return Semantics(
       button: true,
       label: '${entry.data.label}，${_subtitle(entry.data.label)}',
@@ -739,18 +764,25 @@ class _AppsPageState extends State<AppsPage> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                Container(
-                  width: _listIconExtent,
-                  height: _listIconExtent,
-                  decoration: BoxDecoration(
-                    color: AppColors.appIconBackground(context),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    entry.data.icon,
-                    size: 20,
-                    color: AppColors.appIconForeground(context),
-                  ),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: _listIconExtent,
+                      height: _listIconExtent,
+                      decoration: BoxDecoration(
+                        color: AppColors.appIconBackground(context),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        entry.data.icon,
+                        size: 20,
+                        color: AppColors.appIconForeground(context),
+                      ),
+                    ),
+                    if (badge != null)
+                      Positioned(right: -6, top: -6, child: badge),
+                  ],
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -791,6 +823,13 @@ class _AppsPageState extends State<AppsPage> {
         ),
       ),
     );
+  }
+
+  Widget? _buildEntryBadge(BuildContext context, FeatureEntry entry) {
+    if (_editing || entry.id != 'jwc-notices') return null;
+    final count = _jwcNotices.unreadCount;
+    if (count <= 0) return null;
+    return _AppsEntryBadge(count: count);
   }
 
   Widget _buildStar(
@@ -873,6 +912,9 @@ class _AppsPageState extends State<AppsPage> {
         return '常用链接入口';
       case '就业信息':
         return '招聘会与宣讲会';
+      case '教务通知':
+        final unread = _jwcNotices.unreadCount;
+        return unread > 0 ? '有 $unread 条新通知' : '教师通知、学生通知与学院动态';
       case '导师信息':
         return '研究生导师目录';
       case 'WebVPN':
@@ -1035,3 +1077,36 @@ const int _gridLabelMaxLines = 2;
 
 /// 列表布局：小图标的边长。
 const double _listIconExtent = 36;
+
+/// 应用中心图标角标：显示教务通知未读新通知数量。
+class _AppsEntryBadge extends StatelessWidget {
+  const _AppsEntryBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = count > 99 ? '99+' : '$count';
+    return ExcludeSemantics(
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 18),
+        height: 18,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.accentDeep(context),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: AppColors.card(context), width: 1.5),
+        ),
+        child: Text(
+          label,
+          style: AppType.micro.copyWith(
+            color: Colors.white,
+            height: 1,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}

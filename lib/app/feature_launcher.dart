@@ -32,6 +32,7 @@ import '../views/exams_page.dart' deferred as exams_page;
 import '../views/experiment_page.dart' deferred as experiment_page;
 import '../views/free_classrooms_page.dart' deferred as free_classrooms_page;
 import '../views/ilibrary_page.dart' deferred as ilibrary_page;
+import '../views/jwc_notices_page.dart' deferred as jwc_notices_page;
 import '../views/lost_found_page.dart' deferred as lost_found_page;
 import '../views/mentor_info_page.dart' deferred as mentor_info_page;
 import '../views/pomodoro_page.dart' deferred as pomodoro_page;
@@ -302,6 +303,22 @@ void openFeatureEntry(BuildContext context, FeatureEntry entry) {
         label: label,
         diagnostics: diagnostics,
         builder: () => common_links_page.CommonLinksPage(),
+      ),
+    );
+    return;
+  }
+
+  if (label == '教务通知') {
+    // 教务通知镜像同样是公开数据，不需要登录，也不受账号类型限制。
+    opened();
+    unawaited(
+      pushDeferredPage(
+        context,
+        load: jwc_notices_page.loadLibrary,
+        path: '/jwc-notices',
+        label: label,
+        diagnostics: diagnostics,
+        builder: () => jwc_notices_page.JwcNoticesPage(),
       ),
     );
     return;

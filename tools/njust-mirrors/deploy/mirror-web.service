@@ -1,0 +1,26 @@
+[Unit]
+Description=njust-mirrors read-only query console
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/njust-mirrors
+User=njust-mirrors
+Group=njust-mirrors
+Environment=NODE_ENV=production
+ExecStart=/usr/local/bin/node /opt/njust-mirrors/bin/mirror.js serve --host 127.0.0.1 --port 8787
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/njust-mirrors/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

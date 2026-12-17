@@ -1,0 +1,11 @@
+[Unit]
+Description=Run njust-mirrors crawl at 00:15, 06:15 and every two hours 07:15 - 21:15 (Asia/Shanghai)
+
+[Timer]
+OnCalendar=*-*-* 00,06,07,09,11,13,15,17,19,21:15:00
+RandomizedDelaySec=300
+Persistent=true
+Unit=mirror-crawl.service
+
+[Install]
+WantedBy=timers.target
